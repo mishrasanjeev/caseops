@@ -14,6 +14,7 @@ import { AppealStrengthPanel } from "@/components/drafting/AppealStrengthPanel";
 import { BenchContextCard } from "@/components/drafting/BenchContextCard";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import { CappedList } from "@/components/ui/CappedList";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
@@ -895,7 +896,7 @@ function StatementParagraphsEditor({
               updateRows(next);
             }}
           />
-          <Button
+          <IconButton
             type="button"
             variant="ghost"
             size="sm"
@@ -906,12 +907,12 @@ function StatementParagraphsEditor({
                 updateRows(rows.filter((_, i) => i !== idx));
               }
             }}
-            aria-label={`Remove paragraph ${idx + 1}`}
+            label={`Remove paragraph ${idx + 1}`}
             data-testid={`statement-paragraph-remove-${idx}`}
             className="mt-1 shrink-0"
           >
             <Trash2 className="h-4 w-4" aria-hidden />
-          </Button>
+          </IconButton>
         </div>
       ))}
       <div>

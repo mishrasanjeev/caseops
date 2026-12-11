@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AssistantActionDialog } from "@/components/assistant/AssistantActionDialog";
 import { AIFeedbackControls } from "@/components/ai/AIFeedbackControls";
 import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { Input } from "@/components/ui/Input";
 import {
   Dialog,
@@ -64,7 +65,6 @@ import {
 } from "@/lib/api/workspace-assistant";
 import { fileNameFromDisposition, saveBlob } from "@/lib/download";
 import { apiErrorMessage, isApiErrorShape, isNetworkError } from "@/lib/api/config";
-import { Tooltip } from "@/components/ui/Tooltip";
 import { internalAppHref } from "@/lib/safe-href";
 
 const TRANSIENT_HISTORY_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
@@ -1267,15 +1267,17 @@ export function WorkspaceAssistant() {
                       className="h-9 pl-8 pr-8 text-sm"
                     />
                     {recentSearch ? (
-                      <button
-                        type="button"
-                        onClick={() => setRecentSearch("")}
-                        aria-label="Clear conversation search"
-                        data-testid="assistant-recent-search-clear"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--color-mute)] hover:text-[var(--color-ink)]"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden />
-                      </button>
+                      <Tooltip label="Clear conversation search">
+                        <button
+                          type="button"
+                          onClick={() => setRecentSearch("")}
+                          aria-label="Clear conversation search"
+                          data-testid="assistant-recent-search-clear"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden />
+                        </button>
+                      </Tooltip>
                     ) : null}
                   </div>
                   {visibleRecentSessions.length === 0 ? (

@@ -29,6 +29,7 @@ import { MatterTagFilter } from "@/components/matters/MatterTagFilter";
 import { NextHearingCell } from "@/components/matters/NextHearingCell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
@@ -686,17 +687,19 @@ export default function MattersPage() {
               data-testid="matter-idle-days-pill"
             >
               Idle &gt; {appliedFilters.idle_days} days
-              <button
-                type="button"
-                aria-label="Clear idle days filter"
-                className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
-                onClick={() => {
-                  setDraftFilters((prev) => ({ ...prev, idle_days: null }));
-                  setAppliedFilters((prev) => ({ ...prev, idle_days: null }));
-                }}
-              >
-                <X className="h-3 w-3" aria-hidden />
-              </button>
+              <Tooltip label="Clear idle days filter">
+                <button
+                  type="button"
+                  aria-label="Clear idle days filter"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
+                  onClick={() => {
+                    setDraftFilters((prev) => ({ ...prev, idle_days: null }));
+                    setAppliedFilters((prev) => ({ ...prev, idle_days: null }));
+                  }}
+                >
+                  <X className="h-3 w-3" aria-hidden />
+                </button>
+              </Tooltip>
             </span>
           ) : null}
           {hasActiveFilters ? (

@@ -49,7 +49,7 @@ test(
 );
 
 test(
-  "Outside Counsel Invoice Pending Claims -> Issue -> Approved Spend -> Partial & Final Payments -> Reject/Void/Revise and Draft Invoice Edit lock after issuance",
+  "Outside Counsel Invoice Pending Claims to Issue, Approved Spend, Partial and Final Payments, Reject/Void/Revise, and Draft Invoice Edit lock after issuance",
   async ({ page, browser, request }, testInfo) =>
     body().ocInvoiceLifecycleAndDraftEditLock({ page, browser, request }, testInfo),
 );

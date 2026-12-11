@@ -2409,6 +2409,9 @@ def replace_contract_attachment(
     stored_key: str | None = None
     previous_storage_key: str | None = None
     commit_attempted = False
+    safe_attachment_id = "".join(
+        ch for ch in str(attachment_id) if ch.isprintable() and ch not in "\r\n"
+    )[:128]
 
     def discard_unpublished_object() -> None:
         if stored_key is not None:
@@ -2417,7 +2420,7 @@ def replace_contract_attachment(
             except Exception:  # noqa: BLE001
                 logger.exception(
                     "Could not remove unpublished replacement contract attachment %s",
-                    attachment_id,
+                    safe_attachment_id,
                 )
 
     try:
@@ -2561,7 +2564,7 @@ def replace_contract_attachment(
         else:
             logger.warning(
                 "Contract attachment replacement commit outcome is uncertain: %s",
-                attachment_id,
+                safe_attachment_id,
             )
         raise
 
@@ -2571,7 +2574,7 @@ def replace_contract_attachment(
         except Exception:  # noqa: BLE001
             logger.exception(
                 "Could not remove superseded contract attachment blob %s",
-                attachment_id,
+                safe_attachment_id,
             )
 
     refreshed_attachment = session.scalar(

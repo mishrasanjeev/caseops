@@ -25,6 +25,7 @@ import { PdfPreviewDialog } from "@/components/document/PdfPreviewDialog";
 import { CourtName } from "@/components/matters/CourtName";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import {
   Card,
   CardContent,
@@ -885,10 +886,11 @@ function WorkProductCard({
                           </div>
                           <div className="flex items-center gap-1.5">
                             <Badge tone="neutral">{codeLabel(f.review_status)}</Badge>
-                            <Button
+                            <IconButton
                               type="button"
                               size="sm"
                               variant="ghost"
+                              label={`Download ${f.original_filename}`}
                               onClick={() =>
                                 void downloadPortalOcTaskFile({
                                   matterId,
@@ -899,7 +901,7 @@ function WorkProductCard({
                               }
                             >
                               <Download className="h-3.5 w-3.5" aria-hidden />
-                            </Button>
+                            </IconButton>
                           </div>
                         </li>
                       ))}

@@ -25,6 +25,7 @@ import { z } from "zod";
 import { TeamMembersDialog } from "@/components/teams/TeamMembersDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import { CappedList } from "@/components/ui/CappedList";
 import {
   Card,
@@ -1989,16 +1990,16 @@ function TeamDetailsDialog({
                                   ))}
                                 </select>
                                 {matter.grant_id ? (
-                                  <Button
+                                  <IconButton
                                     type="button"
                                     size="sm"
                                     variant="ghost"
-                                    aria-label={`Remove ${matter.matter_code} from ${detail.team.name}`}
+                                    label={`Remove ${matter.matter_code} from ${detail.team.name}`}
                                     onClick={() => setRemovingMatter(matter)}
                                     data-testid={`team-matter-remove-${matter.matter_id}`}
                                   >
                                     <Trash2 className="h-4 w-4" aria-hidden />
-                                  </Button>
+                                  </IconButton>
                                 ) : null}
                               </>
                             ) : (

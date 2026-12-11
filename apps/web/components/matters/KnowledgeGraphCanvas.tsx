@@ -21,6 +21,7 @@ import {
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import {
   Card,
   CardContent,
@@ -619,42 +620,42 @@ export function KnowledgeGraphCanvas({
                 ))}
               </select>
               <div className="inline-flex items-center rounded-md border border-[var(--color-line)] bg-white">
-                <Button
+                <IconButton
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={handleZoomOut}
-                  aria-label="Zoom out"
+                  label="Zoom out"
                   data-testid="knowledge-graph-zoom-out"
                 >
                   <ZoomOut className="h-3.5 w-3.5" aria-hidden />
-                </Button>
+                </IconButton>
                 <span
                   className="min-w-12 px-1 text-center font-mono text-xs tabular-nums text-[var(--color-ink-2)]"
                   data-testid="knowledge-graph-zoom-value"
                 >
                   {Math.round(zoom * 100)}%
                 </span>
-                <Button
+                <IconButton
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={handleZoomIn}
-                  aria-label="Zoom in"
+                  label="Zoom in"
                   data-testid="knowledge-graph-zoom-in"
                 >
                   <ZoomIn className="h-3.5 w-3.5" aria-hidden />
-                </Button>
-                <Button
+                </IconButton>
+                <IconButton
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={handleResetView}
-                  aria-label="Reset graph view"
+                  label="Reset graph view"
                   data-testid="knowledge-graph-zoom-reset"
                 >
                   <Maximize2 className="h-3.5 w-3.5" aria-hidden />
-                </Button>
+                </IconButton>
               </div>
             </div>
           </div>

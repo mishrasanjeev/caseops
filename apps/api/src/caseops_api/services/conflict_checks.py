@@ -19,6 +19,7 @@ import json
 import re
 import unicodedata
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
@@ -188,9 +189,9 @@ def _scan_matters(
     company_id: str,
     exclude_matter_id: str | None,
     query_names: list[str],
-    opposing_only: bool = False,
+    match_column: Literal["both", "client_only", "opposing_only"] = "both",
 ) -> list[ConflictCandidate]:
-    """Find existing Matter rows where client_name or opposing_party
+    """Find existing Matter rows where client_name and/or opposing_party
     overlaps any query name. Skip the matter being checked itself."""
     terms = _prefilter_terms(query_names)
     stmt = select(
@@ -203,10 +204,14 @@ def _scan_matters(
     )
     if exclude_matter_id is not None:
         stmt = stmt.where(Matter.id != exclude_matter_id)
-    if opposing_only:
+    if match_column == "opposing_only":
         stmt = stmt.where(Matter.opposing_party.is_not(None))
         if terms:
             stmt = stmt.where(or_(*_ilike_any(Matter.opposing_party, terms)))
+    elif match_column == "client_only":
+        stmt = stmt.where(Matter.client_name.is_not(None))
+        if terms:
+            stmt = stmt.where(or_(*_ilike_any(Matter.client_name, terms)))
     else:
         stmt = stmt.where(
             or_(
@@ -224,14 +229,17 @@ def _scan_matters(
     rows = list(session.execute(stmt))
     out: list[ConflictCandidate] = []
     for matter_id, matter_code, matter_client_name, matter_opposing_party in rows:
-        columns = (
-            (("opposing_party", matter_opposing_party),)
-            if opposing_only
-            else (
+        if match_column == "opposing_only":
+            columns: tuple[tuple[str, str | None], ...] = (
+                ("opposing_party", matter_opposing_party),
+            )
+        elif match_column == "client_only":
+            columns = (("client", matter_client_name),)
+        else:
+            columns = (
                 ("client", matter_client_name),
                 ("opposing_party", matter_opposing_party),
             )
-        )
         for q in query_names:
             for col_name, value in columns:
                 sim, reason = _score(q, value)
@@ -273,11 +281,12 @@ def scan_matter_party_conflicts(
     opposing_party: str | None = None,
     related_party_names: list[str] | None = None,
 ) -> list[ConflictCandidate]:
-    """Read-only tenant-scoped conflict scan for matter create / import / bulk update.
+    """Read-only tenant-scoped adverse conflict scan for matter create / import / bulk update.
 
     - Opposing & related parties are checked against all existing company clients
-      and all existing matters (client_name and opposing_party).
-    - Client name is checked against existing matters' opposing_party (taking on
+      and existing matters' ``client_name`` (opposing the same respondent in two
+      matters is same-side representation, not a conflict of interest).
+    - Client name is checked against existing matters' ``opposing_party`` (taking on
       a known opposing party as a client is an adverse conflict, whereas opening
       another matter for an existing firm client is not a self-conflict).
     """
@@ -304,7 +313,7 @@ def scan_matter_party_conflicts(
                 company_id=company_id,
                 exclude_matter_id=exclude_matter_id,
                 query_names=adverse_queries,
-                opposing_only=False,
+                match_column="client_only",
             )
         )
     if cleaned_client:
@@ -314,7 +323,7 @@ def scan_matter_party_conflicts(
                 company_id=company_id,
                 exclude_matter_id=exclude_matter_id,
                 query_names=[cleaned_client],
-                opposing_only=True,
+                match_column="opposing_only",
             )
         )
     return _dedupe_candidates(candidates)

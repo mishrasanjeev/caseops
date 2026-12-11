@@ -43,7 +43,6 @@ from caseops_api.db.models import (  # noqa: E402
     MatterAttachment,
     MatterAttachmentChunk,
     MatterClientAssignment,
-    MatterComplianceExtractionRun,
     MatterComplianceItem,
     MatterCourtOrder,
     MatterHearing,

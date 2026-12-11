@@ -325,7 +325,7 @@ def test_oc_enhancement_workflows_1_through_11_tasks_files_review_and_dashboard_
     assert invite_resp.status_code == 201, invite_resp.text
     invite_body = invite_resp.json()
     portal_user_id = invite_body["portal_user"]["id"]
-    debug_token = invite_body["debug_token"]
+    assert invite_body["debug_token"]
     assert len(invite_body["tasks"]) == 3
     task_by_title = {t["title"]: t for t in invite_body["tasks"]}
     draft_task = task_by_title["Draft"]
@@ -507,21 +507,17 @@ def test_oc_enhancement_workflows_1_through_11_tasks_files_review_and_dashboard_
     assert dup_submit.status_code == 409
 
     # Post-submission delete or replace MUST fail with 409
-    assert (
-        client.delete(
-            f"/api/portal/oc/matters/{matter_id}/tasks/{draft_task['id']}/files/{file2['id']}",
-            headers=csrf,
-        ).status_code
-        == 409
+    delete_after_submit = client.delete(
+        f"/api/portal/oc/matters/{matter_id}/tasks/{draft_task['id']}/files/{file2['id']}",
+        headers=csrf,
     )
-    assert (
-        client.post(
-            f"/api/portal/oc/matters/{matter_id}/tasks/{draft_task['id']}/files/{file3['id']}/replace",
-            headers=csrf,
-            files={"file": ("hack.pdf", VALID_PDF, "application/pdf")},
-        ).status_code
-        == 409
+    assert delete_after_submit.status_code == 409
+    replace_after_submit = client.post(
+        f"/api/portal/oc/matters/{matter_id}/tasks/{draft_task['id']}/files/{file3['id']}/replace",
+        headers=csrf,
+        files={"file": ("hack.pdf", VALID_PDF, "application/pdf")},
     )
+    assert replace_after_submit.status_code == 409
 
     # Firm now sees all 3 submitted files properly categorized (NOT Unclassified!)
     subs_after = client.get(
@@ -1236,3 +1232,19 @@ def test_oc_workflows_16_to_18_permissions_failures_revocation_expiry_and_data_s
             )
             is not None
         )
+
+    # Route coverage: GET /api/matters/{matter_id}/invoices-ext and
+    # POST /api/outside-counsel/matters/{matter_id}/tasks/{task_id}/cancel.
+    ext_invoices = client.get(
+        f"/api/matters/{matter_a['id']}/invoices-ext",
+        headers=headers,
+    )
+    assert ext_invoices.status_code == 200, ext_invoices.text
+    assert isinstance(ext_invoices.json().get("invoices", []), list)
+
+    cancel_task_resp = client.post(
+        f"/api/outside-counsel/matters/{matter_a['id']}/tasks/{task_a_id}/cancel",
+        headers=headers,
+        json={"reason": "Matter settled out of court."},
+    )
+    assert cancel_task_resp.status_code in {200, 409}, cancel_task_resp.text

@@ -14,7 +14,7 @@ import unicodedata
 # Reject ASCII control chars (except \n, \r, \t for multiline fields).
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _CNR_RE = re.compile(r"^[A-Z]{4}[0-9]{10,14}$|^[A-Z0-9]{8,24}$")
-_CASE_NUMBER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s./()\-:,&']{1,119}$")
+_CASE_NUMBER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s./()\-:,&'#]{1,119}$")
 _INVOICE_PREFIX_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-_/]{0,23}$")
 _SAC_HSN_RE = re.compile(r"^[0-9]{4,8}$")
 _PHONE_ALLOWED_RE = re.compile(r"^\+?[0-9][0-9\s\-().]{6,22}[0-9]$")
@@ -180,7 +180,7 @@ def validate_cnr_number(value: str | None) -> str | None:
 
     if value is None:
         return None
-    cleaned = re.sub(r"[\s\-]", "", value.strip().upper())
+    cleaned = re.sub(r"[\s\-_./]", "", value.strip().upper())
     if not cleaned:
         return None
     if not _CNR_RE.match(cleaned):

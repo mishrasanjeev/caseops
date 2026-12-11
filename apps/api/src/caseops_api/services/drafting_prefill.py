@@ -41,6 +41,7 @@ from caseops_api.services.field_validation import (
     validate_person_or_org_name,
 )
 from caseops_api.services.matter_access import assert_access
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_today
 
@@ -335,6 +336,7 @@ def collect_matter_prefill_context(
         .where(
             MatterClientAssignment.matter_id == matter.id,
             Client.company_id == context.company.id,
+            visible_clients_filter(session, context=context),
         )
         .order_by(
             MatterClientAssignment.is_primary.desc(),
@@ -353,6 +355,7 @@ def collect_matter_prefill_context(
             .where(
                 Client.company_id == context.company.id,
                 Client.name == matter.client_name.strip(),
+                visible_clients_filter(session, context=context),
             )
             .limit(1)
         )

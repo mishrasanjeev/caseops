@@ -1638,16 +1638,51 @@ def _sanitize_email_html(raw_html: str | None) -> str | None:
     return cleaned or None
 
 
+class _PlainTextEmailExtractor(HTMLParser):
+    """Extract readable plain text from email HTML without regex tag filtering."""
+
+    _SKIP_TAGS = frozenset({"script", "style", "head"})
+    _BLOCK_BREAK_TAGS = frozenset(
+        {"p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote"}
+    )
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in self._SKIP_TAGS:
+            self._skip_depth += 1
+        elif self._skip_depth == 0 and lower == "br":
+            self._parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower in self._SKIP_TAGS:
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+        elif self._skip_depth == 0 and lower in self._BLOCK_BREAK_TAGS:
+            self._parts.append("\n\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0:
+            self._parts.append(data)
+
+    def plain_text(self) -> str:
+        text = "".join(self._parts)
+        text = re.sub(r"\r\n?", "\n", text)
+        return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 def _html_to_plain_text(raw_html: str | None) -> str | None:
     if not raw_html or not raw_html.strip():
         return None
-    cleaned = re.sub(r"(?is)<(?:script|style|head)[^>]*>.*?</(?:script|style|head)>", "", raw_html)
-    cleaned = re.sub(r"(?i)<\s*br\s*/?\s*>", "\n", cleaned)
-    cleaned = re.sub(r"(?i)</\s*(?:p|div|li|tr|h[1-6]|blockquote)\s*>", "\n\n", cleaned)
-    cleaned = re.sub(r"(?s)<[^>]+>", "", cleaned)
-    cleaned = html.unescape(cleaned)
-    cleaned = re.sub(r"\r\n?", "\n", cleaned)
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    parser = _PlainTextEmailExtractor()
+    parser.feed(raw_html[: _MAX_PREVIEW_BODY_CHARS * 4])
+    parser.close()
+    cleaned = parser.plain_text()
     return cleaned[:_MAX_PREVIEW_BODY_CHARS] or None
 
 
@@ -2858,6 +2893,7 @@ def _parse_gmail_date(date_header: str | None, internal_date: Any = None) -> dat
                 return parsed.replace(tzinfo=UTC)
             return parsed.astimezone(UTC)
         except (TypeError, ValueError, IndexError):
+            # Ignore malformed RFC-2822 Date header and fall back to internalDate.
             pass
     if internal_date is not None:
         try:
@@ -2865,6 +2901,7 @@ def _parse_gmail_date(date_header: str | None, internal_date: Any = None) -> dat
             if millis > 0:
                 return datetime.fromtimestamp(millis / 1000.0, tz=UTC)
         except (TypeError, ValueError, OSError):
+            # Ignore malformed internalDate; caller treats missing timestamp as None.
             pass
     return None
 

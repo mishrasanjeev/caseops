@@ -250,26 +250,20 @@ def test_delegated_team_leader_authority_boundaries_and_replacement(
     assert bad_promote.status_code == 403
 
     # Team Leader A CANNOT edit/delete team, appoint leader, assign matters, or touch team_two
-    assert (
-        client.patch(
-            f"/api/teams/{team_one['id']}",
-            headers=lead_a_headers,
-            json={"name": "Renamed By Lead"},
-        ).status_code
-        == 403
+    rename_denied = client.patch(
+        f"/api/teams/{team_one['id']}",
+        headers=lead_a_headers,
+        json={"name": "Renamed By Lead"},
     )
-    assert (
-        client.delete(f"/api/teams/{team_one['id']}", headers=lead_a_headers).status_code
-        == 403
+    assert rename_denied.status_code == 403
+    delete_denied = client.delete(f"/api/teams/{team_one['id']}", headers=lead_a_headers)
+    assert delete_denied.status_code == 403
+    leader_denied = client.put(
+        f"/api/teams/{team_one['id']}/leader",
+        headers=lead_a_headers,
+        json={"membership_id": colleague["membership_id"]},
     )
-    assert (
-        client.put(
-            f"/api/teams/{team_one['id']}/leader",
-            headers=lead_a_headers,
-            json={"membership_id": colleague["membership_id"]},
-        ).status_code
-        == 403
-    )
+    assert leader_denied.status_code == 403
     assert (
         client.post(
             f"/api/teams/{team_one['id']}/matters/bulk",
@@ -724,14 +718,13 @@ def test_private_retrieval_cache_invalidation_reassign_and_employee_directory(
         private_retrieval._CANDIDATE_CACHE[cache_key] = (datetime.now(UTC), ("proj-1",))
 
     # Enable team scoping -> deleting team_a is blocked until matters are reassigned
-    assert (
-        client.put("/api/teams/scoping", headers=owner_headers, json={"enabled": True}).status_code
-        == 200
-    )
+    enable_scoping = client.put("/api/teams/scoping", headers=owner_headers, json={"enabled": True})
+    assert enable_scoping.status_code == 200
     with private_retrieval._CACHE_LOCK:
         assert cache_key not in private_retrieval._CANDIDATE_CACHE
 
-    assert client.delete(f"/api/teams/{team_a['id']}", headers=owner_headers).status_code == 409
+    delete_blocked = client.delete(f"/api/teams/{team_a['id']}", headers=owner_headers)
+    assert delete_blocked.status_code == 409
 
     # Reassign team_a's matters to team_b -> then delete succeeds!
     reassigned = client.post(

@@ -102,7 +102,8 @@ def _historical_identity_columns(engine):
         prop.key for prop in inspect(User).column_attrs if prop.columns[0].name not in columns
     )
     assert "sessions_valid_after" not in columns
-    # IP document retirement (20261101_0001) postdates this database too.
+    # IP document retirement (20261101_0001) and OC task link (20261210_0002)
+    # postdate this historical database too.
     document_columns = frozenset(
         column["name"] for column in inspect(engine).get_columns("ip_documents")
     )
@@ -112,6 +113,15 @@ def _historical_identity_columns(engine):
         if prop.columns[0].name not in document_columns
     )
     assert "retired_at" in document_absent
+    attachment_columns = frozenset(
+        column["name"] for column in inspect(engine).get_columns("matter_attachments")
+    )
+    attachment_absent = tuple(
+        prop.key
+        for prop in inspect(MatterAttachment).column_attrs
+        if prop.columns[0].name not in attachment_columns
+    )
+    assert "outside_counsel_task_id" in attachment_absent
 
     def historical_reads(state):
         if not state.is_select or state.session.get_bind() is not engine:
@@ -126,6 +136,12 @@ def _historical_identity_columns(engine):
                 loader = Load(entity)
                 for key in document_absent:
                     loader = loader.defer(getattr(IpDocument, key), raiseload=True)
+                options.append(loader)
+                continue
+            if mapper.class_ is MatterAttachment:
+                loader = Load(entity)
+                for key in attachment_absent:
+                    loader = loader.defer(getattr(MatterAttachment, key), raiseload=True)
                 options.append(loader)
                 continue
             if mapper.class_ is User:

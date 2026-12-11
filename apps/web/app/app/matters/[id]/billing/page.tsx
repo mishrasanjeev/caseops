@@ -27,6 +27,7 @@ import { NewTimeEntryDialog } from "@/components/app/NewTimeEntryDialog";
 import { PdfPreviewDialog } from "@/components/document/PdfPreviewDialog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import {
   Card,
   CardContent,
@@ -1090,16 +1091,16 @@ function EditDraftInvoiceDialog({
                   aria-label={`Line ${idx + 1} amount`}
                   data-testid={`edit-draft-line-amount-${idx}`}
                 />
-                <Button
+                <IconButton
                   type="button"
                   size="sm"
                   variant="ghost"
                   disabled={lines.length <= 1}
                   onClick={() => setLines((prev) => prev.filter((row) => row.key !== line.key))}
-                  aria-label={`Remove line ${idx + 1}`}
+                  label={`Remove line ${idx + 1}`}
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                </Button>
+                </IconButton>
               </div>
             ))}
             <div className="text-right text-xs font-medium text-[var(--color-ink-2)]">

@@ -733,7 +733,7 @@ def backfill_predictive_outcomes(
     only_unclassified: bool = True,
 ) -> ClassificationStats:
     excluded_reasons = _empty_excluded_reasons()
-    documents, doc_exclusions = _select_authority_documents_with_diagnostics(
+    documents = _select_authority_documents(
         session,
         forum_level=forum_level,
         court_name=court_name,
@@ -742,9 +742,8 @@ def backfill_predictive_outcomes(
         matter_type=matter_type,
         limit=limit,
         only_unclassified=only_unclassified and not force,
+        excluded_reasons=excluded_reasons,
     )
-    for reason, count in doc_exclusions.items():
-        excluded_reasons[reason] = excluded_reasons.get(reason, 0) + count
 
     matter_orders: list[tuple[MatterCourtOrder, Matter]] = []
     if include_matter_orders and matter_id:
@@ -1419,8 +1418,9 @@ def _select_authority_documents(
     matter_type: str | None,
     limit: int | None,
     only_unclassified: bool,
+    excluded_reasons: dict[str, int] | None = None,
 ) -> list[AuthorityDocument]:
-    docs, _ = _select_authority_documents_with_diagnostics(
+    docs, doc_exclusions = _select_authority_documents_with_diagnostics(
         session,
         forum_level=forum_level,
         court_name=court_name,
@@ -1430,6 +1430,9 @@ def _select_authority_documents(
         limit=limit,
         only_unclassified=only_unclassified,
     )
+    if excluded_reasons is not None:
+        for reason, count in doc_exclusions.items():
+            excluded_reasons[reason] = excluded_reasons.get(reason, 0) + count
     return docs
 
 

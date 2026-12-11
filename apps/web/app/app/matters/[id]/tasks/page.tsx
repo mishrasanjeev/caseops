@@ -16,6 +16,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import {
   Card,
   CardContent,
@@ -909,29 +910,29 @@ function TaskRow({
         </div>
         {!cancelled && !isDisposed ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button
+            <IconButton
               type="button"
               size="sm"
               variant="outline"
               onClick={onEdit}
               disabled={busy}
-              aria-label={`Edit task ${task.title}`}
+              label={`Edit task ${task.title}`}
               data-testid={`matter-task-edit-${task.id}`}
             >
               <Pencil className="h-3.5 w-3.5" aria-hidden />
-            </Button>
-            <Button
+            </IconButton>
+            <IconButton
               type="button"
               size="sm"
               variant="outline"
               onClick={onDelete}
               disabled={busy}
-              aria-label={`Delete task ${task.title}`}
+              label={`Delete task ${task.title}`}
               className="border-red-200 text-red-700 hover:border-red-300 hover:text-red-800"
               data-testid={`matter-task-delete-${task.id}`}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden />
-            </Button>
+            </IconButton>
             <Button size="sm" variant="outline" onClick={onToggle} disabled={busy}>
               {completed ? (
                 <RotateCcw className="h-4 w-4" aria-hidden />

@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { ClientPicker } from "@/components/clients/ClientPicker";
 import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import {
   Dialog,
   DialogContent,
@@ -972,16 +973,18 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                         data-testid="new-matter-selected-tag"
                       >
                         {tag.name}
-                        <button
-                          type="button"
-                          aria-label={`Remove ${tag.name}`}
-                          className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
-                          onClick={() =>
-                            setSelectedTagIds((prev) => prev.filter((id) => id !== tag.id))
-                          }
-                        >
-                          <X className="h-3 w-3" aria-hidden />
-                        </button>
+                        <Tooltip label={`Remove ${tag.name}`}>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${tag.name}`}
+                            className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
+                            onClick={() =>
+                              setSelectedTagIds((prev) => prev.filter((id) => id !== tag.id))
+                            }
+                          >
+                            <X className="h-3 w-3" aria-hidden />
+                          </button>
+                        </Tooltip>
                       </li>
                     );
                   })}
@@ -992,16 +995,18 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                       data-testid="new-matter-selected-tag"
                     >
                       {tagName}
-                      <button
-                        type="button"
-                        aria-label={`Remove ${tagName}`}
-                        className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
-                        onClick={() =>
-                          setCustomTags((prev) => prev.filter((name) => name !== tagName))
-                        }
-                      >
-                        <X className="h-3 w-3" aria-hidden />
-                      </button>
+                      <Tooltip label={`Remove ${tagName}`}>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${tagName}`}
+                          className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
+                          onClick={() =>
+                            setCustomTags((prev) => prev.filter((name) => name !== tagName))
+                          }
+                        >
+                          <X className="h-3 w-3" aria-hidden />
+                        </button>
+                      </Tooltip>
                     </li>
                   ))}
                 </ul>

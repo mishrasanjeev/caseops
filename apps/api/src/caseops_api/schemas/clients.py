@@ -87,7 +87,6 @@ GSTIN_RULE = "15 characters: a 2-digit state code, then 13 letters or digits"
 class _ClientValidatedFields(BaseModel):
     @field_validator(
         "primary_contact_name",
-        "primary_contact_email",
         "primary_contact_phone",
         "address_line_1",
         "address_line_2",
@@ -140,7 +139,7 @@ class _ClientValidatedFields(BaseModel):
         if value is None:
             return None
         if isinstance(value, str):
-            return validate_email_address(value, field_label="Email", required=False)
+            return validate_email_address(value, field_label="Email", required=True)
         return value
 
     @field_validator("primary_contact_phone", check_fields=False)

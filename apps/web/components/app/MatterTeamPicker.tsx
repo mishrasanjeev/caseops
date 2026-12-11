@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Dialog,
@@ -457,15 +458,15 @@ function MatterSharedTeamsDialog({
                           </option>
                         ))}
                       </select>
-                      <Button
+                      <IconButton
                         type="button"
                         size="sm"
                         variant="ghost"
-                        aria-label={`Remove ${grant.team_name} access`}
+                        label={`Remove ${grant.team_name} access`}
                         onClick={() => setRevokingGrant(grant)}
                       >
                         <Trash2 className="h-4 w-4" aria-hidden />
-                      </Button>
+                      </IconButton>
                     </div>
                   </li>
                 ))}

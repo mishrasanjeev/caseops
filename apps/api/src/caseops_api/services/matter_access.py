@@ -313,6 +313,8 @@ def assert_access(
         )
 
     if required_level != "view":
+        if _is_owner(context) or context.membership.role == MembershipRole.ADMIN:
+            return
         actual = effective_matter_access_level(session, context, resolved)
         if actual is None:
             record_from_context(

@@ -23,10 +23,11 @@ from datetime import UTC, datetime
 from io import BytesIO
 from uuid import uuid4
 
+import httpx
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
 from caseops_api.core.settings import get_settings
@@ -429,6 +430,18 @@ def list_matter_communication_timeline(
     attachments = list(
         session.scalars(
             select(MatterAttachment)
+            .options(
+                load_only(
+                    MatterAttachment.id,
+                    MatterAttachment.original_filename,
+                    MatterAttachment.content_type,
+                    MatterAttachment.size_bytes,
+                    MatterAttachment.document_type,
+                    MatterAttachment.uploaded_by_membership_id,
+                    MatterAttachment.submitted_by_portal_user_id,
+                    MatterAttachment.created_at,
+                )
+            )
             .where(MatterAttachment.matter_id == matter.id)
             .order_by(MatterAttachment.created_at.desc(), MatterAttachment.id.desc())
             .limit(_TIMELINE_LIMIT)
@@ -1505,6 +1518,54 @@ def preview_matter_email(
     return result
 
 
+def _send_via_sendgrid_with_attachments(
+    *,
+    to_email: str,
+    recipient_name: str | None,
+    subject: str,
+    body_text: str,
+    attachments: list[dict[str, str]],
+    custom_args: dict[str, str] | None = None,
+) -> tuple[bool, str | None, str | None]:
+    """SendGrid v3 dispatch for matter compose emails carrying explicit attachments (BUG-074)."""
+    settings = get_settings()
+    if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
+        return False, None, "sendgrid_not_configured"
+
+    to_block: dict[str, str] = {"email": to_email}
+    if recipient_name:
+        to_block["name"] = recipient_name
+    payload: dict[str, object] = {
+        "personalizations": [
+            {
+                "to": [to_block],
+                **({"custom_args": custom_args} if custom_args else {}),
+            }
+        ],
+        "from": {
+            "email": settings.sendgrid_sender_email,
+            "name": settings.sendgrid_sender_name,
+        },
+        "subject": subject,
+        "content": [
+            {"type": "text/plain", "value": body_text},
+        ],
+        "attachments": attachments,
+    }
+    response = httpx.post(
+        "https://api.sendgrid.com/v3/mail/send",
+        headers={
+            "Authorization": f"Bearer {settings.sendgrid_api_key}",
+            "Content-Type": "application/json",
+        },
+        json=payload,
+        timeout=20,
+    )
+    if response.status_code in (200, 202):
+        return True, response.headers.get("X-Message-Id"), None
+    return False, None, f"sendgrid_http_{response.status_code}: {response.text[:240]}"
+
+
 def send_matter_email(
     session: Session,
     *,
@@ -1627,15 +1688,21 @@ def send_matter_email(
     if session.in_transaction():
         session.rollback()
 
-    send_kwargs: dict[str, object] = {
-        "to_email": recipient_email,
-        "recipient_name": recipient_name,
-        "subject": rendered_subject,
-        "body_text": rendered_body,
-    }
     if sendgrid_attachments:
-        send_kwargs["attachments"] = sendgrid_attachments
-    success, message_id, error = _send_via_sendgrid(**send_kwargs)
+        success, message_id, error = _send_via_sendgrid_with_attachments(
+            to_email=recipient_email,
+            recipient_name=recipient_name,
+            subject=rendered_subject,
+            body_text=rendered_body,
+            attachments=sendgrid_attachments,
+        )
+    else:
+        success, message_id, error = _send_via_sendgrid(
+            to_email=recipient_email,
+            recipient_name=recipient_name,
+            subject=rendered_subject,
+            body_text=rendered_body,
+        )
 
     # Phase 2: re-load/lock the matter in a short write transaction and always
     # persist the delivery receipt so an already-dispatched email is never lost

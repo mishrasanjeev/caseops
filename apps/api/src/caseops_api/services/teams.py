@@ -1462,12 +1462,23 @@ def add_team_member(
         company_id=context.company.id,
         membership_ids={context.membership.id, membership_id},
     )
-    actor, is_manager = _assert_active_locked_team_member_actor(
-        session,
-        memberships,
-        context=context,
-        team_id=team_id,
-    )
+    locked_actor = memberships.get(context.membership.id)
+    if (
+        locked_actor is not None
+        and locked_actor.is_active
+        and locked_actor.user is not None
+        and locked_actor.user.is_active
+        and membership_has_capability(session, locked_actor, "teams:manage")
+    ):
+        actor = _assert_active_locked_actor(session, memberships, context=context)
+        is_manager = True
+    else:
+        actor, is_manager = _assert_active_locked_team_member_actor(
+            session,
+            memberships,
+            context=context,
+            team_id=team_id,
+        )
     if not is_manager and is_lead:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

@@ -50,7 +50,7 @@ def _fingerprint(
         }
         if template
         else None,
-        "request": payload.model_dump(mode="json", exclude={"preview_token"}),
+        "request": payload.model_dump(mode="json", exclude={"preview_token", "attachment_ids"}),
         "attachments": attachments or [],
         "rendered": {
             "subject": rendered.subject,

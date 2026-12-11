@@ -1569,6 +1569,7 @@ def _scan_ephemeral_drive_bytes(content: bytes, *, filename: str) -> None:
             try:
                 os.unlink(tmp_path)
             except OSError:
+                # Best-effort cleanup of the ephemeral preview temp file.
                 pass
 
 

@@ -570,6 +570,21 @@
         }
       ],
       "remaining_work": "Published-edition source units admitted in the candidate and reproduce from pinned PDF bytes. Fresh candidate Docker/browser acceptance and relevant-date applicability/source-pack reconciliation remain open."
+    },
+    {
+      "statute_id": "industrial-disputes-1947",
+      "title": "Industrial Disputes Act, 1947",
+      "source_candidates": [
+        {
+          "url": "https://www.indiacode.nic.in/handle/123456789/2793",
+          "checked_at": "2026-12-10T00:00:00+00:00",
+          "status": "official_listing_identified",
+          "sha256": null,
+          "bytes": null,
+          "error": null
+        }
+      ],
+      "remaining_work": "Added to catalogue for BUG-090 labour/retrenchment reference coverage; retained official India Code PDF bytes and section-level verification remain pending."
     }
   ],
   "additional_required_sources": [

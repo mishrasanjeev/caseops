@@ -26,6 +26,7 @@ import { OAuthCallbackNotice } from "@/components/app/OAuthCallbackNotice";
 import { DocxViewer } from "@/components/document/DocxViewer";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { IconButton } from "@/components/ui/IconButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import {
   Dialog,
@@ -462,27 +463,29 @@ function DrivePreviewDialog({
                   data-testid="drive-preview-image"
                 >
                   <div className="flex items-center justify-end gap-1">
-                    <Button
+                    <IconButton
                       type="button"
                       size="sm"
                       variant="ghost"
+                      label="Zoom out"
                       disabled={imageZoom <= 0.5}
                       onClick={() => setImageZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
                     >
                       <ZoomOut className="h-4 w-4" aria-hidden />
-                    </Button>
+                    </IconButton>
                     <span className="w-12 text-center text-xs tabular-nums">
                       {Math.round(imageZoom * 100)}%
                     </span>
-                    <Button
+                    <IconButton
                       type="button"
                       size="sm"
                       variant="ghost"
+                      label="Zoom in"
                       disabled={imageZoom >= 2.5}
                       onClick={() => setImageZoom((z) => Math.min(2.5, +(z + 0.25).toFixed(2)))}
                     >
                       <ZoomIn className="h-4 w-4" aria-hidden />
-                    </Button>
+                    </IconButton>
                   </div>
                   <div className="flex max-h-[60vh] items-center justify-center overflow-auto rounded bg-white p-4">
                     {/* eslint-disable-next-line @next/next/no-img-element */}

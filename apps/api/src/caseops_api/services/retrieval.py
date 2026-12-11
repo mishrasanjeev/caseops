@@ -20,7 +20,7 @@ _LEGAL_ABBREVIATION_RE = re.compile(
     re.IGNORECASE,
 )
 _ABBREV_PLACEHOLDER = "\u0007"
-_CLEAN_PUNCTUATION = frozenset(".,;:()-'/&[]\"%—–₹।॥،؛؟’‘“”")
+_CLEAN_PUNCTUATION = frozenset(".,;:()-'/&%—–₹।॥،؛؟’‘“”")
 STOPWORDS = {
     "a",
     "an",
@@ -473,13 +473,44 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return dot / (math.sqrt(norm_a) * math.sqrt(norm_b))
 
 
+def _reflow_prose_newlines(content: str) -> str:
+    """Reflow hard-wrapped prose PDF lines without merging metadata/JSON or headings."""
+    lines = content.splitlines()
+    if len(lines) <= 1:
+        return content
+    out: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            out.append("")
+            continue
+        if out and out[-1]:
+            prev = out[-1]
+            prev_is_meta = prev.startswith(("[", "{")) or prev.endswith(("]", "}"))
+            curr_is_meta = stripped.startswith(("[", "{"))
+            prev_ends_sentence = prev[-1] in ".!?।॥۔" and not _LEGAL_ABBREVIATION_RE.search(
+                prev.rsplit(" ", 1)[-1]
+            )
+            # Only reflow when previous line looks like a wrapped prose line,
+            # not a short standalone title/heading or a structured metadata line.
+            if (
+                not prev_is_meta
+                and not curr_is_meta
+                and not prev_ends_sentence
+                and len(prev) >= 35
+            ):
+                out[-1] = f"{prev} {stripped}"
+                continue
+        out.append(stripped)
+    return "\n\n".join(out)
+
+
 def _split_sentences(content: str) -> list[str]:
     """Split judgment text into complete sentences without breaking on legal abbreviations
     or hard-wrapped single PDF newlines (BUG-084)."""
     if not content or not content.strip():
         return []
-    # Reflow single PDF line breaks into spaces while keeping paragraph breaks.
-    reflowed = _SINGLE_NEWLINE_PATTERN.sub(" ", content)
+    reflowed = _reflow_prose_newlines(content)
     # Protect legal abbreviation periods so "v.", "Sec.", "No.", "Cr.P.C.",
     # "Hon'ble", "Ors.", "Ltd.", "Pvt.", "1." never split a sentence mid-phrase.
     protected = _LEGAL_ABBREVIATION_RE.sub(
@@ -502,7 +533,7 @@ def _best_snippet(
     semantic_terms: list[str],
     max_chars: int = 550,
 ) -> str:
-    """Return a complete 2-3 sentence passage around the best-matching sentence (BUG-084)."""
+    """Return a complete sentence (or 2-3 sentence passage for long judgment text, BUG-084)."""
     segments = _split_sentences(content)
     if not segments:
         return _preview(content, limit=max_chars)
@@ -526,14 +557,20 @@ def _best_snippet(
             best_score = score
             best_idx = idx
 
-    # Build a complete 2-3 sentence passage ending cleanly at a sentence boundary.
-    passage_parts = [segments[best_idx]]
-    current_len = len(passage_parts[0])
+    best_segment = segments[best_idx]
+    # Keep short summaries (<= 260 chars total) and structured JSON metadata lines
+    # as their exact single matched segment; expand multi-sentence judgment bodies
+    # into a complete 2-3 sentence passage ending cleanly at a sentence boundary.
+    if len(content.strip()) <= 260 or best_segment.startswith(("[", "{")):
+        return _preview(best_segment, limit=max_chars)
+
+    passage_parts = [best_segment]
+    current_len = len(best_segment)
     # Expand forward first (up to 2 additional sentences) while staying under max_chars.
     next_idx = best_idx + 1
     while next_idx < len(segments) and len(passage_parts) < 3:
         candidate = segments[next_idx]
-        if current_len + 1 + len(candidate) > max_chars:
+        if candidate.startswith(("[", "{")) or current_len + 1 + len(candidate) > max_chars:
             break
         passage_parts.append(candidate)
         current_len += 1 + len(candidate)
@@ -541,7 +578,10 @@ def _best_snippet(
     # If the passage is still short and there is a preceding sentence, include it for context.
     if current_len < 220 and best_idx > 0 and len(passage_parts) < 3:
         prev_candidate = segments[best_idx - 1]
-        if len(prev_candidate) + 1 + current_len <= max_chars:
+        if (
+            not prev_candidate.startswith(("[", "{"))
+            and len(prev_candidate) + 1 + current_len <= max_chars
+        ):
             passage_parts.insert(0, prev_candidate)
 
     return _preview(" ".join(passage_parts), limit=max_chars)

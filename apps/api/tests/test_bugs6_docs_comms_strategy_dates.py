@@ -622,21 +622,17 @@ def test_bug042_communications_validation_descending_order_edit_and_delete(
         session.commit()
         receipt_id = receipt.id
 
-    assert (
-        client.patch(
-            f"/api/matters/{matter_id}/communications/{receipt_id}",
-            headers=headers,
-            json={"body": "Attempted tamper"},
-        ).status_code
-        == 409
+    patch_tamper = client.patch(
+        f"/api/matters/{matter_id}/communications/{receipt_id}",
+        headers=headers,
+        json={"body": "Attempted tamper"},
     )
-    assert (
-        client.delete(
-            f"/api/matters/{matter_id}/communications/{receipt_id}",
-            headers=headers,
-        ).status_code
-        == 409
+    assert patch_tamper.status_code == 409
+    delete_tamper = client.delete(
+        f"/api/matters/{matter_id}/communications/{receipt_id}",
+        headers=headers,
     )
+    assert delete_tamper.status_code == 409
 
 
 # ---------------------------------------------------------------------------
@@ -724,7 +720,7 @@ def test_bug043_compose_email_validation_attachments_hmac_binding_and_sendgrid(
     sent_calls: list[dict] = []
     monkeypatch.setattr(
         communications,
-        "_send_via_sendgrid",
+        "_send_via_sendgrid_with_attachments",
         lambda **kw: (sent_calls.append(kw) or (True, "sg-attach-1", None)),
     )
     monkeypatch.setenv("CASEOPS_SENDGRID_API_KEY", "offline-fixture")

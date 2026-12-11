@@ -78,13 +78,11 @@ from caseops_api.db.models import (
     LegalWorkingCalendar,
     LegalWorkingCalendarVersion,
     Matter,
-    MatterAttachment,
     MatterDeadline,
     MatterPortalGrant,
     MatterTask,
     PlatformAdminAuditEvent,
     PortalUser,
-    Team,
     User,
 )
 from caseops_api.db.session import get_engine
@@ -195,13 +193,24 @@ def _seed_firm(session: Session, label: str, *, task_status: str = "done") -> di
         user_id=user2.id,
         role="member",
     )
-    team = Team(
-        id=str(uuid4()),
-        company_id=company.id,
-        name=f"Litigation {label} {suffix}",
-        slug=f"lit-{label.lower()}-{suffix}",
-    )
-    session.add_all([owner_m, deletable_m, team])
+    team_id = str(uuid4())
+    session.add_all([owner_m, deletable_m])
+    session.flush()
+    team_cols = {col["name"] for col in inspect(session.get_bind()).get_columns("teams")}
+    team_values: dict[str, object] = {
+        "id": team_id,
+        "company_id": company.id,
+        "name": f"Litigation {label} {suffix}",
+        "slug": f"lit-{label.lower()}-{suffix}",
+        "kind": "team",
+        "is_active": True,
+        "created_at": now,
+        "updated_at": now,
+    }
+    team_values = {k: v for k, v in team_values.items() if k in team_cols}
+    cols_sql = ", ".join(team_values.keys())
+    params_sql = ", ".join(f":{k}" for k in team_values.keys())
+    session.execute(text(f"INSERT INTO teams ({cols_sql}) VALUES ({params_sql})"), team_values)
     session.flush()
 
     matter = Matter(
@@ -213,7 +222,7 @@ def _seed_firm(session: Session, label: str, *, task_status: str = "done") -> di
         forum_level="high_court",
         status="active",
         is_active=True,
-        team_id=team.id,
+        team_id=team_id,
         assignee_membership_id=deletable_m.id,
         next_hearing_updated_by_membership_id=deletable_m.id,
     )
@@ -238,15 +247,32 @@ def _seed_firm(session: Session, label: str, *, task_status: str = "done") -> di
     session.add_all([matter, docket, portal_user])
     session.flush()
 
-    attachment = MatterAttachment(
-        id=str(uuid4()),
-        matter_id=matter.id,
-        original_filename=f"filing-{label.lower()}.pdf",
-        content_type="application/pdf",
-        size_bytes=1024,
-        sha256_hex="a" * 64,
-        storage_key=f"wave3d/{label.lower()}/{suffix}/filing.pdf",
+    attachment_id = str(uuid4())
+    att_cols = {
+        col["name"] for col in inspect(session.get_bind()).get_columns("matter_attachments")
+    }
+    att_values: dict[str, object] = {
+        "id": attachment_id,
+        "matter_id": matter.id,
+        "original_filename": f"filing-{label.lower()}.pdf",
+        "content_type": "application/pdf",
+        "size_bytes": 1024,
+        "sha256_hex": "a" * 64,
+        "storage_key": f"wave3d/{label.lower()}/{suffix}/filing.pdf",
+        "document_type": "other",
+        "processing_status": "uploaded",
+        "lifecycle_stage": "intake",
+        "native_local_processing_only": False,
+        "created_at": now,
+    }
+    att_values = {k: v for k, v in att_values.items() if k in att_cols}
+    att_cols_sql = ", ".join(att_values.keys())
+    att_params_sql = ", ".join(f":{k}" for k in att_values.keys())
+    session.execute(
+        text(f"INSERT INTO matter_attachments ({att_cols_sql}) VALUES ({att_params_sql})"),
+        att_values,
     )
+    session.flush()
     deadline = MatterDeadline(
         id=str(uuid4()),
         company_id=company.id,
@@ -268,14 +294,14 @@ def _seed_firm(session: Session, label: str, *, task_status: str = "done") -> di
         owner_membership_id=deletable_m.id,
         created_by_membership_id=owner_m.id,
     )
-    session.add_all([attachment, deadline, task])
+    session.add_all([deadline, task])
     session.flush()
 
     doc_job = DocumentProcessingJob(
         id=str(uuid4()),
         company_id=company.id,
         target_type="matter_attachment",
-        attachment_id=attachment.id,
+        attachment_id=attachment_id,
         action="extract_text",
         requested_by_membership_id=deletable_m.id,
     )
@@ -422,11 +448,11 @@ def _seed_firm(session: Session, label: str, *, task_status: str = "done") -> di
         "company_id": company.id,
         "owner_membership_id": owner_m.id,
         "deletable_membership_id": deletable_m.id,
-        "team_id": team.id,
+        "team_id": team_id,
         "matter_id": matter.id,
         "docket_id": docket.id,
         "portal_user_id": portal_user.id,
-        "attachment_id": attachment.id,
+        "attachment_id": attachment_id,
         "deadline_id": deadline.id,
         "task_id": task.id,
         "doc_job_id": doc_job.id,

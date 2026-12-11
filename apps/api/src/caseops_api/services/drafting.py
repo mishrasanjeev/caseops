@@ -772,18 +772,27 @@ def _collect_matter_generation_context(
         for hearing in recent_hearings
     ]
 
-    attachments = list(
+    from caseops_api.db.models import DraftingDataExtractionField
+
+    extracted_attachment_ids = set(
         session.scalars(
-            select(MatterAttachment)
-            .where(
-                MatterAttachment.matter_id == matter.id,
-                MatterAttachment.removed_at.is_(None),
-                MatterAttachment.native_local_processing_only.is_(False),
-                MatterAttachment.processing_status == DocumentProcessingStatus.INDEXED,
+            select(DraftingDataExtractionField.source_attachment_id).where(
+                DraftingDataExtractionField.company_id == context.company.id,
+                DraftingDataExtractionField.matter_id == matter.id,
+                DraftingDataExtractionField.source_attachment_id.is_not(None),
             )
-            .order_by(MatterAttachment.created_at.desc())
-            .limit(4)
         ).all()
+    )
+    att_stmt = select(MatterAttachment).where(
+        MatterAttachment.matter_id == matter.id,
+        MatterAttachment.removed_at.is_(None),
+        MatterAttachment.native_local_processing_only.is_(False),
+        MatterAttachment.processing_status == DocumentProcessingStatus.INDEXED,
+    )
+    if extracted_attachment_ids:
+        att_stmt = att_stmt.where(MatterAttachment.id.notin_(extracted_attachment_ids))
+    attachments = list(
+        session.scalars(att_stmt.order_by(MatterAttachment.created_at.desc()).limit(4)).all()
     )
     doc_excerpts: list[dict[str, str]] = []
     for att in attachments:
@@ -930,6 +939,7 @@ def _compute_missing_facts(
                     continue
                 missing.append(f"{spec.label} ({spec.name})")
         except ValueError:
+            # Custom or legacy template types outside DraftTemplateType skip schema-field checks.
             pass
     else:
         if not _has_value(ctx.get("client_name") or getattr(matter, "client_name", None)):
@@ -1074,7 +1084,7 @@ def _build_messages(
     )
 
     parts: list[str] = [_STATUTE_GUIDANCE, ""]
-    parts.append("=== MATTER RECORD (verified facts — use directly, never replace with blanks) ===")
+    parts.append("=== MATTER RECORD (only source of facts) ===")
     parts.append(f"Matter: {matter.title} ({matter.matter_code})")
     parts.append(f"Practice area: {matter.practice_area}")
     parts.append(f"Forum: {matter.forum_level}")
@@ -1090,8 +1100,8 @@ def _build_messages(
     if matter.description:
         parts.append(f"Background: {matter.description}")
     parts.append(
-        "(Populate every recorded fact above directly in the body; only flag "
-        "genuinely absent particulars for clarification.)"
+        "(Any fact not listed above is unavailable — populate every recorded fact above "
+        "directly in the body and only flag genuinely absent particulars for clarification.)"
     )
 
     # BUG-112: Client, Advocate/Firm, Orders, Hearings & Indexed Source Document Excerpts.
@@ -2488,7 +2498,7 @@ def generate_draft_version(
     try:
         resolved_profile = resolve_profile(
             explicit_key=effective_profile_key or None,
-            court_name=matter.court_name,
+            court_name=getattr(matter, "court_name", None),
         )
     except ValueError as exc:
         raise HTTPException(

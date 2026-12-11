@@ -373,7 +373,6 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
             "retrenchment",
             "retrench",
             "notice pay",
-            "notice period",
             "wrongful termination",
             "illegal termination",
             "termination of service",
@@ -397,7 +396,28 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
             "fired",
         ),
     )
-    if labour_context and (termination_context or "notice" in lower or "remed" in lower):
+    employment_dispute_signal = _contains_any(
+        lower,
+        (
+            "notice pay",
+            "notice period",
+            "retrench",
+            "reinstatement",
+            "back wages",
+            "domestic enquiry",
+            "domestic inquiry",
+            "industrial dispute",
+            "industrial disputes",
+            "labour court",
+            "labor court",
+            "wrongful termination",
+            "illegal termination",
+            "termination of service",
+            "termination of employment",
+            "shops and establishments",
+        ),
+    )
+    if labour_context and (termination_context or employment_dispute_signal):
         if termination_context:
             _append_unique(key_facts, "termination or retrenchment of employee", limit=6)
         if _contains_any(lower, ("notice", "notice period", "notice pay")):

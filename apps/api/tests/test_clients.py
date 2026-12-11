@@ -55,7 +55,8 @@ def _mk_matter(client: TestClient, token: str, code: str = "CL-001") -> dict:
     return activate.json()
 
 
-def _mk_client(client: TestClient, token: str, **overrides) -> dict:
+def _mk_client(client: TestClient, token: str, **overrides):
+    requested_kyc = overrides.pop("kyc_status", None)
     body = {
         "name": "Acme Industries Pvt Ltd",
         "client_type": "corporate",
@@ -64,9 +65,19 @@ def _mk_client(client: TestClient, token: str, **overrides) -> dict:
         "primary_contact_phone": "+91 98765 43210",
         "city": "Bengaluru",
     } | overrides
+    if requested_kyc is not None and requested_kyc != "verified":
+        body["kyc_status"] = requested_kyc
     resp = client.post(
         "/api/clients/", headers=auth_headers(token), json=body,
     )
+    if requested_kyc == "verified" and resp.status_code == 200:
+        cid = resp.json()["id"]
+        with get_session_factory()() as session:
+            row = session.get(Client, cid)
+            assert row is not None
+            row.kyc_status = "verified"
+            session.commit()
+        return client.get(f"/api/clients/{cid}", headers=auth_headers(token))
     return resp
 
 

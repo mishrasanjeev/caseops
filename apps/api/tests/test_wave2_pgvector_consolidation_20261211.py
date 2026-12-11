@@ -610,6 +610,13 @@ def test_pg17_migration_schema_constraint_hnsw_and_historical_guard(
                 )
                 assert "embedding_vector IS NULL" in str(constraint_def)
 
+            # Downgrade from TARGET_REVISION refuses before any DDL.
+            with pytest.raises(RuntimeError, match="restore-forward only"):
+                command.downgrade(config, PARENT_REVISION)
+            with engine.connect() as conn:
+                version = conn.scalar(text("SELECT version_num FROM alembic_version"))
+                assert version == TARGET_REVISION
+
             # Upgrade to head so live ORM models match the database before runtime checks.
             command.upgrade(config, "head")
 
@@ -651,13 +658,6 @@ def test_pg17_migration_schema_constraint_hnsw_and_historical_guard(
                         },
                     )
                 session.rollback()
-
-            # Downgrade refuses before any DDL.
-            with pytest.raises(RuntimeError, match="restore-forward only"):
-                command.downgrade(config, PARENT_REVISION)
-            with engine.connect() as conn:
-                version = conn.scalar(text("SELECT version_num FROM alembic_version"))
-                assert version == TARGET_REVISION
         finally:
             clear_engine_cache()
 

@@ -2145,6 +2145,7 @@ def _get_matter_model(
     load_locked_children: bool = True,
     include_attachment_chunks: bool = False,
     refresh_existing: bool = False,
+    required_access_level: str | None = None,
 ) -> Matter:
     if lock_for_update and lock_for_share:
         raise ValueError("Matter lock cannot be both exclusive and shared.")
@@ -2170,12 +2171,13 @@ def _get_matter_model(
         )
     if not matter:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Matter not found.")
+    effective_level = required_access_level or ("edit" if lock_for_update else "view")
     assert_access(
         session,
         context=context,
         matter=matter,
         commit_denial=commit_access_denial,
-        required_level="edit" if lock_for_update else "view",
+        required_level=effective_level,
     )
     if (lock_for_update or lock_for_share) and load_locked_children:
         # The row lock is already held. Populate relationships in a separate,
