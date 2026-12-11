@@ -76,8 +76,7 @@ describe("PageHeader", () => {
 describe("StatusBadge", () => {
   it("shows a square marker beside the word, never a filled pill", () => {
     render(<StatusBadge status="active" />);
-    // The word is the status as stored; CSS capitalises it.
-    const word = screen.getByText("active");
+    const word = screen.getByText("Active");
     expect(word.className).not.toMatch(/rounded-full|(^| )bg-/);
     const marker = word.querySelector("[aria-hidden]") ?? word.parentElement?.querySelector("[aria-hidden]");
     expect(marker).not.toBeNull();
@@ -87,7 +86,7 @@ describe("StatusBadge", () => {
   it("never signals by colour alone: a live and a finished state differ in marker shape and in word", () => {
     const { rerender, container } = render(<StatusBadge status="active" />);
     const marker = () => container.querySelector("[aria-hidden]")!;
-    expect(screen.getByText("active")).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
     expect(marker().className).toMatch(/(^| )bg-\[var\(--color-success-600\)\]/);
 
     rerender(<StatusBadge status="disposed" />);
