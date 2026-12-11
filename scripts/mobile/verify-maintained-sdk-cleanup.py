@@ -12,8 +12,8 @@ import tempfile
 import time
 import unittest
 
-CATALOGUE_SHA = '88c6c448d3557f0a8df02a17cb0330e8f8c55bf102188e078f9bedacd2dbaed2'
-CATALOGUE_SIZE = 116377
+CATALOGUE_SHA = '532aad72f8b0504bd9bac24df1d416814152066b3b2394263a6fc01b7d918e47'
+CATALOGUE_SIZE = 119980
 FIXTURE_NAME = 'fixtures/runtime_cleanup_controls_test.py'
 FIXTURE_SHA = 'afd9a30be9dbacab080a08c8d44be8f723d69e89cc8b5609aa4e3d3a9a5a1734'
 FIXTURE_SIZE = 27306

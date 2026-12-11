@@ -482,6 +482,14 @@ test('SDK lease explicit maintained selection never falls back to the official w
         assert.ok(keys.every(key => before[key] === after[key] && before[key] === final[key])); return bytes;
       } finally { fs.closeSync(fd); }
     }
+    const cleanupVerifier = sourceBytes('../verify-maintained-sdk-cleanup.py').toString('utf8');
+    for (const [key, file] of [['CATALOGUE', 'source-catalogue.json'], ['FIXTURE', 'fixtures/runtime_cleanup_controls_test.py']]) {
+      const bytes = sourceBytes(file);
+      const hashes = [...cleanupVerifier.matchAll(new RegExp(`^${key}_SHA = '([a-f0-9]{64})'$`, 'gm'))].map(match => match[1]);
+      const sizes = [...cleanupVerifier.matchAll(new RegExp(`^${key}_SIZE = ([0-9]+)$`, 'gm'))].map(match => Number(match[1]));
+      assert.deepEqual(hashes, [sha(bytes)], `SDK_CLEANUP_${key}_SHA_PIN`);
+      assert.deepEqual(sizes, [bytes.length], `SDK_CLEANUP_${key}_SIZE_PIN`);
+    }
     const catalogue = JSON.parse(sourceBytes('source-catalogue.json'));
     assert.equal(catalogue.sourceCount, 54); assert.equal(catalogue.sourceBytes, 860366);
     assert.equal(Object.keys(catalogue.portableSources).length, 54);
