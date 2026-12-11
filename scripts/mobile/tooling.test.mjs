@@ -6415,12 +6415,12 @@ test('IOS-ARCHIVE-04 the separately executed actual CLI fixture retains every lo
 
 function restoreAndroidMaintainedSdkRepository(source) {
   const helper = fs.readFileSync(new URL('./android-maintained-sdk.gradle', import.meta.url));
-  assert.equal(helper.length, 6159, 'EXACT_MAINTAINED_HELPER_EXTENT');
-  assert.equal(createHash('sha256').update(helper).digest('hex'), '808dfb4d284b4e3c434ed1c83289203fd82a573d2aab121308eb8957e7d42440', 'EXACT_REVIEWED_MAINTAINED_HELPER');
+  assert.equal(helper.length, 7838, 'EXACT_MAINTAINED_HELPER_EXTENT');
+  assert.equal(createHash('sha256').update(helper).digest('hex'), '5ceaee8a26d0dc24cdb4188466c44588d521f5732a02cb4d3dab590c0ab88079', 'EXACT_REVIEWED_MAINTAINED_HELPER');
   const registry = fs.readFileSync(new URL('./android-maintained-sdk-generations.json', import.meta.url));
-  assert.equal(registry.length, 1957, 'EXACT_MAINTAINED_REGISTRY_EXTENT');
+  assert.equal(registry.length, 2008, 'EXACT_MAINTAINED_REGISTRY_EXTENT');
   const registrySha = createHash('sha256').update(registry).digest('hex');
-  assert.equal(registrySha, 'b34463920090ea051c9b3a2711d8170a06d5a9905c0f03449c306ca23d43efc4', 'EXACT_REVIEWED_MAINTAINED_REGISTRY');
+  assert.equal(registrySha, '465fbc54e2c35317f943f483592e7dfeae4046e850e1f8697344f77a1c6bb398', 'EXACT_REVIEWED_MAINTAINED_REGISTRY');
   const projected = /private static final String SOURCE_BASE64 = '([A-Za-z0-9+/=]+)'/.exec(helper.toString('utf8'));
   assert.ok(projected); assert.ok(Buffer.from(projected[1], 'base64').equals(registry), 'EXACT_MAINTAINED_REGISTRY_PROJECTION');
   const shaLiteral = "SOURCE_SHA256 = '" + registrySha + "'", base64Literal = "SOURCE_BASE64 = '" + projected[1] + "'";
@@ -6429,7 +6429,15 @@ function restoreAndroidMaintainedSdkRepository(source) {
   assert.equal(historicalSha, '598f50773883dbfe7140d16c5bfec620c4a49990f6aa6756007718731d6294e7');
   assert.equal(helper.toString('utf8').split(shaLiteral).length - 1, 1);
   assert.equal(helper.toString('utf8').split(base64Literal).length - 1, 1);
-  const historicalHelper = helper.toString('utf8').replace(shaLiteral, "SOURCE_SHA256 = '" + historicalSha + "'")
+  const reflectionStart = '\n// BEGIN CASEOPS MAINTAINED COMPILER REFLECTION EDGE\n';
+  const [activatedHelper, reflectionBody, ...unexpected] = helper.toString('utf8').split(reflectionStart);
+  assert.equal(unexpected.length, 0);
+  assert.ok(reflectionBody?.endsWith('// END CASEOPS MAINTAINED COMPILER REFLECTION EDGE\n'));
+  assert.equal(createHash('sha256').update(reflectionStart + reflectionBody).digest('hex'),
+    '5c4dbee624541993be5699ceb688faa13786bc36599c5b6ada5dd1ad3cca9022', 'EXACT_MAINTAINED_COMPILER_REFLECTION_RULE');
+  const metadataImport = 'import org.gradle.api.artifacts.ComponentMetadataDetails\n';
+  assert.equal(activatedHelper.split(metadataImport).length, 2);
+  const historicalHelper = activatedHelper.replace(metadataImport, '').replace(shaLiteral, "SOURCE_SHA256 = '" + historicalSha + "'")
     .replace(base64Literal, "SOURCE_BASE64 = '" + historicalRegistry.toString('base64') + "'");
   assert.equal(Buffer.byteLength(historicalHelper), 3659, 'EXACT_HISTORICAL_MAINTAINED_HELPER_EXTENT');
   assert.equal(createHash('sha256').update(historicalHelper).digest('hex'), '253bb0d0b982c79467502b49e1b4ce1e541b0169e2005fe0c1958bc8502627b7', 'EVERY_NON_REGISTRY_MAINTAINED_HELPER_BYTE_PRESERVED');
