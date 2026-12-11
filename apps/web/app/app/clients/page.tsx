@@ -51,6 +51,13 @@ import {
   parsePan,
 } from "@/lib/client-identifiers";
 import { codeLabel } from "@/lib/display-labels";
+import {
+  addressTextError,
+  emailError,
+  meaningfulTextError,
+  phoneError,
+  postalCodeError,
+} from "@/lib/field-validation";
 
 type BadgeTone = "neutral" | "brand" | "success" | "warning";
 
@@ -117,7 +124,7 @@ export default function ClientsIndexPage() {
 
 
 function ClientCard({ client }: { client: ClientRecord }): React.JSX.Element {
-  const kyc = KYC_LABEL[client.kyc_status] ?? KYC_LABEL.not_required;
+  const kyc = KYC_LABEL[client.kyc_status] ?? KYC_LABEL.required;
   return (
     <Link
       href={`/app/clients/${client.id}`}
@@ -182,6 +189,48 @@ function NewClientDialog(): React.JSX.Element {
   const [internalNotes, setInternalNotes] = useState("");
   const parsedPan = parsePan(pan);
   const parsedGstin = parseGstin(gstin);
+  const nameErr =
+    name.length > 0
+      ? meaningfulTextError(name, "Name", { required: true, minLength: 2, maxLength: 255 })
+      : null;
+  const contactErr = contactName.trim()
+    ? meaningfulTextError(contactName, "Contact name", { minLength: 2, maxLength: 255 })
+    : null;
+  const cityErr = city.trim()
+    ? meaningfulTextError(city, "City", { minLength: 2, maxLength: 255 })
+    : null;
+  const emailErr = emailError(email);
+  const phoneErr = phoneError(phone);
+  const stateErr = stateName.trim()
+    ? meaningfulTextError(stateName, "State", { minLength: 2, maxLength: 120 })
+    : null;
+  const countryErr = country.trim()
+    ? meaningfulTextError(country, "Country", { minLength: 2, maxLength: 120 })
+    : null;
+  const postalErr = postalCodeError(postalCode, country || "India");
+  const addr1Err = addressTextError(addressLine1, "Address line 1");
+  const addr2Err = addressTextError(addressLine2, "Address line 2");
+  const notesErr = internalNotes.trim()
+    ? meaningfulTextError(internalNotes, "Internal notes", {
+        minLength: 2,
+        maxLength: CLIENT_NOTES_MAX_LENGTH,
+      })
+    : null;
+  const hasFieldError = Boolean(
+    meaningfulTextError(name, "Name", { required: true, minLength: 2, maxLength: 255 }) ||
+      contactErr ||
+      cityErr ||
+      emailErr ||
+      phoneErr ||
+      stateErr ||
+      countryErr ||
+      postalErr ||
+      addr1Err ||
+      addr2Err ||
+      notesErr ||
+      !parsedPan.ok ||
+      !parsedGstin.ok,
+  );
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -225,7 +274,7 @@ function NewClientDialog(): React.JSX.Element {
     },
   });
 
-  const canSubmit = name.trim().length >= 2 && parsedPan.ok && parsedGstin.ok && !mutation.isPending;
+  const canSubmit = !hasFieldError && !mutation.isPending;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -238,11 +287,12 @@ function NewClientDialog(): React.JSX.Element {
         <DialogHeader>
           <DialogTitle>Add a client</DialogTitle>
           <DialogDescription>
-            Clients are reusable across matters. You can edit details or add KYC later.
+            Clients are reusable across matters. New clients start with KYC verification required.
           </DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-3"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             if (canSubmit) mutation.mutate();
@@ -258,8 +308,15 @@ function NewClientDialog(): React.JSX.Element {
               required
               minLength={2}
               maxLength={255}
+              aria-invalid={Boolean(nameErr) || undefined}
+              aria-describedby={nameErr ? "client-name-error" : undefined}
               data-testid="new-client-name"
             />
+            {nameErr ? (
+              <p id="client-name-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                {nameErr}
+              </p>
+            ) : null}
           </div>
           <div>
             <Label htmlFor="client-type">Type</Label>
@@ -287,7 +344,14 @@ function NewClientDialog(): React.JSX.Element {
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
                 maxLength={255}
+                aria-invalid={Boolean(contactErr) || undefined}
+                aria-describedby={contactErr ? "client-contact-error" : undefined}
               />
+              {contactErr ? (
+                <p id="client-contact-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {contactErr}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="client-city">City</Label>
@@ -296,7 +360,14 @@ function NewClientDialog(): React.JSX.Element {
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 maxLength={255}
+                aria-invalid={Boolean(cityErr) || undefined}
+                aria-describedby={cityErr ? "client-city-error" : undefined}
               />
+              {cityErr ? (
+                <p id="client-city-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {cityErr}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="client-email">Email</Label>
@@ -306,7 +377,14 @@ function NewClientDialog(): React.JSX.Element {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 maxLength={320}
+                aria-invalid={Boolean(emailErr) || undefined}
+                aria-describedby={emailErr ? "client-email-error" : undefined}
               />
+              {emailErr ? (
+                <p id="client-email-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {emailErr}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="client-phone">Phone</Label>
@@ -315,7 +393,14 @@ function NewClientDialog(): React.JSX.Element {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 maxLength={40}
+                aria-invalid={Boolean(phoneErr) || undefined}
+                aria-describedby={phoneErr ? "client-phone-error" : undefined}
               />
+              {phoneErr ? (
+                <p id="client-phone-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {phoneErr}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="client-state">State</Label>
@@ -324,7 +409,14 @@ function NewClientDialog(): React.JSX.Element {
                 value={stateName}
                 onChange={(e) => setStateName(e.target.value)}
                 maxLength={120}
+                aria-invalid={Boolean(stateErr) || undefined}
+                aria-describedby={stateErr ? "client-state-error" : undefined}
               />
+              {stateErr ? (
+                <p id="client-state-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {stateErr}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="client-postal">Postal code</Label>
@@ -333,7 +425,14 @@ function NewClientDialog(): React.JSX.Element {
                 value={postalCode}
                 onChange={(e) => setPostalCode(e.target.value)}
                 maxLength={20}
+                aria-invalid={Boolean(postalErr) || undefined}
+                aria-describedby={postalErr ? "client-postal-error" : undefined}
               />
+              {postalErr ? (
+                <p id="client-postal-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {postalErr}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="client-country">Country</Label>
@@ -342,7 +441,14 @@ function NewClientDialog(): React.JSX.Element {
                 value={country}
                 onChange={(e) => setCountry(e.target.value)}
                 maxLength={120}
+                aria-invalid={Boolean(countryErr) || undefined}
+                aria-describedby={countryErr ? "client-country-error" : undefined}
               />
+              {countryErr ? (
+                <p id="client-country-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {countryErr}
+                </p>
+              ) : null}
             </div>
           </div>
           {/* Strict Ledger #4 (BUG-022): full street address. */}
@@ -354,7 +460,14 @@ function NewClientDialog(): React.JSX.Element {
               onChange={(e) => setAddressLine1(e.target.value)}
               maxLength={255}
               placeholder="Door no., street"
+              aria-invalid={Boolean(addr1Err) || undefined}
+              aria-describedby={addr1Err ? "client-address-1-error" : undefined}
             />
+            {addr1Err ? (
+              <p id="client-address-1-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                {addr1Err}
+              </p>
+            ) : null}
           </div>
           <div>
             <Label htmlFor="client-address-2">Address line 2 (optional)</Label>
@@ -364,7 +477,14 @@ function NewClientDialog(): React.JSX.Element {
               onChange={(e) => setAddressLine2(e.target.value)}
               maxLength={255}
               placeholder="Locality, landmark"
+              aria-invalid={Boolean(addr2Err) || undefined}
+              aria-describedby={addr2Err ? "client-address-2-error" : undefined}
             />
+            {addr2Err ? (
+              <p id="client-address-2-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                {addr2Err}
+              </p>
+            ) : null}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="min-w-0">
@@ -412,7 +532,14 @@ function NewClientDialog(): React.JSX.Element {
               value={internalNotes}
               onChange={(e) => setInternalNotes(e.target.value)}
               maxLength={CLIENT_NOTES_MAX_LENGTH}
+              aria-invalid={Boolean(notesErr) || undefined}
+              aria-describedby={notesErr ? "client-notes-error" : undefined}
             />
+            {notesErr ? (
+              <p id="client-notes-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                {notesErr}
+              </p>
+            ) : null}
           </div>
           <DialogFooter>
             <Button

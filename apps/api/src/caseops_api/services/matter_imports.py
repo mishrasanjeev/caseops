@@ -63,6 +63,7 @@ from caseops_api.services.forum_catalog import (
     normalize_forum_catalog_value,
 )
 from caseops_api.services.matter_access import visible_matters_filter
+from caseops_api.services.matter_tags import parse_tag_names_cell
 from caseops_api.services.matter_write_fence import lock_matter_private_authority
 from caseops_api.services.matters import create_matter
 from caseops_api.services.notification_delivery import enqueue_notification_delivery_intent
@@ -117,6 +118,7 @@ MATTER_IMPORT_TEMPLATE_HEADERS = [
     "Claim Amount",
     "Claim Currency",
     "Claim Notes",
+    "Tags",
 ]
 
 _DEFAULT_PRACTICE_AREAS = (
@@ -264,6 +266,10 @@ _FIELD_ALIASES = {
     "documentcategory": "document_category",
     "documentcategories": "document_category",
     "category": "document_category",
+    "tags": "tags",
+    "tag": "tags",
+    "mattertags": "tags",
+    "mattertag": "tags",
 }
 
 
@@ -2249,6 +2255,8 @@ def dry_run_bulk_matter_import(
         supplied_claim_currency = row.get("claim_currency", "").strip() or None
         claim_amount_notes = row.get("claim_amount_notes", "").strip() or None
         claim_currency: str | None = None
+        parsed_tags, tag_errors = parse_tag_names_cell(row.get("tags"))
+        errors.extend(tag_errors)
 
         if title is None:
             errors.append("Matter title is required.")
@@ -2414,6 +2422,7 @@ def dry_run_bulk_matter_import(
                             else {}
                         ),
                         "claim_amount_notes": claim_amount_notes,
+                        "tag_names": parsed_tags,
                     }
                 )
                 matter_code = validated_payload.matter_code
@@ -2481,6 +2490,7 @@ def dry_run_bulk_matter_import(
                 claim_amount_minor=claim_amount_minor,
                 claim_currency=claim_currency,
                 claim_amount_notes=claim_amount_notes,
+                tags=parsed_tags,
                 forum_candidates=list(resolved_forum.candidates),
                 document_references=document_references,
                 duplicate_candidates=duplicate_candidates,
@@ -2636,6 +2646,7 @@ def _matter_template_csv_bytes() -> bytes:
             "12,50,000.50",
             "INR",
             "Principal with interest to the date of filing.",
+            "Commercial, Arbitration",
         ]
     )
     return buffer.getvalue().encode("utf-8")
@@ -2686,6 +2697,7 @@ def _matter_template_xlsx_bytes(
             "12,50,000.50",
             "INR",
             "Principal with interest to the date of filing.",
+            "Commercial, Arbitration",
         ],
     ]
     reference_rows = [["Matter Status", "Forum", "Practice Area"]]
@@ -2744,6 +2756,14 @@ def _matter_template_xlsx_bytes(
                 + "INR), for example 12,50,000.50 or 1250000.50: at most two decimals "
                 + "and never negative. Claim Currency is a 3-letter code such as INR or "
                 + "USD and defaults to INR. Claim Notes are optional."
+            ),
+        ],
+        [
+            "Tags",
+            (
+                "Optional comma- or semicolon-separated tag names (for example "
+                + "'Commercial, Arbitration'). Existing workspace tags match "
+                + "case-insensitively and valid new tags are created automatically."
             ),
         ],
         [
@@ -2996,6 +3016,11 @@ def _job_response(
         duplicate_rows=job.duplicate_rows,
         created_count=job.created_count,
         failed_count=job.failed_count,
+        conflict_hold_count=sum(
+            1
+            for row in rows
+            if isinstance(row.normalized_json, dict) and row.normalized_json.get("conflict_hold")
+        ),
         validation_error_count=job.validation_error_count,
         error_message=job.error_message,
         uploaded_by_membership_id=job.created_by_membership_id,
@@ -3272,6 +3297,7 @@ def _payload_from_normalized(normalized: dict[str, object]) -> MatterCreateReque
                 else {}
             ),
             "claim_amount_notes": normalized.get("claim_amount_notes"),
+            "tag_names": list(normalized.get("tags") or []),
         }
     )
 
@@ -3427,6 +3453,19 @@ def commit_matter_import(
                     )
                     row.status = MatterImportRowStatus.CREATED
                     row.created_matter_id = created.id
+                    if created.conflict_status == "on_hold" or created.conflict_check is not None:
+                        updated_normalized = dict(row.normalized_json or {})
+                        updated_normalized["matter_status"] = created.status
+                        updated_normalized["conflict_hold"] = True
+                        if created.conflict_check is not None:
+                            updated_normalized["conflict_check_id"] = created.conflict_check.id
+                            updated_normalized["conflict_candidate_count"] = len(
+                                created.conflict_check.candidates
+                            )
+                            updated_normalized["conflict_candidates"] = [
+                                c.model_dump() for c in created.conflict_check.candidates
+                            ]
+                        row.normalized_json = updated_normalized
                     row.updated_at = _now()
                     if heartbeat is not None:
                         heartbeat.updated_at = row.updated_at
@@ -3438,7 +3477,10 @@ def commit_matter_import(
                         target_id=job_id,
                         matter_id=created.id,
                         result=AuditResult.SUCCESS,
-                        metadata={"row_number": row.row_number},
+                        metadata={
+                            "row_number": row.row_number,
+                            "conflict_hold": created.conflict_status == "on_hold",
+                        },
                     )
                     session.flush()
             except HTTPException as exc:

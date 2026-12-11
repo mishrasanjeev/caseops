@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Bookmark, FileCheck2, Loader2, ScanSearch } from "lucide-react";
+import { Bookmark, FileCheck2, FileText, Loader2, ScanSearch } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -26,6 +26,7 @@ import {
 } from "@/lib/api/endpoints";
 import { formatLegalDate } from "@/lib/dates";
 import { codeLabel, RESEARCH_SOURCE_LABELS } from "@/lib/display-labels";
+import { authorityViewerHref } from "@/lib/safe-href";
 
 export default function SavedResearchPage() {
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -183,22 +184,61 @@ function SavedResearchReportCard({ report }: { report: AuthorityResearchReport }
           <span>Saved {formatLegalDate(report.created_at)}</span>
         </div>
         <ul className="grid gap-2">
-          {report.results.map((result) => (
-            <li
-              key={result.authority_document_id}
-              className="flex min-w-0 flex-col gap-2 rounded-md border border-[var(--color-line)] p-3 sm:flex-row sm:items-start sm:justify-between"
-            >
-              <div className="min-w-0">
-                <p className="break-words font-medium text-[var(--color-ink)]">{result.title}</p>
-                <p className="text-xs text-[var(--color-mute)]">
-                  {[result.court_name, result.neutral_citation, result.case_reference]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-              <SourceAction action={result.source_action} compact />
-            </li>
-          ))}
+          {report.results.map((result) => {
+            const viewerHref = authorityViewerHref(
+              result.authority_document_id,
+              "/app/research/saved",
+            );
+            const externalAvailable = result.source_action?.state === "available";
+            return (
+              <li
+                key={result.authority_document_id}
+                className="flex min-w-0 flex-col gap-2 rounded-md border border-[var(--color-line)] p-3 sm:flex-row sm:items-start sm:justify-between"
+              >
+                <div className="min-w-0">
+                  <Link
+                    href={viewerHref}
+                    className="block break-words font-medium text-[var(--color-ink)] underline-offset-2 hover:text-[var(--color-brand-700)] hover:underline"
+                  >
+                    {result.title}
+                  </Link>
+                  <p className="text-xs text-[var(--color-mute)]">
+                    {[result.court_name, result.neutral_citation, result.case_reference]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {externalAvailable ? (
+                    <>
+                      <SourceAction
+                        action={result.source_action}
+                        compact
+                        originSurface="saved_research"
+                      />
+                      <Link
+                        href={viewerHref}
+                        className="text-xs font-medium text-[var(--color-brand-700)] underline underline-offset-2"
+                        data-testid={`frozen-result-viewer-${result.authority_document_id}`}
+                      >
+                        View judgment
+                      </Link>
+                    </>
+                  ) : (
+                    <Link
+                      href={viewerHref}
+                      data-testid={`frozen-result-source-${result.authority_document_id}`}
+                    >
+                      <Button size="sm" variant="outline" type="button">
+                        <FileText className="h-4 w-4" aria-hidden />
+                        Source
+                      </Button>
+                    </Link>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       </CardContent>
     </Card>
@@ -215,6 +255,13 @@ function SavedAnnotationCard({
     : null;
   const courtTone =
     a.authority_forum_level === "supreme_court" ? "brand" : "neutral";
+  const viewerHref = authorityViewerHref(
+    a.authority_document_id,
+    "/app/research/saved",
+  );
+  const blockedOrMissing =
+    a.authority_source_action?.state === "blocked" ||
+    a.authority_source_action?.state === "missing";
   return (
     <Card data-testid={`saved-research-row-${a.id}`}>
       <CardHeader className="min-w-0 items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -225,7 +272,12 @@ function SavedAnnotationCard({
             {a.is_archived ? <Badge tone="warning">Archived</Badge> : null}
           </div>
           <CardTitle className="truncate text-base">
-            {a.authority_title}
+            <Link
+              href={viewerHref}
+              className="underline-offset-2 hover:text-[var(--color-brand-700)] hover:underline"
+            >
+              {a.authority_title}
+            </Link>
           </CardTitle>
           <CardDescription className="text-xs text-[var(--color-ink-2)]">
             {[
@@ -237,11 +289,34 @@ function SavedAnnotationCard({
               .join(" · ")}
           </CardDescription>
         </div>
-        <SourceAction
-          action={a.authority_source_action}
-          compact
-          originSurface="saved_research"
-        />
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {blockedOrMissing ? (
+            <Link
+              href={viewerHref}
+              data-testid={`saved-annotation-source-${a.authority_document_id}`}
+            >
+              <Button size="sm" variant="outline" type="button">
+                <FileText className="h-4 w-4" aria-hidden />
+                Source
+              </Button>
+            </Link>
+          ) : (
+            <>
+              <SourceAction
+                action={a.authority_source_action}
+                compact
+                originSurface="saved_research"
+              />
+              <Link
+                href={viewerHref}
+                className="text-xs font-medium text-[var(--color-brand-700)] underline underline-offset-2"
+                data-testid={`saved-annotation-viewer-${a.authority_document_id}`}
+              >
+                View judgment
+              </Link>
+            </>
+          )}
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
         <p className="font-medium text-[var(--color-ink-1)]">{a.title}</p>

@@ -146,11 +146,16 @@ test.describe("Per-matter Outside Counsel", () => {
     await expect(
       page.getByRole("heading", { name: /Outside counsel & spend/i }),
     ).toBeVisible({ timeout: 15_000 });
-    // The seeded counsel name appears → workspace.profiles[] parsed.
-    await expect(page.getByText(/Drift Smoke Counsel/i)).toBeVisible();
+    // BUG-064/068: Active tab KPIs reflect 0 active / 1 archived counsel while
+    // retaining total approved spend across currencies; inactive Drift Smoke Counsel lives in Archive.
+    await expect(page.getByTestId("kpi-active-counsel")).toContainText("0");
+    await expect(page.getByTestId("kpi-active-counsel").locator("..")).toContainText("1 archived");
     const approved = page.getByText("Approved spend", { exact: true }).first().locator("..");
     await expect(approved.getByText("₹3,000", { exact: true })).toBeVisible();
     await expect(approved.getByText("$0.23", { exact: true })).toBeVisible();
+    await page.getByTestId("oc-tab-archive").click();
+    // The seeded inactive counsel name appears under Archive → workspace.profiles[] parsed.
+    await expect(page.getByText(/Drift Smoke Counsel/i)).toBeVisible();
     const counselRow = page.getByRole("row").filter({ hasText: "Drift Smoke Counsel" });
     await expect(counselRow.getByText("$0.23", { exact: true })).toBeVisible();
 

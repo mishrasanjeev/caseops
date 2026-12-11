@@ -128,6 +128,61 @@ async function createClientThroughUi(page: Page, rt: Runtime, name: string): Pro
   return client.id;
 }
 
+const SYNTHETIC_KYC_PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+const SYNTHETIC_KYC_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p5sAAAAASUVORK5CYII=",
+  "base64",
+);
+
+/** Policy A3 (BUG-013): verify a newly created synthetic client via the real authenticated HTTP KYC flow before linking. */
+async function verifyClientKyc(request: APIRequestContext, rt: Runtime, clientId: string): Promise<void> {
+  const pan = await json<{ id: string }>(
+    await request.post(`${rt.api.origin}/api/clients/${clientId}/kyc/documents`, {
+      headers: rt.headers,
+      multipart: {
+        document_type: "pan",
+        file: { name: "synthetic-qa-pan.pdf", mimeType: "application/pdf", buffer: SYNTHETIC_KYC_PDF },
+      },
+    }),
+    "Upload synthetic QA PAN for KYC verification",
+    201,
+  );
+  const aadhaar = await json<{ id: string }>(
+    await request.post(`${rt.api.origin}/api/clients/${clientId}/kyc/documents`, {
+      headers: rt.headers,
+      multipart: {
+        document_type: "aadhaar_masked",
+        file: { name: "synthetic-qa-aadhaar-masked.png", mimeType: "image/png", buffer: SYNTHETIC_KYC_PNG },
+      },
+    }),
+    "Upload synthetic QA masked Aadhaar for KYC verification",
+    201,
+  );
+  const docIds = [pan.id, aadhaar.id];
+  await json(
+    await request.post(`${rt.api.origin}/api/clients/${clientId}/kyc/submit`, {
+      headers: rt.headers,
+      data: { documents: [] },
+    }),
+    "Submit synthetic QA KYC pack",
+  );
+  for (const docId of docIds) {
+    const opened = await request.get(
+      `${rt.api.origin}/api/clients/${clientId}/kyc/documents/${docId}/download?inline=true`,
+      { headers: rt.headers },
+    );
+    expect(opened.status(), "Open synthetic QA KYC document inline as reviewer").toBe(200);
+  }
+  const verified = await json<{ kyc_status: string }>(
+    await request.post(`${rt.api.origin}/api/clients/${clientId}/kyc/verify`, {
+      headers: rt.headers,
+      data: { reviewed_document_ids: docIds },
+    }),
+    "Approve synthetic QA KYC pack",
+  );
+  expect(verified.kyc_status).toBe("verified");
+}
+
 /** New matter dialog on /app/matters, optionally linking an existing client. */
 async function createMatterThroughUi(
   page: Page, rt: Runtime, title: string, code: string, linkClient?: { id: string; name: string },
@@ -220,6 +275,7 @@ test("row 2 links a client from the client page and from the matter overview", a
   const created: Created = {};
   try {
     created.clientId = await createClientThroughUi(page, rt, n.client);
+    await verifyClientKyc(request, rt, created.clientId);
     const { matter } = await createMatterThroughUi(page, rt, n.title, n.code);
     created.matterId = matter.id;
     expect(await linkedClients(request, rt, matter.id)).toEqual([]);
@@ -321,6 +377,7 @@ test("row 2 new matter links an existing client at creation", async ({ page, req
   const created: Created = {};
   try {
     created.clientId = await createClientThroughUi(page, rt, n.client);
+    await verifyClientKyc(request, rt, created.clientId);
     const { matter, body } = await createMatterThroughUi(page, rt, n.title, n.code,
       { id: created.clientId, name: n.client });
     created.matterId = matter.id;
@@ -348,6 +405,7 @@ test("[mobile] row 2 links a client from the matter overview on a phone", async 
   const created: Created = {};
   try {
     created.clientId = await createClientThroughUi(page, rt, n.client);
+    await verifyClientKyc(request, rt, created.clientId);
     const { matter } = await createMatterThroughUi(page, rt, n.title, n.code);
     created.matterId = matter.id;
 

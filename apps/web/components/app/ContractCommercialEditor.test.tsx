@@ -46,7 +46,7 @@ function setup(overrides: Partial<EditableContractCommercial> = {}, canEdit = tr
 it("shows the recorded status, value, owner and link", () => {
   setup();
   expect(screen.getByText("₹2,50,000.50")).toBeInTheDocument();
-  expect(screen.getByText("draft")).toBeInTheDocument();
+  expect(screen.getByText("Draft")).toBeInTheDocument();
   expect(screen.getByText("Asha Owner")).toBeInTheDocument();
   expect(screen.getByText("Not linked")).toBeInTheDocument();
 });

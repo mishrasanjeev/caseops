@@ -11,6 +11,7 @@ const {
   uploadMock,
   updateMock,
   listNoticesMock,
+  updateNoticeMock,
   fetchNoticeSummaryMock,
   downloadNoticeFileMock,
   useCapabilityMock,
@@ -21,6 +22,7 @@ const {
   uploadMock: vi.fn(),
   updateMock: vi.fn(),
   listNoticesMock: vi.fn(),
+  updateNoticeMock: vi.fn(),
   fetchNoticeSummaryMock: vi.fn(),
   downloadNoticeFileMock: vi.fn(),
   useCapabilityMock: vi.fn(),
@@ -53,6 +55,7 @@ vi.mock("@/lib/api/endpoints", () => ({
 
 vi.mock("@/lib/api/notices", () => ({
   listNotices: listNoticesMock,
+  updateNotice: updateNoticeMock,
   fetchNoticeSummary: fetchNoticeSummaryMock,
   downloadNoticeFile: downloadNoticeFileMock,
 }));
@@ -122,9 +125,11 @@ describe("MatterNoticesPage", () => {
     uploadMock.mockReset();
     updateMock.mockReset();
     listNoticesMock.mockReset();
+    updateNoticeMock.mockReset();
     fetchNoticeSummaryMock.mockReset();
     downloadNoticeFileMock.mockReset();
     listNoticesMock.mockResolvedValue({ notices: [], total: 0 });
+    updateNoticeMock.mockResolvedValue({});
     fetchNoticeSummaryMock.mockResolvedValue({
       received_count: 0,
       sent_count: 0,
@@ -355,13 +360,13 @@ describe("MatterNoticesPage", () => {
     const user = userEvent.setup();
     const page = renderUploadPage();
 
-    await enterText(user, page.getByTestId("matter-notice-type"), "Legal demand");
+    await user.selectOptions(page.getByTestId("matter-notice-type"), "Legal demand");
     await enterText(user, page.getByTestId("matter-notice-department"), "Finance");
     await enterText(user, page.getByTestId("matter-notice-subject"), "Lease default notice");
     await enterText(user, page.getByTestId("matter-notice-authority"), "Rent Controller");
     await enterText(user, page.getByTestId("matter-notice-internal-spoc"), "Asha Mehta");
     await enterText(user, page.getByTestId("matter-notice-received-on"), "2026-07-03");
-    await enterText(user, page.getByTestId("matter-notice-mode"), "Email");
+    await user.selectOptions(page.getByTestId("matter-notice-mode"), "Email");
     await enterText(user, page.getByTestId("matter-notice-source"), "Client");
     await enterText(user, page.getByTestId("matter-notice-amount"), "12500");
     await enterText(user, page.getByTestId("matter-notice-reply-due-on"), "2026-07-10");
@@ -449,9 +454,8 @@ describe("MatterNoticesPage", () => {
 
     await user.click(page.getByTestId("notice-sent-tab"));
     await enterText(user, page.getByTestId("matter-notice-sent-on"), "2026-07-04");
-    await enterText(user, page.getByTestId("matter-notice-type"), "Recovery notice");
-    await user.clear(page.getByTestId("matter-notice-status"));
-    await enterText(user, page.getByTestId("matter-notice-status"), "Dispatched");
+    await user.selectOptions(page.getByTestId("matter-notice-type"), "Recovery notice");
+    await user.selectOptions(page.getByTestId("matter-notice-status"), "Dispatched");
     await enterText(user, page.getByTestId("matter-notice-subject"), "Payment notice");
     await enterText(user, page.getByTestId("matter-notice-counsel"), "Rao & Co.");
     await enterText(user, page.getByTestId("matter-notice-dispute-amount"), "15000");
@@ -656,6 +660,66 @@ describe("MatterNoticesPage", () => {
       "global-1",
       "regulator.txt",
     );
+  });
+
+  it("BUG-029 & BUG-030: wraps notice lists in hidden-scroll containers and opens prefilled Manage notice and links modal updating via PATCH /api/notices/{id}", async () => {
+    useCapabilityMock.mockImplementation((capability: string) =>
+      ["documents:upload", "documents:manage"].includes(capability),
+    );
+    const standalone = filterNotice("global-edit-1", {
+      subject: "GST Demand Notice 2026",
+      type: "Tax / GST notice",
+      mode: "Email",
+      status: "Open",
+      authority: "GST Commissioner",
+      received_on: "2026-07-10",
+      reply_due_on: "2026-07-25",
+      updated_at: "2026-07-10T10:00:00Z",
+    });
+    listNoticesMock.mockResolvedValue({
+      notices: [standalone],
+      total: 1,
+      next_cursor: null,
+    });
+    updateNoticeMock.mockResolvedValue({
+      ...standalone,
+      subject: "Updated GST Demand Notice",
+      status: "Replied",
+    });
+
+    const user = userEvent.setup();
+    const page = renderUploadPage();
+
+    expect(await page.findByTestId("matter-global-notice-global-edit-1")).toBeInTheDocument();
+    expect(page.getByTestId("notices-scroll-global-received")).toHaveClass(
+      "max-h-[26rem]",
+      "overflow-y-auto",
+      "overscroll-contain",
+      "scrollbar-none",
+    );
+    // No broken Manage link redirecting to /documents
+    expect(page.queryByRole("link", { name: /^Manage$/ })).not.toBeInTheDocument();
+
+    await user.click(page.getByTestId("manage-notice-btn-global-edit-1"));
+    const dialog = await screen.findByTestId("manage-notice-dialog");
+    const subjectField = within(dialog).getByTestId("edit-notice-subject");
+    expect(subjectField).toHaveDisplayValue("GST Demand Notice 2026");
+    await user.clear(subjectField);
+    await enterText(user, subjectField, "Updated GST Demand Notice");
+    await user.selectOptions(within(dialog).getByTestId("edit-notice-status"), "Replied");
+    await user.click(within(dialog).getByTestId("edit-notice-submit"));
+
+    await waitFor(() =>
+      expect(updateNoticeMock).toHaveBeenCalledWith(
+        "global-edit-1",
+        expect.objectContaining({
+          expected_updated_at: "2026-07-10T10:00:00Z",
+          subject: "Updated GST Demand Notice",
+          status: "Replied",
+        }),
+      ),
+    );
+    expect(toastSuccess).toHaveBeenCalledWith("Notice updated.");
   });
 
   it("keeps summary cards and tab badges anchored to server aggregates across pagination, filters, and tab switches", async () => {

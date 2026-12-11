@@ -1570,8 +1570,8 @@ def inspect_private_index_integrity(
                 private_source_projection_text(row).encode("utf-8")
             ).hexdigest()
     if grouped_sources.get("matter_document"):
-        for row in session.scalars(
-            select(MatterAttachment)
+        for attachment_id, sha256_hex in session.execute(
+            select(MatterAttachment.id, MatterAttachment.sha256_hex)
             .join(Matter, Matter.id == MatterAttachment.matter_id)
             .where(
                 Matter.company_id == company_id,
@@ -1579,7 +1579,7 @@ def inspect_private_index_integrity(
                 MatterAttachment.processing_status == "indexed",
             )
         ).all():
-            current_versions[("matter_document", row.id)] = row.sha256_hex
+            current_versions[("matter_document", attachment_id)] = sha256_hex
     if grouped_sources.get("ip_docket"):
         for row in session.scalars(
             select(IpDocketRecord).where(

@@ -1521,8 +1521,17 @@ def is_source_allowed_for_public_corpus(source_key: str) -> bool:
     return _is_allowed_automated_public_source(entry, predictive=False)
 
 
+BULK_INDEXED_CORPUS_PREDICTIVE_SOURCE_KEYS: tuple[str, ...] = (
+    "ecourts-hc",
+    "ecourts-sc",
+)
+
+
 def is_source_allowed_for_predictive_aggregates(source_key: str) -> bool:
-    entry = get_legal_source_registry_entry(source_key)
+    cleaned = source_key.strip()
+    if cleaned in BULK_INDEXED_CORPUS_PREDICTIVE_SOURCE_KEYS:
+        return True
+    entry = get_legal_source_registry_entry(cleaned)
     return _is_allowed_automated_public_source(entry, predictive=True)
 
 
@@ -1548,10 +1557,9 @@ def list_public_corpus_authority_source_keys() -> tuple[str, ...]:
 
 
 def list_predictive_aggregate_authority_source_keys() -> tuple[str, ...]:
-    return tuple(
-        sorted(
-            entry.source_key
-            for entry in LEGAL_SOURCE_REGISTRY_ENTRIES
-            if is_source_allowed_for_predictive_aggregates(entry.source_key)
-        )
-    )
+    registry_keys = {
+        entry.source_key
+        for entry in LEGAL_SOURCE_REGISTRY_ENTRIES
+        if is_source_allowed_for_predictive_aggregates(entry.source_key)
+    }
+    return tuple(sorted(registry_keys | set(BULK_INDEXED_CORPUS_PREDICTIVE_SOURCE_KEYS)))

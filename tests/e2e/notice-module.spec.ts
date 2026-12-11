@@ -89,13 +89,13 @@ test.describe("Notice module workflows", () => {
     ).toBeVisible();
     await expect(page.getByText(/No received notices/i)).toBeVisible();
 
-    await page.getByTestId("matter-notice-type").fill("GST demand");
+    await page.getByTestId("matter-notice-type").selectOption("Tax / GST notice");
     await page.getByTestId("matter-notice-department").fill("Finance");
     await page.getByTestId("matter-notice-subject").fill("GST demand notice");
     await page.getByTestId("matter-notice-authority").fill("GST Department");
     await page.getByTestId("matter-notice-internal-spoc").fill("Asha Mehta");
     await page.getByTestId("matter-notice-received-on").fill(dateOffset(-3));
-    await page.getByTestId("matter-notice-mode").fill("Email");
+    await page.getByTestId("matter-notice-mode").selectOption("Email");
     await page.getByTestId("matter-notice-source").fill("Assistant Commissioner");
     await page.getByTestId("matter-notice-amount").fill("12500");
     await page.getByTestId("matter-notice-reply-due-on").fill(dateOffset(-1));
@@ -157,8 +157,8 @@ test.describe("Notice module workflows", () => {
 
     await page.getByTestId("notice-sent-tab").click();
     await page.getByTestId("matter-notice-sent-on").fill(dateOffset(0));
-    await page.getByTestId("matter-notice-type").fill("Recovery notice");
-    await page.getByTestId("matter-notice-status").fill("Dispatched");
+    await page.getByTestId("matter-notice-type").selectOption("Recovery notice");
+    await page.getByTestId("matter-notice-status").selectOption("Dispatched");
     await page.getByTestId("matter-notice-department").fill("Legal");
     await page.getByTestId("matter-notice-subject").fill("Payment recovery notice");
     await page.getByTestId("matter-notice-authority").fill("Client instruction");

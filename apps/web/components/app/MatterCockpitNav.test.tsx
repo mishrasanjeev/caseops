@@ -9,7 +9,7 @@ vi.mock("next/navigation", () => ({
 
 import { MatterCockpitNav } from "@/components/app/MatterCockpitNav";
 
-const DAILY = ["Overview", "Hearings", "Documents", "Drafts", "Tasks & Deadlines", "Billing"];
+const DAILY = ["Overview", "Hearings", "Documents", "Drafts", "Tasks & deadlines", "Billing"];
 const ALL_HREFS = [
   "/app/matters/m-1",
   "/app/matters/m-1/hearings",
@@ -38,16 +38,16 @@ describe("MatterCockpitNav", () => {
     path.current = "/app/matters/m-1/strategy";
   });
 
-  it("uses LW-S11 labels for AI recommendations strategy and audit", () => {
+  it("uses LW-S11 labels in sentence case for AI recommendations strategy and audit", () => {
     render(<MatterCockpitNav matterId="m-1" />);
     // The page being read shows as a tab; the rest are listed under More.
-    expect(screen.getByRole("link", { name: "Strategy Plan" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Strategy plan" })).toHaveAttribute(
       "aria-current",
       "page",
     );
     fireEvent.click(more());
 
-    expect(screen.getByRole("link", { name: "AI Recommendations" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "AI recommendations" })).toHaveAttribute(
       "href",
       "/app/matters/m-1/recommendations",
     );
@@ -56,21 +56,21 @@ describe("MatterCockpitNav", () => {
       "/app/research?tab=answer&matter=m-1",
     );
     expect(
-      screen.getByRole("link", { name: "Predictive Intelligence" }),
+      screen.getByRole("link", { name: "Predictive intelligence" }),
     ).toHaveAttribute("href", "/app/matters/m-1/predictive-intelligence");
-    expect(screen.getByRole("link", { name: "Intelligence Review" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Intelligence review" })).toHaveAttribute(
       "href",
       "/app/matters/m-1/litigation-intelligence",
     );
-    expect(screen.getByRole("link", { name: "Tasks & Deadlines" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Tasks & deadlines" })).toHaveAttribute(
       "href",
       "/app/matters/m-1/tasks",
     );
-    expect(screen.getByRole("link", { name: "Knowledge Graph" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Knowledge graph" })).toHaveAttribute(
       "href",
       "/app/matters/m-1/knowledge-graph",
     );
-    expect(screen.getByRole("link", { name: "Matter Audit" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Matter audit" })).toHaveAttribute(
       "href",
       "/app/matters/m-1/audit",
     );
@@ -98,13 +98,13 @@ describe("MatterCockpitNav", () => {
       ]),
     ).toEqual([
       ["Correspondence", ["Notices", "Communications"]],
-      ["Analysis", ["AI Recommendations", "Strategy Plan", "Predictive Intelligence", "Intelligence Review", "Knowledge Graph"]],
-      ["Record", ["Timeline", "Statutes", "Research", "Matter Audit"]],
+      ["Analysis", ["AI recommendations", "Strategy plan", "Predictive intelligence", "Intelligence review", "Knowledge graph"]],
+      ["Record", ["Timeline", "Statutes", "Research", "Matter audit"]],
     ]);
 
     fireEvent.click(more());
     expect(more()).toHaveAttribute("aria-expanded", "false");
-    expect(within(nav).queryByRole("link", { name: "Matter Audit" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Matter audit" })).toBeNull();
   });
 
   it("keeps every page's link in the nav whether or not More is open, each exactly once on a daily page", () => {
@@ -138,7 +138,7 @@ describe("MatterCockpitNav", () => {
     path.current = "/app/matters/m-1/audit";
     view.rerender(<MatterCockpitNav matterId="m-1" />);
     expect(more()).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByTestId("matter-tabs-current")).toHaveTextContent("Matter Audit");
+    expect(screen.getByTestId("matter-tabs-current")).toHaveTextContent("Matter audit");
     expect(screen.getByTestId("matter-tabs-current")).toHaveAttribute("href", "/app/matters/m-1/audit");
 
     // A daily page has no seventh tab.

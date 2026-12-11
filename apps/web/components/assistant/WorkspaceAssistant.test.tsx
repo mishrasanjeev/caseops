@@ -1321,4 +1321,85 @@ describe("WorkspaceAssistant", () => {
     expect(screen.queryByRole("button", { name: /Open source:/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
   });
+
+  it("wraps Recent Conversations in a bounded hidden-scrollbar scroll container (BUG-069)", async () => {
+    listed({ items: [SESSION, { ...SESSION, id: "session-2", title: "Second matter review" }] });
+    renderAssistant();
+
+    const scrollBox = await screen.findByTestId("assistant-recent-conversations-scroll");
+    expect(scrollBox.className).toContain("max-h-[24rem]");
+    expect(scrollBox.className).toContain("overflow-y-auto");
+    expect(scrollBox.className).toContain("overscroll-contain");
+    expect(scrollBox.className).toContain("scrollbar-none");
+  });
+
+  it("searches Recent Conversations by title and linked matter, shows No results found, and restores on clear (BUG-070)", async () => {
+    const user = userEvent.setup();
+    const alpha = { ...SESSION, id: "s-alpha", title: "Morning briefing" };
+    const beta = { ...SESSION, id: "s-beta", title: "Draft checklist" };
+    listed({ items: [alpha, beta] });
+    renderAssistant();
+
+    const recent = await screen.findByTestId("assistant-recent-conversations");
+    const search = within(recent).getByTestId("assistant-recent-search");
+    expect(search).toBeInTheDocument();
+
+    // Server search returns a conversation matched by linked matter code even when not in title.
+    api.listAssistantSessions.mockImplementation(async (options = {}) => {
+      if (options.q === "MTR-ALPHA-70") {
+        return { items: [alpha], limit: 25, offset: 0, has_more: false, total: 1 };
+      }
+      if (options.q === "zzzz-nothing") {
+        return { items: [], limit: 25, offset: 0, has_more: false, total: 0 };
+      }
+      return { items: [alpha, beta], limit: 25, offset: 0, has_more: false, total: 2 };
+    });
+
+    await user.type(search, "MTR-ALPHA-70");
+    await waitFor(() =>
+      expect(api.listAssistantSessions).toHaveBeenCalledWith({ status: "active", q: "MTR-ALPHA-70" }),
+    );
+    expect(within(recent).getByRole("button", { name: "Morning briefing" })).toBeVisible();
+    expect(within(recent).queryByRole("button", { name: "Draft checklist" })).not.toBeInTheDocument();
+
+    // Non-matching search shows "No results found" without removing the search input.
+    await user.clear(search);
+    await user.type(search, "zzzz-nothing");
+    await waitFor(() =>
+      expect(within(recent).getByTestId("assistant-recent-no-results")).toHaveTextContent(
+        "No results found",
+      ),
+    );
+
+    // Clearing restores the full Recent Conversations list without modifying or deleting any item.
+    await user.click(within(recent).getByTestId("assistant-recent-search-clear"));
+    expect(within(recent).getByRole("button", { name: "Morning briefing" })).toBeVisible();
+    expect(within(recent).getByRole("button", { name: "Draft checklist" })).toBeVisible();
+    expect(api.archiveAssistantSession).not.toHaveBeenCalled();
+    expect(api.deleteAssistantSession).not.toHaveBeenCalled();
+  });
+
+  it("never exposes internal AI provider or model identifiers in assistant turn output (BUG-071)", async () => {
+    const user = userEvent.setup();
+    const turnWithModel = {
+      ...ASSISTANT_TURN,
+      model: {
+        ...ASSISTANT_TURN.model!,
+        provider: "openai",
+        model: "gpt-5.1",
+      },
+    };
+    listed({ items: [SESSION] });
+    api.listAssistantTurns.mockResolvedValue({
+      items: [USER_TURN, turnWithModel],
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+    await openStoredConversation(user);
+
+    await screen.findByText(turnWithModel.content);
+    expect(screen.queryByText(/gpt-5\.1/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();
+  });
 });

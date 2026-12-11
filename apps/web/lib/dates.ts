@@ -28,13 +28,6 @@ function padDatePart(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-/** Default options for legal calendar rendering (e.g. "May 02, 2026"). */
-const DEFAULT_OPTIONS: Intl.DateTimeFormatOptions = {
-  year: "numeric",
-  month: "short",
-  day: "2-digit",
-};
-
 /** Default options for timestamp rendering (e.g. "May 02, 2026, 10:30 AM"). */
 const DEFAULT_TIMESTAMP_OPTIONS: Intl.DateTimeFormatOptions = {
   year: "numeric",
@@ -45,18 +38,37 @@ const DEFAULT_TIMESTAMP_OPTIONS: Intl.DateTimeFormatOptions = {
 };
 
 /**
- * Format a SQL `Date` (YYYY-MM-DD) safely against timezone offsets.
- * Returns "—" for nullish values so callers can drop the conditional.
+ * Format a SQL `Date` (YYYY-MM-DD) or ISO timestamp safely as `DD-MM-YYYY`
+ * (BUG-044 global standardization). When custom Intl options are explicitly
+ * passed by a specialized widget (e.g., weekday/month header), honours them.
+ * Returns "—" for nullish or unparseable values.
  */
 export function formatLegalDate(
   value: LegalDateInput,
-  options: Intl.DateTimeFormatOptions = DEFAULT_OPTIONS,
+  options?: Intl.DateTimeFormatOptions,
   locale?: string,
 ): string {
   if (value == null) return "—";
   const date = toLocalCalendarDate(value);
   if (!date) return "—";
-  return date.toLocaleDateString(locale, options);
+  if (options) {
+    return date.toLocaleDateString(locale, options);
+  }
+  return `${padDatePart(date.getDate())}-${padDatePart(date.getMonth() + 1)}-${date.getFullYear()}`;
+}
+
+/**
+ * Format a timestamp as `DD-MM-YYYY, HH:MM` (24-hour local time) for tables,
+ * audit trails, notifications, and activity logs (BUG-044).
+ */
+export function formatLegalDateTime(value: LegalDateInput): string {
+  if (value == null) return "—";
+  const date = toLocalCalendarDate(value);
+  if (!date) return "—";
+  if (typeof value === "string" && isCalendarDate(value)) {
+    return formatLegalDate(date);
+  }
+  return `${formatLegalDate(date)}, ${padDatePart(date.getHours())}:${padDatePart(date.getMinutes())}`;
 }
 
 /**

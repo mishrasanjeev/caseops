@@ -62,7 +62,7 @@ async function createMatter(
       client_name: "Original Client",
       opposing_party: "Original Opponent",
       case_number: "OLD-CASE",
-      cnr_number: "OLD-CNR",
+      cnr_number: "OLDCNR0001",
       practice_area: "Civil",
       forum_level: "high_court",
       status: "intake",
@@ -166,7 +166,7 @@ test.describe("Hari 2026-07-03 bugs", () => {
     await page.getByTestId("matter-notice-source").fill("Opposing counsel");
     await page.getByTestId("matter-notice-subject").fill("Hari Jul03 demand notice");
     await page.getByTestId("matter-notice-received-on").fill("2026-07-03");
-    await page.getByTestId("matter-notice-type").fill("Legal demand");
+    await page.getByTestId("matter-notice-type").selectOption("Legal demand");
     await page.getByTestId("matter-notice-reply-due-on").fill("2026-07-17");
     await page
       .getByTestId("matter-notice-response")

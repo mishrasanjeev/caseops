@@ -9,6 +9,7 @@ from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.api.oauth_browser import OAuthCallbackRoute, complete_browser_oauth, oauth_callback
 from caseops_api.schemas.drive import (
     DriveCandidateListResponse,
+    DriveCandidatePreviewResponse,
     DriveCandidateReviewRequest,
     DriveCandidateReviewResponse,
     DriveCandidateSyncRequest,
@@ -24,10 +25,12 @@ from caseops_api.schemas.drive import (
 from caseops_api.services.connector_health import refresh_connector_health_records
 from caseops_api.services.drive_sync import (
     complete_google_drive_connection,
+    fetch_drive_candidate_content,
     get_drive_sync_control,
     list_drive_candidates,
     list_google_drive_files,
     list_google_drive_status,
+    preview_drive_candidate,
     review_drive_candidate,
     revoke_google_drive_connection,
     start_google_drive_connection,
@@ -204,4 +207,51 @@ def patch_drive_candidate(
         context=context,
         candidate_id=candidate_id,
         payload=payload,
+    )
+
+
+@router.get(
+    "/candidates/{candidate_id}/preview",
+    response_model=DriveCandidatePreviewResponse,
+    summary="Preview Drive candidate metadata and availability without importing.",
+    tags=["drive"],
+)
+def get_drive_candidate_preview(
+    candidate_id: str,
+    context: DriveViewer,
+    session: DbSession,
+) -> DriveCandidatePreviewResponse:
+    return preview_drive_candidate(
+        session,
+        context=context,
+        candidate_id=candidate_id,
+    )
+
+
+@router.get(
+    "/candidates/{candidate_id}/content",
+    response_model=None,
+    responses={200: {"content": {"application/octet-stream": {}}}},
+    summary="Stream authorized Drive candidate bytes for read-only preview or download.",
+    tags=["drive"],
+)
+def get_drive_candidate_content(
+    candidate_id: str,
+    context: DriveViewer,
+    session: DbSession,
+) -> Response:
+    content, media_type, filename = fetch_drive_candidate_content(
+        session,
+        context=context,
+        candidate_id=candidate_id,
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'inline; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store, max-age=0",
+            "Pragma": "no-cache",
+        },
     )

@@ -110,6 +110,60 @@ async function newClient(page: Page, tenant: Tenant, name: string, matterId: str
     }),
     `Client ${name}`,
   );
+  // Policy A3 (BUG-013): verify client KYC via the real HTTP workflow before linking to a matter.
+  const pan = await body<{ id: string }>(
+    await page.request.post(`${apiBaseUrl}/api/clients/${client.id}/kyc/documents`, {
+      headers: tenant.headers,
+      multipart: {
+        document_type: "pan",
+        file: {
+          name: "synthetic-qa-pan.pdf",
+          mimeType: "application/pdf",
+          buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+        },
+      },
+    }),
+    `Upload synthetic KYC PAN for ${name}`,
+  );
+  const aadhaar = await body<{ id: string }>(
+    await page.request.post(`${apiBaseUrl}/api/clients/${client.id}/kyc/documents`, {
+      headers: tenant.headers,
+      multipart: {
+        document_type: "aadhaar_masked",
+        file: {
+          name: "synthetic-qa-aadhaar-masked.png",
+          mimeType: "image/png",
+          buffer: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p5sAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        },
+      },
+    }),
+    `Upload synthetic KYC masked Aadhaar for ${name}`,
+  );
+  const kycDocIds = [pan.id, aadhaar.id];
+  await body(
+    await page.request.post(`${apiBaseUrl}/api/clients/${client.id}/kyc/submit`, {
+      headers: tenant.headers,
+      data: { documents: [] },
+    }),
+    `Submit synthetic KYC for ${name}`,
+  );
+  for (const docId of kycDocIds) {
+    const opened = await page.request.get(
+      `${apiBaseUrl}/api/clients/${client.id}/kyc/documents/${docId}/download?inline=true`,
+      { headers: tenant.headers },
+    );
+    expect(opened.status(), `Open KYC document for ${name}`).toBe(200);
+  }
+  await body(
+    await page.request.post(`${apiBaseUrl}/api/clients/${client.id}/kyc/verify`, {
+      headers: tenant.headers,
+      data: { reviewed_document_ids: kycDocIds },
+    }),
+    `Verify synthetic KYC for ${name}`,
+  );
   await body(
     await page.request.post(`${apiBaseUrl}/api/matters/${matterId}/clients`, {
       headers: tenant.headers,
@@ -212,7 +266,7 @@ test("[local-only] an ethical wall also keeps the client from the walled colleag
   // Search by the hidden client's own name finds no client.
   const theirList = await searchFor(theirs, word);
   await expect(theirList.getByRole("group", { name: "Clients" })).toHaveCount(0);
-  await expect(theirs.getByText(`No page, matter, client or notice matches “${word}”.`)).toBeVisible();
+  await expect(theirs.getByText(`No matching records found for “${word}”.`)).toBeVisible();
 
   // Its address answers like a client that does not exist.
   const probed = theirs.waitForResponse((response) => new URL(response.url()).pathname === `/api/clients/${hiddenId}`);

@@ -81,7 +81,11 @@ for (const mobile of [false, true]) {
       await page.getByRole("tab", { name: "Terms", exact: true }).click();
       const terms = page.getByRole("tabpanel");
       await expect(terms.getByRole("heading", { name: "Canonical terms", exact: true })).toBeVisible();
-      await expect(terms.getByText(details.effective_on, { exact: true })).toBeVisible();
+      const formatDisplayDate = (isoDate: string) => {
+        const [year, month, day] = isoDate.split("-");
+        return `${day}-${month}-${year}`;
+      };
+      await expect(terms.getByText(formatDisplayDate(details.effective_on), { exact: true })).toBeVisible();
       await expect(terms.getByRole("heading", { name: "Term suggestions (0)", exact: true })).toBeVisible();
 
       const sources = [
@@ -179,7 +183,7 @@ for (const mobile of [false, true]) {
       const accepting = page.waitForResponse((r) => r.url().startsWith(`${apiPath}/term-suggestions/`) && r.url().endsWith("/accept") && r.request().method() === "POST");
       await page.getByRole("button", { name: "Accept", exact: true }).click();
       expect((await json(await accepting, "Review term suggestion")).status).toBe("accepted");
-      await expect(page.getByRole("tabpanel").getByText("2026-11-15", { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole("tabpanel").getByText(formatDisplayDate("2026-11-15"), { exact: true }).first()).toBeVisible();
       await page.reload();
       await page.getByRole("tab", { name: "Terms", exact: true }).click();
       expect(await json(await request.get(apiPath, { headers: rt.headers }), "Accepted term persistence")).toMatchObject({
@@ -233,7 +237,7 @@ for (const mobile of [false, true]) {
       const obligationRow = page.getByRole("tabpanel").getByRole("listitem").filter({
         has: page.getByRole("heading", { name: obligation.title, exact: true }),
       });
-      for (const value of [obligation.description, obligation.due_on, obligation.priority,
+      for (const value of [obligation.description, formatDisplayDate(obligation.due_on), obligation.priority,
         obligation.status, savedObligation.owner_name]) {
         await expect(obligationRow.getByText(value, { exact: true })).toBeVisible();
       }

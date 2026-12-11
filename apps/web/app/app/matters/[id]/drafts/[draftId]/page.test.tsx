@@ -13,26 +13,34 @@ const {
   approveDraftMock,
   draftFilingBundleUrlMock,
   draftPdfUrlMock,
+  fetchDraftCourtProfileStateMock,
   fetchDraftMock,
   finalizeDraftMock,
   generateDraftVersionMock,
+  listCourtFormatProfilesByCategoryMock,
   listCourtFormatProfilesMock,
   requestDraftChangesMock,
   saveDraftEditsMock,
   submitDraftMock,
+  updateDraftCourtProfileMock,
   useCapabilityMock,
+  useMatterWorkspaceMock,
 } = vi.hoisted(() => ({
   approveDraftMock: vi.fn(),
   draftFilingBundleUrlMock: vi.fn(),
   draftPdfUrlMock: vi.fn(),
+  fetchDraftCourtProfileStateMock: vi.fn(),
   fetchDraftMock: vi.fn(),
   finalizeDraftMock: vi.fn(),
   generateDraftVersionMock: vi.fn(),
+  listCourtFormatProfilesByCategoryMock: vi.fn(),
   listCourtFormatProfilesMock: vi.fn(),
   requestDraftChangesMock: vi.fn(),
   saveDraftEditsMock: vi.fn(),
   submitDraftMock: vi.fn(),
+  updateDraftCourtProfileMock: vi.fn(),
   useCapabilityMock: vi.fn(),
+  useMatterWorkspaceMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
@@ -47,6 +55,16 @@ vi.mock("@/lib/api/endpoints", () => ({
   requestDraftChanges: requestDraftChangesMock,
   saveDraftEdits: saveDraftEditsMock,
   submitDraft: submitDraftMock,
+}));
+
+vi.mock("@/lib/api/drafting-enhancements", () => ({
+  fetchDraftCourtProfileState: fetchDraftCourtProfileStateMock,
+  listCourtFormatProfilesByCategory: listCourtFormatProfilesByCategoryMock,
+  updateDraftCourtProfile: updateDraftCourtProfileMock,
+}));
+
+vi.mock("@/lib/use-matter-workspace", () => ({
+  useMatterWorkspace: useMatterWorkspaceMock,
 }));
 
 vi.mock("@/lib/capabilities", () => ({
@@ -139,13 +157,25 @@ describe("MatterDraftDetailPage", () => {
     approveDraftMock.mockReset();
     draftFilingBundleUrlMock.mockReset();
     draftPdfUrlMock.mockReset();
+    fetchDraftCourtProfileStateMock.mockReset();
     fetchDraftMock.mockReset();
     finalizeDraftMock.mockReset();
     generateDraftVersionMock.mockReset();
+    listCourtFormatProfilesByCategoryMock.mockReset();
     listCourtFormatProfilesMock.mockReset();
     requestDraftChangesMock.mockReset();
     saveDraftEditsMock.mockReset();
     submitDraftMock.mockReset();
+    updateDraftCourtProfileMock.mockReset();
+    useMatterWorkspaceMock.mockReset();
+    useMatterWorkspaceMock.mockReturnValue({ data: undefined });
+    fetchDraftCourtProfileStateMock.mockResolvedValue({
+      draft_id: "d-1",
+      court_profile_key: null,
+      generated_court_profile_key: null,
+      needs_profile_regeneration: false,
+      missing_facts: [],
+    });
     draftPdfUrlMock.mockImplementation(
       (_matterId: string, _draftId: string, courtProfile?: string) =>
         courtProfile
@@ -584,5 +614,312 @@ describe("MatterDraftDetailPage", () => {
     expect(screen.queryByTestId("real-pdf-preview")).not.toBeInTheDocument();
     expect(downloadPdfMock).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("BUG-115: High Court matter filters Court Profile dropdown strictly to High Court profiles", async () => {
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        matter: {
+          id: "m-1",
+          forum_level: "high_court",
+          court_name: "Delhi High Court",
+        },
+      },
+    });
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "delhi_hc",
+        display_name: "High Court of Delhi",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 14,
+        page_number_position: "right",
+        page_number_format: "Page {n} of {total}",
+        margin_left_mm: 40,
+        margin_right_mm: 40,
+        margin_top_mm: 20,
+        margin_bottom_mm: 20,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+      {
+        key: "kerala_hc",
+        display_name: "High Court of Kerala",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "right",
+        page_number_format: "Page {n} of {total}",
+        margin_left_mm: 25.4,
+        margin_right_mm: 25.4,
+        margin_top_mm: 25.4,
+        margin_bottom_mm: 25.4,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+      {
+        key: "supreme_court",
+        display_name: "Supreme Court of India",
+        category: "supreme_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "center",
+        page_number_format: "{n}",
+        margin_left_mm: 38.1,
+        margin_right_mm: 38.1,
+        margin_top_mm: 38.1,
+        margin_bottom_mm: 38.1,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+    fetchDraftMock.mockResolvedValue(BASE_DRAFT);
+
+    render(withClient(<DraftDetailPage />));
+
+    await waitFor(() =>
+      expect(listCourtFormatProfilesByCategoryMock).toHaveBeenCalledWith("high_court"),
+    );
+    const select = await screen.findByTestId("court-profile-select");
+    const optionValues = Array.from(select.querySelectorAll("option")).map((o) => o.value);
+    expect(optionValues).toEqual(["", "delhi_hc", "kerala_hc"]);
+    expect(optionValues).not.toContain("supreme_court");
+  });
+
+  it("BUG-115: Supreme Court matter preserves Supreme Court profiles without mixing High Courts", async () => {
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        matter: {
+          id: "m-1",
+          forum_level: "supreme_court",
+          court_name: "Supreme Court of India",
+        },
+      },
+    });
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "supreme_court",
+        display_name: "Supreme Court of India",
+        category: "supreme_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "center",
+        page_number_format: "{n}",
+        margin_left_mm: 38.1,
+        margin_right_mm: 38.1,
+        margin_top_mm: 38.1,
+        margin_bottom_mm: 38.1,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+    fetchDraftMock.mockResolvedValue(BASE_DRAFT);
+
+    render(withClient(<DraftDetailPage />));
+
+    await waitFor(() =>
+      expect(listCourtFormatProfilesByCategoryMock).toHaveBeenCalledWith("supreme_court"),
+    );
+    const select = await screen.findByTestId("court-profile-select");
+    const optionValues = Array.from(select.querySelectorAll("option")).map((o) => o.value);
+    expect(optionValues).toEqual(["", "supreme_court"]);
+  });
+
+  it("BUG-114 & BUG-112: changing Court Profile auto-regenerates draft body and renders missing-facts advisory", async () => {
+    const user = userEvent.setup();
+    useCapabilityMock.mockReturnValue(true);
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        matter: {
+          id: "m-1",
+          forum_level: "high_court",
+          court_name: "Delhi High Court",
+        },
+      },
+    });
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "delhi_hc",
+        display_name: "High Court of Delhi",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 14,
+        page_number_position: "right",
+        page_number_format: "Page {n} of {total}",
+        margin_left_mm: 40,
+        margin_right_mm: 40,
+        margin_top_mm: 20,
+        margin_bottom_mm: 20,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+      {
+        key: "bombay_hc",
+        display_name: "High Court of Bombay",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "center",
+        page_number_format: "{n}",
+        margin_left_mm: 25.4,
+        margin_right_mm: 25.4,
+        margin_top_mm: 25.4,
+        margin_bottom_mm: 25.4,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+
+    let latestDraft: typeof BASE_DRAFT | (Omit<typeof BASE_DRAFT, "status"> & { status: "draft" }) = {
+      ...BASE_DRAFT,
+      status: "draft" as const,
+    };
+    fetchDraftMock.mockImplementation(async () => latestDraft);
+    fetchDraftCourtProfileStateMock.mockResolvedValue({
+      draft_id: "d-1",
+      court_profile_key: "delhi_hc",
+      generated_court_profile_key: "delhi_hc",
+      needs_profile_regeneration: false,
+      missing_facts: ["Custody since date (custody_since)"],
+    });
+    updateDraftCourtProfileMock.mockImplementation(async () => {
+      latestDraft = {
+        ...BASE_DRAFT,
+        status: "draft" as const,
+        current_version_id: "v-2",
+        versions: [
+          ...BASE_DRAFT.versions,
+          {
+            ...BASE_DRAFT.versions[0],
+            id: "v-2",
+            revision: 2,
+            body: "IN THE HIGH COURT OF JUDICATURE AT BOMBAY\n\nRegenerated body.",
+          },
+        ],
+      };
+      return latestDraft;
+    });
+
+    render(withClient(<DraftDetailPage />));
+
+    // BUG-112 missing facts advisory visible.
+    expect(await screen.findByTestId("draft-missing-facts")).toHaveTextContent(
+      "Custody since date (custody_since)",
+    );
+
+    const select = await screen.findByTestId("court-profile-select");
+    await waitFor(() => expect(select).toHaveValue("delhi_hc"));
+
+    // Switch court profile -> auto-regenerates draft body!
+    await user.selectOptions(select, "bombay_hc");
+
+    await waitFor(() =>
+      expect(updateDraftCourtProfileMock).toHaveBeenCalledWith({
+        matterId: "m-1",
+        draftId: "d-1",
+        courtProfile: "bombay_hc",
+        regenerate: true,
+        focusNote: undefined,
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("draft-body-readonly")).toHaveTextContent(
+        "IN THE HIGH COURT OF JUDICATURE AT BOMBAY",
+      ),
+    );
+    expect(screen.getByTestId("draft-current-revision")).toHaveTextContent("Revision 2");
+  });
+
+  it("BUG-114 regression: switching Court Profile on an approved draft in PDF preview updates export URL without mutating the draft", async () => {
+    const user = userEvent.setup();
+    useCapabilityMock.mockReturnValue(true);
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        matter: {
+          id: "m-1",
+          forum_level: "high_court",
+          court_name: "Delhi High Court",
+        },
+      },
+    });
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "delhi_hc",
+        display_name: "High Court of Delhi",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 14,
+        page_number_position: "right",
+        page_number_format: "Page {n} of {total}",
+        margin_left_mm: 40,
+        margin_right_mm: 40,
+        margin_top_mm: 20,
+        margin_bottom_mm: 20,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+      {
+        key: "bombay_hc",
+        display_name: "High Court of Bombay",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "center",
+        page_number_format: "{n}",
+        margin_left_mm: 25.4,
+        margin_right_mm: 25.4,
+        margin_top_mm: 25.4,
+        margin_bottom_mm: 25.4,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+    fetchDraftMock.mockResolvedValue(BASE_DRAFT);
+
+    render(withClient(<DraftDetailPage />));
+
+    await user.click(await screen.findByRole("tab", { name: "PDF preview" }));
+    expect(await screen.findByTestId("real-pdf-preview")).toBeInTheDocument();
+
+    const select = await screen.findByTestId("court-profile-select");
+    await user.selectOptions(select, "bombay_hc");
+
+    expect(updateDraftCourtProfileMock).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(draftPdfUrlMock).toHaveBeenCalledWith("m-1", "d-1", "bombay_hc"),
+    );
+    expect(screen.getByTestId("real-pdf-preview")).toBeInTheDocument();
   });
 });

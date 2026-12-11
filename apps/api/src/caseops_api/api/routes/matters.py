@@ -3611,6 +3611,7 @@ def post_current_company_matter_draft_generate(
         draft_id=draft_id,
         focus_note=payload.focus_note,
         template_key=payload.template_key,
+        court_profile_key=payload.court_profile,
     )
     return DraftRecord.model_validate(load_draft_record(draft))
 
@@ -3841,6 +3842,7 @@ class FilingChecklistItemResponse(BaseModel):
     required: bool
     auto_satisfied: bool
     auto_satisfied_reason: str | None = None
+    checked: bool = False
 
 
 class FilingRequiredFieldFindingResponse(BaseModel):
@@ -3859,6 +3861,7 @@ class FilingChecklistResponse(BaseModel):
     court_profile_key: str
     court_display_name: str
     items: list[FilingChecklistItemResponse]
+    checked_items: dict[str, bool] = {}
     court_fee_note: str
     limitation_note: str | None = None
     copies_required: int
@@ -3921,9 +3924,11 @@ def get_current_company_matter_draft_filing_checklist(
                 required=item.required,
                 auto_satisfied=item.auto_satisfied,
                 auto_satisfied_reason=item.auto_satisfied_reason,
+                checked=item.checked,
             )
             for item in checklist.items
         ],
+        checked_items=checklist.checked_items,
         court_fee_note=checklist.court_fee_note,
         limitation_note=checklist.limitation_note,
         copies_required=checklist.copies_required,

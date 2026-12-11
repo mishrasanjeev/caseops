@@ -6,16 +6,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   createMatterDeadlineMock,
   createMatterTaskMock,
+  deleteMatterTaskMock,
+  listCurrentCompanyUsersMock,
+  listManagedMatterTasksMock,
   listMatterDeadlinesMock,
-  listMatterTasksMock,
+  manageMatterTaskMock,
   updateMatterDeadlineMock,
   updateMatterTaskMock,
   useMatterWorkspaceMock,
 } = vi.hoisted(() => ({
   createMatterDeadlineMock: vi.fn(),
   createMatterTaskMock: vi.fn(),
+  deleteMatterTaskMock: vi.fn(),
+  listCurrentCompanyUsersMock: vi.fn(),
+  listManagedMatterTasksMock: vi.fn(),
   listMatterDeadlinesMock: vi.fn(),
-  listMatterTasksMock: vi.fn(),
+  manageMatterTaskMock: vi.fn(),
   updateMatterDeadlineMock: vi.fn(),
   updateMatterTaskMock: vi.fn(),
   useMatterWorkspaceMock: vi.fn(),
@@ -25,9 +31,15 @@ vi.mock("@/lib/api/endpoints", () => ({
   createMatterDeadline: createMatterDeadlineMock,
   createMatterTask: createMatterTaskMock,
   listMatterDeadlines: listMatterDeadlinesMock,
-  listMatterTasks: listMatterTasksMock,
   updateMatterDeadline: updateMatterDeadlineMock,
   updateMatterTask: updateMatterTaskMock,
+}));
+
+vi.mock("@/lib/api/matter-workflows", () => ({
+  deleteMatterTask: deleteMatterTaskMock,
+  listCurrentCompanyUsers: listCurrentCompanyUsersMock,
+  listManagedMatterTasks: listManagedMatterTasksMock,
+  manageMatterTask: manageMatterTaskMock,
 }));
 
 vi.mock("@/lib/use-matter-workspace", () => ({
@@ -148,7 +160,10 @@ const DEADLINES = {
 describe("MatterTasksPage", () => {
   beforeEach(() => {
     useMatterWorkspaceMock.mockReset();
-    listMatterTasksMock.mockReset();
+    listManagedMatterTasksMock.mockReset();
+    listCurrentCompanyUsersMock.mockReset();
+    manageMatterTaskMock.mockReset();
+    deleteMatterTaskMock.mockReset();
     listMatterDeadlinesMock.mockReset();
     createMatterTaskMock.mockReset();
     createMatterDeadlineMock.mockReset();
@@ -156,7 +171,35 @@ describe("MatterTasksPage", () => {
     updateMatterDeadlineMock.mockReset();
 
     useMatterWorkspaceMock.mockReturnValue({ data: WORKSPACE });
-    listMatterTasksMock.mockResolvedValue(TASKS);
+    listManagedMatterTasksMock.mockResolvedValue(TASKS);
+    listCurrentCompanyUsersMock.mockResolvedValue({
+      company_id: "c-1",
+      company_slug: "firm",
+      users: [
+        {
+          membership_id: "mem-1",
+          role: "member",
+          membership_active: true,
+          user_id: "u-1",
+          email: "aditi@example.com",
+          full_name: "Aditi Associate",
+          user_active: true,
+          created_at: "2026-01-01T00:00:00Z",
+        },
+        {
+          membership_id: "mem-2",
+          role: "partner",
+          membership_active: true,
+          user_id: "u-2",
+          email: "rohan@example.com",
+          full_name: "Rohan Partner",
+          user_active: true,
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    manageMatterTaskMock.mockResolvedValue(TASKS.tasks[0]);
+    deleteMatterTaskMock.mockResolvedValue({ deleted: true, task_id: "task-1" });
     listMatterDeadlinesMock.mockResolvedValue(DEADLINES);
     createMatterTaskMock.mockResolvedValue(TASKS.tasks[0]);
     createMatterDeadlineMock.mockResolvedValue(DEADLINES.deadlines[0]);
@@ -256,7 +299,7 @@ describe("MatterTasksPage", () => {
         matter: { ...WORKSPACE.matter, status: "disposed" },
       },
     });
-    listMatterTasksMock.mockResolvedValue({
+    listManagedMatterTasksMock.mockResolvedValue({
       matter_id: "m-1",
       tasks: [
         {
@@ -288,6 +331,55 @@ describe("MatterTasksPage", () => {
     expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reopen" })).not.toBeInTheDocument();
   });
+
+  it("BUG-018: supports Edit pencil modal, Delete with ConfirmDialog, and Reassign dropdown before due date", async () => {
+    listManagedMatterTasksMock.mockResolvedValue({
+      matter_id: "m-1",
+      tasks: [
+        {
+          ...TASKS.tasks[0],
+          due_on: "2028-11-20",
+        },
+      ],
+    });
+    render(withClient(<MatterTasksPage />));
+
+    expect(await screen.findByText("Draft rejoinder")).toBeInTheDocument();
+    expect(screen.getByText(/20-11-2028/)).toBeInTheDocument();
+
+    // Reassign before due date
+    const reassign = await screen.findByTestId("matter-task-reassign-task-1");
+    await waitFor(() =>
+      expect(screen.getAllByRole("option", { name: "Rohan Partner" }).length).toBeGreaterThan(0),
+    );
+    fireEvent.change(reassign, { target: { value: "mem-2" } });
+    await waitFor(() =>
+      expect(manageMatterTaskMock).toHaveBeenCalledWith("m-1", "task-1", {
+        owner_membership_id: "mem-2",
+      }),
+    );
+
+    // Edit pencil modal
+    fireEvent.click(screen.getByTestId("matter-task-edit-task-1"));
+    const titleInput = await screen.findByTestId("edit-task-title");
+    fireEvent.change(titleInput, { target: { value: "Draft amended rejoinder" } });
+    fireEvent.click(screen.getByTestId("edit-task-submit"));
+    await waitFor(() =>
+      expect(manageMatterTaskMock).toHaveBeenCalledWith(
+        "m-1",
+        "task-1",
+        expect.objectContaining({ title: "Draft amended rejoinder" }),
+      ),
+    );
+
+    // Delete via ConfirmDialog
+    fireEvent.click(screen.getByTestId("matter-task-delete-task-1"));
+    expect(await screen.findByTestId("matter-task-delete-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("matter-task-delete-dialog-confirm"));
+    await waitFor(() =>
+      expect(deleteMatterTaskMock).toHaveBeenCalledWith("m-1", "task-1"),
+    );
+  });
 });
 
 // Nov 24 workbook row 2: Today and the cockpit "Next action" Open link name a
@@ -295,7 +387,12 @@ describe("MatterTasksPage", () => {
 describe("MatterTasksPage deep links", () => {
   beforeEach(() => {
     useMatterWorkspaceMock.mockReturnValue({ data: WORKSPACE });
-    listMatterTasksMock.mockResolvedValue(TASKS);
+    listManagedMatterTasksMock.mockResolvedValue(TASKS);
+    listCurrentCompanyUsersMock.mockResolvedValue({
+      company_id: "c-1",
+      company_slug: "firm",
+      users: [],
+    });
     listMatterDeadlinesMock.mockResolvedValue(DEADLINES);
   });
 

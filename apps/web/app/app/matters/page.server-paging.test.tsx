@@ -29,6 +29,7 @@ vi.mock("@/lib/api/endpoints", () => ({
 vi.mock("@/lib/capabilities", () => ({ useCapability: useCapabilityMock }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

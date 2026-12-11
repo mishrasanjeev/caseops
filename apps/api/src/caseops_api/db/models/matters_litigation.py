@@ -2904,6 +2904,19 @@ class MatterAttachment(Base):
         index=True,
     )
     removal_reason: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # Outside Counsel Enhancement §7: track task-linked submissions directly on
+    # the promoted MatterAttachment so status updates edit one record in place.
+    outside_counsel_task_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True
+    )
+    outside_counsel_id: Mapped[str | None] = mapped_column(
+        ForeignKey("outside_counsel.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    oc_review_status: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    oc_submission_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    oc_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     matter: Mapped[Matter] = relationship(back_populates="attachments")
     uploaded_by_membership: Mapped[Any | None] = relationship(
@@ -3776,7 +3789,8 @@ class MatterInvoice(Base):
             name="ck_matter_invoice_number_not_blank",
         ),
         CheckConstraint(
-            "status IN ('draft', 'needs_review', 'issued', 'partially_paid', 'paid', 'void')",
+            "status IN ('draft', 'needs_review', 'issued', 'partially_paid', "
+            "'paid', 'rejected', 'void')",
             name="ck_matter_invoices_status",
         ),
         ForeignKeyConstraint(
@@ -3855,6 +3869,21 @@ class MatterInvoice(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     pine_labs_payment_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     pine_labs_order_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Outside Counsel Enhancement §10-11: link invoices to counsel/assignment/tasks
+    # and preserve immutable revision chains without double-counting totals.
+    outside_counsel_id: Mapped[str | None] = mapped_column(
+        ForeignKey("outside_counsel.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    outside_counsel_assignment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matter_outside_counsel_assignments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    supersedes_invoice_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    linked_task_ids_json: Mapped[list[str] | None] = mapped_column(jsonb_type(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,

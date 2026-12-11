@@ -85,7 +85,14 @@ import {
   type EmployeeRole,
   type EmployeeTokenDelivery,
 } from "@/lib/api/endpoints";
+import {
+  TEAM_ACCESS_LEVEL_LABELS,
+  type EmployeeMatterAccessEnhancedResult,
+  type EmployeeMatterAccessRowEnhanced,
+  type EmployeeRecordEnhanced,
+} from "@/lib/api/teams-workflow";
 import { useCapability, useRole } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 import { saveBlob } from "@/lib/download";
 
 const ROLE_OPTIONS: Array<{ value: AssignableEmployeeRole; label: string }> = [
@@ -390,6 +397,7 @@ export default function EmployeesAdminPage() {
                         <th className="px-4 py-3">Employee</th>
                         <th className="px-4 py-3">Role</th>
                         <th className="px-4 py-3">Department</th>
+                        <th className="px-4 py-3">Teams</th>
                         <th className="px-4 py-3">Status</th>
                         <th className="px-4 py-3">Last login</th>
                         <th className="px-4 py-3 text-right">Actions</th>
@@ -494,6 +502,32 @@ function EmployeeRow({
         {employee.designation ? (
           <div className="text-xs text-[var(--color-mute)]">{employee.designation}</div>
         ) : null}
+      </td>
+      <td
+        data-label="Teams"
+        className="px-4 py-3 align-top"
+        data-testid={`employee-teams-${employee.email}`}
+      >
+        {(() => {
+          const teamBadges = (employee as EmployeeRecordEnhanced).teams ?? [];
+          if (teamBadges.length === 0) {
+            return <span className="text-xs text-[var(--color-mute)]">No teams</span>;
+          }
+          return (
+            <div className="flex flex-wrap gap-1">
+              {teamBadges.map((team) => (
+                <Badge
+                  key={team.team_id}
+                  tone={team.is_lead ? "brand" : "neutral"}
+                >
+                  {team.team_name}
+                  {team.is_lead ? " (Leader)" : ""}
+                  {!team.is_active ? " · Inactive" : ""}
+                </Badge>
+              ))}
+            </div>
+          );
+        })()}
       </td>
       <td data-label="Status" className="px-4 py-3 align-top">
         <StatusBadge status={employee.employment_status} />
@@ -1450,6 +1484,28 @@ function EditEmployeeDialog({
               membershipId={employee.membership_id}
               displayName={employee.full_name}
             />
+          ) : ((employee as EmployeeRecordEnhanced).teams ?? []).length > 0 ? (
+            <div
+              className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-xs"
+              data-testid="employee-dialog-teams"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium text-[var(--color-mute)]">Teams:</span>
+                {((employee as EmployeeRecordEnhanced).teams ?? []).map((team) => (
+                  <Badge key={team.team_id} tone={team.is_lead ? "brand" : "neutral"}>
+                    {team.team_name}
+                    {team.is_lead ? " (Team Leader)" : ""}
+                    {!team.is_active ? " · Inactive" : ""}
+                  </Badge>
+                ))}
+              </div>
+              <Link
+                href="/app/admin/teams"
+                className="font-medium text-[var(--color-ink-2)] underline hover:text-[var(--color-ink)]"
+              >
+                Manage teams
+              </Link>
+            </div>
           ) : null}
           <EmployeeHistoryPanel
             events={auditQuery.data?.events ?? []}
@@ -1547,23 +1603,56 @@ function EmployeeMatterAccessPanel({
     onSettled: () => setPendingMatterId(null),
   });
 
-  const matters = accessQuery.data?.matters ?? [];
+  const enhancedData = accessQuery.data as
+    | EmployeeMatterAccessEnhancedResult
+    | undefined;
+  const employeeTeams = enhancedData?.teams ?? [];
+  const matters = (enhancedData?.matters ?? []) as EmployeeMatterAccessRowEnhanced[];
   const restrictedCount = matters.filter((m) => m.restricted_access).length;
   const grantCount = matters.filter((m) => m.has_grant).length;
+  const teamDerivedCount = matters.filter((m) =>
+    (m.team_sources ?? []).some(
+      (s) => s.source_type === "team" || s.source_type === "primary_team",
+    ),
+  ).length;
   const wallCount = matters.filter((m) => m.is_walled).length;
 
   return (
     <div className="md:col-span-2 rounded-md border border-[var(--color-line)]">
-      <div className="flex items-center justify-between border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2">
         <div className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
-          Matter access
+          Matter &amp; team access
         </div>
         <span className="text-xs text-[var(--color-mute)]">
-          {grantCount} explicit grant{grantCount === 1 ? "" : "s"} | {restrictedCount}{" "}
-          restricted matter{restrictedCount === 1 ? "" : "s"}
+          {grantCount} direct grant{grantCount === 1 ? "" : "s"} | {teamDerivedCount}{" "}
+          team-assigned | {restrictedCount} restricted matter
+          {restrictedCount === 1 ? "" : "s"}
           {wallCount > 0 ? ` | ${wallCount} walled` : ""}
         </span>
       </div>
+      {employeeTeams.length > 0 ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-line)] bg-white px-3 py-2 text-xs"
+          data-testid="employee-dialog-teams"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-[var(--color-mute)]">Teams:</span>
+            {employeeTeams.map((team) => (
+              <Badge key={team.team_id} tone={team.is_lead ? "brand" : "neutral"}>
+                {team.team_name}
+                {team.is_lead ? " (Team Leader)" : ""}
+                {!team.is_active ? " · Inactive" : ""}
+              </Badge>
+            ))}
+          </div>
+          <Link
+            href="/app/admin/teams"
+            className="font-medium text-[var(--color-ink-2)] underline hover:text-[var(--color-ink)]"
+          >
+            Manage teams
+          </Link>
+        </div>
+      ) : null}
       {accessQuery.isPending ? (
         <div className="p-3">
           <Skeleton className="h-20 w-full" />
@@ -1610,12 +1699,16 @@ function EmployeeMatterAccessRow({
   onRevoke,
   onRestrict,
 }: {
-  row: EmployeeMatterAccessRow;
+  row: EmployeeMatterAccessRowEnhanced;
   isPending: boolean;
   onGrant: () => void;
   onRevoke: () => void;
   onRestrict: () => void;
 }) {
+  const teamSources = (row.team_sources ?? []).filter(
+    (source) =>
+      source.source_type === "team" || source.source_type === "primary_team",
+  );
   return (
     <div
       className="grid gap-2 px-3 py-2 sm:grid-cols-[1fr_auto] sm:items-center"
@@ -1630,6 +1723,15 @@ function EmployeeMatterAccessRow({
           {row.is_walled ? (
             <span className="rounded-full bg-[var(--color-warn-50,#fff6e0)] px-2 py-0.5 text-[var(--color-warn-700,#9a4a00)]">
               Walled off (ethical wall)
+            </span>
+          ) : null}
+          {!row.is_walled && row.effective_access_level ? (
+            <span
+              className="rounded-full bg-[var(--color-ink)] px-2 py-0.5 font-medium text-white"
+              data-testid={`employee-matter-effective-${row.matter_id}`}
+            >
+              Effective:{" "}
+              {codeLabel(row.effective_access_level, TEAM_ACCESS_LEVEL_LABELS)}
             </span>
           ) : null}
           {row.is_assignee ? (
@@ -1649,9 +1751,24 @@ function EmployeeMatterAccessRow({
               className="rounded-full bg-[var(--color-brand-50,#eef2ff)] px-2 py-0.5 text-[var(--color-brand-700)]"
               data-testid={`employee-matter-access-granted-${row.matter_id}`}
             >
-              Grant active
+              Direct grant
+              {row.direct_access_level
+                ? ` (${codeLabel(row.direct_access_level, TEAM_ACCESS_LEVEL_LABELS)})`
+                : " active"}
             </span>
           ) : null}
+          {!row.is_walled
+            ? teamSources.map((source) => (
+                <span
+                  key={`${source.source_type}-${source.team_id ?? "team"}`}
+                  className="rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2 py-0.5 text-[var(--color-ink-2)]"
+                  data-testid={`employee-matter-team-source-${row.matter_id}-${source.team_id ?? "team"}`}
+                >
+                  Via {source.team_name || "team"} (
+                  {codeLabel(source.access_level, TEAM_ACCESS_LEVEL_LABELS)})
+                </span>
+              ))
+            : null}
         </div>
       </div>
       <div className="flex justify-end gap-2">

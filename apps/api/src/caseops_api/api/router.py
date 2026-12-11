@@ -48,9 +48,11 @@ from caseops_api.api.routes import (
     mailbox,
     matter_billing,
     matter_document_renditions,
+    matter_invoices_ext,
     matter_readthrough,
     matter_tags,
     matter_work_queue,
+    matter_workflows,
     matters,
     me,
     meta,
@@ -158,6 +160,16 @@ def register_api_routes(application: FastAPI) -> None:
         matter_document_renditions.router,
         prefix="/api/matters",
         tags=["matter-document-renditions"],
+    )
+    application.include_router(
+        matter_workflows.router,
+        prefix="/api/matters",
+        tags=["matter-workflows"],
+    )
+    application.include_router(
+        matter_invoices_ext.router,
+        prefix="/api/matters",
+        tags=["matter-invoices"],
     )
     application.include_router(notices.router, prefix="/api/notices", tags=["notices"])
     application.include_router(matter_tags.router, prefix="/api/matter-tags", tags=["matter-tags"])

@@ -195,7 +195,7 @@ describe("RecommendationsPage", () => {
     render(withClient(<RecommendationsPage />));
 
     expect(await screen.findByText("Authority support")).toBeInTheDocument();
-    expect(screen.getByText("AI Recommendations")).toBeInTheDocument();
+    expect(screen.getByText("AI recommendations")).toBeInTheDocument();
     expect(screen.getByText(/not lawyer-owned strategy/i)).toBeInTheDocument();
     expect(screen.queryByText("Legacy AI strategy row")).not.toBeInTheDocument();
     expect(screen.getByText("Risk analysis")).toBeInTheDocument();

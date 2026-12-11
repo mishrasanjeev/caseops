@@ -28,7 +28,7 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
     { href: `${base}/hearings`, label: "Hearings" },
     { href: `${base}/documents`, label: "Documents" },
     { href: `${base}/drafts`, label: "Drafts" },
-    { href: `${base}/tasks`, label: "Tasks & Deadlines" },
+    { href: `${base}/tasks`, label: "Tasks & deadlines" },
     { href: `${base}/billing`, label: "Billing" },
   ];
   const moreGroups: { label: string; tabs: Tab[] }[] = [
@@ -43,12 +43,12 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
     {
       label: "Analysis",
       tabs: [
-        { href: `${base}/recommendations`, label: "AI Recommendations" },
+        { href: `${base}/recommendations`, label: "AI recommendations" },
         // MOD-LSE-5 (2026-05-03) — Litigation strategy + escalation planner.
-        { href: `${base}/strategy`, label: "Strategy Plan" },
-        { href: `${base}/predictive-intelligence`, label: "Predictive Intelligence" },
-        { href: `${base}/litigation-intelligence`, label: "Intelligence Review" },
-        { href: `${base}/knowledge-graph`, label: "Knowledge Graph" },
+        { href: `${base}/strategy`, label: "Strategy plan" },
+        { href: `${base}/predictive-intelligence`, label: "Predictive intelligence" },
+        { href: `${base}/litigation-intelligence`, label: "Intelligence review" },
+        { href: `${base}/knowledge-graph`, label: "Knowledge graph" },
       ],
     },
     {
@@ -59,7 +59,7 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
         { href: `${base}/statutes`, label: "Statutes" },
         // J05/M04: research launched from a matter uses only its recorded facts.
         { href: `/app/research?tab=answer&matter=${encodeURIComponent(matterId)}`, label: "Research" },
-        { href: `${base}/audit`, label: "Matter Audit" },
+        { href: `${base}/audit`, label: "Matter audit" },
       ],
     },
   ];

@@ -1,10 +1,13 @@
 "use client";
 
-import { ArrowUp, ExternalLink } from "lucide-react";
+import { ArrowUp, ExternalLink, FileText } from "lucide-react";
+import Link from "next/link";
 import { useRef } from "react";
 import type { ReactNode } from "react";
 
 import { SourceAction } from "@/components/app/SourceAction";
+import { CitationTreatmentBadge } from "@/components/research/CitationTreatmentBadge";
+import { Button } from "@/components/ui/Button";
 import { formatLegalDate } from "@/lib/dates";
 import type {
   ResearchAnswerRecord,
@@ -71,8 +74,12 @@ function CitedText({
     <>
       {parts}
       {text.unsupported ? (
-        <span className="ml-2 inline-block rounded border border-[var(--color-warn-600)]/40 px-1.5 text-[0.7rem] font-medium text-[var(--color-warn-700)]">
-          No source attached. Verify before relying.
+        <span
+          className="ml-1.5 inline-flex items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 text-[0.68rem] font-medium text-[var(--color-mute)]"
+          title="Citation pending: verify this statement against the listed sources before relying on it."
+          data-testid="research-citation-pending"
+        >
+          Citation pending
         </span>
       ) : null}
     </>
@@ -169,10 +176,24 @@ function AuthorityCard({
         {source.kind === "judgment" ? (
           <>
             <dt className="font-medium text-[var(--color-mute-2)]">Treatment</dt>
-            <dd>
-              Treatment history not verified.
+            <dd className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <CitationTreatmentBadge
+                  treatment={source.treatment_signal?.worst_treatment ?? null}
+                  count={source.treatment_signal?.adverse_count ?? null}
+                  compact
+                  href={
+                    internalAppHref(source.in_app_href)
+                      ? `${internalAppHref(source.in_app_href)}#citation-treatment`
+                      : null
+                  }
+                />
+                <span className="text-xs text-[var(--color-mute)]">
+                  Treatment history not verified in full.
+                </span>
+              </div>
               {source.treatment_signal?.adverse_count ? (
-                <span className="block text-[var(--color-warn-700)]">
+                <span className="block text-xs text-[var(--color-warn-700)]">
                   Automated citator signal: {source.treatment_signal.adverse_count} citing judgment(s) may treat it
                   adversely. Check before relying.
                 </span>
@@ -190,17 +211,34 @@ function AuthorityCard({
         </blockquote>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <SourceAction action={source.source_action ?? null} compact originSurface="research" />
-        {internalAppHref(source.in_app_href) ? (
-          <a
-            href={internalAppHref(source.in_app_href) ?? undefined}
-            target="_blank"
-            rel="noopener"
-            className="inline-flex items-center gap-1 underline"
+        {source.source_action?.state === "available" ? (
+          <>
+            <SourceAction action={source.source_action} compact originSurface="research" />
+            {internalAppHref(source.in_app_href) ? (
+              <a
+                href={internalAppHref(source.in_app_href) ?? undefined}
+                target="_blank"
+                rel="noopener"
+                className="inline-flex items-center gap-1 underline"
+              >
+                {source.kind === "statute_section" ? "Open section in CaseOps" : "View full judgment"}{" "}
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+              </a>
+            ) : null}
+          </>
+        ) : internalAppHref(source.in_app_href) ? (
+          <Link
+            href={internalAppHref(source.in_app_href) ?? "/app/research"}
+            data-testid="research-authority-source-link"
           >
-            Open section in CaseOps <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-          </a>
-        ) : null}
+            <Button size="sm" variant="outline" type="button">
+              <FileText className="h-3.5 w-3.5" aria-hidden />
+              Source
+            </Button>
+          </Link>
+        ) : (
+          <SourceAction action={source.source_action ?? null} compact={false} originSurface="research" />
+        )}
         <button type="button" onClick={onBack} className="inline-flex items-center gap-1 underline">
           <ArrowUp className="h-3.5 w-3.5" aria-hidden /> Back to the answer
         </button>
@@ -222,14 +260,10 @@ function PartHeading({ id, children }: { id: string; children: ReactNode }) {
 }
 
 /**
- * The answer document. It spans the full width of the page's ReadingColumn,
- * so nothing here sets its own max width. BUG-002 (2026-12-02): on wide
- * screens (xl) the authorities and sources sit in a rail beside the short
- * answer and detailed research, so the answer uses the page width while the
- * prose keeps a readable line length; below xl the parts stack in reading
- * order. One spacing scale: gap-8 between the parts, gap-4 between blocks
- * inside a part, gap-2 inside a block (a numbered sub-heading and its
- * paragraphs).
+ * The answer document. It spans the full width of the page's ReadingColumn
+ * in a clean single-column layout across all breakpoints (BUG-079): Short
+ * answer, Detailed research, then Relevant judicial authorities & sources
+ * stacked directly underneath with no compressed sidebar rail.
  */
 export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord }) {
   const answer = record.answer;
@@ -257,7 +291,7 @@ export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord })
   const retrievedTo = dateLabel(answer.sources_retrieved_to);
   return (
     <article
-      className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)] xl:items-start"
+      className="grid grid-cols-1 gap-8"
       data-testid="research-answer"
       aria-label="Research answer"
     >

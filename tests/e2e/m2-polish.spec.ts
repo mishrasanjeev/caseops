@@ -26,7 +26,24 @@ async function bootstrapWorkspace(page: import("@playwright/test").Page): Promis
   await page.getByLabel(/Your full name/i).fill("Test Owner");
   await page.getByLabel(/Your work email/i).fill(email);
   await page.getByLabel(/^Password$/i).fill(STRONG_PASSWORD);
+  const otpSent = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/billing/trials/otp/send" &&
+      r.request().method() === "POST",
+  );
   await page.getByTestId("new-workspace-submit").click();
+  const otpSentResp = await otpSent;
+  expect(otpSentResp.status(), await otpSentResp.text()).toBe(200);
+  const { debug_otp: otpCode } = (await otpSentResp.json()) as {
+    debug_otp?: string | null;
+  };
+  expect(
+    otpCode,
+    "Expected 6-digit debug_otp from /api/billing/trials/otp/send in non-prod env",
+  ).toMatch(/^\d{6}$/);
+  await expect(page.getByTestId("workspace-otp-step")).toBeVisible();
+  await page.getByTestId("workspace-otp-input").fill(otpCode!);
+  await page.getByTestId("workspace-otp-verify").click();
   await page.waitForURL("**/app");
   return { slug, email, password: STRONG_PASSWORD };
 }
@@ -108,7 +125,7 @@ test.describe("M2 polish — password toggle, counsel recs, team picker, judge p
     // precisely so we don't strict-mode-violate against the
     // description paragraph next to it.
     await expect(
-      page.getByRole("heading", { name: /No counsel suggestions yet/i }),
+      page.getByRole("heading", { name: /No active counsel suggestions yet/i }),
     ).toBeVisible();
   });
 

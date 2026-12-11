@@ -4779,3 +4779,25 @@ requirements when using the fallback.
   prove the actual disjoint file union before running the full gate, then
   prove native group ordering and every original identity. Preserve an earlier
   source-identical hosted failure even when a local complete run passed.
+
+- Never read non-column derived metadata via `getattr(model, "field", None)`
+  in a response serializer. Mocked frontend DTO fixtures hide silent `None`
+  fallbacks (`Outside Counsel – Submission` instead of `Outside Counsel – Draft`).
+  Batch-hydrate related titles and names once per workspace or list response
+  with zero N+1 queries and assert the hydrated fields on the real workspace
+  API endpoint, not only on a sibling specialized route.
+- Stateful comparison or filter pickers (`DraftCompareView`) must synchronize
+  selected options when live mutations grow their option list (`[1] -> [1, 2]`).
+  Unit tests that mount only the populated state never catch stale initial
+  state; test the empty/single-item mount followed by rerender with the new
+  revision and exercise in-place regeneration in Playwright.
+- Shared employee metadata (such as Team memberships in `EditEmployeeDialog`)
+  must remain visible for every role including workspace owners even when
+  role-specific grant controls are omitted. Never nest universal metadata
+  inside a non-owner-only panel.
+- Enforce Unicode-aware tokenization across search, OCR, File Q&A and legal
+  research; ASCII-only character classes silently drop Indian scripts. Never
+  expose internal LLM model identifiers in UI or PDF exports. Standardize UI
+  and PDF display dates to `DD-MM-YYYY`, replace raw CSS `.capitalize` with
+  acronym-aware sentence casing, and validate seed-script string literals
+  against their strict Pydantic response schemas before running browser suites.

@@ -1,15 +1,25 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.orm import Session
 
+from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
+from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     AuditResult,
+    Client,
+    Communication,
+    CommunicationChannel,
+    CommunicationDirection,
+    CommunicationStatus,
+    Company,
     Matter,
+    MatterClientAssignment,
     MatterHearing,
     MatterHearingStatus,
     MatterNextHearingHistory,
@@ -23,10 +33,17 @@ from caseops_api.schemas.matters import (
     MatterNextHearingSuggestionRecord,
 )
 from caseops_api.services.audit import record_audit, record_from_context
+from caseops_api.services.display_dates import format_display_date
+from caseops_api.services.email_suppression import is_suppressed
+from caseops_api.services.field_validation import validate_email_address
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import record_today
+
+logger = logging.getLogger(__name__)
+_PENDING_CLIENT_EMAILS_KEY = "_pending_next_hearing_client_emails"
+_EMAIL_HOOKS_ATTACHED_KEY = "_next_hearing_email_hooks_attached"
 
 
 @dataclass(frozen=True, slots=True)
@@ -582,7 +599,237 @@ def apply_next_hearing_update(
             else None,
         },
     )
+    if (
+        new_date >= today
+        and new_date != old_date
+        and matter.status != MatterStatus.DISPOSED
+    ):
+        _queue_client_next_hearing_notifications(
+            session,
+            matter=matter,
+            old_date=old_date,
+            new_date=new_date,
+            source=source_value,
+            actor_membership_id=actor_membership_id,
+            context=context,
+        )
     return NextHearingApplyResult(applied=True, reason="updated")
+
+
+def build_client_next_hearing_email(
+    *,
+    matter: Matter,
+    company_name: str,
+    new_date: date,
+) -> tuple[str, str]:
+    """Build the standardized client email subject and plaintext body (BUG-110)."""
+    case_name = (matter.title or "").strip() or matter.matter_code
+    case_number = (matter.case_number or "").strip() or matter.matter_code
+    court = (matter.court_name or "").strip() or "To be notified"
+    formatted_date = format_display_date(new_date)
+    firm_name = (company_name or "").strip() or "CaseOps"
+    subject = f"Update on {case_name} – Next Hearing Date"
+    body = (
+        "Dear Client,\n\n"
+        "We would like to inform you that the next hearing in your matter has been scheduled.\n\n"
+        "Case Details:\n"
+        f"Case Name: {case_name}\n"
+        f"Case Number: {case_number}\n"
+        f"Court: {court}\n"
+        f"Next Hearing Date: {formatted_date}\n\n"
+        "We will keep you updated on any further developments in your matter.\n"
+        "If you have any questions or require clarification, please feel free to contact us.\n\n"
+        "Regards,\n"
+        f"{firm_name}"
+    )
+    return subject, body
+
+
+def _dispatch_pending_client_next_hearing_emails(session: Session) -> None:
+    pending = session.info.pop(_PENDING_CLIENT_EMAILS_KEY, None)
+    if not pending:
+        return
+    if paid_providers_blocked_for_request():
+        return
+    settings = get_settings()
+    if not (settings.sendgrid_api_key and settings.sendgrid_sender_email):
+        return
+
+    from caseops_api.services import sendgrid_transport
+
+    bind = session.get_bind()
+    for item in pending:
+        comm_id = item["communication_id"]
+        to_email = item["to_email"]
+        recipient_name = item["recipient_name"]
+        subject = item["subject"]
+        body_text = item["body_text"]
+        matter_id = item["matter_id"]
+        try:
+            ok, msg_id, err = sendgrid_transport._send_via_sendgrid(
+                to_email=to_email,
+                recipient_name=recipient_name,
+                subject=subject,
+                body_text=body_text,
+                custom_args={
+                    "communication_id": comm_id,
+                    "matter_id": matter_id,
+                    "event": "next_hearing_auto_notification",
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Next-hearing automatic client email dispatch failed",
+                extra={"communication_id": comm_id, "matter_id": matter_id},
+                exc_info=True,
+            )
+            ok, msg_id, err = False, None, str(exc)[:240]
+
+        if bind is None:
+            continue
+        try:
+            with Session(bind) as update_session:
+                comm = update_session.get(Communication, comm_id)
+                if comm is not None:
+                    meta = dict(comm.metadata_json or {})
+                    if ok:
+                        comm.status = CommunicationStatus.SENT
+                        comm.external_message_id = msg_id
+                        meta["dispatched_at"] = datetime.now(UTC).isoformat()
+                    else:
+                        comm.status = CommunicationStatus.FAILED
+                        meta["dispatch_error"] = (err or "delivery_failed")[:240]
+                    comm.metadata_json = meta
+                    update_session.add(comm)
+                    update_session.commit()
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "Failed to persist post-commit status for next-hearing client email",
+                extra={"communication_id": comm_id, "matter_id": matter_id},
+                exc_info=True,
+            )
+
+
+def _clear_pending_client_next_hearing_emails(session: Session) -> None:
+    session.info.pop(_PENDING_CLIENT_EMAILS_KEY, None)
+
+
+def _ensure_client_email_session_hooks(session: Session) -> None:
+    if session.info.get(_EMAIL_HOOKS_ATTACHED_KEY):
+        return
+    event.listen(session, "after_commit", _dispatch_pending_client_next_hearing_emails)
+    event.listen(session, "after_rollback", _clear_pending_client_next_hearing_emails)
+    session.info[_EMAIL_HOOKS_ATTACHED_KEY] = True
+
+
+def _queue_client_next_hearing_notifications(
+    session: Session,
+    *,
+    matter: Matter,
+    old_date: date | None,
+    new_date: date,
+    source: str,
+    actor_membership_id: str | None,
+    context: SessionContext | None,
+) -> list[Communication]:
+    clients = list(
+        session.scalars(
+            select(Client)
+            .join(MatterClientAssignment, MatterClientAssignment.client_id == Client.id)
+            .where(
+                MatterClientAssignment.matter_id == matter.id,
+                Client.company_id == matter.company_id,
+                Client.primary_contact_email.is_not(None),
+            )
+            .order_by(
+                MatterClientAssignment.is_primary.desc(),
+                MatterClientAssignment.created_at.asc(),
+                Client.id.asc(),
+            )
+        )
+    )
+    if not clients:
+        return []
+
+    company = session.get(Company, matter.company_id)
+    company_name = company.name if company is not None else "CaseOps"
+    subject, body_text = build_client_next_hearing_email(
+        matter=matter,
+        company_name=company_name,
+        new_date=new_date,
+    )
+
+    queued: list[Communication] = []
+    seen_emails: set[str] = set()
+    for client in clients:
+        raw_email = (client.primary_contact_email or "").strip()
+        if not raw_email:
+            continue
+        try:
+            validated_email = validate_email_address(raw_email, required=True)
+        except ValueError:
+            continue
+        if not validated_email:
+            continue
+        lowered = validated_email.lower()
+        if lowered in seen_emails:
+            continue
+        if is_suppressed(session, company_id=matter.company_id, recipient_email=lowered):
+            continue
+        seen_emails.add(lowered)
+
+        recipient_name = (client.primary_contact_name or client.name or "").strip() or None
+        comm = Communication(
+            company_id=matter.company_id,
+            matter_id=matter.id,
+            client_id=client.id,
+            direction=CommunicationDirection.OUTBOUND,
+            channel=CommunicationChannel.EMAIL,
+            subject=subject[:400],
+            body=body_text,
+            recipient_name=recipient_name,
+            recipient_email=validated_email,
+            status=CommunicationStatus.QUEUED,
+            created_by_membership_id=actor_membership_id,
+            metadata_json={
+                "event": "next_hearing_auto_notification",
+                "old_date": old_date.isoformat() if old_date else None,
+                "new_date": new_date.isoformat(),
+                "source": source,
+            },
+        )
+        session.add(comm)
+        session.flush()
+        _audit_next_hearing(
+            session,
+            context=context,
+            company_id=matter.company_id,
+            actor_membership_id=actor_membership_id,
+            action="matter.next_hearing.client_email_queued",
+            target_type="communication",
+            target_id=comm.id,
+            matter_id=matter.id,
+            metadata={
+                "client_id": client.id,
+                "recipient_email": validated_email,
+                "before": old_date.isoformat() if old_date else None,
+                "after": new_date.isoformat(),
+                "source": source,
+            },
+        )
+        _ensure_client_email_session_hooks(session)
+        session.info.setdefault(_PENDING_CLIENT_EMAILS_KEY, []).append(
+            {
+                "communication_id": comm.id,
+                "to_email": validated_email,
+                "recipient_name": recipient_name,
+                "subject": subject,
+                "body_text": body_text,
+                "matter_id": matter.id,
+            }
+        )
+        queued.append(comm)
+    return queued
 
 
 def clear_next_hearing(

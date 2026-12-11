@@ -17,6 +17,7 @@ import {
   type MatterBulkUpdateOperation,
   type MatterBulkUpdateResult,
 } from "@/lib/api/endpoints";
+import { formatLegalDateTime } from "@/lib/dates";
 import { saveBlob } from "@/lib/download";
 import { claimAmountInputValue } from "@/lib/matter-claim";
 import { codeLabel } from "@/lib/display-labels";
@@ -121,8 +122,10 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
       <section className="flex flex-col gap-4 border-y border-[var(--color-line)] py-5">
         <p className="max-w-3xl text-sm text-[var(--color-ink-2)]">
           Matter Code must identify an existing matter in this workspace. Blank cells keep current values;
-          status and lifecycle changes use the matter lifecycle workflow. Formula cells are rejected.
-          Preview lists exact old and new values, and only reviewed valid rows are applied.
+          Tags accepts comma- or semicolon-separated tag names (existing tags match case-insensitively and
+          valid new tags are created automatically). Party edits trigger an automatic conflict check — rows
+          with potential conflicts are placed on conflict hold while conflict-free rows update normally.
+          Formula cells are rejected. Preview lists exact old and new values, and only reviewed valid rows are applied.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <span className="mr-2 text-sm font-medium">Download template</span>
@@ -175,6 +178,21 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
             <span>{result.applied_rows} updated</span>
             <span>{result.skipped_rows} skipped</span>
             <span>{result.failed_rows} failed</span>
+          </div>
+        ) : null}
+        {((preview ?? result)?.rows ?? []).some((row) => "conflict_hold" in row.changes) ? (
+          <div
+            role="alert"
+            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+            data-testid="bulk-update-conflict-hold-summary"
+          >
+            <strong className="font-semibold">
+              {((preview ?? result)?.rows ?? []).filter((row) => "conflict_hold" in row.changes).length}{" "}
+              row(s) detected potential conflicts and{" "}
+              {result ? "were placed on conflict hold." : "will be placed on conflict hold when applied."}
+            </strong>{" "}
+            Conflict-free rows proceed normally. A Partner, Admin, or Owner must clear each
+            conflict hold before activating those matters.
           </div>
         ) : null}
         {(preview ?? result) ? (
@@ -230,7 +248,7 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
               <tbody>{history.operations.map((operation) => {
                 // Uploads commonly reuse one filename and can share a displayed
                 // second; the operation ID keeps each action label unique.
-                const uploadedAt = new Date(operation.created_at).toLocaleString();
+                const uploadedAt = formatLegalDateTime(operation.created_at);
                 const isThisUpload = operation.id === result?.operation_id;
                 return (
                   <Fragment key={operation.id}>

@@ -10,7 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
+    DocumentProcessingStatus,
     Matter,
+    MatterAttachment,
+    MatterComplianceItem,
     MatterCourtOrder,
     MatterDeadline,
     MatterDeadlineStatus,
@@ -317,7 +320,7 @@ def _extract_and_persist(
         expected_lifecycle_version=matter.lifecycle_version,
     )
     matter = assert_operational_matter(session, matter=matter)
-    source_text = _usable_source_text(order.order_text)
+    source_text = _usable_source_text_for_order(session, order)
     if source_text is None:
         _audit(
             session,
@@ -334,7 +337,7 @@ def _extract_and_persist(
 
     source_hash = hashlib.sha256(source_text.encode("utf-8")).hexdigest()
     extracted = extract_order_signals_from_text(
-        order_text=order.order_text,
+        order_text=source_text,
         order_date=order.order_date,
     )
     existing = {
@@ -709,6 +712,23 @@ def _usable_source_text(order_text: str | None) -> str | None:
     return cleaned
 
 
+def _usable_source_text_for_order(session: Session, order: MatterCourtOrder) -> str | None:
+    direct = _usable_source_text(order.order_text)
+    if direct is not None:
+        return direct
+    if not order.order_attachment_id:
+        return None
+    attachment = session.get(MatterAttachment, order.order_attachment_id)
+    if (
+        attachment is None
+        or attachment.matter_id != order.matter_id
+        or attachment.removed_at is not None
+        or attachment.processing_status != DocumentProcessingStatus.INDEXED
+    ):
+        return None
+    return _usable_source_text(attachment.extracted_text)
+
+
 def _sentences(text: str) -> list[str]:
     pieces = re.split(r"(?<=[.;:])\s+|\n+", text)
     out: list[str] = []
@@ -998,11 +1018,126 @@ def _audit(
     )
 
 
+def _norm_match_text(value: str | None) -> str:
+    if not value:
+        return ""
+    return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
+
+
+def _match_tokens(value: str | None) -> set[str]:
+    return {tok for tok in _norm_match_text(value).split() if len(tok) >= 4}
+
+
+def _signal_matches_compliance_item(
+    signal: MatterProceedingSignal,
+    item: MatterComplianceItem,
+) -> bool:
+    if signal.company_id != item.company_id or signal.matter_id != item.matter_id:
+        return False
+    if item.court_order_id and signal.court_order_id != item.court_order_id:
+        return False
+    if (
+        signal.generated_task_id
+        and item.generated_task_id
+        and signal.generated_task_id == item.generated_task_id
+    ):
+        return True
+    if (
+        signal.generated_deadline_id
+        and item.generated_deadline_id
+        and signal.generated_deadline_id == item.generated_deadline_id
+    ):
+        return True
+    sig_snippet = _norm_match_text(signal.source_snippet)
+    item_snippet = _norm_match_text(item.source_snippet)
+    if sig_snippet and item_snippet and (
+        sig_snippet == item_snippet
+        or sig_snippet in item_snippet
+        or item_snippet in sig_snippet
+    ):
+        return True
+    sig_texts = {
+        text
+        for text in (
+            _norm_match_text(signal.signal_text),
+            _norm_match_text(signal.action_required),
+        )
+        if text
+    }
+    item_texts = {
+        text
+        for text in (
+            _norm_match_text(item.description),
+            _norm_match_text(item.court_direction),
+            _norm_match_text(item.next_action),
+            _norm_match_text(item.filing_requirement),
+        )
+        if text
+    }
+    if sig_texts & item_texts:
+        return True
+    if signal.due_on is not None and item.due_on is not None and signal.due_on == item.due_on:
+        sig_tokens = (
+            _match_tokens(signal.signal_text)
+            | _match_tokens(signal.action_required)
+            | _match_tokens(signal.source_snippet)
+        )
+        item_tokens = (
+            _match_tokens(item.description)
+            | _match_tokens(item.court_direction)
+            | _match_tokens(item.source_snippet)
+        )
+        if len(sig_tokens & item_tokens) >= 2:
+            return True
+    return False
+
+
+def find_matching_compliance_items_for_signal(
+    session: Session,
+    *,
+    signal: MatterProceedingSignal,
+) -> list[MatterComplianceItem]:
+    """Return MatterComplianceItem rows corresponding to ``signal`` (BUG-109)."""
+    candidates = list(
+        session.scalars(
+            select(MatterComplianceItem).where(
+                MatterComplianceItem.company_id == signal.company_id,
+                MatterComplianceItem.matter_id == signal.matter_id,
+                MatterComplianceItem.court_order_id == signal.court_order_id,
+            )
+        )
+    )
+    return [item for item in candidates if _signal_matches_compliance_item(signal, item)]
+
+
+def find_matching_proceeding_signals_for_compliance_item(
+    session: Session,
+    *,
+    item: MatterComplianceItem,
+) -> list[MatterProceedingSignal]:
+    """Return MatterProceedingSignal rows corresponding to ``item`` (BUG-109)."""
+    order_id = item.court_order_id
+    if order_id is None and item.attachment_id:
+        attachment = session.get(MatterAttachment, item.attachment_id)
+        if attachment is not None and attachment.matter_id == item.matter_id:
+            order_id = attachment.linked_court_order_id
+    stmt = select(MatterProceedingSignal).where(
+        MatterProceedingSignal.company_id == item.company_id,
+        MatterProceedingSignal.matter_id == item.matter_id,
+    )
+    if order_id is not None:
+        stmt = stmt.where(MatterProceedingSignal.court_order_id == order_id)
+    candidates = list(session.scalars(stmt))
+    return [signal for signal in candidates if _signal_matches_compliance_item(signal, item)]
+
+
 __all__ = [
     "DISCLAIMER",
     "PARSER_VERSION",
     "extract_imported_order_proceeding_intelligence",
     "extract_order_proceeding_intelligence",
     "extract_order_signals_from_text",
+    "find_matching_compliance_items_for_signal",
+    "find_matching_proceeding_signals_for_compliance_item",
     "list_proceeding_intelligence",
 ]

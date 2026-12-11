@@ -1,16 +1,17 @@
-"""Pre-engagement conflict-of-interest scanner (PG-001).
+"""Pre-engagement conflict-of-interest scanner & automatic hold (PG-001 / BUG-019).
 
-Surface every potential overlap between a matter's opposing/related
-parties and existing clients and matters in the same tenant.
-A partner reviews the candidates and records `cleared`, `conflicted`, or
-`waived`. Conflict checks are an advisory review workflow and do not block
-matter status changes.
+Automatically scans new and updated matters (single creation, bulk upload, and
+bulk update) for potential overlap between opposing/related parties or new
+clients and existing clients/matters in the same tenant (Policy A2, 2026-12-10).
 
-The matcher is deliberately simple for v1: case-insensitive normalised
-substring match + Jaccard token overlap on length-≥2 tokens. False
-positives are preferred over false negatives — partners can dismiss a
-spurious match in two clicks; missing a real conflict is the bug we
-cannot afford.
+When potential conflict hits are detected, the matter is placed on conflict
+hold (`status = on_hold`) with a persisted `MatterConflictCheck` record for
+review. Only a Partner, Admin, or Owner may clear or waive the conflict hold
+to transition the matter out of hold, recording an immutable audit event.
+
+The matcher uses case-insensitive normalised substring match + Jaccard token
+overlap on length-≥2 tokens. False positives are preferred over false negatives
+— partners can clear a spurious match; missing a real conflict is unacceptable.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import json
 import re
 import unicodedata
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
@@ -26,8 +28,11 @@ from sqlalchemy.orm import Session
 from caseops_api.db.models import (
     Client,
     Matter,
+    MatterActivity,
     MatterConflictCheck,
     MatterConflictCheckStatus,
+    MatterStatus,
+    MembershipRole,
 )
 from caseops_api.schemas.conflicts import (
     ConflictCandidate,
@@ -43,6 +48,14 @@ from caseops_api.services.record_access_policy import (
     visible_matters_filter,
 )
 from caseops_api.services.session_context import SessionContext
+
+CONFLICT_HOLD_APPROVER_ROLES: frozenset[str] = frozenset(
+    {
+        MembershipRole.OWNER.value,
+        MembershipRole.ADMIN.value,
+        MembershipRole.PARTNER.value,
+    }
+)
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _PREFILTER_STOPWORDS = {
@@ -174,10 +187,11 @@ def _scan_matters(
     session: Session,
     *,
     company_id: str,
-    exclude_matter_id: str,
+    exclude_matter_id: str | None,
     query_names: list[str],
+    match_column: Literal["both", "client_only", "opposing_only"] = "both",
 ) -> list[ConflictCandidate]:
-    """Find existing Matter rows where client_name or opposing_party
+    """Find existing Matter rows where client_name and/or opposing_party
     overlaps any query name. Skip the matter being checked itself."""
     terms = _prefilter_terms(query_names)
     stmt = select(
@@ -187,27 +201,47 @@ def _scan_matters(
         Matter.opposing_party,
     ).where(
         Matter.company_id == company_id,
-        Matter.id != exclude_matter_id,
-        or_(
-            Matter.client_name.is_not(None),
-            Matter.opposing_party.is_not(None),
-        )
     )
-    if terms:
+    if exclude_matter_id is not None:
+        stmt = stmt.where(Matter.id != exclude_matter_id)
+    if match_column == "opposing_only":
+        stmt = stmt.where(Matter.opposing_party.is_not(None))
+        if terms:
+            stmt = stmt.where(or_(*_ilike_any(Matter.opposing_party, terms)))
+    elif match_column == "client_only":
+        stmt = stmt.where(Matter.client_name.is_not(None))
+        if terms:
+            stmt = stmt.where(or_(*_ilike_any(Matter.client_name, terms)))
+    else:
         stmt = stmt.where(
             or_(
-                *_ilike_any(Matter.client_name, terms),
-                *_ilike_any(Matter.opposing_party, terms),
+                Matter.client_name.is_not(None),
+                Matter.opposing_party.is_not(None),
             )
         )
+        if terms:
+            stmt = stmt.where(
+                or_(
+                    *_ilike_any(Matter.client_name, terms),
+                    *_ilike_any(Matter.opposing_party, terms),
+                )
+            )
     rows = list(session.execute(stmt))
     out: list[ConflictCandidate] = []
     for matter_id, matter_code, matter_client_name, matter_opposing_party in rows:
-        for q in query_names:
-            for col_name, value in (
+        if match_column == "opposing_only":
+            columns: tuple[tuple[str, str | None], ...] = (
+                ("opposing_party", matter_opposing_party),
+            )
+        elif match_column == "client_only":
+            columns = (("client", matter_client_name),)
+        else:
+            columns = (
                 ("client", matter_client_name),
                 ("opposing_party", matter_opposing_party),
-            ):
+            )
+        for q in query_names:
+            for col_name, value in columns:
                 sim, reason = _score(q, value)
                 if sim >= 0.5 and reason is not None:
                     out.append(
@@ -224,6 +258,223 @@ def _scan_matters(
                 continue
             break
     return out
+
+
+def _dedupe_candidates(candidates: list[ConflictCandidate]) -> list[ConflictCandidate]:
+    best_by_key: dict[tuple[str, str], ConflictCandidate] = {}
+    for candidate in candidates:
+        key = (candidate.kind, candidate.id)
+        existing = best_by_key.get(key)
+        if existing is None or candidate.similarity > existing.similarity:
+            best_by_key[key] = candidate
+    deduped = list(best_by_key.values())
+    deduped.sort(key=lambda c: c.similarity, reverse=True)
+    return deduped
+
+
+def scan_matter_party_conflicts(
+    session: Session,
+    *,
+    company_id: str,
+    exclude_matter_id: str | None = None,
+    client_name: str | None = None,
+    opposing_party: str | None = None,
+    related_party_names: list[str] | None = None,
+) -> list[ConflictCandidate]:
+    """Read-only tenant-scoped adverse conflict scan for matter create / import / bulk update.
+
+    - Opposing & related parties are checked against all existing company clients
+      and existing matters' ``client_name`` (opposing the same respondent in two
+      matters is same-side representation, not a conflict of interest).
+    - Client name is checked against existing matters' ``opposing_party`` (taking on
+      a known opposing party as a client is an adverse conflict, whereas opening
+      another matter for an existing firm client is not a self-conflict).
+    """
+    adverse_queries = list(
+        dict.fromkeys(
+            name.strip()
+            for name in [opposing_party or "", *(related_party_names or [])]
+            if name and name.strip()
+        )
+    )
+    cleaned_client = (client_name or "").strip()
+    candidates: list[ConflictCandidate] = []
+    if adverse_queries:
+        candidates.extend(
+            _scan_clients(
+                session,
+                company_id=company_id,
+                query_names=adverse_queries,
+            )
+        )
+        candidates.extend(
+            _scan_matters(
+                session,
+                company_id=company_id,
+                exclude_matter_id=exclude_matter_id,
+                query_names=adverse_queries,
+                match_column="client_only",
+            )
+        )
+    if cleaned_client:
+        candidates.extend(
+            _scan_matters(
+                session,
+                company_id=company_id,
+                exclude_matter_id=exclude_matter_id,
+                query_names=[cleaned_client],
+                match_column="opposing_only",
+            )
+        )
+    return _dedupe_candidates(candidates)
+
+
+def conflict_check_record_for_context(
+    session: Session,
+    *,
+    context: SessionContext,
+    check: MatterConflictCheck,
+) -> ConflictCheckRecord:
+    hidden = _hidden_from_reader(session, context=context, checks=[check])
+    return _record(check, hidden=hidden)
+
+
+def latest_conflict_check_for_matter(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+) -> ConflictCheckRecord | None:
+    check = session.scalar(
+        select(MatterConflictCheck)
+        .where(
+            MatterConflictCheck.company_id == context.company.id,
+            MatterConflictCheck.matter_id == matter.id,
+        )
+        .order_by(MatterConflictCheck.ran_at.desc(), MatterConflictCheck.id.desc())
+        .limit(1)
+    )
+    if check is None:
+        return None
+    return conflict_check_record_for_context(session, context=context, check=check)
+
+
+def matter_has_active_conflict_hold(
+    session: Session,
+    *,
+    company_id: str,
+    matter: Matter,
+) -> bool:
+    """True when the matter is on conflict hold awaiting Partner/Admin/Owner resolution."""
+    latest = session.scalar(
+        select(MatterConflictCheck)
+        .where(
+            MatterConflictCheck.company_id == company_id,
+            MatterConflictCheck.matter_id == matter.id,
+            MatterConflictCheck.matter_lifecycle_version == matter.lifecycle_version,
+        )
+        .order_by(MatterConflictCheck.ran_at.desc(), MatterConflictCheck.id.desc())
+        .limit(1)
+    )
+    if latest is None:
+        return False
+    return str(latest.status) in {
+        MatterConflictCheckStatus.PENDING.value,
+        MatterConflictCheckStatus.CONFLICTED.value,
+    }
+
+
+def auto_run_matter_conflict_check(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    trigger: str,
+    previous_status: str | None = None,
+    related_party_names: list[str] | None = None,
+) -> tuple[MatterConflictCheck | None, list[ConflictCandidate]]:
+    """Run an automatic conflict scan inside the caller's transaction (Policy A2).
+
+    If any overlap is detected, transitions the matter to `on_hold`, persists a
+    `MatterConflictCheck` with all matched candidates, appends matter activity,
+    and records an immutable audit event. Returns `(check, candidates)`.
+    """
+    candidates = scan_matter_party_conflicts(
+        session,
+        company_id=context.company.id,
+        exclude_matter_id=matter.id,
+        client_name=matter.client_name,
+        opposing_party=matter.opposing_party,
+        related_party_names=related_party_names,
+    )
+    if not candidates:
+        return None, []
+
+    prior_status = str(previous_status or matter.status)
+    matter.status = MatterStatus.ON_HOLD.value
+    matter.is_active = True
+
+    scanned_opposing = (
+        (matter.opposing_party or "").strip()
+        or (matter.client_name or "").strip()
+        or "Automated party scan"
+    )[:255]
+    extra_related = [
+        name.strip()
+        for name in (related_party_names or [])
+        if name and name.strip() and name.strip().casefold() != scanned_opposing.casefold()
+    ]
+    if (
+        matter.client_name
+        and matter.client_name.strip()
+        and matter.client_name.strip().casefold() != scanned_opposing.casefold()
+    ):
+        extra_related.append(matter.client_name.strip())
+
+    now = datetime.now(UTC)
+    check = MatterConflictCheck(
+        company_id=context.company.id,
+        matter_id=matter.id,
+        ran_by_membership_id=context.membership.id,
+        matter_lifecycle_version=matter.lifecycle_version,
+        opposing_party_name=scanned_opposing,
+        related_party_names_json=json.dumps(list(dict.fromkeys(extra_related))),
+        candidates_json=json.dumps([c.model_dump() for c in candidates]),
+        status=MatterConflictCheckStatus.PENDING,
+        ran_at=now,
+        resolved_by_membership_id=None,
+        resolved_at=None,
+    )
+    session.add(check)
+    session.flush()
+
+    session.add(
+        MatterActivity(
+            matter_id=matter.id,
+            actor_membership_id=context.membership.id,
+            event_type="conflict_hold",
+            title="Placed on conflict hold",
+            detail=(
+                f"Automatic conflict check matched {len(candidates)} existing "
+                "record(s). Partner, Admin, or Owner approval is required to clear hold."
+            ),
+        )
+    )
+    record_from_context(
+        session,
+        context,
+        action="conflict_check.auto_hold",
+        target_type="matter_conflict_check",
+        target_id=check.id,
+        matter_id=matter.id,
+        metadata={
+            "trigger": trigger,
+            "candidate_count": len(candidates),
+            "previous_status": prior_status,
+            "matter_status": MatterStatus.ON_HOLD.value,
+        },
+    )
+    return check, candidates
 
 
 def _load_matter(
@@ -449,7 +700,7 @@ def list_conflict_checks(
                 MatterConflictCheck.company_id == context.company.id,
                 MatterConflictCheck.matter_id == matter_id,
             )
-            .order_by(MatterConflictCheck.ran_at.desc())
+            .order_by(MatterConflictCheck.ran_at.desc(), MatterConflictCheck.id.desc())
         )
     )
     hidden = _hidden_from_reader(session, context=context, checks=rows)
@@ -463,6 +714,11 @@ def resolve_conflict_check(
     check_id: str,
     payload: ConflictCheckResolveRequest,
 ) -> ConflictCheckRecord:
+    if str(context.membership.role) not in CONFLICT_HOLD_APPROVER_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a partner, admin, or owner can clear or resolve a conflict hold.",
+        )
     check = session.scalar(
         select(MatterConflictCheck).where(
             MatterConflictCheck.id == check_id,
@@ -506,10 +762,43 @@ def resolve_conflict_check(
             detail="A waiver requires a resolution_note explaining the basis.",
         )
 
+    matter_status_before = str(matter.status)
+    hold_cleared = False
     check.status = payload.status  # type: ignore[assignment]
     check.resolution_note = (payload.resolution_note or None)
     check.resolved_by_membership_id = context.membership.id
     check.resolved_at = datetime.now(UTC)
+
+    if (
+        payload.status
+        in {
+            MatterConflictCheckStatus.CLEARED.value,
+            MatterConflictCheckStatus.WAIVED.value,
+        }
+        and matter_status_before == MatterStatus.ON_HOLD.value
+    ):
+        matter.status = MatterStatus.ACTIVE.value
+        matter.is_active = True
+        hold_cleared = True
+        session.add(
+            MatterActivity(
+                matter_id=matter.id,
+                actor_membership_id=context.membership.id,
+                event_type="conflict_hold_cleared",
+                title="Conflict hold cleared",
+                detail=(
+                    f"Conflict check marked {payload.status}; matter transitioned "
+                    f"from {matter_status_before} to {matter.status}."
+                ),
+            )
+        )
+    elif (
+        payload.status == MatterConflictCheckStatus.CONFLICTED.value
+        and matter_status_before != MatterStatus.DISPOSED.value
+    ):
+        matter.status = MatterStatus.ON_HOLD.value
+        matter.is_active = True
+
     session.flush()
 
     record_from_context(
@@ -519,8 +808,28 @@ def resolve_conflict_check(
         target_type="matter_conflict_check",
         target_id=check.id,
         matter_id=matter.id,
-        metadata={"status": payload.status},
+        metadata={
+            "status": payload.status,
+            "hold_cleared": hold_cleared,
+            "matter_status_before": matter_status_before,
+            "matter_status_after": str(matter.status),
+        },
     )
+    if hold_cleared:
+        record_from_context(
+            session,
+            context,
+            action="conflict_hold.cleared",
+            target_type="matter",
+            target_id=matter.id,
+            matter_id=matter.id,
+            metadata={
+                "conflict_check_id": check.id,
+                "resolution_status": payload.status,
+                "from_status": matter_status_before,
+                "to_status": str(matter.status),
+            },
+        )
     session.commit()
     session.refresh(check)
     # No match is hidden from this reader: the guard above refused otherwise.
@@ -528,7 +837,13 @@ def resolve_conflict_check(
 
 
 __all__ = [
+    "CONFLICT_HOLD_APPROVER_ROLES",
+    "auto_run_matter_conflict_check",
+    "conflict_check_record_for_context",
+    "latest_conflict_check_for_matter",
     "list_conflict_checks",
+    "matter_has_active_conflict_hold",
     "resolve_conflict_check",
     "run_conflict_check",
+    "scan_matter_party_conflicts",
 ]
