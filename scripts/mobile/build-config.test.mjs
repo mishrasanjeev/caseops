@@ -1426,7 +1426,7 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   assert.match(readFileSync(gradle, 'utf8'), /localAcceptance/);
   assert.ok(existsSync(path.join(dir, 'android/app/src/localAcceptance/res/raw/caseops_local_acceptance_ca.pem')));
   const pinnedWrapper = readFileSync(wrapper, 'utf8');
-  assert.match(pinnedWrapper, /gradle-9\.9\.2-bin\.zip/);
+  assert.match(pinnedWrapper, /gradle-9\.9\.4-bin\.zip/);
   assert.match(pinnedWrapper, /distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b/);
   await run({});
   assertKotlinOverlay(dir);

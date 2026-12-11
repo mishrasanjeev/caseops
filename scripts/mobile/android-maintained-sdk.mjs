@@ -9,8 +9,8 @@ import { spawn } from 'node:child_process';
 import { ANDROID_SDK_SUPERVISOR_ROLE } from './android-maintained-sdk-supervisor.mjs';
 
 export const ANDROID_MAINTAINED_SDK = Object.freeze({
-  distribution: 'caseops-gradle-9.9.2-guava33.8.0-r1',
-  upstreamGradle: '9.9.2', group: 'com.caseops.compat.kotlin',
+  distribution: 'caseops-gradle-9.9.4-guava33.8.0-r1',
+  upstreamGradle: '9.9.4', group: 'com.caseops.compat.kotlin',
   plugin: 'kotlin-gradle-plugin-caseops-guava33_8-r1',
   compiler: 'kotlin-compiler-embeddable-caseops-guava33_8-r1',
   kotlinVersion: '2.4.20',
@@ -28,7 +28,7 @@ const SOURCE_ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url
 // Failed/partial SDK output, test fixtures and runtime JSON cannot add entries.
 const GENERATION_REGISTRY = Object.freeze({
   path: fileURLToPath(new URL('./android-maintained-sdk-generations.json', import.meta.url)),
-  sha256: 'b34463920090ea051c9b3a2711d8170a06d5a9905c0f03449c306ca23d43efc4', sizeBytes: 1957,
+  sha256: '465fbc54e2c35317f943f483592e7dfeae4046e850e1f8697344f77a1c6bb398', sizeBytes: 2008,
 });
 function sourceGenerations() {
   const fd = fs.openSync(GENERATION_REGISTRY.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
