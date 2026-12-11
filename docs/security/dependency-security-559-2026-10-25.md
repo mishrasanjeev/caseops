@@ -17,6 +17,7 @@ installed graph, not a manifest version string.
 | --- | --- | --- | --- |
 | Filelock | 3.28.0 | 4.2.4 | [Stable package](https://pypi.org/project/filelock/4.2.4/) |
 | Filelock (6 December 2026, see addendum) | 4.2.4 | 4.3.3 | [Release 4.3.0 fixes](https://github.com/tox-dev/filelock/releases/tag/4.3.0) |
+| orjson (11 December 2026, see addendum) | 3.11.8 | Removed; meteorjson 3.13.0 | [Fork package](https://pypi.org/project/meteorjson/3.13.0/) |
 | Undici | 7.30.0 | 7.30.1 | [EventSource advisory](https://github.com/advisories/GHSA-4qv8-2p9j-2685) |
 | Zod | 4.4.3 | 4.6.7 | [Collection advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) |
 | Nodemailer | 10.0.13 | 10.2.1 | [Nested-comment advisory](https://github.com/advisories/GHSA-8c8m-p3m8-cjg8) |
@@ -109,3 +110,96 @@ Windows (162 packages) and in a `python:3.13-slim` Linux container with uv
 0.13.7 (161 packages, the CI count): `016c57e7a` reports exactly the 30
 Filelock findings and the branch reports none. The hosted Security run on the
 pushed branch is still the acceptance evidence; local runs do not replace it.
+
+## orjson Addendum - 11 December 2026
+
+Security run 48690999129 (PR #786, 11 December 01:32 UTC) failed the required
+`pip-audit (high+critical)` job with three OSV findings, all against orjson
+3.11.8. No other installed distribution had a finding.
+
+| Advisory | Defect | Affected releases |
+| --- | --- | --- |
+| PYSEC-2026-4403 (CVE-2026-111182) | Colliding hashes in `loads()` can substitute one object key for another | 2.0.10 to 3.13.0 |
+| PYSEC-2026-4405 (CVE-2026-111189) | Use-after-free in `loads()` on a released `memoryview` | 3.5.0 to 3.13.0 |
+| PYSEC-2026-4406 (CVE-2026-120506) | Heap buffer overflow in `dumps()` when closing nested arrays | 3.8.4 to 3.8.9 and 3.10.6 to 3.13.0 |
+
+None has a fixed release. orjson 3.13.0 (7 October) is the newest and is
+inside all three ranges, so a version update cannot clear the job. The OSV
+records were last modified 10 December 22:15 UTC, after the last green `main`
+Security run (48650593143, `fb668227f`, 10 December 21:22 UTC); every pull
+request fails the same job until this lands. The gate failed correctly and is
+not changed: no `--ignore-vuln`, no allow-list.
+
+How orjson was installed: `voyageai` 0.3.7 imports `langchain-text-splitters`
+when it is imported, which requires `langchain-core`, which requires
+`langsmith`, and `langsmith` 0.9.0 required orjson. CaseOps source imports
+`voyageai` in one place (`services/embeddings.py`, for `Client.embed` and
+`Client.tokenize`) and none of the packages behind it, uses no
+`ORJSONResponse`, and the repository sets no `LANGSMITH_*` or `LANGCHAIN_*`
+variable. No CaseOps code path is known to hand the library untrusted input.
+That lowers the exposure; it does not clear a strict audit of the installed
+tree.
+
+Replacement: `langsmith` 0.16.12 (10 December). From 0.16.11 it requires
+`meteorjson` in place of orjson, and from 0.12.0 `httpx2` in place of `httpx`.
+
+- `meteorjson` 3.13.0 (9 December) is a fork of orjson published from
+  `github.com/trailofbits/meteorjson`; its PyPI files carry a provenance
+  attestation naming that repository's release workflow. Licence
+  `MPL-2.0 AND (Apache-2.0 OR MIT)`, the same expression as orjson 3.11.8. It
+  has no OSV entries. Its changelog records fixes for colliding keys and for
+  output buffer sizing. It does not name the `memoryview` defect, so that fix
+  is not confirmed from the changelog.
+- The fork is classified `Development Status :: 3 - Alpha`, and upstream
+  describes it as temporary, maintained until 31 May 2027. The dependency
+  policy avoids pre-stable releases in production paths unless approved.
+  Owner decision, 11 December 2026, with the classifier and the end date
+  stated beforehand: replace the library rather than suppress the audit. The
+  manifest pins `meteorjson==3.13.0`, so a later fork release is a reviewed
+  change.
+- `httpx2` 2.18.1 and `httpcore2` 2.18.1 (BSD-3-Clause, stable) come with
+  `truststore` 0.10.5 (MIT, stable). `httpx2` below 2.12.0 and `httpcore2`
+  below 2.10.0 have OSV advisories (PYSEC-2026-3846, -3848, -3849 and
+  PYSEC-2026-3844). A relock that moved only `langsmith` selected 2.3.0 of
+  both, because `httpx2` 2.18.1 needs `idna` 3.18 and the lock held 3.15. The
+  manifest therefore sets `httpx2>=2.12.0`, and `idna` moves to 3.22.
+- `httpx` 0.28.1 stays: CaseOps pins and uses it. `httpx2` is a second HTTP
+  client in the image, required only by `langsmith`.
+- `httpx2-jsfetch` 1.0 is locked for the `emscripten` marker only and is not
+  installed on Linux or Windows.
+- dnspython's DNS-over-HTTPS feature stays off. It also needs `h2`, which is
+  not in the lock (`dns._features.have("doh")` is false in the new
+  environment).
+
+Lock: `uv lock` with the CI's pinned uv 0.13.7, after the manifest change,
+removed orjson 3.11.8, added the five packages above and moved `langsmith`
+0.9.0 to 0.16.12 and `idna` 3.15 to 3.22: 164 locked packages become 168. As
+on 6 December it also rewrote the unchanged `uharfbuzz` 0.57.0 block, which is
+kept byte for byte. `uv lock --check` with uv 0.13.7 passes on the result. The
+46 locked file hashes of the seven added or changed packages match PyPI's
+published digests.
+
+Local evidence, the CI job's commands in fresh environments
+(`uv sync --frozen --all-extras --no-install-project`, `uv pip check`,
+`pip-audit --strict --vulnerability-service osv --path <site-packages>`):
+
+| Environment | `fb668227f` | This change |
+| --- | --- | --- |
+| `python:3.13-slim` container, uv 0.13.7 | 161 packages, the three orjson findings | 164 packages, no findings |
+| Windows, uv 0.11.24 | 162 packages, the three orjson findings | 165 packages, no findings |
+
+`uv pip check` passes in all four. In the container the lock-reading and
+Voyage tests give the same results on both sides apart from the new cases;
+one existing case fails on both because the image has no `git`.
+
+Four of the five new cases in `test_dependency_security_20261025.py` fail on
+`fb668227f` and pass here. The fifth, that CaseOps source imports none of the
+packages behind `voyageai`, passes on both: it holds the reachability
+statement above in place. Not run locally: the full backend suite, the
+PostgreSQL shards and the API image build. Production environment variables
+were not read. The hosted Security and CI runs on the pushed branch are the
+acceptance evidence; local runs do not replace them.
+
+Review again when orjson publishes a fixed release, and no later than
+31 May 2027. The `meteorjson` pin, and the `langsmith` and `httpx2` floors
+with it, stay only while `langsmith` requires them.

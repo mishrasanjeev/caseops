@@ -174,3 +174,77 @@ except Timeout:
         with pytest.raises(Timeout), WeakFileLock(lock_path, timeout=0.01):
             pass
     assert child() == {"acquired": True}
+
+
+def _locked(lock, name):
+    return [row for row in lock["package"] if row["name"] == name]
+
+
+def test_orjson_is_out_of_the_manifest_lock_and_installed_runtime():
+    # PYSEC-2026-4403, -4405 and -4406: no orjson release is patched.
+    import importlib.util
+
+    api = Path(__file__).resolve().parents[1]
+    manifest = tomllib.loads((api / "pyproject.toml").read_text(encoding="utf-8"))
+    lock = tomllib.loads((api / "uv.lock").read_text(encoding="utf-8"))
+    assert "langsmith>=0.16.11" in manifest["project"]["dependencies"]
+    assert "meteorjson==3.13.0" in manifest["project"]["dependencies"]
+    assert _locked(lock, "orjson") == []
+    requirers = sorted(
+        row["name"]
+        for row in lock["package"]
+        for group in (row.get("dependencies", []), *row.get("optional-dependencies", {}).values())
+        if any(dependency["name"] == "orjson" for dependency in group)
+    )
+    assert requirers == []
+    (langsmith,) = _locked(lock, "langsmith")
+    assert Version(langsmith["version"]) >= Version("0.16.11")
+    assert "meteorjson" in {dependency["name"] for dependency in langsmith["dependencies"]}
+    (fork,) = _locked(lock, "meteorjson")
+    assert fork["version"] == "3.13.0"
+    assert fork["wheels"]
+    assert all(wheel["hash"].startswith("sha256:") for wheel in fork["wheels"])
+    assert importlib.util.find_spec("orjson") is None
+    assert Version(importlib.metadata.version("langsmith")) >= Version("0.16.11")
+    assert importlib.metadata.version("meteorjson") == "3.13.0"
+
+
+@pytest.mark.parametrize("name,minimum", [("httpx2", "2.12.0"), ("httpcore2", "2.10.0")])
+def test_http_client_that_langsmith_requires_is_at_or_above_its_patched_release(name, minimum):
+    # PYSEC-2026-3846, -3848, -3849 (httpx2) and PYSEC-2026-3844 (httpcore2).
+    api = Path(__file__).resolve().parents[1]
+    manifest = tomllib.loads((api / "pyproject.toml").read_text(encoding="utf-8"))
+    lock = tomllib.loads((api / "uv.lock").read_text(encoding="utf-8"))
+    assert "httpx2>=2.12.0" in manifest["project"]["dependencies"]
+    (row,) = _locked(lock, name)
+    assert Version(row["version"]) >= Version(minimum)
+    assert row["wheels"]
+    assert all(wheel["hash"].startswith("sha256:") for wheel in row["wheels"])
+    assert Version(importlib.metadata.version(name)) >= Version(minimum)
+
+
+def test_json_fork_loads_and_the_voyage_sdk_imports_without_orjson():
+    import meteorjson
+    import voyageai
+
+    # Importing the SDK imports LangChain's splitter, and with it langsmith.
+    assert callable(voyageai.Client)
+    assert "orjson" not in sys.modules
+    document = {"rows": [["a", 1, 2.5], [[["deep"]], []]], "key": "value"}
+    assert meteorjson.loads(meteorjson.dumps(document)) == document
+
+
+def test_caseops_source_imports_none_of_the_packages_the_voyage_sdk_brings():
+    import re
+
+    source = Path(__file__).resolve().parents[1] / "src" / "caseops_api"
+    direct_import = re.compile(
+        r"^\s*(?:import|from)\s+(?:orjson|meteorjson|langsmith|langchain\w*|httpx2|httpcore2)\b",
+        re.MULTILINE,
+    )
+    importers = sorted(
+        path.relative_to(source).as_posix()
+        for path in source.rglob("*.py")
+        if direct_import.search(path.read_text(encoding="utf-8"))
+    )
+    assert importers == []
