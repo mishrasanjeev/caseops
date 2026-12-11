@@ -1,16 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Annotated, NoReturn
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
 
 from caseops_api.api.dependencies import DbSession, get_current_context
 from caseops_api.core.problem_details import ProblemHTTPException
-from caseops_api.db.models import BillingAdminNote, BillingEnrollment, PlatformAdminMembership
+from caseops_api.db.models import PlatformAdminMembership
 from caseops_api.schemas.forum_catalog import (
     ForumAliasVerificationStatus,
     ForumCatalogAliasCreateRequest,
@@ -64,8 +62,9 @@ from caseops_api.schemas.saas_billing import (
     PlatformSubscriptionMutation,
 )
 from caseops_api.services.billing_demo import (
-    ADMISSION_CONTRACT,
-    _notification_eligible,
+    delete_platform_demo_enrollment,
+    list_platform_billing_enrollments,
+    retry_platform_enrollment_notification,
 )
 from caseops_api.services.connector_health import list_platform_connector_health
 from caseops_api.services.forum_catalog import (
@@ -75,7 +74,10 @@ from caseops_api.services.forum_catalog import (
     update_forum_catalog_alias,
 )
 from caseops_api.services.integrations import connector_registry
-from caseops_api.services.platform_admin import require_platform_admin
+from caseops_api.services.platform_admin import (
+    request_provider_event_reprocess,
+    require_platform_admin,
+)
 from caseops_api.services.platform_audit import record_platform_audit
 from caseops_api.services.production_safety import (
     create_chargeback_record,
@@ -222,8 +224,8 @@ def get_platform_forum_aliases(
             "verification_status": verification_status,
             "is_active": is_active,
         },
+        commit=True,
     )
-    session.commit()
     return ForumCatalogAliasListResponse(
         aliases=aliases,
         returned_count=len(aliases),
@@ -272,8 +274,8 @@ def post_platform_forum_alias(
             "verification_status": record.verification_status,
             "is_active": record.is_active,
         },
+        commit=True,
     )
-    session.commit()
     return record
 
 
@@ -320,8 +322,8 @@ def patch_platform_forum_alias(
             "verification_status": record.verification_status,
             "is_active": record.is_active,
         },
+        commit=True,
     )
-    session.commit()
     return record
 
 
@@ -339,61 +341,19 @@ def get_platform_overview(context: PlatformContext, session: DbSession) -> Platf
         platform_admin=platform_admin,
         action="platform.overview.viewed",
         target_type="platform_overview",
+        commit=True,
     )
-    session.commit()
     return response
 
 
 @router.get("/enrollments")
 def list_platform_enrollments(context: PlatformContext, session: DbSession) -> dict[str, object]:
     platform_admin = require_platform_admin(session, context, capability="platform:billing_view")
-    rows = list(
-        session.scalars(
-            select(BillingEnrollment).order_by(BillingEnrollment.created_at.desc()).limit(250)
-        )
-    )
-    record_platform_audit(
+    return list_platform_billing_enrollments(
         session,
         context=context,
         platform_admin=platform_admin,
-        action="platform.enrollments.viewed",
-        target_type="billing_enrollment",
     )
-    session.commit()
-    return {
-        "enrollments": [
-            {
-                "id": row.id,
-                "company_id": row.company_id,
-                "contact_name": row.contact_name,
-                "contact_email": row.contact_email,
-                "contact_mobile": row.contact_mobile,
-                "notes": row.notes,
-                "company_name": row.company_name,
-                "segment": row.segment,
-                "selected_plan": row.selected_plan,
-                "status": row.status,
-                "created_at": row.created_at,
-                "source": row.source,
-                "attribution": row.utm_json,
-                "demo_notification": {
-                    key: value
-                    for key, value in (row.status_timestamps_json or {})
-                    .get("demo_admission", {})
-                    .items()
-                    if key
-                    in {
-                        "notification_status",
-                        "attempts",
-                        "last_error_code",
-                        "next_attempt_at",
-                        "expires_at",
-                    }
-                },
-            }
-            for row in rows
-        ]
-    }
 
 
 @router.post("/enrollments/{enrollment_id}/retry-notification")
@@ -403,31 +363,13 @@ def retry_enrollment_notification(
     route_context: PlatformBillingManager,
     session: DbSession,
 ) -> dict[str, str]:
-    row = session.scalar(
-        select(BillingEnrollment).where(BillingEnrollment.id == enrollment_id).with_for_update()
-    )
-    state = dict((row.status_timestamps_json or {}).get("demo_admission", {})) if row else {}
-    if not row or not state:
-        raise HTTPException(404, "Demo request not found.")
-    if not _notification_eligible(row) or state.get("automated_request"):
-        raise HTTPException(409, "This request is not eligible for notification delivery.")
-    if state["notification_status"] not in {"retry_pending", "exhausted"}:
-        raise HTTPException(409, "This notification is already sent, queued, or being delivered.")
-    state.update(
-        notification_status="pending", attempts=0, next_attempt_at=datetime.now(UTC).isoformat()
-    )
-    row.status_timestamps_json = {**row.status_timestamps_json, "demo_admission": state}
-    record_platform_audit(
+    return retry_platform_enrollment_notification(
         session,
+        enrollment_id=enrollment_id,
+        reason=payload.reason,
         context=route_context.context,
         platform_admin=route_context.platform_admin,
-        action="platform.demo_notification.retry_requested",
-        target_type="billing_enrollment",
-        target_id=enrollment_id,
-        reason=payload.reason,
     )
-    session.commit()
-    return {"status": "queued"}
 
 
 @router.delete("/enrollments/{enrollment_id}")
@@ -437,34 +379,13 @@ def delete_demo_enrollment(
     route_context: PlatformBillingManager,
     session: DbSession,
 ) -> dict[str, str]:
-    row = session.scalar(
-        select(BillingEnrollment).where(BillingEnrollment.id == enrollment_id).with_for_update()
-    )
-    if (
-        not row
-        or row.company_id is not None
-        or row.status != "demo_requested"
-        or (row.status_timestamps_json or {}).get("demo_admission", {}).get("contract_version")
-        != ADMISSION_CONTRACT
-        or session.scalar(
-            select(BillingAdminNote.id)
-            .where(BillingAdminNote.enrollment_id == enrollment_id)
-            .limit(1)
-        )
-    ):
-        raise HTTPException(404, "Unconverted demo request not found.")
-    session.delete(row)
-    record_platform_audit(
+    return delete_platform_demo_enrollment(
         session,
+        enrollment_id=enrollment_id,
+        reason=payload.reason,
         context=route_context.context,
         platform_admin=route_context.platform_admin,
-        action="platform.demo_enrollment.deleted",
-        target_type="billing_enrollment",
-        target_id=enrollment_id,
-        reason=payload.reason,
     )
-    session.commit()
-    return {"status": "deleted"}
 
 
 @router.get("/integrations", response_model=ConnectorRegistryResponse)
@@ -481,8 +402,8 @@ def get_platform_integrations(
         action="platform.integrations.viewed",
         target_type="connector_registry",
         metadata={"connector_count": len(connectors)},
+        commit=True,
     )
-    session.commit()
     return ConnectorRegistryResponse(connectors=connectors)
 
 
@@ -500,8 +421,8 @@ def get_platform_integrations_health(
         action="platform.integrations.health_viewed",
         target_type="connector_health",
         metadata={"record_count": len(response.health)},
+        commit=True,
     )
-    session.commit()
     return response
 
 
@@ -519,8 +440,8 @@ def get_provider_cost_profiles(
         action="platform.cost_profiles.viewed",
         target_type="provider_cost_profile",
         metadata={"profile_count": len(profiles)},
+        commit=True,
     )
-    session.commit()
     return ProviderCostProfileListResponse(cost_profiles=profiles)
 
 
@@ -553,8 +474,8 @@ def create_platform_cost_profile(
             "provider": profile.provider,
             "currency": profile.currency,
         },
+        commit=True,
     )
-    session.commit()
     return profile
 
 
@@ -590,8 +511,8 @@ def patch_platform_cost_profile(
             "currency": profile.currency,
             "status": profile.status,
         },
+        commit=True,
     )
-    session.commit()
     return profile
 
 
@@ -608,8 +529,8 @@ def get_margin_simulations(
         action="platform.margin_simulations.viewed",
         target_type="billing_margin_simulation",
         metadata={"simulation_count": len(simulations)},
+        commit=True,
     )
-    session.commit()
     return MarginSimulationListResponse(simulations=simulations)
 
 
@@ -626,8 +547,8 @@ def get_margin_readiness(
         action="platform.margin_readiness.viewed",
         target_type="billing_margin_simulation",
         metadata={"blocked": readiness.blocked},
+        commit=True,
     )
-    session.commit()
     return readiness
 
 
@@ -653,8 +574,8 @@ def run_platform_margin_simulation(
             "scenario_name": simulation.scenario_name,
             "warning_count": len(simulation.warnings),
         },
+        commit=True,
     )
-    session.commit()
     return simulation
 
 
@@ -668,8 +589,8 @@ def get_company_profitability(context: PlatformContext, session: DbSession) -> d
         platform_admin=platform_admin,
         action="platform.company_profitability.viewed",
         target_type="billing_profit_rollup",
+        commit=True,
     )
-    session.commit()
     return {"companies": rows}
 
 
@@ -689,8 +610,8 @@ def get_company_billing_detail(
         target_type="company",
         target_id=company_id,
         company_id=company_id,
+        commit=True,
     )
-    session.commit()
     return response
 
 
@@ -823,8 +744,8 @@ def search_provider_events(
         action="platform.provider_events.viewed",
         target_type="billing_provider_event",
         metadata={"q": q},
+        commit=True,
     )
-    session.commit()
     return {"events": rows}
 
 
@@ -835,17 +756,13 @@ def reprocess_provider_event(
     route_context: PlatformPaymentReconciler,
     session: DbSession,
 ) -> dict[str, object]:
-    record_platform_audit(
+    return request_provider_event_reprocess(
         session,
+        event_id=event_id,
+        reason=payload.reason,
         context=route_context.context,
         platform_admin=route_context.platform_admin,
-        action="platform.provider_event.reprocess_requested",
-        target_type="billing_provider_event",
-        target_id=event_id,
-        reason=payload.reason,
     )
-    session.commit()
-    return {"id": event_id, "status": "queued_for_manual_reprocess"}
 
 
 @router.get("/usage-report")
@@ -858,8 +775,8 @@ def get_platform_usage_report(context: PlatformContext, session: DbSession) -> d
         platform_admin=platform_admin,
         action="platform.usage_report.viewed",
         target_type="billing_usage_attribution",
+        commit=True,
     )
-    session.commit()
     return {"rows": rows}
 
 
@@ -873,8 +790,8 @@ def get_platform_profit_report(context: PlatformContext, session: DbSession) -> 
         platform_admin=platform_admin,
         action="platform.profit_report.viewed",
         target_type="billing_profit_rollup",
+        commit=True,
     )
-    session.commit()
     return {"rows": rows}
 
 
@@ -888,8 +805,8 @@ def export_platform_profit(context: PlatformContext, session: DbSession) -> Stre
         platform_admin=platform_admin,
         action="platform.profit_report.exported",
         target_type="billing_profit_rollup",
+        commit=True,
     )
-    session.commit()
     return _download_response(content, filename="caseops-platform-profit.csv")
 
 
@@ -903,8 +820,8 @@ def export_platform_revenue(context: PlatformContext, session: DbSession) -> Str
         platform_admin=platform_admin,
         action="platform.revenue_report.exported",
         target_type="billing_payment_order",
+        commit=True,
     )
-    session.commit()
     return _download_response(content, filename="caseops-platform-revenue.csv")
 
 
@@ -918,8 +835,8 @@ def list_coupons(context: PlatformContext, session: DbSession) -> dict[str, obje
         platform_admin=platform_admin,
         action="platform.coupons.viewed",
         target_type="billing_coupon",
+        commit=True,
     )
-    session.commit()
     return {"coupons": rows}
 
 
@@ -963,8 +880,8 @@ def get_margin_alerts(context: PlatformContext, session: DbSession) -> dict[str,
         platform_admin=platform_admin,
         action="platform.margin_alerts.viewed",
         target_type="billing_profit_rollup",
+        commit=True,
     )
-    session.commit()
     return {"alerts": overview.margin_alerts}
 
 
@@ -997,8 +914,8 @@ def create_pine_labs_uat_run(
         target_type="pine_labs_uat_run",
         target_id=readiness.run_id,
         metadata={"environment": payload.environment, "provider_mode": payload.provider_mode},
+        commit=True,
     )
-    session.commit()
     return readiness
 
 
@@ -1019,8 +936,8 @@ def get_pine_labs_uat_readiness(
         target_type="pine_labs_uat_run",
         target_id=readiness.run_id,
         metadata={"complete": readiness.complete},
+        commit=True,
     )
-    session.commit()
     return readiness
 
 
@@ -1063,8 +980,8 @@ def get_production_billing_signoff(
         target_type="production_billing_signoff",
         target_id=response.signoff_id,
         metadata={"complete": response.complete},
+        commit=True,
     )
-    session.commit()
     return response
 
 
@@ -1084,8 +1001,8 @@ def get_password_reset_readiness(
             "reset_link_domain": response.reset_link_domain,
             "provider_configured": response.provider_configured,
         },
+        commit=True,
     )
-    session.commit()
     return response
 
 
@@ -1105,8 +1022,8 @@ def get_platform_production_readiness(
         action="platform.production_readiness.viewed",
         target_type="platform_production_readiness",
         metadata={"ready": response.ready, "not_ready_count": len(response.not_ready_reasons)},
+        commit=True,
     )
-    session.commit()
     return response
 
 
@@ -1126,8 +1043,8 @@ def get_secret_rotation_readiness(
         action="platform.secret_rotation_readiness.viewed",
         target_type="connector_secret_rotation_evidence",
         metadata={"complete": response.complete, "record_count": len(response.records)},
+        commit=True,
     )
-    session.commit()
     return response
 
 
@@ -1170,8 +1087,8 @@ def get_platform_operational_readiness_evidence(
         action="platform.operational_readiness_evidence.viewed",
         target_type="platform_operational_readiness_evidence",
         metadata={"record_count": len(rows)},
+        commit=True,
     )
-    session.commit()
     return rows
 
 
@@ -1210,8 +1127,8 @@ def get_finance_report(
         target_type="billing_finance_report",
         target_id=report,
         metadata={"row_count": len(rows)},
+        commit=True,
     )
-    session.commit()
     return FinanceListResponse(rows=rows)
 
 
@@ -1235,8 +1152,8 @@ def export_finance_report(
         action="platform.finance_report.exported",
         target_type="billing_finance_report",
         target_id=report,
+        commit=True,
     )
-    session.commit()
     return _download_response(content, filename=f"caseops-{report}.csv")
 
 
@@ -1333,8 +1250,8 @@ def get_platform_case_tracking_support_matrix(
         action="platform.case_tracking_support_matrix.viewed",
         target_type="case_tracking_support_matrix",
         metadata={"row_count": len(rows)},
+        commit=True,
     )
-    session.commit()
     return CaseTrackingSupportMatrixResponse(
         rows=[support_matrix_admin_record(row) for row in rows]
     )

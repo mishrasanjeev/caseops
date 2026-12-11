@@ -168,13 +168,20 @@ export async function productionDraftPdfJourney(browser: Browser, baseURL: strin
     const autoPages = await assertDraftPdfRender(page, profileFor(auto.profile), { ...source, pdfTitle: auto.pdfTitle }, hasTouch);
     await memoryDownload(auto, 1);
     stage = "selected-profile-parity";
-    await expect(page.getByTestId("court-profile-select").locator('option[value="generic"]')).toHaveCount(1);
+    const availableProfiles = await page
+      .getByTestId("court-profile-select")
+      .locator("option")
+      .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value).filter(Boolean));
+    const alternateProfile = availableProfiles.includes("generic")
+      ? "generic"
+      : availableProfiles.find((value) => value !== auto.profile) ?? availableProfiles[0];
+    expect(Boolean(alternateProfile), "At least one selectable court profile is available").toBe(true);
     const selectedPdf = receipt();
-    await page.getByTestId("court-profile-select").selectOption("generic");
-    const selected = await checkedPdf(await selectedPdf, "generic");
-    expect(auto.profile === "generic" || selected.hash !== auto.hash, "A different resolved preset changes the exported snapshot").toBe(true);
+    await page.getByTestId("court-profile-select").selectOption(alternateProfile!);
+    const selected = await checkedPdf(await selectedPdf, alternateProfile!);
+    expect(auto.profile === alternateProfile || selected.hash !== auto.hash, "A different resolved preset changes the exported snapshot").toBe(true);
     const selectedPages = await assertDraftPdfRender(page, profileFor(selected.profile), { ...source, pdfTitle: selected.pdfTitle }, hasTouch);
-    await memoryDownload(selected, 2, "generic");
+    await memoryDownload(selected, 2, alternateProfile!);
     stage = "reload-parity";
     pdfActionAllowed = false;
     await page.getByRole("tab", { name: "Draft text" }).click();

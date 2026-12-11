@@ -21,6 +21,7 @@ import {
   type ClientKycStatus,
   type MatterClientVerificationRecord,
 } from "@/lib/api/endpoints";
+import { CLIENT_KYC_LINK_REQUIRED_MESSAGE } from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
 
@@ -76,9 +77,13 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
 
   const [linking, setLinking] = useState(false);
   const [clientId, setClientId] = useState("");
+  const [selectedClientKyc, setSelectedClientKyc] = useState<string | null>(null);
   const [role, setRole] = useState("");
   const [makePrimary, setMakePrimary] = useState<boolean | null>(null);
   const [confirmUnlink, setConfirmUnlink] = useState<string | null>(null);
+  const selectedClientUnverified = Boolean(
+    clientId && selectedClientKyc && selectedClientKyc !== "verified",
+  );
   const primaryChecked = makePrimary ?? !hasPrimary;
   const primaryCaption = !linksKnown
     ? "Checking whether this matter already has a primary client…"
@@ -101,6 +106,7 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
   const resetForm = () => {
     setLinking(false);
     setClientId("");
+    setSelectedClientKyc(null);
     setRole("");
     setMakePrimary(null);
   };
@@ -167,7 +173,7 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
             className="grid gap-3 rounded-md border border-[var(--color-line)] p-3 md:grid-cols-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (clientId) linkMutation.mutate();
+              if (clientId && !selectedClientUnverified) linkMutation.mutate();
             }}
             data-testid="matter-clients-link-form"
           >
@@ -176,11 +182,24 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
               id="matter-clients-picker"
               label="Client to link"
               value={clientId}
-              onChange={(next) => setClientId(next)}
+              requireVerifiedKyc
+              onChange={(next, picked) => {
+                setClientId(next);
+                setSelectedClientKyc(picked ? picked.kyc_status : null);
+              }}
               disabledReason={(client) =>
                 linked.some((row) => row.client_id === client.id) ? "already linked" : null
               }
             />
+            {selectedClientUnverified ? (
+              <p
+                role="alert"
+                className="text-xs text-[var(--color-danger-500)] md:col-span-2"
+                data-testid="matter-clients-kyc-error"
+              >
+                {CLIENT_KYC_LINK_REQUIRED_MESSAGE}
+              </p>
+            ) : null}
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="matter-clients-role">Role on this matter (optional)</Label>
               <Input
@@ -218,7 +237,7 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
               <Button
                 type="submit"
                 size="sm"
-                disabled={!clientId || !linksKnown || linkMutation.isPending}
+                disabled={!clientId || !linksKnown || selectedClientUnverified || linkMutation.isPending}
                 data-testid="matter-clients-link-submit"
               >
                 {linkMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
@@ -354,7 +373,11 @@ function LinkedClientRow({
           </Link>
           {client.is_primary ? <Badge tone="brand">Primary</Badge> : null}
           {client.role ? <Badge tone="neutral">{client.role}</Badge> : null}
-          <Badge tone={kycTone(client.status)}>KYC {client.status.replace(/_/g, " ")}</Badge>
+          <Badge tone={kycTone(client.status)}>
+            {client.status === "required"
+              ? "Verification required"
+              : `KYC ${client.status.replace(/_/g, " ")}`}
+          </Badge>
           {client.client_is_active ? null : <Badge tone="warning">Archived</Badge>}
         </div>
         {confirming ? null : (

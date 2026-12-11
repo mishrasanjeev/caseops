@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +50,17 @@ function transcriptResponse(format: "pdf" | "txt", options: { accessChanged?: bo
 }
 
 import { WorkspaceAssistant } from "@/components/assistant/WorkspaceAssistant";
+
+function renderAssistant() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <WorkspaceAssistant />
+    </QueryClientProvider>,
+  );
+}
 
 const SCOPE = {
   scope_type: "matter" as const,
@@ -204,7 +216,7 @@ function listed(active: unknown, earlier: unknown = listPage([])) {
 }
 
 async function openStoredConversation(user: ReturnType<typeof userEvent.setup>) {
-  render(<WorkspaceAssistant />);
+  renderAssistant();
   await user.click(await screen.findByRole("button", { name: SESSION.title }));
   await screen.findByRole("textbox", { name: "Ask this workspace" });
 }
@@ -240,7 +252,7 @@ describe("WorkspaceAssistant", () => {
     api.searchAssistantScopes.mockResolvedValue({ query: "workspace", items: [SCOPE, whole], truncated: false });
     api.createAssistantSession.mockResolvedValue({ ...SESSION, title: "Ask · Aster Legal workspace", scopes: [{ ...whole, ordinal: 0 }] });
     const user = userEvent.setup();
-    render(<WorkspaceAssistant />);
+    renderAssistant();
 
     await user.click(screen.getByRole("button", { name: "Use the whole workspace" }));
 
@@ -256,7 +268,7 @@ describe("WorkspaceAssistant", () => {
   it("does not start anything when the whole workspace is not offered to this person", async () => {
     api.searchAssistantScopes.mockResolvedValue({ query: "workspace", items: [SCOPE], truncated: false });
     const user = userEvent.setup();
-    render(<WorkspaceAssistant />);
+    renderAssistant();
 
     await user.click(screen.getByRole("button", { name: "Use the whole workspace" }));
 
@@ -280,7 +292,7 @@ describe("WorkspaceAssistant", () => {
       new ApiError(403, "Assistant disabled by policy.", null, "workspace_assistant_disabled"),
     );
     const user = userEvent.setup();
-    render(<WorkspaceAssistant />);
+    renderAssistant();
 
     await user.click(screen.getByRole("button", { name: "Use the whole workspace" }));
 
@@ -293,7 +305,7 @@ describe("WorkspaceAssistant", () => {
 
   it("requires an explicit scope and renders exact citations without executing a proposal", async () => {
     const user = userEvent.setup();
-    render(<WorkspaceAssistant />);
+    renderAssistant();
 
     await user.type(screen.getByRole("textbox", { name: "Find workspace records" }), "TM-42");
     await user.click(screen.getByRole("button", { name: "Find permitted records" }));
@@ -331,7 +343,7 @@ describe("WorkspaceAssistant", () => {
         "workspace_assistant_disabled",
       ),
     );
-    render(<WorkspaceAssistant />);
+    renderAssistant();
 
     await user.type(screen.getByRole("textbox", { name: "Find workspace records" }), "workspace");
     await user.click(screen.getByRole("button", { name: "Find permitted records" }));
@@ -395,7 +407,7 @@ describe("WorkspaceAssistant", () => {
       result_id: "task-1",
       result_href: "/app/matters/matter-1/tasks",
     });
-    render(<WorkspaceAssistant />);
+    renderAssistant();
 
     await user.type(screen.getByRole("textbox", { name: "Find workspace records" }), "TM-42");
     await user.click(screen.getByRole("button", { name: "Find permitted records" }));
@@ -468,7 +480,7 @@ describe("WorkspaceAssistant", () => {
     api.getAssistantSession.mockResolvedValue(changed);
     api.listAssistantTurns.mockResolvedValue({ items: [USER_TURN, hidden], limit: 50, offset: 0, has_more: false });
     api.archiveAssistantSession.mockResolvedValue({ ...changed, status: "archived", version: 2 });
-    render(<WorkspaceAssistant />);
+    renderAssistant();
 
     await user.click(await screen.findByRole("button", { name: /Ask · TM-42/ }));
     expect(await screen.findByText(/Scope permissions changed/)).toBeVisible();
@@ -876,7 +888,7 @@ describe("WorkspaceAssistant", () => {
       if (options?.status !== "active") return listPage([]);
       return options.offset === 25 ? listPage(sessions.slice(25), 30, false, 25) : listPage(sessions.slice(0, 25), 30, true);
     });
-    render(<WorkspaceAssistant />);
+    renderAssistant();
     const recent = await screen.findByTestId("assistant-recent-conversations");
     // The tester saw only eight; every loaded conversation must be reachable.
     await waitFor(() => expect(within(recent).getAllByRole("button", { name: /Ask · conversation/ })).toHaveLength(25));
@@ -907,7 +919,7 @@ describe("WorkspaceAssistant", () => {
       if (options?.status !== "archived") return listPage([SESSION]);
       return options.offset === 25 ? listPage(cleared.slice(25), 28, false, 25) : listPage(cleared.slice(0, 25), 28, true);
     });
-    render(<WorkspaceAssistant />);
+    renderAssistant();
     const toggle = await screen.findByRole("button", { name: "Earlier conversations (28)" });
     // Closed on arrival: the working list is the one in use, and holds no cleared conversation.
     expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -963,7 +975,7 @@ describe("WorkspaceAssistant", () => {
     listed(listPage([]), listPage([cleared]));
     api.getAssistantSession.mockResolvedValue(cleared);
     api.listAssistantTurns.mockResolvedValue({ items: [USER_TURN, offer], limit: 50, offset: 0, has_more: false });
-    render(<WorkspaceAssistant />);
+    renderAssistant();
     // Nothing in use, one cleared: the working list is absent and Earlier is offered.
     await user.click(await screen.findByRole("button", { name: "Earlier conversations (1)" }));
     expect(screen.queryByTestId("assistant-recent-conversations")).not.toBeInTheDocument();
@@ -1000,7 +1012,7 @@ describe("WorkspaceAssistant", () => {
     listed(listPage([]), listPage([cleared]));
     api.getAssistantSession.mockResolvedValue(cleared);
     api.createAssistantSession.mockResolvedValue(created);
-    render(<WorkspaceAssistant />);
+    renderAssistant();
     await user.click(await screen.findByRole("button", { name: "Earlier conversations (1)" }));
     await user.click(screen.getByRole("button", { name: cleared.title }));
     await user.click(await screen.findByRole("button", { name: "Start a new conversation" }));
@@ -1029,7 +1041,7 @@ describe("WorkspaceAssistant", () => {
     listed(listPage([SESSION]), listPage(cleared));
     api.getAssistantSession.mockResolvedValue(cleared[0]);
     api.deleteAssistantSession.mockResolvedValue(undefined);
-    render(<WorkspaceAssistant />);
+    renderAssistant();
     await user.click(await screen.findByRole("button", { name: "Earlier conversations (2)" }));
     await user.click(screen.getByRole("button", { name: "Ask · cleared 1" }));
     await user.click(await screen.findByRole("button", { name: "Delete conversation" }));
@@ -1050,7 +1062,7 @@ describe("WorkspaceAssistant", () => {
     const late = new Promise((resolve) => { land = resolve; });
     api.listAssistantSessions.mockImplementation(async (options?: { status?: string }) =>
       options?.status === "archived" ? late : listPage([]));
-    render(<WorkspaceAssistant />);
+    renderAssistant();
 
     // A conversation is started before the earlier list has answered.
     await user.type(screen.getByRole("textbox", { name: "Find workspace records" }), "TM-42");
@@ -1071,7 +1083,7 @@ describe("WorkspaceAssistant", () => {
     listed(listPage([SESSION]));
     api.getAssistantSession.mockResolvedValue({ ...SESSION, status: "archived", archived_at: "2026-08-28T12:00:00Z" });
     api.deleteAssistantSession.mockResolvedValue(undefined);
-    await user.click(await (async () => { render(<WorkspaceAssistant />); return screen.findByRole("button", { name: SESSION.title }); })());
+    await user.click(await (async () => { renderAssistant(); return screen.findByRole("button", { name: SESSION.title }); })());
     await user.click(await screen.findByRole("button", { name: "Delete conversation" }));
     await user.click(within(await screen.findByTestId("assistant-delete-dialog")).getByRole("button", { name: "Delete conversation" }));
     await waitFor(() => expect(api.deleteAssistantSession).toHaveBeenCalledWith(SESSION.id));
@@ -1088,7 +1100,7 @@ describe("WorkspaceAssistant", () => {
       }
       return listPage([]);
     });
-    render(<WorkspaceAssistant />);
+    renderAssistant();
     await waitFor(() => expect(api.listAssistantSessions).toHaveBeenCalledWith({ status: "archived" }));
     expect(screen.queryByTestId("assistant-earlier-unread")).not.toBeInTheDocument();
   });
@@ -1098,7 +1110,7 @@ describe("WorkspaceAssistant", () => {
       if (options?.status === "archived") throw new NetworkError("offline", null);
       return listPage([SESSION]);
     });
-    render(<WorkspaceAssistant />);
+    renderAssistant();
     expect(await screen.findByTestId("assistant-earlier-unread")).toHaveTextContent(
       "Earlier conversations could not be loaded. Reload the page to see them.",
     );
@@ -1147,7 +1159,7 @@ describe("WorkspaceAssistant", () => {
   it("says when more records match a scope search than it shows", async () => {
     const user = userEvent.setup();
     api.searchAssistantScopes.mockResolvedValue({ query: "TM", items: [SCOPE], truncated: true });
-    render(<WorkspaceAssistant />);
+    renderAssistant();
     await user.type(screen.getByRole("textbox", { name: "Find workspace records" }), "TM");
     await user.click(screen.getByRole("button", { name: "Find permitted records" }));
     expect(await screen.findByTestId("assistant-scope-truncated")).toHaveTextContent(/More records match/);
@@ -1308,5 +1320,86 @@ describe("WorkspaceAssistant", () => {
     expect(screen.queryByText(ASSISTANT_TURN.content)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Open source:/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
+  });
+
+  it("wraps Recent Conversations in a bounded hidden-scrollbar scroll container (BUG-069)", async () => {
+    listed({ items: [SESSION, { ...SESSION, id: "session-2", title: "Second matter review" }] });
+    renderAssistant();
+
+    const scrollBox = await screen.findByTestId("assistant-recent-conversations-scroll");
+    expect(scrollBox.className).toContain("max-h-[24rem]");
+    expect(scrollBox.className).toContain("overflow-y-auto");
+    expect(scrollBox.className).toContain("overscroll-contain");
+    expect(scrollBox.className).toContain("scrollbar-none");
+  });
+
+  it("searches Recent Conversations by title and linked matter, shows No results found, and restores on clear (BUG-070)", async () => {
+    const user = userEvent.setup();
+    const alpha = { ...SESSION, id: "s-alpha", title: "Morning briefing" };
+    const beta = { ...SESSION, id: "s-beta", title: "Draft checklist" };
+    listed({ items: [alpha, beta] });
+    renderAssistant();
+
+    const recent = await screen.findByTestId("assistant-recent-conversations");
+    const search = within(recent).getByTestId("assistant-recent-search");
+    expect(search).toBeInTheDocument();
+
+    // Server search returns a conversation matched by linked matter code even when not in title.
+    api.listAssistantSessions.mockImplementation(async (options = {}) => {
+      if (options.q === "MTR-ALPHA-70") {
+        return { items: [alpha], limit: 25, offset: 0, has_more: false, total: 1 };
+      }
+      if (options.q === "zzzz-nothing") {
+        return { items: [], limit: 25, offset: 0, has_more: false, total: 0 };
+      }
+      return { items: [alpha, beta], limit: 25, offset: 0, has_more: false, total: 2 };
+    });
+
+    await user.type(search, "MTR-ALPHA-70");
+    await waitFor(() =>
+      expect(api.listAssistantSessions).toHaveBeenCalledWith({ status: "active", q: "MTR-ALPHA-70" }),
+    );
+    expect(within(recent).getByRole("button", { name: "Morning briefing" })).toBeVisible();
+    expect(within(recent).queryByRole("button", { name: "Draft checklist" })).not.toBeInTheDocument();
+
+    // Non-matching search shows "No results found" without removing the search input.
+    await user.clear(search);
+    await user.type(search, "zzzz-nothing");
+    await waitFor(() =>
+      expect(within(recent).getByTestId("assistant-recent-no-results")).toHaveTextContent(
+        "No results found",
+      ),
+    );
+
+    // Clearing restores the full Recent Conversations list without modifying or deleting any item.
+    await user.click(within(recent).getByTestId("assistant-recent-search-clear"));
+    expect(within(recent).getByRole("button", { name: "Morning briefing" })).toBeVisible();
+    expect(within(recent).getByRole("button", { name: "Draft checklist" })).toBeVisible();
+    expect(api.archiveAssistantSession).not.toHaveBeenCalled();
+    expect(api.deleteAssistantSession).not.toHaveBeenCalled();
+  });
+
+  it("never exposes internal AI provider or model identifiers in assistant turn output (BUG-071)", async () => {
+    const user = userEvent.setup();
+    const turnWithModel = {
+      ...ASSISTANT_TURN,
+      model: {
+        ...ASSISTANT_TURN.model!,
+        provider: "openai",
+        model: "gpt-5.1",
+      },
+    };
+    listed({ items: [SESSION] });
+    api.listAssistantTurns.mockResolvedValue({
+      items: [USER_TURN, turnWithModel],
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+    await openStoredConversation(user);
+
+    await screen.findByText(turnWithModel.content);
+    expect(screen.queryByText(/gpt-5\.1/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();
   });
 });

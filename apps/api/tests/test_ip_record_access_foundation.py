@@ -444,7 +444,7 @@ def test_restricted_member_document_list_hides_rows_without_per_row_denials(
         finally:
             event.remove(engine, "before_cursor_execute", capture)
         assert response.status_code == 200, response.text
-        assert response.json() == {"items": [], "total": 0}
+        assert response.json() == {"items": [], "total": 0, "next_cursor": None}
         return len(statements)
 
     def denials() -> int:

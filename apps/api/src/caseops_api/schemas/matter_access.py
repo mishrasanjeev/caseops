@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-MatterAccessLevelLiteral = Literal["member"]
+MatterAccessLevelLiteral = Literal["view", "edit", "manage", "member"]
 
 
 class MatterAccessGrantCreateRequest(BaseModel):
@@ -28,7 +28,9 @@ class MatterAccessGrantRecord(BaseModel):
 
     id: str
     matter_id: str
-    membership_id: str
+    membership_id: str | None = None
+    team_id: str | None = None
+    team_name: str | None = None
     access_level: MatterAccessLevelLiteral
     reason: str | None
     granted_by_membership_id: str | None
@@ -40,7 +42,9 @@ class EthicalWallRecord(BaseModel):
 
     id: str
     matter_id: str
-    excluded_membership_id: str
+    excluded_membership_id: str | None = None
+    excluded_team_id: str | None = None
+    excluded_team_name: str | None = None
     reason: str | None
     created_by_membership_id: str | None
     created_at: datetime

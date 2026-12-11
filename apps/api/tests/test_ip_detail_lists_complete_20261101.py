@@ -161,7 +161,7 @@ def test_docket_documents_and_instruction_workspace_keep_documents_past_100(
     foreign = client.get("/api/ip/documents", headers=other, params={"docket_id": docket["id"]})
     # Another tenant naming this docket sees nothing of it.
     assert foreign.status_code == 200, foreign.text
-    assert foreign.json() == {"items": [], "total": 0}
+    assert foreign.json() == {"items": [], "total": 0, "next_cursor": None}
 
 
 def test_madrid_workspace_lists_every_designation_of_a_registration(

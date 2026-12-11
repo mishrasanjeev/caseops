@@ -466,6 +466,8 @@ def test_drive_review_first_routes_do_not_introduce_uncontrolled_ingestion(
     assert drive_paths == {
         "/api/drive/candidates",
         "/api/drive/candidates/{candidate_id}",
+        "/api/drive/candidates/{candidate_id}/content",
+        "/api/drive/candidates/{candidate_id}/preview",
         "/api/drive/connections/{connection_id}",
         "/api/drive/google/callback",
         "/api/drive/google/candidates/sync",

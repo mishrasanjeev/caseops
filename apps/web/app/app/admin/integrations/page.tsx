@@ -124,7 +124,7 @@ function ConnectorTile({ connector }: { connector: TenantConnectorRecord }) {
           </div>
         </div>
         <Badge tone={toneForStatus(connector.status)}>
-          {connector.status.replaceAll("_", " ")}
+          {codeLabel(connector.status)}
         </Badge>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -221,13 +221,13 @@ function HealthRow({ row }: { row: ConnectorHealthRecord }) {
           {codeLabel(row.operational_state)}
         </Badge>
         <Badge tone={row.freshness_state === "fresh" ? "success" : "warning"}>
-          {row.freshness_state.replaceAll("_", " ")}
+          {codeLabel(row.freshness_state)}
         </Badge>
         <Badge tone={toneForStatus(row.configured_state)}>
-          {row.configured_state.replaceAll("_", " ")}
+          {codeLabel(row.configured_state)}
         </Badge>
         <Badge tone={toneForStatus(row.connected_state)}>
-          {row.connected_state.replaceAll("_", " ")}
+          {codeLabel(row.connected_state)}
         </Badge>
         {row.configured_state === "configured" && row.connected_state !== "connected" ? (
           <span className="self-center text-xs text-[var(--color-mute)]">
@@ -237,7 +237,7 @@ function HealthRow({ row }: { row: ConnectorHealthRecord }) {
       </div>
       <div className="text-xs text-[var(--color-mute)] md:text-right">
         {row.current_error_redacted ?? row.disabled_reason ?? "No alert"}
-        <div>outcome {row.response_class.replaceAll("_", " ")}</div>
+        <div>outcome {codeLabel(row.response_class)}</div>
         <div>next {formatWhen(row.next_scheduled_at)}</div>
       </div>
     </div>
@@ -504,7 +504,7 @@ function GoogleWorkspaceConfigurationPanel({
         <section className="grid gap-3 md:grid-cols-4">
           <StatusPill
             label="Source"
-            value={status.config_source.replaceAll("_", " ")}
+            value={codeLabel(status.config_source)}
             tone={status.config_source === "missing" ? "warning" : "neutral"}
           />
           <StatusPill
@@ -661,7 +661,7 @@ function GoogleWorkspaceConfigurationPanel({
               {testing ? "Testing..." : "Run readiness test"}
             </Button>
             <Badge tone={readinessTone(status.last_test_status)}>
-              Last test {status.last_test_status.replaceAll("_", " ")}
+              Last test {codeLabel(status.last_test_status)}
             </Badge>
           </div>
         </form>

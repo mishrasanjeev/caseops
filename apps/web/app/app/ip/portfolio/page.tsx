@@ -176,7 +176,12 @@ export default function IpPortfolioPage() {
   const listing = useInfiniteQuery({
     queryKey: ["ip", "portfolio", filters],
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => fetchIpPortfolio(filters, { limit: 50, cursor: pageParam }),
+    queryFn: ({ pageParam }) =>
+      fetchIpPortfolio(filters, {
+        limit: 50,
+        cursor: pageParam,
+        include_total: pageParam == null,
+      }),
     getNextPageParam: (lastPage) => lastPage.next_cursor,
     enabled: canView && viewMode !== "tracker",
   });
@@ -925,7 +930,7 @@ function FilterSelect({
   );
 }
 
-function PortfolioCounts({ counts }: { counts: IpPortfolioResponse["counts"] }) {
+function PortfolioCounts({ counts }: { counts: NonNullable<IpPortfolioResponse["counts"]> }) {
   const items = [
     ["Total", counts.total],
     ["Complete", counts.complete_records],

@@ -1311,16 +1311,22 @@ def list_ip_portfolio(
     filters: IpPortfolioFilters,
     limit: int = DEFAULT_LIMIT,
     cursor: str | None = None,
+    include_total: bool = True,
 ) -> IpPortfolioListResponse:
     statement, visible, has_more = _select_portfolio_page(
         session, context=context, filters=filters, limit=limit, cursor=cursor
     )
     rows = _portfolio_rows(session, context=context, visible=visible)
-    counts, latest_record_updated_at, latest_registry_success_at = _portfolio_counts(
-        session,
-        context=context,
-        statement=statement,
-    )
+    if include_total:
+        counts, latest_record_updated_at, latest_registry_success_at = _portfolio_counts(
+            session,
+            context=context,
+            statement=statement,
+        )
+    else:
+        counts = None
+        latest_record_updated_at = None
+        latest_registry_success_at = None
     next_cursor = (
         _encode_cursor(rows[-1].updated_at, rows[-1].application_id) if has_more and rows else None
     )

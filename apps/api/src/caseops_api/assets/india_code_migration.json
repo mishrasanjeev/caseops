@@ -1547,6 +1547,30 @@
         "https://www.indiacode.nic.in/handle/123456789/2435"
       ],
       "reason": "Pinned to the issuing department's own publication."
+    },
+    "industrial-disputes-1947": {
+      "title": "The Industrial Disputes Act,  1947, 14 of 1946 (Rep., Act 35 of 2020)",
+      "act_number": "14",
+      "act_year": "1947",
+      "jurisdiction": "CENTRAL",
+      "item_uuid": "4c3b0450-b4af-4bee-925b-dbc3d47b76e4",
+      "item_handle": "123456789/490148",
+      "act_url": "https://indiacode.gov.in/handle/123456789/490148",
+      "identity_evidence": {
+        "query": {
+          "scope": "51639377-cbe3-4c6d-91bb-7823ed0ecd14",
+          "query": "Industrial Disputes Act",
+          "collection": "Repeal Acts (123456789/487807)"
+        },
+        "rule": "one Repeal Acts item for The Industrial Disputes Act, 1947 (Rep., Act 35 of 2020)",
+        "accepted_title": "The Industrial Disputes Act,  1947, 14 of 1946 (Rep., Act 35 of 2020)",
+        "handle_resolves_to_item": true
+      },
+      "legacy_act_urls": [],
+      "legacy_catalog_urls": [],
+      "edition": {
+        "status": "no_pinned_edition"
+      }
     }
   }
 }

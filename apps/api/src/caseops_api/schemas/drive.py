@@ -145,3 +145,25 @@ class DriveCandidateReviewRequest(BaseModel):
 class DriveCandidateReviewResponse(BaseModel):
     candidate: DriveCandidateRecord
     imported_attachment_id: str | None = None
+
+
+DrivePreviewKindLiteral = Literal["pdf", "docx", "image", "text", "unsupported"]
+
+
+class DriveCandidatePreviewResponse(BaseModel):
+    id: str
+    provider: DriveProviderLiteral
+    name: str
+    mime_type: str | None = None
+    size_bytes: int | None = None
+    owner_display: str | None = None
+    modified_time: datetime | None = None
+    folder_path: str | None = None
+    web_url: str | None = None
+    status: DriveCandidateStatusLiteral
+    imported_attachment_id: str | None = None
+    preview_kind: DrivePreviewKindLiteral
+    preview_supported: bool
+    content_available: bool
+    unavailable_reason: str | None = None
+

@@ -52,9 +52,21 @@ def watch_workspace(
     docket_id: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=250)] = 100,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+    profiles_cursor: Annotated[str | None, Query(max_length=512)] = None,
+    hits_cursor: Annotated[str | None, Query(max_length=512)] = None,
+    publications_cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: Annotated[bool, Query()] = True,
 ) -> IpWatchWorkspaceResponse:
     return list_watch_workspace(
-        session, context=context, docket_id=docket_id, limit=limit, offset=offset
+        session,
+        context=context,
+        docket_id=docket_id,
+        limit=limit,
+        offset=offset,
+        profiles_cursor=profiles_cursor,
+        hits_cursor=hits_cursor,
+        publications_cursor=publications_cursor,
+        include_total=include_total,
     )
 
 

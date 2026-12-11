@@ -161,7 +161,6 @@ _LEGACY_ADD_FKS_PG: set[tuple[str, tuple[str, ...]]] = {
     ("matter_invoices", ("billing_profile_id",)),
     ("matter_tasks", ("company_id",)),
     ("matter_time_entries", ("billing_rate_id",)),
-    ("matters", ("next_hearing_updated_by_membership_id",)),
     ("matters", ("billing_profile_id",)),
     ("notification_delivery_intents", ("recipient_membership_id",)),
 }
@@ -195,6 +194,18 @@ def _load_wave2_migration():
     return module
 
 
+def _fk_core_sig(
+    fk: sa.ForeignKeyConstraint,
+) -> tuple[str, tuple[str, ...], str, tuple[str, ...], str]:
+    return (
+        fk.table.name,
+        tuple(el.parent.name for el in fk.elements),
+        fk.referred_table.name,
+        tuple(el.column.name for el in fk.elements),
+        (fk.ondelete or "NO ACTION").upper(),
+    )
+
+
 def _filter_compare_metadata_diffs(
     diffs: list,
     *,
@@ -207,6 +218,29 @@ def _filter_compare_metadata_diffs(
             check_database_indexes.REQUIRED_POSTGRES_SPECIAL_INDEXES
         )
     }
+    # SQLite does not reflect DEFERRABLE INITIALLY DEFERRED on foreign keys, so
+    # alembic compare_metadata emits a matched (add_fk, remove_fk) pair for every
+    # deferred composite FK. Match only complete pairs with identical table,
+    # columns, referent, and ondelete so a genuinely missing or stray FK still
+    # fails the drift gate immediately.
+    matched_sqlite_deferred_sigs: set[
+        tuple[str, tuple[str, ...], str, tuple[str, ...], str]
+    ] = set()
+    if dialect_name == "sqlite":
+        deferred_adds = {
+            _fk_core_sig(diff[1])
+            for diff in diffs
+            if diff[0] == "add_fk"
+            and diff[1].deferrable is True
+            and (diff[1].initially or "").upper() == "DEFERRED"
+        }
+        non_deferred_removes = {
+            _fk_core_sig(diff[1])
+            for diff in diffs
+            if diff[0] == "remove_fk" and not diff[1].deferrable
+        }
+        matched_sqlite_deferred_sigs = deferred_adds & non_deferred_removes
+
     unexpected: list = []
     for diff in diffs:
         op_kind = diff[0]
@@ -237,6 +271,13 @@ def _filter_compare_metadata_diffs(
             allowed = _LEGACY_ADD_FKS_SQLITE if dialect_name == "sqlite" else _LEGACY_ADD_FKS_PG
             if key in allowed:
                 continue
+            if (
+                dialect_name == "sqlite"
+                and fk.deferrable is True
+                and (fk.initially or "").upper() == "DEFERRED"
+                and _fk_core_sig(fk) in matched_sqlite_deferred_sigs
+            ):
+                continue
         elif op_kind == "remove_fk":
             fk = diff[1]
             key = (fk.table.name, tuple(el.parent.name for el in fk.elements))
@@ -246,6 +287,8 @@ def _filter_compare_metadata_diffs(
                 # SQLite does not reflect DEFERRABLE INITIALLY DEFERRED and skips 16-table
                 # shadowed single-col FK rewrites to avoid trigger churn.
                 if key in shadowed_fks or key in _LEGACY_ADD_FKS_SQLITE:
+                    continue
+                if not fk.deferrable and _fk_core_sig(fk) in matched_sqlite_deferred_sigs:
                     continue
         unexpected.append(diff)
     return unexpected

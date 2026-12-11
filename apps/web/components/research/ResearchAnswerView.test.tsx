@@ -109,7 +109,8 @@ describe("ResearchAnswerView", () => {
     expect(sections).toEqual(["1. Applicable law", "2. Time limits and timeline", "3. Essential legal ingredients", "4. Procedure"]);
     expect(screen.getByTestId("research-law-checked")).toHaveTextContent("Law checked as of");
     expect(screen.getByTestId("research-missing-facts")).toHaveTextContent("Date the payee learnt of the dishonour.");
-    expect(screen.getByText("No source attached. Verify before relying.")).toBeVisible();
+    expect(screen.getByTestId("research-citation-pending")).toHaveTextContent("Citation pending");
+    expect(screen.queryByText("No source attached. Verify before relying.")).not.toBeInTheDocument();
     expect(screen.getByTestId("research-verification-notes")).toHaveTextContent("withheld");
   });
 
@@ -134,10 +135,41 @@ describe("ResearchAnswerView", () => {
     expect(judgment).toHaveTextContent("2026:DHC:1380 · High Court of Delhi · Justice A. Rao");
     expect(judgment).toHaveTextContent("Para 14 (located in the source text)");
     expect(judgment).toHaveTextContent("Verified passage");
-    expect(judgment).toHaveTextContent("Treatment history not verified.");
+    expect(judgment).toHaveTextContent("Treatment history not verified in full.");
     expect(judgment).toHaveTextContent("2 citing judgment(s) may treat it adversely");
+    expect(within(judgment).getByTestId("citation-treatment-badge")).toHaveTextContent("Distinguished");
     const statute = screen.getAllByTestId("research-authority-card")[0];
     expect(within(statute).getByRole("link", { name: /Open section in CaseOps/ })).toHaveAttribute("target", "_blank");
+  });
+
+  it("renders a clickable in-app Source button instead of a Blocked badge for readable indexed judgments (BUG-081)", () => {
+    const base = answered();
+    const record = answered({
+      sources: base.sources.map((source) =>
+        source.number === 2
+          ? {
+              ...source,
+              in_app_href: "/app/research/authorities/doc-1",
+              source_action: {
+                state: "blocked",
+                label: "Open source",
+                open_url: null,
+                source_reference: "DLHC010459842019_1_2023-02-14.pdf",
+                reason: "This source is recorded as a file name, not a web link.",
+                opens_new_tab: true,
+                target_type: "authority_document",
+                target_id: "doc-1",
+              },
+            }
+          : source,
+      ),
+    });
+    render(<ResearchAnswerView record={record} />);
+    const judgment = screen.getAllByTestId("research-authority-card")[1];
+    expect(within(judgment).queryByTestId("source-action-blocked")).not.toBeInTheDocument();
+    const sourceLink = within(judgment).getByTestId("research-authority-source-link");
+    expect(sourceLink).toHaveAttribute("href", "/app/research/authorities/doc-1");
+    expect(sourceLink).toHaveTextContent("Source");
   });
 
   it("exports Copy text and Download HTML in the same section order, escaped", () => {
@@ -218,8 +250,9 @@ describe("ResearchAnswerPanel", () => {
     // The server echoes the launch matter as the answer's context matter.
     createMock.mockResolvedValue(answered({ context_matter: { id: "matter-9", title: "Cheque complaint" } }));
     saveMock.mockResolvedValue(answered({ saved_matter: { id: "matter-9", title: "Cheque complaint" }, saved_at: "2026-11-24T10:02:00Z" }));
-    render(withClient(<ResearchAnswerPanel initialQuestion="Section 138 notice period and procedure?" contextMatterId="matter-9" />));
+    render(withClient(<ResearchAnswerPanel initialQuestion="Section 138 notice period and procedure?" contextMatterId="matter-9" backToMatterHref="/app/matters/matter-9" />));
     expect(screen.getByTestId("research-context-matter")).toHaveTextContent("Matter documents are not read.");
+    expect(screen.getByTestId("research-banner-back-to-matter")).toHaveAttribute("href", "/app/matters/matter-9");
     fireEvent.submit(screen.getByRole("form", { name: "Ask a research question" }));
     await screen.findByTestId("research-answer-actions");
     expect(screen.getByLabelText("Save to matter")).toHaveValue("matter-9");
@@ -324,13 +357,13 @@ describe("research answer layout contract", () => {
     expect(classes(column).filter((name) => name.startsWith("max-w-") || name === "mx-auto")).toEqual([]);
   });
 
-  it("puts the authorities in a rail beside the prose on wide screens, stacked in reading order below xl", () => {
+  it("uses a clean full-width single-column layout stacking authorities directly below detailed research (BUG-079)", () => {
     render(<ResearchAnswerView record={record()} />);
     const article = screen.getByTestId("research-answer");
-    expect(classes(article)).toContain("xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)]");
+    expect(classes(article)).toContain("grid-cols-1");
+    expect(classes(article)).not.toContain("xl:grid-cols-[minmax(0,1fr)_minmax(20rem,34%)]");
     const order = [...article.children].map((child) => child.getAttribute("data-testid"));
     expect(order).toEqual(["research-answer-main", "research-authorities"]);
-    // Authority facts follow the card's own width, not the viewport's.
     const card = screen.getAllByTestId("research-authority-card")[0];
     expect(card).toHaveClass("@container");
     expect(card.querySelector("dl")).toHaveClass("@md:grid-cols-[10rem_1fr]");

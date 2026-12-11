@@ -24,6 +24,7 @@ import {
   type AITokenGovernanceSummary,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
 import { useSequencedQuerySettled } from "@/lib/use-sequenced-query-settled";
 
 import { Button } from "@/components/ui/Button";
@@ -424,7 +425,7 @@ export function TenantAIPolicyCard({
                         className="flex items-center justify-between gap-3 border-b border-[var(--color-line-2)] px-3 py-2 text-sm last:border-0"
                       >
                         <span className="min-w-0 truncate">
-                          {row.purpose} - {row.model}
+                          {codeLabel(row.purpose)}
                         </span>
                         <span className="shrink-0 text-[var(--color-mute)]">
                           {humanTokens(row.used_tokens)}

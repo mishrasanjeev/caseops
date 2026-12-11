@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 874, "app-mobile": 94}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 889, "app-mobile": 98}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 857, "app-mobile": 84}
+APP_COUNTS = {"app-chromium": 872, "app-mobile": 88}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3790,6 +3790,9 @@ UX_DEC05D_FILE = "ux-rework-2026-12-05-first-run.spec.ts"
 UX_DEC05E_FILE = "ux-rework-2026-12-05-followups.spec.ts"
 UX_DEC05F_FILE = "ux-rework-2026-12-05-toast-contrast.spec.ts"
 UX_DEC06_FILE = "ux-rework-2026-12-06-closing.spec.ts"
+BUGS6_DEC10_CORE_FILE = "bugs6-2026-12-10-core-workflows.spec.ts"
+BUGS6_DEC10_MODULES_FILE = "bugs6-2026-12-10-research-drafting-contracts-admin.spec.ts"
+BUGS6_DEC10_OC_TEAMS_FILE = "bugs6-2026-12-10-oc-and-teams.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4458,6 +4461,111 @@ APP_REQUIRED_NATIVE_CASES = (
         "[mobile][local-only] on a phone the Hearings and Intake filters are behind "
         "Filters and nothing runs off the screen",
     )),
+    ("app-chromium", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Cause list court filters, merged court-item edit, employee dropdown, and "
+        "DD-MM-YYYY preview",
+    )),
+    ("app-chromium", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Matters portfolio 47 tags dropdown, removed bulk-tag bar, New matter validation, "
+        "multi-select tags, and Edit-only tag management",
+    )),
+    ("app-chromium", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Bulk upload and bulk update templates include Tags column and auto-conflict "
+        "hold workflow",
+    )),
+    ("app-chromium", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Clients KYC Verification required default, unverified link block, and Add/Edit "
+        "Client validation",
+    )),
+    ("app-chromium", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Portfolio independent 5-row hidden scrollbars and clickable summary cards with "
+        "idle over 30d filter",
+    )),
+    ("app-chromium", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Matter overview Last Court Order source, centered Run check, Upcoming/Completed "
+        "hearing split, Edit/Complete hearing, Provenance, Reminders, Court order validation, "
+        "Proceeding Intelligence, Save Note toast, and Compliance Review sync",
+    )),
+    ("app-chromium", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Tasks Edit/Delete/Reassign and Notices parity, 3-row hidden scroll, and Manage "
+        "notice and links edit modal",
+    )),
+    ("app-chromium", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Documents mandatory upload fields, File Q&A full-width without chunk/score badges, "
+        "AI Recommendations active state, Strategy title validation, and Communications "
+        "descending order, Edit/Delete, and Compose attachment and email validation",
+    )),
+    ("app-chromium", BUGS6_DEC10_MODULES_FILE, (
+        BUGS6_DEC10_MODULES_FILE,
+        "Contracts validation, no internal model names, Playbook rules severity sort, Edit, "
+        "and Clause Type select, Obligation priority and Edit, Term Suggestion full Edit, "
+        "and Clauses hidden scroll",
+    )),
+    ("app-chromium", BUGS6_DEC10_MODULES_FILE, (
+        BUGS6_DEC10_MODULES_FILE,
+        "Courts details performance and judges search, Case Tracking without Court Support "
+        "Matrix, Ask Workspace search and hidden scroll without model names, and Global "
+        "Search direct module navigation",
+    )),
+    ("app-chromium", BUGS6_DEC10_MODULES_FILE, (
+        BUGS6_DEC10_MODULES_FILE,
+        "Billing profile validation, individual rate rules CRUD, Usage Report 7-row hidden "
+        "scrollbars, no Public Pricing button, Inbound Email alias management, and Workspace "
+        "registration Email OTP step",
+    )),
+    ("app-chromium", BUGS6_DEC10_MODULES_FILE, (
+        BUGS6_DEC10_MODULES_FILE,
+        "Drafting dynamic template prefill and validation, Compare Revision internal scroll, "
+        "Pre-filing Checklist save persistence, High Court profile filtering and regeneration, "
+        "Predictive Intelligence Regenerate and Matter Risk Context, and Knowledge Graph "
+        "visual SVG canvas",
+    )),
+    ("app-chromium", BUGS6_DEC10_OC_TEAMS_FILE, (
+        BUGS6_DEC10_OC_TEAMS_FILE,
+        "Outside Counsel Enhancement multi-task portal invite, permission guard, OC portal "
+        "multi-file upload, single-use replace, Submit for Review, Matter Documents label, "
+        "Request Changes v2, Approve, and exact task dashboard counts",
+    )),
+    ("app-chromium", BUGS6_DEC10_OC_TEAMS_FILE, (
+        BUGS6_DEC10_OC_TEAMS_FILE,
+        "Outside Counsel Invoice Pending Claims to Issue, Approved Spend, Partial and Final "
+        "Payments, Reject/Void/Revise, and Draft Invoice Edit lock after issuance",
+    )),
+    ("app-chromium", BUGS6_DEC10_OC_TEAMS_FILE, (
+        BUGS6_DEC10_OC_TEAMS_FILE,
+        "Team Management delegated Team Leader member controls, privilege boundaries, "
+        "automatic matter access inheritance, and safe removal preserving direct/other-team "
+        "access",
+    )),
+    ("app-mobile", BUGS6_DEC10_CORE_FILE, (
+        BUGS6_DEC10_CORE_FILE,
+        "Hearings dashboard hidden scroll, clean labels, and DD-MM-YYYY dates [mobile]",
+    )),
+    ("app-mobile", BUGS6_DEC10_MODULES_FILE, (
+        BUGS6_DEC10_MODULES_FILE,
+        "Legal Research Back to matter, full-width Answer layout, clickable Source replacing "
+        "Blocked, 18-language selector, Employment termination accuracy, and Shepard citation "
+        "colour signals [mobile]",
+    )),
+    ("app-mobile", BUGS6_DEC10_OC_TEAMS_FILE, (
+        BUGS6_DEC10_OC_TEAMS_FILE,
+        "Outside Counsel Active Counsel dashboard, profile detail & edit, field validation, "
+        "and Active/Archive status toggle [mobile]",
+    )),
+    ("app-mobile", BUGS6_DEC10_OC_TEAMS_FILE, (
+        BUGS6_DEC10_OC_TEAMS_FILE,
+        "Team Management Create Team Name/Slug/Duplicate validations, Team Details 6 tabs, "
+        "Bulk Assign Matters, MatterTeamPicker immediate update without refresh, and "
+        "Employee directory teams view [mobile]",
+    )),
 )
 
 
@@ -4779,7 +4887,7 @@ def test_app_capture_and_union_bind_all941_native_json_xml_progress_and_preserve
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 941
+    assert sum(APP_COUNTS.values()) == 960
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

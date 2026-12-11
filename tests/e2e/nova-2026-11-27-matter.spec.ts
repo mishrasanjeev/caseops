@@ -222,6 +222,8 @@ test("row 7 mock hearing shows its prerequisites, runs affidavit intelligence, t
     const typeSelect = page.getByTestId("matter-attachment-document-type");
     await expect(typeSelect).toHaveValue("affidavit");
     await expect(typeSelect).toBeFocused();
+    await expect(page.getByTestId("matter-attachment-lifecycle-stage")).toHaveValue("pleadings");
+    await page.locator("#upload-document-date").fill("2026-12-10");
     const uploaded = page.waitForResponse(isPost(new RegExp(`^/api/matters/${matter.id}/attachments$`)));
     await page.setInputFiles('[data-testid="matter-attachment-file-input"]', {
       name: "affidavit-in-support.txt", mimeType: "text/plain", buffer: Buffer.from(AFFIDAVIT_TEXT, "utf8"),

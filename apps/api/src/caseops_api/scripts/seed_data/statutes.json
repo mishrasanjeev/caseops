@@ -20564,5 +20564,70 @@
         "section_text": null
       }
     ]
+  },
+  {
+    "id": "industrial-disputes-1947",
+    "short_name": "ID Act",
+    "long_name": "Industrial Disputes Act, 1947",
+    "enacted_year": 1947,
+    "source_url": "https://indiacode.gov.in/handle/123456789/490148",
+    "sections": [
+      {
+        "section_number": "Section 2(oo)",
+        "section_label": "Definition of retrenchment",
+        "section_url": null,
+        "section_text": "Section 2(oo) defines retrenchment as termination by the employer of the service of a workman for any reason whatsoever, otherwise than as a punishment inflicted by way of disciplinary action. It expressly excludes: (a) voluntary retirement of the workman; (b) retirement on reaching the age of superannuation if the contract of employment contains a stipulation in that behalf; (bb) termination of service as a result of non-renewal of a fixed-term contract on its expiry or termination under a stipulation contained in the contract; and (c) termination on the ground of continued ill-health.",
+        "section_text_source": "official_reference"
+      },
+      {
+        "section_number": "Section 2(s)",
+        "section_label": "Definition of workman",
+        "section_url": null,
+        "section_text": "Section 2(s) defines workman as any person (including an apprentice) employed in any industry to do manual, unskilled, skilled, technical, operational, clerical, or supervisory work for hire or reward, including a person dismissed, discharged, or retrenched in connection with or as a consequence of an industrial dispute. It excludes armed forces and police/prison personnel, persons employed mainly in a managerial or administrative capacity, and persons employed in a supervisory capacity drawing wages exceeding ten thousand rupees per month or exercising functions mainly of a managerial nature.",
+        "section_text_source": "official_reference"
+      },
+      {
+        "section_number": "Section 2A",
+        "section_label": "Dismissal, discharge, retrenchment or termination of individual workman deemed industrial dispute",
+        "section_url": null,
+        "section_text": "Section 2A(1) provides that where an employer discharges, dismisses, retrenches, or otherwise terminates the services of an individual workman, any dispute or difference between that workman and the employer connected with or arising out of such termination is deemed to be an industrial dispute even without espousal by other workmen or a union. Under Section 2A(2)-(3), the aggrieved workman may apply directly to the Labour Court or Tribunal for adjudication after the expiry of forty-five days from applying to the Conciliation Officer, provided the direct application is made within three years from the date of discharge, dismissal, retrenchment, or termination.",
+        "section_text_source": "official_reference"
+      },
+      {
+        "section_number": "Section 25B",
+        "section_label": "Definition of continuous service",
+        "section_url": null,
+        "section_text": "Section 25B defines continuous service for the purposes of Chapter VA retrenchment protections. A workman is in continuous service for a period if in uninterrupted service, including interruptions due to sickness, authorised leave, accident, non-illegal strike, lock-out, or cessation of work not due to the workman's fault. Under Section 25B(2), a workman is deemed to have completed one year of continuous service if during the twelve calendar months preceding the relevant date the workman actually worked under the employer for not less than 240 days (or 190 days for below-ground mine employment).",
+        "section_text_source": "official_reference"
+      },
+      {
+        "section_number": "Section 25F",
+        "section_label": "Conditions precedent to retrenchment of workmen",
+        "section_url": null,
+        "section_text": "Section 25F bars an employer from retrenching a workman who has been in continuous service for not less than one year until mandatory conditions precedent are complied with: (a) the workman has been given one month's notice in writing indicating the reasons for retrenchment and the notice period has expired, or the workman has been paid in lieu of such notice wages for the period of notice; (b) the workman has been paid, at the time of retrenchment, retrenchment compensation equivalent to fifteen days' average pay for every completed year of continuous service or any part thereof in excess of six months; and (c) notice in the prescribed manner is served on the appropriate Government or prescribed authority. Non-compliance with clauses (a) and (b) renders retrenchment void ab initio.",
+        "section_text_source": "official_reference"
+      },
+      {
+        "section_number": "Section 25G",
+        "section_label": "Procedure for retrenchment (last come, first go)",
+        "section_url": null,
+        "section_text": "Section 25G codifies the last-come, first-go rule for retrenchment: where any workman in an industrial establishment who is a citizen of India is to be retrenched and belongs to a particular category of workmen, in the absence of any agreement between the employer and the workman in this behalf, the employer shall ordinarily retrench the workman who was the last person to be employed in that category, unless for reasons to be recorded the employer retrenches any other workman.",
+        "section_text_source": "official_reference"
+      },
+      {
+        "section_number": "Section 10",
+        "section_label": "Reference of disputes to Boards, Courts or Tribunals",
+        "section_url": null,
+        "section_text": "Section 10 empowers the appropriate Government, where it is of opinion that any industrial dispute exists or is apprehended, to refer the dispute by order in writing to a Board of Conciliation, a Court of Inquiry, a Labour Court (for Second Schedule matters including wrongful discharge or dismissal), or an Industrial Tribunal (for Second or Third Schedule matters) for adjudication.",
+        "section_text_source": "official_reference"
+      },
+      {
+        "section_number": "Section 11A",
+        "section_label": "Powers of Labour Courts and Tribunals to give appropriate relief in case of discharge or dismissal",
+        "section_url": null,
+        "section_text": "Section 11A empowers a Labour Court, Tribunal, or National Tribunal, in adjudication proceedings relating to the discharge or dismissal of a workman, to set aside the order of discharge or dismissal if satisfied that it was not justified, and to direct reinstatement of the workman on such terms and conditions as it thinks fit, or give other relief including the award of any lesser punishment or monetary compensation/back wages in lieu of reinstatement, relying only on the materials on record (including fairness of any domestic enquiry and principles of natural justice).",
+        "section_text_source": "official_reference"
+      }
+    ]
   }
 ]

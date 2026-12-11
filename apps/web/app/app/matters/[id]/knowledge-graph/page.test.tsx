@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,7 +42,7 @@ const GRAPH_RESPONSE = {
     status: "completed" as const,
     source_record_count: 4,
     node_count: 4,
-    edge_count: 3,
+    edge_count: 2,
     by_node_type: {
       matter: 1,
       proceeding_signal: 1,
@@ -50,8 +50,8 @@ const GRAPH_RESPONSE = {
       legal_source: 1,
     },
     by_edge_type: {
-      derived_from: 2,
-      relates_to: 1,
+      derived_from: 1,
+      prompts: 1,
     },
     missing_data: [],
   },
@@ -165,9 +165,10 @@ describe("LegalKnowledgeGraphPage", () => {
     materializeLegalKnowledgeGraphMock.mockReset();
   });
 
-  it("renders source-backed nodes, relationships, source links, and disclaimer", async () => {
+  it("renders interactive visual graph by default with directed edges, arrowheads, and provenance inspector (BUG-111)", async () => {
     fetchLegalKnowledgeGraphMock.mockResolvedValue(GRAPH_RESPONSE);
 
+    const user = userEvent.setup();
     render(withClient(<LegalKnowledgeGraphPage />));
 
     expect(await screen.findByTestId("legal-knowledge-graph-page")).toBeInTheDocument();
@@ -175,6 +176,106 @@ describe("LegalKnowledgeGraphPage", () => {
     expect(screen.getByTestId("legal-knowledge-graph-disclaimer")).toHaveTextContent(
       /not legal advice/i,
     );
+
+    // Default view is the interactive SVG graph canvas with all 4 nodes and 2 directed edges.
+    const svg = screen.getByTestId("knowledge-graph-svg");
+    expect(within(svg).getByTestId("kg-node-node-matter")).toBeInTheDocument();
+    expect(within(svg).getByTestId("kg-node-node-signal")).toBeInTheDocument();
+    expect(within(svg).getByTestId("kg-node-node-question")).toBeInTheDocument();
+    expect(within(svg).getByTestId("kg-node-node-source")).toBeInTheDocument();
+
+    const edge1 = within(svg).getByTestId("kg-edge-edge-1");
+    expect(edge1).toHaveAttribute("data-from-node-id", "node-signal");
+    expect(edge1).toHaveAttribute("data-to-node-id", "node-source");
+    expect(edge1).toHaveTextContent("Extracted from source order");
+    expect(within(svg).getByTestId("kg-edge-path-edge-1")).toHaveAttribute(
+      "marker-end",
+      "url(#kg-arrow)",
+    );
+
+    // Clicking a node opens the provenance inspector with source quote and source link.
+    fireEvent.pointerDown(within(svg).getByTestId("kg-node-node-source"), {
+      clientX: 100,
+      clientY: 100,
+      pointerId: 1,
+    });
+    fireEvent.pointerUp(svg, { clientX: 100, clientY: 100, pointerId: 1 });
+
+    const nodeInspector = await screen.findByTestId("knowledge-graph-inspector-node");
+    expect(nodeInspector).toHaveTextContent("Daily order sheet");
+    expect(nodeInspector).toHaveTextContent(
+      "Respondent shall file reply affidavit by 20.05.2026.",
+    );
+    expect(
+      within(nodeInspector).getByTestId("knowledge-graph-inspector-source-link-node-source"),
+    ).toHaveAttribute("href", "/app/matters/m-1/timeline");
+
+    // Clicking an edge inspects edge provenance and endpoints.
+    await user.click(edge1);
+    const edgeInspector = await screen.findByTestId("knowledge-graph-inspector-edge");
+    expect(edgeInspector).toHaveTextContent("Extracted from source order");
+    expect(edgeInspector).toHaveTextContent("From: Reply Affidavit Deadline");
+    expect(edgeInspector).toHaveTextContent("To: Daily order sheet");
+  });
+
+  it("supports zoom controls, node dragging with dynamic edge updates, and node-type filtering (BUG-111)", async () => {
+    fetchLegalKnowledgeGraphMock.mockResolvedValue(GRAPH_RESPONSE);
+
+    const user = userEvent.setup();
+    render(withClient(<LegalKnowledgeGraphPage />));
+
+    const svg = await screen.findByTestId("knowledge-graph-svg");
+    expect(screen.getByTestId("knowledge-graph-zoom-value")).toHaveTextContent("100%");
+
+    await user.click(screen.getByTestId("knowledge-graph-zoom-in"));
+    expect(screen.getByTestId("knowledge-graph-zoom-value")).toHaveTextContent("120%");
+
+    await user.click(screen.getByTestId("knowledge-graph-zoom-out"));
+    expect(screen.getByTestId("knowledge-graph-zoom-value")).toHaveTextContent("100%");
+
+    // Drag node-signal and verify both the node position and connected edge-1 SVG path update dynamically.
+    const signalNode = within(svg).getByTestId("kg-node-node-signal");
+    const edgePathBefore = within(svg)
+      .getByTestId("kg-edge-path-edge-1")
+      .getAttribute("d");
+    const xBefore = Number(signalNode.getAttribute("data-x"));
+
+    fireEvent.pointerDown(signalNode, { clientX: 200, clientY: 200, pointerId: 2 });
+    fireEvent.pointerMove(svg, { clientX: 280, clientY: 240, pointerId: 2 });
+    fireEvent.pointerUp(svg, { clientX: 280, clientY: 240, pointerId: 2 });
+
+    const xAfter = Number(
+      within(svg).getByTestId("kg-node-node-signal").getAttribute("data-x"),
+    );
+    const edgePathAfter = within(svg)
+      .getByTestId("kg-edge-path-edge-1")
+      .getAttribute("d");
+    expect(xAfter).not.toBe(xBefore);
+    expect(edgePathAfter).not.toBe(edgePathBefore);
+
+    // Filter by proceeding_signal keeps node-signal and its connected legal_source endpoint without dangling edges.
+    await user.selectOptions(
+      screen.getByTestId("knowledge-graph-canvas-filter"),
+      "proceeding_signal",
+    );
+    expect(within(svg).getByTestId("kg-node-node-signal")).toBeInTheDocument();
+    expect(within(svg).getByTestId("kg-edge-edge-1")).toBeInTheDocument();
+    expect(within(svg).queryByTestId("kg-node-node-question")).not.toBeInTheDocument();
+
+    // Reset restores zoom and layout cleanly.
+    await user.click(screen.getByTestId("knowledge-graph-zoom-reset"));
+    expect(screen.getByTestId("knowledge-graph-zoom-value")).toHaveTextContent("100%");
+  });
+
+  it("toggles cleanly to Table view showing all nodes, quotes, and source links", async () => {
+    fetchLegalKnowledgeGraphMock.mockResolvedValue(GRAPH_RESPONSE);
+
+    const user = userEvent.setup();
+    render(withClient(<LegalKnowledgeGraphPage />));
+
+    await screen.findByTestId("knowledge-graph-canvas");
+    await user.click(screen.getByTestId("knowledge-graph-view-table"));
+
     expect(screen.getByTestId("legal-knowledge-graph-nodes")).toHaveTextContent(
       "Reply Affidavit Deadline",
     );
@@ -187,6 +288,10 @@ describe("LegalKnowledgeGraphPage", () => {
     expect(
       screen.getByTestId("legal-knowledge-graph-source-link-node-source"),
     ).toHaveAttribute("href", "/app/matters/m-1/timeline");
+
+    // Toggle back to Graph view
+    await user.click(screen.getByTestId("knowledge-graph-view-graph"));
+    expect(screen.getByTestId("knowledge-graph-canvas")).toBeInTheDocument();
   });
 
   it("renders empty state and materialize action", async () => {

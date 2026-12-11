@@ -489,14 +489,66 @@ def _source_text(document: AuthorityDocument) -> str:
     return text[:MAX_SOURCE_CHARS]
 
 
+_INDEXED_CORPUS_SOURCES = frozenset({"ecourts-hc", "ecourts-sc"})
+
+
+def _in_app_corpus_accessibility(document: AuthorityDocument) -> tuple[bool, str | None]:
+    """Return whether an authority's indexed text is safely accessible in CaseOps (BUG-085).
+
+    Allows CaseOps-indexed Indian court corpus records (``ecourts-hc``,
+    ``ecourts-sc``) and registered official/licensed court sources when
+    ``text_display_decision`` permits display and no unverified external URL
+    is attached. Fails closed for unregistered sources (e.g.
+    ``unregistered-test-source``), rejected legal-source reviews, unavailable
+    or expired licenses, and unverified external URLs.
+    """
+    from caseops_api.services.authority_sources import (
+        LEGAL_SOURCE_REGISTRY_BY_KEY,
+        SOURCE_TYPE_LICENSED,
+        SOURCE_TYPE_OFFICIAL,
+    )
+    from caseops_api.services.authority_viewer import text_display_decision
+
+    if (document.source_access_state or "").strip() != "available":
+        return False, "source is marked unavailable"
+    if document.legal_review_status == "rejected":
+        return False, "rejected in legal-source review"
+
+    source_key = (document.source or "").strip()
+    entry = LEGAL_SOURCE_REGISTRY_BY_KEY.get(source_key)
+    trusted_source = source_key in _INDEXED_CORPUS_SOURCES or (
+        entry is not None
+        and entry.source_type in {SOURCE_TYPE_OFFICIAL, SOURCE_TYPE_LICENSED}
+    )
+    if not trusted_source:
+        return False, f"unverified or unregistered source ({source_key or 'unknown'})"
+
+    source_url = _source_url(document)
+    if source_url and not authority_source_verified(source_key, source_url):
+        return False, "external source URL failed open policy verification"
+
+    text_state, withheld_reason = text_display_decision(document)
+    if text_state != "available":
+        return False, withheld_reason or "extracted text is not available for display"
+    return True, None
+
+
 def _manifest_entry(document: AuthorityDocument) -> dict[str, Any]:
     source_url = _source_url(document)
-    source_openable = bool(source_url) and authority_source_verified(
-        document.source,
-        source_url,
+    source_openable = (
+        bool(source_url)
+        and authority_source_verified(document.source, source_url)
+        and document.legal_review_status != "rejected"
     )
-    available = document.source_access_state == "available" and source_openable
+    in_app_readable, ineligible_reason = _in_app_corpus_accessibility(document)
     text = _source_text(document)
+    available = (
+        document.source_access_state == "available"
+        and document.legal_review_status != "rejected"
+        and (source_openable or in_app_readable)
+    )
+    if not text and not ineligible_reason:
+        ineligible_reason = "no usable extracted text is available"
     injection_detected = any(marker in text.lower() for marker in _PROMPT_INJECTION_MARKERS)
     return {
         "authority_document_id": document.id,
@@ -508,7 +560,9 @@ def _manifest_entry(document: AuthorityDocument) -> dict[str, Any]:
         "source_url": source_url,
         "source_access_state": document.source_access_state,
         "source_openable": source_openable,
+        "in_app_readable": in_app_readable,
         "included_for_generation": available and bool(text),
+        "ineligible_reason": None if (available and bool(text)) else ineligible_reason,
         "content_hash": document.content_hash,
         "source_version": document.source_version,
         "retrieved_at": document.retrieved_at.isoformat() if document.retrieved_at else None,
@@ -839,6 +893,16 @@ def _run_claimed_intelligent_review(
             review.review_progress = 35
             session.commit()
             if not available_documents:
+                ineligible_details = [
+                    f"{item['title']} ({item.get('ineligible_reason') or 'source inaccessible'})"
+                    for item in manifest
+                    if not item.get("included_for_generation")
+                ][:5]
+                reason_suffix = (
+                    " Ineligible authorities: " + "; ".join(ineligible_details) + "."
+                    if ineligible_details
+                    else ""
+                )
                 _mark_terminal_failure(
                     session,
                     review_id=review.id,
@@ -847,6 +911,7 @@ def _run_claimed_intelligent_review(
                     detail=(
                         "No selected authority has both an accessible source and usable text. "
                         "Open or replace the sources, then run a new review."
+                        + reason_suffix
                     ),
                 )
                 return
@@ -1573,13 +1638,14 @@ def _published_body(review: IntelligentReviewRecord) -> str:
     for item in review.supporting_authorities:
         if not item.selected:
             continue
+        source_label = item.source_url or f"/app/research/authorities/{item.authority_document_id}"
         lines.extend(
             [
                 f"### {item.citation}",
                 f"{item.court} | {item.decision_date or 'date unavailable'}",
                 f"> {item.passage}",
                 item.relevance,
-                f"Source: {item.source_url or 'source unavailable'}",
+                f"Source: {source_label}",
                 "",
             ]
         )
@@ -1587,12 +1653,13 @@ def _published_body(review: IntelligentReviewRecord) -> str:
     for item in review.contrary_authorities:
         if not item.selected:
             continue
+        source_label = item.source_url or f"/app/research/authorities/{item.authority_document_id}"
         lines.extend(
             [
                 f"### {item.citation}",
                 f"> {item.passage}",
                 item.relevance,
-                f"Source: {item.source_url or 'source unavailable'}",
+                f"Source: {source_label}",
                 "",
             ]
         )

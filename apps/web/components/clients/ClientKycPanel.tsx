@@ -38,6 +38,8 @@ import {
   type ClientRecord,
   type KycDocumentType,
 } from "@/lib/api/endpoints";
+import { kycStatusLabel } from "@/lib/api/matters-ext";
+import { formatLegalDateTime } from "@/lib/dates";
 import { nameWithExtension, saveBlob } from "@/lib/download";
 
 // BUG-003 (Nov 27 2026): a KYC pack is the client's uploaded files. The
@@ -71,15 +73,7 @@ type KycPanelClient = Pick<
 >;
 
 function formatLocal(iso: string | null | undefined): string {
-  return iso
-    ? new Date(iso).toLocaleString(undefined, {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "—";
+  return formatLegalDateTime(iso);
 }
 
 function formatBytes(bytes: number): string {
@@ -210,7 +204,7 @@ export function ClientKycPanel({
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Badge tone={statusTone(status)}>{status.replace("_", " ")}</Badge>
+            <Badge tone={statusTone(status)}>{kycStatusLabel(status)}</Badge>
             {status === "verified" ? (
               <ShieldCheck className="h-4 w-4 text-[var(--color-brand-600)]" aria-hidden />
             ) : null}

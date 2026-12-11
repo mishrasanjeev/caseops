@@ -12,14 +12,18 @@ from caseops_api.schemas.matter_billing import (
     MatterBillingProfileRecord,
     MatterBillingProfileUpdateRequest,
     MatterBillingRateCreateRequest,
+    MatterBillingRateDeleteResponse,
     MatterBillingRateRecord,
+    MatterBillingRateUpdateRequest,
 )
 from caseops_api.services.matter_billing import (
     add_billing_rate,
     create_billing_profile,
+    delete_billing_rate,
     list_billing_profiles,
     preview_invoice_number,
     update_billing_profile,
+    update_billing_rate,
 )
 from caseops_api.services.session_context import SessionContext
 
@@ -89,6 +93,48 @@ def post_matter_billing_rate(
         context=context,
         profile_id=profile_id,
         payload=payload,
+    )
+
+
+@router.patch(
+    "/{profile_id}/rates/{rate_id}",
+    response_model=MatterBillingRateRecord,
+    summary="Update a rate rule on a matter billing profile",
+    tags=["matter-billing"],
+)
+def patch_matter_billing_rate(
+    profile_id: str,
+    rate_id: str,
+    payload: MatterBillingRateUpdateRequest,
+    context: BillingAdmin,
+    session: DbSession,
+) -> MatterBillingRateRecord:
+    return update_billing_rate(
+        session,
+        context=context,
+        profile_id=profile_id,
+        rate_id=rate_id,
+        payload=payload,
+    )
+
+
+@router.delete(
+    "/{profile_id}/rates/{rate_id}",
+    response_model=MatterBillingRateDeleteResponse,
+    summary="Delete a rate rule from a matter billing profile",
+    tags=["matter-billing"],
+)
+def delete_matter_billing_rate_route(
+    profile_id: str,
+    rate_id: str,
+    context: BillingAdmin,
+    session: DbSession,
+) -> MatterBillingRateDeleteResponse:
+    return delete_billing_rate(
+        session,
+        context=context,
+        profile_id=profile_id,
+        rate_id=rate_id,
     )
 
 

@@ -37,7 +37,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { fetchMatterTimeline } from "@/lib/api/endpoints";
 import type { MatterTimelineItem } from "@/lib/api/schemas";
 import type { WorkspaceHearing } from "@/lib/api/workspace-types";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import { internalAppHref } from "@/lib/safe-href";
 import { codeLabel } from "@/lib/display-labels";
@@ -92,11 +92,7 @@ const LIFECYCLE_STAGE_LABELS: Record<string, string> = {
 };
 
 function formatDate(value: string | null | undefined): string {
-  return formatLegalDate(value, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatLegalDate(value);
 }
 
 function hearingTitle(hearing: WorkspaceHearing): string {
@@ -107,12 +103,22 @@ function hearingDate(hearing: WorkspaceHearing): string | null | undefined {
   return hearing.hearing_on ?? hearing.scheduled_for ?? hearing.listing_date;
 }
 
-function splitHearings(hearings: WorkspaceHearing[]) {
-  const completed = hearings.filter((hearing) => hearing.status === "completed");
-  const cancelled = hearings.filter((hearing) => hearing.status === "cancelled");
-  const upcoming = hearings.filter(
-    (hearing) => hearing.status !== "completed" && hearing.status !== "cancelled",
-  );
+function splitHearings(hearings: WorkspaceHearing[], today: string = todayLocalDateInput()) {
+  const cancelled: WorkspaceHearing[] = [];
+  const completed: WorkspaceHearing[] = [];
+  const upcoming: WorkspaceHearing[] = [];
+  for (const hearing of hearings) {
+    if (hearing.status === "cancelled") {
+      cancelled.push(hearing);
+      continue;
+    }
+    const day = hearingDate(hearing)?.slice(0, 10) ?? "";
+    if (hearing.status === "completed" || (day && day < today)) {
+      completed.push(hearing);
+    } else {
+      upcoming.push(hearing);
+    }
+  }
   return { cancelled, completed, upcoming };
 }
 
@@ -300,6 +306,7 @@ function HearingSection({
                   <div className="mt-0.5 text-xs text-[var(--color-mute)]">
                     {formatDate(hearingDate(hearing))}
                     {hearing.forum_name ? ` - ${hearing.forum_name}` : ""}
+                    {hearing.judge_name ? ` · ${hearing.judge_name}` : ""}
                   </div>
                   {hearing.outcome_note ?? hearing.outcome_notes ? (
                     <p className="mt-1 line-clamp-2 text-xs text-[var(--color-ink-2)]">
@@ -307,7 +314,15 @@ function HearingSection({
                     </p>
                   ) : null}
                 </div>
-                <StatusBadge status={hearing.status ?? "scheduled"} />
+                <StatusBadge
+                  status={
+                    cancelled
+                      ? "cancelled"
+                      : completed
+                        ? "completed"
+                        : (hearing.status ?? "scheduled")
+                  }
+                />
               </li>
             ))}
           </ul>

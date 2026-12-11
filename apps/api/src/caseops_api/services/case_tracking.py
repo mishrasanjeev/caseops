@@ -3577,6 +3577,14 @@ def _create_update(
     return update
 
 
+def _snapshot_indicates_closed_or_disposed(snapshot: ProviderCaseSnapshot) -> bool:
+    tokens = f"{snapshot.current_status or ''} {snapshot.current_stage or ''}".casefold()
+    return any(
+        marker in tokens
+        for marker in ("disposed", "closed", "dismissed", "decided", "withdrawn")
+    )
+
+
 def apply_snapshot(
     session: Session,
     *,
@@ -3592,11 +3600,24 @@ def apply_snapshot(
         hearing_resolution_state = "verified_upcoming"
     else:
         hearing_resolution_state = "unavailable"
-    effective_next_hearing = (
-        snapshot.next_hearing_on
-        if hearing_resolution_state in {"verified_upcoming", "confirmed_absent"}
-        else tracked_case.next_hearing_on
+    today = company_today(context.company)
+    snapshot_is_disposed = _snapshot_indicates_closed_or_disposed(snapshot)
+    has_future_tracked_date = (
+        tracked_case.next_hearing_on is not None and tracked_case.next_hearing_on >= today
     )
+    if hearing_resolution_state == "verified_upcoming":
+        effective_next_hearing = snapshot.next_hearing_on
+    elif hearing_resolution_state == "confirmed_absent":
+        # BUG-077: retain an existing valid future next_hearing_on on active
+        # non-disposed bookmarked cases when a daily refresh reports no new date;
+        # clear only if the case is disposed/closed or the existing date passed.
+        effective_next_hearing = (
+            None
+            if snapshot_is_disposed or not has_future_tracked_date
+            else tracked_case.next_hearing_on
+        )
+    else:
+        effective_next_hearing = tracked_case.next_hearing_on
     active_bookmarks = [bookmark for bookmark in tracked_case.bookmarks if not bookmark.is_archived]
     linked_matter_ids = [bookmark.matter_id for bookmark in active_bookmarks if bookmark.matter_id]
     has_unlinked_bookmark = any(bookmark.matter_id is None for bookmark in active_bookmarks)

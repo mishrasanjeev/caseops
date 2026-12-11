@@ -107,6 +107,9 @@ export default defineConfig({
     // Aishwarya workbook 2026-12-03 (reported in nova-legal; production runs
     // as the test-legal tester): every row, desktop and phone.
     /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
+    // Bugs (6) workbook + Outside Counsel, Team Management & Shepard's
+    // Enhancement regression suites (2026-12-10), desktop and phone.
+    /bugs6-2026-12-10-[a-z0-9-]+\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.
@@ -223,6 +226,7 @@ export default defineConfig({
         /nova-2026-11-27-matter\.spec\.ts$/,
         /ram-2026-12-02-invoice-view\.spec\.ts$/,
         /aishwarya-2026-12-03-[a-z0-9-]+\.spec\.ts$/,
+        /bugs6-2026-12-10-[a-z0-9-]+\.spec\.ts$/,
         /ux-rework-2026-12-04-hearings\.spec\.ts$/,
         /ux-rework-2026-12-05-navigation\.spec\.ts$/,
         /ux-rework-2026-12-05-matter\.spec\.ts$/,

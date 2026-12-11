@@ -90,8 +90,6 @@ type Layout = {
 
 // gap-8 between parts, in CSS pixels.
 const PART_GAP = 32;
-// Wide screens put the authorities beside the prose (Tailwind `xl`).
-const RAIL_BREAKPOINT = 1280;
 
 async function measure(page: Page): Promise<Layout> {
   return page.evaluate(() => {
@@ -198,21 +196,14 @@ async function expectAnswerLayout(page: Page, at: string, options: { phone?: boo
   }
 
   const { answerMain, rail } = layout;
-  if (layout.viewport >= RAIL_BREAKPOINT) {
-    // Wide: prose on the left, authorities rail on the right, top-aligned.
-    expect.soft(Math.abs(answerMain.left - layout.column.left), `${detail}: prose starts at the column edge`).toBeLessThanOrEqual(1);
-    expect.soft(Math.abs(rail.right - layout.column.right), `${detail}: rail ends at the column edge`).toBeLessThanOrEqual(1);
-    expect.soft(Math.abs(rail.left - answerMain.right - PART_GAP), `${detail}: one part gap between prose and rail`).toBeLessThanOrEqual(1.5);
-    expect.soft(Math.abs(rail.top - answerMain.top), `${detail}: prose and rail start together`).toBeLessThanOrEqual(2);
-    expect.soft(rail.right - rail.left, `${detail}: rail is wide enough for authority cards`).toBeGreaterThanOrEqual(319);
-    expect.soft(answerMain.right - answerMain.left, `${detail}: prose column keeps a usable width`).toBeGreaterThanOrEqual(560);
-  } else {
-    // Narrower: the parts stack in reading order and share the column edges.
-    expect.soft(offEdges([answerMain, rail], layout.column), `${detail}: stacked parts share the column edges`).toEqual([]);
-    expect.soft(Math.abs(rail.top - answerMain.bottom - PART_GAP), `${detail}: one part gap before the authorities`).toBeLessThanOrEqual(1.5);
-  }
-  // Prose never runs the full width of a very wide screen.
-  expect.soft(layout.proseWidth, `${detail}: prose line length stays bounded`).toBeLessThanOrEqual(1100);
+  const columnWidth = layout.column.right - layout.column.left;
+  // BUG-079: single-column full-width layout across all breakpoints so
+  // authorities and sources never clip inside a narrow side rail.
+  expect.soft(offEdges([answerMain, rail], layout.column), `${detail}: stacked parts share the column edges`).toEqual([]);
+  expect.soft(Math.abs(rail.top - answerMain.bottom - PART_GAP), `${detail}: one part gap before the authorities`).toBeLessThanOrEqual(1.5);
+  expect.soft(rail.right - rail.left, `${detail}: authorities span the full column width`).toBeGreaterThanOrEqual(columnWidth - 1);
+  expect.soft(layout.proseWidth, `${detail}: prose renders with positive width`).toBeGreaterThan(0);
+  expect.soft(layout.proseWidth, `${detail}: prose stays inside the reading column`).toBeLessThanOrEqual(columnWidth + 1);
 
   // One left and one right edge for every block inside the prose column and the rail.
   expect.soft(offEdges(layout.mainBlocks, answerMain), `${detail}: blocks off the prose column edges`).toEqual([]);

@@ -126,6 +126,9 @@ def without_current_head_catalog_seed(engine, rows):
 # every retained row must still match.
 _VERSIONS = Path(__file__).resolve().parents[1] / "alembic" / "versions"
 _WEBSITE_COLUMNS = ("official_website_url", "official_website_source_url")
+# Migration 20261212_0002 (Wave 4C) retires the unused empty SQLite mirror
+# table counsel_read_page_members (guaranteed empty on Postgres before drop).
+_RETIRED_CURRENT_HEAD_TABLES = frozenset({"counsel_read_page_members"})
 
 
 def _migration(name):
@@ -159,6 +162,10 @@ def without_current_head_reference_seeds(engine, rows, named):
     ]
     named_id = named_columns.index("id")
     named = dict(named)
+    for retired in _RETIRED_CURRENT_HEAD_TABLES:
+        assert not schema.has_table(retired), f"Current head must retire {retired}"
+        assert named.get(retired) == [], f"Retired table {retired} must have been empty"
+        named.pop(retired, None)
     named["forum_catalog_entries"] = [
         tuple(
             None if i == named_updated and row[named_id] in touched else value
@@ -368,7 +375,10 @@ def test_named_0008_waits_for_acknowledged_historical_source_writer_before_curre
         _artifact(tmp_path / "0008-complete-catalog-after-joined-writer.json", named_catalog)
         # Current-head work starts only after both historical Futures returned.
         command.upgrade(config, captured_head)
-        current_rows, current_catalog = _rows(engine, original_names), _catalog(engine)
+        retained_names = [
+            name for name in original_names if name not in _RETIRED_CURRENT_HEAD_TABLES
+        ]
+        current_rows, current_catalog = _rows(engine, retained_names), _catalog(engine)
         current_view, named_view = without_current_head_reference_seeds(engine, current_rows, after)
         assert current_view == named_view
         actual_outboxes = _rows(engine, OUTBOXES)
@@ -376,7 +386,7 @@ def test_named_0008_waits_for_acknowledged_historical_source_writer_before_curre
         require_physical(engine, scope, rows)
         require_reads(engine, scope, rows)
         command.upgrade(config, captured_head)
-        repeat_rows, repeat_catalog = _rows(engine, original_names), _catalog(engine)
+        repeat_rows, repeat_catalog = _rows(engine, retained_names), _catalog(engine)
         assert repeat_rows == current_rows and repeat_catalog == current_catalog
         with engine.connect() as connection:
             version = connection.scalar(text("SELECT version_num FROM alembic_version"))

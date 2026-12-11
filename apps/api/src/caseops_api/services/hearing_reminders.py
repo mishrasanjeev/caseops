@@ -47,6 +47,7 @@ from caseops_api.db.models import (
     NotificationDeliveryIntent,
     User,
 )
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.phone_providers import phone_channel_readiness
 from caseops_api.services.session_context import SessionContext
 
@@ -164,16 +165,25 @@ def schedule_reminders_for_hearing(
     from caseops_api.services.hearing_channel_policy import hearing_channels
 
     raw_policy = hearing.reminder_policy_json
-    requested_channels = hearing_channels(raw_policy)
+    requested_channels = list(dict.fromkeys(hearing_channels(raw_policy)))
     if not requested_channels:
         return []
     policy = {} if raw_policy is None else raw_policy
-    offsets = policy.get("offsets_hours") or settings.hearing_reminder_offsets_hours or []
+    raw_offsets = policy.get("offsets_hours") or settings.hearing_reminder_offsets_hours or []
+    offsets = list(dict.fromkeys(int(offset_h) for offset_h in raw_offsets))
     if not offsets:
         return []
     hearing_at = _hearing_start_at(hearing)
     now = datetime.now(UTC)
-    recipients = _eligible_recipients(session, hearing=hearing)
+    raw_recipients = _eligible_recipients(session, hearing=hearing)
+    recipients: list[tuple[str | None, str | None]] = []
+    seen_recipient_keys: set[tuple[str | None, str | None]] = set()
+    for membership_id, email in raw_recipients:
+        key = (membership_id, email.strip().lower() if email else None)
+        if key in seen_recipient_keys:
+            continue
+        seen_recipient_keys.add(key)
+        recipients.append((membership_id, email))
     if not recipients:
         return []
 
@@ -214,6 +224,7 @@ def schedule_reminders_for_hearing(
     )
     if matter is None and ip_docket is None:
         raise ValueError("Hearing target no longer exists.")
+    seen_scheduled: set[tuple[str | None, str, datetime]] = set()
     for offset_h in offsets:
         send_at = hearing_at - timedelta(hours=int(offset_h))
         if send_at <= now:
@@ -223,6 +234,23 @@ def schedule_reminders_for_hearing(
         for membership_id, email in recipients:
             if HearingReminderChannel.EMAIL not in requested_channels:
                 continue
+            dedupe_tuple = (membership_id, HearingReminderChannel.EMAIL, send_at)
+            if dedupe_tuple in seen_scheduled:
+                continue
+            existing_queued = session.scalar(
+                select(HearingReminder.id)
+                .where(
+                    HearingReminder.hearing_id == hearing.id,
+                    HearingReminder.scheduled_for == send_at,
+                    HearingReminder.channel == HearingReminderChannel.EMAIL,
+                    HearingReminder.recipient_membership_id == membership_id,
+                    HearingReminder.status == HearingReminderStatus.QUEUED,
+                )
+                .limit(1)
+            )
+            if existing_queued is not None:
+                continue
+            seen_scheduled.add(dedupe_tuple)
             reminder = HearingReminder(
                 company_id=company_id,
                 matter_id=hearing.matter_id,
@@ -313,6 +341,23 @@ def schedule_reminders_for_hearing(
             for channel in requested_channels:
                 if channel == HearingReminderChannel.EMAIL:
                     continue
+                dedupe_tuple = (membership_id, channel, send_at)
+                if dedupe_tuple in seen_scheduled:
+                    continue
+                existing_queued = session.scalar(
+                    select(HearingReminder.id)
+                    .where(
+                        HearingReminder.hearing_id == hearing.id,
+                        HearingReminder.scheduled_for == send_at,
+                        HearingReminder.channel == channel,
+                        HearingReminder.recipient_membership_id == membership_id,
+                        HearingReminder.status == HearingReminderStatus.QUEUED,
+                    )
+                    .limit(1)
+                )
+                if existing_queued is not None:
+                    continue
+                seen_scheduled.add(dedupe_tuple)
                 reminder = HearingReminder(
                     company_id=company_id,
                     matter_id=hearing.matter_id,
@@ -445,7 +490,7 @@ def _render_email(
         if ip_docket is None:
             raise ValueError("IP hearing target no longer exists.")
         forum = hearing.forum_name or "the scheduled forum"
-        when = hearing.hearing_on.isoformat()
+        when = format_display_date(hearing.hearing_on)
         target_label = ip_docket.title or "IP docket"
         subject = f"Hearing in ~{int(round(offset_hours))}h - {target_label} - {when}"
         target_url = "https://caseops.ai/app/ip"
@@ -467,7 +512,7 @@ def _render_email(
         _ = recipient_email
         return subject, html, plaintext
     forum = hearing.forum_name or matter.court_name or "the scheduled forum"
-    when = hearing.hearing_on.isoformat()
+    when = format_display_date(hearing.hearing_on)
     subject = (
         f"Hearing in ~{int(round(offset_hours))}h · "
         f"{matter.matter_code} · {when}"

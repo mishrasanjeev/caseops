@@ -78,11 +78,16 @@ const TASKS = Array.from({ length: 10 }, (_, index) => ({
   owner_name: null,
   due_on: null,
 }));
+const FUTURE_HEARING_DATE = (() => {
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+})();
 const HEARINGS = Array.from({ length: 9 }, (_, index) => ({
   id: `hearing-${index + 1}`,
   hearing_type: `Hearing ${pad(index + 1)}`,
   status: "scheduled",
-  hearing_on: "2026-08-01",
+  hearing_on: FUTURE_HEARING_DATE,
 }));
 
 function renderOverview({ tasks = [], hearings = [] }: { tasks?: unknown[]; hearings?: unknown[] } = {}) {

@@ -165,6 +165,14 @@ _ACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         "prevention-of-corruption-1988",
     ),
+    # Industrial Disputes Act, 1947 (ID Act).
+    (
+        re.compile(
+            r"\b(?:Industrial\s+Disputes\s+Act|I\.?D\.?\s*Act)(?:,?\s*1947)?\b",
+            re.IGNORECASE,
+        ),
+        "industrial-disputes-1947",
+    ),
     # NI Act + Constitution (kept at end — common but no priority over
     # the more specific patterns above).
     (

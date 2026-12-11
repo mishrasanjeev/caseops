@@ -424,9 +424,11 @@ def test_matter_tags_hide_walled_matter_tags_from_walled_admin(
         "unused-tag",
     }
 
-    # Walled admin sees open-tag and unused-tag, NEVER secret-walled-tag.
+    # Walled admin sees open-tag and unused-tag (plus seeded default tags), NEVER secret-walled-tag.
     admin_tags = client.get("/api/matter-tags/", headers=auth_headers(admin_token)).json()["tags"]
-    assert {t["slug"] for t in admin_tags} == {"open-tag", "unused-tag"}
+    admin_slugs = {t["slug"] for t in admin_tags}
+    assert {"open-tag", "unused-tag"}.issubset(admin_slugs)
+    assert "secret-walled-tag" not in admin_slugs
     assert "Secret Walled Tag" not in json.dumps(admin_tags)
 
     # Walled admin cannot rename, delete, or assign the walled-only tag.

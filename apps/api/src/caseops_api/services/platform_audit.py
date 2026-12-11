@@ -25,6 +25,7 @@ def record_platform_audit(
     result: str = "success",
     reason: str | None = None,
     metadata: dict[str, Any] | None = None,
+    commit: bool = False,
 ) -> PlatformAuditRow:
     event = PlatformAuditRow(
         platform_admin_id=platform_admin.id if platform_admin else None,
@@ -40,4 +41,6 @@ def record_platform_audit(
     )
     session.add(event)
     session.flush()
+    if commit:
+        session.commit()
     return event

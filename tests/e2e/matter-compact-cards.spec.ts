@@ -37,11 +37,15 @@ test.describe("BUG-016 compact Matter cards", () => {
             practice_area: "Commercial Litigation", forum_level: "high_court", status: "intake" },
         }), "Create local compact-card matter");
         const preferredName = "ChandrasekharanInternationalCommercialLitigationAndArbitrationCounsel";
+        const activeName = "Active Civil Counsel";
         const inactiveName = "Inactive Civil Counsel";
         const preferred = await json<{ id: string }>(await api.post(`${apiBaseUrl}/api/outside-counsel/profiles`, {
           ...mutation, headers, data: { name: preferredName, panel_status: "preferred", practice_areas: ["Commercial Litigation"] },
         }), "Create local preferred counsel");
-        const inactive = await json<{ id: string }>(await api.post(`${apiBaseUrl}/api/outside-counsel/profiles`, {
+        const active = await json<{ id: string }>(await api.post(`${apiBaseUrl}/api/outside-counsel/profiles`, {
+          ...mutation, headers, data: { name: activeName, panel_status: "active", practice_areas: ["Civil"] },
+        }), "Create local active counsel");
+        await json<{ id: string }>(await api.post(`${apiBaseUrl}/api/outside-counsel/profiles`, {
           ...mutation, headers, data: { name: inactiveName, panel_status: "inactive", practice_areas: ["Civil"] },
         }), "Create local inactive counsel");
         for (const [currency, amount] of [["INR", 15], ["USD", 23]] as const) {
@@ -91,21 +95,23 @@ test.describe("BUG-016 compact Matter cards", () => {
         expect(await response.finished()).toBeNull();
         const payload = await json<OutsideCounselRecommendationsResult>(response, "Canonical counsel recommendations");
         expect(payload.matter_id).toBe(matter.id);
-        expect(payload.results.map(row => [row.counsel_id, row.score])).toEqual([[preferred.id, 8], [inactive.id, -2]]);
+        // BUG-064/068: inactive counsel is excluded from active recommendations.
+        expect(payload.results.map(row => [row.counsel_id, row.score])).toEqual([[preferred.id, 8], [active.id, 1]]);
         expect(payload.results.map(row => row.approved_spend_by_currency)).toEqual([
           [{ currency: "INR", approved_spend_minor: 15 }, { currency: "USD", approved_spend_minor: 23 }], [],
         ]);
 
         const counsel = page.getByTestId("counsel-recommendations-card");
         const preferredToggle = counsel.locator("summary").filter({ hasText: preferredName });
-        const inactiveToggle = counsel.locator("summary").filter({ hasText: inactiveName });
+        const activeToggle = counsel.locator("summary").filter({ hasText: activeName });
         const practiceEvidence = counsel.getByText("Practice area match for Commercial Litigation.", { exact: true });
-        const inactiveEvidence = counsel.getByText("Inactive panel status reduces ranking.", { exact: true });
+        const activeEvidence = counsel.getByText("Active panel counsel.", { exact: true });
         const spendBreakdown = counsel.locator('dl[aria-label="Approved spend by currency"]');
+        await expect(counsel.getByText(inactiveName)).toHaveCount(0);
         await expect(preferredToggle.getByText("Score 8", { exact: true })).toBeVisible();
-        await expect(inactiveToggle.getByText("Score -2", { exact: true })).toBeVisible();
+        await expect(activeToggle.getByText("Score 1", { exact: true })).toBeVisible();
         await expect(practiceEvidence).toBeHidden();
-        await expect(inactiveEvidence).toBeHidden();
+        await expect(activeEvidence).toBeHidden();
         await expect(spendBreakdown).toBeHidden();
 
         const panel = page.getByTestId("bench-strategy-panel");
@@ -118,7 +124,7 @@ test.describe("BUG-016 compact Matter cards", () => {
         await expect(statutes).toBeHidden();
         await expect(authorities).toBeHidden();
 
-        for (const [toggle, details] of [[preferredToggle, practiceEvidence], [inactiveToggle, inactiveEvidence],
+        for (const [toggle, details] of [[preferredToggle, practiceEvidence], [activeToggle, activeEvidence],
           [statuteToggle, statutes], [authorityToggle, authorities]] as const) {
           await expect(toggle).toBeVisible();
           if (phone) {
@@ -149,14 +155,14 @@ test.describe("BUG-016 compact Matter cards", () => {
         } else {
           await preferredToggle.press("Space");
           await page.keyboard.press("Tab");
-          await expect(inactiveToggle).toBeFocused();
+          await expect(activeToggle).toBeFocused();
           await statuteToggle.press("Space");
           await page.keyboard.press("Tab");
           await expect(authorityToggle).toBeFocused();
         }
         await expect(practiceEvidence).toBeHidden();
         await expect(statutes).toBeHidden();
-        await expect(inactiveEvidence).toBeVisible();
+        await expect(activeEvidence).toBeVisible();
         await expect(authorities).toBeVisible();
       },
     );

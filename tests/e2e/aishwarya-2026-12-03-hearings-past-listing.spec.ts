@@ -99,7 +99,7 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
     const overdueRead = page.waitForResponse(r => {
       const url = new URL(r.url());
       return url.pathname === "/api/matters/hearing-follow-up" && url.searchParams.get("queue") === "overdue"
-        && !url.searchParams.has("offset");
+        && !url.searchParams.has("offset") && !url.searchParams.has("cursor");
     });
     await page.goto(`${rt.web.origin}/app/hearings`);
     const overdue = await json<FollowUp>(await overdueRead, "Hearings page reads the past listing queue");
@@ -121,7 +121,7 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
       const next = page.waitForResponse(r => {
         const url = new URL(r.url());
         return url.pathname === "/api/matters/hearing-follow-up" && url.searchParams.get("queue") === "overdue"
-          && url.searchParams.has("offset");
+          && url.searchParams.has("cursor");
       });
       await loadMore.click();
       expect((await next).status(), "Load the next page of past listings").toBe(200);

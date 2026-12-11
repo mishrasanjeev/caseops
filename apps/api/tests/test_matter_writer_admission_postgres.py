@@ -19,6 +19,7 @@ from weakref import ref
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine, event, insert, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
@@ -994,7 +995,18 @@ def test_matter_worker_rejects_cross_tenant_event_actor(pg_engine, monkeypatch, 
     fixture = _fixture(pg_engine)
     with Session(pg_engine) as seed:
         foreign_actor = _seed_membership(seed, _seed_company(seed), role="admin")
-        _legacy_receipt_fixture(seed, fixture.job, requested_by_membership_id=foreign_actor)
+        seed.commit()
+    # Composite tenant FK fk_document_processing_jobs_requested_by_membership_company
+    # now rejects persisting a cross-tenant requester directly at the DB layer.
+    with Session(pg_engine) as bad_seed:
+        _legacy_receipt_fixture(bad_seed, fixture.job, requested_by_membership_id=foreign_actor)
+        with pytest.raises(IntegrityError):
+            bad_seed.commit()
+        bad_seed.rollback()
+    # Still exercise the worker's runtime retained-actor tenant fence via
+    # MatterAttachment.uploaded_by_membership_id (no company_id column on attachment).
+    with Session(pg_engine) as seed:
+        seed.get(MatterAttachment, fixture.attachment).uploaded_by_membership_id = foreign_actor
         seed.commit()
     _provider(monkeypatch, race, fixture)
     race.submit("worker", lambda: document_jobs.run_document_processing_job(fixture.job)).result(15)

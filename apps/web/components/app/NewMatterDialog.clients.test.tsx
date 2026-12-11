@@ -49,7 +49,7 @@ function clientRecord(index: number, overrides: Partial<ClientRecord> = {}): Cli
     pan: null,
     gstin: null,
     internal_notes: null,
-    kyc_status: "not_required",
+    kyc_status: "verified",
     kyc_submitted_at: null,
     kyc_verified_at: null,
     kyc_verified_by_membership_id: null,

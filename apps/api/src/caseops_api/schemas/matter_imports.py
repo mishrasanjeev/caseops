@@ -83,6 +83,7 @@ class BulkMatterImportRowPlan(BaseModel):
     claim_amount_minor: int | None = None
     claim_currency: str | None = None
     claim_amount_notes: str | None = None
+    tags: list[str] = Field(default_factory=list)
     document_references: list[BulkMatterImportDocumentReference] = Field(
         default_factory=list,
     )
@@ -142,6 +143,7 @@ class MatterImportJobResponse(BaseModel):
     duplicate_rows: int = 0
     created_count: int
     failed_count: int
+    conflict_hold_count: int = 0
     validation_error_count: int
     error_message: str | None = None
     uploaded_by_membership_id: str | None = None

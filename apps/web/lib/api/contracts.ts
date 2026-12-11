@@ -1,10 +1,15 @@
 import { apiBlobDataRequest, apiRequest } from "./client";
 import { ApiError } from "./config";
-import type { ContractTypeKey } from "./endpoints";
+import type {
+  ContractObligationRecord,
+  ContractTermSuggestionRecord,
+  ContractTypeKey,
+} from "./endpoints";
 
 export type EditableContractMetadata = {
   title: string;
   counterparty_name: string | null;
+  jurisdiction?: string | null;
   contract_type: string;
   contract_type_key: ContractTypeKey | null;
   contract_type_notes: string | null;
@@ -42,6 +47,59 @@ export function updateContractCommercial(
   return apiRequest<EditableContractCommercial>(`/api/contracts/${encodeURIComponent(contractId)}`, {
     method: "PATCH", body: fields,
   });
+}
+
+export type ContractObligationUpdateInput = {
+  title?: string;
+  description?: string | null;
+  owner_membership_id?: string | null;
+  due_on?: string | null;
+  status?: ContractObligationRecord["status"];
+  priority?: ContractObligationRecord["priority"];
+};
+
+export function updateContractObligation(
+  contractId: string,
+  obligationId: string,
+  body: ContractObligationUpdateInput,
+) {
+  return apiRequest<ContractObligationRecord>(
+    `/api/contracts/${encodeURIComponent(contractId)}/obligations/${encodeURIComponent(obligationId)}`,
+    { method: "PATCH", body },
+  );
+}
+
+export type ContractTermSuggestionUpdateInput = {
+  contractId: string;
+  suggestionId: string;
+  expected_updated_at: string;
+  source_attachment_id?: string | null;
+  suggested_effective_on?: string | null;
+  suggested_expires_on?: string | null;
+  suggested_renewal_on?: string | null;
+  suggested_duration_months?: number | null;
+  evidence_json?: Record<string, unknown>;
+};
+
+export function updateContractTermSuggestionFull(input: ContractTermSuggestionUpdateInput) {
+  const { contractId, suggestionId, ...body } = input;
+  return apiRequest<ContractTermSuggestionRecord>(
+    `/api/contracts/${encodeURIComponent(contractId)}/term-suggestions/${encodeURIComponent(suggestionId)}`,
+    { method: "PATCH", body },
+  );
+}
+
+export async function replaceContractAttachment(input: {
+  contractId: string;
+  attachmentId: string;
+  file: File;
+}): Promise<unknown> {
+  const body = new FormData();
+  body.append("file", input.file);
+  return apiRequest<unknown>(
+    `/api/contracts/${encodeURIComponent(input.contractId)}/attachments/${encodeURIComponent(input.attachmentId)}/replace`,
+    { method: "POST", body },
+  );
 }
 
 // ADP-14 tenant playbooks: management endpoints (contracts:manage_rules for
@@ -85,6 +143,10 @@ export type TenantPlaybookRuleInput = {
   severity: TenantPlaybookSeverity;
 };
 
+export type TenantPlaybookRuleUpdateInput = Partial<TenantPlaybookRuleInput> & {
+  is_archived?: boolean;
+};
+
 export async function listAllTenantPlaybooks(): Promise<TenantPlaybookSummary[]> {
   const result = await apiRequest<{ playbooks: TenantPlaybookSummary[] }>(
     "/api/contracts/tenant-playbooks?include_archived=true",
@@ -104,7 +166,7 @@ export function createTenantPlaybook(body: { name: string; description: string |
 
 export function updateTenantPlaybook(
   playbookId: string,
-  body: { name?: string; description?: string; is_archived?: boolean },
+  body: { name?: string; description?: string | null; is_archived?: boolean },
 ) {
   return apiRequest<TenantPlaybookDetail>(
     `/api/contracts/tenant-playbooks/${encodeURIComponent(playbookId)}`, { method: "PATCH", body },
@@ -117,7 +179,11 @@ export function createTenantPlaybookRule(playbookId: string, body: TenantPlayboo
   );
 }
 
-export function updateTenantPlaybookRule(playbookId: string, ruleId: string, body: { is_archived: boolean }) {
+export function updateTenantPlaybookRule(
+  playbookId: string,
+  ruleId: string,
+  body: TenantPlaybookRuleUpdateInput,
+) {
   return apiRequest<TenantPlaybookRule>(
     `/api/contracts/tenant-playbooks/${encodeURIComponent(playbookId)}/rules/${encodeURIComponent(ruleId)}`,
     { method: "PATCH", body },

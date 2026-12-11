@@ -622,7 +622,7 @@ def test_law_firm_alias_import_and_tenant_isolation(client: TestClient) -> None:
     )
     listing = client.get("/api/ip/documents", headers=second_headers)
     assert listing.status_code == 200
-    assert listing.json() == {"items": [], "total": 0}
+    assert listing.json() == {"items": [], "total": 0, "next_cursor": None}
 
     with get_session_factory()() as session:
         version = session.scalar(

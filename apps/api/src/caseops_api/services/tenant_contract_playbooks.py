@@ -44,6 +44,21 @@ from caseops_api.services.audit import record_from_context
 from caseops_api.services.session_context import SessionContext
 
 _COMPARE_SNIPPET_MAX_CHARS = 280
+_SEVERITY_SORT_ORDER = {"high": 0, "medium": 1, "low": 2}
+
+
+def _sort_playbook_rules(
+    rules: Iterable[TenantContractPlaybookRule],
+) -> list[TenantContractPlaybookRule]:
+    return sorted(
+        rules,
+        key=lambda r: (
+            bool(r.is_archived),
+            _SEVERITY_SORT_ORDER.get(r.severity, 1),
+            r.created_at,
+            r.id,
+        ),
+    )
 
 
 def _name_hash(value: str) -> str:
@@ -89,7 +104,7 @@ def _playbook_detail(playbook: TenantContractPlaybook) -> TenantPlaybookDetail:
     base = _playbook_record(playbook)
     return TenantPlaybookDetail(
         **base.model_dump(),
-        rules=[_rule_record(r) for r in (playbook.rules or [])],
+        rules=[_rule_record(r) for r in _sort_playbook_rules(playbook.rules or [])],
     )
 
 
@@ -235,18 +250,18 @@ def update_tenant_playbook(
                 )
             playbook.name = new_name
             changes["name_hash"] = _name_hash(new_name)
-    if payload.description is not None:
-        playbook.description = payload.description.strip() or None
+    if "description" in payload.model_fields_set:
+        playbook.description = (payload.description or "").strip() or None
         changes["description"] = "updated"
-    if payload.contract_type_key is not None:
+    if "contract_type_key" in payload.model_fields_set:
         playbook.contract_type_key = payload.contract_type_key
-        changes["contract_type_key"] = payload.contract_type_key
-    if payload.jurisdiction is not None:
-        playbook.jurisdiction = payload.jurisdiction
+        changes["contract_type_key"] = payload.contract_type_key or ""
+    if "jurisdiction" in payload.model_fields_set:
+        playbook.jurisdiction = (payload.jurisdiction or "").strip() or None
         changes["jurisdiction"] = "updated"
-    if payload.party_perspective is not None:
+    if "party_perspective" in payload.model_fields_set:
         playbook.party_perspective = payload.party_perspective
-        changes["party_perspective"] = payload.party_perspective
+        changes["party_perspective"] = payload.party_perspective or ""
     if payload.is_archived is not None:
         playbook.is_archived = payload.is_archived
         changes["is_archived"] = str(payload.is_archived).lower()
@@ -325,9 +340,7 @@ def list_tenant_playbook_rules(
     include_archived: bool = False,
 ) -> list[TenantPlaybookRuleRecord]:
     playbook = _load_playbook(session, context=context, playbook_id=playbook_id)
-    rules: Iterable[TenantContractPlaybookRule] = sorted(
-        playbook.rules or [], key=lambda r: r.created_at,
-    )
+    rules: Iterable[TenantContractPlaybookRule] = _sort_playbook_rules(playbook.rules or [])
     if not include_archived:
         rules = [r for r in rules if not r.is_archived]
     return [_rule_record(r) for r in rules]
@@ -354,14 +367,14 @@ def update_tenant_playbook_rule(
     if payload.expected_position is not None:
         rule.expected_position = payload.expected_position.strip()
         changes.append("expected_position")
-    if payload.fallback_text is not None:
-        rule.fallback_text = payload.fallback_text.strip() or None
+    if "fallback_text" in payload.model_fields_set:
+        rule.fallback_text = (payload.fallback_text or "").strip() or None
         changes.append("fallback_text")
-    if payload.rationale is not None:
-        rule.rationale = payload.rationale.strip() or None
+    if "rationale" in payload.model_fields_set:
+        rule.rationale = (payload.rationale or "").strip() or None
         changes.append("rationale")
-    if payload.keyword_pattern is not None:
-        rule.keyword_pattern = payload.keyword_pattern.strip() or None
+    if "keyword_pattern" in payload.model_fields_set:
+        rule.keyword_pattern = (payload.keyword_pattern or "").strip() or None
         changes.append("keyword_pattern")
     if payload.severity is not None:
         rule.severity = payload.severity
@@ -436,7 +449,9 @@ def compare_contract_to_tenant_playbook(
             detail="Cannot compare against an archived playbook.",
         )
 
-    active_rules = [r for r in (playbook.rules or []) if not r.is_archived]
+    active_rules = [
+        r for r in _sort_playbook_rules(playbook.rules or []) if not r.is_archived
+    ]
     clauses = list(
         session.scalars(
             select(ContractClause)

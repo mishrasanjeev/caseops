@@ -10,6 +10,7 @@ from time import monotonic, sleep
 import pytest
 from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 
 from caseops_api.db.models import (
     Company,
@@ -252,7 +253,14 @@ def test_existing_membership_key_fence_and_foreign_null_in_new_parent(
             require_blocker(identity["pid"], holder, future)
         finally:
             writer.commit()
-        future.result(timeout=5)
+        if change == "company":
+            # Composite tenant FK fk_matter_outside_counsel_assignments_assigned_by_company
+            # now rejects inserting an assignment referencing a membership whose
+            # company_id was moved to another tenant.
+            with pytest.raises(IntegrityError):
+                future.result(timeout=5)
+        else:
+            future.result(timeout=5)
     current = {
         **case,
         "matter": other,
@@ -260,9 +268,10 @@ def test_existing_membership_key_fence_and_foreign_null_in_new_parent(
     }
     response = get(current)
     assert response.status_code == 200, response.text
-    assert response.json()["assignments"][0]["assigned_by_name"] == (
-        "Current replacement actor" if change == "user" else None
-    )
+    if change == "company":
+        assert response.json()["assignments"] == []
+    else:
+        assert response.json()["assignments"][0]["assigned_by_name"] == "Current replacement actor"
     assert immutable_side_effects() == before
 
 

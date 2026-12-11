@@ -9,7 +9,7 @@ from urllib.parse import quote_plus
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.problem_details import ProblemHTTPException
@@ -89,6 +89,14 @@ from caseops_api.services.matter_access import (
     visible_matters_filter,
 )
 from caseops_api.services.matter_write_fence import lock_matter_private_authority
+from caseops_api.services.pagination import (
+    decode_keyset_payload,
+    decode_timestamp_cursor,
+    encode_cursor,
+    encode_keyset_payload,
+    keyset_desc_desc,
+    validate_cursor_offset_exclusivity,
+)
 from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_ai_policy import (
@@ -602,7 +610,16 @@ def list_assistant_sessions(
     session_title: str | None,
     limit: int,
     offset: int,
+    query: str | None = None,
+    cursor: str | None = None,
+    include_total: bool = True,
 ) -> AssistantSessionListResponse:
+    validate_cursor_offset_exclusivity(cursor=cursor, offset=offset)
+    decoded = (
+        decode_timestamp_cursor(cursor, detail="Invalid assistant session pagination cursor.")
+        if cursor is not None
+        else None
+    )
     bounded_limit = min(limit, MAX_SESSION_LIST_LIMIT)
     statement = select(AssistantSession).where(
         AssistantSession.company_id == context.company.id,
@@ -613,20 +630,70 @@ def list_assistant_sessions(
         statement = statement.where(AssistantSession.status == session_status)
     if session_title is not None:
         statement = statement.where(AssistantSession.title == session_title)
+    cleaned_query = " ".join((query or "").split())
+    if cleaned_query:
+        pattern = _like_pattern(cleaned_query)
+        matching_matter_scope = exists(
+            select(1)
+            .select_from(AssistantSessionScope)
+            .join(
+                Matter,
+                and_(
+                    AssistantSessionScope.scope_type == "matter",
+                    AssistantSessionScope.scope_id == Matter.id,
+                    Matter.company_id == context.company.id,
+                    visible_matters_filter(session, context=context),
+                ),
+            )
+            .where(
+                AssistantSessionScope.company_id == context.company.id,
+                AssistantSessionScope.session_id == AssistantSession.id,
+                or_(
+                    Matter.title.ilike(pattern, escape="\\"),
+                    Matter.matter_code.ilike(pattern, escape="\\"),
+                    Matter.client_name.ilike(pattern, escape="\\"),
+                ),
+            )
+        )
+        statement = statement.where(
+            or_(
+                AssistantSession.title.ilike(pattern, escape="\\"),
+                matching_matter_scope,
+            )
+        )
     # Bug-006: the page states the server total so the UI never hides history
     # behind a silent cap.
-    total = int(
-        session.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
-        or 0
+    total = (
+        int(
+            session.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
+            or 0
+        )
+        if include_total
+        else None
     )
-    rows = list(
-        session.scalars(
-            statement.order_by(AssistantSession.updated_at.desc(), AssistantSession.id.desc())
-            .offset(offset)
-            .limit(bounded_limit + 1)
-        ).all()
+    page_statement = statement
+    if decoded is not None:
+        page_statement = page_statement.where(
+            keyset_desc_desc(
+                AssistantSession.updated_at,
+                AssistantSession.id,
+                decoded.updated_at,
+                decoded.id,
+            )
+        )
+    page_statement = page_statement.order_by(
+        AssistantSession.updated_at.desc(), AssistantSession.id.desc()
     )
+    if decoded is None and offset > 0:
+        page_statement = page_statement.offset(offset)
+    rows = list(session.scalars(page_statement.limit(bounded_limit + 1)).all())
     has_more = len(rows) > bounded_limit
+    page_rows = rows[:bounded_limit]
+    next_cursor = (
+        encode_cursor(page_rows[-1].updated_at, page_rows[-1].id)
+        if has_more and page_rows
+        else None
+    )
     return AssistantSessionListResponse(
         items=[
             AssistantSessionSummary(
@@ -639,12 +706,13 @@ def list_assistant_sessions(
                 created_at=row.created_at,
                 updated_at=row.updated_at,
             )
-            for row in rows[:bounded_limit]
+            for row in page_rows
         ],
         limit=bounded_limit,
         offset=offset,
         has_more=has_more,
         total=total,
+        next_cursor=next_cursor,
     )
 
 
@@ -3443,6 +3511,21 @@ def ask_workspace_assistant(
     )
 
 
+def _encode_assistant_turn_cursor(sequence: int) -> str:
+    return encode_keyset_payload({"seq": sequence})
+
+
+def _decode_assistant_turn_cursor(value: str) -> int:
+    detail = "Invalid assistant turn pagination cursor."
+    payload = decode_keyset_payload(value, detail=detail)
+    if set(payload.keys()) != {"seq"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    seq = payload.get("seq")
+    if type(seq) is not int or seq < 0:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    return seq
+
+
 def list_assistant_turns(
     session: Session,
     *,
@@ -3450,16 +3533,22 @@ def list_assistant_turns(
     session_id: str,
     limit: int,
     offset: int,
+    cursor: str | None = None,
     snapshot: bool = False,
     latest: bool = False,
 ) -> AssistantTurnListResponse:
-    """Page retained turns oldest-first by ``offset``.
+    """Page retained turns oldest-first by ``cursor`` or ``offset``.
 
     ``latest`` returns the newest ``limit`` turns instead (still in
     conversation order); ``has_more`` then means older turns exist. A reopened
     conversation reads this page so the most recent exchange is on screen.
     """
     row = _session_or_404(session, context=context, session_id=session_id)
+    if cursor is not None and (snapshot or latest or offset != 0):
+        raise HTTPException(
+            status_code=422,
+            detail="Cursor pagination cannot be combined with snapshot, latest, or offset.",
+        )
     if snapshot and offset != 0:
         raise HTTPException(status_code=422, detail="A history snapshot must start at offset zero.")
     if latest and (snapshot or offset != 0):
@@ -3467,32 +3556,33 @@ def list_assistant_turns(
             status_code=422,
             detail="The latest history page cannot be combined with an offset or a snapshot.",
         )
+    decoded_sequence = _decode_assistant_turn_cursor(cursor) if cursor is not None else None
     bounded_limit = MAX_SESSION_TURNS if snapshot else min(limit, MAX_TURN_LIST_LIMIT)
     starting_epochs = (
         _assistant_source_epochs(session, company_id=context.company.id) if snapshot else None
     )
-    turns = list(
-        session.scalars(
-            select(AssistantTurn)
-            .where(
-                AssistantTurn.company_id == context.company.id,
-                AssistantTurn.session_id == row.id,
-            )
-            .order_by(
-                AssistantTurn.sequence.desc() if latest else AssistantTurn.sequence.asc()
-            )
-            .offset(offset)
-            .limit(bounded_limit + 1)
-        ).all()
+    statement = select(AssistantTurn).where(
+        AssistantTurn.company_id == context.company.id,
+        AssistantTurn.session_id == row.id,
     )
+    if decoded_sequence is not None:
+        statement = statement.where(AssistantTurn.sequence > decoded_sequence)
+    statement = statement.order_by(
+        AssistantTurn.sequence.desc() if latest else AssistantTurn.sequence.asc()
+    )
+    if decoded_sequence is None and offset > 0:
+        statement = statement.offset(offset)
+    turns = list(session.scalars(statement.limit(bounded_limit + 1)).all())
     has_more = len(turns) > bounded_limit
     if latest:
-        turns = turns[:bounded_limit][::-1]
+        page_turns = turns[:bounded_limit][::-1]
+    else:
+        page_turns = turns[:bounded_limit]
     if snapshot and has_more:
         raise HTTPException(
             status_code=409, detail="Conversation history exceeds its retained limit."
         )
-    items = _serialize_turns(session, context=context, turns=turns[:bounded_limit])
+    items = _serialize_turns(session, context=context, turns=page_turns)
     if snapshot and starting_epochs != _assistant_source_epochs(
         session, company_id=context.company.id
     ):
@@ -3503,11 +3593,17 @@ def list_assistant_turns(
                 "Conversation sources changed while history was loading. Reopen the conversation."
             ),
         )
+    next_cursor = (
+        _encode_assistant_turn_cursor(page_turns[-1].sequence)
+        if has_more and page_turns and not latest and not snapshot
+        else None
+    )
     return AssistantTurnListResponse(
         items=items,
         limit=bounded_limit,
         offset=offset,
         has_more=has_more,
+        next_cursor=next_cursor,
     )
 
 

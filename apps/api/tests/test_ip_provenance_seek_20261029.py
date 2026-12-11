@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 
 from caseops_api.db.models import AuditEvent, IpImportRow
 from caseops_api.db.session import get_engine, get_session_factory
@@ -67,7 +68,23 @@ def test_full_key_seek_preserves_each_predicate_duplicates_and_missing(proof_cli
             "X-CaseOps-Automated-Test": "no-paid-providers",
         }
         foreign_row = _preview(foreign_client, foreign, 1)["rows"][0]["id"]
+        foreign_docket_id = _committed(foreign_client, foreign, 1)[0]
     foreign_company = foreign["company"]["id"]
+    with get_session_factory()() as bad_session:
+        bad_session.add(
+            AuditEvent(
+                company_id=foreign_company,
+                actor_type="system",
+                actor_membership_id=None,
+                action="ip_docket.source_materialized",
+                target_type="ip_import_row",
+                target_id=staged_ids[0],
+                ip_docket_id=ids[0],
+            )
+        )
+        with pytest.raises(IntegrityError):
+            bad_session.commit()
+        bad_session.rollback()
     with get_session_factory()() as session:
         versions = _versions(session, company_id, ids)
         assert session.get(IpImportRow, foreign_row).company_id == foreign_company
@@ -98,7 +115,10 @@ def test_full_key_seek_preserves_each_predicate_duplicates_and_missing(proof_cli
                 "ip_docket_id": docket_id,
             }
             changed = {
-                "audit-company": {"company_id": foreign_company},
+                "audit-company": {
+                    "company_id": foreign_company,
+                    "ip_docket_id": foreign_docket_id,
+                },
                 "audit-action": {"action": "ip_docket.source_materialized~"},
                 "audit-target-type": {"target_type": "ip_import_row~"},
                 "audit-target-id": {"target_id": source_id + "~"},

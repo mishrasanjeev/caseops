@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
@@ -30,6 +31,20 @@ pytestmark = pytest.mark.postgres
 def test_legacy_portal_kyc_without_private_generation_needs_no_event_actor(pg_engine, provenance):
     fixture = _fixture(pg_engine, "portal-kyc", indexed=False)
     foreign = _fixture(pg_engine, "portal-kyc", indexed=False)
+    if provenance in {"foreign-inviter", "foreign-creator"}:
+        # Composite tenant FKs now reject cross-tenant inviter/creator linkage at the DB layer.
+        with Session(pg_engine) as bad_session:
+            if provenance == "foreign-inviter":
+                bad_session.get(PortalUser, fixture["portal_id"]).invited_by_membership_id = (
+                    foreign["actor_id"]
+                )
+            else:
+                bad_session.get(Client, fixture["client_id"]).created_by_membership_id = (
+                    foreign["actor_id"]
+                )
+            with pytest.raises(IntegrityError):
+                bad_session.commit()
+            bad_session.rollback()
     with Session(pg_engine) as session:
         assert not session.scalars(
             select(PrivateIndexGeneration).where(
@@ -38,12 +53,8 @@ def test_legacy_portal_kyc_without_private_generation_needs_no_event_actor(pg_en
         ).all()
         portal = session.get(PortalUser, fixture["portal_id"])
         client = session.get(Client, fixture["client_id"])
-        portal.invited_by_membership_id = (
-            foreign["actor_id"] if provenance == "foreign-inviter" else None
-        )
-        client.created_by_membership_id = (
-            foreign["actor_id"] if provenance == "foreign-creator" else None
-        )
+        portal.invited_by_membership_id = None
+        client.created_by_membership_id = None
         session.commit()
     with Session(pg_engine) as session:
         _write(session, fixture, "portal-kyc")
@@ -62,15 +73,25 @@ def test_legacy_portal_kyc_without_private_generation_needs_no_event_actor(pg_en
 def test_portal_kyc_refuses_invalid_historical_provenance_before_write(pg_engine, provenance):
     fixture = _fixture(pg_engine, "portal-kyc")
     foreign = _fixture(pg_engine, "portal-kyc")
+    if provenance in {"foreign-inviter", "foreign-creator"}:
+        # Composite tenant FKs now reject cross-tenant inviter/creator linkage at the DB layer.
+        with Session(pg_engine) as bad_session:
+            if provenance == "foreign-inviter":
+                bad_session.get(PortalUser, fixture["portal_id"]).invited_by_membership_id = (
+                    foreign["actor_id"]
+                )
+            else:
+                bad_session.get(Client, fixture["client_id"]).created_by_membership_id = (
+                    foreign["actor_id"]
+                )
+            with pytest.raises(IntegrityError):
+                bad_session.commit()
+            bad_session.rollback()
     with Session(pg_engine) as session:
         portal = session.get(PortalUser, fixture["portal_id"])
         client = session.get(Client, fixture["client_id"])
-        portal.invited_by_membership_id = (
-            foreign["actor_id"] if provenance == "foreign-inviter" else None
-        )
-        client.created_by_membership_id = (
-            foreign["actor_id"] if provenance == "foreign-creator" else None
-        )
+        portal.invited_by_membership_id = None
+        client.created_by_membership_id = None
         session.commit()
     with Session(pg_engine) as session:
         with pytest.raises(HTTPException) as rejected:
@@ -123,7 +144,7 @@ def test_client_kyc_http_current_actor_revocation_is_preserved(
     assert rejected.status_code == (401 if revocation == "session" else 403), rejected.text
     with factory() as session:
         saved = session.get(Client, client_id)
-        assert saved.kyc_status == "not_required"
+        assert saved.kyc_status == "required"
         assert saved.kyc_submitted_at is None
 
 

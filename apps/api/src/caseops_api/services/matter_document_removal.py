@@ -104,6 +104,8 @@ CITING_FOREIGN_KEYS: dict[tuple[str, str], str] = {
     ("drafting_data_extraction_fields", "source_attachment_id"): "drafting_field",
     ("mailbox_attachment_candidates", "imported_attachment_id"): "email_import",
     ("drive_file_candidates", "imported_attachment_id"): "drive_import",
+    ("outside_counsel_task_reference_docs", "matter_attachment_id"): "outside_counsel_reference",
+    ("outside_counsel_task_files", "matter_attachment_id"): "outside_counsel_submission",
 }
 # References by id without a foreign key, and how each is handled.
 CITING_ID_REFERENCES: dict[tuple[str, str], str] = {

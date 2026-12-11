@@ -119,6 +119,11 @@ export function CounselRecommendationsCard({
     return null;
   }
 
+  // BUG-014: Suggested Counsel must show active panel counsel only (never inactive/archived).
+  const activeResults = (data?.results ?? []).filter(
+    (rec) => rec.panel_status === "active" || rec.panel_status === "preferred",
+  );
+
   return (
     <Card className={className} data-testid="counsel-recommendations-card">
       <CardHeader>
@@ -127,7 +132,7 @@ export function CounselRecommendationsCard({
           <CardTitle>Suggested counsel</CardTitle>
         </div>
         <CardDescription>
-          Ranked from your panel by practice fit, jurisdiction, and relevant matter experience.
+          Ranked from your active panel by practice fit, jurisdiction, and relevant matter experience.
           Partner approves any engagement.
         </CardDescription>
       </CardHeader>
@@ -143,11 +148,11 @@ export function CounselRecommendationsCard({
             error={error}
             onRetry={refetch}
           />
-        ) : !data || data.results.length === 0 ? (
+        ) : activeResults.length === 0 ? (
           <EmptyState
             icon={Users}
-            title="No counsel suggestions yet"
-            description="Add counsel to the panel and we'll rank them for this matter."
+            title="No active counsel suggestions yet"
+            description="Add active counsel to the panel and we'll rank them for this matter."
           />
         ) : (
           // Up to five equal columns in one row; narrower screens and higher
@@ -156,7 +161,7 @@ export function CounselRecommendationsCard({
             className="grid items-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(max(min(100%,11.5rem),calc((100%_-_3rem)/5)),1fr))]"
             data-testid="counsel-recommendations-grid"
           >
-            {data.results.map((rec) => (
+            {activeResults.map((rec) => (
               <CounselRow key={rec.counsel_id} rec={rec} />
             ))}
           </ul>

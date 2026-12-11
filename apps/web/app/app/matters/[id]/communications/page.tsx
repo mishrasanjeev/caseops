@@ -10,11 +10,13 @@ import {
   Mail,
   MessageSquare,
   Paperclip,
+  Pencil,
   Phone,
   Plus,
   Send,
   ShieldCheck,
   StickyNote,
+  Trash2,
   Users,
 } from "lucide-react";
 import { useParams } from "next/navigation";
@@ -23,10 +25,21 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/api/config";
+import {
+  deliverMatterEmail,
+  listMatterEmailTemplates,
+} from "@/lib/api/communications-email";
+import {
+  deleteMatterCommunication,
+  fetchMatterAttachmentsForEmail,
+  fetchMatterCommunicationsRecords,
+  updateMatterCommunication,
+} from "@/lib/api/communications-ext";
 import {
   createMatterCommunication,
   fetchMatterCommunicationTimeline,
@@ -38,7 +51,8 @@ import type {
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
-import { deliverMatterEmail, listMatterEmailTemplates } from "@/lib/api/communications-email";
+import { formatLegalDateTime } from "@/lib/dates";
+import { meaningfulTextError } from "@/lib/field-validation";
 import { ComposeEmailForm, type EmailSubmission } from "./ComposeEmailForm";
 
 const CHANNEL_ICON: Record<CommunicationChannel, typeof Mail> = {
@@ -87,16 +101,26 @@ const ITEM_TYPE_LABEL: Record<CommunicationTimelineItem["item_type"], string> = 
   outside_counsel_visible_update: "Outside counsel",
 };
 
+type EditingCommunication = {
+  communicationId: string;
+  channel: CommunicationChannel;
+  direction: "outbound" | "inbound";
+  subject: string;
+  body: string;
+  recipient: string;
+};
+
 function formatLocal(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatLegalDateTime(iso);
 }
+
+function isEditableManualRow(row: CommunicationTimelineItem): boolean {
+  if (!row.communication_id) return false;
+  const meta = row.metadata ?? {};
+  if (typeof meta.editable === "boolean") return meta.editable;
+  return row.item_type === "platform_message" && row.status === "logged";
+}
+
 export default function MatterCommunicationsPage() {
   const params = useParams<{ id: string }>();
   const matterId = params.id;
@@ -105,6 +129,10 @@ export default function MatterCommunicationsPage() {
 
   const [composing, setComposing] = useState(false);
   const [sending, setSending] = useState(false);
+  const [editing, setEditing] = useState<EditingCommunication | null>(null);
+  const [deletingRow, setDeletingRow] = useState<CommunicationTimelineItem | null>(
+    null,
+  );
   const [timelineFilter, setTimelineFilter] =
     useState<CommunicationTimelineFilter>("all");
 
@@ -120,7 +148,13 @@ export default function MatterCommunicationsPage() {
   const templatesQuery = useQuery({
     queryKey: ["matters", matterId, "communications", "templates"],
     queryFn: () => listMatterEmailTemplates(matterId),
-    enabled: sending,  // only load when the Compose dialog opens
+    enabled: sending, // only load when the Compose dialog opens
+  });
+
+  const matterAttachmentsQuery = useQuery({
+    queryKey: ["matters", matterId, "communications", "email-matter-attachments"],
+    queryFn: () => fetchMatterAttachmentsForEmail(matterId),
+    enabled: sending,
   });
 
   const createMutation = useMutation({
@@ -151,6 +185,50 @@ export default function MatterCommunicationsPage() {
     },
   });
 
+  const updateMutation = useMutation({
+    mutationFn: (input: {
+      communicationId: string;
+      channel: CommunicationChannel;
+      body: string;
+      subject: string | null;
+      recipient_name: string | null;
+      direction: "outbound" | "inbound";
+    }) =>
+      updateMatterCommunication({
+        matterId,
+        communicationId: input.communicationId,
+        channel: input.channel,
+        body: input.body,
+        subject: input.subject,
+        recipient_name: input.recipient_name,
+        direction: input.direction,
+      }),
+    onSuccess: async () => {
+      toast.success("Communication updated.");
+      setEditing(null);
+      await queryClient.invalidateQueries({
+        queryKey: ["matters", matterId, "communications"],
+      });
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not update communication."));
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (communicationId: string) =>
+      deleteMatterCommunication({ matterId, communicationId }),
+    onSuccess: async () => {
+      toast.success("Communication deleted.");
+      await queryClient.invalidateQueries({
+        queryKey: ["matters", matterId, "communications"],
+      });
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not delete communication."));
+    },
+  });
+
   const sendMutation = useMutation({
     mutationFn: (input: EmailSubmission) => deliverMatterEmail(matterId, input),
     onSuccess: async () => {
@@ -164,6 +242,44 @@ export default function MatterCommunicationsPage() {
       toast.error(apiErrorMessage(err, "Could not send email.")),
   });
 
+  async function startEditing(row: CommunicationTimelineItem) {
+    if (!row.communication_id) return;
+    setComposing(false);
+    setSending(false);
+    const meta = row.metadata ?? {};
+    const initial: EditingCommunication = {
+      communicationId: row.communication_id,
+      channel: row.channel ?? "phone",
+      direction: row.direction === "inbound" ? "inbound" : "outbound",
+      subject:
+        typeof meta.subject === "string"
+          ? meta.subject
+          : row.title && !row.title.startsWith("Phone ") && !row.title.startsWith("Meeting ")
+            ? row.title
+            : "",
+      body: row.preview ?? "",
+      recipient: typeof meta.recipient_name === "string" ? meta.recipient_name : "",
+    };
+    setEditing(initial);
+    // Hydrate the complete untruncated manual communication if available.
+    try {
+      const records = await fetchMatterCommunicationsRecords(matterId);
+      const exact = records.find((item) => item.id === row.communication_id);
+      if (exact) {
+        setEditing({
+          communicationId: exact.id,
+          channel: exact.channel,
+          direction: exact.direction,
+          subject: exact.subject ?? "",
+          body: exact.body,
+          recipient: exact.recipient_name ?? "",
+        });
+      }
+    } catch {
+      // Keep the timeline-populated values if the standalone lookup fails.
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -173,7 +289,7 @@ export default function MatterCommunicationsPage() {
           </h1>
           <p className="mt-1 text-xs text-[var(--color-mute)]">
             Review platform messages, imported emails, notes, and attachment
-            references in chronological order.
+            references newest first.
           </p>
         </div>
         {canWrite ? (
@@ -184,6 +300,7 @@ export default function MatterCommunicationsPage() {
               onClick={() => {
                 setComposing((c) => !c);
                 setSending(false);
+                setEditing(null);
               }}
               data-testid="comm-log-toggle"
             >
@@ -195,6 +312,7 @@ export default function MatterCommunicationsPage() {
               onClick={() => {
                 setSending((c) => !c);
                 setComposing(false);
+                setEditing(null);
               }}
               data-testid="comm-send-toggle"
             >
@@ -207,8 +325,25 @@ export default function MatterCommunicationsPage() {
 
       {composing ? (
         <LogForm
+          mode="create"
           submitting={createMutation.isPending}
           onSubmit={(input) => createMutation.mutate(input)}
+        />
+      ) : null}
+
+      {editing ? (
+        <LogForm
+          key={editing.communicationId}
+          mode="edit"
+          initialValues={editing}
+          submitting={updateMutation.isPending}
+          onCancel={() => setEditing(null)}
+          onSubmit={(input) =>
+            updateMutation.mutate({
+              communicationId: editing.communicationId,
+              ...input,
+            })
+          }
         />
       ) : null}
 
@@ -217,8 +352,13 @@ export default function MatterCommunicationsPage() {
           key={matterId}
           matterId={matterId}
           templates={templatesQuery.data?.templates ?? []}
+          matterAttachments={matterAttachmentsQuery.data ?? []}
           loading={templatesQuery.isPending}
-          templateError={templatesQuery.isError ? apiErrorMessage(templatesQuery.error, "Could not load templates.") : null}
+          templateError={
+            templatesQuery.isError
+              ? apiErrorMessage(templatesQuery.error, "Could not load templates.")
+              : null
+          }
           submitting={sendMutation.isPending}
           onSubmit={(input) => sendMutation.mutate(input)}
         />
@@ -243,9 +383,18 @@ export default function MatterCommunicationsPage() {
         </div>
       ) : query.data && query.data.items.length > 0 ? (
         <ul className="flex flex-col gap-2">
-          {query.data.items.map((row) => (
-            <CommunicationTimelineRow key={row.id} row={row} />
-          ))}
+          {query.data.items.map((row) => {
+            const canModifyRow = canWrite && isEditableManualRow(row);
+            return (
+              <CommunicationTimelineRow
+                key={row.id}
+                row={row}
+                canModify={canModifyRow}
+                onEdit={() => void startEditing(row)}
+                onDelete={() => setDeletingRow(row)}
+              />
+            );
+          })}
         </ul>
       ) : (
         <EmptyState
@@ -258,6 +407,24 @@ export default function MatterCommunicationsPage() {
           }
         />
       )}
+
+      {deletingRow && deletingRow.communication_id ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeletingRow(null);
+          }}
+          title="Delete this logged communication?"
+          description={`"${deletingRow.title}" will be removed from this matter's communication timeline and the deletion will be recorded in the audit trail.`}
+          confirmLabel="Delete communication"
+          pendingLabel="Deleting…"
+          onConfirm={() =>
+            deleteMutation.mutateAsync(deletingRow.communication_id!)
+          }
+          errorFallback="Could not delete communication."
+          testId="comm-delete-dialog"
+        />
+      ) : null}
     </div>
   );
 }
@@ -291,7 +458,17 @@ function TimelineFilterBar({
   );
 }
 
-function CommunicationTimelineRow({ row }: { row: CommunicationTimelineItem }) {
+function CommunicationTimelineRow({
+  row,
+  canModify,
+  onEdit,
+  onDelete,
+}: {
+  row: CommunicationTimelineItem;
+  canModify: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const Icon =
     row.item_type === "attachment"
       ? Paperclip
@@ -307,7 +484,7 @@ function CommunicationTimelineRow({ row }: { row: CommunicationTimelineItem }) {
         ? "bg-[var(--color-warning-500)]"
         : row.item_type === "attachment"
           ? "bg-[var(--color-success-500)]"
-      : "bg-[var(--color-info-500)]";
+          : "bg-[var(--color-info-500)]";
   return (
     <li
       className="rounded-md border border-[var(--color-line)] bg-white p-4"
@@ -323,18 +500,45 @@ function CommunicationTimelineRow({ row }: { row: CommunicationTimelineItem }) {
           <Icon className="h-4 w-4" aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="text-sm font-semibold text-[var(--color-ink)]">
-              {row.title}
-            </span>
-            <span className="text-xs text-[var(--color-mute)]">
-              <CalendarClock className="mr-1 inline h-3 w-3" aria-hidden />
-              {formatLocal(row.occurred_at)}
-            </span>
-            {row.actor_label ? (
-              <span className="text-xs text-[var(--color-mute)]">
-                {row.actor_label}
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span className="text-sm font-semibold text-[var(--color-ink)]">
+                {row.title}
               </span>
+              <span className="text-xs tabular-nums text-[var(--color-mute)]">
+                <CalendarClock className="mr-1 inline h-3 w-3" aria-hidden />
+                {formatLocal(row.occurred_at)}
+              </span>
+              {row.actor_label ? (
+                <span className="text-xs text-[var(--color-mute)]">
+                  {row.actor_label}
+                </span>
+              ) : null}
+            </div>
+            {canModify && row.communication_id ? (
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={onEdit}
+                  data-testid={`comm-edit-${row.communication_id}`}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden />
+                  Edit
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="text-[var(--color-danger-text)]"
+                  onClick={onDelete}
+                  data-testid={`comm-delete-${row.communication_id}`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                  Delete
+                </Button>
+              </div>
             ) : null}
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -351,7 +555,7 @@ function CommunicationTimelineRow({ row }: { row: CommunicationTimelineItem }) {
             ) : null}
           </div>
           {row.preview ? (
-            <p className="mt-2 whitespace-pre-wrap text-sm text-[var(--color-ink-2)]">
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm text-[var(--color-ink-2)]">
               {row.preview}
             </p>
           ) : null}
@@ -380,10 +584,22 @@ function formatBytes(value: number): string {
 }
 
 function LogForm({
+  mode,
+  initialValues,
   submitting,
+  onCancel,
   onSubmit,
 }: {
+  mode: "create" | "edit";
+  initialValues?: {
+    channel: CommunicationChannel;
+    direction: "outbound" | "inbound";
+    subject: string;
+    body: string;
+    recipient: string;
+  };
   submitting: boolean;
+  onCancel?: () => void;
   onSubmit: (input: {
     channel: CommunicationChannel;
     direction: "outbound" | "inbound";
@@ -392,25 +608,57 @@ function LogForm({
     recipient_name: string | null;
   }) => void;
 }) {
-  const [channel, setChannel] = useState<CommunicationChannel>("phone");
-  const [direction, setDirection] = useState<"outbound" | "inbound">("outbound");
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
-  const [recipient, setRecipient] = useState("");
+  const [channel, setChannel] = useState<CommunicationChannel>(
+    initialValues?.channel ?? "phone",
+  );
+  const [direction, setDirection] = useState<"outbound" | "inbound">(
+    initialValues?.direction ?? "outbound",
+  );
+  const [subject, setSubject] = useState(initialValues?.subject ?? "");
+  const [body, setBody] = useState(initialValues?.body ?? "");
+  const [recipient, setRecipient] = useState(initialValues?.recipient ?? "");
+  const [errors, setErrors] = useState<{
+    recipient?: string | null;
+    subject?: string | null;
+    body?: string | null;
+  }>({});
+
+  function validateFields() {
+    const next = {
+      recipient: meaningfulTextError(recipient, "Recipient", {
+        required: false,
+        minLength: 2,
+        maxLength: 255,
+      }),
+      subject: meaningfulTextError(subject, "Subject", {
+        required: false,
+        minLength: 2,
+        maxLength: 400,
+      }),
+      body: meaningfulTextError(body, "Body", {
+        required: true,
+        minLength: 2,
+        maxLength: 20000,
+      }),
+    };
+    setErrors(next);
+    return !next.recipient && !next.subject && !next.body;
+  }
 
   return (
-    <Card>
+    <Card data-testid={mode === "edit" ? "comm-edit-form" : "comm-log-form"}>
       <CardHeader>
         <CardTitle as="h2" className="text-base">
-          Log a communication
+          {mode === "edit" ? "Edit logged communication" : "Log a communication"}
         </CardTitle>
       </CardHeader>
       <CardContent>
         <form
+          noValidate
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!body.trim()) return;
+            if (!validateFields()) return;
             onSubmit({
               channel,
               direction,
@@ -454,42 +702,124 @@ function LogForm({
                 <option value="inbound">Inbound (they sent / called)</option>
               </select>
             </label>
+            <div className="flex flex-col gap-1">
+              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-ink)]">
+                Recipient (optional)
+                <input
+                  type="text"
+                  value={recipient}
+                  aria-invalid={errors.recipient ? true : undefined}
+                  onChange={(e) => {
+                    setRecipient(e.target.value);
+                    if (errors.recipient) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        recipient: meaningfulTextError(e.target.value, "Recipient", {
+                          required: false,
+                          minLength: 2,
+                          maxLength: 255,
+                        }),
+                      }));
+                    }
+                  }}
+                  placeholder="e.g. Rahul Sharma"
+                  className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm"
+                  data-testid="comm-recipient"
+                />
+              </label>
+              {errors.recipient ? (
+                <p
+                  role="alert"
+                  data-testid="comm-recipient-error"
+                  className="text-xs text-[var(--color-danger-text)]"
+                >
+                  {errors.recipient}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <div className="flex flex-col gap-1">
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-ink)]">
-              Recipient (optional)
+              Subject (optional)
               <input
                 type="text"
-                value={recipient}
-                onChange={(e) => setRecipient(e.target.value)}
-                placeholder="e.g. Hari Gupta"
+                value={subject}
+                aria-invalid={errors.subject ? true : undefined}
+                onChange={(e) => {
+                  setSubject(e.target.value);
+                  if (errors.subject) {
+                    setErrors((prev) => ({
+                      ...prev,
+                      subject: meaningfulTextError(e.target.value, "Subject", {
+                        required: false,
+                        minLength: 2,
+                        maxLength: 400,
+                      }),
+                    }));
+                  }
+                }}
+                placeholder="One-line summary"
                 className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm"
-                data-testid="comm-recipient"
+                data-testid="comm-subject"
               />
             </label>
+            {errors.subject ? (
+              <p
+                role="alert"
+                data-testid="comm-subject-error"
+                className="text-xs text-[var(--color-danger-text)]"
+              >
+                {errors.subject}
+              </p>
+            ) : null}
           </div>
-          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-ink)]">
-            Subject (optional)
-            <input
-              type="text"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="One-line summary"
-              className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm"
-              data-testid="comm-subject"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-ink)]">
-            Body
-            <textarea
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="What was discussed / said / agreed?"
-              rows={4}
-              required
-              className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm"
-              data-testid="comm-body"
-            />
-          </label>
-          <div className="flex justify-end">
+          <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-ink)]">
+              Body
+              <textarea
+                value={body}
+                aria-invalid={errors.body ? true : undefined}
+                onChange={(e) => {
+                  setBody(e.target.value);
+                  if (errors.body) {
+                    setErrors((prev) => ({
+                      ...prev,
+                      body: meaningfulTextError(e.target.value, "Body", {
+                        required: true,
+                        minLength: 2,
+                        maxLength: 20000,
+                      }),
+                    }));
+                  }
+                }}
+                placeholder="What was discussed / said / agreed?"
+                rows={4}
+                required
+                className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm"
+                data-testid="comm-body"
+              />
+            </label>
+            {errors.body ? (
+              <p
+                role="alert"
+                data-testid="comm-body-error"
+                className="text-xs text-[var(--color-danger-text)]"
+              >
+                {errors.body}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex justify-end gap-2">
+            {onCancel ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onCancel}
+                data-testid="comm-edit-cancel"
+              >
+                Cancel
+              </Button>
+            ) : null}
             <Button
               type="submit"
               disabled={submitting || !body.trim()}
@@ -498,8 +828,10 @@ function LogForm({
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                  Logging…
+                  {mode === "edit" ? "Saving…" : "Logging…"}
                 </>
+              ) : mode === "edit" ? (
+                "Save changes"
               ) : (
                 "Log"
               )}

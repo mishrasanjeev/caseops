@@ -124,6 +124,13 @@ export type WorkspaceAttachment = {
   sequence_index?: number | null;
   linked_court_order_id?: string | null;
   hearing_id?: string | null;
+  outside_counsel_task_id?: string | null;
+  outside_counsel_id?: string | null;
+  oc_task_title?: string | null;
+  oc_counsel_name?: string | null;
+  oc_review_status?: string | null;
+  oc_submission_version?: number | null;
+  oc_submitted_at?: string | null;
   created_at: string;
 };
 

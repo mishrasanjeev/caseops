@@ -1,8 +1,8 @@
 "use client";
 
 import { Check, Download, Eye, FileSpreadsheet, Loader2, Upload } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Fragment, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -17,6 +17,7 @@ import {
   type MatterBulkUpdateOperation,
   type MatterBulkUpdateResult,
 } from "@/lib/api/endpoints";
+import { formatLegalDateTime } from "@/lib/dates";
 import { saveBlob } from "@/lib/download";
 import { claimAmountInputValue } from "@/lib/matter-claim";
 import { codeLabel } from "@/lib/display-labels";
@@ -42,28 +43,24 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
   const [preview, setPreview] = useState<MatterBulkUpdateResult | null>(null);
   const [result, setResult] = useState<MatterBulkUpdateResult | null>(null);
   const [expandedOperationId, setExpandedOperationId] = useState<string | null>(null);
-  const [historyLoadFailed, setHistoryLoadFailed] = useState(false);
   const queryClient = useQueryClient();
-  const [history, setHistory] = useState<Awaited<ReturnType<typeof listMatterBulkUpdateHistory>> | null>(null);
-  // Only the most recently issued history read may update the page, so a slow
-  // initial load can never replace the history fetched after an apply.
-  const historyRequest = useRef(0);
-  const mounted = useRef(true);
-  const refreshHistory = useCallback((): void => {
-    const request = ++historyRequest.current;
-    void listMatterBulkUpdateHistory().then((response) => {
-      if (!mounted.current || request !== historyRequest.current) return;
-      setHistory(response);
-      setHistoryLoadFailed(false);
-    }).catch(() => {
-      if (mounted.current && request === historyRequest.current) setHistoryLoadFailed(true);
-    });
-  }, []);
-  useEffect(() => {
-    mounted.current = true;
-    refreshHistory();
-    return () => { mounted.current = false; };
-  }, [refreshHistory]);
+  const historyQuery = useQuery({
+    queryKey: ["matter-bulk-update", "history"],
+    queryFn: () => listMatterBulkUpdateHistory(),
+  });
+  const history = historyQuery.data ?? null;
+  const historyLoadFailed = historyQuery.isError;
+  const refreshHistory = (): void => {
+    // Cancel any older in-flight read (including an unsettled initial load) so a
+    // slow initial load can never replace the history fetched after an apply.
+    void queryClient
+      .cancelQueries({ queryKey: ["matter-bulk-update", "history"] })
+      .then(() =>
+        queryClient.invalidateQueries({
+          queryKey: ["matter-bulk-update", "history"],
+        }),
+      );
+  };
   const previewMutation = useMutation({
     mutationFn: (selected: File) => previewMatterBulkUpdate(selected),
     onSuccess: (response) => { setPreview(response); setResult(null); },
@@ -125,8 +122,10 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
       <section className="flex flex-col gap-4 border-y border-[var(--color-line)] py-5">
         <p className="max-w-3xl text-sm text-[var(--color-ink-2)]">
           Matter Code must identify an existing matter in this workspace. Blank cells keep current values;
-          status and lifecycle changes use the matter lifecycle workflow. Formula cells are rejected.
-          Preview lists exact old and new values, and only reviewed valid rows are applied.
+          Tags accepts comma- or semicolon-separated tag names (existing tags match case-insensitively and
+          valid new tags are created automatically). Party edits trigger an automatic conflict check — rows
+          with potential conflicts are placed on conflict hold while conflict-free rows update normally.
+          Formula cells are rejected. Preview lists exact old and new values, and only reviewed valid rows are applied.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <span className="mr-2 text-sm font-medium">Download template</span>
@@ -181,6 +180,21 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
             <span>{result.failed_rows} failed</span>
           </div>
         ) : null}
+        {((preview ?? result)?.rows ?? []).some((row) => "conflict_hold" in row.changes) ? (
+          <div
+            role="alert"
+            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+            data-testid="bulk-update-conflict-hold-summary"
+          >
+            <strong className="font-semibold">
+              {((preview ?? result)?.rows ?? []).filter((row) => "conflict_hold" in row.changes).length}{" "}
+              row(s) detected potential conflicts and{" "}
+              {result ? "were placed on conflict hold." : "will be placed on conflict hold when applied."}
+            </strong>{" "}
+            Conflict-free rows proceed normally. A Partner, Admin, or Owner must clear each
+            conflict hold before activating those matters.
+          </div>
+        ) : null}
         {(preview ?? result) ? (
           <div className="overflow-x-auto border border-[var(--color-line)]">
             <table className="min-w-full text-left text-sm">
@@ -198,7 +212,7 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
                         <dl className="grid gap-1">
                           {Object.entries(row.changes).map(([field, change]) => (
                             <div key={field} className="grid min-w-[28rem] grid-cols-[minmax(8rem,auto)_1fr] gap-x-3">
-                              <dt className="font-medium">{field === "claim_amount_minor" ? "claim amount" : field.replaceAll("_", " ")}</dt>
+                              <dt className="font-medium">{field === "claim_amount_minor" ? "claim amount" : codeLabel(field).toLowerCase()}</dt>
                               <dd><span className="text-[var(--color-ink-2)]">{displayValue(field, change.old)}</span> <span aria-hidden="true">→</span> <strong>{displayValue(field, change.new)}</strong></dd>
                             </div>
                           ))}
@@ -234,7 +248,7 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
               <tbody>{history.operations.map((operation) => {
                 // Uploads commonly reuse one filename and can share a displayed
                 // second; the operation ID keeps each action label unique.
-                const uploadedAt = new Date(operation.created_at).toLocaleString();
+                const uploadedAt = formatLegalDateTime(operation.created_at);
                 const isThisUpload = operation.id === result?.operation_id;
                 return (
                   <Fragment key={operation.id}>

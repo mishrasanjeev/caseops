@@ -92,12 +92,16 @@ for (const target of ["matter", "contract"] as const) {
           const filename = `retained-index-${run}.txt`;
           const body = `Synthetic ${target} index acceptance ${run}. No real legal instruction. `.repeat(40).trim();
           const digest = createHash("sha256").update(body).digest("hex");
+          if (target === "matter") {
+            await page.getByTestId("matter-attachment-document-type").selectOption("other");
+            await page.getByTestId("matter-attachment-lifecycle-stage").selectOption("other");
+            await page.locator("#upload-document-date").fill("2026-12-10");
+          }
           const uploading = page.waitForResponse(response => new URL(response.url()).pathname === `${parentPath}/attachments`
             && response.request().method() === "POST");
           await release(request);
           await page.getByTestId(`${target}-attachment-${target === "matter" ? "file-input" : "input"}`)
             .setInputFiles({ name: filename, mimeType: "text/plain", buffer: Buffer.from(body) });
-          if (target === "matter") await page.getByTestId("matter-attachment-upload").click();
           const uploaded = await uploading;
           expect(uploaded.status(), "original upload, without retry").toBe(200);
           expect(uploaded.request().headers()["x-caseops-automated-test"]).toBe("no-paid-providers");
@@ -139,7 +143,7 @@ for (const target of ["matter", "contract"] as const) {
             if (target === "contract") await page.getByRole("tab", { name: /^Attachments/ }).click();
             const row = page.getByRole(target === "matter" ? "row" : "listitem").filter({ hasText: filename });
             await expect(row).toBeVisible();
-            await expect(row.getByText("indexed", { exact: true })).toBeVisible();
+            await expect(row.getByText(/^indexed$/i)).toBeVisible();
             await release(request);
             if (target === "matter") {
               const responsePromise = page.waitForResponse(response => new URL(response.url()).pathname === `${parentPath}/attachments/${attachmentId}/reindex`
@@ -170,7 +174,7 @@ for (const target of ["matter", "contract"] as const) {
           if (target === "contract") await page.getByRole("tab", { name: /^Attachments/ }).click();
           const finalRow = page.getByRole(target === "matter" ? "row" : "listitem").filter({ hasText: filename });
           await expect(finalRow).toBeVisible();
-          await expect(finalRow.getByText("indexed", { exact: true })).toBeVisible();
+          await expect(finalRow.getByText(/^indexed$/i)).toBeVisible();
           const downloaded = await request.get(`${api.origin}${parentPath}/attachments/${attachmentId}/download`, { headers });
           expect(downloaded.status(), "authorized immutable original bytes").toBe(200);
           expect(await downloaded.body()).toEqual(Buffer.from(body));

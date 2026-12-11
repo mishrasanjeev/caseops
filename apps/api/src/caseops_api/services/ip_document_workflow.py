@@ -5,6 +5,7 @@ import json
 import logging
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, Literal
 from uuid import uuid4
@@ -96,6 +97,12 @@ from caseops_api.services.ip_operations import (
     _lock_ip_writer_context,
 )
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
+from caseops_api.services.pagination import (
+    Cursor,
+    decode_timestamp_cursor,
+    encode_cursor,
+    keyset_desc_asc,
+)
 from caseops_api.services.record_access_policy import visible_ip_dockets_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.storage_governance import (
@@ -669,6 +676,15 @@ def _classify_accessible_documents(
     return visible_pairs, links_by_document
 
 
+def _document_is_after_cursor(doc: IpDocument, cursor: Cursor) -> bool:
+    doc_ts = doc.updated_at
+    cur_ts = cursor.updated_at
+    if (doc_ts.tzinfo is None) != (cur_ts.tzinfo is None):
+        doc_ts = doc_ts.replace(tzinfo=UTC) if doc_ts.tzinfo is None else doc_ts.astimezone(UTC)
+        cur_ts = cur_ts.replace(tzinfo=UTC) if cur_ts.tzinfo is None else cur_ts.astimezone(UTC)
+    return doc_ts < cur_ts or (doc_ts == cur_ts and doc.id > cursor.id)
+
+
 def list_ip_documents(
     session: Session,
     *,
@@ -676,8 +692,10 @@ def list_ip_documents(
     docket_id: str | None = None,
     include_history: bool = False,
     limit: int | None = None,
+    cursor: str | None = None,
+    include_total: bool = True,
 ) -> IpDocumentListResponse:
-    """Every document the viewer may open, newest first, optionally bounded by ``limit``.
+    """Every document the viewer may open, newest first, bounded by keyset chunks.
 
     With ``docket_id`` the list is the docket's citable document set: documents
     linked to the docket itself or to one of its events or deadlines, the same
@@ -685,10 +703,19 @@ def list_ip_documents(
     Retired documents are left out unless ``include_history`` is set; the history
     view also follows documents onto closed dockets the viewer may still open.
     """
+    decoded_cursor = (
+        decode_timestamp_cursor(cursor, detail="Invalid document pagination cursor.")
+        if cursor is not None
+        else None
+    )
+    bounded_limit = (
+        max(1, min(limit, IP_DOCUMENT_LIST_MAX_LIMIT)) if limit is not None else None
+    )
+    chunk_size = min(max((bounded_limit or 100) * 2, 50), 200)
 
-    statement = select(IpDocument).where(IpDocument.company_id == context.company.id)
+    base_statement = select(IpDocument).where(IpDocument.company_id == context.company.id)
     if docket_id is not None:
-        statement = statement.where(
+        base_statement = base_statement.where(
             IpDocument.id.in_(
                 select(IpDocumentLink.document_id).where(
                     docket_scoped_document_links(
@@ -698,21 +725,74 @@ def list_ip_documents(
             )
         )
     if not include_history:
-        statement = statement.where(IpDocument.retired_at.is_(None))
-    rows = list(
-        session.scalars(statement.order_by(IpDocument.updated_at.desc(), IpDocument.id)).all()
+        base_statement = base_statement.where(IpDocument.retired_at.is_(None))
+
+    collected_visible: list[tuple[IpDocument, bool]] = []
+    links_by_document: dict[str, list[IpDocumentLink]] = {}
+    total_visible = 0
+
+    scan_ts: datetime | None = (
+        decoded_cursor.updated_at if (decoded_cursor is not None and not include_total) else None
     )
-    visible_pairs, links_by_document = _classify_accessible_documents(
-        session,
-        context=context,
-        documents=rows,
-        allow_patent_history=docket_id is not None,
-        include_history=include_history,
+    scan_id: str | None = (
+        decoded_cursor.id if (decoded_cursor is not None and not include_total) else None
     )
-    total = len(visible_pairs)
-    if limit is not None:
-        bounded_limit = max(1, min(limit, IP_DOCUMENT_LIST_MAX_LIMIT))
-        visible_pairs = visible_pairs[:bounded_limit]
+
+    while True:
+        chunk_statement = base_statement
+        if scan_ts is not None and scan_id is not None:
+            chunk_statement = chunk_statement.where(
+                keyset_desc_asc(IpDocument.updated_at, IpDocument.id, scan_ts, scan_id)
+            )
+        chunk = list(
+            session.scalars(
+                chunk_statement.order_by(
+                    IpDocument.updated_at.desc(), IpDocument.id.asc()
+                ).limit(chunk_size)
+            ).all()
+        )
+        if not chunk:
+            break
+        chunk_visible, chunk_links = _classify_accessible_documents(
+            session,
+            context=context,
+            documents=chunk,
+            allow_patent_history=docket_id is not None,
+            include_history=include_history,
+        )
+        total_visible += len(chunk_visible)
+        for doc, closed in chunk_visible:
+            if (
+                include_total
+                and decoded_cursor is not None
+                and not _document_is_after_cursor(doc, decoded_cursor)
+            ):
+                continue
+            if bounded_limit is None or len(collected_visible) < bounded_limit + 1:
+                collected_visible.append((doc, closed))
+                if bounded_limit is None or len(collected_visible) <= bounded_limit:
+                    links_by_document[doc.id] = chunk_links.get(doc.id, [])
+            if (
+                not include_total
+                and bounded_limit is not None
+                and len(collected_visible) > bounded_limit
+            ):
+                break
+        if (
+            not include_total
+            and bounded_limit is not None
+            and len(collected_visible) > bounded_limit
+        ):
+            break
+        if len(chunk) < chunk_size:
+            break
+        scan_ts = chunk[-1].updated_at
+        scan_id = chunk[-1].id
+
+    has_more = bounded_limit is not None and len(collected_visible) > bounded_limit
+    visible_pairs = (
+        collected_visible[:bounded_limit] if bounded_limit is not None else collected_visible
+    )
     visible = _serialize_documents_batch(
         session,
         context=context,
@@ -720,7 +800,16 @@ def list_ip_documents(
         closed_record_by_id={doc.id: closed for doc, closed in visible_pairs},
         links_by_document=links_by_document,
     )
-    return IpDocumentListResponse(items=visible, total=total)
+    next_cursor = (
+        encode_cursor(visible_pairs[-1][0].updated_at, visible_pairs[-1][0].id)
+        if has_more and visible_pairs
+        else None
+    )
+    return IpDocumentListResponse(
+        items=visible,
+        total=total_visible if include_total else None,
+        next_cursor=next_cursor,
+    )
 
 
 def docket_scoped_document_links(*, company_id: str, docket_id: str):

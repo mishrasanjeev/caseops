@@ -127,10 +127,13 @@ describe("AdminPage token usage lists", () => {
     expect(within(purposes).getByTestId("ai-token-usage-by-purpose-cap-count")).toHaveTextContent(
       "Showing 5 of 10 feature and model pairs.",
     );
-    expect(screen.queryByText("purpose_06 - caseops-mock-1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Purpose 06")).not.toBeInTheDocument();
+    expect(screen.queryByText(/caseops-mock-1/i)).not.toBeInTheDocument();
     fireEvent.click(within(purposes).getByRole("button", { name: "Show all 10" }));
     for (const row of PURPOSE_ROWS) {
-      expect(screen.getByText(`${row.purpose} - ${row.model}`)).toBeInTheDocument();
+      const label = String(row.purpose).replace(/^p/, "P").replace(/_/g, " ");
+      expect(screen.getByText(label)).toBeInTheDocument();
     }
+    expect(screen.queryByText(/caseops-mock-1/i)).not.toBeInTheDocument();
   });
 });

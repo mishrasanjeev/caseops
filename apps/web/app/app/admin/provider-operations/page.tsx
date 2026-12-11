@@ -489,7 +489,7 @@ function ReadinessTile({ provider }: { provider: ProviderReadinessRecord }) {
           </h3>
         </div>
         <Badge tone={toneForStatus(provider.state)}>
-          {provider.state.replaceAll("_", " ")}
+          {codeLabel(provider.state)}
         </Badge>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
@@ -506,8 +506,8 @@ function ReadinessTile({ provider }: { provider: ProviderReadinessRecord }) {
       {provider.adapter_contract ? (
         <div className="mt-3 text-xs text-[var(--color-mute)]">
           <div>
-            {provider.adapter_contract.domain.replaceAll("_", " ")} · {" "}
-            {provider.adapter_contract.adapter_status.replaceAll("_", " ")} · {" "}
+            {codeLabel(provider.adapter_contract.domain)} · {" "}
+            {codeLabel(provider.adapter_contract.adapter_status)} · {" "}
             {provider.adapter_contract.implemented_capabilities.length}/
             {provider.adapter_contract.required_capabilities.length} capabilities
           </div>
@@ -552,19 +552,19 @@ function OperationRow({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={toneForStatus(operation.status)}>
-              {operation.status.replaceAll("_", " ")}
+              {codeLabel(operation.status)}
             </Badge>
             <Badge tone={operation.operator_state === "open" ? "brand" : "neutral"}>
               {codeLabel(operation.operator_state)}
             </Badge>
             <Badge tone={operation.freshness_state === "fresh" ? "success" : "warning"}>
-              {operation.freshness_state.replaceAll("_", " ")}
+              {codeLabel(operation.freshness_state)}
             </Badge>
             <Badge tone={operation.response_class === "success" ? "success" : "neutral"}>
-              {operation.response_class.replaceAll("_", " ")}
+              {codeLabel(operation.response_class)}
             </Badge>
             <span className="text-sm font-medium text-[var(--color-ink)]">
-              {operation.job_kind.replaceAll("_", " ")}
+              {codeLabel(operation.job_kind)}
             </span>
           </div>
           <div className="mt-1 text-xs text-[var(--color-mute)]">
@@ -592,7 +592,7 @@ function OperationRow({
               operation.estimated_cost_minor / 100
             ).toFixed(2)}
             {" - "}
-            {operation.estimated_cost_basis.replaceAll("_", " ")}
+            {codeLabel(operation.estimated_cost_basis)}
           </div>
           {operation.error_redacted ? (
             <div className="mt-1 text-xs text-[var(--color-warn-700,#a55400)]">

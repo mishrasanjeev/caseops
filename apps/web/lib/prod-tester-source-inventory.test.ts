@@ -510,6 +510,34 @@ const uxDec06Cases = [
 ] as const;
 const uxDec06Keys = new Set(uxDec06Cases.map(([project, title]) => JSON.stringify([project, [uxDec06File, title]])));
 const isUxDec06 = (row: Case) => row.file === uxDec06File;
+// Bugs (6) workbook + Outside Counsel, Team Management & Shepard's Citation Rules (10 Dec 2026).
+const bugs6Dec10CoreFile = "bugs6-2026-12-10-core-workflows.spec.ts";
+const bugs6Dec10ModulesFile = "bugs6-2026-12-10-research-drafting-contracts-admin.spec.ts";
+const bugs6Dec10OcTeamsFile = "bugs6-2026-12-10-oc-and-teams.spec.ts";
+const bugs6Dec10Files = new Set([bugs6Dec10CoreFile, bugs6Dec10ModulesFile, bugs6Dec10OcTeamsFile]);
+const bugs6Dec10Cases = [
+  ["app-chromium", bugs6Dec10CoreFile, "Cause list court filters, merged court-item edit, employee dropdown, and DD-MM-YYYY preview"],
+  ["app-chromium", bugs6Dec10CoreFile, "Matters portfolio 47 tags dropdown, removed bulk-tag bar, New matter validation, multi-select tags, and Edit-only tag management"],
+  ["app-chromium", bugs6Dec10CoreFile, "Bulk upload and bulk update templates include Tags column and auto-conflict hold workflow"],
+  ["app-chromium", bugs6Dec10CoreFile, "Clients KYC Verification required default, unverified link block, and Add/Edit Client validation"],
+  ["app-chromium", bugs6Dec10CoreFile, "Portfolio independent 5-row hidden scrollbars and clickable summary cards with idle over 30d filter"],
+  ["app-chromium", bugs6Dec10CoreFile, "Matter overview Last Court Order source, centered Run check, Upcoming/Completed hearing split, Edit/Complete hearing, Provenance, Reminders, Court order validation, Proceeding Intelligence, Save Note toast, and Compliance Review sync"],
+  ["app-chromium", bugs6Dec10CoreFile, "Tasks Edit/Delete/Reassign and Notices parity, 3-row hidden scroll, and Manage notice and links edit modal"],
+  ["app-chromium", bugs6Dec10CoreFile, "Documents mandatory upload fields, File Q&A full-width without chunk/score badges, AI Recommendations active state, Strategy title validation, and Communications descending order, Edit/Delete, and Compose attachment and email validation"],
+  ["app-mobile", bugs6Dec10CoreFile, "Hearings dashboard hidden scroll, clean labels, and DD-MM-YYYY dates [mobile]"],
+  ["app-chromium", bugs6Dec10ModulesFile, "Contracts validation, no internal model names, Playbook rules severity sort, Edit, and Clause Type select, Obligation priority and Edit, Term Suggestion full Edit, and Clauses hidden scroll"],
+  ["app-chromium", bugs6Dec10ModulesFile, "Courts details performance and judges search, Case Tracking without Court Support Matrix, Ask Workspace search and hidden scroll without model names, and Global Search direct module navigation"],
+  ["app-chromium", bugs6Dec10ModulesFile, "Billing profile validation, individual rate rules CRUD, Usage Report 7-row hidden scrollbars, no Public Pricing button, Inbound Email alias management, and Workspace registration Email OTP step"],
+  ["app-chromium", bugs6Dec10ModulesFile, "Drafting dynamic template prefill and validation, Compare Revision internal scroll, Pre-filing Checklist save persistence, High Court profile filtering and regeneration, Predictive Intelligence Regenerate and Matter Risk Context, and Knowledge Graph visual SVG canvas"],
+  ["app-mobile", bugs6Dec10ModulesFile, "Legal Research Back to matter, full-width Answer layout, clickable Source replacing Blocked, 18-language selector, Employment termination accuracy, and Shepard citation colour signals [mobile]"],
+  ["app-chromium", bugs6Dec10OcTeamsFile, "Outside Counsel Enhancement multi-task portal invite, permission guard, OC portal multi-file upload, single-use replace, Submit for Review, Matter Documents label, Request Changes v2, Approve, and exact task dashboard counts"],
+  ["app-chromium", bugs6Dec10OcTeamsFile, "Outside Counsel Invoice Pending Claims to Issue, Approved Spend, Partial and Final Payments, Reject/Void/Revise, and Draft Invoice Edit lock after issuance"],
+  ["app-chromium", bugs6Dec10OcTeamsFile, "Team Management delegated Team Leader member controls, privilege boundaries, automatic matter access inheritance, and safe removal preserving direct/other-team access"],
+  ["app-mobile", bugs6Dec10OcTeamsFile, "Outside Counsel Active Counsel dashboard, profile detail & edit, field validation, and Active/Archive status toggle [mobile]"],
+  ["app-mobile", bugs6Dec10OcTeamsFile, "Team Management Create Team Name/Slug/Duplicate validations, Team Details 6 tabs, Bulk Assign Matters, MatterTeamPicker immediate update without refresh, and Employee directory teams view [mobile]"],
+] as const;
+const bugs6Dec10Keys = new Set(bugs6Dec10Cases.map(([project, file, title]) => JSON.stringify([project, [file, title]])));
+const isBugs6Dec10 = (row: Case) => bugs6Dec10Files.has(row.file);
 const batch5BugsFile = "ram-2026-11-11-bugs.spec.ts";
 const batch5BugsProofCases = [
   ["BUG-003 communications resolved preview and missing-value guard desktop", "preview-no-paid-guard"],
@@ -669,6 +697,7 @@ describe("complete independent App CI project inventory", () => {
   let uxDec05e: Case[];
   let uxDec05f: Case[];
   let uxDec06: Case[];
+  let bugs6Dec10: Case[];
   let wholeByDeclaration: Case[];
 
   beforeAll(() => {
@@ -697,10 +726,11 @@ describe("complete independent App CI project inventory", () => {
     uxDec05e = all.filter(isUxDec05e);
     uxDec05f = all.filter(isUxDec05f);
     uxDec06 = all.filter(isUxDec06);
+    bugs6Dec10 = all.filter(isBugs6Dec10);
     canonical = all.filter(row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
       && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
       && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row) && !isUxDec06(row));
+      && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row) && !isUxDec06(row) && !isBugs6Dec10(row));
     // Built-in JSON merges shared spec suites across projects. This named
     // projection preserves observed order inside each literal declaration.
     wholeByDeclaration = (Object.keys(appSourceProjects) as (keyof typeof appSourceProjects)[])
@@ -737,7 +767,7 @@ describe("complete independent App CI project inventory", () => {
         row => !isBatch5(row) && !isNov14(row) && !isNov15(row)
           && !isMotorStatute(row) && !isCompactMatter(row) && !isNov22(row) && !isNov24(row) && !isNov25(row)
           && !isNov26(row) && !isNov29(row) && !isNov27(row) && !isNov27Invoice(row) && !isNov27Kyc(row)
-          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row) && !isUxDec06(row),
+          && !isDec02(row) && !isRamDec02(row) && !isNovaDec03(row) && !isUxDec04(row) && !isUxDec05(row) && !isUxDec05b(row) && !isUxDec05c(row) && !isUxDec05d(row) && !isUxDec05e(row) && !isUxDec05f(row) && !isUxDec06(row) && !isBugs6Dec10(row),
       );
       expect(selected).toHaveLength(count);
       expectAppSelection(selected, canonicalAppProject(canonical, project));
@@ -788,10 +818,10 @@ describe("complete independent App CI project inventory", () => {
     expect(compactMatter.every(row => row.retries === 0 && row.repeat === 0
       && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     const reviewed = [...canonical, ...batch5, ...nov14, ...nov15, ...motorStatutes, ...compactMatter, ...nov22, ...nov24, ...nov25,
-      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d, ...uxDec05e, ...uxDec05f, ...uxDec06];
+      ...nov26, ...nov29, ...nov27, ...nov27Invoice, ...nov27Kyc, ...dec02, ...ramDec02, ...novaDec03, ...uxDec04, ...uxDec05, ...uxDec05b, ...uxDec05c, ...uxDec05d, ...uxDec05e, ...uxDec05f, ...uxDec06, ...bugs6Dec10];
     expect(new Set(reviewed.map(row => row.id))).toEqual(new Set(all.map(row => row.id)));
     expect(new Set(all.map(row => row.id)).size).toBe(all.length);
-    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 874, "app-mobile": 94 });
+    expect(counts(reviewed.map(row => row.project))).toEqual({ "app-chromium": 889, "app-mobile": 98 });
   });
 
   it("requires every exact Nov22 release identity outside the unchanged prior cohorts", () => {
@@ -944,6 +974,14 @@ describe("complete independent App CI project inventory", () => {
     expect(new Set(uxDec06.map(row => row.id)).size).toBe(uxDec06Cases.length);
     expect(uxDec06.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
     expect(counts(uxDec06.map(row => row.project))).toEqual({ "app-chromium": 4, "app-mobile": 1 });
+  });
+
+  it("requires every exact Bugs6 Dec10 identity outside the prior cohorts", () => {
+    expect(bugs6Dec10.map(row => JSON.stringify([row.project, row.titles])).sort())
+      .toEqual([...bugs6Dec10Keys].sort());
+    expect(new Set(bugs6Dec10.map(row => row.id)).size).toBe(bugs6Dec10Cases.length);
+    expect(bugs6Dec10.every(row => row.retries === 0 && row.repeat === 0 && row.results.length === 0 && row.expectedStatus === "passed")).toBe(true);
+    expect(counts(bugs6Dec10.map(row => row.project))).toEqual({ "app-chromium": 15, "app-mobile": 4 });
   });
 
   it("reconciles every additive B5 identity with its dedicated exact-production role", () => {
