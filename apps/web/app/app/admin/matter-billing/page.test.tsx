@@ -7,18 +7,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const {
   createMatterBillingProfileMock,
   createMatterBillingRateMock,
+  deleteMatterBillingRateMock,
   fetchMatterBillingProfilesMock,
   fetchMatterInvoiceNumberPreviewMock,
   toastSuccess,
   updateMatterBillingProfileMock,
+  updateMatterBillingRateMock,
   useCapabilityMock,
 } = vi.hoisted(() => ({
   createMatterBillingProfileMock: vi.fn(),
   createMatterBillingRateMock: vi.fn(),
+  deleteMatterBillingRateMock: vi.fn(),
   fetchMatterBillingProfilesMock: vi.fn(),
   fetchMatterInvoiceNumberPreviewMock: vi.fn(),
   toastSuccess: vi.fn(),
   updateMatterBillingProfileMock: vi.fn(),
+  updateMatterBillingRateMock: vi.fn(),
   useCapabilityMock: vi.fn(),
 }));
 
@@ -28,6 +32,11 @@ vi.mock("@/lib/api/endpoints", () => ({
   fetchMatterBillingProfiles: fetchMatterBillingProfilesMock,
   fetchMatterInvoiceNumberPreview: fetchMatterInvoiceNumberPreviewMock,
   updateMatterBillingProfile: updateMatterBillingProfileMock,
+}));
+
+vi.mock("@/lib/api/matter-billing-rates", () => ({
+  updateMatterBillingRate: updateMatterBillingRateMock,
+  deleteMatterBillingRate: deleteMatterBillingRateMock,
 }));
 
 // ENH-001: the branding card on this page has its own test; keep it inert here.
@@ -100,10 +109,12 @@ describe("AdminMatterBillingPage", () => {
   beforeEach(() => {
     createMatterBillingProfileMock.mockReset();
     createMatterBillingRateMock.mockReset();
+    deleteMatterBillingRateMock.mockReset();
     fetchMatterBillingProfilesMock.mockReset();
     fetchMatterInvoiceNumberPreviewMock.mockReset();
     toastSuccess.mockReset();
     updateMatterBillingProfileMock.mockReset();
+    updateMatterBillingRateMock.mockReset();
     useCapabilityMock.mockReset();
     useCapabilityMock.mockReturnValue(true);
     fetchMatterBillingProfilesMock.mockResolvedValue({ profiles: [defaultProfile] });
@@ -129,6 +140,27 @@ describe("AdminMatterBillingPage", () => {
       is_active: true,
       created_at: "2026-06-06T10:00:00Z",
       updated_at: "2026-06-06T10:00:00Z",
+    });
+    updateMatterBillingRateMock.mockResolvedValue({
+      id: "rate-1",
+      company_id: "company-1",
+      billing_profile_id: "profile-1",
+      rate_scope: "role",
+      membership_id: null,
+      role: "Senior Partner",
+      practice_area: null,
+      currency: "INR",
+      amount_minor_per_hour: 550000,
+      effective_from: null,
+      effective_to: null,
+      is_active: true,
+      created_at: "2026-06-06T10:00:00Z",
+      updated_at: "2026-06-06T10:00:00Z",
+    });
+    deleteMatterBillingRateMock.mockResolvedValue({
+      deleted: true,
+      rate_id: "rate-1",
+      billing_profile_id: "profile-1",
     });
   });
 
@@ -158,8 +190,7 @@ describe("AdminMatterBillingPage", () => {
     await user.type(screen.getByLabelText("GSTIN"), "07XYZDE1234F1Z5");
     await user.clear(screen.getByLabelText("PAN"));
     await user.type(screen.getByLabelText("PAN"), "XYZDE1234F");
-    await user.clear(screen.getByLabelText("Place of supply"));
-    await user.type(screen.getByLabelText("Place of supply"), "New Delhi");
+    await user.selectOptions(screen.getByLabelText("Place of supply"), "Maharashtra");
     await user.clear(screen.getByLabelText("Default SAC/HSN"));
     await user.type(screen.getByLabelText("Default SAC/HSN"), "9983");
     await screen.findByText("GBA-0007");
@@ -172,7 +203,7 @@ describe("AdminMatterBillingPage", () => {
       body: expect.objectContaining({
         firm_gstin: "07XYZDE1234F1Z5",
         firm_pan: "XYZDE1234F",
-        default_place_of_supply: "New Delhi",
+        default_place_of_supply: "Maharashtra",
         default_sac_hsn: "9983",
       }),
     });
@@ -429,5 +460,108 @@ describe("AdminMatterBillingPage", () => {
         currency: "INR",
       }),
     });
+  });
+
+  it("BUG-088 validates Profile name, PAN, GSTIN, state code, SAC/HSN, hourly rate, and address inline", async () => {
+    const user = userEvent.setup();
+    render(withClient(<AdminMatterBillingPage />));
+    const save = screen.getByRole("button", { name: /Save default profile/i });
+    await waitFor(() => expect(save).toBeEnabled());
+
+    await user.clear(screen.getByLabelText("Profile name"));
+    await user.type(screen.getByLabelText("Profile name"), "123456");
+    await user.clear(screen.getByLabelText("PAN"));
+    await user.type(screen.getByLabelText("PAN"), "BADPAN");
+    await user.clear(screen.getByLabelText("GSTIN"));
+    await user.type(screen.getByLabelText("GSTIN"), "NOTAGSTIN");
+    await user.clear(screen.getByLabelText("GST state code"));
+    await user.type(screen.getByLabelText("GST state code"), "90");
+    await user.clear(screen.getByLabelText("Default SAC/HSN"));
+    await user.type(screen.getByLabelText("Default SAC/HSN"), "ABC");
+    await user.clear(screen.getByLabelText("Default hourly rate INR"));
+    await user.type(screen.getByLabelText("Default hourly rate INR"), "abc");
+    await user.clear(screen.getByLabelText("Firm address"));
+    await user.type(screen.getByLabelText("Firm address"), "@@@@");
+
+    await user.click(save);
+
+    expect(screen.getByLabelText("Profile name")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("PAN")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("GSTIN")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("GST state code")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Default SAC/HSN")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Default hourly rate INR")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Firm address")).toHaveAttribute("aria-invalid", "true");
+    expect(updateMatterBillingProfileMock).not.toHaveBeenCalled();
+  });
+
+  it("BUG-089 displays individual rate rules under Configured profiles with Edit and ConfirmDialog-backed Delete", async () => {
+    const profileWithRates = {
+      ...defaultProfile,
+      rates: [
+        {
+          id: "rate-1",
+          company_id: "company-1",
+          billing_profile_id: "profile-1",
+          rate_scope: "role",
+          membership_id: null,
+          role: "Partner",
+          practice_area: null,
+          currency: "INR",
+          amount_minor_per_hour: 500000,
+          effective_from: null,
+          effective_to: null,
+          is_active: true,
+          created_at: "2026-06-06T10:00:00Z",
+          updated_at: "2026-06-06T10:00:00Z",
+        },
+      ],
+    };
+    fetchMatterBillingProfilesMock.mockResolvedValue({ profiles: [profileWithRates] });
+
+    const user = userEvent.setup();
+    render(withClient(<AdminMatterBillingPage />));
+
+    const row = await screen.findByTestId("rate-rule-row-rate-1");
+    expect(row).toHaveTextContent("Role");
+    expect(row).toHaveTextContent("Partner");
+    expect(screen.getByTestId("profile-rates-count-profile-1")).toHaveTextContent("1");
+
+    // Edit rate rule
+    await user.click(screen.getByTestId("rate-rule-edit-rate-1"));
+    const dialog = await screen.findByTestId("edit-rate-rule-dialog");
+    expect(dialog).toBeInTheDocument();
+    const roleInputs = screen.getAllByLabelText("Role");
+    const dialogRole = roleInputs[roleInputs.length - 1];
+    await user.clear(dialogRole);
+    await user.type(dialogRole, "Senior Partner");
+    const rateInputs = screen.getAllByLabelText("Rate INR/hr");
+    const dialogRate = rateInputs[rateInputs.length - 1];
+    await user.clear(dialogRate);
+    await user.type(dialogRate, "5500");
+    await user.click(screen.getByTestId("edit-rate-rule-save"));
+
+    await waitFor(() => expect(updateMatterBillingRateMock).toHaveBeenCalledWith({
+      profileId: "profile-1",
+      rateId: "rate-1",
+      body: {
+        rate_scope: "role",
+        role: "Senior Partner",
+        practice_area: null,
+        amount_minor_per_hour: 550000,
+      },
+    }));
+
+    // Delete rate rule via ConfirmDialog
+    fetchMatterBillingProfilesMock.mockResolvedValue({ profiles: [{ ...defaultProfile, rates: [] }] });
+    await user.click(screen.getByTestId("rate-rule-delete-rate-1"));
+    expect(await screen.findByTestId("delete-rate-rule-dialog")).toBeInTheDocument();
+    await user.click(screen.getByTestId("delete-rate-rule-dialog-confirm"));
+
+    await waitFor(() => expect(deleteMatterBillingRateMock).toHaveBeenCalledWith({
+      profileId: "profile-1",
+      rateId: "rate-1",
+    }));
+    await waitFor(() => expect(screen.getByTestId("profile-rates-count-profile-1")).toHaveTextContent("0"));
   });
 });

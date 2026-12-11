@@ -154,7 +154,9 @@ test.describe.serial("Ram 2026-07-22 optional conflict-review regressions", () =
 
     const conflictCard = page.getByTestId("matter-conflict-card");
     await expect(conflictCard).toContainText("No conflict check has been run yet.");
-    await expect(conflictCard).toContainText(/risk profile/i);
+    await expect(conflictCard).toContainText(
+      /Potential conflicts place the matter on hold until a partner, admin, or owner reviews and clears it/i,
+    );
 
     await page.getByTestId("matter-edit-open").click();
     await page.getByTestId("matter-edit-status").selectOption("active");
@@ -175,7 +177,7 @@ test.describe.serial("Ram 2026-07-22 optional conflict-review regressions", () =
     intakeMatter = await getMatter(intakeMatter.id);
     expect(intakeMatter.status).toBe("active");
     await page.reload();
-    await expect(page.getByText("active", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
   });
 
   test("BUG-001 lifecycle: a pre-reopen clearance becomes historical and stays nonblocking", async ({
@@ -306,7 +308,7 @@ test.describe.serial("Ram 2026-07-22 optional conflict-review regressions", () =
     onHoldMatter = await getMatter(onHoldMatter.id);
     expect(onHoldMatter.status).toBe("active");
     await page.reload();
-    await expect(page.getByText("active", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
     await expect(conflictCard.getByTestId("conflict-status-historical")).toContainText(
       "Cleared",
     );

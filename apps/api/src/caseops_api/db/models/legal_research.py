@@ -693,12 +693,17 @@ class AuthorityDocument(Base):
     __tablename__ = "authority_documents"
     __table_args__ = (
         UniqueConstraint("canonical_key", name="uq_authority_document_canonical_key"),
+        Index(
+            "ix_authority_documents_court_name_decision_date",
+            "court_name",
+            "decision_date",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     source: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     adapter_name: Mapped[str] = mapped_column(String(120), nullable=False)
-    court_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    court_name: Mapped[str] = mapped_column(String(255), nullable=False)
     forum_level: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     document_type: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -944,6 +949,10 @@ class AuthorityCitation(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    proposition_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    paragraph_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    statute_section_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    statutory_outcome: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,

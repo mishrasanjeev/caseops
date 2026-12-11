@@ -178,8 +178,13 @@ def test_tags_filter_is_tenant_and_wall_scoped(client: TestClient) -> None:
     )
     assert wall.status_code == 200, wall.text
 
+    from caseops_api.services.matter_tags import DEFAULT_MATTER_TAGS, slugify_tag
+
+    default_slugs = {slugify_tag(name) for name in DEFAULT_MATTER_TAGS}
     member_tags = client.get("/api/matter-tags/", headers=_auth(member_token)).json()
-    assert [t["slug"] for t in member_tags["tags"]] == ["shared"]
+    member_slugs = [t["slug"] for t in member_tags["tags"]]
+    assert "secret-client" not in member_slugs
+    assert [slug for slug in member_slugs if slug not in default_slugs] == ["shared"]
     assert _codes(
         client.get(
             "/api/matters/",

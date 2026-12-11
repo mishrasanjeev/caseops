@@ -6,12 +6,14 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
     CauseListExport,
     CompanyMembership,
+    Court,
+    ForumCatalogEntry,
     Matter,
     MatterCauseListEntry,
     MatterHearing,
@@ -26,6 +28,7 @@ from caseops_api.schemas.cause_lists import (
     CauseListRowOverride,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.pdf_layout import pdf_text, write_wrapped_table
 from caseops_api.services.session_context import SessionContext
@@ -142,21 +145,116 @@ def _file_number(matter: Matter, warnings: list[str]) -> str:
     return _value_or_missing(matter.matter_code, warnings, "file number")
 
 
+_SPECIALIST_FORUM_CATEGORIES = frozenset(
+    {
+        "drt_drat",
+        "recovery_forum",
+        "company_law_tribunal",
+        "tdsat",
+        "appellate_tribunal",
+    }
+)
+
+
 def _apply_matter_filters(
     session: Session,
     stmt,
     *,
     context: SessionContext,
     payload: CauseListPreviewRequest,
+    row_forum_column=None,
 ):
     stmt = stmt.where(Matter.company_id == context.company.id)
     stmt = stmt.where(visible_matters_filter(session, context=context))
-    if not payload.include_disposed:
+    status_filter = _clean(payload.matter_status)
+    # BUG-001: when the caller explicitly filters by status=disposed, do not
+    # also emit Matter.status != DISPOSED (which previously always returned 0 rows).
+    if not payload.include_disposed and (status_filter or "").casefold() != MatterStatus.DISPOSED:
         stmt = stmt.where(Matter.status != MatterStatus.DISPOSED)
     if payload.practice_area:
         stmt = stmt.where(Matter.practice_area == payload.practice_area)
-    if payload.matter_status:
-        stmt = stmt.where(Matter.status == payload.matter_status)
+    if status_filter:
+        stmt = stmt.where(Matter.status == status_filter)
+
+    entry_id = _clean(payload.forum_catalog_entry_id)
+    court_id = _clean(payload.court_id)
+    forum_category = _clean(payload.forum_category)
+    forum_state = _clean(payload.forum_state)
+    court_text = _clean(payload.court)
+
+    if entry_id or court_id:
+        entry = session.get(ForumCatalogEntry, entry_id) if entry_id else None
+        effective_court_id = court_id or (entry.court_id if entry is not None else None)
+        court_obj = session.get(Court, effective_court_id) if effective_court_id else None
+        exact_names = {
+            name.casefold()
+            for name in (
+                entry.name if entry is not None else None,
+                court_obj.name if court_obj is not None else None,
+                court_text,
+            )
+            if name and name.strip()
+        }
+        predicates = []
+        if entry_id:
+            predicates.append(Matter.forum_catalog_entry_id == entry_id)
+        if effective_court_id:
+            predicates.append(Matter.court_id == effective_court_id)
+        if exact_names:
+            lowered_names = sorted(exact_names)
+            predicates.append(func.lower(Matter.court_name).in_(lowered_names))
+            if row_forum_column is not None:
+                predicates.append(func.lower(row_forum_column).in_(lowered_names))
+        if predicates:
+            stmt = stmt.where(or_(*predicates))
+        return stmt
+
+    if forum_category and forum_category != "legacy":
+        if forum_category == "supreme_court":
+            stmt = stmt.where(Matter.forum_level == "supreme_court")
+        elif forum_category == "high_court":
+            stmt = stmt.where(Matter.forum_level == "high_court")
+        elif forum_category == "district_court":
+            stmt = stmt.where(Matter.forum_level == "lower_court")
+        elif forum_category == "ncdrc":
+            stmt = stmt.where(
+                Matter.forum_level == "tribunal",
+                Matter.forum_consumer_level == "national",
+            )
+        elif forum_category == "state_commission":
+            stmt = stmt.where(
+                Matter.forum_level == "tribunal",
+                Matter.forum_consumer_level == "state",
+            )
+        elif forum_category == "district_commission":
+            stmt = stmt.where(
+                Matter.forum_level == "tribunal",
+                Matter.forum_consumer_level == "district",
+            )
+        elif forum_category in _SPECIALIST_FORUM_CATEGORIES:
+            matching_entries = select(ForumCatalogEntry.id).where(
+                ForumCatalogEntry.forum_type == forum_category
+            )
+            stmt = stmt.where(
+                or_(
+                    Matter.forum_catalog_entry_id.in_(matching_entries),
+                    and_(
+                        Matter.forum_catalog_entry_id.is_(None),
+                        Matter.forum_level == "tribunal",
+                    ),
+                )
+            )
+
+    if forum_state:
+        stmt = stmt.where(func.lower(Matter.forum_state) == forum_state.casefold())
+
+    if court_text and row_forum_column is not None:
+        stmt = stmt.where(
+            or_(
+                row_forum_column.ilike(f"%{court_text}%"),
+                Matter.court_name.ilike(f"%{court_text}%"),
+            )
+        )
     return stmt
 
 
@@ -219,9 +317,13 @@ def _rows_from_hearings(
             MatterHearing.status != MatterHearingStatus.CANCELLED,
         )
     )
-    stmt = _apply_matter_filters(session, stmt, context=context, payload=payload)
-    if payload.court:
-        stmt = stmt.where(MatterHearing.forum_name.ilike(f"%{payload.court.strip()}%"))
+    stmt = _apply_matter_filters(
+        session,
+        stmt,
+        context=context,
+        payload=payload,
+        row_forum_column=MatterHearing.forum_name,
+    )
     pairs = session.execute(stmt).all()
     lawyer_ids = {
         hearing.id: effective_lawyer_membership_id(matter, hearing) for hearing, matter in pairs
@@ -263,9 +365,13 @@ def _rows_from_cause_entries(
             MatterCauseListEntry.listing_date <= payload.date_to,
         )
     )
-    stmt = _apply_matter_filters(session, stmt, context=context, payload=payload)
-    if payload.court:
-        stmt = stmt.where(MatterCauseListEntry.forum_name.ilike(f"%{payload.court.strip()}%"))
+    stmt = _apply_matter_filters(
+        session,
+        stmt,
+        context=context,
+        payload=payload,
+        row_forum_column=MatterCauseListEntry.forum_name,
+    )
     pairs = session.execute(stmt).all()
     lawyer_ids = {entry.id: effective_lawyer_membership_id(matter) for entry, matter in pairs}
     labels = _membership_labels(
@@ -291,9 +397,10 @@ def _rows_from_cause_entries(
 
 
 _OVERRIDE_WARNINGS = {
-    "court_number": "court number not available",
-    "item_number": "item number not available",
-    "lawyers_appearing": "lawyers appearing not available",
+    "court_number": ("court number not available",),
+    "item_number": ("item number not available",),
+    "court_item": ("court number not available", "item number not available"),
+    "lawyers_appearing": ("lawyers appearing not available",),
 }
 
 
@@ -313,21 +420,31 @@ def _apply_overrides(
             continue
         applied.add(key)
         edited: list[str] = []
-        for field in ("court_number", "item_number", "lawyers_appearing"):
-            value = getattr(edit, field)
-            if value is None:
-                continue
-            setattr(row, field, value)
-            edited.append(field)
-        cleared = {_OVERRIDE_WARNINGS[field] for field in edited}
+        if edit.court_item is not None:
+            row.court_item = edit.court_item
+            edited.append("court_item")
+        else:
+            for field in ("court_number", "item_number"):
+                value = getattr(edit, field)
+                if value is None:
+                    continue
+                setattr(row, field, value)
+                edited.append(field)
+            if "court_number" in edited or "item_number" in edited:
+                row.court_item = court_item_label(
+                    None if row.court_number == _MISSING else row.court_number,
+                    None if row.item_number == _MISSING else row.item_number,
+                )
+        if edit.lawyers_appearing is not None:
+            row.lawyers_appearing = edit.lawyers_appearing
+            edited.append("lawyers_appearing")
+        cleared = {
+            warning for field in edited for warning in _OVERRIDE_WARNINGS.get(field, ())
+        }
         row.overridden_fields = edited
         row.missing_field_warnings = [
             warning for warning in row.missing_field_warnings if warning not in cleared
         ]
-        row.court_item = court_item_label(
-            None if row.court_number == _MISSING else row.court_number,
-            None if row.item_number == _MISSING else row.item_number,
-        )
     if set(by_key) - applied:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -403,21 +520,11 @@ def render_cause_list_pdf(
         0,
         5,
         pdf_text(
-            f"Dates: {payload.date_from.isoformat()} to {payload.date_to.isoformat()} | "
-            f"Generated: {preview.generated_at.isoformat()}"
+            f"Dates: {format_display_date(payload.date_from)} to "
+            f"{format_display_date(payload.date_to)}"
         ),
         new_x="LMARGIN",
         new_y="NEXT",
-    )
-    filter_bits = [
-        f"source={payload.source}",
-        f"court={payload.court or 'all'}",
-        f"practice={payload.practice_area or 'all'}",
-        f"status={payload.matter_status or 'all'}",
-        f"include_disposed={payload.include_disposed}",
-    ]
-    pdf.multi_cell(
-        0, 5, pdf_text("Filters: " + ", ".join(filter_bits)), new_x="LMARGIN", new_y="NEXT"
     )
     edited_rows = [row for row in preview.rows if row.overridden_fields]
     if edited_rows:
@@ -441,7 +548,7 @@ def render_cause_list_pdf(
             rows=[
                 (
                     row.serial_number,
-                    row.hearing_date.isoformat(),
+                    format_display_date(row.hearing_date),
                     row.file_number,
                     row.court_name,
                     row.case_number,

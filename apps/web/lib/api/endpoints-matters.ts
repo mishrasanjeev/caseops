@@ -1966,6 +1966,10 @@ export type CauseListPreviewInput = {
   date_from?: string | null;
   date_to?: string | null;
   court?: string | null;
+  forum_category?: string | null;
+  forum_state?: string | null;
+  forum_catalog_entry_id?: string | null;
+  court_id?: string | null;
   lawyer_membership_id?: string | null;
   practice_area?: string | null;
   matter_status?: string | null;
@@ -1975,10 +1979,11 @@ export type CauseListPreviewInput = {
   overrides?: CauseListRowOverride[];
 };
 
-/** BUG-004: an edit that applies to one generated cause list, never the Matter. */
+/** BUG-004 / BUG-002: an edit that applies to one generated cause list, never the Matter. */
 export type CauseListRowOverride = {
   source: "hearings" | "cause_list_entries";
   source_ref: string;
+  court_item?: string | null;
   court_number?: string | null;
   item_number?: string | null;
   lawyers_appearing?: string | null;

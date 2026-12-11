@@ -52,13 +52,25 @@ def _mk_matter(client: TestClient, token: str, code: str, **extra: object) -> di
 
 
 def _mk_client(client: TestClient, token: str, name: str, **extra: object) -> dict:
+    requested_kyc = extra.pop("kyc_status", "verified")
+    payload: dict[str, object] = {"name": name, "client_type": "corporate"} | extra
+    if requested_kyc in {"not_required", "required", "requested"}:
+        payload["kyc_status"] = requested_kyc
     resp = client.post(
         "/api/clients/",
         headers=auth_headers(token),
-        json={"name": name, "client_type": "corporate"} | extra,
+        json=payload,
     )
     assert resp.status_code == 200, resp.text
-    return resp.json()
+    data = resp.json()
+    if requested_kyc == "verified":
+        with get_session_factory()() as session:
+            row = session.get(Client, data["id"])
+            assert row is not None
+            row.kyc_status = "verified"
+            session.commit()
+        data["kyc_status"] = "verified"
+    return data
 
 
 def _link(client: TestClient, token: str, matter_id: str, client_id: str, **extra: object):

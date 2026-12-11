@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Loader2, Plus } from "lucide-react";
+import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useId, useState } from "react";
@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { ClientPicker } from "@/components/clients/ClientPicker";
 import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +22,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/Dialog";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/DropdownMenu";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import {
@@ -38,8 +47,18 @@ import type {
 import type { ForumCatalogEntry } from "@/lib/api/schemas";
 import { apiErrorMessage } from "@/lib/api/config";
 import { createMatter, fetchForumCatalog } from "@/lib/api/endpoints";
+import {
+  CLIENT_KYC_LINK_REQUIRED_MESSAGE,
+  fetchMatterTagsSafe,
+} from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/cn";
+import {
+  caseNumberError,
+  cnrError,
+  meaningfulTextError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 import { CLAIM_CURRENCIES, parseClaimAmountInput } from "@/lib/matter-claim";
 import {
   MATTER_CODE_MESSAGE,
@@ -125,7 +144,17 @@ function forumSelectionFromEntry(entry: ForumCatalogEntry): ForumSelection {
 }
 
 const schema = z.object({
-  title: z.string().min(3, "At least 3 characters."),
+  title: z
+    .string()
+    .min(3, "At least 3 characters.")
+    .superRefine((value, ctx) => {
+      const err = meaningfulTextError(value, "Title", {
+        required: true,
+        minLength: 3,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
   matter_code: z
     .string()
     .transform((value) => normalizeMatterCodeInput(value))
@@ -136,23 +165,88 @@ const schema = z.object({
         .max(40, "Keep it short and unique.")
         .regex(/^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])$/, MATTER_CODE_MESSAGE),
     ),
-  practice_area: z.string().min(2, "Practice area helps classify the work."),
-  client_name: z.string().optional(),
-  opposing_party: z.string().optional(),
-  case_number: z.string().max(120, "Case number is too long.").optional(),
+  practice_area: z
+    .string()
+    .min(2, "Practice area helps classify the work.")
+    .superRefine((value, ctx) => {
+      const err = meaningfulTextError(value, "Practice area", {
+        required: true,
+        minLength: 2,
+        maxLength: 120,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  client_name: z
+    .string()
+    .optional()
+    .superRefine((value, ctx) => {
+      if (!value?.trim()) return;
+      const err = meaningfulTextError(value, "Client name", {
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  opposing_party: z
+    .string()
+    .optional()
+    .superRefine((value, ctx) => {
+      if (!value?.trim()) return;
+      const err = meaningfulTextError(value, "Opposing party", {
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  case_number: z
+    .string()
+    .max(120, "Case number is too long.")
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = caseNumberError(value, "Case number");
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
   temporary_e_case_number: z
     .string()
     .max(120, "Temporary E-Case number is too long.")
-    .optional(),
-  cnr_number: z.string().max(32, "CNR number is too long.").optional(),
-  next_hearing_on: z.string().optional(),
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = caseNumberError(value, "Temporary E-Case number");
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  cnr_number: z
+    .string()
+    .max(32, "CNR number is too long.")
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = cnrError(value);
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  next_hearing_on: z
+    .string()
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = validCalendarDateError(value, "Next hearing date");
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
   claim_amount: z.string().superRefine((value, ctx) => {
     const parsed = parseClaimAmountInput(value);
     if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
   }),
   claim_currency: z.string().regex(/^[A-Z]{3}$/, "Choose a currency."),
   status: z.enum(["intake", "active", "on_hold"]),
-  description: z.string().max(2000).optional(),
+  description: z
+    .string()
+    .max(2000)
+    .optional()
+    .superRefine((value, ctx) => {
+      if (!value?.trim()) return;
+      const err = meaningfulTextError(value, "Description", {
+        minLength: 2,
+        maxLength: 2000,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -219,8 +313,15 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
   // linking from the Matter overview); empty keeps the typed name.
   const [linkClientId, setLinkClientId] = useState("");
   const [linkClientName, setLinkClientName] = useState("");
+  const [linkClientKycStatus, setLinkClientKycStatus] = useState<string | null>(null);
   const canLinkClients = useCapability("clients:edit");
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // BUG-010: Multi-select tags + 48th "Other" custom tag option.
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [otherTagChecked, setOtherTagChecked] = useState(false);
+  const [customTagInput, setCustomTagInput] = useState("");
+  const [customTagError, setCustomTagError] = useState<string | null>(null);
+  const [customTags, setCustomTags] = useState<string[]>([]);
   const detailsId = `new-matter-details${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const queryClient = useQueryClient();
   const forumCatalogQuery = useQuery({
@@ -228,6 +329,14 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     queryFn: fetchForumCatalog,
     enabled: open,
   });
+  const tagsQuery = useQuery({
+    queryKey: ["matter-tags"],
+    queryFn: fetchMatterTagsSafe,
+    enabled: open,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const availableTags = tagsQuery.data?.tags ?? [];
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -264,12 +373,16 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     isConsumerDistrictFallbackForumSelection(forumSelection) &&
     (!forumSelection.forum_district?.trim() ||
       !forumSelection.court_name?.trim());
+  const unverifiedLinkedClient = Boolean(
+    linkClientId && linkClientKycStatus && linkClientKycStatus !== "verified",
+  );
   const forumSubmissionBlocked =
     forumCatalogQuery.isPending ||
     (forumCatalogUnavailable && !legacyFallbackSelected) ||
     legacyFallbackIncomplete ||
     districtFallbackIncomplete ||
-    consumerDistrictFallbackIncomplete;
+    consumerDistrictFallbackIncomplete ||
+    unverifiedLinkedClient;
   const forumCatalogStatusMessage = forumCatalogQuery.isPending
     ? "Loading forum catalog before matter creation."
     : forumCatalogFailed
@@ -311,9 +424,14 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
   useEffect(() => {
     if (!open) return;
     const starting = form.formState.defaultValues ?? {};
-    setDetailsOpen(DETAIL_FIELDS.some((field) => getValues(field) !== (starting[field] ?? "")));
+    setDetailsOpen(
+      DETAIL_FIELDS.some((field) => getValues(field) !== (starting[field] ?? "")) ||
+        selectedTagIds.length > 0 ||
+        customTags.length > 0 ||
+        otherTagChecked,
+    );
     // Read once per opening; defaults do not change while the dialog is open.
-  }, [open, getValues]);
+  }, [open, getValues, selectedTagIds.length, customTags.length, otherTagChecked]);
   // A mistake in an optional field must never be hidden behind a closed
   // section. This runs on every refused save, not only the first: the section
   // is opened and the cursor is put in the first field that needs fixing.
@@ -326,9 +444,57 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
     setFocusDetail(null);
   }, [focusDetail, detailsOpen, setFocus]);
 
+  function resetDialogState() {
+    form.reset();
+    setLinkClientId("");
+    setLinkClientName("");
+    setLinkClientKycStatus(null);
+    setSelectedTagIds([]);
+    setOtherTagChecked(false);
+    setCustomTagInput("");
+    setCustomTagError(null);
+    setCustomTags([]);
+    setForumSelection(EMPTY_FORUM_SELECTION);
+  }
+
+  function addCustomTag() {
+    const trimmed = customTagInput.trim();
+    const err = meaningfulTextError(trimmed, "Custom tag", {
+      required: true,
+      minLength: 2,
+      maxLength: 120,
+    });
+    if (err) {
+      setCustomTagError(err);
+      return;
+    }
+    const existingMatch = availableTags.find(
+      (tag) => tag.name.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (existingMatch) {
+      setSelectedTagIds((prev) =>
+        prev.includes(existingMatch.id) ? prev : [...prev, existingMatch.id],
+      );
+    } else if (!customTags.some((tag) => tag.toLowerCase() === trimmed.toLowerCase())) {
+      setCustomTags((prev) => [...prev, trimmed]);
+    }
+    setCustomTagInput("");
+    setCustomTagError(null);
+  }
+
+  const totalSelectedTags = selectedTagIds.length + customTags.length;
+  const tagTriggerLabel =
+    totalSelectedTags === 0
+      ? "Select tags"
+      : totalSelectedTags === 1
+        ? (availableTags.find((tag) => tag.id === selectedTagIds[0])?.name ??
+            customTags[0] ??
+            "1 tag")
+        : `${totalSelectedTags} tags selected`;
+
   const mutation = useMutation({
-    mutationFn: (values: FormValues) =>
-      createMatter({
+    mutationFn: (values: FormValues) => {
+      const payload = {
         title: values.title.trim(),
         matter_code: normalizeMatterCodeInput(values.matter_code),
         ...(linkClientId
@@ -352,15 +518,31 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
         forum_city: forumSelection.forum_city,
         forum_consumer_level: forumSelection.forum_consumer_level,
         status: values.status,
-      }),
-    onSuccess: () => {
-      toast.success("Matter created");
-      form.reset();
-      setLinkClientId("");
-      setForumSelection(EMPTY_FORUM_SELECTION);
+        ...(selectedTagIds.length > 0 ? { tag_ids: selectedTagIds } : {}),
+        ...(customTags.length > 0 ? { tag_names: customTags } : {}),
+      };
+      return createMatter(payload as Parameters<typeof createMatter>[0]);
+    },
+    onSuccess: (created) => {
+      const wasPlacedOnHold =
+        created &&
+        typeof created === "object" &&
+        created.status === "on_hold" &&
+        form.getValues("status") !== "on_hold";
+      if (wasPlacedOnHold) {
+        toast.success(
+          "Matter created and placed on conflict hold pending Partner/Admin/Owner review.",
+        );
+      } else {
+        toast.success("Matter created");
+      }
+      const hadLinkedClient = Boolean(linkClientId);
+      const hadCustomTags = customTags.length > 0;
+      resetDialogState();
       setOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["matters"] });
-      if (linkClientId) void queryClient.invalidateQueries({ queryKey: ["clients"] });
+      if (hadCustomTags) void queryClient.invalidateQueries({ queryKey: ["matter-tags"] });
+      if (hadLinkedClient) void queryClient.invalidateQueries({ queryKey: ["clients"] });
     },
     onError: (err) => {
       const message = apiErrorMessage(err, "Could not create matter.");
@@ -393,7 +575,10 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
         <form
           className="grid gap-4 md:grid-cols-2"
           onSubmit={form.handleSubmit(
-            (values) => mutation.mutate(values),
+            (values) => {
+              if (unverifiedLinkedClient) return;
+              mutation.mutate(values);
+            },
             (errors) => {
               const first = DETAIL_FIELDS.find((field) => errors[field]);
               if (!first) return;
@@ -485,14 +670,24 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               emptyOptionLabel="None — use the typed client name"
               value={linkClientId}
               enabled={open}
+              requireVerifiedKyc
               onChange={(clientId, client) => {
                 setLinkClientId(clientId);
                 setLinkClientName(client ? client.name : "");
+                setLinkClientKycStatus(client ? client.kyc_status : null);
                 form.setValue("client_name", client ? client.name : "");
               }}
             />
           ) : null}
-          {linkClientId ? (
+          {unverifiedLinkedClient ? (
+            <p
+              role="alert"
+              className="text-xs text-[var(--color-danger-500)] md:col-span-2"
+              data-testid="new-matter-client-kyc-error"
+            >
+              {CLIENT_KYC_LINK_REQUIRED_MESSAGE}
+            </p>
+          ) : linkClientId ? (
             <p
               className="break-words text-xs text-[var(--color-mute)] md:col-span-2"
               data-testid="new-matter-client-link-caption"
@@ -533,7 +728,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               More details
             </button>
             <p className="text-xs text-[var(--color-mute)]">
-              Case numbers, next hearing date, claim, status and description. All optional.
+              Case numbers, next hearing date, claim, status, tags and description. All optional.
             </p>
           </div>
           <div
@@ -550,7 +745,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 <Input
                   id={fieldId}
                   aria-describedby={errorId}
-                  aria-invalid={invalid}
+                  aria-invalid={invalid || undefined}
                   maxLength={120}
                   placeholder="TEMP/2026/00125"
                   data-testid="new-matter-temporary-e-case-number"
@@ -586,11 +781,17 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 />
               )}
             </Field>
-            <Field label="Next hearing date" className="md:col-span-2">
-              {({ fieldId }) => (
+            <Field
+              label="Next hearing date"
+              error={form.formState.errors.next_hearing_on?.message}
+              className="md:col-span-2"
+            >
+              {({ fieldId, errorId, invalid }) => (
                 <Input
                   id={fieldId}
                   type="date"
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
                   data-testid="new-matter-next-hearing-on"
                   {...form.register("next_hearing_on")}
                 />
@@ -646,12 +847,171 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-[var(--color-mute)]">
-                    New matters start Active by default. Conflict checks remain
-                    available but are not an intake gate.
+                    New matters start Active by default. Potential conflicts
+                    automatically place the matter on hold for Partner/Admin review.
                   </p>
                 </div>
               )}
             </Field>
+            {/* BUG-010: Multi-select Tags field positioned directly beside Status */}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="new-matter-tags-trigger">Tags</Label>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    id="new-matter-tags-trigger"
+                    type="button"
+                    variant="outline"
+                    className="w-full min-w-0 justify-between font-normal"
+                    aria-label="Matter tags"
+                    data-testid="new-matter-tags-trigger"
+                  >
+                    <span className="truncate">{tagTriggerLabel}</span>
+                    <ChevronDown className="h-4 w-4 shrink-0 opacity-60" aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="start"
+                  className="w-64 bg-white p-1 text-[var(--color-ink)]"
+                  data-testid="new-matter-tags-menu"
+                >
+                  <div
+                    className="max-h-[13.5rem] overflow-y-auto overscroll-contain scrollbar-none"
+                    data-testid="new-matter-tags-list"
+                  >
+                    {tagsQuery.isPending ? (
+                      <DropdownMenuItem disabled>Loading tags…</DropdownMenuItem>
+                    ) : (
+                      availableTags.map((tag) => (
+                        <DropdownMenuCheckboxItem
+                          key={tag.id}
+                          checked={selectedTagIds.includes(tag.id)}
+                          onSelect={(event) => event.preventDefault()}
+                          onCheckedChange={(checked) =>
+                            setSelectedTagIds((prev) =>
+                              checked
+                                ? [...prev, tag.id]
+                                : prev.filter((id) => id !== tag.id),
+                            )
+                          }
+                        >
+                          {tag.name}
+                        </DropdownMenuCheckboxItem>
+                      ))
+                    )}
+                    <DropdownMenuCheckboxItem
+                      checked={otherTagChecked}
+                      onSelect={(event) => event.preventDefault()}
+                      onCheckedChange={(checked) => setOtherTagChecked(Boolean(checked))}
+                      data-testid="new-matter-tag-other"
+                    >
+                      Other
+                    </DropdownMenuCheckboxItem>
+                  </div>
+                  {totalSelectedTags > 0 ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          setSelectedTagIds([]);
+                          setCustomTags([]);
+                        }}
+                      >
+                        Clear tags
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {otherTagChecked ? (
+                <div className="mt-1 flex flex-col gap-1.5" data-testid="new-matter-custom-tag-row">
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      aria-label="Custom tag name"
+                      value={customTagInput}
+                      maxLength={120}
+                      placeholder="Enter custom tag"
+                      aria-invalid={Boolean(customTagError) || undefined}
+                      data-testid="new-matter-custom-tag-input"
+                      onChange={(event) => {
+                        setCustomTagInput(event.target.value);
+                        if (customTagError) setCustomTagError(null);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          addCustomTag();
+                        }
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={addCustomTag}
+                      data-testid="new-matter-custom-tag-add"
+                    >
+                      Add
+                    </Button>
+                  </div>
+                  {customTagError ? (
+                    <p role="alert" className="text-xs text-[var(--color-danger-500)]">
+                      {customTagError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {totalSelectedTags > 0 ? (
+                <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Selected matter tags">
+                  {selectedTagIds.map((tagId) => {
+                    const tag = availableTags.find((item) => item.id === tagId);
+                    if (!tag) return null;
+                    return (
+                      <li
+                        key={tag.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] py-0.5 pl-2 pr-1 text-xs"
+                        data-testid="new-matter-selected-tag"
+                      >
+                        {tag.name}
+                        <Tooltip label={`Remove ${tag.name}`}>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${tag.name}`}
+                            className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
+                            onClick={() =>
+                              setSelectedTagIds((prev) => prev.filter((id) => id !== tag.id))
+                            }
+                          >
+                            <X className="h-3 w-3" aria-hidden />
+                          </button>
+                        </Tooltip>
+                      </li>
+                    );
+                  })}
+                  {customTags.map((tagName) => (
+                    <li
+                      key={`custom:${tagName}`}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--color-brand-300,#93c5fd)] bg-[var(--color-bg-2)] py-0.5 pl-2 pr-1 text-xs"
+                      data-testid="new-matter-selected-tag"
+                    >
+                      {tagName}
+                      <Tooltip label={`Remove ${tagName}`}>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${tagName}`}
+                          className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-[var(--color-line)]"
+                          onClick={() =>
+                            setCustomTags((prev) => prev.filter((name) => name !== tagName))
+                          }
+                        >
+                          <X className="h-3 w-3" aria-hidden />
+                        </button>
+                      </Tooltip>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
             <Field
               label="Description"
               error={form.formState.errors.description?.message}
@@ -674,8 +1034,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               type="button"
               variant="outline"
               onClick={() => {
-                form.reset();
-                setLinkClientId("");
+                resetDialogState();
                 setOpen(false);
               }}
             >

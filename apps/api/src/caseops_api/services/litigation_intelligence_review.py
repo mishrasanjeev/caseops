@@ -18,6 +18,8 @@ from caseops_api.db.models import (
     LitigationIntelligenceReviewAction,
     Matter,
     MatterAttachment,
+    MatterComplianceReviewStatus,
+    MatterComplianceStatus,
     MatterCourtOrder,
     MatterProceedingSignal,
     MockHearingResponse,
@@ -236,6 +238,16 @@ def mutate_litigation_intelligence_review_item(
         applied = before_status != after_status
         if applied:
             _apply_terminal_review_status(payload.item_type, target)
+            if payload.item_type == "proceeding_signal" and isinstance(
+                target, MatterProceedingSignal
+            ):
+                _sync_compliance_items_from_proceeding_signal(
+                    session,
+                    context=context,
+                    signal=target,
+                    action=payload.action,
+                    note=note,
+                )
         else:
             no_op_reason = "repeat_terminal_action"
     elif (
@@ -938,6 +950,49 @@ def _apply_terminal_review_status(
         target.review_status = "reviewed"
     if isinstance(target, (AffidavitQuestion, MockHearingResponse)):
         target.review_required = False
+
+
+def _sync_compliance_items_from_proceeding_signal(
+    session: Session,
+    *,
+    context: SessionContext,
+    signal: MatterProceedingSignal,
+    action: str,
+    note: str | None,
+) -> None:
+    """Propagate a Proceeding Signal review decision to matching compliance items (BUG-109)."""
+    from caseops_api.services.proceeding_intelligence import (
+        find_matching_compliance_items_for_signal,
+    )
+
+    matched = find_matching_compliance_items_for_signal(session, signal=signal)
+    if not matched:
+        return
+    now = datetime.now(UTC)
+    for item in matched:
+        item.reviewed_by_membership_id = context.membership.id
+        item.reviewed_at = now
+        if action == "reject":
+            item.review_status = MatterComplianceReviewStatus.REJECTED
+            item.status = MatterComplianceStatus.NOT_APPLICABLE
+            item.rejection_reason = (
+                note or "Rejected from Litigation Intelligence Review."
+            )[:4000]
+        elif action in {"accept", "mark_reviewed"}:
+            item.review_status = MatterComplianceReviewStatus.CONFIRMED
+            if item.status not in {
+                MatterComplianceStatus.COMPLETED,
+                MatterComplianceStatus.WAIVED,
+            }:
+                item.status = MatterComplianceStatus.PENDING
+            if item.generated_task_id is None and signal.generated_task_id is not None:
+                item.generated_task_id = signal.generated_task_id
+            if (
+                item.generated_deadline_id is None
+                and signal.generated_deadline_id is not None
+            ):
+                item.generated_deadline_id = signal.generated_deadline_id
+        session.add(item)
 
 
 def _normalize_note(note: str | None) -> str | None:

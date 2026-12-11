@@ -230,6 +230,9 @@ test.describe("Functional QA automation spine", () => {
         `${matterCode.toLowerCase()}-functional-note.txt`,
         "Functional QA upload body for local end-to-end verification.",
       );
+      await page.getByTestId("matter-attachment-document-type").selectOption("other");
+      await page.getByTestId("matter-attachment-lifecycle-stage").selectOption("other");
+      await page.locator("#upload-document-date").fill("2026-12-10");
       await page.setInputFiles('[data-testid="matter-attachment-file-input"]', filePath);
       await expect(page.getByText(path.basename(filePath)).first()).toBeVisible({
         timeout: 15_000,

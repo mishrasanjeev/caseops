@@ -319,7 +319,10 @@ def test_timeline_marks_yesterdays_hearing_past(
         for row in response.json()["items"]
         if row["event_type"] == "hearing"
     }
-    assert badges[SERVER_DAY.isoformat()] == ["past"]
+    # Policy A4 / BUG-017 (2026-12-10): past-dated scheduled hearings on SERVER_DAY
+    # (< TENANT_TODAY) categorize as "completed" rather than "past", while
+    # TENANT_TODAY stays "upcoming" (still proving tenant_today drives the boundary).
+    assert badges[SERVER_DAY.isoformat()] == ["completed"]
     assert badges[TENANT_TODAY.isoformat()] == ["upcoming"]
 
 

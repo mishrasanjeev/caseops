@@ -65,9 +65,18 @@ export function renditionKindLabel(kind: RenditionSummary["kind"]): string {
 }
 
 export function renditionStatusLabel(
-  rendition: Pick<RenditionSummary, "status" | "kind">,
+  rendition: Pick<RenditionSummary, "status" | "kind"> & {
+    review_status?: RenditionSummary["review_status"];
+  },
 ): string {
   const kind = renditionKindLabel(rendition.kind);
+  if (
+    rendition.review_status === "reviewed" &&
+    !isRenditionActive(rendition) &&
+    rendition.status !== "failed"
+  ) {
+    return "Reviewed";
+  }
   switch (rendition.status) {
     case "queued":
       return `${kind} queued`;
@@ -90,8 +99,16 @@ export function renditionStatusLabel(
 
 export type RenditionTone = "neutral" | "brand" | "success" | "warning" | "danger";
 
-export function renditionStatusTone(status: RenditionSummary["status"]): RenditionTone {
+export function renditionStatusTone(
+  statusOrRendition:
+    | RenditionSummary["status"]
+    | (Pick<RenditionSummary, "status"> & { review_status?: RenditionSummary["review_status"] }),
+): RenditionTone {
+  const status = typeof statusOrRendition === "string" ? statusOrRendition : statusOrRendition.status;
+  const reviewStatus =
+    typeof statusOrRendition === "string" ? undefined : statusOrRendition.review_status;
   if (status === "failed") return "danger";
+  if (reviewStatus === "reviewed" && !ACTIVE_RENDITION_STATUSES.has(status)) return "success";
   if (status === "review_required") return "warning";
   if (status === "ocr_completed" || status === "translation_completed") return "success";
   return "brand";

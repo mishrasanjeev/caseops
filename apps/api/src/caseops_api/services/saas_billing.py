@@ -102,6 +102,7 @@ from caseops_api.services.billing_entitlements import (
     trial_has_ended,
 )
 from caseops_api.services.csv_security import csv_bytes
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.matter_billing import format_money_minor
 from caseops_api.services.pine_labs import (
     PineLabsGatewayClient,
@@ -2376,8 +2377,8 @@ def invoice_download_pdf(
         [
             ("Invoice", invoice.invoice_number),
             ("Customer", context.company.name),
-            ("Issued", invoice.issued_on.isoformat() if invoice.issued_on else ""),
-            ("Due", invoice.due_on.isoformat() if invoice.due_on else ""),
+            ("Issued", format_display_date(invoice.issued_on, fallback="")),
+            ("Due", format_display_date(invoice.due_on, fallback="")),
             ("Status", _status_label(invoice.status)),
             # ENH-001: money is printed as currency, never as minor units.
             ("Amount", format_money_minor(invoice.amount_minor, invoice.currency)),
@@ -2401,8 +2402,10 @@ def statement_pdf(session: Session, *, context: SessionContext) -> bytes:
     current = current_billing_state(session, context, commit_writes=False)
     invoices = list_invoices(session, context=context).invoices
     ledger = credit_ledger(session, context=context, commit_writes=False).rows[:20]
+    statement_day = company_today(context.company, at=_now())
     rows: list[tuple[str, object]] = [
         ("Workspace", context.company.name),
+        ("Statement date", format_display_date(statement_day)),
         ("Subscription", current["subscription"].plan_name if current["subscription"] else ""),
         ("Status", current["subscription"].status if current["subscription"] else ""),
         ("AI credit balance", current["usage"].ai_credits_remaining),

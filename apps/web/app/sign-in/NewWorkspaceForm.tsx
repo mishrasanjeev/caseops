@@ -2,8 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, MailCheck, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -12,19 +13,55 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PasswordInput } from "@/components/ui/PasswordInput";
-import { startTrialWorkspace } from "@/lib/api/auth";
+import {
+  sendWorkspaceOtp,
+  startTrialWorkspace,
+  verifyWorkspaceOtp,
+} from "@/lib/api/auth";
 import { apiErrorMessage } from "@/lib/api/config";
+import { meaningfulTextError, teamSlugError } from "@/lib/field-validation";
 import { storeSession } from "@/lib/session";
 
 const schema = z.object({
-  companyName: z.string().min(2, "Enter your firm's name.").max(255),
+  companyName: z
+    .string()
+    .min(2, "Enter your firm's name.")
+    .max(255)
+    .superRefine((val, ctx) => {
+      const err = meaningfulTextError(val, "Firm / organisation name", {
+        required: true,
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
   companySlug: z
     .string()
     .min(2, "Choose a workspace address of 2 to 80 characters.")
     .max(80)
-    .regex(/^[a-z0-9-]+$/, "Lowercase letters, digits, and hyphens only."),
+    .regex(/^[a-z0-9-]+$/, "Lowercase letters, digits, and hyphens only.")
+    .superRefine((val, ctx) => {
+      const err = teamSlugError(val);
+      if (err) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: err.replace(/^Team slug/, "Workspace address"),
+        });
+      }
+    }),
   companyType: z.enum(["law_firm", "corporate_legal", "solo"]),
-  ownerFullName: z.string().min(2, "Enter your full name.").max(255),
+  ownerFullName: z
+    .string()
+    .min(2, "Enter your full name.")
+    .max(255)
+    .superRefine((val, ctx) => {
+      const err = meaningfulTextError(val, "Full name", {
+        required: true,
+        minLength: 2,
+        maxLength: 255,
+      });
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
   ownerEmail: z.string().email("Enter a valid work email."),
   ownerPassword: z
     .string()
@@ -38,13 +75,26 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
+type OtpState = {
+  challengeId: string;
+  email: string;
+  verified: boolean;
+  values: FormValues;
+};
+
 /**
- * Self-serve sign-up (BG-010). Creating a workspace starts its 14-day
- * trial; the API returns an `AuthSession` identical to /login, which we
- * store before pushing the owner straight into the new workspace.
+ * Self-serve sign-up (BG-010, BUG-107). Step 1 validates registration details
+ * and emails a 6-digit OTP to the entered work email. Step 2 verifies the OTP
+ * and completes workspace creation without risking duplicate workspaces.
  */
 export function NewWorkspaceForm() {
   const router = useRouter();
+  const [otpState, setOtpState] = useState<OtpState | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const completedRef = useRef(false);
+
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -57,24 +107,239 @@ export function NewWorkspaceForm() {
     },
   });
 
-  const mutation = useMutation({
-    mutationFn: (values: FormValues) => startTrialWorkspace(values),
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
+  const sendOtpMutation = useMutation({
+    mutationFn: (values: FormValues) =>
+      sendWorkspaceOtp({
+        companyName: values.companyName,
+        companySlug: values.companySlug,
+        companyType: values.companyType,
+        ownerFullName: values.ownerFullName,
+        ownerEmail: values.ownerEmail,
+      }),
+    onSuccess: (response, values) => {
+      setOtpState({
+        challengeId: response.challenge_id,
+        email: response.email || values.ownerEmail,
+        verified: false,
+        values,
+      });
+      setOtpCode("");
+      setOtpError(null);
+      setResendCooldown(response.resend_after_seconds ?? 45);
+      toast.success(`Verification code sent to ${response.email || values.ownerEmail}.`);
+    },
+    onError: (err) => {
+      const message = apiErrorMessage(
+        err,
+        "Could not send verification code. Please check your details and try again.",
+      );
+      toast.error(message);
+    },
+  });
+
+  const resendOtpMutation = useMutation({
+    mutationFn: (values: FormValues) =>
+      sendWorkspaceOtp({
+        companyName: values.companyName,
+        companySlug: values.companySlug,
+        companyType: values.companyType,
+        ownerFullName: values.ownerFullName,
+        ownerEmail: values.ownerEmail,
+      }),
+    onSuccess: (response, values) => {
+      setOtpState({
+        challengeId: response.challenge_id,
+        email: response.email || values.ownerEmail,
+        verified: false,
+        values,
+      });
+      setOtpCode("");
+      setOtpError(null);
+      setResendCooldown(response.resend_after_seconds ?? 45);
+      toast.success(`A new verification code was sent to ${response.email || values.ownerEmail}.`);
+    },
+    onError: (err) => {
+      const message = apiErrorMessage(err, "Could not resend verification code.");
+      setOtpError(message);
+      toast.error(message);
+    },
+  });
+
+  const verifyAndCreateMutation = useMutation({
+    mutationFn: async (input: { state: OtpState; code: string }) => {
+      if (completedRef.current) {
+        throw new Error("Workspace creation is already complete.");
+      }
+      if (!input.state.verified) {
+        await verifyWorkspaceOtp({
+          challengeId: input.state.challengeId,
+          email: input.state.email,
+          otpCode: input.code,
+        });
+        setOtpState((prev) =>
+          prev && prev.challengeId === input.state.challengeId
+            ? { ...prev, verified: true }
+            : prev,
+        );
+      }
+      return startTrialWorkspace({
+        ...input.state.values,
+        otpChallengeId: input.state.challengeId,
+      });
+    },
     onSuccess: ({ session }) => {
+      completedRef.current = true;
       storeSession(session);
       toast.success(`Workspace created — welcome, ${session.user.full_name.split(" ")[0]}.`);
       router.replace("/app");
     },
     onError: (err) => {
-      const message =
-        apiErrorMessage(err, "Could not create the workspace. Please try again.");
+      const message = apiErrorMessage(
+        err,
+        "Could not verify the code or create the workspace. Please try again.",
+      );
+      setOtpError(message);
       toast.error(message);
     },
   });
 
+  const handleOtpSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!otpState || verifyAndCreateMutation.isPending || completedRef.current) return;
+    const cleaned = otpCode.replace(/\s+/g, "");
+    if (!/^[0-9]{6}$/.test(cleaned)) {
+      setOtpError("Enter the 6-digit verification code sent to your work email.");
+      return;
+    }
+    setOtpError(null);
+    verifyAndCreateMutation.mutate({ state: otpState, code: cleaned });
+  };
+
+  if (otpState) {
+    const busy = verifyAndCreateMutation.isPending || resendOtpMutation.isPending;
+    return (
+      <form
+        key="workspace-otp-form"
+        className="flex flex-col gap-4"
+        onSubmit={handleOtpSubmit}
+        noValidate
+        aria-label="Verify your work email"
+        data-testid="workspace-otp-step"
+      >
+        <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
+          <div className="flex items-start gap-3">
+            <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--color-brand-700)]" aria-hidden />
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-[var(--color-ink)]">
+                Verify your work email
+              </h2>
+              <p className="mt-1 text-sm text-[var(--color-mute)]">
+                Enter the 6-digit verification code sent to{" "}
+                <span className="font-medium text-[var(--color-ink)]">{otpState.email}</span> to
+                finish creating{" "}
+                <span className="font-medium text-[var(--color-ink)]">
+                  {otpState.values.companyName}
+                </span>
+                .
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <FieldGroup
+          id="workspace-otp-code"
+          label="6-digit verification code"
+          hint="Check your inbox (and spam folder). The code expires in 10 minutes."
+          error={otpError ?? undefined}
+        >
+          {({ invalid, describedBy }) => (
+            <Input
+              id="workspace-otp-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="123456"
+              value={otpCode}
+              disabled={busy}
+              aria-invalid={invalid || undefined}
+              aria-describedby={describedBy}
+              data-testid="workspace-otp-input"
+              onChange={(event) => {
+                const digitsOnly = event.target.value.replace(/[^0-9]/g, "").slice(0, 6);
+                setOtpCode(digitsOnly);
+                if (otpError) setOtpError(null);
+              }}
+            />
+          )}
+        </FieldGroup>
+
+        <Button
+          type="submit"
+          size="lg"
+          disabled={busy || otpCode.length !== 6}
+          className="mt-1 w-full"
+          data-testid="workspace-otp-verify"
+        >
+          {verifyAndCreateMutation.isPending ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Verifying & creating workspace…
+            </>
+          ) : (
+            "Verify & create workspace"
+          )}
+        </Button>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            data-testid="workspace-otp-back"
+            onClick={() => {
+              form.reset(otpState.values);
+              setOtpState(null);
+              setOtpCode("");
+              setOtpError(null);
+            }}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            Back / Edit details
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy || resendCooldown > 0}
+            data-testid="workspace-otp-resend"
+            onClick={() => resendOtpMutation.mutate(otpState.values)}
+          >
+            {resendOtpMutation.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : (
+              <RotateCw className="h-4 w-4" aria-hidden />
+            )}
+            {resendCooldown > 0 ? `Resend OTP (${resendCooldown}s)` : "Resend OTP"}
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
   return (
     <form
+      key="workspace-details-form"
       className="flex flex-col gap-4"
-      onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+      onSubmit={form.handleSubmit((values) => sendOtpMutation.mutate(values))}
       noValidate
       aria-label="Create workspace"
     >
@@ -188,21 +453,21 @@ export function NewWorkspaceForm() {
       <Button
         type="submit"
         size="lg"
-        disabled={mutation.isPending}
+        disabled={sendOtpMutation.isPending}
         className="mt-2 w-full"
         data-testid="new-workspace-submit"
       >
-        {mutation.isPending ? (
+        {sendOtpMutation.isPending ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin" /> Creating workspace…
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Sending verification code…
           </>
         ) : (
           "Create workspace"
         )}
       </Button>
       <p className="text-xs text-[var(--color-mute-2)]">
-        Starts a 14-day trial. No card needed. After 14 days the workspace stays
-        readable until a plan is activated.
+        We&apos;ll email a 6-digit verification code to confirm your work address before starting
+        your 14-day trial. No card needed.
       </p>
     </form>
   );

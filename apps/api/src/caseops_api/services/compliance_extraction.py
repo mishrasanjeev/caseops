@@ -14,6 +14,7 @@ from caseops_api.core.redaction import redact_provider_error
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     DocumentProcessingStatus,
+    LitigationIntelligenceReviewAction,
     Matter,
     MatterAttachment,
     MatterComplianceExtractionRun,
@@ -27,6 +28,7 @@ from caseops_api.db.models import (
     MatterDeadline,
     MatterDeadlineStatus,
     MatterProceedingConfidence,
+    MatterProceedingReviewStatus,
     MatterProceedingSignalType,
     MatterTask,
     MatterTaskPriority,
@@ -72,6 +74,7 @@ from caseops_api.services.notification_delivery import enqueue_notification_deli
 from caseops_api.services.proceeding_intelligence import (
     extract_imported_order_proceeding_intelligence,
     extract_order_signals_from_text,
+    find_matching_proceeding_signals_for_compliance_item,
 )
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_ai_policy import (
@@ -1134,6 +1137,18 @@ def run_compliance_extraction_for_attachment(
         source_text=source_text,
     )
     try:
+        if linked_order is not None:
+            try:
+                extract_imported_order_proceeding_intelligence(
+                    session,
+                    matter=matter,
+                    order=linked_order,
+                    actor_membership_id=actor_membership_id,
+                )
+            except (MatterNotOperationalError, ComplianceParticipantFenceError):
+                raise
+            except Exception:  # noqa: BLE001
+                pass
         created = _deterministic_items(
             session,
             run=run,
@@ -1365,6 +1380,14 @@ def update_compliance_item(
             detail="Unsupported compliance action.",
         )
     session.add(item)
+    _sync_proceeding_signals_from_compliance_item(
+        session,
+        context=context,
+        matter=matter,
+        item=item,
+        action=action,
+        reason=(str(changed.get("reason"))[:1000] if changed.get("reason") else None),
+    )
     record_from_context(
         session,
         context,
@@ -1382,6 +1405,63 @@ def update_compliance_item(
     session.commit()
     session.refresh(item)
     return item
+
+
+def _sync_proceeding_signals_from_compliance_item(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter: Matter,
+    item: MatterComplianceItem,
+    action: str,
+    reason: str | None,
+) -> None:
+    """Propagate a Compliance Review decision back to matching Proceeding Signals (BUG-109)."""
+    matched_signals = find_matching_proceeding_signals_for_compliance_item(
+        session,
+        item=item,
+    )
+    if not matched_signals:
+        return
+    now = _now()
+    mapped_action = "reject" if action == "reject" else "accept"
+    mapped_status = "rejected" if action == "reject" else "accepted"
+    for signal in matched_signals:
+        prev_status = signal.review_status
+        signal.review_status = MatterProceedingReviewStatus.REVIEWED
+        signal.updated_at = now
+        session.add(signal)
+        review_item_id = f"proceeding:{signal.id}"
+        existing_terminal = session.scalar(
+            select(LitigationIntelligenceReviewAction)
+            .where(
+                LitigationIntelligenceReviewAction.company_id == matter.company_id,
+                LitigationIntelligenceReviewAction.matter_id == matter.id,
+                LitigationIntelligenceReviewAction.item_type == "proceeding_signal",
+                LitigationIntelligenceReviewAction.item_id == review_item_id,
+                LitigationIntelligenceReviewAction.action.in_(
+                    ("mark_reviewed", "accept", "reject")
+                ),
+            )
+            .limit(1)
+        )
+        if existing_terminal is None:
+            session.add(
+                LitigationIntelligenceReviewAction(
+                    company_id=matter.company_id,
+                    matter_id=matter.id,
+                    item_type="proceeding_signal",
+                    item_id=review_item_id,
+                    source_type="matter_proceeding_signal",
+                    source_id=signal.id,
+                    action=mapped_action,
+                    note=reason,
+                    status_before=prev_status,
+                    status_after=mapped_status,
+                    actor_membership_id=context.membership.id,
+                    created_at=now,
+                )
+            )
 
 
 def retry_order_compliance_extraction(

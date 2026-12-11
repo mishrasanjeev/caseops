@@ -246,6 +246,7 @@ def test_client_actor_fk_precedes_real_offboarding_parent(
         portal.invited_by_membership_id = leaver if writer == "portal-inviter" else None
         seed.get(Client, fixture["client_id"]).created_by_membership_id = leaver
         if writer == "assign":
+            seed.get(Client, fixture["client_id"]).kyc_status = "verified"
             assignment = seed.scalar(
                 select(MatterClientAssignment).where(
                     MatterClientAssignment.matter_id == fixture["matter_id"],

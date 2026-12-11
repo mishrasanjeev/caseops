@@ -514,7 +514,13 @@ def test_wave4d_check_constraints_declared_and_match_enums() -> None:
         assert col.nullable is nullable, (table_name, col_name)
 
         enum_cls = _CHECK_CONSTRAINT_ENUM_MAP[(table_name, col_name)]
-        assert tuple(member.value for member in enum_cls) == allowed_values
+        enum_values = tuple(member.value for member in enum_cls)
+        if (table_name, col_name) == ("matter_invoices", "status"):
+            # Migration 20261210_0002 extended InvoiceStatus & ck_matter_invoices_status
+            # with 'rejected' after Wave 4D (20261212_0003).
+            assert set(enum_values) - set(allowed_values) == {"rejected"}
+        else:
+            assert enum_values == allowed_values
 
         matched = [
             ck
@@ -522,6 +528,10 @@ def test_wave4d_check_constraints_declared_and_match_enums() -> None:
             if isinstance(ck, sa.CheckConstraint) and ck.name == con_name
         ]
         assert len(matched) == 1, f"Missing CheckConstraint {con_name} on {table_name}"
+        if (table_name, col_name) == ("matter_invoices", "status"):
+            sql_text = str(matched[0].sqltext)
+            for value in enum_values:
+                assert f"'{value}'" in sql_text, (con_name, value, sql_text)
 
 
 def test_session_read_functions_and_orm_hygiene_invariants() -> None:
@@ -538,7 +548,7 @@ def test_session_read_functions_and_orm_hygiene_invariants() -> None:
         configure_mappers()
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
-    assert len(sorted_tables) == 377
+    assert len(sorted_tables) == 382
     assert orm_schema_fingerprint() == compiled.ORM_SCHEMA_FINGERPRINT
 
 

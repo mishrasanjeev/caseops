@@ -669,13 +669,26 @@ def test_wave3c_orm_metadata_zero_warnings_and_exact_54_composite_fks() -> None:
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
     assert len(sorted_tables) == len(Base.metadata.tables)
-    assert len(sorted_tables) == 377
+    assert len(sorted_tables) == 382
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 
-    # Verify _POSTGRES_LOCK_TABLES is strictly topologically ordered (parent before child).
-    topo_pos = {tbl.name: idx for idx, tbl in enumerate(sorted_tables)}
-    lock_positions = [topo_pos[name] for name in migration._POSTGRES_LOCK_TABLES]
-    assert lock_positions == sorted(lock_positions)
+    # Verify _POSTGRES_LOCK_TABLES is strictly topologically ordered (parent before child)
+    # for all non-use_alter FKs present at revision 20261212_0001 (excluding FKs added by
+    # later migration 20261210_0002).
+    later_fks = {("matter_invoices", "matter_outside_counsel_assignments")}
+    lock_pos = {name: idx for idx, name in enumerate(migration._POSTGRES_LOCK_TABLES)}
+    assert len(lock_pos) == len(migration._POSTGRES_LOCK_TABLES)
+    for child in migration._POSTGRES_LOCK_TABLES:
+        for fk in Base.metadata.tables[child].foreign_key_constraints:
+            parent = fk.referred_table.name
+            if (
+                fk.use_alter
+                or parent == child
+                or parent not in lock_pos
+                or (child, parent) in later_fks
+            ):
+                continue
+            assert lock_pos[parent] < lock_pos[child], (child, parent, fk.name)
 
     # Verify every Wave 3C composite FK is declared in Base.metadata with valid length <= 63,
     # and check single-col FK retention/removal by company_id nullability.
@@ -917,6 +930,9 @@ def test_wave3c_sqlite_pre_audit_fk_guard_trigger_preservation_and_downgrade(
             command.downgrade(config, PREVIOUS_REVISION)
         with engine.connect() as conn:
             assert conn.scalar(text("SELECT version_num FROM alembic_version")) == WAVE3C_REVISION
+
+        # Upgrade to head so live ORM models match the database before runtime checks.
+        command.upgrade(config, "head")
 
         # Live runtime FK enforcement + whole-firm cascade on the upgraded SQLite DB.
         _enforce_sqlite_fks(engine)

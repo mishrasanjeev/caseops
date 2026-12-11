@@ -1351,9 +1351,9 @@ export async function searchAuthorities(input: {
   query: string;
   mode?: AuthoritySearchMode;
   limit?: number;
-  // PG-110 (2026-05-01): pagination + language filter.
+  // PG-110 (2026-05-01) & BUG-087: pagination + full language filter.
   offset?: number;
-  language?: "en" | "any";
+  language?: string;
   // Judgments and orders under 3,000 characters are left out of a search
   // unless this is true (the server's default is false).
   includeShort?: boolean;

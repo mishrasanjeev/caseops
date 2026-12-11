@@ -6,11 +6,13 @@ import {
   Briefcase,
   Gavel,
   LibraryBig,
+  Search,
   ShieldCheck,
   Users,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useMemo, useState } from "react";
 
 import { OpenJudgmentLink } from "@/components/app/OpenJudgmentLink";
 import {
@@ -26,16 +28,19 @@ import {
 } from "@/components/ui/Card";
 import { CappedList } from "@/components/ui/CappedList";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchCourtProfile } from "@/lib/api/endpoints";
 import { forumLevelLabel } from "@/lib/display-labels";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDate } from "@/lib/dates";
 
 export default function CourtProfilePage() {
   const params = useParams<{ id: string }>();
   const courtId = params.id;
+  const [judgeSearch, setJudgeSearch] = useState("");
   // The judgment viewer reads authority text, which needs authorities:search;
   // a role without it is not offered a link the server would refuse.
   const canReadAuthorities = useCapability("authorities:search");
@@ -43,7 +48,25 @@ export default function CourtProfilePage() {
     queryKey: ["courts", courtId, "profile"],
     queryFn: () => fetchCourtProfile(courtId),
     enabled: Boolean(courtId),
+    staleTime: 5 * 60 * 1000,
   });
+
+  const normalizedJudgeSearch = judgeSearch.trim().toLowerCase();
+  const profileJudges = profileQuery.data?.judges ?? [];
+  const filteredJudges = useMemo(() => {
+    if (!normalizedJudgeSearch) return profileJudges;
+    return profileJudges.filter((judge) => {
+      const searchable = [
+        judge.honorific,
+        judge.full_name,
+        judge.current_position,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return searchable.includes(normalizedJudgeSearch);
+    });
+  }, [profileJudges, normalizedJudgeSearch]);
 
   if (profileQuery.isPending) {
     return (
@@ -103,58 +126,69 @@ export default function CourtProfilePage() {
         />
       </section>
 
-      {profile.analytics ? (
-        <Card data-testid="court-context-explorer">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4" aria-hidden /> Court Context Explorer
-            </CardTitle>
-            <CardDescription>{profile.analytics.disclaimer}</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-5">
-            <div className="grid gap-3 md:grid-cols-3">
-              <ContextStat
-                label="Source records reviewed"
-                value={profile.analytics.sample_size.toLocaleString()}
-              />
-              <ContextStat
-                label="Sample status"
-                value={profile.analytics.sample_size_label}
-              />
-              <ContextStat
-                label="Case list shown"
-                value={profile.analytics.case_list.length.toLocaleString()}
-              />
-            </div>
-
-            {profile.analytics.limitations.length > 0 ? (
-              <ul className="flex flex-col gap-1 text-xs text-[var(--color-mute)]">
-                {profile.analytics.limitations.map((item) => (
-                  <li key={item}>- {item}</li>
-                ))}
-              </ul>
-            ) : null}
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <CountList
-                title="Practice area counts"
-                items={profile.analytics.practice_area_counts}
-              />
-              <CountList
-                title="Act / statute counts"
-                items={profile.analytics.statute_counts}
-              />
-            </div>
-
-            <AuthorityCaseList
-              title="Source-backed case list"
-              items={profile.analytics.case_list}
-              cap={6}
-              viewerFrom={canReadAuthorities ? viewerFrom : null}
+      <Card data-testid="court-context-explorer">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4" aria-hidden /> Court Context Explorer
+          </CardTitle>
+          <CardDescription>
+            {profile.analytics?.disclaimer ??
+              "Descriptive historical context from indexed source records only; not legal advice, not a forecast, and not a forum-selection recommendation."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-5">
+          <div className="grid gap-3 md:grid-cols-3">
+            <ContextStat
+              label="Source records reviewed"
+              value={(profile.analytics?.sample_size ?? 0).toLocaleString()}
             />
-          </CardContent>
-        </Card>
-      ) : null}
+            <ContextStat
+              label="Sample status"
+              value={profile.analytics?.sample_size_label ?? "insufficient"}
+            />
+            <ContextStat
+              label="Case list shown"
+              value={(profile.analytics?.case_list.length ?? 0).toLocaleString()}
+            />
+          </div>
+
+          {!profile.analytics || profile.analytics.sample_size === 0 ? (
+            <EmptyState
+              icon={LibraryBig}
+              title="No indexed court context yet"
+              description="No source records have been indexed for this court yet. Descriptive counts and source-backed decisions will appear here once authorities are indexed."
+            />
+          ) : (
+            <>
+              {profile.analytics.limitations.length > 0 ? (
+                <ul className="flex flex-col gap-1 text-xs text-[var(--color-mute)]">
+                  {profile.analytics.limitations.map((item) => (
+                    <li key={item}>- {item}</li>
+                  ))}
+                </ul>
+              ) : null}
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <CountList
+                  title="Practice area counts"
+                  items={profile.analytics.practice_area_counts}
+                />
+                <CountList
+                  title="Act / statute counts"
+                  items={profile.analytics.statute_counts}
+                />
+              </div>
+
+              <AuthorityCaseList
+                title="Source-backed case list"
+                items={profile.analytics.case_list}
+                cap={6}
+                viewerFrom={canReadAuthorities ? viewerFrom : null}
+              />
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
@@ -172,31 +206,57 @@ export default function CourtProfilePage() {
                 description="The registry hasn't catalogued judges for this court yet."
               />
             ) : (
-              <ul className="divide-y divide-[var(--color-line-2)]">
-                {profile.judges.map((judge) => (
-                  <li key={judge.id} className="py-2.5">
-                    <Link
-                      href={`/app/courts/judges/${judge.id}`}
-                      className="block hover:text-[var(--color-brand-600)]"
-                    >
-                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                        <div className="text-sm font-medium text-[var(--color-ink)] hover:underline">
-                          {judge.honorific ? `${judge.honorific} ` : ""}
-                          {judge.full_name}
-                        </div>
-                        <span className="shrink-0 text-xs tabular text-[var(--color-mute)]">
-                          {(judge.mapped_authority_count ?? 0).toLocaleString()} mapped
-                        </span>
-                      </div>
-                      {judge.current_position ? (
-                        <div className="text-xs text-[var(--color-mute)]">
-                          {judge.current_position}
-                        </div>
-                      ) : null}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              <div className="flex flex-col gap-3">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-mute)]"
+                    aria-hidden
+                  />
+                  <Input
+                    value={judgeSearch}
+                    onChange={(event) => setJudgeSearch(event.target.value)}
+                    placeholder="Search judges by name..."
+                    aria-label="Search judges by name"
+                    data-testid="court-judges-search"
+                    className="pl-9"
+                  />
+                </div>
+                {filteredJudges.length === 0 ? (
+                  <p
+                    className="py-6 text-center text-sm text-[var(--color-mute)]"
+                    role="status"
+                    data-testid="court-judges-empty"
+                  >
+                    No matching judges found
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-[var(--color-line-2)]">
+                    {filteredJudges.map((judge) => (
+                      <li key={judge.id} className="py-2.5">
+                        <Link
+                          href={`/app/courts/judges/${judge.id}`}
+                          className="block hover:text-[var(--color-brand-600)]"
+                        >
+                          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                            <div className="text-sm font-medium text-[var(--color-ink)] hover:underline">
+                              {judge.honorific ? `${judge.honorific} ` : ""}
+                              {judge.full_name}
+                            </div>
+                            <span className="shrink-0 text-xs tabular text-[var(--color-mute)]">
+                              {(judge.mapped_authority_count ?? 0).toLocaleString()} mapped
+                            </span>
+                          </div>
+                          {judge.current_position ? (
+                            <div className="text-xs text-[var(--color-mute)]">
+                              {judge.current_position}
+                            </div>
+                          ) : null}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </CardContent>
         </Card>
@@ -227,7 +287,7 @@ export default function CourtProfilePage() {
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                       {authority.decision_date ? (
-                        <span>{authority.decision_date}</span>
+                        <span>{formatLegalDate(authority.decision_date)}</span>
                       ) : null}
                       {authority.case_reference ? (
                         <span className="font-mono">· {authority.case_reference}</span>
@@ -384,7 +444,7 @@ function AuthorityCaseList({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                 {authority.decision_date ? (
-                  <span>{authority.decision_date}</span>
+                  <span>{formatLegalDate(authority.decision_date)}</span>
                 ) : null}
                 <span>{authority.practice_area}</span>
                 {authority.case_reference ? (

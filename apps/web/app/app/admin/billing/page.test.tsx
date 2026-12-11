@@ -210,4 +210,14 @@ describe("TenantBillingPage", () => {
     expect(screen.getByRole("dialog")).toHaveAttribute("data-source", "/api/billing/invoices/inv-1/download");
     expect(fetchMock.mock.calls.filter(([input]) => String(input).includes("/download")).length).toBe(downloadsBefore);
   });
+
+  it("BUG-091 omits the Public pricing button while keeping Usage report navigation", async () => {
+    renderWithQuery(<TenantBillingPage />);
+    expect(await screen.findByRole("link", { name: /Usage report/i })).toHaveAttribute(
+      "href",
+      "/app/admin/billing/usage",
+    );
+    expect(screen.queryByRole("link", { name: /Public pricing/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Public pricing/i)).not.toBeInTheDocument();
+  });
 });

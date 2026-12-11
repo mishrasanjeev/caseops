@@ -353,7 +353,7 @@ def test_sqlite_backwards_compatibility_for_all_four_tables(
     config = _alembic_config(engine, monkeypatch)
     embedder = _FixedAxisEmbedder(dims=1024)
     try:
-        command.upgrade(config, TARGET_REVISION)
+        command.upgrade(config, "head")
 
         with Session(engine) as session:
             assert private_retrieval.has_private_projection_pgvector(session) is False
@@ -610,6 +610,16 @@ def test_pg17_migration_schema_constraint_hnsw_and_historical_guard(
                 )
                 assert "embedding_vector IS NULL" in str(constraint_def)
 
+            # Downgrade from TARGET_REVISION refuses before any DDL.
+            with pytest.raises(RuntimeError, match="restore-forward only"):
+                command.downgrade(config, PARENT_REVISION)
+            with engine.connect() as conn:
+                version = conn.scalar(text("SELECT version_num FROM alembic_version"))
+                assert version == TARGET_REVISION
+
+            # Upgrade to head so live ORM models match the database before runtime checks.
+            command.upgrade(config, "head")
+
             # Prove ck_private_projection_tombstone_shape rejects a tombstoned row with
             # a non-null embedding_vector.
             with Session(engine) as session:
@@ -648,13 +658,6 @@ def test_pg17_migration_schema_constraint_hnsw_and_historical_guard(
                         },
                     )
                 session.rollback()
-
-            # Downgrade refuses before any DDL.
-            with pytest.raises(RuntimeError, match="restore-forward only"):
-                command.downgrade(config, PARENT_REVISION)
-            with engine.connect() as conn:
-                version = conn.scalar(text("SELECT version_num FROM alembic_version"))
-                assert version == TARGET_REVISION
         finally:
             clear_engine_cache()
 

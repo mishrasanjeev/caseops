@@ -246,11 +246,6 @@
       "class": "provider-callback",
       "reason": "Called by the provider, not by a screen."
     },
-    "PATCH /api/mailbox/inbound-events/{event_id}": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
     "POST /api/mailbox/inbound/webhook": {
       "class": "provider-callback",
       "reason": "Called by the provider, not by a screen."
@@ -369,6 +364,14 @@
       "class": "user-facing-gap",
       "reason": "Writes data a user may need; no screen calls it yet.",
       "ledger": "EH-UI-PARITY-01"
+    },
+    "POST /api/outside-counsel/tasks/check-overdue": {
+      "class": "operations-tooling",
+      "reason": "Scheduled/operator sweep emitting overdue outside-counsel task notifications per Outside Counsel Enhancement §12."
+    },
+    "PATCH /api/portal/oc/matters/{matter_id}/tasks/{task_id}/status": {
+      "class": "operations-tooling",
+      "reason": "Server-side enforcement endpoint rejecting direct counsel completion attempts with HTTP 403; the portal UI intentionally omits manual completion controls per Outside Counsel Enhancement §4 and §6."
     },
     "POST /api/private-retrieval/search": {
       "class": "user-facing-gap",

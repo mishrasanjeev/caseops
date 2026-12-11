@@ -64,7 +64,7 @@ async function createMatter(
   token: string,
   code: string,
   opposingParty: string,
-): Promise<string> {
+): Promise<{ id: string; status: string }> {
   const response = await api.post(`${apiBaseUrl}/api/matters/`, {
     headers: { Authorization: `Bearer ${token}` },
     data: {
@@ -80,7 +80,7 @@ async function createMatter(
     },
   });
   await expectOk(response, "create matter");
-  return ((await response.json()) as { id: string }).id;
+  return (await response.json()) as { id: string; status: string };
 }
 
 test.describe("Hari 2026-07-07 conflict-check bug regressions", () => {
@@ -90,63 +90,81 @@ test.describe("Hari 2026-07-07 conflict-check bug regressions", () => {
     page,
   }) => {
     const api = await request.newContext();
-    const slug = unique("hari-0707");
-    const { token, ownerEmail } = await bootstrap(api, slug);
-    const existingClient = unique("Conflict Probe Client");
-    await createClient(api, token, existingClient);
-    const matterId = await createMatter(
-      api,
-      token,
-      unique("H0707").toUpperCase(),
-      existingClient,
-    );
-    await api.dispose();
+    try {
+      const slug = unique("hari-0707");
+      const { token, ownerEmail } = await bootstrap(api, slug);
+      const existingClient = unique("Conflict Probe Client");
+      await createClient(api, token, existingClient);
+      const createdMatter = await createMatter(
+        api,
+        token,
+        unique("H0707").toUpperCase(),
+        existingClient,
+      );
+      const matterId = createdMatter.id;
+      // Policy A2 (BUG-019): adverse match on creation auto-runs the conflict
+      // scan and places the matter on conflict hold pending Partner/Admin/Owner review.
+      expect(createdMatter.status).toBe("on_hold");
 
-    await signIn(page, slug, ownerEmail);
-    await page.goto(`/app/matters/${matterId}`);
+      await signIn(page, slug, ownerEmail);
+      await page.goto(`/app/matters/${matterId}`);
 
-    const conflictCard = page.getByTestId("matter-conflict-card");
-    await expect(conflictCard).toBeVisible();
-    await expect(conflictCard).toContainText("No conflict check has been run yet.");
+      const conflictCard = page.getByTestId("matter-conflict-card");
+      await expect(conflictCard).toBeVisible();
+      await expect(conflictCard.getByTestId("conflict-hold-banner")).toBeVisible();
+      await expect(conflictCard.getByTestId("conflict-status-pending")).toBeVisible();
+      await expect(conflictCard).toContainText(existingClient);
+      await expect(conflictCard).toContainText("client");
 
-    await conflictCard.getByTestId("conflict-run-open").click();
-    await page.getByTestId("conflict-run-opposing").fill(existingClient);
-    const runResponse = page.waitForResponse(
-      (response) =>
-        response.url().includes(`/api/matters/${matterId}/conflict-checks`) &&
-        response.request().method() === "POST",
-    );
-    await page.getByTestId("conflict-run-submit").click();
-    expect((await runResponse).status()).toBe(200);
-    await expect(conflictCard.getByTestId("conflict-status-pending")).toBeVisible();
-    await expect(conflictCard).toContainText(existingClient);
-    await expect(conflictCard).toContainText("client");
+      // Manual conflict scan remains usable on the conflict-held matter.
+      await conflictCard.getByTestId("conflict-run-open").click();
+      await page.getByTestId("conflict-run-opposing").fill(existingClient);
+      const runResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes(`/api/matters/${matterId}/conflict-checks`) &&
+          response.request().method() === "POST",
+      );
+      await page.getByTestId("conflict-run-submit").click();
+      expect((await runResponse).status()).toBe(200);
+      await expect(conflictCard.getByTestId("conflict-status-pending")).toBeVisible();
+      await expect(conflictCard).toContainText(existingClient);
+      await expect(conflictCard).toContainText("client");
 
-    await page.getByTestId("matter-edit-open").click();
-    await page.getByTestId("matter-edit-status").selectOption("active");
-    await expect(page.getByTestId("matter-edit-active-conflict-hint")).toHaveCount(0);
+      // Direct activation via matter edit is blocked with 409 while on conflict hold.
+      await page.getByTestId("matter-edit-open").click();
+      await page.getByTestId("matter-edit-status").selectOption("active");
+      await expect(page.getByTestId("matter-edit-active-conflict-hint")).toHaveCount(0);
 
-    const activation = page.waitForResponse(
-      (response) =>
-        response.url().endsWith(`/api/matters/${matterId}`) &&
-        response.request().method() === "PATCH",
-    );
-    await page.getByTestId("matter-edit-save").click();
-    const activationResponse = await activation;
-    expect(activationResponse.status()).toBe(200);
-    expect(((await activationResponse.json()) as { status: string }).status).toBe(
-      "active",
-    );
-    await expect(page.getByTestId("matter-edit-form")).toBeHidden();
-    await expect(page.getByTestId("matter-edit-conflict-gate")).toHaveCount(0);
+      const blockedActivation = page.waitForResponse(
+        (response) =>
+          response.url().endsWith(`/api/matters/${matterId}`) &&
+          response.request().method() === "PATCH",
+      );
+      await page.getByTestId("matter-edit-save").click();
+      const blockedResponse = await blockedActivation;
+      expect(blockedResponse.status()).toBe(409);
+      await page.getByTestId("matter-edit-open").click();
+      await expect(page.getByTestId("matter-edit-form")).toBeHidden();
 
-    const clearResponse = page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/conflict-checks/") &&
-        response.request().method() === "PATCH",
-    );
-    await conflictCard.getByTestId("conflict-resolve-clear").click();
-    expect((await clearResponse).status()).toBe(200);
-    await expect(conflictCard.getByTestId("conflict-status-cleared")).toBeVisible();
+      // Owner clearance resolves the conflict hold and transitions the matter to active.
+      const clearResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes("/api/conflict-checks/") &&
+          response.request().method() === "PATCH",
+      );
+      await conflictCard.getByTestId("conflict-resolve-clear").click();
+      expect((await clearResponse).status()).toBe(200);
+      await expect(conflictCard.getByTestId("conflict-status-cleared")).toBeVisible();
+      await expect(conflictCard.getByTestId("conflict-hold-banner")).toHaveCount(0);
+
+      const refreshed = await api.get(`${apiBaseUrl}/api/matters/${matterId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      await expectOk(refreshed, "read cleared matter");
+      expect(((await refreshed.json()) as { status: string }).status).toBe("active");
+      await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
+    } finally {
+      await api.dispose();
+    }
   });
 });

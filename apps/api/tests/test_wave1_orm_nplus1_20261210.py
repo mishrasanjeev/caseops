@@ -1339,6 +1339,13 @@ def test_clients_server_side_search_and_limit_with_wall_isolation(
 
     # Link walled_client to a walled matter so member cannot see it.
     walled_matter = _create_matter(client, owner_token, code="W1-CL-WALL", title="Secret Deal")
+    with get_session_factory()() as session:
+        from caseops_api.db.models import Client
+
+        row = session.get(Client, walled_client["id"])
+        assert row is not None
+        row.kyc_status = "verified"
+        session.commit()
     link_resp = client.post(
         f"/api/matters/{walled_matter['id']}/clients",
         headers=auth_headers(owner_token),

@@ -144,7 +144,7 @@ def test_client_kyc_http_current_actor_revocation_is_preserved(
     assert rejected.status_code == (401 if revocation == "session" else 403), rejected.text
     with factory() as session:
         saved = session.get(Client, client_id)
-        assert saved.kyc_status == "not_required"
+        assert saved.kyc_status == "required"
         assert saved.kyc_submitted_at is None
 
 

@@ -222,7 +222,8 @@ test("[local-only] the Cause list opens with tomorrow's list already shown", asy
   await expect(main.getByRole("cell", { name: title })).toBeVisible();
 
   // Changing a filter clears it, and it waits for Preview as before.
-  await main.getByLabel("Court", { exact: true }).fill("Delhi High Court");
+  await expect(main.getByTestId("cause-list-forum-high-court")).toHaveValue("hc:delhi");
+  await main.getByTestId("cause-list-apply-court-filter").click();
   await expect(main.getByText("No preview yet")).toBeVisible();
   await expect(main.getByRole("cell", { name: title })).toHaveCount(0);
   const previewed = page.waitForResponse((response) => {
@@ -249,7 +250,7 @@ test("[local-only] Admin matter billing takes tax rates as percentages and store
 
   await page.getByLabel("GSTIN").fill("07ABCDE1234F1Z5");
   await page.getByLabel("PAN").fill("ABCDE1234F");
-  await page.getByLabel("Place of supply").fill("Delhi");
+  await page.getByRole("combobox", { name: "Place of supply", exact: true }).selectOption("Delhi");
   await page.getByLabel("Default SAC/HSN").fill("9982");
   await page.getByLabel("CGST (%)").fill("2.5");
   await page.getByLabel("SGST (%)").fill("2.5");

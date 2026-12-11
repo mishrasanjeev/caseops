@@ -47,6 +47,7 @@ function BreakdownTable({
   title: string;
   rows: BillingUsageBreakdownRow[];
 }) {
+  const sectionKey = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return (
     <Card>
       <CardHeader>
@@ -54,9 +55,12 @@ function BreakdownTable({
         <CardDescription>Quantities and AI credits only.</CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
+        <div
+          className="max-h-[21rem] overflow-x-auto overflow-y-auto overscroll-contain scrollbar-none"
+          data-testid={`usage-section-scroll-${sectionKey}`}
+        >
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="sticky top-0 z-10 border-b border-[var(--color-line)] bg-[var(--color-surface,white)] text-xs uppercase text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Label</th>
                 <th className="py-2 pr-4">Quantity</th>
@@ -128,9 +132,12 @@ function ProviderSpendTable({ rows }: { rows: BillingProviderSpendRow[] }) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="overflow-x-auto">
+        <div
+          className="max-h-[21rem] overflow-x-auto overflow-y-auto overscroll-contain scrollbar-none"
+          data-testid="usage-section-scroll-paid-legal-data-providers"
+        >
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="sticky top-0 z-10 border-b border-[var(--color-line)] bg-[var(--color-surface,white)] text-xs uppercase text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Provider</th>
                 <th className="py-2 pr-4">Estimated provider spend</th>

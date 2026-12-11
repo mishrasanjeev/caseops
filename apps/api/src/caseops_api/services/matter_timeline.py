@@ -37,7 +37,7 @@ from caseops_api.schemas.matters import (
 )
 from caseops_api.services.matter_access import assert_access, can_access_ip_docket
 from caseops_api.services.session_context import SessionContext
-from caseops_api.services.tenant_time import record_today
+from caseops_api.services.tenant_time import company_today, record_today
 
 TimelineEventKind = Literal[
     "hearing",
@@ -171,11 +171,12 @@ def build_matter_timeline(
     per_source_limit = _clamp_source_limit(source_limit)
     events: list[TimelineEvent] = []
     if "hearing" in active_types:
+        today = company_today(context.company) if context is not None else record_today(matter)
         events.extend(
             _events_from_hearings(
                 session=session,
                 matter_id=matter.id,
-                today=record_today(matter),
+                today=today,
                 sort=sort,
                 from_date=from_date,
                 to_date=to_date,
@@ -472,26 +473,34 @@ def _events_from_hearings(
         summary = ". ".join(pieces)
         if row.outcome_note:
             summary = f"{summary} - {row.outcome_note}"
-        badges = []
-        if row.status == "completed":
+        badges: list[str] = []
+        if row.status == "cancelled":
+            effective_status = "cancelled"
+            category = "cancelled"
+            badges.append("cancelled")
+        elif row.status == "completed" or row.hearing_on < today:
+            effective_status = "completed"
+            category = "completed"
             badges.append("completed")
-        elif row.hearing_on >= today:
-            badges.append("upcoming")
         else:
-            badges.append("past")
+            effective_status = row.status
+            category = "upcoming"
+            badges.append("upcoming")
         out.append(
             TimelineEvent(
                 event_date=row.hearing_on,
                 kind="hearing",
                 title=row.purpose or "Hearing",
                 summary=summary,
-                status=row.status,
+                status=effective_status,
                 source_ref_id=row.id,
                 source_type="matter_hearing",
                 badges=badges,
                 extra={
                     "forum": row.forum_name,
                     "judge_name": row.judge_name,
+                    "category": category,
+                    "original_status": row.status,
                 },
             )
         )

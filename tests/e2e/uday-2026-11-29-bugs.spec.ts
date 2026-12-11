@@ -221,7 +221,12 @@ test("row 3: tags are created on a matter and filter the Matters list by one or 
 
   async function addTag(matter: MatterRow, name: string) {
     await page.goto(`${rt.web.origin}/app/matters/${matter.id}`);
-    const section = page.getByTestId("matter-tags-section");
+    // BUG-029: Overview displays read-only tags; tag management lives inside Edit Matter.
+    await expect(page.getByTestId("matter-tags-section")).toBeVisible();
+    await page.getByTestId("matter-edit-open").click();
+    const editForm = page.getByTestId("matter-edit-form");
+    await expect(editForm).toBeVisible();
+    const section = editForm.getByTestId("matter-tags-section");
     await expect(section).toBeVisible();
     const chips = section.getByRole("list", { name: "Tags on this matter" });
     // Retained production state from an interrupted run is removed first.
@@ -300,10 +305,13 @@ test("row 3: tags are created on a matter and filter the Matters list by one or 
   // Removing the tags restores the fixture for the next run and proves removal.
   for (const [matter, name] of [[matterA, tagNames[0]], [matterB, tagNames[1]]] as const) {
     await page.goto(`${rt.web.origin}/app/matters/${matter.id}`);
+    await page.getByTestId("matter-edit-open").click();
+    const editForm = page.getByTestId("matter-edit-form");
+    await expect(editForm).toBeVisible();
     const removed = page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/tags/"));
-    await page.getByRole("button", { name: `Remove tag ${name}` }).click();
+    await editForm.getByRole("button", { name: `Remove tag ${name}` }).click();
     expect((await removed).status()).toBe(204);
-    await expect(page.getByRole("button", { name: `Remove tag ${name}` })).toHaveCount(0);
+    await expect(editForm.getByRole("button", { name: `Remove tag ${name}` })).toHaveCount(0);
   }
   expect((await readMatter(request, rt, matterA.id)).tags.map((t) => t.name)).not.toContain(tagNames[0]);
   test.info().annotations.push({ type: "run", description: run });

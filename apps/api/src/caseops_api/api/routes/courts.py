@@ -202,7 +202,12 @@ def get_court_profile(
     context: CurrentContext,
     session: DbSession,
 ) -> CourtProfileResponse:
-    return build_court_profile(session, company_id=context.company.id, court_id=court_id)
+    return build_court_profile(
+        session,
+        company_id=context.company.id,
+        court_id=court_id,
+        context=context,
+    )
 
 
 __all__ = [

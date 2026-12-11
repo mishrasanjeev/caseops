@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   analyzeAffidavitIntelligenceMock,
+  completeMatterHearingMock,
+  createValidatedCourtOrderAndExtractMock,
   fetchMockHearingReadinessMock,
   completeMockHearingMock,
   fetchCalendarSyncStatusMock,
@@ -22,11 +24,14 @@ const {
   submitMockHearingResponseMock,
   syncHearingToOutlookMock,
   updateMatterComplianceItemMock,
+  updateMatterHearingDetailsMock,
   updateMatterHearingMock,
   workspaceData,
   useCapabilityMock,
 } = vi.hoisted(() => ({
   analyzeAffidavitIntelligenceMock: vi.fn(),
+  completeMatterHearingMock: vi.fn(),
+  createValidatedCourtOrderAndExtractMock: vi.fn(),
   fetchMockHearingReadinessMock: vi.fn(),
   completeMockHearingMock: vi.fn(),
   fetchCalendarSyncStatusMock: vi.fn(),
@@ -43,6 +48,7 @@ const {
   submitMockHearingResponseMock: vi.fn(),
   syncHearingToOutlookMock: vi.fn(),
   updateMatterComplianceItemMock: vi.fn(),
+  updateMatterHearingDetailsMock: vi.fn(),
   updateMatterHearingMock: vi.fn(),
   workspaceData: {
     current: {
@@ -66,12 +72,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   fetchMockHearingReadiness: fetchMockHearingReadinessMock,
   completeMockHearing: completeMockHearingMock,
   createMatterHearing: vi.fn(),
-  // ScheduleHearingDialog reads workspace phone-channel enablement.
   fetchNotificationPreferences: vi.fn().mockResolvedValue({ tenant: { channels: {} } }),
-  // BUG-032 (Hari 2026-05-09): AddCourtOrderDialog (mounted on the
-  // Orders-on-file card) imports these. Mock so the page renders
-  // without hitting real fetch; the API-call shape is asserted in
-  // the dedicated BUG-032 test below.
   createMatterCourtOrder: vi.fn().mockResolvedValue({ id: "order-new" }),
   uploadMatterAttachment: vi.fn().mockResolvedValue({ id: "att-new" }),
   decideNextHearingSuggestion: decideNextHearingSuggestionMock,
@@ -90,6 +91,12 @@ vi.mock("@/lib/api/endpoints", () => ({
   syncHearingToOutlook: syncHearingToOutlookMock,
   updateMatterComplianceItem: updateMatterComplianceItemMock,
   updateMatterHearing: updateMatterHearingMock,
+}));
+
+vi.mock("@/lib/api/matter-workflows", () => ({
+  completeMatterHearing: completeMatterHearingMock,
+  createValidatedCourtOrderAndExtract: createValidatedCourtOrderAndExtractMock,
+  updateMatterHearingDetails: updateMatterHearingDetailsMock,
 }));
 
 vi.mock("@/lib/use-matter-workspace", () => ({
@@ -312,12 +319,22 @@ describe("MatterHearingsPage", () => {
     syncHearingToOutlookMock.mockReset();
     updateMatterComplianceItemMock.mockReset();
     updateMatterHearingMock.mockReset();
+    updateMatterHearingDetailsMock.mockReset();
+    completeMatterHearingMock.mockReset();
+    createValidatedCourtOrderAndExtractMock.mockReset();
     decideNextHearingSuggestionMock.mockResolvedValue({
       history: [],
       suggestions: [],
     });
     updateMatterComplianceItemMock.mockResolvedValue({});
     updateMatterHearingMock.mockResolvedValue({});
+    updateMatterHearingDetailsMock.mockResolvedValue({ id: "h-1", status: "scheduled" });
+    completeMatterHearingMock.mockResolvedValue({ id: "h-1", status: "completed" });
+    createValidatedCourtOrderAndExtractMock.mockResolvedValue({
+      order: { id: "order-new" },
+      proceeding_signals_count: 1,
+      compliance_items_count: 0,
+    });
     retryMatterAttachmentMock.mockResolvedValue({ id: "att-order" });
     fetchMatterComplianceMock.mockResolvedValue({ runs: [], items: [] });
     fetchNextHearingHistoryMock.mockResolvedValue({ history: [], suggestions: [] });
@@ -433,7 +450,7 @@ describe("MatterHearingsPage", () => {
       hearings: [
         {
           id: "h-sync",
-          hearing_on: "2026-06-10",
+          hearing_on: "2028-06-10",
           purpose: "Arguments",
           status: "scheduled",
         },
@@ -524,7 +541,7 @@ describe("MatterHearingsPage", () => {
       workspaceData.current = {
         ...(workspaceData.current as { matter: unknown }),
         hearings: [
-          { id: "h-cal", hearing_on: "2026-06-10", purpose: "Arguments", status: "scheduled" },
+          { id: "h-cal", hearing_on: "2028-06-10", purpose: "Arguments", status: "scheduled" },
         ],
         court_orders: [],
         cause_list_entries: [],
@@ -666,7 +683,7 @@ describe("MatterHearingsPage", () => {
       hearings: [
         {
           id: "h-noconn",
-          hearing_on: "2026-06-10",
+          hearing_on: "2028-06-10",
           purpose: "Arguments",
           status: "scheduled",
         },
@@ -709,7 +726,7 @@ describe("MatterHearingsPage", () => {
       hearings: [
         {
           id: "h-upcoming",
-          hearing_on: "2026-06-10",
+          hearing_on: "2028-06-10",
           purpose: "Arguments",
           status: "scheduled",
         },
@@ -803,13 +820,13 @@ describe("MatterHearingsPage", () => {
       hearings: [
         {
           id: "h-active",
-          hearing_on: "2026-06-10",
+          hearing_on: "2028-06-10",
           purpose: "Active arguments",
           status: "scheduled",
         },
         {
           id: "h-cancelled",
-          hearing_on: "2026-06-12",
+          hearing_on: "2028-06-12",
           purpose: "Cancelled mention",
           status: "cancelled",
           outcome_note: "Court removed the listing.",
@@ -1038,7 +1055,7 @@ describe("MatterHearingsPage", () => {
     expect(await screen.findByText("Proceeding intelligence")).toBeInTheDocument();
     expect(await screen.findByText("Reply / affidavit deadline")).toBeInTheDocument();
     expect(screen.getByText(/Respondent shall file reply affidavit/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Due (20 May 2026|May 20, 2026)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Due 20-05-2026/)).toBeInTheDocument();
     expect(screen.getByText(/Human review/i)).toBeInTheDocument();
     expect(screen.getAllByText(/not legal advice/i).length).toBeGreaterThan(0);
     expect(screen.getByText("Linked task/deadline")).toBeInTheDocument();
@@ -1720,5 +1737,232 @@ describe("MatterHearingsPage", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("BUG-024/025/032: renders Edit/Mark completed buttons, collapses duplicate reminder timestamps with channels, and moves past scheduled hearings to Completed", async () => {
+    useCapabilityMock.mockImplementation((cap: string) => cap === "matters:write");
+    workspaceData.current = {
+      ...(workspaceData.current as object),
+      hearings: [
+        {
+          id: "h-future",
+          hearing_on: "2028-11-15",
+          forum_name: "Delhi High Court",
+          judge_name: "Justice A. Rao",
+          purpose: "Final arguments",
+          status: "scheduled",
+        },
+        {
+          id: "h-past-scheduled",
+          hearing_on: "2024-03-10",
+          forum_name: "Delhi High Court",
+          purpose: "Past unclosed listing",
+          status: "scheduled",
+        },
+      ],
+      court_orders: [],
+      cause_list_entries: [],
+    };
+    listMatterRemindersMock.mockResolvedValue({
+      matter_id: "m1",
+      reminders: [
+        {
+          id: "rem-email",
+          hearing_id: "h-future",
+          recipient_email: "counsel@firm.example",
+          channel: "email",
+          status: "queued",
+          scheduled_for: "2028-11-14T12:30:00Z",
+          sent_at: null,
+          delivered_at: null,
+          last_error: null,
+          attempts: 0,
+        },
+        {
+          id: "rem-inapp",
+          hearing_id: "h-future",
+          recipient_email: null,
+          channel: "in_app",
+          status: "queued",
+          scheduled_for: "2028-11-14T12:30:00Z",
+          sent_at: null,
+          delivered_at: null,
+          last_error: null,
+          attempts: 0,
+        },
+      ],
+    });
+
+    const user = userEvent.setup();
+    render(withClient(<MatterHearingsPage />));
+
+    expect(screen.getByTestId("upcoming-hearing-h-future")).toBeInTheDocument();
+    expect(screen.getByTestId("completed-hearing-h-past-scheduled")).toBeInTheDocument();
+
+    // BUG-032: 2 same-timestamp channels collapse to 1 pill with both channels labeled
+    const pills = await screen.findAllByTestId("hearing-reminder-pill");
+    expect(pills).toHaveLength(1);
+    expect(pills[0]).toHaveTextContent(/Email & In-app/);
+
+    // BUG-025: Edit modal
+    await user.click(screen.getByTestId("hearing-edit-h-future"));
+    expect(await screen.findByTestId("edit-hearing-dialog")).toBeInTheDocument();
+    await user.clear(screen.getByTestId("edit-hearing-purpose"));
+    await user.type(screen.getByTestId("edit-hearing-purpose"), "Amended final arguments");
+    await user.click(screen.getByTestId("edit-hearing-submit"));
+    await waitFor(() =>
+      expect(updateMatterHearingDetailsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          matterId: "m1",
+          hearingId: "h-future",
+          purpose: "Amended final arguments",
+        }),
+      ),
+    );
+
+    // BUG-025: Mark completed
+    await user.click(screen.getByTestId("hearing-complete-h-future"));
+    await waitFor(() =>
+      expect(completeMatterHearingMock).toHaveBeenCalledWith({
+        matterId: "m1",
+        hearingId: "h-future",
+      }),
+    );
+  });
+
+  it("BUG-033/036/037/105/109: validates manual order creation, hides edited compliance Confirm/Reject buttons, uses non-timeline source links, and submits elapsedSeconds", async () => {
+    useCapabilityMock.mockImplementation((cap: string) => cap === "hearing_packs:generate");
+    workspaceData.current = {
+      ...(workspaceData.current as object),
+      hearings: [],
+      court_orders: [
+        {
+          id: "o-manual",
+          title: "Manual Stay Order",
+          order_date: "2026-08-12",
+          summary: "Interim stay continued till next listing date.",
+          order_attachment_id: null,
+        },
+      ],
+      cause_list_entries: [],
+    };
+    fetchMatterComplianceMock.mockResolvedValue({
+      runs: [],
+      items: [
+        {
+          id: "comp-edited",
+          company_id: "c1",
+          matter_id: "m1",
+          court_order_id: "o-manual",
+          attachment_id: null,
+          extraction_run_id: "run-1",
+          description: "Edited compliance direction",
+          responsible_party: "Counsel",
+          due_on: "2026-09-01",
+          source_snippet: "File compliance affidavit.",
+          confidence_label: "high",
+          status: "pending",
+          review_status: "edited",
+          dedupe_key: "k1",
+          created_at: "2026-08-12T10:00:00Z",
+          updated_at: "2026-08-12T10:00:00Z",
+        },
+      ],
+    });
+    fetchProceedingIntelligenceMock.mockResolvedValue({
+      matter_id: "m1",
+      generated_at: "2026-08-12T10:00:00Z",
+      disclaimer: "Proceeding intelligence is source-backed, not legal advice.",
+      orders: [
+        {
+          court_order_id: "o-manual",
+          sync_run_id: null,
+          title: "Manual Stay Order",
+          order_date: "2026-08-12",
+          source: "manual_remarks",
+          source_reference: null,
+          order_attachment_id: null,
+          extraction_status: "supported",
+          missing_data: [],
+          signals: [
+            {
+              id: "sig-manual",
+              matter_id: "m1",
+              court_order_id: "o-manual",
+              sync_run_id: null,
+              signal_type: "order_kind",
+              signal_text: "Stay granted",
+              action_required: "Comply with stay order",
+              due_on: null,
+              hearing_on: null,
+              order_kind: "stay_order",
+              confidence_label: "high",
+              source_snippet: "Interim stay continued till next listing date.",
+              review_status: "review_required",
+              generated_task_id: null,
+              generated_deadline_id: null,
+              extraction_method: "deterministic",
+              parser_version: "v1",
+              created_at: "2026-08-12T10:00:00Z",
+              updated_at: "2026-08-12T10:00:00Z",
+            },
+          ],
+        },
+      ],
+      pending_compliance_items: [],
+    });
+    fetchMockHearingsMock.mockResolvedValue({
+      matter_id: "m1",
+      generated_at: "2026-08-12T10:00:00Z",
+      disclaimer: "Mock hearings are decision support, not legal advice.",
+      sessions: [mockHearingSession()],
+      latest_session: mockHearingSession(),
+    });
+    submitMockHearingResponseMock.mockResolvedValue(mockHearingSession());
+
+    const user = userEvent.setup();
+    render(withClient(<MatterHearingsPage />));
+
+    // BUG-109: edited compliance item hides Confirm/Reject/Waive and shows Complete
+    const compliancePanel = await screen.findByTestId("matter-compliance-panel");
+    expect(await within(compliancePanel).findByText("Edited compliance direction")).toBeInTheDocument();
+    expect(within(compliancePanel).queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
+    expect(within(compliancePanel).queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    expect(within(compliancePanel).getByRole("button", { name: "Complete" })).toBeInTheDocument();
+
+    // BUG-036 & BUG-037: hidden-scroll table + source link points to order anchor, NOT /timeline
+    const tableWrap = await screen.findByTestId("proceeding-signals-table");
+    expect(tableWrap).toHaveClass("max-h-[24rem]", "overflow-y-auto", "overscroll-contain", "scrollbar-none");
+    const signalRow = screen.getByTestId("proceeding-signal-sig-manual");
+    const sourceLink = within(signalRow).getByRole("link", { name: "View source" });
+    expect(sourceLink).toHaveAttribute("href", "#matter-court-order-o-manual");
+    expect(sourceLink.getAttribute("href")).not.toContain("/timeline");
+
+    // BUG-033: invalid numeric-only court order title is rejected inline
+    await user.click(screen.getAllByTestId("add-court-order-open")[0]);
+    await user.type(screen.getByTestId("add-court-order-date"), "2026-08-15");
+    await user.type(screen.getByTestId("add-court-order-title"), "123456");
+    await user.type(screen.getByTestId("add-court-order-summary"), "Interim stay granted.");
+    await user.click(screen.getByTestId("add-court-order-submit"));
+    expect(await screen.findByTestId("add-court-order-error")).toHaveTextContent(/must contain letters/i);
+    expect(createValidatedCourtOrderAndExtractMock).not.toHaveBeenCalled();
+
+    // Close order modal and verify BUG-105 elapsedSeconds on mock hearing response
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.type(
+      await screen.findByTestId("mock-hearing-response-input"),
+      "Invoice A confirms payment.",
+    );
+    await user.click(screen.getByTestId("mock-hearing-submit-response"));
+    await waitFor(() =>
+      expect(submitMockHearingResponseMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          matterId: "m1",
+          sessionId: "mh1",
+          questionId: "mq1",
+          elapsedSeconds: expect.any(Number),
+        }),
+      ),
+    );
   });
 });

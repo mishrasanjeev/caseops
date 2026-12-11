@@ -41,20 +41,26 @@ from typing import BinaryIO
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
     AuditActorType,
     AuditResult,
     Company,
+    CompanyMembership,
+    InAppNotification,
+    InAppNotificationStatus,
     InvoiceStatus,
     Matter,
+    MatterActivity,
     MatterAttachment,
     MatterInvoice,
     MatterInvoiceLineItem,
+    MatterOutsideCounselAssignment,
     MatterPortalGrant,
     MatterTimeEntry,
+    OutsideCounselTask,
     PortalUser,
 )
 from caseops_api.services.audit import record_audit
@@ -106,13 +112,23 @@ def _assert_oc_grant(
 ) -> tuple[Matter, MatterPortalGrant]:
     """Strict outside-counsel grant assertion. Same 404-on-miss shape
     as the client gate so a probe cannot distinguish a missing matter
-    from a wrong-role grant from a foreign-tenant matter."""
+    from a wrong-role grant from an expired/revoked grant or foreign tenant."""
+    if not portal_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Matter not found.",
+        )
+    now = datetime.now(UTC)
     grant = session.scalars(
         select(MatterPortalGrant).where(
             MatterPortalGrant.portal_user_id == portal_user.id,
             MatterPortalGrant.matter_id == matter_id,
             MatterPortalGrant.role == "outside_counsel",
             MatterPortalGrant.revoked_at.is_(None),
+            or_(
+                MatterPortalGrant.expires_at.is_(None),
+                MatterPortalGrant.expires_at > now,
+            ),
         )
     ).first()
     if grant is None:
@@ -132,6 +148,9 @@ def _assert_oc_grant(
 def list_oc_assigned_matters(
     session: Session, *, portal_user: PortalUser
 ) -> list[tuple[MatterPortalGrant, Matter]]:
+    if not portal_user.is_active:
+        return []
+    now = datetime.now(UTC)
     rows = session.execute(
         select(MatterPortalGrant, Matter)
         .join(Matter, Matter.id == MatterPortalGrant.matter_id)
@@ -139,6 +158,10 @@ def list_oc_assigned_matters(
             MatterPortalGrant.portal_user_id == portal_user.id,
             MatterPortalGrant.role == "outside_counsel",
             MatterPortalGrant.revoked_at.is_(None),
+            or_(
+                MatterPortalGrant.expires_at.is_(None),
+                MatterPortalGrant.expires_at > now,
+            ),
             Matter.company_id == portal_user.company_id,
         )
         .order_by(MatterPortalGrant.granted_at.desc())
@@ -404,6 +427,61 @@ def list_oc_work_product(
 # ---------- invoices ----------
 
 
+def _notify_billing_reviewers_of_oc_invoice(
+    session: Session,
+    *,
+    company_id: str,
+    matter: Matter,
+    invoice: MatterInvoice,
+    portal_user: PortalUser,
+) -> None:
+    recipient_ids: set[str] = set()
+    if matter.responsible_lawyer_membership_id:
+        recipient_ids.add(matter.responsible_lawyer_membership_id)
+    admin_ids = list(
+        session.scalars(
+            select(CompanyMembership.id).where(
+                CompanyMembership.company_id == company_id,
+                CompanyMembership.is_active.is_(True),
+                CompanyMembership.role.in_(("owner", "admin")),
+            )
+        )
+    )
+    recipient_ids.update(admin_ids)
+    for membership_id in sorted(recipient_ids):
+        existing = session.scalar(
+            select(InAppNotification.id).where(
+                InAppNotification.recipient_membership_id == membership_id,
+                InAppNotification.event_type == "oc_invoice_submitted",
+                InAppNotification.source_type == "matter_invoice",
+                InAppNotification.source_id == invoice.id,
+            )
+        )
+        if existing is not None:
+            continue
+        session.add(
+            InAppNotification(
+                company_id=company_id,
+                recipient_membership_id=membership_id,
+                event_type="oc_invoice_submitted",
+                source_type="matter_invoice",
+                source_id=invoice.id,
+                matter_id=matter.id,
+                title=f"Outside counsel invoice submitted: {invoice.invoice_number}",
+                body=(
+                    f"{portal_user.full_name} submitted invoice {invoice.invoice_number} "
+                    f"on {matter.matter_code} ({matter.title}) for firm review."
+                ),
+                status=InAppNotificationStatus.UNREAD,
+                metadata_json={
+                    "invoice_id": invoice.id,
+                    "invoice_number": invoice.invoice_number,
+                    "portal_user_id": portal_user.id,
+                },
+            )
+        )
+
+
 def submit_oc_invoice(
     session: Session,
     *,
@@ -419,6 +497,8 @@ def submit_oc_invoice(
     counsel_address: str | None = None,
     counsel_gstin: str | None = None,
     counsel_pan: str | None = None,
+    linked_task_ids: list[str] | None = None,
+    supersedes_invoice_id: str | None = None,
     request_ip: str | None = None,
 ) -> MatterInvoice:
     """Create a MatterInvoice + line items submitted by the OC.
@@ -434,7 +514,8 @@ def submit_oc_invoice(
         matter=matter,
         operation="submit an outside-counsel invoice",
     )
-    if not invoice_number.strip():
+    cleaned_number = invoice_number.strip()
+    if not cleaned_number:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="invoice_number is required.",
@@ -444,6 +525,75 @@ def submit_oc_invoice(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="At least one line item is required.",
         )
+    duplicate = session.scalar(
+        select(MatterInvoice.id).where(
+            MatterInvoice.company_id == portal_user.company_id,
+            MatterInvoice.invoice_number == cleaned_number,
+        )
+    )
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An invoice with this number already exists for this firm.",
+        )
+
+    validated_task_ids: list[str] | None = None
+    if linked_task_ids:
+        unique_task_ids = list(dict.fromkeys(t.strip() for t in linked_task_ids if t and t.strip()))
+        if unique_task_ids:
+            owned_tasks = set(
+                session.scalars(
+                    select(OutsideCounselTask.id).where(
+                        OutsideCounselTask.company_id == portal_user.company_id,
+                        OutsideCounselTask.matter_id == matter.id,
+                        OutsideCounselTask.portal_user_id == portal_user.id,
+                        OutsideCounselTask.id.in_(unique_task_ids),
+                    )
+                )
+            )
+            if len(owned_tasks) != len(unique_task_ids):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="One or more linked tasks are not assigned to you on this matter.",
+                )
+            validated_task_ids = unique_task_ids
+
+    superseded_target: MatterInvoice | None = None
+    if supersedes_invoice_id:
+        superseded_target = session.scalar(
+            select(MatterInvoice).where(
+                MatterInvoice.id == supersedes_invoice_id,
+                MatterInvoice.company_id == portal_user.company_id,
+                MatterInvoice.matter_id == matter.id,
+                MatterInvoice.submitted_by_portal_user_id == portal_user.id,
+            )
+        )
+        if superseded_target is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Original invoice to revise was not found.",
+            )
+        if superseded_target.status not in {
+            InvoiceStatus.REJECTED,
+            InvoiceStatus.VOID,
+            InvoiceStatus.NEEDS_REVIEW,
+        } or superseded_target.amount_received_minor > 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only rejected, void, or unapproved invoices can be revised.",
+            )
+        already_superseded = session.scalar(
+            select(MatterInvoice.id).where(
+                MatterInvoice.company_id == portal_user.company_id,
+                MatterInvoice.supersedes_invoice_id == superseded_target.id,
+            )
+        )
+        if already_superseded is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This invoice has already been superseded by a newer revision.",
+            )
+
     subtotal = 0
     for li in line_items:
         amount = int(li.get("amount_minor") or 0)
@@ -462,12 +612,27 @@ def submit_oc_invoice(
         matter_id=matter.id,
         email=portal_user.email,
     )
+    assignment = (
+        session.scalar(
+            select(MatterOutsideCounselAssignment).where(
+                MatterOutsideCounselAssignment.company_id == portal_user.company_id,
+                MatterOutsideCounselAssignment.matter_id == matter.id,
+                MatterOutsideCounselAssignment.counsel_id == counsel.id,
+            )
+        )
+        if counsel is not None
+        else None
+    )
     invoice = MatterInvoice(
         company_id=portal_user.company_id,
         matter_id=matter.id,
         issued_by_membership_id=None,
         submitted_by_portal_user_id=portal_user.id,
-        invoice_number=invoice_number.strip(),
+        outside_counsel_id=counsel.id if counsel is not None else None,
+        outside_counsel_assignment_id=assignment.id if assignment is not None else None,
+        supersedes_invoice_id=superseded_target.id if superseded_target is not None else None,
+        linked_task_ids_json=validated_task_ids,
+        invoice_number=cleaned_number,
         client_name=None,
         status=InvoiceStatus.NEEDS_REVIEW,
         currency=currency.strip().upper() or "INR",
@@ -490,6 +655,10 @@ def submit_oc_invoice(
     )
     session.add(invoice)
     session.flush()
+    if superseded_target is not None and superseded_target.status == InvoiceStatus.NEEDS_REVIEW:
+        superseded_target.status = InvoiceStatus.VOID
+        superseded_target.balance_due_minor = 0
+        session.add(superseded_target)
     for li in line_items:
         amount = int(li.get("amount_minor") or 0)
         item = MatterInvoiceLineItem(
@@ -500,7 +669,25 @@ def submit_oc_invoice(
             line_total_amount_minor=amount,
         )
         session.add(item)
-    session.commit()
+    session.add(
+        MatterActivity(
+            matter_id=matter.id,
+            actor_membership_id=None,
+            event_type="oc_invoice_submitted",
+            title=f"Outside counsel invoice submitted: {invoice.invoice_number}",
+            detail=(
+                f"{portal_user.full_name} submitted invoice {invoice.invoice_number} "
+                f"for {subtotal} {invoice.currency} minor units."
+            ),
+        )
+    )
+    _notify_billing_reviewers_of_oc_invoice(
+        session,
+        company_id=portal_user.company_id,
+        matter=matter,
+        invoice=invoice,
+        portal_user=portal_user,
+    )
     record_audit(
         session,
         company_id=portal_user.company_id,
@@ -515,10 +702,13 @@ def submit_oc_invoice(
             "portal_user_id": portal_user.id,
             "invoice_number": invoice.invoice_number,
             "subtotal_amount_minor": subtotal,
+            "linked_task_count": len(validated_task_ids or []),
+            "supersedes_invoice_id": invoice.supersedes_invoice_id,
         },
         ip=request_ip,
-        commit=True,
+        commit=False,
     )
+    session.commit()
     return invoice
 
 

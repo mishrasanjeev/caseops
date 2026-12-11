@@ -76,21 +76,29 @@ export default function PortfolioPage() {
               label="Total matters"
               value={health.total_visible_count}
               hint={`${health.active_matters_count.toLocaleString()} active`}
+              href="/app/matters"
+              testId="portfolio-kpi-total"
             />
             <KpiCard
               label="In intake"
               value={health.intake_matters_count}
               hint="Not yet started"
+              href="/app/intake"
+              testId="portfolio-kpi-intake"
             />
             <KpiCard
               label="Hearings this week"
               value={health.hearings_next_7_days_count}
               hint="Across open matters"
+              href="/app/today"
+              testId="portfolio-kpi-hearings"
             />
             <KpiCard
               label={`Active + idle > ${health.idle_after_days}d`}
               value={health.idle_active_count}
               hint="Active but untouched in the last month"
+              href={`/app/matters?status=active&idle_days=${health.idle_after_days}`}
+              testId="portfolio-kpi-idle"
             />
           </section>
 
@@ -145,7 +153,10 @@ export default function PortfolioPage() {
                   <p role="status" className="text-sm text-[var(--color-mute)]" data-testid="portfolio-idle-cap">
                     Showing the {health.idle_active_matters.length} longest-idle of{" "}
                     {health.idle_active_count.toLocaleString()} idle active matters.{" "}
-                    <Link className="font-semibold text-[var(--color-brand-700)]" href="/app/matters">
+                    <Link
+                      className="font-semibold text-[var(--color-brand-700)]"
+                      href={`/app/matters?status=active&idle_days=${health.idle_after_days}`}
+                    >
                       Open the matter list
                     </Link>
                   </p>
@@ -163,23 +174,33 @@ function KpiCard({
   label,
   value,
   hint,
+  href,
+  testId,
 }: {
   label: string;
   value: number;
   hint: string;
+  href: string;
+  testId: string;
 }) {
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-1 py-5">
-        <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
-          {label}
-        </div>
-        <div className="tabular text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
-          {value.toLocaleString()}
-        </div>
-        <div className="text-xs text-[var(--color-mute)]">{hint}</div>
-      </CardContent>
-    </Card>
+    <Link
+      href={href}
+      data-testid={testId}
+      className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+    >
+      <Card className="h-full transition-colors hover:border-[var(--color-brand-500)] hover:bg-[var(--color-bg-2)]/40">
+        <CardContent className="flex flex-col gap-1 py-5">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+            {label}
+          </div>
+          <div className="tabular text-2xl font-semibold tracking-tight text-[var(--color-ink)]">
+            {value.toLocaleString()}
+          </div>
+          <div className="text-xs text-[var(--color-mute)]">{hint}</div>
+        </CardContent>
+      </Card>
+    </Link>
   );
 }
 
@@ -222,13 +243,17 @@ function BucketCard({
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
-        <ul className="flex flex-col gap-2">
+        {/* BUG-072: independent 5-row scroll container with hidden scrollbar (no silent cap). */}
+        <ul
+          className="flex max-h-[15rem] flex-col gap-1.5 overflow-y-auto overscroll-contain scrollbar-none"
+          data-testid={`portfolio-bucket-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+        >
           {entries.map(({ key: raw, count }) => {
             const pct = total > 0 ? (count / total) * 100 : 0;
             return (
               <li
                 key={raw === null ? "empty-bucket" : `value:${raw}`}
-                className="rounded-md border border-[var(--color-line)] bg-white p-2.5"
+                className="rounded-md border border-[var(--color-line)] bg-white p-2"
               >
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -242,7 +267,7 @@ function BucketCard({
                     {count.toLocaleString()} · {pct.toFixed(0)}%
                   </div>
                 </div>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-bg-2)]">
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-bg-2)]">
                   <div
                     className="h-full bg-[var(--color-brand-500)]"
                     style={{ width: `${pct}%` }}
