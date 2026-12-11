@@ -104,7 +104,7 @@ export async function expandSourceDetails(context, control, requested = new Set(
   }
 }
 
-export async function readSourceHash(context, anchor) {
+export async function readSourceHash(context, anchor, { positionHash } = {}) {
   const hashId = `files-hash-${anchor.attachmentId}`;
   const detailsId = `files-source-${anchor.attachmentId}`;
   await find(context, 'id', detailsId, { scroll: true });
@@ -133,6 +133,11 @@ export async function readSourceHash(context, anchor) {
       }, { timeout: 1500, interval: 150, timeoutMsg: 'NATIVE_CONTROL_NOT_VISIBLE' });
     } catch (error) {
       if (!error.message.includes('NATIVE_CONTROL_NOT_VISIBLE') || attempt === 9) throw error;
+      if (positionHash) {
+        if (attempt !== 0 || requested.size === 0) throw error;
+        await positionHash(hashId);
+        continue;
+      }
       await swipe(context, attempt < 3 ? 'up' : 'down');
       continue;
     }
