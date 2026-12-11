@@ -5,6 +5,7 @@
     "appium": "3.9.0",
     "appium-uiautomator2-driver": "file:vendor/appium-uiautomator2-driver-8.7.3-caseops.6.tgz",
     "appium-xcuitest-driver": "file:vendor/appium-xcuitest-driver-12.22.2-caseops.6.tgz",
+    "css-what": "8.1.0",
     "glob": "file:vendor/glob-14.0.6-caseops.3.tgz",
     "minimatch": "11.0.10",
     "sharp": "0.35.6",
@@ -18,6 +19,7 @@
       "ws": "$ws"
     },
     "webdriverio": {
+      "css-what": "$css-what",
       "glob": "$glob",
       "minimatch": "$minimatch",
       "ws": "$ws"

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import CompanyMembership, CustomRole, MembershipRole
+from caseops_api.services.platform_admin_access import platform_capabilities_for_user
 
 _NON_DELEGABLE_CUSTOM_ROLE_CAPABILITIES: frozenset[str] = frozenset(
     {
@@ -193,7 +194,6 @@ def resolve_membership_capabilities(
         return set()
 
     static = static_capabilities_for_role(role)
-    from caseops_api.services.platform_admin import platform_capabilities_for_user
 
     # Capability resolution participates in the caller's transaction. Keep the
     # lookup read-only and let database errors fail the request; swallowing a
