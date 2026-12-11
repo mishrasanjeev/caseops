@@ -1496,20 +1496,25 @@
     {
       "name": "source-notice-inventory.json",
       "repositoryPath": "scripts/mobile/maintained-sdk-producer/source-notice-inventory.json",
-      "sha256": "cace041dcddde5f645580fcb1d0ce9223d1b1f56841fbcdbc3f79ec251ff3d2a",
-      "sizeBytes": 5415,
-      "gitBlobSha": "dd9f79f46b798fb7d69288ba9aa66e77c7b8af6c",
+      "sha256": "5131c599474b60d2e4120e0178f9cf8edb78b275598e790468280875a753e2bc",
+      "sizeBytes": 7486,
+      "gitBlobSha": "f544bf68854801bcf3c61c20d2b95675f3c13ad6",
       "gitMode": "100644",
       "role": "sourceNoticeOrLicence",
       "source": {
-        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources02/source-notice-inventory.json",
-        "sha256": "cace041dcddde5f645580fcb1d0ce9223d1b1f56841fbcdbc3f79ec251ff3d2a",
-        "sizeBytes": 5415
+        "path": "/Users/sanjeevkumar/.codex/worktrees/android-gradle-994-20261211/CaseOpsApp/scripts/mobile/maintained-sdk-producer/source-notice-inventory.json",
+        "sha256": "5131c599474b60d2e4120e0178f9cf8edb78b275598e790468280875a753e2bc",
+        "sizeBytes": 7486
       },
       "historicalSource": {
         "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/android-maintained-sdk-G2-postgate-source-20261201-01/source-notice-inventory.json",
         "sha256": "9582511c690ebd0e0a5fc97f6461448b0cc5e533b9c80f9d313ff10b5b699c86",
         "sizeBytes": 4520
+      },
+      "priorCodeqlSource": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/codeql-frozen-b6-actionlint-20261209-01/remaining-fixes01/current-sources02/source-notice-inventory.json",
+        "sha256": "cace041dcddde5f645580fcb1d0ce9223d1b1f56841fbcdbc3f79ec251ff3d2a",
+        "sizeBytes": 5415
       }
     },
     {
