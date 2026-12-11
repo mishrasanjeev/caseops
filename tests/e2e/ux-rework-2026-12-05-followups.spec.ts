@@ -199,7 +199,9 @@ async function holdPageTitlesBack(page: Page, holdMs: number): Promise<void> {
           controller.close();
         },
       });
-      const held = new Response(parts, { status: answer.status, statusText: answer.statusText, headers: answer.headers });
+      // `window.Response`: this file imports Playwright's Response type under
+      // the bare name, and this function runs in the page.
+      const held = new window.Response(parts, { status: answer.status, statusText: answer.statusText, headers: answer.headers });
       Object.defineProperty(held, "url", { value: answer.url });
       Object.defineProperty(held, "redirected", { value: answer.redirected });
       return held;
