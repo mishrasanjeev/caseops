@@ -113,6 +113,16 @@ vi.mock("@/lib/api/matter-ethical-walls", async (importOriginal) => ({
   listMatterEthicalWalls: (...args: unknown[]) => mocks.listMatterEthicalWalls(...args),
 }));
 
+vi.mock("@/lib/api/endpoints-clients", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/endpoints-clients")>()),
+  listClients: (...args: unknown[]) => mocks.listClients(...args),
+}));
+
+vi.mock("@/lib/api/endpoints-matters", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/endpoints-matters")>()),
+  listMatters: (...args: unknown[]) => mocks.listMatters(...args),
+}));
+
 vi.mock("@/lib/api/endpoints", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/endpoints")>()),
   listClients: (...args: unknown[]) => mocks.listClients(...args),
@@ -894,7 +904,7 @@ describe("Wave 1 Track 4 — frontend waterfalls, mount bursts, debouncing & cac
         client,
       ),
     );
-    await waitFor(() => expect(screen.getByText(/Team/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/^Team$/i)).toBeInTheDocument());
     expect(mocks.listTeams).toHaveBeenCalledTimes(1);
     t2.unmount();
 

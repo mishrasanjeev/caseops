@@ -55,6 +55,7 @@ import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { useServerPages } from "@/lib/use-server-pages";
 import { formatLegalDate } from "@/lib/dates";
+import { FORUM_LEVEL_LABELS, forumLevelLabel } from "@/lib/display-labels";
 import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
 import {
   claimFilterError,
@@ -70,12 +71,12 @@ const SEARCH_DEBOUNCE_MS = 300;
 // MatterListFilters.q max_length on the API.
 const SEARCH_MAX_LENGTH = 255;
 
-const FORUMS: Record<string, string> = {
-  lower_court: "Lower",
-  high_court: "High Court",
-  supreme_court: "Supreme Court",
-  tribunal: "Tribunal",
-};
+const MATTER_FORUM_LEVELS = [
+  "lower_court",
+  "high_court",
+  "supreme_court",
+  "tribunal",
+] as const;
 
 type FilterState = {
   q: string;
@@ -349,8 +350,7 @@ export default function MattersPage() {
       {
         accessorKey: "forum_level",
         header: "Forum",
-        cell: (ctx) =>
-          FORUMS[ctx.getValue<string>() ?? ""] ?? ctx.getValue<string>() ?? "—",
+        cell: (ctx) => forumLevelLabel(ctx.getValue<string>(), "—"),
       },
       {
         accessorKey: "court_name",
@@ -609,9 +609,9 @@ export default function MattersPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All</SelectItem>
-              {Object.entries(FORUMS).map(([value, label]) => (
+              {MATTER_FORUM_LEVELS.map((value) => (
                 <SelectItem key={value} value={value}>
-                  {label}
+                  {FORUM_LEVEL_LABELS[value]}
                 </SelectItem>
               ))}
             </SelectContent>

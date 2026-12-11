@@ -20,12 +20,10 @@ import { toast } from "sonner";
 
 import { Input } from "@/components/ui/Input";
 import { isApiErrorShape } from "@/lib/api/config";
-import {
-  listClients,
-  listContracts,
-  listMatters,
-  searchAuthorities,
-} from "@/lib/api/endpoints";
+import { listClients } from "@/lib/api/endpoints-clients";
+import { listContracts } from "@/lib/api/endpoints-contracts";
+import { listMatters } from "@/lib/api/endpoints-matters";
+import { searchAuthorities } from "@/lib/api/endpoints-research";
 import { listNotices } from "@/lib/api/notices";
 import { searchAssistantScopes } from "@/lib/api/workspace-assistant";
 import { type Capability, can, useCapability, useResolvedCapabilities, useRole } from "@/lib/capabilities";

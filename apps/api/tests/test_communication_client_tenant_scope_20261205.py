@@ -246,7 +246,9 @@ def test_send_with_a_valid_approval_still_refuses_a_client_outside_the_firm(
     )
     with get_session_factory()() as session:
         session.execute(
-            update(Client).where(Client.id == client_id).values(company_id=firms.company_b)
+            update(Client)
+            .where(Client.id == client_id)
+            .values(company_id=firms.company_b, created_by_membership_id=None)
         )
         session.commit()
 

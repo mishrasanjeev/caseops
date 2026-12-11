@@ -5026,7 +5026,7 @@
       "dependencies": [],
       "implementation_refs": [
         "apps/api/alembic/versions/20260807_0001_ip_core_records.py",
-        "apps/api/src/caseops_api/db/models.py",
+        "apps/api/src/caseops_api/db/models/ip_portfolio.py",
         "apps/api/src/caseops_api/schemas/ip_records.py",
         "apps/api/src/caseops_api/services/ip_records.py"
       ],
@@ -5202,7 +5202,7 @@
       "dependencies": [],
       "implementation_refs": [
         "apps/api/alembic/versions/20260807_0003_ip_docket_events_lifecycle.py",
-        "apps/api/src/caseops_api/db/models.py",
+        "apps/api/src/caseops_api/db/models/ip_portfolio.py",
         "apps/api/src/caseops_api/schemas/ip_lifecycle.py",
         "apps/api/src/caseops_api/services/ip_lifecycle.py",
         "apps/api/src/caseops_api/services/ip_operations.py",
@@ -5418,7 +5418,7 @@
       "dependencies": [],
       "implementation_refs": [
         "apps/api/alembic/versions/20260807_0005_ip_deadline_foundation.py",
-        "apps/api/src/caseops_api/db/models.py",
+        "apps/api/src/caseops_api/db/models/ip_portfolio.py",
         "apps/api/src/caseops_api/schemas/ip_deadlines.py",
         "apps/api/src/caseops_api/services/ip_deadlines.py"
       ],
@@ -5645,7 +5645,7 @@
       "dependencies": [],
       "implementation_refs": [
         "apps/api/alembic/versions/20260809_0001_ip_document_foundation.py",
-        "apps/api/src/caseops_api/db/models.py",
+        "apps/api/src/caseops_api/db/models/ip_portfolio.py",
         "apps/api/src/caseops_api/schemas/ip_documents.py",
         "apps/api/src/caseops_api/services/ip_documents.py",
         "apps/api/src/caseops_api/api/routes/ip_operations.py",
@@ -5875,7 +5875,7 @@
         "apps/api/alembic/versions/20260810_0001_shared_work_target_expand.py",
         "apps/api/alembic/versions/20260810_0002_shared_work_target_backfill.py",
         "apps/api/alembic/versions/20260810_0003_shared_work_target_switch.py",
-        "apps/api/src/caseops_api/db/models.py",
+        "apps/api/src/caseops_api/db/models/matters_litigation.py",
         "apps/api/src/caseops_api/services/shared_work.py",
         "apps/api/src/caseops_api/services/notification_delivery.py",
         "apps/api/src/caseops_api/api/routes/ip_operations.py",
@@ -6118,7 +6118,7 @@
         "apps/api/alembic/versions/20260811_0001_record_access_target_expand.py",
         "apps/api/alembic/versions/20260811_0002_record_access_target_backfill.py",
         "apps/api/alembic/versions/20260811_0003_record_access_target_switch.py",
-        "apps/api/src/caseops_api/db/models.py",
+        "apps/api/src/caseops_api/db/models/matters_litigation.py",
         "apps/api/src/caseops_api/services/matter_access.py",
         "apps/api/src/caseops_api/services/ip_operations.py",
         "apps/api/src/caseops_api/services/ip_document_workflow.py",
@@ -6395,7 +6395,9 @@
       "implementation_refs": [
         "apps/api/alembic/versions/20260812_0001_shared_reliability_foundation.py",
         "apps/api/alembic/versions/20260812_0002_ip_workflow_and_lifecycle_provenance.py",
-        "apps/api/src/caseops_api/db/models.py",
+        "apps/api/src/caseops_api/db/models/billing_finance.py",
+        "apps/api/src/caseops_api/db/models/comms_integrations.py",
+        "apps/api/src/caseops_api/db/models/ip_portfolio.py",
         "apps/api/src/caseops_api/services/idempotency.py",
         "apps/api/src/caseops_api/services/domain_outbox.py",
         "apps/api/src/caseops_api/core/settings.py",
@@ -6977,7 +6979,7 @@
       "dependencies": [],
       "implementation_refs": [
         "apps/api/alembic/versions/20260813_0001_data_governance_foundation.py",
-        "apps/api/src/caseops_api/db/models.py",
+        "apps/api/src/caseops_api/db/models/core_tenant_iam.py",
         "apps/api/src/caseops_api/schemas/data_governance.py",
         "apps/api/src/caseops_api/services/data_governance.py",
         "docs/ip-implementation/IPLF_028A_DATA_GOVERNANCE_REGISTRY.yaml",

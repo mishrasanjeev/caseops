@@ -105,6 +105,8 @@ def get_assistant_sessions(
     query: Annotated[str | None, Query(alias="q", min_length=1, max_length=160)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    include_total: Annotated[bool, Query()] = True,
 ) -> AssistantSessionListResponse:
     return list_assistant_sessions(
         session,
@@ -114,6 +116,8 @@ def get_assistant_sessions(
         query=query,
         limit=limit,
         offset=offset,
+        cursor=cursor,
+        include_total=include_total,
     )
 
 
@@ -244,6 +248,7 @@ def get_assistant_turns(
     session: DbSession,
     limit: Annotated[int, Query(ge=1, le=50)] = 50,
     offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
     snapshot: bool = False,
     latest: bool = False,
 ) -> AssistantTurnListResponse:
@@ -253,6 +258,7 @@ def get_assistant_turns(
         session_id=session_id,
         limit=limit,
         offset=offset,
+        cursor=cursor,
         snapshot=snapshot,
         latest=latest,
     )

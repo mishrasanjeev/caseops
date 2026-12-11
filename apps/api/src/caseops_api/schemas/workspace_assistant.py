@@ -119,7 +119,8 @@ class AssistantSessionListResponse(BaseModel):
     has_more: bool
     # Every conversation the filters match (deleted ones excluded), so a client
     # can say how many exist instead of hiding older ones (Bug-006).
-    total: int
+    total: int | None = None
+    next_cursor: str | None = None
 
 
 class AssistantScopeOption(BaseModel):
@@ -285,6 +286,7 @@ class AssistantTurnListResponse(BaseModel):
     limit: int
     offset: int
     has_more: bool
+    next_cursor: str | None = None
 
 
 class AssistantSessionExportResponse(BaseModel):

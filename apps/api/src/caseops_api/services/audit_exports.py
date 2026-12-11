@@ -25,21 +25,23 @@ import csv
 import io
 import json
 import logging
-from collections.abc import Iterator
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session, object_session
 from sqlalchemy.sql.elements import ColumnElement
 
+from caseops_api.core.errors import UnprocessableDomainError, ValidationDomainError
 from caseops_api.core.redaction import redact_provider_error
 from caseops_api.db.models import (
     AuditEvent,
     AuditExportJob,
     AuditExportJobStatus,
+    AuditResult,
     Company,
     CompanyMembership,
     IpDocketRecord,
@@ -438,11 +440,237 @@ def run_export_job(job_id: str) -> bool:
     return True
 
 
+# The synchronous export must finish inside the 120 s request ceiling that
+# Cloud Run and the web client's download both apply, so one download holds at
+# most this many rows. A wider window is refused with a typed 422 before any
+# byte is sent; tenants that need more use POST /api/admin/audit/export/async.
+AUDIT_EXPORT_MAX_ROWS = 50_000
+# Rows fetched per server-side cursor round trip while the file streams.
+AUDIT_EXPORT_BATCH_SIZE = 1_000
+AUDIT_EXPORT_ROW_CAP_PROBLEM = "audit_export_row_cap_exceeded"
+
+_SYNC_AUDIT_COLUMNS = [
+    "id",
+    "created_at",
+    "company_id",
+    "actor_type",
+    "actor_membership_id",
+    "actor_label",
+    "matter_id",
+    "action",
+    "target_type",
+    "target_id",
+    "result",
+    "metadata",
+    "request_id",
+]
+
+
+class AuditExportCapExceededDuringStream(RuntimeError):
+    """More rows appeared mid-stream than the cap allows; abort, never truncate."""
+
+
+def parse_iso_timestamp(value: str | None, *, field: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValidationDomainError(f"{field} must be an ISO-8601 timestamp.") from exc
+
+
+def _event_row(event: AuditEvent) -> dict[str, object]:
+    return {
+        "id": event.id,
+        "created_at": event.created_at.isoformat(),
+        "company_id": event.company_id,
+        "actor_type": event.actor_type,
+        "actor_membership_id": event.actor_membership_id,
+        "actor_label": event.actor_label,
+        "matter_id": event.matter_id,
+        "action": event.action,
+        "target_type": event.target_type,
+        "target_id": event.target_id,
+        "result": event.result,
+        "metadata": (json.loads(event.metadata_json) if event.metadata_json else None),
+        "request_id": event.request_id,
+    }
+
+
+def _stream_audit_events(
+    filters: list[Any],
+    *,
+    row_bound: int,
+    cap_enforced: bool,
+    batch_size: int = AUDIT_EXPORT_BATCH_SIZE,
+) -> Iterator[AuditEvent]:
+    """Yield the window's rows in (created_at, id) order from a server-side
+    cursor, holding at most one batch of ORM rows in memory at a time.
+
+    The request session is finalized when the route returns, so the stream
+    reads through its own short-lived session.
+    """
+    stmt = (
+        select(AuditEvent)
+        .where(*filters)
+        .order_by(AuditEvent.created_at.asc(), AuditEvent.id.asc())
+        .limit(row_bound + 1 if cap_enforced else row_bound)
+        .execution_options(yield_per=batch_size)
+    )
+    with get_session_factory()() as session:
+        emitted = 0
+        for event in session.scalars(stmt):
+            if emitted == row_bound:
+                raise AuditExportCapExceededDuringStream(
+                    f"Audit export window grew past {row_bound} rows while streaming."
+                )
+            emitted += 1
+            yield event
+
+
+def prepare_sync_audit_export(
+    session: Session,
+    *,
+    context: SessionContext,
+    since: str | None = None,
+    until: str | None = None,
+    action: str | None = None,
+    limit: int | None = None,
+    fmt: FormatLiteral = "jsonl",
+    max_rows: int = AUDIT_EXPORT_MAX_ROWS,
+    batch_size: int = AUDIT_EXPORT_BATCH_SIZE,
+    row_serializer: Callable[[AuditEvent], dict[str, object]] = _event_row,
+    audit_recorder: Callable[..., Any] = record_from_context,
+) -> tuple[Iterator[bytes], str, str]:
+    since_dt = parse_iso_timestamp(since, field="since")
+    until_dt = parse_iso_timestamp(until, field="until")
+    if since_dt is None and until_dt is None:
+        until_dt = datetime.now(UTC)
+        since_dt = until_dt - timedelta(days=30)
+    elif until_dt is None:
+        until_dt = datetime.now(UTC)
+
+    filters: list[Any] = [
+        AuditEvent.company_id == context.company.id,
+        visible_ip_audit_events_filter(session, context=context),
+    ]
+    if since_dt is not None:
+        filters.append(AuditEvent.created_at >= since_dt)
+    filters.append(AuditEvent.created_at <= until_dt)
+    if action:
+        filters.append(AuditEvent.action == action)
+
+    explicit_limit = limit is not None and 0 < limit <= max_rows
+    row_bound = limit if explicit_limit and limit is not None else max_rows
+    matched = (
+        session.scalar(
+            select(func.count()).select_from(
+                select(AuditEvent.id).where(*filters).limit(row_bound + 1).subquery()
+            )
+        )
+        or 0
+    )
+    metadata: dict[str, object] = {
+        "since": since_dt.isoformat() if since_dt else None,
+        "until": until_dt.isoformat(),
+        "action_filter": action,
+        "format": fmt,
+    }
+    if matched > row_bound and not explicit_limit:
+        audit_recorder(
+            session,
+            context,
+            action="audit.exported",
+            target_type="audit_export",
+            target_id=None,
+            result=AuditResult.DENIED,
+            metadata={
+                **metadata,
+                "reason": AUDIT_EXPORT_ROW_CAP_PROBLEM,
+                "row_cap": max_rows,
+            },
+            commit=True,
+        )
+        raise UnprocessableDomainError(
+            (
+                f"This export matches more than {max_rows:,} audit events, "
+                "the most one download can hold. Narrow the Since and Until dates "
+                "or add an action filter, then download again."
+            ),
+            problem_type=AUDIT_EXPORT_ROW_CAP_PROBLEM,
+            extras={"row_cap": max_rows},
+        )
+    row_count = min(matched, row_bound)
+
+    audit_recorder(
+        session,
+        context,
+        action="audit.exported",
+        target_type="audit_export",
+        target_id=None,
+        metadata={**metadata, "row_count": row_count},
+        commit=True,
+    )
+    events = _stream_audit_events(
+        filters,
+        row_bound=row_bound,
+        cap_enforced=not explicit_limit,
+        batch_size=batch_size,
+    )
+
+    stamp = datetime.now(UTC).strftime("%Y%m%d")
+    filename_base = f"audit-{context.company.slug}-{stamp}"
+
+    if fmt == "csv":
+
+        def iter_csv() -> Iterator[bytes]:
+            buffer = io.StringIO()
+            writer = csv.DictWriter(buffer, fieldnames=_SYNC_AUDIT_COLUMNS)
+            writer.writeheader()
+            pending = 0
+            for event in events:
+                row = row_serializer(event)
+                row["metadata"] = (
+                    json.dumps(row["metadata"], separators=(",", ":"))
+                    if row["metadata"] is not None
+                    else ""
+                )
+                writer.writerow(csv_safe_mapping(row))
+                pending += 1
+                if pending == batch_size:
+                    yield buffer.getvalue().encode("utf-8")
+                    buffer.seek(0)
+                    buffer.truncate()
+                    pending = 0
+            yield buffer.getvalue().encode("utf-8")
+
+        return iter_csv(), "text/csv", f"{filename_base}.csv"
+
+    def iter_jsonl() -> Iterator[bytes]:
+        lines: list[str] = []
+        for event in events:
+            lines.append(json.dumps(row_serializer(event), separators=(",", ":")) + "\n")
+            if len(lines) == batch_size:
+                yield "".join(lines).encode("utf-8")
+                lines.clear()
+        if lines:
+            yield "".join(lines).encode("utf-8")
+
+    return iter_jsonl(), "application/x-ndjson", f"{filename_base}.jsonl"
+
+
 __all__ = [
+    "AUDIT_EXPORT_BATCH_SIZE",
+    "AUDIT_EXPORT_MAX_ROWS",
+    "AUDIT_EXPORT_ROW_CAP_PROBLEM",
+    "AuditExportCapExceededDuringStream",
     "FormatLiteral",
+    "_event_row",
     "enqueue_export",
     "get_export_job",
     "list_export_jobs",
+    "parse_iso_timestamp",
+    "prepare_sync_audit_export",
     "read_export_bytes",
     "run_export_job",
     "visible_ip_audit_events_filter",

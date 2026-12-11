@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -53,6 +53,10 @@ from caseops_api.services.client_kyc_documents import (
 from caseops_api.services.field_validation import validate_postal_code
 from caseops_api.services.matter_access import assert_access, visible_matters_filter
 from caseops_api.services.matter_operational_guard import require_operational_matter
+from caseops_api.services.pagination import (
+    decode_keyset_payload,
+    encode_keyset_payload,
+)
 from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 
@@ -385,20 +389,45 @@ _CLIENT_SEARCH_MAX_TOKENS = 8
 _CLIENT_LIST_MAX_LIMIT = 500
 
 
+def _encode_client_cursor(is_active: bool, lower_name: str, client_id: str) -> str:
+    return encode_keyset_payload(
+        {"a": bool(is_active), "n": lower_name, "i": client_id}
+    )
+
+
+def _decode_client_cursor(value: str) -> tuple[bool, str, str]:
+    detail = "Invalid client pagination cursor."
+    payload = decode_keyset_payload(value, detail=detail)
+    if set(payload.keys()) != {"a", "n", "i"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    raw_active, raw_name, raw_id = payload.get("a"), payload.get("n"), payload.get("i")
+    if (
+        type(raw_active) is not bool
+        or type(raw_name) is not str
+        or type(raw_id) is not str
+        or not raw_id
+    ):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
+    return raw_active, raw_name, raw_id
+
+
 def list_clients(
     session: Session,
     *,
     context: SessionContext,
     q: str | None = None,
     limit: int | None = None,
+    cursor: str | None = None,
 ) -> ClientListResponse:
+    decoded_cursor = _decode_client_cursor(cursor) if cursor is not None else None
+    lower_name_expr = func.lower(Client.name)
     stmt = (
-        select(Client)
+        select(Client, lower_name_expr.label("_sort_name"))
         .where(
             Client.company_id == context.company.id,
             visible_clients_filter(session, context=context),
         )
-        .order_by(Client.is_active.desc(), func.lower(Client.name))
+        .order_by(Client.is_active.desc(), lower_name_expr.asc(), Client.id.asc())
     )
     cleaned_q = (q or "").strip()
     if cleaned_q:
@@ -407,24 +436,48 @@ def list_clients(
             pattern = f"%{escaped}%"
             stmt = stmt.where(
                 or_(
-                    Client.name.ilike(pattern, escape="\\"),
+                    lower_name_expr.like(pattern.lower(), escape="\\"),
                     Client.primary_contact_name.ilike(pattern, escape="\\"),
                     Client.primary_contact_email.ilike(pattern, escape="\\"),
                     Client.primary_contact_phone.ilike(pattern, escape="\\"),
                     Client.city.ilike(pattern, escape="\\"),
                 )
             )
+    if decoded_cursor is not None:
+        cursor_active, cursor_lower_name, cursor_id = decoded_cursor
+        after_name_and_id = or_(
+            lower_name_expr > cursor_lower_name,
+            and_(
+                lower_name_expr == cursor_lower_name,
+                Client.id > cursor_id,
+            ),
+        )
+        if cursor_active:
+            stmt = stmt.where(
+                or_(
+                    Client.is_active.is_(False),
+                    and_(Client.is_active.is_(True), after_name_and_id),
+                )
+            )
+        else:
+            stmt = stmt.where(and_(Client.is_active.is_(False), after_name_and_id))
     clamped_limit: int | None = None
     if limit is not None:
         clamped_limit = max(1, min(limit, _CLIENT_LIST_MAX_LIMIT))
         stmt = stmt.limit(clamped_limit + 1)
-    clients = list(session.scalars(stmt))
-    has_more = clamped_limit is not None and len(clients) > clamped_limit
+    rows = list(session.execute(stmt).all())
+    has_more = clamped_limit is not None and len(rows) > clamped_limit
     if has_more and clamped_limit is not None:
-        clients = clients[:clamped_limit]
+        rows = rows[:clamped_limit]
+    clients = [client for client, _sort_name in rows]
     if not clients:
         links: dict[str, list[ClientMatterLink]] = {}
-    elif cleaned_q or limit is not None or len(clients) <= _CLIENT_LIST_MAX_LIMIT:
+    elif (
+        cleaned_q
+        or limit is not None
+        or cursor is not None
+        or len(clients) <= _CLIENT_LIST_MAX_LIMIT
+    ):
         links = _visible_matter_links(
             session,
             context=context,
@@ -433,7 +486,12 @@ def list_clients(
     else:
         links = _visible_matter_links(session, context=context)
     records = [_client_record(c, matters=links.get(c.id, [])) for c in clients]
-    return ClientListResponse(clients=records, next_cursor="more" if has_more else None)
+    next_cursor = (
+        _encode_client_cursor(rows[-1][0].is_active, str(rows[-1][1]), rows[-1][0].id)
+        if has_more and rows
+        else None
+    )
+    return ClientListResponse(clients=records, next_cursor=next_cursor)
 
 
 def get_client(

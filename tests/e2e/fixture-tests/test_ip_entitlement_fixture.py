@@ -32,7 +32,7 @@ SUPPORT = Path(os.environ.get("CASEOPS_IP_FIXTURE_SUPPORT_ROOT",
 SCRIPT = SUPPORT / "ip_entitlement_fixture.py"
 
 
-if Path(m.__file__).resolve() != REPO / "apps/api/src/caseops_api/db/models.py":
+if Path(m.__file__).resolve() != REPO / "apps/api/src/caseops_api/db/models/__init__.py":
     raise RuntimeError("The ORM oracle resolved outside the explicitly selected source.")
 
 BACKENDS = os.environ.get("CASEOPS_IP_FIXTURE_TEST_BACKENDS", "sqlite").split(",")

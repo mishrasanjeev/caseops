@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,6 +44,17 @@ vi.mock("@/lib/api/workspace-assistant", async (importOriginal) => ({
 }));
 
 import { WorkspaceAssistant } from "@/components/assistant/WorkspaceAssistant";
+
+function renderAssistant() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <WorkspaceAssistant />
+    </QueryClientProvider>,
+  );
+}
 
 const SOURCE_VERSION = "2026-11-07T06:00:00Z";
 const MATTER_A = "10000000-0000-4000-8000-000000000001";
@@ -184,7 +196,7 @@ function deferred<T>() {
 }
 
 async function openA(user: ReturnType<typeof userEvent.setup>) {
-  render(<WorkspaceAssistant />);
+  renderAssistant();
   await user.click(await screen.findByRole("button", { name: SESSION_A.title }));
   await screen.findByText(PREFIX[1].content);
 }

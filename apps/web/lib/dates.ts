@@ -28,6 +28,15 @@ function padDatePart(value: number): string {
   return String(value).padStart(2, "0");
 }
 
+/** Default options for timestamp rendering (e.g. "May 02, 2026, 10:30 AM"). */
+const DEFAULT_TIMESTAMP_OPTIONS: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "short",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+};
+
 /**
  * Format a SQL `Date` (YYYY-MM-DD) or ISO timestamp safely as `DD-MM-YYYY`
  * (BUG-044 global standardization). When custom Intl options are explicitly
@@ -60,6 +69,29 @@ export function formatLegalDateTime(value: LegalDateInput): string {
     return formatLegalDate(date);
   }
   return `${formatLegalDate(date)}, ${padDatePart(date.getHours())}:${padDatePart(date.getMinutes())}`;
+}
+
+/**
+ * Format a timestamp (SQL `timestamptz`, ISO string with timezone, or `Date`)
+ * in the viewer's timezone. Returns `fallback` (default "—") for nullish,
+ * blank, or unparseable inputs so callers never render "Invalid Date".
+ */
+export function formatTimestamp(
+  value: LegalDateInput,
+  options: Intl.DateTimeFormatOptions = DEFAULT_TIMESTAMP_OPTIONS,
+  locale?: string,
+  fallback = "—",
+): string {
+  if (value == null) return fallback;
+  if (typeof value === "string" && value.trim() === "") return fallback;
+  const date =
+    value instanceof Date
+      ? value
+      : ISO_DATE_ONLY.test(value)
+        ? toLocalCalendarDate(value)
+        : new Date(value);
+  if (!date || Number.isNaN(date.getTime())) return fallback;
+  return date.toLocaleString(locale, options);
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import { type UseInfiniteQueryResult, type InfiniteData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { type UseInfiniteQueryResult, type InfiniteData, useInfiniteQuery } from "@tanstack/react-query";
 import { Calendar, Filter, Gavel } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useState } from "react";
@@ -42,31 +42,37 @@ const BUCKET_TITLES: Record<BucketKey, string> = {
 
 const BUCKET_ORDER: BucketKey[] = ["this-week", "next-7-30", "later"];
 
+/** Rows per hearing portfolio page; Load more reads the next cursor page. */
+const HEARINGS_PAGE = 50;
+
 /** Rows per follow-up page; Load more reads the next page of one queue. */
 const FOLLOW_UP_PAGE = 50;
 
 type FollowUpQueue = "overdue" | "missing_date";
-type FollowUpQuery = UseInfiniteQueryResult<InfiniteData<MatterHearingFollowUp, number>>;
+type FollowUpQuery = UseInfiniteQueryResult<InfiniteData<MatterHearingFollowUp, string | null>>;
 
 function queueRows(page: MatterHearingFollowUp, queue: FollowUpQueue): Matter[] {
   return queue === "overdue" ? page.overdue_matters : page.missing_date_matters;
 }
 
-function queueCount(page: MatterHearingFollowUp, queue: FollowUpQueue): number {
-  return queue === "overdue" ? page.overdue_count : page.missing_date_count;
+function queueCount(page: MatterHearingFollowUp, queue: FollowUpQueue): number | null {
+  return queue === "overdue"
+    ? (page.overdue_count ?? null)
+    : (page.missing_date_count ?? null);
 }
 
 function useFollowUpQueue(queue: FollowUpQueue): FollowUpQuery {
   return useInfiniteQuery({
     queryKey: ["matters", "hearing-follow-up", queue],
     queryFn: ({ pageParam }) =>
-      fetchMatterHearingFollowUp({ queue, offset: pageParam, limit: FOLLOW_UP_PAGE }),
-    initialPageParam: 0,
-    getNextPageParam: (last) => {
-      const rows = queueRows(last, queue).length;
-      const next = last.offset + rows;
-      return rows > 0 && next < queueCount(last, queue) ? next : undefined;
-    },
+      fetchMatterHearingFollowUp({
+        queue,
+        limit: FOLLOW_UP_PAGE,
+        cursor: pageParam,
+        include_total: pageParam == null,
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
 }
 
@@ -94,30 +100,47 @@ export default function AllHearingsPage() {
   // Below 1024 px the hearings come first and the date filter opens from a
   // button; at 1024 px and wider it is always shown, whatever this says.
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const hearingsQuery = useQuery({
+  const hearingsQuery = useInfiniteQuery({
     queryKey: ["matters", "hearing-portfolio", exactDate || "all"],
-    queryFn: () =>
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
       fetchMatterHearingPortfolio({
         date: exactDate || undefined,
         // Past listing dates come from the follow-up queue below.
         upcoming: exactDate ? undefined : true,
-        limit: 500,
+        limit: HEARINGS_PAGE,
+        cursor: pageParam,
+        include_total: pageParam == null,
       }),
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const overdueQuery = useFollowUpQueue("overdue");
   const missingQuery = useFollowUpQueue("missing_date");
-  const overdueTotal = overdueQuery.data?.pages.at(-1)?.overdue_count ?? 0;
-  const missingTotal = missingQuery.data?.pages.at(-1)?.missing_date_count ?? 0;
+  const overdueTotal = overdueQuery.data?.pages[0]?.overdue_count ?? 0;
+  const missingTotal = missingQuery.data?.pages[0]?.missing_date_count ?? 0;
   const showFollowUp =
     overdueQuery.isError || missingQuery.isError || overdueTotal > 0 || missingTotal > 0;
 
-  const withHearings = (hearingsQuery.data?.matters ?? [])
-    .filter((m) => !!m.next_hearing_on)
+  const hearingPages = hearingsQuery.data?.pages ?? [];
+  const firstHearingPage = hearingPages[0];
+  const latestHearingPage = hearingPages[hearingPages.length - 1];
+  const seenHearings = new Set<string>();
+  const withHearings = hearingPages
+    .flatMap((page) => page.matters)
+    .filter((m) => {
+      if (!m.next_hearing_on || seenHearings.has(m.id)) return false;
+      seenHearings.add(m.id);
+      return true;
+    })
     .sort((a, b) =>
       (a.next_hearing_on ?? "").localeCompare(b.next_hearing_on ?? ""),
     );
 
-  const today = calendarToday(hearingsQuery.data?.today);
+  const today = calendarToday(firstHearingPage?.today);
+  const totalHearingsCount = firstHearingPage?.total_count ?? withHearings.length;
+  const hearingsTruncated = Boolean(latestHearingPage?.truncated || hearingsQuery.hasNextPage);
+  const shownHearingsCount =
+    withHearings.length > 0 ? withHearings.length : (latestHearingPage?.limit ?? HEARINGS_PAGE);
   const buckets: Record<BucketKey, Matter[]> = {
     "this-week": [],
     "next-7-30": [],
@@ -175,14 +198,14 @@ export default function AllHearingsPage() {
           ) : null}
         </CardContent>
       </Card>
-      {hearingsQuery.data && (exactDate || hearingsQuery.data.truncated) ? (
+      {/* Outside the card above: on a narrow screen that card is closed until
+          Filters is pressed, and a list cut off at its limit must still say so. */}
+      {firstHearingPage && (exactDate || hearingsTruncated) ? (
         <p className="text-sm text-[var(--color-mute)]" data-testid="hearings-count">
           {exactDate
-            ? `${hearingsQuery.data.total_count} matching hearing${hearingsQuery.data.total_count === 1 ? "" : "s"}`
-            : `${hearingsQuery.data.total_count} hearings`}
-          {hearingsQuery.data.truncated
-            ? `; showing first ${hearingsQuery.data.limit}`
-            : ""}
+            ? `${totalHearingsCount} matching hearing${totalHearingsCount === 1 ? "" : "s"}`
+            : `${totalHearingsCount} hearing${totalHearingsCount === 1 ? "" : "s"}`}
+          {hearingsTruncated ? `; showing first ${shownHearingsCount}` : ""}
         </p>
       ) : null}
 
@@ -234,30 +257,51 @@ export default function AllHearingsPage() {
           }
         />
       ) : exactDate ? (
-        <Card>
-          <CardHeader>
-            <CardTitle as="h2" className="text-base">
-              {formatLegalDate(exactDate)} ({withHearings.length})
-            </CardTitle>
-            <CardDescription>
-              Matters whose stored next-hearing date exactly matches the selected date.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div
-              className="max-h-[26rem] overflow-y-auto overscroll-contain scrollbar-none"
-              data-testid="hearings-list-scroll-exact"
-            >
-              <ul className="divide-y divide-[var(--color-line-2)]">
-                {withHearings.map((matter) => (
-                  <li key={matter.id} className="py-3">
-                    <HearingRow matter={matter} />
-                  </li>
-                ))}
-              </ul>
+        <div className="flex flex-col gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2" className="text-base">
+                {formatLegalDate(exactDate)} ({withHearings.length})
+              </CardTitle>
+              <CardDescription>
+                Matters whose stored next-hearing date exactly matches the selected date.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div
+                className="max-h-[26rem] overflow-y-auto overscroll-contain scrollbar-none"
+                data-testid="hearings-list-scroll-exact"
+              >
+                <ul className="divide-y divide-[var(--color-line-2)]">
+                  {withHearings.map((matter) => (
+                    <li key={matter.id} className="py-3">
+                      <HearingRow matter={matter} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </CardContent>
+          </Card>
+          {hearingsQuery.hasNextPage ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void hearingsQuery.fetchNextPage()}
+                disabled={hearingsQuery.isFetchingNextPage}
+                data-testid="hearings-load-more"
+              >
+                {hearingsQuery.isFetchingNextPage ? "Loading..." : "Load more hearings"}
+              </Button>
             </div>
-          </CardContent>
-        </Card>
+          ) : null}
+          {hearingsQuery.isFetchNextPageError ? (
+            <p role="alert" className="text-sm text-[var(--color-danger-700)]">
+              Could not load more hearings. Try load more again.
+            </p>
+          ) : null}
+        </div>
       ) : (
         <div className="flex flex-col gap-5">
           {BUCKET_ORDER.map((key) => {
@@ -294,6 +338,25 @@ export default function AllHearingsPage() {
               </Card>
             );
           })}
+          {hearingsQuery.hasNextPage ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void hearingsQuery.fetchNextPage()}
+                disabled={hearingsQuery.isFetchingNextPage}
+                data-testid="hearings-load-more"
+              >
+                {hearingsQuery.isFetchingNextPage ? "Loading..." : "Load more hearings"}
+              </Button>
+            </div>
+          ) : null}
+          {hearingsQuery.isFetchNextPageError ? (
+            <p role="alert" className="text-sm text-[var(--color-danger-700)]">
+              Could not load more hearings. Try Load more again.
+            </p>
+          ) : null}
         </div>
       )}
     </div>
@@ -314,7 +377,7 @@ function FollowUpCard({
   loadMoreLabel: string;
 }) {
   const pages = query.data?.pages ?? [];
-  const total = pages.length ? queueCount(pages[pages.length - 1], queue) : null;
+  const total = pages.length ? queueCount(pages[0], queue) : null;
   const seen = new Set<string>();
   const matters = pages
     .flatMap((page) => queueRows(page, queue))
@@ -352,11 +415,13 @@ function FollowUpCard({
             </ul>
           </div>
         )}
-        {total !== null && matters.length > 0 && matters.length < total ? (
+        {matters.length > 0 && ((total !== null && matters.length < total) || query.hasNextPage) ? (
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <p role="status" className="text-sm text-[var(--color-mute)]">
-              Showing {matters.length} of {total}.
-            </p>
+            {total !== null ? (
+              <p role="status" className="text-sm text-[var(--color-mute)]">
+                Showing {matters.length} of {total}.
+              </p>
+            ) : null}
             {query.hasNextPage ? (
               <Button
                 type="button"

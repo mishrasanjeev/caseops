@@ -3,25 +3,33 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import re
 from collections.abc import Callable
 
+import anyio
 import httpx
 from fastapi import BackgroundTasks
 from sqlalchemy.orm import Session
 
 from caseops_api.core.settings import Settings, get_settings, is_non_local_env
 from caseops_api.services.document_jobs import run_document_processing_job
-from caseops_api.services.document_rendition_pipeline import register_rendition_processors
 from caseops_api.services.gcp_metadata import fetch_gcp_metadata_access_token
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
 
 logger = logging.getLogger(__name__)
-# Local runs execute jobs in this process, so load the OCR/translation processor.
-register_rendition_processors()
 DISPATCH_BUDGET_SECONDS = 3.0
 PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,61}[a-z0-9]")
+
+
+def ensure_local_rendition_processors_registered() -> None:
+    """Register in-process OCR/translation processors for local runtimes only."""
+    from caseops_api.services.document_rendition_pipeline import (
+        register_rendition_processors,
+    )
+
+    register_rendition_processors()
 
 
 async def _wake_cloud_run_queue(*, project: str, region: str, job: str) -> bool:
@@ -108,15 +116,22 @@ def _dispatch_processing_job(
         if is_non_local_env(settings.env):
             logger.error("CASEOPS_DOCUMENT_DISPATCH mode_unavailable; work remains queued")
             return
+        ensure_local_rendition_processors_registered()
         background_tasks.add_task(runner, job_id)
         return
     project = settings.gcp_project_id or ""
     if not PROJECT_ID.fullmatch(project):
         logger.error("CASEOPS_DOCUMENT_DISPATCH invalid_project; work remains queued")
         return
-    if not asyncio.run(_wake_cloud_run_queue(
+    wake = functools.partial(
+        _wake_cloud_run_queue,
         project=project,
         region=region,
         job=job,
-    )):
+    )
+    try:
+        woke = anyio.from_thread.run(wake)
+    except RuntimeError:
+        woke = asyncio.run(wake())
+    if not woke:
         logger.warning("CASEOPS_DOCUMENT_DISPATCH wake_unavailable; work remains queued")

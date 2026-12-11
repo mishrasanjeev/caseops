@@ -471,8 +471,8 @@ export default function AdminNotificationsPage() {
               onOpenChange={(open) => {
                 if (!open) setDeletingRule(null);
               }}
-              title={`Delete the ${deletingRule.event_type.replaceAll("_", " ")} rule?`}
-              description={`Its ${deletingRule.channels.join(", ").replaceAll("_", "-")} notifications stop. Turn it off with Disable instead if you may want it back; a deleted rule has to be set up again.`}
+              title={`Delete the ${codeLabel(deletingRule.event_type)} rule?`}
+              description={`Its ${deletingRule.channels.map((channel) => codeLabel(channel, NOTIFICATION_CHANNEL_LABELS)).join(", ")} notifications stop. Turn it off with Disable instead if you may want it back; a deleted rule has to be set up again.`}
               confirmLabel="Delete rule"
               pendingLabel="Deleting…"
               onConfirm={() => deleteRuleMutation.mutateAsync(deletingRule.id)}
@@ -555,7 +555,7 @@ export default function AdminNotificationsPage() {
                       <Badge tone={deliveryTone(intent.status)}>{codeLabel(intent.status, NOTIFICATION_STATUS_LABELS)}</Badge>
                       {intent.critical ? <Badge tone="warning">critical</Badge> : null}
                       <span className="break-words text-sm font-medium text-[var(--color-ink)]">
-                        {intent.event_type.replaceAll("_", " ")}
+                        {codeLabel(intent.event_type)}
                       </span>
                     </div>
                     <p className="mt-1 break-all text-xs text-[var(--color-mute)]">
@@ -828,7 +828,7 @@ function NotificationRuleRow({
             {rule.enabled ? "enabled" : "disabled"}
           </Badge>
           <span className="text-sm font-medium text-[var(--color-ink)]">
-            {rule.event_type.replaceAll("_", " ")}
+            {codeLabel(rule.event_type)}
           </span>
         </div>
         <div className="mt-1 text-xs text-[var(--color-mute)]">
@@ -840,9 +840,9 @@ function NotificationRuleRow({
             "Company"
           )}
           {" · "}
-          {rule.channels.join(", ")}
+          {rule.channels.map((channel) => codeLabel(channel, NOTIFICATION_CHANNEL_LABELS)).join(", ")}
           {" · "}
-          {rule.durable_delivery.replaceAll("_", " ")}
+          {codeLabel(rule.durable_delivery)}
         </div>
       </div>
       <div className="flex items-center gap-2">

@@ -12,6 +12,7 @@ import {
   Scale,
   Settings2,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -20,16 +21,7 @@ import { toast } from "sonner";
 import { InAppNotificationCenter } from "@/components/app/InAppNotificationCenter";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { IpAccessWorkspace } from "@/components/ip/IpAccessWorkspace";
-import { IpDomainAvailability } from "@/components/ip/IpDomainAvailability";
-import { IpDeadlineGovernanceCard } from "@/components/ip/IpDeadlineGovernanceCard";
-import { IpMatterLinkRequired } from "@/components/ip/IpDeadlineProposalBlockers";
-import { IpDocumentWorkspace } from "@/components/ip/IpDocumentWorkspace";
-import { IpOppositionWorkspace } from "@/components/ip/IpOppositionWorkspace";
-import { IpPostRegistrationWorkspace } from "@/components/ip/IpPostRegistrationWorkspace";
-import { IpMatterLinksPanel } from "@/components/ip/IpMatterLinksPanel";
 import { IpAutomationReadiness, readinessReasonText } from "@/components/ip/IpAutomationReadiness";
-import { IP_NEW_TRADEMARK_PANEL_ID, IpTrademarkCreatePanel } from "@/components/ip/IpTrademarkCreatePanel";
 import { IpBillingRecordSelect } from "@/components/ip/IpBillingRecordSelect";
 import { IpDocketClassScope } from "@/components/ip/IpDocketClassScope";
 import { IpDocketPicker } from "@/components/ip/IpDocketPicker";
@@ -122,6 +114,44 @@ import { externalHref } from "@/lib/safe-href";
 import { codeLabel, enumLabel, IP_COST_STATUS_LABELS, NOTIFICATION_CHANNEL_LABELS } from "@/lib/display-labels";
 
 const TODAY = todayLocalDateInput();
+const IP_NEW_TRADEMARK_PANEL_ID = "ip-new-trademark-panel";
+
+const IpAccessWorkspace = dynamic(
+  () => import("@/components/ip/IpAccessWorkspace").then((m) => m.IpAccessWorkspace),
+  { ssr: false, loading: () => <Skeleton className="h-48 w-full" /> },
+);
+const IpDomainAvailability = dynamic(
+  () => import("@/components/ip/IpDomainAvailability").then((m) => m.IpDomainAvailability),
+  { ssr: false, loading: () => <Skeleton className="h-24 w-full" /> },
+);
+const IpDeadlineGovernanceCard = dynamic(
+  () => import("@/components/ip/IpDeadlineGovernanceCard").then((m) => m.IpDeadlineGovernanceCard),
+  { ssr: false, loading: () => <Skeleton className="h-48 w-full" /> },
+);
+const IpMatterLinkRequired = dynamic(
+  () => import("@/components/ip/IpDeadlineProposalBlockers").then((m) => m.IpMatterLinkRequired),
+  { ssr: false, loading: () => <Skeleton className="h-12 w-full" /> },
+);
+const IpDocumentWorkspace = dynamic(
+  () => import("@/components/ip/IpDocumentWorkspace").then((m) => m.IpDocumentWorkspace),
+  { ssr: false, loading: () => <Skeleton className="h-64 w-full" /> },
+);
+const IpOppositionWorkspace = dynamic(
+  () => import("@/components/ip/IpOppositionWorkspace").then((m) => m.IpOppositionWorkspace),
+  { ssr: false, loading: () => <Skeleton className="h-64 w-full" /> },
+);
+const IpPostRegistrationWorkspace = dynamic(
+  () => import("@/components/ip/IpPostRegistrationWorkspace").then((m) => m.IpPostRegistrationWorkspace),
+  { ssr: false, loading: () => <Skeleton className="h-64 w-full" /> },
+);
+const IpMatterLinksPanel = dynamic(
+  () => import("@/components/ip/IpMatterLinksPanel").then((m) => m.IpMatterLinksPanel),
+  { ssr: false, loading: () => <Skeleton className="h-48 w-full" /> },
+);
+const IpTrademarkCreatePanel = dynamic(
+  () => import("@/components/ip/IpTrademarkCreatePanel").then((m) => m.IpTrademarkCreatePanel),
+  { ssr: false, loading: () => <Skeleton className="h-64 w-full" /> },
+);
 const FORM_SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm";
 const IP_FORM_GRID = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3";
@@ -369,10 +399,12 @@ export default function IpDocketPage() {
           <TabsTrigger value="availability">Domain availability</TabsTrigger>
         </TabsList>
         <TabsContent value="availability">
-          <IpDomainAvailability domains={readiness.data.domains} />
+          {activeTab === "availability" ? (
+            <IpDomainAvailability domains={readiness.data.domains} />
+          ) : null}
         </TabsContent>
         <TabsContent value="documents">
-          {deepLinkDocketPending ? (
+          {activeTab !== "documents" ? null : deepLinkDocketPending ? (
             <Card><CardContent className="py-10 text-sm">Loading IP docket…</CardContent></Card>
           ) : (
             <IpDocumentWorkspace
@@ -385,7 +417,7 @@ export default function IpDocketPage() {
           )}
         </TabsContent>
         <TabsContent value="docket">
-          {deepLinkDocketPending && requestedView === "access" && canManageAccess ? (
+          {activeTab !== "docket" ? null : deepLinkDocketPending && requestedView === "access" && canManageAccess ? (
             <IpAccessWorkspaceLoading />
           ) : deepLinkDocketPending ? (
             <Card><CardContent className="py-10 text-sm">Loading IP docket…</CardContent></Card>
@@ -763,7 +795,7 @@ function IpReadinessGate({
               data-testid={`ip-readiness-${feature.feature_id}`}
             >
               <div className="min-w-0">
-                <div className="break-words font-semibold">{feature.feature_id.replaceAll("_", " ")}</div>
+                <div className="break-words font-semibold">{codeLabel(feature.feature_id)}</div>
                 <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
                   {feature.available ? "Ready" : readinessReasonText(feature)}
                 </div>
@@ -773,7 +805,7 @@ function IpReadinessGate({
               </span>
               {!feature.available && feature.manual_fallback_feature_id ? (
                 <div className="w-full break-words text-xs text-[var(--color-mute)]">
-                  Manual fallback: {feature.manual_fallback_feature_id.replaceAll("_", " ")}
+                  Manual fallback: {codeLabel(feature.manual_fallback_feature_id)}
                 </div>
               ) : null}
             </div>
@@ -930,7 +962,7 @@ function IpWorkspaceSetupCard({
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <Field label="Enabled asset type">
             <Input value={configuration ? configuration.enabled_asset_types_json
-              .map((kind) => kind.charAt(0).toUpperCase() + kind.slice(1).replaceAll("_", " ")).join(", ")
+              .map((kind) => enumLabel(kind)).join(", ")
               : "Trademark"} disabled aria-label="Enabled asset type" />
           </Field>
           <Field label="Jurisdiction">
@@ -976,7 +1008,7 @@ function IpWorkspaceSetupCard({
               <option value="">Manual docketing only</option>
               {providerAdapters.map((adapter) => (
                 <option key={adapter.provider} value={adapter.provider}>
-                  {adapter.display_name} ({adapter.adapter_status.replaceAll("_", " ")})
+                  {adapter.display_name} ({codeLabel(adapter.adapter_status)})
                 </option>
               ))}
             </select>
@@ -993,10 +1025,10 @@ function IpWorkspaceSetupCard({
               <Badge
                 tone={selectedAdapter.adapter_status === "implemented" ? "success" : "warning"}
               >
-                {selectedAdapter.adapter_status.replaceAll("_", " ")}
+                {codeLabel(selectedAdapter.adapter_status)}
               </Badge>
               <Badge tone="neutral">
-                {selectedAdapter.commercial_terms_status.replaceAll("_", " ")}
+                {codeLabel(selectedAdapter.commercial_terms_status)}
               </Badge>
             </div>
             {selectedAdapter.legal_coverage.map((coverage) => (
@@ -1127,7 +1159,7 @@ function IpWorkspaceSetupCard({
                     editConfiguration({ automations: { ...automations, [feature]: event.target.checked } })
                   }
                 />
-                <span className="break-words">{feature.replaceAll("_", " ")}</span>
+                <span className="break-words">{codeLabel(feature)}</span>
               </label>
             ))}
           </div>
@@ -1342,7 +1374,7 @@ function IdentifierControl({ docket, identifier, enabled, onChanged }: {
           <div className="break-all font-mono tabular-nums">{identifier.raw_value}</div>
           <div className="mt-1 text-xs text-[var(--color-mute)]">{identifier.office} · {identifier.jurisdiction} · source {identifier.source}</div>
         </div>
-        <Badge tone={identifier.reconciliation_status === "confirmed" ? "success" : "warning"}>{identifier.reconciliation_status.replaceAll("_", " ")}</Badge>
+        <Badge tone={identifier.reconciliation_status === "confirmed" ? "success" : "warning"}>{codeLabel(identifier.reconciliation_status)}</Badge>
       </div>
       {identifier.effective_until ? <p className="mt-2 text-xs text-[var(--color-mute)]">Historical value through {identifier.effective_until}</p> : null}
       {identifier.correction_reason ? <p className="mt-2 text-xs text-[var(--color-mute)]">Correction reason: {identifier.correction_reason}</p> : null}
@@ -1354,7 +1386,7 @@ function IdentifierControl({ docket, identifier, enabled, onChanged }: {
           {preview.data ? (
             <>
               <p className="text-xs text-[var(--color-mute)]">This preview changes nothing. Superseding retires this number only; it does not merge or delete either docket.</p>
-              {preview.data.blocking_reasons.length ? <p className="text-xs text-red-700">Automatic supersession blocked: {preview.data.blocking_reasons.join(", ").replaceAll("_", " ")}</p> : null}
+              {preview.data.blocking_reasons.length ? <p className="text-xs text-red-700">Automatic supersession blocked: {preview.data.blocking_reasons.map((item) => codeLabel(item)).join(", ")}</p> : null}
               {preview.data.candidates.map((candidate) => (
                 <label key={candidate.identifier_id} className="flex min-w-0 items-start gap-2 rounded-md bg-[var(--color-bg-2)] p-2">
                   <input type="radio" name={`candidate-${identifier.id}`} checked={candidateId === candidate.identifier_id} onChange={() => setCandidateId(candidate.identifier_id)} />
@@ -1458,83 +1490,91 @@ function DocketWorkspace({
           <TabsTrigger value="access">Access and links</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">
-          <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-            <IdentityCard docket={docket} enabled={canWrite} onChanged={onChanged} />
-            <LifecycleCard docket={docket} enabled={canReview} onChanged={onChanged} />
-            <EvidenceCard docket={docket} enabled={canReview} onChanged={onChanged} />
-            <CoverageCard docket={docket} enabled={canReview} onChanged={onChanged} />
-            <IncidentCard docket={docket} enabled={canReview} onChanged={onChanged} />
-            <TitleCard docket={docket} enabled={canReview} onChanged={onChanged} />
-            <ObligationCard docket={docket} enabled={canReview} onChanged={onChanged} />
-            <CostCard docket={docket} enabled={canFinance} onChanged={onChanged} />
-          </div>
+          {activeView === "overview" ? (
+            <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+              <IdentityCard docket={docket} enabled={canWrite} onChanged={onChanged} />
+              <LifecycleCard docket={docket} enabled={canReview} onChanged={onChanged} />
+              <EvidenceCard docket={docket} enabled={canReview} onChanged={onChanged} />
+              <CoverageCard docket={docket} enabled={canReview} onChanged={onChanged} />
+              <IncidentCard docket={docket} enabled={canReview} onChanged={onChanged} />
+              <TitleCard docket={docket} enabled={canReview} onChanged={onChanged} />
+              <ObligationCard docket={docket} enabled={canReview} onChanged={onChanged} />
+              <CostCard docket={docket} enabled={canFinance} onChanged={onChanged} />
+            </div>
+          ) : null}
         </TabsContent>
         <TabsContent value="proceedings">
-          <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-            <IpOppositionWorkspace
-              docket={docket}
-              canWrite={canWrite}
-              canReview={canReview}
-              canCreateDraft={canCreateDraft}
-              canEditDraft={canEditDraft}
-              canGenerateDraft={canGenerateDraft}
-              canReviewDraft={canReviewDraft}
-              canFinalizeDraft={canFinalizeDraft}
-              currentMembershipId={currentMembershipId}
-              initialProceedingId={initialProceedingId}
-              initialDraftId={initialDraftId}
-              focusDraftOnly={focusDraftOnly}
-            />
-            {focusDraftOnly ? (
-              <div className="flex min-w-0 items-start xl:col-span-2">
-                <Button variant="secondary" onClick={() => setFocusDraftOnly(false)}>
-                  Open all proceeding tools
-                </Button>
-              </div>
-            ) : (
-              <>
-                <IpPostRegistrationWorkspace
-                  docket={docket}
-                  canWrite={canWrite}
-                  canReview={canReview}
-                  currentMembershipId={currentMembershipId}
-                />
-                <ProsecutionCard
-                  docket={docket}
-                  enabled={canWrite}
-                  currentMembershipId={currentMembershipId}
-                  onChanged={onChanged}
-                />
-              </>
-            )}
-          </div>
+          {activeView === "proceedings" ? (
+            <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+              <IpOppositionWorkspace
+                docket={docket}
+                canWrite={canWrite}
+                canReview={canReview}
+                canCreateDraft={canCreateDraft}
+                canEditDraft={canEditDraft}
+                canGenerateDraft={canGenerateDraft}
+                canReviewDraft={canReviewDraft}
+                canFinalizeDraft={canFinalizeDraft}
+                currentMembershipId={currentMembershipId}
+                initialProceedingId={initialProceedingId}
+                initialDraftId={initialDraftId}
+                focusDraftOnly={focusDraftOnly}
+              />
+              {focusDraftOnly ? (
+                <div className="flex min-w-0 items-start xl:col-span-2">
+                  <Button variant="secondary" onClick={() => setFocusDraftOnly(false)}>
+                    Open all proceeding tools
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <IpPostRegistrationWorkspace
+                    docket={docket}
+                    canWrite={canWrite}
+                    canReview={canReview}
+                    currentMembershipId={currentMembershipId}
+                  />
+                  <ProsecutionCard
+                    docket={docket}
+                    enabled={canWrite}
+                    currentMembershipId={currentMembershipId}
+                    onChanged={onChanged}
+                  />
+                </>
+              )}
+            </div>
+          ) : null}
         </TabsContent>
         <TabsContent value="schedule">
-          <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-            <InAppNotificationCenter key={`${docket.id}:${currentMembershipId}`} docketId={docket.id} membershipId={currentMembershipId} />
-            <HearingWorkflowCard
-              docket={docket}
-              enabled={canWrite}
-              currentMembershipId={currentMembershipId}
-            />
-            <DeadlineWorkspaceCard
-              docket={docket}
-              enabled={canReview}
-              currentMembershipId={currentMembershipId}
-              onChanged={onChanged}
-            />
-            <IpDeadlineGovernanceCard docket={docket} />
-          </div>
+          {activeView === "schedule" ? (
+            <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+              <InAppNotificationCenter key={`${docket.id}:${currentMembershipId}`} docketId={docket.id} membershipId={currentMembershipId} />
+              <HearingWorkflowCard
+                docket={docket}
+                enabled={canWrite}
+                currentMembershipId={currentMembershipId}
+              />
+              <DeadlineWorkspaceCard
+                docket={docket}
+                enabled={canReview}
+                currentMembershipId={currentMembershipId}
+                onChanged={onChanged}
+              />
+              <IpDeadlineGovernanceCard docket={docket} />
+            </div>
+          ) : null}
         </TabsContent>
         <TabsContent value="access">
           {/* One column: the docket detail column is too narrow to split
               without squeezing the Matter picker. */}
-          <div className="flex min-w-0 flex-col gap-5" data-testid="ip-access-tab-panels">
-            {canManageAccess ? (
-              <IpAccessWorkspace docket={docket} onChanged={onChanged} />
-            ) : null}
-            <IpMatterLinksPanel docket={docket} canWrite={canWrite} onChanged={onChanged} />
-          </div>
+          {activeView === "access" ? (
+            <div className="flex min-w-0 flex-col gap-5" data-testid="ip-access-tab-panels">
+              {canManageAccess ? (
+                <IpAccessWorkspace docket={docket} onChanged={onChanged} />
+              ) : null}
+              <IpMatterLinksPanel docket={docket} canWrite={canWrite} onChanged={onChanged} />
+            </div>
+          ) : null}
         </TabsContent>
       </Tabs>
 
@@ -2713,8 +2753,8 @@ function ProsecutionCard({
         {prosecution.data ? (
           <>
             <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-              <Metric label="Current phase" value={prosecution.data.current_phase.replaceAll("_", " ")} icon={Scale} />
-              <Metric label="Registry freshness" value={prosecution.data.registry_freshness.replaceAll("_", " ")} icon={FileCheck2} />
+              <Metric label="Current phase" value={codeLabel(prosecution.data.current_phase)} icon={Scale} />
+              <Metric label="Registry freshness" value={codeLabel(prosecution.data.registry_freshness)} icon={FileCheck2} />
             </div>
             <div className="grid min-w-0 grid-cols-2 gap-2 text-xs">
               <div>Operational completion: <strong>{prosecution.data.operational_completion_count}</strong></div>
@@ -2752,7 +2792,7 @@ function ProsecutionCard({
             ) : null}
             <Field label="Event type">
               <select className="h-10 min-w-0 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={eventKind} onChange={(event) => setEventKind(event.target.value as typeof eventKind)}>
-                {EVENT_KINDS.map((kind) => <option key={kind} value={kind}>{kind.replaceAll("_", " ")}</option>)}
+                {EVENT_KINDS.map((kind) => <option key={kind} value={kind}>{codeLabel(kind)}</option>)}
               </select>
             </Field>
             <Field label="Effective date and time"><Input type="datetime-local" value={effectiveAt} onChange={(event) => setEffectiveAt(event.target.value)} /></Field>
@@ -2883,7 +2923,7 @@ function ProsecutionCard({
               return (
                 <li key={event.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-xs">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <strong>#{event.sequence} {event.event_kind.replaceAll("_", " ")}</strong>
+                    <strong>#{event.sequence} {codeLabel(event.event_kind)}</strong>
                     <Badge tone={event.candidate_status === "candidate" ? "warning" : undefined}>
                       {codeLabel(event.candidate_status)}
                     </Badge>
@@ -2891,7 +2931,7 @@ function ProsecutionCard({
                   <div className="mt-1 break-words">{codeLabel(event.source)} · {new Date(event.effective_at).toLocaleString()} · {codeLabel(event.before_phase) || "—"} → {codeLabel(event.after_phase) || "—"}</div>
                   {event.reason ? <div className="mt-1 break-words">{event.reason}</div> : null}
                   {event.supersedes_event_id ? <div className="mt-1 break-words text-amber-800">Supersedes {event.supersedes_event_id}</div> : null}
-                  {event.reconciles_event_id ? <div className="mt-1 break-words text-blue-800">{event.reconciliation_decision?.replaceAll("_", " ")} · reconciles {event.reconciles_event_id}</div> : null}
+                  {event.reconciles_event_id ? <div className="mt-1 break-words text-blue-800">{codeLabel(event.reconciliation_decision)} · reconciles {event.reconciles_event_id}</div> : null}
                   {eventCorrespondence?.direction ? (
                     <div className="mt-1 break-words text-[var(--color-mute)]">
                       {codeLabel(eventCorrespondence.direction)} correspondence
@@ -3080,7 +3120,7 @@ function EvidenceCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
         {pending.map((row) => (
           <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
             <div className="break-words font-semibold">{String(row.metadata_json?.label ?? codeLabel(row.evidence_kind))}</div>
-            <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {row.status.replaceAll("_", " ")}</div>
+            <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {codeLabel(row.status)}</div>
             {enabled ? (
               <div className="mt-3 flex min-w-0 w-full flex-wrap gap-2">
                 <Button size="sm" onClick={() => review.mutate({ candidate: row, action: "accept" })} disabled={review.isPending}>Accept and link</Button>
@@ -3254,14 +3294,14 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
         {docket.deadline_incidents.length ? (
           <Field label="Incident" htmlFor="incident-select">
             <select id="incident-select" className={selectClass} value={selected?.id ?? ""} onChange={(event) => { setShowCreateIncident(false); setSelectedId(event.target.value); }}>
-              {docket.deadline_incidents.map((row) => <option key={row.id} value={row.id}>{row.severity.toUpperCase()} · {row.status.replaceAll("_", " ")} · {row.summary}</option>)}
+              {docket.deadline_incidents.map((row) => <option key={row.id} value={row.id}>{row.severity.toUpperCase()} · {codeLabel(row.status)} · {row.summary}</option>)}
             </select>
           </Field>
         ) : null}
 
         {selected ? (
           <div className="grid min-w-0 gap-3 border-y border-[var(--color-line)] py-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Metric label="Status" value={selected.status.replaceAll("_", " ")} icon={AlertTriangle} />
+            <Metric label="Status" value={codeLabel(selected.status)} icon={AlertTriangle} />
             <Metric label="Affected records" value={String(selected.impacts.length)} icon={FileCheck2} />
             <Metric label="Recipient decisions" value={String(selected.notification_decisions.length)} icon={FileCheck2} />
             <Metric label="Automation stops" value={String(selected.kill_switches.filter((row) => row.status === "active").length)} icon={AlertTriangle} />
@@ -3275,7 +3315,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
             <Field label="Incident summary"><Textarea value={summary} onChange={(event) => setSummary(event.target.value)} /></Field>
             <Field label="Defect fingerprint"><Input value={fingerprint} onChange={(event) => setFingerprint(event.target.value)} /></Field>
             <Field label="Source evidence reference"><Input value={sourceReference} onChange={(event) => setSourceReference(event.target.value)} /></Field>
-            {scope === "platform_wide" ? <div className="grid min-w-0 gap-2"><Label>Automation stops</Label>{["registry_sync", "deadline_automation", "notification_automation", "watch_operations"].map((feature) => <label key={feature} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={killFeatures.includes(feature)} onChange={(event) => setKillFeatures((current) => event.target.checked ? [...current, feature] : current.filter((row) => row !== feature))} />{feature.replaceAll("_", " ")}</label>)}<Input aria-label="Automation stop evidence" value={killEvidence} onChange={(event) => setKillEvidence(event.target.value)} /></div> : null}
+            {scope === "platform_wide" ? <div className="grid min-w-0 gap-2"><Label>Automation stops</Label>{["registry_sync", "deadline_automation", "notification_automation", "watch_operations"].map((feature) => <label key={feature} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={killFeatures.includes(feature)} onChange={(event) => setKillFeatures((current) => event.target.checked ? [...current, feature] : current.filter((row) => row !== feature))} />{codeLabel(feature)}</label>)}<Input aria-label="Automation stop evidence" value={killEvidence} onChange={(event) => setKillEvidence(event.target.value)} /></div> : null}
             <div className="md:col-span-2"><Button type="submit" disabled={summary.length < 5 || fingerprint.length < 3 || sourceReference.length < 3 || (scope === "platform_wide" && (!killFeatures.length || killEvidence.length < 3)) || create.isPending}>Open incident</Button></div>
           </form>
         ) : null}
@@ -3311,7 +3351,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
           </>
         ) : null}
 
-        {enabled && selected?.kill_switches.some((row) => row.status === "active") ? <div className="grid min-w-0 gap-3 border-t border-[var(--color-line)] pt-3 md:grid-cols-2"><Field label="Release reason"><Textarea value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} /></Field><Field label="Release evidence"><Input value={releaseEvidence} onChange={(event) => setReleaseEvidence(event.target.value)} /></Field>{selected.kill_switches.filter((row) => row.status === "active").map((row) => <Button key={row.id} size="sm" variant="secondary" disabled={!terminal || releaseReason.length < 5 || releaseEvidence.length < 3 || release.isPending} onClick={() => release.mutate(row)}>Release {row.feature_id.replaceAll("_", " ")}</Button>)}</div> : null}
+        {enabled && selected?.kill_switches.some((row) => row.status === "active") ? <div className="grid min-w-0 gap-3 border-t border-[var(--color-line)] pt-3 md:grid-cols-2"><Field label="Release reason"><Textarea value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} /></Field><Field label="Release evidence"><Input value={releaseEvidence} onChange={(event) => setReleaseEvidence(event.target.value)} /></Field>{selected.kill_switches.filter((row) => row.status === "active").map((row) => <Button key={row.id} size="sm" variant="secondary" disabled={!terminal || releaseReason.length < 5 || releaseEvidence.length < 3 || release.isPending} onClick={() => release.mutate(row)}>Release {codeLabel(row.feature_id).toLowerCase()}</Button>)}</div> : null}
 
         {enabled && selected ? <Button size="sm" variant="secondary" onClick={() => setShowCreateIncident(true)}>Open another incident</Button> : null}
       </CardContent>
@@ -3892,7 +3932,7 @@ function Metric({ label, value, icon: Icon }: { label: string; value: string; ic
   return (
     <div className="min-w-0 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
       <div className="flex items-center gap-2 text-xs text-[var(--color-mute)]"><Icon className="h-4 w-4" aria-hidden />{label}</div>
-      <div className="mt-1 truncate font-semibold capitalize">{value.replaceAll("_", " ")}</div>
+      <div className="mt-1 truncate font-semibold capitalize">{codeLabel(value)}</div>
     </div>
   );
 }

@@ -9,6 +9,7 @@ embedder. No paid provider is called.
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -134,15 +135,30 @@ def test_hnsw_path_returns_the_paraphrased_section_and_drops_stale_rows(
                 ),
                 {"statute": statute_id},
             )
-            mismatched = connection.scalar(
+            non_null_json = connection.scalar(
                 text(
-                    "SELECT count(*) FROM statute_section_chunks WHERE statute_id = :statute "
-                    "AND embedding_vector <> CAST(embedding_json AS vector)"
+                    "SELECT count(*) FROM statute_section_chunks "
+                    "WHERE statute_id = :statute AND embedding_json IS NOT NULL"
                 ),
                 {"statute": statute_id},
             )
-        # The pgvector column holds exactly the vector recorded in embedding_json.
-        assert (missing_vectors, mismatched) == (0, 0)
+            vector_texts = [
+                row[0]
+                for row in connection.execute(
+                    text(
+                        "SELECT embedding_vector::text FROM statute_section_chunks "
+                        "WHERE statute_id = :statute"
+                    ),
+                    {"statute": statute_id},
+                ).all()
+            ]
+        # On PostgreSQL, 1024-dim statute vectors live solely in pgvector (no JSON dual-write).
+        assert (missing_vectors, non_null_json) == (0, 0)
+        assert len(vector_texts) >= 3
+        for raw_vector in vector_texts:
+            values = json.loads(raw_vector)
+            assert len(values) == 1024
+            assert sum(abs(v) for v in values) > 0
 
         with Session(pg_engine) as session:
             hits = vectors.search_statute_sections(

@@ -34,7 +34,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    true,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from caseops_api.db.base import Base
@@ -92,6 +94,30 @@ class OutsideCounselTask(Base):
             ondelete="CASCADE",
             name="fk_oc_tasks_portal_user_company",
         ),
+        ForeignKeyConstraint(
+            ["internal_contact_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_oc_tasks_internal_contact_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_oc_tasks_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_oc_tasks_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         CheckConstraint(
             "status IN ('pending','in_progress','submitted_for_review',"
             "'changes_requested','completed','cancelled','reassigned')",
@@ -103,15 +129,29 @@ class OutsideCounselTask(Base):
         ),
         Index("ix_oc_tasks_company_matter_status", "company_id", "matter_id", "status"),
         Index("ix_oc_tasks_company_portal_user", "company_id", "portal_user_id", "status"),
+        Index(
+            "ix_oc_tasks_internal_contact_company",
+            "internal_contact_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_oc_tasks_created_by_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_oc_tasks_reviewed_by_company",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    matter_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     assignment_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_outside_counsel_assignments.id", ondelete="SET NULL"),
         nullable=True,
@@ -122,20 +162,20 @@ class OutsideCounselTask(Base):
         nullable=True,
         index=True,
     )
-    portal_user_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    portal_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
     internal_contact_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
-    expected_deliverables_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    expected_deliverables_json: Mapped[list[str] | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
     priority: Mapped[str] = mapped_column(
         String(16),
         nullable=False,
@@ -143,7 +183,9 @@ class OutsideCounselTask(Base):
     )
     assigned_on: Mapped[date] = mapped_column(Date, nullable=False)
     due_on: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
-    requires_document: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    requires_document: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
     status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
@@ -155,7 +197,6 @@ class OutsideCounselTask(Base):
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -186,12 +227,10 @@ class OutsideCounselTaskReferenceDoc(Base):
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     task_id: Mapped[str] = mapped_column(
         ForeignKey("outside_counsel_tasks.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     matter_attachment_id: Mapped[str | None] = mapped_column(
         ForeignKey("matter_attachments.id", ondelete="SET NULL"),
@@ -213,6 +252,22 @@ class OutsideCounselTaskFile(Base):
 
     __tablename__ = "outside_counsel_task_files"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["portal_user_id", "company_id"],
+            ["portal_users.id", "portal_users.company_id"],
+            name="fk_oc_task_files_portal_user_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_oc_task_files_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         CheckConstraint(
             "stage_status IN ('staged','replaced','submitted','superseded')",
             name="ck_oc_task_files_stage_status",
@@ -228,13 +283,22 @@ class OutsideCounselTaskFile(Base):
         ),
         CheckConstraint("size_bytes > 0", name="ck_oc_task_files_size_positive"),
         Index("ix_oc_task_files_company_task_stage", "company_id", "task_id", "stage_status"),
+        Index(
+            "ix_oc_task_files_portal_user_company",
+            "portal_user_id",
+            "company_id",
+        ),
+        Index(
+            "ix_oc_task_files_reviewed_by_company",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
     task_id: Mapped[str] = mapped_column(
         ForeignKey("outside_counsel_tasks.id", ondelete="CASCADE"),
@@ -244,7 +308,6 @@ class OutsideCounselTaskFile(Base):
     portal_user_id: Mapped[str | None] = mapped_column(
         ForeignKey("portal_users.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     submission_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -277,7 +340,6 @@ class OutsideCounselTaskFile(Base):
     reviewed_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -293,21 +355,36 @@ class MatterInvoicePayment(Base):
 
     __tablename__ = "matter_invoice_payments"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            ondelete="CASCADE",
+            name="fk_matter_invoice_payments_matter_company",
+        ),
+        ForeignKeyConstraint(
+            ["recorded_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_matter_invoice_payments_recorded_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         CheckConstraint("amount_minor > 0", name="ck_matter_invoice_payments_amount_positive"),
         Index("ix_matter_invoice_payments_company_invoice", "company_id", "invoice_id"),
+        Index("ix_matter_invoice_payments_matter_company", "matter_id", "company_id"),
+        Index(
+            "ix_matter_invoice_payments_recorded_by_company",
+            "recorded_by_membership_id",
+            "company_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     company_id: Mapped[str] = mapped_column(
         ForeignKey("companies.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    matter_id: Mapped[str] = mapped_column(
-        ForeignKey("matters.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    matter_id: Mapped[str] = mapped_column(String(36), nullable=False)
     invoice_id: Mapped[str] = mapped_column(
         ForeignKey("matter_invoices.id", ondelete="CASCADE"),
         nullable=False,
@@ -322,7 +399,6 @@ class MatterInvoicePayment(Base):
     recorded_by_membership_id: Mapped[str | None] = mapped_column(
         ForeignKey("company_memberships.id", ondelete="SET NULL"),
         nullable=True,
-        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -340,7 +416,7 @@ class WorkspaceRegistrationOtp(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
     company_slug: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     otp_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

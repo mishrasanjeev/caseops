@@ -12,6 +12,7 @@ const {
   updateMock,
   listNoticesMock,
   updateNoticeMock,
+  fetchNoticeSummaryMock,
   downloadNoticeFileMock,
   useCapabilityMock,
   workspaceData,
@@ -22,6 +23,7 @@ const {
   updateMock: vi.fn(),
   listNoticesMock: vi.fn(),
   updateNoticeMock: vi.fn(),
+  fetchNoticeSummaryMock: vi.fn(),
   downloadNoticeFileMock: vi.fn(),
   useCapabilityMock: vi.fn(),
   workspaceData: {
@@ -54,6 +56,7 @@ vi.mock("@/lib/api/endpoints", () => ({
 vi.mock("@/lib/api/notices", () => ({
   listNotices: listNoticesMock,
   updateNotice: updateNoticeMock,
+  fetchNoticeSummary: fetchNoticeSummaryMock,
   downloadNoticeFile: downloadNoticeFileMock,
 }));
 
@@ -123,9 +126,19 @@ describe("MatterNoticesPage", () => {
     updateMock.mockReset();
     listNoticesMock.mockReset();
     updateNoticeMock.mockReset();
+    fetchNoticeSummaryMock.mockReset();
     downloadNoticeFileMock.mockReset();
     listNoticesMock.mockResolvedValue({ notices: [], total: 0 });
     updateNoticeMock.mockResolvedValue({});
+    fetchNoticeSummaryMock.mockResolvedValue({
+      received_count: 0,
+      sent_count: 0,
+      pending_reply_count: 0,
+      overdue_reply_count: 0,
+      due_today_reply_count: 0,
+      due_this_week_reply_count: 0,
+      statuses: [],
+    });
     downloadNoticeFileMock.mockResolvedValue(undefined);
     useCapabilityMock.mockReset();
     toastSuccess.mockReset();
@@ -547,7 +560,7 @@ describe("MatterNoticesPage", () => {
       created_at: "2026-07-15T10:00:00Z",
       updated_at: "2026-07-15T10:00:00Z",
     };
-    const firstPageNotices = Array.from({ length: 100 }, (_, index) =>
+    const firstPageNotices = Array.from({ length: 50 }, (_, index) =>
       index === 0
         ? firstNotice
         : {
@@ -564,20 +577,20 @@ describe("MatterNoticesPage", () => {
           notices: [
             {
               ...firstNotice,
-              id: "global-101",
+              id: "global-51",
               subject: "Later linked notice",
               filename: null,
               has_file: false,
             },
           ],
-          total: 101,
+          total: null,
           // A bad/repeated backend cursor must not create an infinite loop.
           next_cursor: "matter-notices-page-2",
         };
       }
       return {
         notices: firstPageNotices,
-        total: 101,
+        total: 51,
         next_cursor: "matter-notices-page-2",
       };
     });
@@ -586,22 +599,60 @@ describe("MatterNoticesPage", () => {
     expect(await screen.findByTestId("linked-global-notices")).toHaveTextContent(
       "Global regulator notice",
     );
-    expect(screen.getByTestId("linked-global-notices")).toHaveTextContent(
-      "Later linked notice",
-    );
-    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(101);
+    // Bounded initial read: page 1 only (limit 50, include_total true), no while(true) drain.
+    expect(screen.queryByText("Later linked notice")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(50);
     expect(screen.queryByTestId("matter-notice-row")).not.toBeInTheDocument();
-    expect(listNoticesMock).toHaveBeenNthCalledWith(1, {
-      matter_id: "m1",
-      limit: 100,
-      cursor: null,
-    });
-    expect(listNoticesMock).toHaveBeenNthCalledWith(2, {
-      matter_id: "m1",
-      limit: 100,
-      cursor: "matter-notices-page-2",
-    });
+    expect(listNoticesMock).toHaveBeenCalledTimes(1);
+    expect(listNoticesMock).toHaveBeenNthCalledWith(
+      1,
+      {
+        matter_id: "m1",
+        direction: "received",
+        source_kind: "standalone",
+        query: undefined,
+        status: undefined,
+        reply_status: undefined,
+        authority: undefined,
+        department: undefined,
+        due_from: undefined,
+        due_to: undefined,
+        limit: 50,
+        cursor: null,
+        include_total: true,
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    const loadMoreButton = screen.getByRole("button", { name: "Load more linked notices" });
+    await userEvent.click(loadMoreButton);
+
+    expect(await screen.findByText("Later linked notice")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^matter-global-notice-/)).toHaveLength(51);
+    expect(listNoticesMock).toHaveBeenNthCalledWith(
+      2,
+      {
+        matter_id: "m1",
+        direction: "received",
+        source_kind: "standalone",
+        query: undefined,
+        status: undefined,
+        reply_status: undefined,
+        authority: undefined,
+        department: undefined,
+        due_from: undefined,
+        due_to: undefined,
+        limit: 50,
+        cursor: "matter-notices-page-2",
+        include_total: false,
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(listNoticesMock).toHaveBeenCalledTimes(2);
+    // Repeated cursor is ignored so Load more stops instead of looping.
+    expect(
+      screen.queryByRole("button", { name: "Load more linked notices" }),
+    ).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Download linked regulator.txt" }),
     );
@@ -669,5 +720,72 @@ describe("MatterNoticesPage", () => {
       ),
     );
     expect(toastSuccess).toHaveBeenCalledWith("Notice updated.");
+  });
+
+  it("keeps summary cards and tab badges anchored to server aggregates across pagination, filters, and tab switches", async () => {
+    useCapabilityMock.mockImplementation(() => false);
+    const user = userEvent.setup();
+    fetchNoticeSummaryMock.mockResolvedValue({
+      received_count: 55,
+      sent_count: 12,
+      pending_reply_count: 4,
+      overdue_reply_count: 1,
+      due_today_reply_count: 1,
+      due_this_week_reply_count: 2,
+      statuses: ["Escalated", "Open"],
+    });
+    // Page 1 only has a single non-pending received notice; all pending/overdue rows live on page 2+.
+    listNoticesMock.mockResolvedValue({
+      notices: [
+        filterNotice("page-1-notice", {
+          reply_required: false,
+          reply_sent: false,
+          status: "Open",
+        }),
+      ],
+      total: 55,
+      next_cursor: "cursor-page-2",
+    });
+
+    render(withClient(<MatterNoticesPage />));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("notice-received-tab")).toHaveTextContent("55");
+      expect(screen.getByTestId("notice-sent-tab")).toHaveTextContent("12");
+    });
+
+    expect(screen.getByText("Pending replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("4");
+    expect(screen.getByText("Overdue replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due today").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due this week").closest("div")?.parentElement?.parentElement).toHaveTextContent("2");
+    // Status dropdown includes page-2 status from server summary.
+    expect(screen.getByRole("option", { name: "Escalated" })).toBeInTheDocument();
+
+    // Switching to Sent and typing a query filter must not alter server-owned summary cards or tab badges.
+    await user.click(screen.getByTestId("notice-sent-tab"));
+    await enterText(user, screen.getByTestId("notice-filter-query"), "nonexistent-filter");
+
+    await waitFor(() => {
+      expect(listNoticesMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          matter_id: "m1",
+          direction: "sent",
+          source_kind: "standalone",
+          query: "nonexistent-filter",
+        }),
+        expect.anything(),
+      );
+    });
+    expect(fetchNoticeSummaryMock).toHaveBeenCalledTimes(1);
+    expect(fetchNoticeSummaryMock).toHaveBeenCalledWith(
+      { matter_id: "m1", source_kind: "standalone" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(screen.getByTestId("notice-received-tab")).toHaveTextContent("55");
+    expect(screen.getByTestId("notice-sent-tab")).toHaveTextContent("12");
+    expect(screen.getByText("Pending replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("4");
+    expect(screen.getByText("Overdue replies").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due today").closest("div")?.parentElement?.parentElement).toHaveTextContent("1");
+    expect(screen.getByText("Due this week").closest("div")?.parentElement?.parentElement).toHaveTextContent("2");
   });
 });

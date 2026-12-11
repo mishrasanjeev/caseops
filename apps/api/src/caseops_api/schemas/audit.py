@@ -74,14 +74,16 @@ class MatterAuditEventRecord(BaseModel):
 class MatterAuditListResponse(BaseModel):
     matter_id: str
     events: list[MatterAuditEventRecord]
-    total: int
+    total: int | None = None
     limit: int
     offset: int
+    next_cursor: str | None = None
 
 
 class IpDocketAuditListResponse(BaseModel):
     ip_docket_id: str
     events: list[MatterAuditEventRecord]
-    total: int
+    total: int | None = None
     limit: int
     offset: int
+    next_cursor: str | None = None

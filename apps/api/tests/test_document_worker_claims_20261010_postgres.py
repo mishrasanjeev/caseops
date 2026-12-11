@@ -604,7 +604,15 @@ def test_embedding_callback_has_no_transaction_and_persists_vectors(pg_engine, m
         chunks = check.get(MatterAttachment, fixture.attachment).chunks
         assert len(chunks) == 1 and chunks[0].embedding_dimensions == 1024
         assert chunks[0].embedding_model == "document-worker-local-proof"
-        assert chunks[0].embedding_json is not None
+        assert chunks[0].embedding_json is None
+        has_pgvector = check.scalar(
+            text(
+                "SELECT embedding_vector IS NOT NULL "
+                "FROM matter_attachment_chunks WHERE id = :chunk_id"
+            ),
+            {"chunk_id": chunks[0].id},
+        )
+        assert has_pgvector is True
 
 
 @pytest.mark.parametrize("terminal", [False, True])

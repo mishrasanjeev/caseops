@@ -70,14 +70,13 @@ from caseops_api.schemas.matter_access import (
     MatterEthicalWallDirectoryRecord,
     MatterEthicalWallDirectoryResponse,
 )
+from caseops_api.services import record_access_policy as _record_access_policy
 from caseops_api.services.assignment_memberships import (
     lock_company_memberships_for_assignment,
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_operational_guard import matter_is_operational
 from caseops_api.services.record_access_policy import (
-    _active_grant_window,
-    _active_wall_window,
     _grant_subject_filter,
     _is_owner,
     _team_scoping_enabled,
@@ -208,7 +207,7 @@ def effective_matter_access_level(
         .where(
             EthicalWall.matter_id == matter.id,
             _wall_subject_filter(membership_id),
-            _active_wall_window(now),
+            _record_access_policy._active_wall_window(now),
         )
         .limit(1)
     )
@@ -225,7 +224,7 @@ def effective_matter_access_level(
         select(MatterAccessGrant.access_level, MatterAccessGrant.team_id).where(
             MatterAccessGrant.matter_id == matter.id,
             _grant_subject_filter(membership_id),
-            _active_grant_window(now),
+            _record_access_policy._active_grant_window(now),
         )
     ).all()
 

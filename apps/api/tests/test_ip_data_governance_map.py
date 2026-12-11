@@ -214,7 +214,6 @@ def test_private_projection_is_the_only_runtime_disposition_override() -> None:
     assert data["table_disposition_handler_overrides"] == {
         "private_index_projections": "private_retrieval_disposition",
         "counsel_read_page_dirty": "registry_fail_closed",
-        "counsel_read_page_members": "registry_fail_closed",
         "counsel_read_pages": "registry_fail_closed",
         "matter_task_queue_dirty": "registry_fail_closed",
         "matter_task_queue_groups": "registry_fail_closed",

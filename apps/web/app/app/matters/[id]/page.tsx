@@ -73,7 +73,11 @@ import {
 import { MATTER_CODE_MESSAGE, normalizeMatterCodeInput } from "@/lib/matter-code";
 import { externalHref, internalAppHref } from "@/lib/safe-href";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
-import { codeLabel, DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
+import {
+  codeLabel,
+  DISPOSED_MATTER_LABEL,
+  FORUM_LEVEL_LABELS,
+} from "@/lib/display-labels";
 
 const COURT_ORDER_SOURCE_LABELS: Record<string, string> = {
   delhi_high_court_live: "Delhi High Court",
@@ -167,14 +171,16 @@ const STATUS_OPTIONS: Array<{
   { value: "on_hold", label: "On hold" },
 ];
 
-const FORUM_LEVEL_OPTIONS = [
-  { value: "lower_court", label: "Lower court" },
-  { value: "high_court", label: "High court" },
-  { value: "supreme_court", label: "Supreme Court" },
-  { value: "tribunal", label: "Tribunal" },
-  { value: "arbitration", label: "Arbitration" },
-  { value: "advisory", label: "Advisory" },
-] as const;
+const FORUM_LEVEL_OPTIONS = (
+  [
+    "lower_court",
+    "high_court",
+    "supreme_court",
+    "tribunal",
+    "arbitration",
+    "advisory",
+  ] as const
+).map((value) => ({ value, label: FORUM_LEVEL_LABELS[value] }));
 
 function blankToNull(value: string): string | null {
   const trimmed = value.trim();

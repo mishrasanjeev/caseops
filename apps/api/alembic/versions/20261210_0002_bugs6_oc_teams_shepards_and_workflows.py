@@ -1,13 +1,15 @@
 """Schema support for CaseOps Bugs (6), Outside Counsel tasks/payments, Teams, Shepard's, and OTP.
 
 Revision ID: 20261210_0002
-Revises: 20261210_0001
+Revises: 20261212_0006
 DATA-GOVERNANCE-MAP: updated
 Map: docs/ip-implementation/DATA_GOVERNANCE_MAP.yaml.
 Adds additive nullable columns on ``matter_attachments``, ``matter_invoices``,
-``authority_citations``, ``drafts``, and ``teams``; adds the composite index
-``ix_authority_documents_court_name_decision_date`` on ``authority_documents``;
-and creates five tenant-scoped / registration workflow tables:
+``authority_citations``, ``drafts``, and ``teams``; updates ``ck_matter_invoices_status``
+to admit ``rejected``; replaces ``ix_authority_documents_court_name`` with the
+composite index ``ix_authority_documents_court_name_decision_date`` on
+``authority_documents``; and creates five tenant-scoped / registration workflow
+tables with Wave 3D composite tenant FKs and Wave 4D JSONB/default hygiene:
 ``outside_counsel_tasks``, ``outside_counsel_task_reference_docs``,
 ``outside_counsel_task_files``, ``matter_invoice_payments``, and
 ``workspace_registration_otps``.
@@ -16,18 +18,20 @@ MIGRATION-LOCK-RISK: acknowledged. Additive nullable columns on PostgreSQL are
 metadata-only (instantaneous) without table rewrites; new tables acquire no
 locks on existing traffic. On PostgreSQL, ``SET LOCAL lock_timeout = '5s'``
 and ``SET LOCAL statement_timeout = '120s'`` bound the migration transaction.
-MIGRATION-ROLLBACK: reversible. ``downgrade()`` drops the five newly created
-tables, the new composite index, and the additive columns.
+MIGRATION-ROLLBACK: restore-forward. Downgrade refuses before any DDL so
+post-merge schema, tenant boundaries, and index hygiene are rolled forward
+or restored from backup rather than destructively dropped in place.
 """
 
 from __future__ import annotations
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
 revision = "20261210_0002"
-down_revision = "20261210_0001"
+down_revision = "20261212_0006"
 branch_labels = None
 depends_on = None
 
@@ -36,12 +40,42 @@ def _is_postgresql() -> bool:
     return op.get_bind().dialect.name == "postgresql"
 
 
+def _jsonb_type() -> sa.types.TypeEngine:
+    return sa.JSON().with_variant(postgresql.JSONB(), "postgresql")
+
+
+def _sqlite_dependent_triggers(bind: sa.Connection, table_name: str) -> list[tuple[str, str]]:
+    if _is_postgresql():
+        return []
+    rows = bind.execute(
+        sa.text(
+            "SELECT name, sql FROM sqlite_master "
+            "WHERE type = 'trigger' AND sql IS NOT NULL "
+            "AND (tbl_name = :table_name OR lower(sql) LIKE :pattern) "
+            "ORDER BY name"
+        ),
+        {"table_name": table_name, "pattern": f"%{table_name.lower()}%"},
+    ).all()
+    preparer = bind.dialect.identifier_preparer
+    for trigger_name, _trigger_sql in rows:
+        quoted = preparer.quote(trigger_name)
+        bind.exec_driver_sql(f"DROP TRIGGER IF EXISTS {quoted}")
+    return [(str(name), str(sql)) for name, sql in rows]
+
+
+def _restore_sqlite_triggers(bind: sa.Connection, triggers: list[tuple[str, str]]) -> None:
+    for _trigger_name, trigger_sql in triggers:
+        bind.exec_driver_sql(trigger_sql, execution_options={"no_parameters": True})
+
+
 def upgrade() -> None:
+    bind = op.get_bind()
     if _is_postgresql():
         op.execute(sa.text("SET LOCAL lock_timeout = '5s'"))
         op.execute(sa.text("SET LOCAL statement_timeout = '120s'"))
 
     # 1. MatterAttachment additive columns (Outside Counsel Enhancement §7)
+    ma_triggers = _sqlite_dependent_triggers(bind, "matter_attachments")
     with op.batch_alter_table("matter_attachments") as batch:
         batch.add_column(sa.Column("outside_counsel_task_id", sa.String(length=36), nullable=True))
         batch.add_column(sa.Column("outside_counsel_id", sa.String(length=36), nullable=True))
@@ -55,6 +89,7 @@ def upgrade() -> None:
             ["id"],
             ondelete="SET NULL",
         )
+    _restore_sqlite_triggers(bind, ma_triggers)
     op.create_index(
         "ix_matter_attachments_outside_counsel_task_id",
         "matter_attachments",
@@ -72,6 +107,7 @@ def upgrade() -> None:
     )
 
     # 2. MatterInvoice additive columns (Outside Counsel Enhancement §10-11, BUG-067)
+    mi_triggers = _sqlite_dependent_triggers(bind, "matter_invoices")
     with op.batch_alter_table("matter_invoices") as batch:
         batch.add_column(sa.Column("outside_counsel_id", sa.String(length=36), nullable=True))
         batch.add_column(
@@ -79,7 +115,7 @@ def upgrade() -> None:
         )
         batch.add_column(sa.Column("supersedes_invoice_id", sa.String(length=36), nullable=True))
         batch.add_column(sa.Column("rejection_reason", sa.Text(), nullable=True))
-        batch.add_column(sa.Column("linked_task_ids_json", sa.JSON(), nullable=True))
+        batch.add_column(sa.Column("linked_task_ids_json", _jsonb_type(), nullable=True))
         batch.create_foreign_key(
             "fk_matter_invoices_outside_counsel",
             "outside_counsel",
@@ -94,6 +130,34 @@ def upgrade() -> None:
             ["id"],
             ondelete="SET NULL",
         )
+        if not _is_postgresql():
+            # SQLite reflection omits DEFERRABLE INITIALLY DEFERRED during batch rebuild;
+            # re-declare Wave 3D's two deferred composite FKs so SET NULL semantics stay intact.
+            batch.drop_constraint(
+                "fk_matter_invoices_issued_by_membership_company", type_="foreignkey"
+            )
+            batch.create_foreign_key(
+                "fk_matter_invoices_issued_by_membership_company",
+                "company_memberships",
+                ["issued_by_membership_id", "company_id"],
+                ["id", "company_id"],
+                match="SIMPLE",
+                deferrable=True,
+                initially="DEFERRED",
+            )
+            batch.drop_constraint(
+                "fk_matter_invoices_submitted_by_portal_user_company", type_="foreignkey"
+            )
+            batch.create_foreign_key(
+                "fk_matter_invoices_submitted_by_portal_user_company",
+                "portal_users",
+                ["submitted_by_portal_user_id", "company_id"],
+                ["id", "company_id"],
+                match="SIMPLE",
+                deferrable=True,
+                initially="DEFERRED",
+            )
+    _restore_sqlite_triggers(bind, mi_triggers)
     op.create_index(
         "ix_matter_invoices_outside_counsel_id",
         "matter_invoices",
@@ -109,20 +173,43 @@ def upgrade() -> None:
         "matter_invoices",
         ["supersedes_invoice_id"],
     )
+    if _is_postgresql():
+        op.execute(
+            sa.text(
+                "ALTER TABLE matter_invoices DROP CONSTRAINT IF EXISTS ck_matter_invoices_status"
+            )
+        )
+        op.execute(
+            sa.text(
+                "ALTER TABLE matter_invoices "
+                "ADD CONSTRAINT ck_matter_invoices_status "
+                "CHECK (status IN ('draft', 'needs_review', 'issued', 'partially_paid', "
+                "'paid', 'rejected', 'void')) NOT VALID"
+            )
+        )
 
     # 3. AuthorityDocument composite index for fast High Court details (BUG-074)
+    # Replaces single-column ix_authority_documents_court_name to keep zero left-prefix redundancy.
     op.create_index(
         "ix_authority_documents_court_name_decision_date",
         "authority_documents",
         ["court_name", "decision_date"],
     )
+    op.execute(sa.text("DROP INDEX IF EXISTS ix_authority_documents_court_name"))
 
     # 4. AuthorityCitation proposition/statute columns (Shepard's Citation Rules)
-    with op.batch_alter_table("authority_citations") as batch:
-        batch.add_column(sa.Column("proposition_text", sa.Text(), nullable=True))
-        batch.add_column(sa.Column("paragraph_ref", sa.String(length=64), nullable=True))
-        batch.add_column(sa.Column("statute_section_id", sa.String(length=36), nullable=True))
-        batch.add_column(sa.Column("statutory_outcome", sa.String(length=64), nullable=True))
+    op.add_column("authority_citations", sa.Column("proposition_text", sa.Text(), nullable=True))
+    op.add_column(
+        "authority_citations", sa.Column("paragraph_ref", sa.String(length=64), nullable=True)
+    )
+    op.add_column(
+        "authority_citations",
+        sa.Column("statute_section_id", sa.String(length=36), nullable=True),
+    )
+    op.add_column(
+        "authority_citations",
+        sa.Column("statutory_outcome", sa.String(length=64), nullable=True),
+    )
     op.create_index(
         "ix_authority_citations_statute_section_id",
         "authority_citations",
@@ -130,17 +217,15 @@ def upgrade() -> None:
     )
 
     # 5. Draft checklist state + court profile columns (BUG-095, BUG-114)
-    with op.batch_alter_table("drafts") as batch:
-        batch.add_column(sa.Column("filing_checklist_state_json", sa.JSON(), nullable=True))
-        batch.add_column(sa.Column("court_profile_key", sa.String(length=64), nullable=True))
-        batch.add_column(
-            sa.Column("generated_court_profile_key", sa.String(length=64), nullable=True)
-        )
+    op.add_column("drafts", sa.Column("filing_checklist_state_json", _jsonb_type(), nullable=True))
+    op.add_column("drafts", sa.Column("court_profile_key", sa.String(length=64), nullable=True))
+    op.add_column(
+        "drafts", sa.Column("generated_court_profile_key", sa.String(length=64), nullable=True)
+    )
 
     # 6. Team department + practice_area separation (Team Management Enhancement §3.2/§9)
-    with op.batch_alter_table("teams") as batch:
-        batch.add_column(sa.Column("department", sa.String(length=120), nullable=True))
-        batch.add_column(sa.Column("practice_area", sa.String(length=120), nullable=True))
+    op.add_column("teams", sa.Column("department", sa.String(length=120), nullable=True))
+    op.add_column("teams", sa.Column("practice_area", sa.String(length=120), nullable=True))
 
     # 7. Outside Counsel Tasks table
     op.create_table(
@@ -155,11 +240,11 @@ def upgrade() -> None:
         sa.Column("created_by_membership_id", sa.String(length=36), nullable=True),
         sa.Column("title", sa.String(length=255), nullable=False),
         sa.Column("instructions", sa.Text(), nullable=True),
-        sa.Column("expected_deliverables_json", sa.JSON(), nullable=True),
+        sa.Column("expected_deliverables_json", _jsonb_type(), nullable=True),
         sa.Column("priority", sa.String(length=16), nullable=False),
         sa.Column("assigned_on", sa.Date(), nullable=False),
         sa.Column("due_on", sa.Date(), nullable=True),
-        sa.Column("requires_document", sa.Boolean(), nullable=False),
+        sa.Column("requires_document", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("status", sa.String(length=24), nullable=False),
         sa.Column("completion_note", sa.Text(), nullable=True),
         sa.Column("review_comment", sa.Text(), nullable=True),
@@ -205,19 +290,41 @@ def upgrade() -> None:
             ondelete="SET NULL",
         ),
         sa.ForeignKeyConstraint(
+            ["internal_contact_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_oc_tasks_internal_contact_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        sa.ForeignKeyConstraint(
             ["created_by_membership_id"],
             ["company_memberships.id"],
             ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_oc_tasks_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
         ),
         sa.ForeignKeyConstraint(
             ["reviewed_by_membership_id"],
             ["company_memberships.id"],
             ondelete="SET NULL",
         ),
+        sa.ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_oc_tasks_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_outside_counsel_tasks_company_id", "outside_counsel_tasks", ["company_id"])
-    op.create_index("ix_outside_counsel_tasks_matter_id", "outside_counsel_tasks", ["matter_id"])
     op.create_index(
         "ix_outside_counsel_tasks_assignment_id", "outside_counsel_tasks", ["assignment_id"]
     )
@@ -225,24 +332,6 @@ def upgrade() -> None:
         "ix_outside_counsel_tasks_outside_counsel_id",
         "outside_counsel_tasks",
         ["outside_counsel_id"],
-    )
-    op.create_index(
-        "ix_outside_counsel_tasks_portal_user_id", "outside_counsel_tasks", ["portal_user_id"]
-    )
-    op.create_index(
-        "ix_outside_counsel_tasks_internal_contact_membership_id",
-        "outside_counsel_tasks",
-        ["internal_contact_membership_id"],
-    )
-    op.create_index(
-        "ix_outside_counsel_tasks_created_by_membership_id",
-        "outside_counsel_tasks",
-        ["created_by_membership_id"],
-    )
-    op.create_index(
-        "ix_outside_counsel_tasks_reviewed_by_membership_id",
-        "outside_counsel_tasks",
-        ["reviewed_by_membership_id"],
     )
     op.create_index("ix_outside_counsel_tasks_due_on", "outside_counsel_tasks", ["due_on"])
     op.create_index("ix_outside_counsel_tasks_status", "outside_counsel_tasks", ["status"])
@@ -255,6 +344,21 @@ def upgrade() -> None:
         "ix_oc_tasks_company_portal_user",
         "outside_counsel_tasks",
         ["company_id", "portal_user_id", "status"],
+    )
+    op.create_index(
+        "ix_oc_tasks_internal_contact_company",
+        "outside_counsel_tasks",
+        ["internal_contact_membership_id", "company_id"],
+    )
+    op.create_index(
+        "ix_oc_tasks_created_by_company",
+        "outside_counsel_tasks",
+        ["created_by_membership_id", "company_id"],
+    )
+    op.create_index(
+        "ix_oc_tasks_reviewed_by_company",
+        "outside_counsel_tasks",
+        ["reviewed_by_membership_id", "company_id"],
     )
 
     # 8. Outside Counsel Task Reference Docs
@@ -272,16 +376,6 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("task_id", "matter_attachment_id", name="uq_oc_task_reference_doc"),
-    )
-    op.create_index(
-        "ix_outside_counsel_task_reference_docs_company_id",
-        "outside_counsel_task_reference_docs",
-        ["company_id"],
-    )
-    op.create_index(
-        "ix_outside_counsel_task_reference_docs_task_id",
-        "outside_counsel_task_reference_docs",
-        ["task_id"],
     )
     op.create_index(
         "ix_outside_counsel_task_reference_docs_matter_attachment_id",
@@ -337,24 +431,32 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["task_id"], ["outside_counsel_tasks.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["portal_user_id"], ["portal_users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(
+            ["portal_user_id", "company_id"],
+            ["portal_users.id", "portal_users.company_id"],
+            name="fk_oc_task_files_portal_user_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        sa.ForeignKeyConstraint(
             ["matter_attachment_id"], ["matter_attachments.id"], ondelete="SET NULL"
         ),
         sa.ForeignKeyConstraint(
             ["reviewed_by_membership_id"], ["company_memberships.id"], ondelete="SET NULL"
         ),
+        sa.ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_oc_task_files_reviewed_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("storage_key"),
     )
     op.create_index(
-        "ix_outside_counsel_task_files_company_id", "outside_counsel_task_files", ["company_id"]
-    )
-    op.create_index(
         "ix_outside_counsel_task_files_task_id", "outside_counsel_task_files", ["task_id"]
-    )
-    op.create_index(
-        "ix_outside_counsel_task_files_portal_user_id",
-        "outside_counsel_task_files",
-        ["portal_user_id"],
     )
     op.create_index(
         "ix_outside_counsel_task_files_stage_status",
@@ -372,14 +474,19 @@ def upgrade() -> None:
         ["review_status"],
     )
     op.create_index(
-        "ix_outside_counsel_task_files_reviewed_by_membership_id",
-        "outside_counsel_task_files",
-        ["reviewed_by_membership_id"],
-    )
-    op.create_index(
         "ix_oc_task_files_company_task_stage",
         "outside_counsel_task_files",
         ["company_id", "task_id", "stage_status"],
+    )
+    op.create_index(
+        "ix_oc_task_files_portal_user_company",
+        "outside_counsel_task_files",
+        ["portal_user_id", "company_id"],
+    )
+    op.create_index(
+        "ix_oc_task_files_reviewed_by_company",
+        "outside_counsel_task_files",
+        ["reviewed_by_membership_id", "company_id"],
     )
 
     # 10. Manual Invoice Payments table (OC Enhancement §10)
@@ -399,31 +506,43 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.CheckConstraint("amount_minor > 0", name="ck_matter_invoice_payments_amount_positive"),
         sa.ForeignKeyConstraint(["company_id"], ["companies.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["matter_id"], ["matters.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            ondelete="CASCADE",
+            name="fk_matter_invoice_payments_matter_company",
+        ),
         sa.ForeignKeyConstraint(["invoice_id"], ["matter_invoices.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
             ["recorded_by_membership_id"], ["company_memberships.id"], ondelete="SET NULL"
         ),
+        sa.ForeignKeyConstraint(
+            ["recorded_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_matter_invoice_payments_recorded_by_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        "ix_matter_invoice_payments_company_id", "matter_invoice_payments", ["company_id"]
-    )
-    op.create_index(
-        "ix_matter_invoice_payments_matter_id", "matter_invoice_payments", ["matter_id"]
     )
     op.create_index(
         "ix_matter_invoice_payments_invoice_id", "matter_invoice_payments", ["invoice_id"]
     )
     op.create_index(
-        "ix_matter_invoice_payments_recorded_by_membership_id",
-        "matter_invoice_payments",
-        ["recorded_by_membership_id"],
-    )
-    op.create_index(
         "ix_matter_invoice_payments_company_invoice",
         "matter_invoice_payments",
         ["company_id", "invoice_id"],
+    )
+    op.create_index(
+        "ix_matter_invoice_payments_matter_company",
+        "matter_invoice_payments",
+        ["matter_id", "company_id"],
+    )
+    op.create_index(
+        "ix_matter_invoice_payments_recorded_by_company",
+        "matter_invoice_payments",
+        ["recorded_by_membership_id", "company_id"],
     )
 
     # 11. Workspace Registration Email OTP table (BUG-107)
@@ -445,9 +564,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
-        "ix_workspace_registration_otps_email", "workspace_registration_otps", ["email"]
-    )
-    op.create_index(
         "ix_workspace_registration_otps_company_slug",
         "workspace_registration_otps",
         ["company_slug"],
@@ -458,55 +574,16 @@ def upgrade() -> None:
         ["email", "created_at"],
     )
 
+    if _is_postgresql():
+        with op.get_context().autocommit_block():
+            op.execute(
+                sa.text(
+                    "ALTER TABLE matter_invoices VALIDATE CONSTRAINT ck_matter_invoices_status"
+                )
+            )
+
 
 def downgrade() -> None:
-    op.drop_table("workspace_registration_otps")
-    op.drop_table("matter_invoice_payments")
-    op.drop_table("outside_counsel_task_files")
-    op.drop_table("outside_counsel_task_reference_docs")
-    op.drop_table("outside_counsel_tasks")
-
-    with op.batch_alter_table("teams") as batch:
-        batch.drop_column("practice_area")
-        batch.drop_column("department")
-
-    with op.batch_alter_table("drafts") as batch:
-        batch.drop_column("generated_court_profile_key")
-        batch.drop_column("court_profile_key")
-        batch.drop_column("filing_checklist_state_json")
-
-    op.drop_index("ix_authority_citations_statute_section_id", table_name="authority_citations")
-    with op.batch_alter_table("authority_citations") as batch:
-        batch.drop_column("statutory_outcome")
-        batch.drop_column("statute_section_id")
-        batch.drop_column("paragraph_ref")
-        batch.drop_column("proposition_text")
-
-    op.drop_index(
-        "ix_authority_documents_court_name_decision_date", table_name="authority_documents"
+    raise RuntimeError(
+        "Migration 20261210_0002 is restore-forward only; roll forward or restore from backup."
     )
-
-    op.drop_index("ix_matter_invoices_supersedes_invoice_id", table_name="matter_invoices")
-    op.drop_index(
-        "ix_matter_invoices_outside_counsel_assignment_id", table_name="matter_invoices"
-    )
-    op.drop_index("ix_matter_invoices_outside_counsel_id", table_name="matter_invoices")
-    with op.batch_alter_table("matter_invoices") as batch:
-        batch.drop_constraint("fk_matter_invoices_outside_counsel_assignment", type_="foreignkey")
-        batch.drop_constraint("fk_matter_invoices_outside_counsel", type_="foreignkey")
-        batch.drop_column("linked_task_ids_json")
-        batch.drop_column("rejection_reason")
-        batch.drop_column("supersedes_invoice_id")
-        batch.drop_column("outside_counsel_assignment_id")
-        batch.drop_column("outside_counsel_id")
-
-    op.drop_index("ix_matter_attachments_oc_review_status", table_name="matter_attachments")
-    op.drop_index("ix_matter_attachments_outside_counsel_id", table_name="matter_attachments")
-    op.drop_index("ix_matter_attachments_outside_counsel_task_id", table_name="matter_attachments")
-    with op.batch_alter_table("matter_attachments") as batch:
-        batch.drop_constraint("fk_matter_attachments_outside_counsel", type_="foreignkey")
-        batch.drop_column("oc_submitted_at")
-        batch.drop_column("oc_submission_version")
-        batch.drop_column("oc_review_status")
-        batch.drop_column("outside_counsel_id")
-        batch.drop_column("outside_counsel_task_id")

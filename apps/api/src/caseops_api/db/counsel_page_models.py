@@ -40,31 +40,6 @@ for _slot in range(25):
     setattr(CounselReadPage, f"note_{_slot:02}", mapped_column(Text, nullable=True))
 
 
-class CounselReadPageMember(Base):
-    """SQLite native key/rank projection; its canonical reader stays unchanged.
-
-    SQLite does not enforce VARCHAR widths, so aggregating legacy field values
-    into a page can reject a write that its source table accepts. Native source
-    keys and dense page/slot ranks avoid JSON expansion and never duplicate or
-    aggregate unbounded notes. A logical leaf is (scope,page_number), capacity25.
-    PostgreSQL uses CounselReadPage instead; neither table is an ACL source.
-    """
-
-    __tablename__ = "counsel_read_page_members"
-    __table_args__ = (
-        CheckConstraint("record_kind IN ('assignment', 'spend')", name="ck_counsel_member_kind"),
-        CheckConstraint("page_number >= 0", name="ck_counsel_member_page_number"),
-        CheckConstraint("slot_number BETWEEN 0 AND 24", name="ck_counsel_member_slot"),
-        Index("ix_counsel_page_members_matter_id", "matter_id"),
-    )
-    company_id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    matter_id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    record_kind: Mapped[str] = mapped_column(String(16), primary_key=True)
-    source_id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
-    slot_number: Mapped[int] = mapped_column(Integer, nullable=False)
-
-
 class CounselReadPageDirty(Base):
     """Private current-transaction scopes; the deferred finalizer empties them.
 

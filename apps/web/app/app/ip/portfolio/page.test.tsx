@@ -374,7 +374,52 @@ describe("IpPortfolioPage", () => {
     fireEvent.click(screen.getByRole("combobox", { name: "Saved view" }));
     fireEvent.click(await screen.findByRole("option", { name: "Full portfolio scope" }));
     await waitFor(() => expect(fetchPortfolioMock).toHaveBeenLastCalledWith(filters,
-      expect.objectContaining({ limit: 50, cursor: null })));
+      expect.objectContaining({ limit: 50, cursor: null, include_total: true })));
     expect(screen.queryByRole("region", { name: "Deadline tracker" })).not.toBeInTheDocument();
+  });
+
+  it("Wave 4B requests include_total only on page 1 and preserves counts when page 2 returns counts=null", async () => {
+    const page2Row = {
+      ...RESPONSE.rows[0],
+      application_id: "application-2",
+      docket_id: "docket-2",
+      asset_title: "Boreal Wordmark",
+      docket_title: "Boreal Wordmark",
+      primary_identifier: "TM / 2026 / 00999",
+    };
+    fetchPortfolioMock.mockImplementation(
+      async (_filters: unknown, input?: { cursor?: string | null }) =>
+        input?.cursor === "portfolio-page-2"
+          ? {
+              ...RESPONSE,
+              rows: [page2Row],
+              counts: null,
+              next_cursor: null,
+            }
+          : {
+              ...RESPONSE,
+              counts: { ...RESPONSE.counts, total: 2 },
+              next_cursor: "portfolio-page-2",
+            },
+    );
+
+    const user = userEvent.setup();
+    render(withClient(<IpPortfolioPage />));
+
+    expect((await screen.findAllByText("Aster Device")).length).toBeGreaterThan(0);
+    expect(fetchPortfolioMock).toHaveBeenCalledWith(
+      expect.any(Object),
+      { limit: 50, cursor: null, include_total: true },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+
+    expect((await screen.findAllByText("Boreal Wordmark")).length).toBeGreaterThan(0);
+    expect(fetchPortfolioMock).toHaveBeenLastCalledWith(
+      expect.any(Object),
+      { limit: 50, cursor: "portfolio-page-2", include_total: false },
+    );
+    // Page 1 counts bar stays visible even though page 2 returned counts: null.
+    expect(screen.getByText("Registry sync unavailable")).toBeInTheDocument();
   });
 });

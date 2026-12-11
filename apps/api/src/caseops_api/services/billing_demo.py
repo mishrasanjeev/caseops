@@ -17,10 +17,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
-from caseops_api.db.models import BillingAdminNote, BillingEnrollment
+from caseops_api.core.errors import ConflictError, NotFoundError
+from caseops_api.db.models import BillingAdminNote, BillingEnrollment, PlatformAdminMembership
 from caseops_api.db.session import get_session_factory
 from caseops_api.schemas.saas_billing import DemoRequest, DemoRequestResponse
+from caseops_api.services.platform_audit import record_platform_audit
 from caseops_api.services.sendgrid_transport import _send_via_sendgrid
+from caseops_api.services.session_context import SessionContext
 
 logger = logging.getLogger(__name__)
 RETENTION_DAYS = 90
@@ -515,6 +518,137 @@ def purge_expired_demo_leads(*, limit: int = 100) -> dict[str, int]:
             session.delete(row)
         session.commit()
     return {"deleted": len(rows)}
+
+
+def list_platform_billing_enrollments(
+    session: Session,
+    *,
+    context: SessionContext,
+    platform_admin: PlatformAdminMembership,
+) -> dict[str, object]:
+    rows = list(
+        session.scalars(
+            select(BillingEnrollment).order_by(BillingEnrollment.created_at.desc()).limit(250)
+        )
+    )
+    payload: dict[str, object] = {
+        "enrollments": [
+            {
+                "id": row.id,
+                "company_id": row.company_id,
+                "contact_name": row.contact_name,
+                "contact_email": row.contact_email,
+                "contact_mobile": row.contact_mobile,
+                "notes": row.notes,
+                "company_name": row.company_name,
+                "segment": row.segment,
+                "selected_plan": row.selected_plan,
+                "status": row.status,
+                "created_at": row.created_at,
+                "source": row.source,
+                "attribution": row.utm_json,
+                "demo_notification": {
+                    key: value
+                    for key, value in (row.status_timestamps_json or {})
+                    .get("demo_admission", {})
+                    .items()
+                    if key
+                    in {
+                        "notification_status",
+                        "attempts",
+                        "last_error_code",
+                        "next_attempt_at",
+                        "expires_at",
+                    }
+                },
+            }
+            for row in rows
+        ]
+    }
+    record_platform_audit(
+        session,
+        context=context,
+        platform_admin=platform_admin,
+        action="platform.enrollments.viewed",
+        target_type="billing_enrollment",
+        commit=True,
+    )
+    return payload
+
+
+def retry_platform_enrollment_notification(
+    session: Session,
+    *,
+    enrollment_id: str,
+    reason: str,
+    context: SessionContext,
+    platform_admin: PlatformAdminMembership,
+) -> dict[str, str]:
+    row = session.scalar(
+        select(BillingEnrollment).where(BillingEnrollment.id == enrollment_id).with_for_update()
+    )
+    state = dict((row.status_timestamps_json or {}).get("demo_admission", {})) if row else {}
+    if not row or not state:
+        raise NotFoundError("Demo request not found.")
+    if not _notification_eligible(row) or state.get("automated_request"):
+        raise ConflictError("This request is not eligible for notification delivery.")
+    if state["notification_status"] not in {"retry_pending", "exhausted"}:
+        raise ConflictError("This notification is already sent, queued, or being delivered.")
+    state.update(
+        notification_status="pending",
+        attempts=0,
+        next_attempt_at=datetime.now(UTC).isoformat(),
+    )
+    row.status_timestamps_json = {**row.status_timestamps_json, "demo_admission": state}
+    record_platform_audit(
+        session,
+        context=context,
+        platform_admin=platform_admin,
+        action="platform.demo_notification.retry_requested",
+        target_type="billing_enrollment",
+        target_id=enrollment_id,
+        reason=reason,
+        commit=True,
+    )
+    return {"status": "queued"}
+
+
+def delete_platform_demo_enrollment(
+    session: Session,
+    *,
+    enrollment_id: str,
+    reason: str,
+    context: SessionContext,
+    platform_admin: PlatformAdminMembership,
+) -> dict[str, str]:
+    row = session.scalar(
+        select(BillingEnrollment).where(BillingEnrollment.id == enrollment_id).with_for_update()
+    )
+    if (
+        not row
+        or row.company_id is not None
+        or row.status != "demo_requested"
+        or (row.status_timestamps_json or {}).get("demo_admission", {}).get("contract_version")
+        != ADMISSION_CONTRACT
+        or session.scalar(
+            select(BillingAdminNote.id)
+            .where(BillingAdminNote.enrollment_id == enrollment_id)
+            .limit(1)
+        )
+    ):
+        raise NotFoundError("Unconverted demo request not found.")
+    session.delete(row)
+    record_platform_audit(
+        session,
+        context=context,
+        platform_admin=platform_admin,
+        action="platform.demo_enrollment.deleted",
+        target_type="billing_enrollment",
+        target_id=enrollment_id,
+        reason=reason,
+        commit=True,
+    )
+    return {"status": "deleted"}
 
 
 if __name__ == "__main__":

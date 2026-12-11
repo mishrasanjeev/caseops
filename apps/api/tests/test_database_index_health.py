@@ -190,6 +190,68 @@ def test_health_report_detects_exact_duplicate_indexes_nonfatally_unless_strict(
     assert strict_report["duplicate_indexes"] == advisory_report["duplicate_indexes"]
 
 
+def test_health_report_detects_left_prefix_redundant_indexes_advisory_unless_strict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
+        )
+        connection.execute(
+            sa.text("INSERT INTO alembic_version (version_num) VALUES ('20261211_0001')")
+        )
+        connection.execute(
+            sa.text(
+                "CREATE TABLE items ("
+                "id INTEGER PRIMARY KEY, "
+                "company_id INTEGER NOT NULL, "
+                "created_at TEXT NOT NULL, "
+                "status TEXT NOT NULL)"
+            )
+        )
+        connection.execute(sa.text("CREATE INDEX ix_items_company_id ON items (company_id)"))
+        connection.execute(
+            sa.text("CREATE INDEX ix_items_company_created ON items (company_id, created_at)")
+        )
+        # Unique and partial indexes must never be reported as left-prefix redundant.
+        connection.execute(sa.text("CREATE UNIQUE INDEX uq_items_status ON items (status)"))
+        connection.execute(
+            sa.text(
+                "CREATE INDEX ix_items_status_partial ON items (status) "
+                "WHERE status = 'active'"
+            )
+        )
+        connection.execute(
+            sa.text("CREATE INDEX ix_items_status_created ON items (status, created_at)")
+        )
+        monkeypatch.setattr(
+            check_database_indexes,
+            "_required_schema_revision",
+            lambda: "20261211_0001",
+        )
+        monkeypatch.setattr(check_database_indexes, "_declared_indexes", dict)
+
+        advisory = check_database_indexes.build_index_health_report(connection)
+        strict = check_database_indexes.build_index_health_report(
+            connection,
+            strict_redundant=True,
+        )
+
+    assert advisory["status"] == "ok"
+    assert advisory["unused_index_warnings"] == []
+    assert advisory["left_prefix_redundant_indexes"] == [
+        {
+            "table_name": "items",
+            "index_name": "ix_items_company_id",
+            "columns": ["company_id"],
+            "covered_by": ["ix_items_company_created"],
+        }
+    ]
+    assert strict["status"] == "failed"
+    assert strict["left_prefix_redundant_indexes"] == advisory["left_prefix_redundant_indexes"]
+
+
 @pytest.mark.postgres
 def test_postgres_head_index_health_verifies_hnsw_gin_and_zero_duplicates(
     isolated_postgres_client,
@@ -209,6 +271,8 @@ def test_postgres_head_index_health_verifies_hnsw_gin_and_zero_duplicates(
         assert report["invalid_indexes"] == []
         assert report["special_index_issues"] == []
         assert report["duplicate_indexes"] == []
+        assert isinstance(report["left_prefix_redundant_indexes"], list)
+        assert isinstance(report["unused_index_warnings"], list)
 
         # Verify dropping one HNSW or GIN special index is caught immediately.
         table_names = set(sa.inspect(connection).get_table_names())

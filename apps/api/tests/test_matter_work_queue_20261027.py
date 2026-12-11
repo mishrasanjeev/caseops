@@ -8,7 +8,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import DateTime, event, func, literal, select, union_all
 from sqlalchemy.dialects import postgresql, sqlite
-from sqlalchemy.exc import CompileError, StatementError
+from sqlalchemy.exc import CompileError, IntegrityError, StatementError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.util import ClauseAdapter
 
@@ -310,14 +310,25 @@ def eligibility(client, change):
         with get_session_factory()() as session:
             if change == "membership_inactive":
                 session.get(CompanyMembership, peer["membership"]["id"]).is_active = False
+                session.commit()
             elif change == "user_inactive":
                 session.get(User, peer["user"]["id"]).is_active = False
+                session.commit()
             else:
                 foreign = boot(client)
+                # Composite tenant FK fk_matter_tasks_owner_membership_company
+                # now rejects binding a foreign tenant's membership at the DB layer.
                 session.get(MatterTask, record["id"]).owner_membership_id = foreign["membership"][
                     "id"
                 ]
-            session.commit()
+                with pytest.raises(IntegrityError):
+                    session.commit()
+                session.rollback()
+                assert (
+                    session.get(MatterTask, record["id"]).owner_membership_id
+                    == peer["membership"]["id"]
+                )
+                return
     before = snapshot()
     assert get(case, ownership="team").json()["items"] == []
     assert get(case, ownership="unassigned").json()["items"] == []

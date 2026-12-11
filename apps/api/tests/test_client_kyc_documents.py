@@ -34,6 +34,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 
 from caseops_api.db.models import (
     AuditEvent,
@@ -936,6 +937,24 @@ def test_only_this_reviewers_own_opens_after_upload_count(client: TestClient) ->
     # Audit rows that are not this reviewer's successful open, after upload,
     # in this workspace, do not count either.
     other = _owner(client, "kyc-opened-other")
+    # Composite tenant FK fk_audit_events_actor_membership_company blocks
+    # recording this firm's reviewer membership under another tenant's company_id.
+    with get_session_factory()() as bad_session:
+        bad_session.add(
+            AuditEvent(
+                company_id=other["company"]["id"],
+                action="client.kyc_document_viewed",
+                target_type="client",
+                target_id=cid,
+                actor_type="human",
+                actor_membership_id=reviewer_id,
+                result="success",
+                metadata_json=json.dumps({"document_id": pan_id}),
+            )
+        )
+        with pytest.raises(IntegrityError):
+            bad_session.commit()
+        bad_session.rollback()
     with get_session_factory()() as session:
         aadhaar = session.get(ClientKycDocument, aadhaar_id)
         before_upload = aadhaar.created_at - timedelta(minutes=5)
@@ -945,8 +964,14 @@ def test_only_this_reviewers_own_opens_after_upload_count(client: TestClient) ->
         )
         session.add_all([
             AuditEvent(  # another tenant's row naming this client and file
-                company_id=other["company"]["id"], result="success",
-                metadata_json=json.dumps({"document_id": pan_id}), **common,
+                company_id=other["company"]["id"],
+                action="client.kyc_document_viewed",
+                target_type="client",
+                target_id=cid,
+                actor_type="human",
+                actor_membership_id=other["membership"]["id"],
+                result="success",
+                metadata_json=json.dumps({"document_id": pan_id}),
             ),
             AuditEvent(  # recorded before the file was uploaded
                 company_id=boot["company"]["id"], result="success",

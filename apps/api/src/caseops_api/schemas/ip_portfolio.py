@@ -128,7 +128,7 @@ class IpPortfolioCounts(BaseModel):
 
 class IpPortfolioListResponse(BaseModel):
     rows: list[IpPortfolioRow]
-    counts: IpPortfolioCounts
+    counts: IpPortfolioCounts | None = None
     filters: IpPortfolioFilters
     limit: int
     next_cursor: str | None = None

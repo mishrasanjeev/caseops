@@ -11,7 +11,6 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from fastapi import HTTPException
-from openpyxl import load_workbook
 
 from caseops_api.schemas.ip_imports import (
     IpImportJobCreateRequest,
@@ -161,6 +160,8 @@ def _rows_from_xlsx(content: bytes) -> list[dict[str, object]]:
                 or sum(member.file_size for member in members) > MAX_EXPANDED_BYTES
             ):
                 raise HTTPException(422, "The expanded XLSX file exceeds the safe import limit.")
+        from openpyxl import load_workbook
+
         workbook = load_workbook(
             io.BytesIO(content), read_only=True, data_only=False, keep_links=False
         )

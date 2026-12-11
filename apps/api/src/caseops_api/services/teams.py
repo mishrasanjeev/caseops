@@ -991,6 +991,7 @@ def create_team(
     *,
     context: SessionContext,
     payload: TeamCreateRequest,
+    commit: bool = False,
 ) -> TeamRecord:
     initial_ids: set[str] = set(payload.member_membership_ids)
     if payload.leader_membership_id:
@@ -1086,13 +1087,16 @@ def create_team(
     if initial_ids:
         _invalidate_team_private_retrieval_cache(session, company_id=context.company.id)
     session.flush()
-    return _team_record(
+    result = _team_record(
         session,
         team,
         context=context,
         can_manage_team=True,
         assigned_matter_count=0,
     )
+    if commit:
+        session.commit()
+    return result
 
 
 def update_team(
@@ -1101,6 +1105,7 @@ def update_team(
     context: SessionContext,
     team_id: str,
     payload: TeamUpdateRequest,
+    commit: bool = False,
 ) -> TeamRecord:
     advisory_team = _load_team(session, context=context, team_id=team_id)
     team_snapshot = _team_mutation_snapshot(advisory_team)
@@ -1212,7 +1217,10 @@ def update_team(
             metadata=changes,
         )
         session.flush()
-    return _team_record(session, team, context=context, can_manage_team=True)
+    result = _team_record(session, team, context=context, can_manage_team=True)
+    if commit:
+        session.commit()
+    return result
 
 
 def _team_deletion_impact(
@@ -1336,7 +1344,11 @@ def get_team_deletion_impact(
 
 
 def delete_team(
-    session: Session, *, context: SessionContext, team_id: str
+    session: Session,
+    *,
+    context: SessionContext,
+    team_id: str,
+    commit: bool = False,
 ) -> None:
     team, memberships, role_fence, matters, dockets = _lock_whole_team_access_fence(
         session,
@@ -1381,6 +1393,8 @@ def delete_team(
         },
     )
     session.flush()
+    if commit:
+        session.commit()
 
 
 def _set_team_member_lead(
@@ -1440,6 +1454,7 @@ def add_team_member(
     team_id: str,
     membership_id: str,
     is_lead: bool = False,
+    commit: bool = False,
 ) -> TeamRecord:
     _lock_team_company(session, company_id=context.company.id)
     memberships = lock_company_memberships_for_assignment(
@@ -1508,7 +1523,10 @@ def add_team_member(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Team Leaders cannot appoint or modify Team Leader status.",
                 )
-            return _team_record(session, team, context=context, can_manage_team=False)
+            result = _team_record(session, team, context=context, can_manage_team=False)
+            if commit:
+                session.commit()
+            return result
         # Preserve legacy add/upsert callers. The checkbox uses update only.
         _set_team_member_lead(
             session,
@@ -1518,7 +1536,10 @@ def add_team_member(
             team_name=team.name,
             known_memberships=memberships,
         )
-        return _team_record(session, team, context=context, can_manage_team=True)
+        result = _team_record(session, team, context=context, can_manage_team=True)
+        if commit:
+            session.commit()
+        return result
 
     row = TeamMembership(
         team_id=team.id,
@@ -1561,7 +1582,10 @@ def add_team_member(
         known_memberships=memberships,
     )
     session.flush()
-    return _team_record(session, team, context=context, can_manage_team=is_manager)
+    result = _team_record(session, team, context=context, can_manage_team=is_manager)
+    if commit:
+        session.commit()
+    return result
 
 
 def update_team_member_lead(
@@ -1571,6 +1595,7 @@ def update_team_member_lead(
     team_id: str,
     team_membership_id: str,
     is_lead: bool,
+    commit: bool = False,
 ) -> TeamRecord:
     company_id = context.company.id
     _lock_team_company(session, company_id=company_id)
@@ -1616,7 +1641,10 @@ def update_team_member_lead(
         team_name=team.name,
         known_memberships=memberships,
     )
-    return _team_record(session, team, context=context, can_manage_team=True)
+    result = _team_record(session, team, context=context, can_manage_team=True)
+    if commit:
+        session.commit()
+    return result
 
 
 def assign_team_leader(
@@ -1625,6 +1653,7 @@ def assign_team_leader(
     context: SessionContext,
     team_id: str,
     membership_id: str | None,
+    commit: bool = False,
 ) -> TeamRecord:
     """Atomically appoint, replace, or clear the primary Team Leader.
 
@@ -1787,7 +1816,10 @@ def assign_team_leader(
     if added_new_member:
         _invalidate_team_private_retrieval_cache(session, company_id=company_id)
     session.flush()
-    return _team_record(session, team, context=context, can_manage_team=True)
+    result = _team_record(session, team, context=context, can_manage_team=True)
+    if commit:
+        session.commit()
+    return result
 
 
 def _team_membership_changed() -> HTTPException:
@@ -1807,6 +1839,7 @@ def remove_team_member(
     team_id: str,
     membership_id: str,
     expected_team_membership_id: str | None = None,
+    commit: bool = False,
 ) -> TeamRecord:
     team, row, memberships, role_fence, _matters, dockets = (
         _lock_single_team_member_access_fence(
@@ -1855,7 +1888,10 @@ def remove_team_member(
     )
     session.flush()
     is_manager = membership_has_capability(session, context.membership, "teams:manage")
-    return _team_record(session, team, context=context, can_manage_team=is_manager)
+    result = _team_record(session, team, context=context, can_manage_team=is_manager)
+    if commit:
+        session.commit()
+    return result
 
 
 def list_team_eligible_members(
@@ -2098,6 +2134,7 @@ def bulk_assign_team_matters(
     context: SessionContext,
     team_id: str,
     payload: TeamBulkAssignMattersRequest,
+    commit: bool = False,
 ) -> TeamBulkAssignMattersResponse:
     """Assign/update multiple matters to a team atomically in sorted matter_id lock order."""
     sorted_matter_ids = sorted(
@@ -2303,7 +2340,7 @@ def bulk_assign_team_matters(
     assigned_matters = _team_assigned_matters(
         session, context=context, team=team, enforce_visibility=False
     )
-    return TeamBulkAssignMattersResponse(
+    result = TeamBulkAssignMattersResponse(
         team_id=team.id,
         access_level=payload.access_level,
         assigned_count=assigned_count,
@@ -2311,6 +2348,9 @@ def bulk_assign_team_matters(
         matter_ids=sorted_matter_ids,
         assigned_matters=assigned_matters,
     )
+    if commit:
+        session.commit()
+    return result
 
 
 def update_team_matter_access(
@@ -2320,6 +2360,7 @@ def update_team_matter_access(
     team_id: str,
     matter_id: str,
     payload: TeamMatterAccessUpdateRequest,
+    commit: bool = False,
 ) -> TeamAssignedMatterRecord:
     """Update a team's access level (view/edit/manage) on a specific matter."""
     _lock_team_company(session, company_id=context.company.id)
@@ -2444,7 +2485,7 @@ def update_team_matter_access(
         },
     )
     session.flush()
-    return TeamAssignedMatterRecord(
+    result = TeamAssignedMatterRecord(
         matter_id=matter.id,
         matter_code=matter.matter_code,
         matter_title=matter.title,
@@ -2456,6 +2497,9 @@ def update_team_matter_access(
         grant_id=grant.id,
         granted_at=grant.created_at,
     )
+    if commit:
+        session.commit()
+    return result
 
 
 def remove_team_matter_access(
@@ -2464,6 +2508,7 @@ def remove_team_matter_access(
     context: SessionContext,
     team_id: str,
     matter_id: str,
+    commit: bool = False,
 ) -> None:
     """Revoke a team's access grant on a specific matter while respecting IP role fences."""
     team, memberships, role_fence, locked_matters, dockets = (
@@ -2574,6 +2619,8 @@ def remove_team_matter_access(
         known_memberships=memberships,
     )
     session.flush()
+    if commit:
+        session.commit()
 
 
 def reassign_team_matters(
@@ -2582,6 +2629,7 @@ def reassign_team_matters(
     context: SessionContext,
     team_id: str,
     target_team_id: str | None,
+    commit: bool = False,
 ) -> TeamReassignMattersResponse:
     """Reassign a team's primary scoped matters (and optional grants) before deletion."""
     if target_team_id == team_id:
@@ -2747,12 +2795,15 @@ def reassign_team_matters(
         },
     )
     session.flush()
-    return TeamReassignMattersResponse(
+    result = TeamReassignMattersResponse(
         source_team_id=team.id,
         target_team_id=target_team.id if target_team else None,
         reassigned_primary_matter_count=reassigned_primary,
         migrated_grant_count=migrated_grants,
     )
+    if commit:
+        session.commit()
+    return result
 
 
 _TEAM_ACTIVITY_ACTIONS = (
@@ -3161,7 +3212,11 @@ def list_matter_shared_teams(
 
 
 def set_team_scoping(
-    session: Session, *, context: SessionContext, enabled: bool
+    session: Session,
+    *,
+    context: SessionContext,
+    enabled: bool,
+    commit: bool = False,
 ) -> bool:
     discovered_enabled = session.scalar(
         select(Company.team_scoping_enabled).where(Company.id == context.company.id)
@@ -3211,6 +3266,8 @@ def set_team_scoping(
             detail="Team scoping changed; retry the update.",
         )
     if bool(company.team_scoping_enabled) == enabled:
+        if commit:
+            session.commit()
         return enabled
     if enabled:
         _assert_fence_unchanged_before_parent_locks(
@@ -3251,6 +3308,8 @@ def set_team_scoping(
         metadata={"enabled": enabled},
     )
     session.flush()
+    if commit:
+        session.commit()
     return enabled
 
 

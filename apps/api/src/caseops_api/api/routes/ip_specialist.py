@@ -4,7 +4,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query
 
 from caseops_api.api.dependencies import DbSession, require_capability
-from caseops_api.api.routes.ip_specialist_workflows import router as workflow_router
 from caseops_api.schemas.ip_specialist import (
     Domain,
     SpecialistContract,
@@ -20,7 +19,6 @@ from caseops_api.services import ip_specialist
 from caseops_api.services.session_context import SessionContext
 
 router = APIRouter(prefix="/specialist", tags=["ip-specialist"])
-router.include_router(workflow_router)
 Reader = Annotated[SessionContext, Depends(require_capability("ip:read"))]
 Writer = Annotated[SessionContext, Depends(require_capability("ip:write"))]
 Key = Annotated[str, Header(min_length=1, max_length=200, pattern=r"\S")]

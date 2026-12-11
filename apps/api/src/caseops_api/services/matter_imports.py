@@ -17,7 +17,6 @@ from xml.sax.saxutils import escape
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 from fastapi import HTTPException, status
-from openpyxl.styles.numbers import builtin_format_code, is_date_format
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -646,6 +645,8 @@ def _xlsx_date_style_indices(archive: zipfile.ZipFile) -> frozenset[int] | None:
         )
     except (HTTPException, KeyError, ElementTree.ParseError, DefusedXmlException):
         return None
+    from openpyxl.styles.numbers import builtin_format_code, is_date_format
+
     namespace = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
     custom = {
         element.attrib.get("numFmtId", ""): element.attrib.get("formatCode", "")

@@ -1345,7 +1345,7 @@ def _non_sql_data_classes() -> list[dict[str, object]]:
             "sensitivity": "inherits_source_table_or_column",
             "source_licence_limits": "Inherits the registered source table and column limits.",
             "implementation_refs": [
-                "apps/api/src/caseops_api/db/models.py",
+                "apps/api/src/caseops_api/db/models",
                 "apps/api/alembic/versions",
             ],
         },
@@ -1390,7 +1390,8 @@ def _non_sql_data_classes() -> list[dict[str, object]]:
             "implementation_refs": [
                 "apps/api/src/caseops_api/services/document_jobs.py",
                 "apps/api/src/caseops_api/services/domain_outbox.py",
-                "apps/api/src/caseops_api/db/models.py",
+                "apps/api/src/caseops_api/db/models/comms_integrations.py",
+                "apps/api/src/caseops_api/db/models/matters_litigation.py",
             ],
         },
         {
@@ -1425,7 +1426,7 @@ def _non_sql_data_classes() -> list[dict[str, object]]:
             ),
             "implementation_refs": [
                 "apps/api/src/caseops_api/services/audit_exports.py",
-                "apps/api/src/caseops_api/db/models.py",
+                "apps/api/src/caseops_api/db/models/platform_admin.py",
             ],
         },
         {

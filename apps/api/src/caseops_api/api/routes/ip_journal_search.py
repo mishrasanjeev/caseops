@@ -40,6 +40,7 @@ def journal_search(
     published_to: Annotated[date | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 25,
     offset: Annotated[int, Query(ge=0, le=500)] = 0,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
 ) -> IpJournalSearchResponse:
     # The stores are public reference data with no tenant column; the
     # capability check only limits the screen to members who can read IP work.
@@ -52,6 +53,7 @@ def journal_search(
         published_to=published_to,
         limit=limit,
         offset=offset,
+        cursor=cursor,
     )
 
 
@@ -62,7 +64,13 @@ def journal_matches(
     scope: Annotated[Literal["patent", "design"], Query()] = "patent",
     limit: Annotated[int, Query(ge=1, le=50)] = 25,
     offset: Annotated[int, Query(ge=0, le=500)] = 0,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
 ) -> IpJournalMatchResponse:
     return list_journal_matches(
-        session, context=context, scope=scope, limit=limit, offset=offset
+        session,
+        context=context,
+        scope=scope,
+        limit=limit,
+        offset=offset,
+        cursor=cursor,
     )
