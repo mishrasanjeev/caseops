@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 874, "app-mobile": 94}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 857, "app-mobile": 84}
+APP_PROJECT_COUNTS = {"app-chromium": 875, "app-mobile": 94}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 858, "app-mobile": 84}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -373,6 +373,8 @@ UX_DEC05E_DESKTOP_CASES = (
      "[local-only] Dispose matter and Reopen matter are in Matter actions on every matter page, not on the summary card"),
     (UX_DEC05E_FILE,
      "[local-only] Admin opens on people, roles and teams, and audit export, storage and readiness have pages of their own"),
+    (UX_DEC05E_FILE,
+     "[local-only] a page opened by a link is on screen only once its title has arrived, and its head is never shown in part"),
 )
 UX_DEC05E_MOBILE_CASES = (
     (UX_DEC05E_FILE,

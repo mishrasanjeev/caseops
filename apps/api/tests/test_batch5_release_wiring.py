@@ -188,10 +188,10 @@ def test_batch5_inventory_cannot_infer_unreviewed_counts_or_change_historical_pi
         "test-legal-write-oct13-a": 40,
         "test-legal-write-oct13-b": 15,
     }
-    assert evidence.APP_BASE_PROJECT_COUNTS == {"app-chromium": 857, "app-mobile": 84}
+    assert evidence.APP_BASE_PROJECT_COUNTS == {"app-chromium": 858, "app-mobile": 84}
     assert len(evidence.APP_EXPECTED_SKIPS) == 22
     assert evidence.BATCH5_CASE_COUNTS == _reviewed_batch5_counts()
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 874, "app-mobile": 94}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 875, "app-mobile": 94}
     assert sum(evidence.BATCH5_CASE_COUNTS[BATCH5_BUGS_FILE]) == 4
     assert sum(sum(pair) for pair in evidence.BATCH5_CASE_COUNTS.values()) == 8 + 2
     assert evidence.BATCH5_CASE_PROOF_SCOPES == {

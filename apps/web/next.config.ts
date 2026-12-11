@@ -27,6 +27,14 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Send every page's title and description with its head, to every user
+  // agent. Left unset, Next streams them to browsers after the page. When a
+  // link is followed before its prefetch has come back and the head is drawn
+  // before they arrive, React keeps them out for a further 300 ms: the tab
+  // shows the address instead of the title, and an accessibility scan run
+  // then reports "document-title". No page here has a generateMetadata, so
+  // there is nothing slow to wait for.
+  htmlLimitedBots: /.*/,
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   async headers() {
     return [

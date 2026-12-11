@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 874, "app-mobile": 94}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 875, "app-mobile": 94}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3706,7 +3706,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 857, "app-mobile": 84}
+APP_COUNTS = {"app-chromium": 858, "app-mobile": 84}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -4419,6 +4419,11 @@ APP_REQUIRED_NATIVE_CASES = (
         "[local-only] Admin opens on people, roles and teams, and audit export, storage "
         "and readiness have pages of their own",
     )),
+    ("app-chromium", UX_DEC05E_FILE, (
+        UX_DEC05E_FILE,
+        "[local-only] a page opened by a link is on screen only once its title has "
+        "arrived, and its head is never shown in part",
+    )),
     ("app-mobile", UX_DEC05E_FILE, (
         UX_DEC05E_FILE,
         "[mobile][local-only] on a phone the matter list comes first and Filters opens above it",
@@ -4772,13 +4777,13 @@ def app_envelopes(app_capture):
     return state
 
 
-def test_app_capture_and_union_bind_all941_native_json_xml_progress_and_preserved22_skips(
+def test_app_capture_and_union_bind_all942_native_json_xml_progress_and_preserved22_skips(
     app_envelopes,
 ):
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 941
+    assert sum(APP_COUNTS.values()) == 942
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {
