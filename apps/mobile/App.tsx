@@ -150,12 +150,16 @@ export default function App() {
       for (const notify of [...recordRetirementListeners]) notify();
     };
     const extra = Constants.expoConfig?.extra;
+    const productionApiOrigin = "https://api.caseops.ai";
     const origin = checkedOrigin(
-      String(extra?.apiOrigin || "https://caseops.ai"),
+      String(extra?.apiOrigin || productionApiOrigin),
       __DEV__,
     );
     const webOrigin = checkedOrigin(
-      String(extra?.webOrigin || origin),
+      String(
+        extra?.webOrigin ||
+          (origin === productionApiOrigin ? "https://caseops.ai" : origin),
+      ),
       __DEV__,
     );
     const transport = new JsonTransport(

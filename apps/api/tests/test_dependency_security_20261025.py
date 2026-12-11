@@ -181,70 +181,94 @@ def _locked(lock, name):
 
 
 def test_orjson_is_out_of_the_manifest_lock_and_installed_runtime():
-    # PYSEC-2026-4403, -4405 and -4406: no orjson release is patched.
+    # PYSEC-2026-4403, -4405 and -4406: no orjson release is patched, and
+    # meteorjson's published build script pulled yyjson affected by
+    # GHSA-f4vc-345x-4mvm. The reviewed vendored voyageai wheel removes the
+    # entire LangChain/LangSmith/orjson/meteorjson/httpx2 closure while
+    # httpx[zstd]==0.28.1 keeps zstandard explicitly locked.
     import importlib.util
 
     api = Path(__file__).resolve().parents[1]
     manifest = tomllib.loads((api / "pyproject.toml").read_text(encoding="utf-8"))
     lock = tomllib.loads((api / "uv.lock").read_text(encoding="utf-8"))
-    assert "langsmith>=0.16.11" in manifest["project"]["dependencies"]
-    assert "meteorjson==3.13.0" in manifest["project"]["dependencies"]
-    assert _locked(lock, "orjson") == []
+    deps = manifest["project"]["dependencies"]
+    assert "httpx[zstd]==0.28.1" in deps
+    assert manifest["tool"]["uv"]["sources"]["voyageai"] == {
+        "path": "vendor/voyageai-0.3.7-1caseops1-py3-none-any.whl",
+    }
+    excluded = (
+        "orjson",
+        "meteorjson",
+        "langsmith",
+        "langchain-core",
+        "langchain-text-splitters",
+        "httpx2",
+        "httpcore2",
+    )
+    for name in excluded:
+        assert not any(dep.startswith(name) for dep in deps), (
+            f"{name} must not be in pyproject.toml"
+        )
+        assert _locked(lock, name) == [], f"{name} must not be in uv.lock"
+        with pytest.raises(importlib.metadata.PackageNotFoundError):
+            importlib.metadata.version(name)
+        assert importlib.util.find_spec(name.replace("-", "_")) is None
     requirers = sorted(
         row["name"]
         for row in lock["package"]
         for group in (row.get("dependencies", []), *row.get("optional-dependencies", {}).values())
-        if any(dependency["name"] == "orjson" for dependency in group)
+        if any(dependency["name"] in {"orjson", "meteorjson"} for dependency in group)
     )
     assert requirers == []
-    (langsmith,) = _locked(lock, "langsmith")
-    assert Version(langsmith["version"]) >= Version("0.16.11")
-    assert "meteorjson" in {dependency["name"] for dependency in langsmith["dependencies"]}
-    (fork,) = _locked(lock, "meteorjson")
-    assert fork["version"] == "3.13.0"
-    assert fork["wheels"]
-    assert all(wheel["hash"].startswith("sha256:") for wheel in fork["wheels"])
-    assert importlib.util.find_spec("orjson") is None
-    assert Version(importlib.metadata.version("langsmith")) >= Version("0.16.11")
-    assert importlib.metadata.version("meteorjson") == "3.13.0"
+    (zstd,) = _locked(lock, "zstandard")
+    assert Version(zstd["version"]) >= Version("0.25.0")
+    assert zstd["wheels"]
+    assert all(wheel["hash"].startswith("sha256:") for wheel in zstd["wheels"])
+    assert Version(importlib.metadata.version("zstandard")) >= Version("0.25.0")
 
 
-@pytest.mark.parametrize("name,minimum", [("httpx2", "2.12.0"), ("httpcore2", "2.10.0")])
-def test_http_client_that_langsmith_requires_is_at_or_above_its_patched_release(name, minimum):
-    # PYSEC-2026-3846, -3848, -3849 (httpx2) and PYSEC-2026-3844 (httpcore2).
+@pytest.mark.parametrize("name", ["httpx2", "httpcore2"])
+def test_http_client_that_langsmith_requires_is_removed_from_lock_and_runtime(name):
+    # PYSEC-2026-3846, -3848, -3849 (httpx2) and PYSEC-2026-3844 (httpcore2):
+    # removing langsmith via the reviewed local voyageai wheel eliminates this
+    # second HTTP client entirely.
+    import importlib.util
+
     api = Path(__file__).resolve().parents[1]
     manifest = tomllib.loads((api / "pyproject.toml").read_text(encoding="utf-8"))
     lock = tomllib.loads((api / "uv.lock").read_text(encoding="utf-8"))
-    assert "httpx2>=2.12.0" in manifest["project"]["dependencies"]
-    (row,) = _locked(lock, name)
-    assert Version(row["version"]) >= Version(minimum)
-    assert row["wheels"]
-    assert all(wheel["hash"].startswith("sha256:") for wheel in row["wheels"])
-    assert Version(importlib.metadata.version(name)) >= Version(minimum)
+    assert not any(dep.startswith(name) for dep in manifest["project"]["dependencies"])
+    assert _locked(lock, name) == []
+    assert importlib.util.find_spec(name) is None
+    with pytest.raises(importlib.metadata.PackageNotFoundError):
+        importlib.metadata.version(name)
 
 
-def test_voyage_sdk_and_langsmith_import_with_the_json_fork_and_never_orjson():
-    import meteorjson
-
+def test_voyage_sdk_imports_cleanly_without_orjson_meteorjson_or_langsmith():
     # A child process, so that what this session has already imported cannot
-    # decide the answer. The Voyage SDK alone loads no JSON library; langsmith's
-    # client is what does.
+    # decide the answer.
     code = """
 import json, sys
 import voyageai
-after_sdk = sorted(name for name in ("meteorjson", "orjson") if name in sys.modules)
-from langsmith import Client
-after_client = sorted(name for name in ("meteorjson", "orjson") if name in sys.modules)
-print(json.dumps({"after_sdk": after_sdk, "after_client": after_client}))
+blocked = (
+    "orjson",
+    "meteorjson",
+    "langsmith",
+    "langchain_core",
+    "langchain_text_splitters",
+    "httpx2",
+    "httpcore2",
+)
+loaded = sorted(name for name in blocked if name in sys.modules)
+print(json.dumps({"loaded": loaded, "has_client": hasattr(voyageai, "Client")}))
 """
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=True,
     )
     assert json.loads(result.stdout.splitlines()[-1]) == {
-        "after_sdk": [], "after_client": ["meteorjson"],
+        "loaded": [],
+        "has_client": True,
     }
-    document = {"rows": [["a", 1, 2.5], [[["deep"]], []]], "key": "value"}
-    assert meteorjson.loads(meteorjson.dumps(document)) == document
 
 
 def test_caseops_source_imports_none_of_the_packages_the_voyage_sdk_brings():

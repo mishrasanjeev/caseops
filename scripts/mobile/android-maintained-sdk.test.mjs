@@ -31,7 +31,7 @@ test('store bundle purpose admits only the fixed offline release task and source
 });
 test('store SDK host rejects wrong purposes and partial inherited leases before public runtime admission', async () => {
   const ref = { path: '/public-not-opened.json', sha256: 'a'.repeat(64), sizeBytes: 1 };
-  const config = { kind: 'caseops-android-maintained-store-v1', generationId: 'sdk16-434edefae20da6e1', hostPolicy: ref, npmUserConfig: ref, npmGlobalConfig: ref };
+  const config = { kind: 'caseops-android-maintained-store-v1', generationId: 'sdk17-87a469311dbd90d4', hostPolicy: ref, npmUserConfig: ref, npmGlobalConfig: ref };
   await assert.rejects(admitAndroidMaintainedStoreHost({ ...config, kind: 'arbitrary-purpose' }, {}), /ANDROID_STORE_FIXED_PURPOSE/);
   for (const key of ['CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION', 'CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF', 'caseops_android_maintained_sdk_maven']) {
     const before = process.env[key]; process.env[key] = 'PUBLIC_UNADMITTED';
@@ -457,19 +457,19 @@ test('SDK lease explicit maintained selection never falls back to the official w
     const source = JSON.parse(registry);
     assert.deepEqual(Object.keys(source).sort(), ['generations', 'kind', 'schemaVersion']);
     assert.equal(source.kind, 'caseops-maintained-sdk-generations-v1'); assert.equal(source.schemaVersion, 1);
-    assert.deepEqual(Object.keys(source.generations), ['sdk16-434edefae20da6e1']);
-    const known = source.generations['sdk16-434edefae20da6e1'];
+    assert.deepEqual(Object.keys(source.generations), ['sdk17-87a469311dbd90d4']);
+    const known = source.generations['sdk17-87a469311dbd90d4'];
     assert.deepEqual(Object.keys(known).sort(), ['evidence', 'installationManifest', 'installationRoot']);
-    assert.equal(known.installationRoot, "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk16-installed-generation-actual01/generation");
-    assert.deepEqual(known.installationManifest, {"path":"/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk16-installed-generation-actual01/installation-manifest.json","sha256":"244562fdc4619d7b945e244bbe6973820b4118e11e64e10ba4be66264c895fba","sizeBytes":153213});
+    assert.equal(known.installationRoot, "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk17-installed-generation-actual02/generation");
+    assert.deepEqual(known.installationManifest, {"path":"/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk17-installed-generation-actual02/installation-manifest.json","sha256":"a2b64d057f065307431b6b191cea6afa722a676b81425192cd090594a187b52a","sizeBytes":153214});
     assert.deepEqual(Object.keys(known.evidence).sort(), ['producerManifest', 'request', 'result', 'review', 'terminal']);
     for (const ref of Object.values(known.evidence)) {
       assert.deepEqual(Object.keys(ref).sort(), ['path', 'sha256', 'sizeBytes']);
       assert.ok(path.isAbsolute(ref.path)); assert.match(ref.sha256, /^[a-f0-9]{64}$/); assert.ok(Number.isSafeInteger(ref.sizeBytes) && ref.sizeBytes > 0);
     }
-    assert.equal(known.evidence.terminal.sha256, 'f895a28f4fb77ee777550e8bc6a8470b78dd9b7d6736fd26c328ab278174ac44');
-    assert.equal(known.evidence.result.sha256, '648bd9262bf377730a9578c464397fc13658a983b8a86e6de6b98d952153a4d9');
-    assert.equal(known.evidence.review.sha256, '481bbcbf19dbafac99e6b5a4ee76c95225f173333640de7b0f81152726df0faf');
+    assert.equal(known.evidence.terminal.sha256, '4e83aaeff94cd831c0aba536111c31b7decdfe8e6ce656ff5594702b5cdb1699');
+    assert.equal(known.evidence.result.sha256, '4918a819e8aa53bd42eac4eea345048a90d20f6bcab27b1dc280b67ac301c8fb');
+    assert.equal(known.evidence.review.sha256, '10d1662ab3d88e6be0fdeadd1c9655f8f89884ee7b6343c43d139c0379bb67d8');
     const producerRoot = new URL('./maintained-sdk-producer/', import.meta.url);
     function sourceBytes(name) {
       const file = new URL(name, producerRoot), fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
@@ -482,8 +482,16 @@ test('SDK lease explicit maintained selection never falls back to the official w
         assert.ok(keys.every(key => before[key] === after[key] && before[key] === final[key])); return bytes;
       } finally { fs.closeSync(fd); }
     }
+    const cleanupVerifier = sourceBytes('../verify-maintained-sdk-cleanup.py').toString('utf8');
+    for (const [key, file] of [['CATALOGUE', 'source-catalogue.json'], ['FIXTURE', 'fixtures/runtime_cleanup_controls_test.py']]) {
+      const bytes = sourceBytes(file);
+      const hashes = [...cleanupVerifier.matchAll(new RegExp(`^${key}_SHA = '([a-f0-9]{64})'$`, 'gm'))].map(match => match[1]);
+      const sizes = [...cleanupVerifier.matchAll(new RegExp(`^${key}_SIZE = ([0-9]+)$`, 'gm'))].map(match => Number(match[1]));
+      assert.deepEqual(hashes, [sha(bytes)], `SDK_CLEANUP_${key}_SHA_PIN`);
+      assert.deepEqual(sizes, [bytes.length], `SDK_CLEANUP_${key}_SIZE_PIN`);
+    }
     const catalogue = JSON.parse(sourceBytes('source-catalogue.json'));
-    assert.equal(catalogue.sourceCount, 54); assert.equal(catalogue.sourceBytes, 856611);
+    assert.equal(catalogue.sourceCount, 54); assert.equal(catalogue.sourceBytes, 860366);
     assert.equal(Object.keys(catalogue.portableSources).length, 54);
     assert.equal(Object.keys(catalogue.portableSources).filter(name => name.endsWith('.java')).length, 47);
     for (const [role, expected] of Object.entries(catalogue.portableSources)) {
@@ -492,12 +500,12 @@ test('SDK lease explicit maintained selection never falls back to the official w
     }
     const canonical = value => JSON.stringify(value, (_key, row) => row && typeof row === 'object' && !Array.isArray(row)
       ? Object.fromEntries(Object.keys(row).sort().map(key => [key, row[key]])) : row);
-    assert.equal(sha(Buffer.from(canonical(catalogue.portableSources) + '\n')), 'ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77');
-    assert.equal(catalogue.producerFingerprint, 'ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77');
+    assert.equal(sha(Buffer.from(canonical(catalogue.portableSources) + '\n')), '87a469311dbd90d459f0a5adf65b515fb62a3535f5410d41562962c85dba5642');
+    assert.equal(catalogue.producerFingerprint, '87a469311dbd90d459f0a5adf65b515fb62a3535f5410d41562962c85dba5642');
     assert.equal(catalogue.currentCodeqlSourceDerivative.historicalProducerFingerprint, '434edefae20da6e1d64bdb6320d1e019f901eebe1ee140e89298840caa053951');
     assert.equal(catalogue.currentCodeqlSourceDerivative.producerQualification, false);
     assert.equal(catalogue.postgateG2.historicalRecord, true); assert.equal(catalogue.acknowledgedClockDerivative.historicalRecord, true);
-    assert.equal(catalogue.runtimeReproduction, 'Current CodeQL derivative changes runtime cleanup and five Python producer texts. Historical stage06/SDK16/G2 constructor and output receipts are not relabeled; a fresh source-bound constructor and producer qualification are required. The current exact18-source cleanup10 replay is source-only.');
+    assert.equal(catalogue.runtimeReproduction, 'Gradle 9.9.4 source closure built both maintained toolchain distributions. The previous SDK16 and CodeQL evidence documents their own source and runtime scopes.');
     assert.equal(catalogue.sourceOnly, true); assert.equal(catalogue.registryActivated, false);
     assert.equal(catalogue.postgateG2.stage03And06AndG1Unchanged, true);
     assert.equal(catalogue.postgateG2.priorSourceCatalogue.sha256, '109a539668c3bc7d93f7aab528dc252a110eb6d5183fcc8fe97a8d31625f32d2');
@@ -512,7 +520,17 @@ test('SDK lease explicit maintained selection never falls back to the official w
     assert.equal(notices.original54BytesUnchanged, false);
     assert.equal(notices.producerFingerprint, catalogue.producerFingerprint);
     assert.equal(notices.historicalSdk16ProducerFingerprint, catalogue.currentCodeqlSourceDerivative.historicalProducerFingerprint);
-    assert.equal(notices.currentScope.producerQualification, false); assert.equal(notices.original72StageImmutable, true);
+    assert.equal(notices.currentScope.producerQualification, true); assert.equal(notices.original72StageImmutable, true);
+    const gradle994 = catalogue.gradle994ReleaseDerivative;
+    assert.equal(gradle994.completeProducerQualification, true);
+    assert.equal(gradle994.currentProducerFingerprint, catalogue.producerFingerprint);
+    assert.equal(gradle994.priorCodeqlProducerFingerprint, 'ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77');
+    assert.equal(gradle994.officialGradleVersion, '9.9.4');
+    assert.equal(gradle994.rootAcceptance.sha256, 'f91ac05e25f89b0ae4f9d13380ec18fbd378ee1cc77fdb8155aac2496230382b');
+    const currentPolicy = sourceBytes('policy/finite-member-policy-gradle-9.9.4.json');
+    assert.equal(sha(currentPolicy), gradle994.finitePolicy.sha256);
+    assert.equal(currentPolicy.length, gradle994.finitePolicy.sizeBytes);
+    assert.deepEqual(notices.gradle994ReleaseDerivative.rootAcceptance, gradle994.rootAcceptance);
     for (const row of notices.fullTexts) {
       const relative = row.name.slice('scripts/mobile/maintained-sdk-producer/'.length), bytes = sourceBytes(relative);
       assert.equal(bytes.length, row.sizeBytes); assert.equal(sha(bytes), row.sha256);
@@ -520,7 +538,7 @@ test('SDK lease explicit maintained selection never falls back to the official w
     assert.equal(sha(sourceBytes('licenses/Apache-2.0.txt')), 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30');
     assert.equal(sha(sourceBytes('licenses/ProGuardCORE-9.1.1-Apache-2.0-LICENSE.txt')), 'a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9');
     assert.equal(sha(sourceBytes('java/NOTICE.md')), 'e0ae2fd3b4f9ffd384cb2777dcd0162de678f8ffd80440b55887d5858d1c8c14');
-    const ticket = admitAndroidMaintainedSdk('sdk16-434edefae20da6e1');
+    const ticket = admitAndroidMaintainedSdk('sdk17-87a469311dbd90d4');
     assert.equal(ticket.executionAuthority, false);
     assert.throws(() => androidMaintainedSdkExecution(ticket), /ANDROID_SDK_SCOPED_LIFECYCLE_REQUIRED/);
     const groovy = fs.readFileSync(new URL('./android-no-paid.gradle', import.meta.url), 'utf8');
@@ -627,7 +645,7 @@ test('SDK lease explicit maintained selection never falls back to the official w
     }
     const wrapper = fs.readFileSync(new URL('./build-android-local-acceptance.sh', import.meta.url), 'utf8');
     assert.ok(wrapper.includes('CASEOPS_ANDROID_MAINTAINED_SDK_LEASE_REF:?'));
-    assert.ok(wrapper.includes('gradle-9.9.2-bin.zip')); assert.ok(wrapper.includes('971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b'));
+    assert.ok(wrapper.includes('gradle-9.9.4-bin.zip')); assert.ok(wrapper.includes('b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b'));
     assert.ok(!wrapper.includes('gradlew.original'));
   }
   finally { if (old === undefined) delete process.env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION; else process.env.CASEOPS_ANDROID_MAINTAINED_SDK_GENERATION = old; }

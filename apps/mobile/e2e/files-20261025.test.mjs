@@ -193,11 +193,38 @@ test('source hash recovery retains the finite scroll budget and never repeats an
   }
 });
 
+test('offscreen source hash recovery positions its exact control once after acknowledged expansion', async () => {
+  const fixture = reloadingSource();
+  const hashId = `files-hash-${source.attachmentId}`;
+  const lookup = fixture.context.driver.$$.bind(fixture.context.driver);
+  const positioned = [];
+  fixture.context.driver.$$ = async query => {
+    const matches = await lookup(query);
+    return query === `id=${hashId}` && positioned.length === 0 ? [] : matches;
+  };
+  const positionHash = async id => {
+    assert.equal(id, hashId);
+    assert.equal(fixture.clicks(), 1);
+    positioned.push(id);
+  };
+  assert.equal(await readSourceHash(fixture.context, source, { positionHash }), source.sha256);
+  assert.deepEqual(positioned, [hashId]);
+  assert.equal(fixture.swipes(), 0);
+  assert.equal(fixture.clicks(), 1);
+
+  const lostAck = new Error('native acknowledgement lost');
+  const lost = reloadingSource({ dispatchFailure: lostAck });
+  await assert.rejects(readSourceHash(lost.context, source, { positionHash: () => {
+    assert.fail('Scroll must wait for the source expansion acknowledgement.');
+  } }), error => error === lostAck);
+  assert.equal(lost.clicks(), 1);
+});
+
 test('legacy and current Android source readers share recovery but keep their independent exact hash assertions', () => {
   const legacy = readFileSync(new URL('./files-20261025.mjs', import.meta.url), 'utf8');
   const current = readFileSync(new URL('./android-files.mjs', import.meta.url), 'utf8');
   assert.ok(legacy.includes("assert.equal(await readSourceHash(context, anchor), anchor.sha256, 'FILES_SOURCE_HASH_MISMATCH')"));
-  assert.ok(current.includes("assert.equal(await readSourceHash(context, anchor), anchor.sha256, 'ANDROID_FILES_WRONG_SOURCE_HASH')"));
+  assert.ok(current.includes("assert.equal(await readSourceHash(context, anchor, { positionHash }), anchor.sha256, 'ANDROID_FILES_WRONG_SOURCE_HASH')"));
 });
 
 // Synthetic proof files and explicit UI/transport doubles, never native evidence.

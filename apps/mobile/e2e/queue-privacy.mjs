@@ -274,7 +274,7 @@ export async function selectQueueSegment(c, group, label) {
  assert.ok(r.query.startsWith(c.platform==='ios'?'-ios predicate string:':'android='));
  const scope=r.scopeQuery?await findQuery(c,r.scopeQuery,{scroll:true}):c.driver,e=await visible(scope,r.query);assert.ok(e);assert.equal(await e.getAttribute(r.labelAttribute),label);consume(c);await dispatchNativeClick(c,e);
 }
-export const QP_ANDROID_QUEUE_RESPONSE_ATTRIBUTES = 'displayed,attribute/resource-id,attribute/package';
+export const QP_ANDROID_QUEUE_RESPONSE_ATTRIBUTES = 'displayed,attribute/resource-id,attribute/package,rect';
 export async function configureQPAndroidQueueRows(driver, record) {
   const prior = await driver.getSettings();
   assert.equal(typeof prior.shouldUseCompactResponses, 'boolean', 'QP_ANDROID_BATCH_SETTINGS_REQUIRED');
@@ -351,14 +351,22 @@ export async function withQPAndroidQueuePageIdle(c, operation) {
   }
 }
 
-export async function readQPAndroidQueueRows(c, probe = operation => operation()) {
+function queueRect(rect) {
+  const keys = ['x', 'y', 'width', 'height'];
+  assert.ok(rect && typeof rect === 'object' && !Array.isArray(rect) && Object.keys(rect).length === keys.length &&
+    keys.every(key => Object.hasOwn(rect, key) && Number.isSafeInteger(rect[key]) && Math.abs(rect[key]) <= 32768) &&
+    rect.width > 0 && rect.height > 0, 'QP_ANDROID_QUEUE_GEOMETRY_REQUIRED');
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+}
+
+async function readQPAndroidQueueBatch(c, probe, geometry) {
   // UiAutomator2's documented noncompact find response obtains these exact
   // attributes from the same native elements. It avoids three further RPCs per
   // row while retaining every package, visibility, identity and order guard.
   const elements = await probe(() => c.driver.findElements('xpath', "//*[starts-with(@resource-id, 'queue-task-')]"));
   assert.ok(Array.isArray(elements) && elements.length <= 64, 'QP_NATIVE_ROW_BOUND');
-  const ids = [], handles = new Set(), key = 'element-6066-11e4-a52e-4f735466cecf';
-  const fields = new Set([key, 'ELEMENT', 'displayed', 'attribute/resource-id', 'attribute/package']);
+  const ids = [], rects = [], handles = new Set(), key = 'element-6066-11e4-a52e-4f735466cecf';
+  const fields = new Set([key, 'ELEMENT', 'displayed', 'attribute/resource-id', 'attribute/package', 'rect']);
   for (const element of elements) {
     assert.ok(element && typeof element === 'object' && !Array.isArray(element) && Object.keys(element).every(name => fields.has(name)), 'QP_ANDROID_BATCH_ROW_SHAPE_REQUIRED');
     assert.match(element[key] || '', /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/, 'QP_ANDROID_BATCH_NATIVE_HANDLE_REQUIRED');
@@ -370,11 +378,66 @@ export async function readQPAndroidQueueRows(c, probe = operation => operation()
     assert.equal(element['attribute/package'], c.fixture.appId, 'QP_ANDROID_WRONG_ROW_PACKAGE');
     assert.equal(element.displayed, 'true', 'QP_ANDROID_ROW_NOT_VISIBLE');
     ids.push(id.slice(11));
+    if (geometry || Object.hasOwn(element, 'rect')) rects.push(queueRect(element.rect));
   }
   assert.deepEqual(ids, [...new Set(ids)], 'QP_DUPLICATE_NATIVE_ROW');
   assert.ok(ids.every(id => c.fixture.qp.dataset.tasks.some(t => t.id === id && t.role !== 'excluded')),
     'QP_UNAUTHORIZED_OR_UNBOUND_NATIVE_ROW');
-  return ids;
+  return geometry ? { ids, rects } : ids;
+}
+
+export async function readQPAndroidQueueRows(c, probe = operation => operation()) {
+  return readQPAndroidQueueBatch(c, probe, false);
+}
+
+export function qpAndroidQueueDragGeometry(frame, window, rowRects) {
+  frame = queueRect(frame); window = queueRect(window);
+  assert.ok(containsFrame(window, frame), 'QP_ANDROID_SCROLL_OUTSIDE_WINDOW');
+  assert.ok(Array.isArray(rowRects) && rowRects.length > 0 && rowRects.length <= 64,
+    'QP_ANDROID_QUEUE_SCROLL_ROWS_REQUIRED');
+  const rows = rowRects.map(queueRect);
+  assert.ok(rows.every(row => containsFrame(frame, row)), 'QP_ANDROID_QUEUE_ROW_OUTSIDE_SCROLL');
+  assert.ok(rows.every((row, index) => index === 0 || row.y >= rows[index - 1].y + rows[index - 1].height),
+    'QP_ANDROID_QUEUE_ROW_GEOMETRY_ORDER_REQUIRED');
+  assert.ok(frame.width > 24 && frame.height > 88, 'QP_ANDROID_QUEUE_DRAG_SPAN_REQUIRED');
+  const overlap = Math.min(Math.max(...rows.map(row => row.height)) / 2, frame.height / 4);
+  const distance = Math.floor(Math.min(frame.height * 0.9, rows.at(-1).y - frame.y - overlap));
+  assert.ok(distance >= 44, 'QP_ANDROID_QUEUE_OVERLAP_SPAN_REQUIRED');
+  const x = frame.x + 12, fromY = frame.y + frame.height - 12, toY = fromY - distance;
+  assert.ok(toY > frame.y && fromY < frame.y + frame.height, 'QP_ANDROID_QUEUE_DRAG_OUTSIDE_SCROLL');
+  return { x, fromY, toY, distance, overlap, moveMs: 350, holdMs: 250 };
+}
+
+export async function dragQPAndroidQueueViewport(c, scope, rowRects, probe = operation => operation()) {
+  assert.equal(c.platform, 'android');
+  const frame = await probe(() => c.driver.getElementRect(scope.elementId));
+  const window = await probe(() => c.driver.getWindowRect());
+  const geometry = qpAndroidQueueDragGeometry(frame, window, rowRects);
+  const { x, fromY, toY, moveMs, holdMs } = geometry;
+  consume(c);
+  let acknowledged = false, primary;
+  const start = performance.now();
+  try {
+    await probe(async () => {
+      const result = await c.driver.performActions([{ type: 'pointer', id: 'qp-queue-scroll', parameters: { pointerType: 'touch' }, actions: [
+        { type: 'pointerMove', duration: 0, x, y: fromY },
+        { type: 'pointerDown', button: 0 },
+        { type: 'pointerMove', duration: moveMs, x, y: toY },
+        { type: 'pause', duration: holdMs },
+        { type: 'pointerUp', button: 0 },
+      ] }]);
+      acknowledged = true;
+      assert.ok(result === null || result === undefined, 'QP_ANDROID_QUEUE_DRAG_ACK_REQUIRED');
+    });
+  } catch (error) { primary = error; throw error; }
+  finally {
+    // A completed pointer sequence still owns release cleanup if its enclosing
+    // clock expired. An unknown dispatch is never replayed or counted as an edge.
+    if (acknowledged) try { await c.driver.releaseActions(); }
+    catch (cleanup) { throw new AggregateError(primary ? [primary, cleanup] : [cleanup], 'QP_ANDROID_QUEUE_DRAG_CLEANUP_UNCERTAIN'); }
+    if (c.queueViewportDiagnostics === true) c.record?.({ type: 'qp_android_queue_drag', ...geometry,
+      milliseconds: performance.now() - start, acknowledged });
+  }
 }
 
 // Android's accessibility tree exposes one viewport. The entire server page
@@ -416,21 +479,34 @@ export async function androidQueuePage(c, page) {
         expectedCount: expected.length, expectedPageSha256: hash(Buffer.from(JSON.stringify(expected))),
         sampleSha256, sampleRanks: sample.map(id => expected.indexOf(id)) });
     };
-    let sample;
+    let sample, rowRects;
     for (;;) {
-      sample = await readQPAndroidQueueRows(c, probe);
+      ({ ids: sample, rects: rowRects } = await readQPAndroidQueueBatch(c, probe, true));
       trace(sample, 'prefix', 0);
       if (expected.length ? sample.length && matches(sample, expected.slice(0, sample.length)) : !sample.length && await empty()) break;
       await probe(() => pause(200));
     }
     let seen = { start: 0, end: 0 }, more = true;
-    for (let n = 0; n <= ANDROID_SCROLL_LIMIT; n++) {
+    for (let n = 0; n < ANDROID_SCROLL_LIMIT; n++) {
       if (expected.length) seen = extendQPAndroidQueueOrder(expected, seen, sample);
       else assert.equal(sample.length, 0, 'QP_EXACT_NATIVE_PAGE_IDENTITIES');
-      if (!more || n === ANDROID_SCROLL_LIMIT) break;
-      more = await androidScroll(c, scope, 'down', probe);
-      sample = await readQPAndroidQueueRows(c, probe);
+      // W3C provides a single acknowledged physical drag, not an end-of-scroll
+      // boolean. Reserve one of the original ten gestures for the native edge
+      // oracle, then re-read and reconcile the complete overlapping last range.
+      const edge = seen.end === expected.length || n === ANDROID_SCROLL_LIMIT - 1;
+      if (edge) {
+        more = await androidScroll(c, scope, 'down', probe);
+        if (c.queueViewportDiagnostics === true) c.record?.({ type: 'qp_android_queue_native_edge', step: n + 1,
+          canScrollMore: more });
+      }
+      else await dragQPAndroidQueueViewport(c, scope, rowRects, probe);
+      ({ ids: sample, rects: rowRects } = await readQPAndroidQueueBatch(c, probe, true));
       trace(sample, 'scroll', n + 1);
+      if (edge) {
+        if (expected.length) seen = extendQPAndroidQueueOrder(expected, seen, sample);
+        else assert.equal(sample.length, 0, 'QP_EXACT_NATIVE_PAGE_IDENTITIES');
+        break;
+      }
     }
     assert.equal(more, false, 'QP_ANDROID_QUEUE_FOOTER_NOT_REACHED');
     assert.equal(seen.end, expected.length, 'QP_EXACT_NATIVE_PAGE_IDENTITIES');

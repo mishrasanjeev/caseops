@@ -23,7 +23,7 @@ public final class CompatWorker {
   private final boolean fixtureMode;
   private long qualifiedDecoded;private int qualifiedMembers;
   private CompatWorker(boolean fixtureMode){this.fixtureMode=fixtureMode;}
-  private static String targetSha(String role){return switch(role){case "kgp"->"6f49688f2c6715d60f5dc52d4c1ada992ce4bed6053d1bd6e579c9392d7ba0ed";case "projectCompiler"->"cf97161430683fb9af96dc6a7017ffae1fe8737b80d12eee11f2fe3e76f8ded8";case "gradleCompilerMin"->"a1ec6f59c95c319d6a0e531c6d67afcd4b782c5108e8b8d0b21cc871e834bcca";default->throw new IllegalArgumentException("EXACT_ROLE_REQUIRED");};}
+  private static String targetSha(String role){return switch(role){case "kgp"->"6f49688f2c6715d60f5dc52d4c1ada992ce4bed6053d1bd6e579c9392d7ba0ed";case "projectCompiler"->"cf97161430683fb9af96dc6a7017ffae1fe8737b80d12eee11f2fe3e76f8ded8";case "gradleCompilerMin"->"f5aad693afc7cf4f6b3ac18895d63a1ecba3b3f0d5765b16691be29ea37fe98c";default->throw new IllegalArgumentException("EXACT_ROLE_REQUIRED");};}
   private static int originCount(String role){return role.equals("kgp")?2023:806;}
   private void qualifiedCharge(long bytes,int members){check();require(bytes>=0&&bytes<=2147483648L-qualifiedDecoded&&members>=0&&members<=500000-qualifiedMembers,"SDK_SHARED_CATALOG_BUDGET");qualifiedDecoded+=bytes;qualifiedMembers+=members;}
   private void admitCatalog(String role,ExpectedSdkPublishedOrigins.Catalog catalog,boolean synthetic){

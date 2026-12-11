@@ -211,3 +211,17 @@ acceptance evidence; local runs do not replace them.
 Review again when orjson publishes a fixed release, and no later than
 31 May 2027. The `meteorjson` pin, and the `langsmith` and `httpx2` floors
 with it, stay only while `langsmith` requires them.
+
+### Superseding Change - 11 December 2026 (`voyageai-0.3.7-1caseops1`)
+
+The temporary `langsmith` / `meteorjson` / `httpx2` mitigation above is retained
+as historical record and superseded by
+[voyageai-orjson-20261211.md](voyageai-orjson-20261211.md): `meteorjson`'s
+published build script still built against `yyjson` source affected by
+`GHSA-f4vc-345x-4mvm`. Pinning `voyageai` to the reviewed local wheel
+(`apps/api/vendor/voyageai-0.3.7-1caseops1-py3-none-any.whl`) moves
+`langchain-text-splitters` to an optional extra and removes `orjson`,
+`meteorjson`, `langsmith`, `langchain-core`, `langchain-text-splitters`,
+`httpx2`, and `httpcore2` from the lock and runtime altogether, while
+`httpx[zstd]==0.28.1` explicitly retains `zstandard` for eCourtsIndia CDN zstd
+response decoding.

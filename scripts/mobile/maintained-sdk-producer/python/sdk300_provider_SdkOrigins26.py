@@ -20,7 +20,7 @@ def provider_rows(value,clock):
 def portable_inputs(inputs):return{role:{k:ref[k]for k in('sha256','sizeBytes')}for role,ref in inputs.items()}
 def portable_record(record):return{k:record[k]for k in('size','sha256','sha512','sha1','md5')}
 import hashlib,os,stat,struct,zipfile
-DIRECT_GUAVA_POLICY={'kind':'caseops-direct-gradle-guava-r1','zipSha256':'971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b','archiveEntries':727,'oldJar':{'name':'gradle-9.9.2/lib/guava-33.7.2-jre.jar','sha256':'b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c','sizeBytes':3057659,'unixMode':33188},'properties':{'name':'gradle-9.9.2/lib/guava.properties','sha256':'6369c621664c9086ca47e8324b749e682644caf42495339a214df335704cbb3a','sizeBytes':127,'unixMode':33188},'newJar':{'name':'gradle-9.9.2/lib/guava-33.8.0-jre.jar','sha256':'97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161','sizeBytes':3070217,'unixMode':33188},'oldVersion':'33.7.2-jre','newVersion':'33.8.0-jre','oldPropertiesUtf8':'alias.group=com.google.guava\nalias.name=guava\nalias.version=33.7.2-jre\ndependencies=failureaccess\njarFile=guava-33.7.2-jre.jar\n'}
+DIRECT_GUAVA_POLICY={'kind':'caseops-direct-gradle-guava-r1','zipSha256':'b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b','archiveEntries':727,'oldJar':{'name':'gradle-9.9.4/lib/guava-33.7.2-jre.jar','sha256':'b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c','sizeBytes':3057659,'unixMode':33188},'properties':{'name':'gradle-9.9.4/lib/guava.properties','sha256':'6369c621664c9086ca47e8324b749e682644caf42495339a214df335704cbb3a','sizeBytes':127,'unixMode':33188},'newJar':{'name':'gradle-9.9.4/lib/guava-33.8.0-jre.jar','sha256':'97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161','sizeBytes':3070217,'unixMode':33188},'oldVersion':'33.7.2-jre','newVersion':'33.8.0-jre','oldPropertiesUtf8':'alias.group=com.google.guava\nalias.name=guava\nalias.version=33.7.2-jre\ndependencies=failureaccess\njarFile=guava-33.7.2-jre.jar\n'}
 def direct_frame(s):return tuple(getattr(s,key)for key in('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns'))
 def direct_guava_rows(rows,properties,patched,policy):
  need(type(policy)is dict and set(policy)==set(DIRECT_GUAVA_POLICY)and policy['kind']=='caseops-direct-gradle-guava-r1','EXACT_DIRECT_GUAVA_POLICY_SCHEMA')
@@ -173,7 +173,7 @@ class Pipeline:
    else:
     role,name=key.split(':',1);need(role in self.rows and name in self.rows[role],'EXACT_INPUT_PLAN_SOURCE');expected=summary(self.rows[role][name])
     if distribution_root is not None:
-     need(role=='officialGradleZip'and name.startswith('gradle-9.9.2/'),'EXACT_DISTRIBUTION_KEEP_SOURCE');expected['name']=distribution_root+name[len('gradle-9.9.2'):]
+     need(role=='officialGradleZip'and name.startswith('gradle-9.9.4/'),'EXACT_DISTRIBUTION_KEEP_SOURCE');expected['name']=distribution_root+name[len('gradle-9.9.4'):]
     need(expected=={k:row[k]for k in('name','sha256','sizeBytes','unixMode')},'EXACT_APPROVED_PAYLOAD_AND_MODE')
  def normalized_verify(self,raw,plan):
   import io
@@ -252,8 +252,8 @@ class Pipeline:
   if role in('kgp','projectCompiler'):
    prepared['plan']=[];prepared['generated_meta'].clear();del self.rows[role]
  def distribution(self):
-  self.validate_direct_gradle_guava();self.archive('officialGradleZip')
-  old_root='gradle-9.9.2';new_root='caseops-gradle-9.9.2-guava33.8.0-r1';target=old_root+'/lib/kotlin-compiler-embeddable-2.4.21-min.jar'
+  self.validate_direct_gradle_guava();self.wire.open_gradle_zip(self)
+  old_root='gradle-9.9.4';new_root='caseops-gradle-9.9.4-guava33.8.0-r1';target=old_root+'/lib/kotlin-compiler-embeddable-2.4.21-min.jar'
   need(self.rows['officialGradleZip'][target]['sha256']==self.q['inputs']['gradleCompilerMin']['sha256'],'EXACT_OFFICIAL_DISTRIBUTION_TARGET')
   records=[];pending=[]
   for generation in(0,1):
@@ -289,7 +289,8 @@ class Pipeline:
  def run(self,client):
   result=None
   with self.a.provider_release_scope(self):
-   prepared=self.prepare_all(client);self.assemble_all(prepared);self.distribution()
+   self.assemble_all(self.prepare_all(client))
+   self.distribution()
    for role in list(self.cache):self.release(role)
    self.publication();self.io.reconcile_two_sets(self.output_sets)
    result={'kind':'caseops-sdk-two-full-assembly-sets-v1','passed':True,'allThreeOriginsPassed':True,'freshOriginSeals':self.origin_seals,'qualifiedCatalogReservations':dict(client.qualified_catalogs),'allThreePlansClosed':self.io.plans_closed,'cleanJavaExit':self.io.clean_java_exit,'finitePlanSha256':dict(self.io.plan_seals),'wireBytesCharged':client.used,'directGradleGuava':{'oldJarRemoved':self.direct_guava['removeName'],'newJar':DIRECT_GUAVA_POLICY['newJar'],'propertiesSha256':self.direct_guava['replacements'][DIRECT_GUAVA_POLICY['properties']['name']]['sha256'],'changedMembers':3,'wholeOfficialZipVerifiedBeforeDistribution':self.io.inputs[self.q['inputs']['officialGradleZip']['path']]['verified']is True},'completeOutputNamespace':self.io.output_namespace_proof,'outputs':[{k:v for k,v in value.items()if k!='minBytes'}for value in self.output_sets],'artifactBytesCharged':self.budget.artifact_written_bytes,'decodedBytesCharged':self.budget.decoded_bytes,'memberObservations':self.budget.member_observations,'canonicalConsumptionVerified':False,'freshSecurityAuditVerified':False,'nativeAcceptance':False}

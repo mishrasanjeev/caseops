@@ -14,7 +14,7 @@ def blob(raw):
 def qualified_spec(role):
  need(role in('projectCompiler','gradleCompilerMin'),'SDK_QUALIFIED_ROLE_REQUIRED')
  if role=='projectCompiler':return {'supplierSha256':'038d406cc51d5fe3f6b5a16366a3f083b783bceb9e576e3103e695c3ce04e0fa','projectionSha256':'267817b8205a41c8b6d4a2cacfdec498b6749d5c659085d2b4d34ff61193b6ce','projectionBytes':2940154,'expectedCount':806,'targetSha256':'cf97161430683fb9af96dc6a7017ffae1fe8737b80d12eee11f2fe3e76f8ded8'}
- return {'supplierSha256':'ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02','projectionSha256':'733c1396c56479e97e337c6206a19f4041a71d8690bc216887e21d1c325c2e75','projectionBytes':3250771,'expectedCount':806,'targetSha256':'a1ec6f59c95c319d6a0e531c6d67afcd4b782c5108e8b8d0b21cc871e834bcca'}
+ return {'supplierSha256':'ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02','projectionSha256':'733c1396c56479e97e337c6206a19f4041a71d8690bc216887e21d1c325c2e75','projectionBytes':3250771,'expectedCount':806,'targetSha256':'f5aad693afc7cf4f6b3ac18895d63a1ecba3b3f0d5765b16691be29ea37fe98c'}
 def projection_blob(raw):
  need(type(raw)is bytes and 0<len(raw)<=8*1024**2,'SDK_PROJECTION_FIELD_BOUND');return struct.pack('>I',len(raw))+raw
 class Fields:
@@ -268,3 +268,89 @@ def finalize_compaction(p,prepared):
  for role in _PACK_OLD:del p.rows[role]
 def require_live_execution_source(p,role):
  _pack_need(role not in _PACK_TOMBS.get(p,()),'RETIRED_ORIGIN_METADATA_NO_REOPEN')
+
+
+class _RetainedGradleZip:
+ def __init__(self,size,segments,sha256):
+  self.size,self.segments,self.sha256=size,segments,sha256
+  self.starts=tuple(start for start,_ in segments)
+  self.position=0
+ def seek(self,start,origin=0):
+  offset=(0,self.position,self.size)[origin]+start
+  need(0<=offset<=self.size,'OFFICIAL_ZIP_RETAINED_SEEK_BOUND')
+  self.position=offset
+  return offset
+ def seekable(self):
+  return True
+ def tell(self):
+  return self.position
+ def read(self,n=-1):
+  from bisect import bisect_right
+  n=self.size-self.position if n<0 else min(n,self.size-self.position)
+  need(0<=n<=8388608,'OFFICIAL_ZIP_RETAINED_READ_BOUND')
+  if not n:return b''
+  cursor=self.position
+  end=cursor+n
+  at=bisect_right(self.starts,cursor)-1
+  pieces=[]
+  while cursor<end and 0<=at<len(self.segments):
+   start,data=self.segments[at]
+   if not start<=cursor<start+len(data):break
+   stop=min(end,start+len(data))
+   pieces.append(data[cursor-start:stop-start])
+   cursor=stop
+   at+=1
+  if cursor!=end:raise OSError('OFFICIAL_ZIP_REPLACED_MEMBER_READ_REFUSED')
+  self.position=end
+  return b''.join(pieces)
+
+
+def open_gradle_zip(provider):
+ import os
+
+ role='officialGradleZip'
+ require_live_execution_source(provider,role)
+ need(role not in provider.cache,'ONE_OFFICIAL_ZIP_ARCHIVE')
+ ref=provider.q['inputs'][role]
+ expected='b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b'
+ need(ref['sha256']==expected and ref['sizeBytes']==135071037,'EXACT_OFFICIAL_GRADLE_9_9_4')
+ metered=provider.io
+ verified=metered.admit_ref(ref,192*1024**2)
+ fd=verified['fd']
+ need(ref['sizeBytes']<=metered.read_limit-metered.reads,'FULL_OFFICIAL_ZIP_READ_PREBOUND')
+ os.lseek(fd,0,os.SEEK_SET)
+ digest=hashlib.sha256()
+ offset=0
+ segments=[]
+ # These two exact local-header-to-next-header ranges contain the compiler
+ # and Guava entries replaced by the already verified distribution plan.
+ ranges=((7288644,True),(10041418,False),(20623557,True),(63114604,False),(135071037,True))
+ for end,keep in ranges:
+  while offset<end:
+   metered.charge()
+   piece=os.read(fd,min(65472,end-offset,metered.read_limit-metered.reads))
+   need(bool(piece) and len(piece)<=end-offset,'OFFICIAL_ZIP_INPUT_EXTENT')
+   metered.charge(len(piece));digest.update(piece)
+   if keep:segments.append((offset,piece))
+   offset+=len(piece)
+ metered.charge(obs=2)
+ def frame(value):
+  fields=('dev','ino','mode','uid','gid','nlink','size','mtime_ns','ctime_ns')
+  return tuple(getattr(value,'st_'+field)for field in fields)
+ need(offset==ref['sizeBytes'] and digest.hexdigest()==expected and
+      frame(os.fstat(fd))==verified['frame']==frame(verified['path'].lstat()),
+      'OFFICIAL_ZIP_HELD_DESCRIPTOR_AND_DIGEST')
+ verified['verified']=True
+ reader=_RetainedGradleZip(offset,tuple(segments),expected)
+ archive=provider.a.VerifiedArchive(None,expected,provider.budget,held_source=reader)
+ try:
+  need(set(archive.entries)==set(provider.rows[role]),'EXACT_QUALIFIED_ARCHIVE_MEMBER_SET')
+  names=('gradle-9.9.4/lib/guava-33.7.2-jre.jar','gradle-9.9.4/lib/kotlin-compiler-embeddable-2.4.21-min.jar')
+  offsets=sorted(info.header_offset for info in archive.entries.values())
+  for name,start,end in zip(names,(7288644,20623557),(10041418,63114604),strict=True):
+   need(archive.entries[name].header_offset==start and offsets[offsets.index(start)+1]==end,
+        'EXACT_REPLACED_OFFICIAL_ZIP_MEMBER_EXTENT')
+  provider.cache[role]=archive
+ except BaseException:
+  archive.close()
+  raise

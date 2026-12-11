@@ -30,10 +30,11 @@ if (
 )
   throw new Error("STORE_BUILD_REQUIRES_NATIVE_LINK_CONFIG");
 const storeBuild = links ? readStoreBuildSettings(process.env, links) : null;
+const productionApiOrigin = "https://api.caseops.ai";
+const apiOrigin = process.env.EXPO_PUBLIC_API_ORIGIN || productionApiOrigin;
 const webOrigin =
   process.env.EXPO_PUBLIC_WEB_ORIGIN ||
-  process.env.EXPO_PUBLIC_API_ORIGIN ||
-  "https://caseops.ai";
+  (apiOrigin === productionApiOrigin ? "https://caseops.ai" : apiOrigin);
 const { readPrivacyPolicySettings } = require("./plugins/privacy-policy.cjs");
 const privacyPolicy = readPrivacyPolicySettings(process.env, {
   links,
@@ -124,7 +125,7 @@ const config: ExpoConfig = {
     nativeLinkPolicy: acceptance
       ? LOCAL_NATIVE_LINK_POLICY
       : links?.projections.policy || DISABLED_NATIVE_LINK_POLICY,
-    apiOrigin: process.env.EXPO_PUBLIC_API_ORIGIN || "https://caseops.ai",
+    apiOrigin,
     webOrigin,
     ...(privacyPolicy ? { privacyPolicy } : {}),
     automatedTest: acceptance

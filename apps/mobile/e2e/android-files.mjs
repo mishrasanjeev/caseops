@@ -134,7 +134,7 @@ async function enterFiles(context) {
   assert.equal(await read(context, 'id', 'files-matter-code', { scroll: true }), context.fixture.matter.identityLabel, 'ANDROID_FILES_WRONG_MATTER');
   assert.equal(await read(context, 'id', 'files-matter-title', { scroll: true }), context.fixture.matter.title, 'ANDROID_FILES_WRONG_MATTER_TITLE');
 }
-export async function readAndroidFileDetails(context, anchor) {
+export async function readAndroidFileDetails(context, anchor, { positionHash } = {}) {
   // The filename is a short target too. Position it before the first read;
   // a broad swipe sweep can pass it once uploads move an older row downward.
   await scrollAndroidIntoView(context, `new UiSelector().resourceId(${JSON.stringify(`files-name-${anchor.attachmentId}`)})`);
@@ -143,7 +143,7 @@ export async function readAndroidFileDetails(context, anchor) {
   // FILES-04). Let UiAutomator position it first; readSourceHash still bounds
   // the expansion request and the hash read.
   await scrollAndroidIntoView(context, `new UiSelector().resourceId(${JSON.stringify(`files-source-${anchor.attachmentId}`)})`);
-  assert.equal(await readSourceHash(context, anchor), anchor.sha256, 'ANDROID_FILES_WRONG_SOURCE_HASH');
+  assert.equal(await readSourceHash(context, anchor, { positionHash }), anchor.sha256, 'ANDROID_FILES_WRONG_SOURCE_HASH');
 }
 async function reload(context, anchor) {
   const before = await traffic(context); await click(context, 'id', 'files-reload', { scroll: true });
@@ -251,11 +251,15 @@ export const ANDROID_UPLOAD_STATUS_QUERY = `android=${ANDROID_UPLOAD_STATUS_SELE
 // so it cannot fling past a short row the way a sweep can. It only positions;
 // it finds nothing on its own, and a miss leaves the bounded find to fail.
 export const ANDROID_SCROLL_INTO_VIEW_SWIPES = 12;
-export async function scrollAndroidIntoView(context, uiSelector) {
+// UiScrollable can scroll backwards and then forwards. Four per direction
+// keeps the targeted hash search within the original nine-swipe recovery.
+const ANDROID_HASH_SEARCH_SWIPES = 4;
+export async function scrollAndroidIntoView(context, uiSelector, swipes = ANDROID_SCROLL_INTO_VIEW_SWIPES) {
   assert.equal(context.platform, 'android', 'ANDROID_FILES_PLATFORM_REQUIRED');
   assert.match(uiSelector, /^new UiSelector\(\)\.resourceId(Matches)?\("[^"]+"\)$/, 'ANDROID_SCROLL_INTO_VIEW_SELECTOR_REQUIRED');
+  assert.ok(swipes === ANDROID_HASH_SEARCH_SWIPES || swipes === ANDROID_SCROLL_INTO_VIEW_SWIPES, 'ANDROID_SCROLL_INTO_VIEW_SWIPE_BOUND');
   nativeAction(context, 'swipe');
-  await context.driver.$$(`android=new UiScrollable(new UiSelector().scrollable(true)).setMaxSearchSwipes(${ANDROID_SCROLL_INTO_VIEW_SWIPES}).scrollIntoView(${uiSelector})`);
+  await context.driver.$$(`android=new UiScrollable(new UiSelector().scrollable(true)).setMaxSearchSwipes(${swipes}).scrollIntoView(${uiSelector})`);
 }
 export const ANDROID_UPLOAD_READBACK_MS = 15000;
 export async function awaitAndroidUploadReadback(context) {
@@ -396,7 +400,19 @@ export const androidFilesScenarios = Object.freeze([
   ...KINDS.map((kind, index) => ({ id: `FILES-${String(index + 4).padStart(2, '0')}`, run: async c => { await upload(c, kind); if (kind === 'txt') await readText(c, uploadAnchor(c, kind)); await privacy(c, `uploaded-${kind}`); } })),
   { id: 'FILES-09', freshAuthentication: true, requires: ['FILES-05'], run: async c => { await enterFiles(c); const before = await traffic(c); await renderer(c, uploadAnchor(c, 'pdf'), 2); await noPosts(c, before); } },
   { id: 'FILES-10', requires: ['FILES-06', 'FILES-07'], run: async c => { await enterFiles(c); const before = await traffic(c); for (const kind of ['png', 'jpeg']) await renderer(c, uploadAnchor(c, kind), 1); await noPosts(c, before); } },
-  { id: 'FILES-11', requires: ['FILES-08'], run: async c => { const before = await traffic(c); await enterFiles(c); const anchor = uploadAnchor(c, 'docx'); await readAndroidFileDetails(c, anchor); assert.equal(await (await find(c, 'id', `files-open-${anchor.attachmentId}`, { scroll: true })).isEnabled(), false, 'ANDROID_FILES_DOCX_READER_MUST_REMAIN_UNAVAILABLE'); await find(c, 'id', `files-viewer-unavailable-${anchor.attachmentId}`, { scroll: true }); await assertAndroidViewerAbsent(c); assert.equal(delta(before, await traffic(c)).filter(row => row.route.endsWith('/download') || row.route.endsWith('/preview')).length, 0, 'ANDROID_FILES_DOCX_WAS_OPENED'); await noPosts(c, before); } },
+  { id: 'FILES-11', requires: ['FILES-08'], run: async c => {
+    const before = await traffic(c);
+    await enterFiles(c);
+    const anchor = uploadAnchor(c, 'docx');
+    await readAndroidFileDetails(c, anchor, {
+      positionHash: id => scrollAndroidIntoView(c, `new UiSelector().resourceId(${JSON.stringify(id)})`, ANDROID_HASH_SEARCH_SWIPES),
+    });
+    assert.equal(await (await find(c, 'id', `files-open-${anchor.attachmentId}`, { scroll: true })).isEnabled(), false, 'ANDROID_FILES_DOCX_READER_MUST_REMAIN_UNAVAILABLE');
+    await find(c, 'id', `files-viewer-unavailable-${anchor.attachmentId}`, { scroll: true });
+    await assertAndroidViewerAbsent(c);
+    assert.equal(delta(before, await traffic(c)).filter(row => row.route.endsWith('/download') || row.route.endsWith('/preview')).length, 0, 'ANDROID_FILES_DOCX_WAS_OPENED');
+    await noPosts(c, before);
+  } },
   { id: 'FILES-12', run: async c => { await enterFiles(c); await openReader(c, c.source); await find(c, 'id', 'viewer-text'); const before = await traffic(c); await backgroundAndResume(c); await assertAndroidViewerAbsent(c); await enterFiles(c); await noPosts(c, before); await privacy(c, 'viewer-background'); } },
   { id: 'FILES-13', run: async c => { await enterFiles(c); const before = await traffic(c); await chooseAndroidFile(c, validateAndroidFileAsset(c, 'txt')); await backgroundAndResume(c); await enterFiles(c); await noSelection(c); await noPosts(c, before); await privacy(c, 'selection-background'); } },
   { id: 'FILES-14', run: async c => { await enterFiles(c); const before = await traffic(c); await chooseAndroidFile(c, validateAndroidFileAsset(c, 'txt')); await discardSelection(c, 'stay'); await find(c, 'id', 'files-selection', { scroll: true }); await discardSelection(c, 'leave'); await enterFiles(c); await noSelection(c); await noPosts(c, before); await privacy(c, 'selection-discard'); } },

@@ -676,7 +676,7 @@ async function workflowDouble(caseId,{duplicateRow=false,wrongReceipt=false,dela
   attribute==='class'&&['account-screen','work-scroll'].includes(key)?'android.widget.ScrollView':attribute==='class'&&key.startsWith('queue-task-')?'android.widget.Button':attribute==='class'&&['queue-next','queue-first','queue-back','queue-open-matter'].includes(key)?'android.view.View':attribute==='clickable'&&(key.startsWith('queue-task-')||['queue-next','queue-first','queue-back','queue-open-matter'].includes(key))?'true':null,click:async()=>{throw Error('ELEMENT_CLICK_FORBIDDEN');}});
  let settings={waitForIdleTimeout:500};
  const driver={getSettings:async()=>({...settings}),updateSettings:async value=>{settings={...settings,...value};},
-  findElements:async(using,query)=>{assert.equal(using,'xpath');assert.equal(query,"//*[starts-with(@resource-id, 'queue-task-')]");const rows=current().items;return (duplicateRow?[...rows,rows[0]]:rows).map((t,index)=>({'element-6066-11e4-a52e-4f735466cecf':id(3000+index),ELEMENT:id(3000+index),displayed:'true','attribute/resource-id':'queue-task-'+t.id,'attribute/package':fixture.appId}));},waitUntil:async fn=>assert.equal(await fn(),true,'SYNTHETIC_STATE_NOT_REACHED'),
+  findElements:async(using,query)=>{assert.equal(using,'xpath');assert.equal(query,"//*[starts-with(@resource-id, 'queue-task-')]");const rows=current().items;return (duplicateRow?[...rows,rows[0]]:rows).map((t,index)=>({'element-6066-11e4-a52e-4f735466cecf':id(3000+index),ELEMENT:id(3000+index),displayed:'true','attribute/resource-id':'queue-task-'+t.id,'attribute/package':fixture.appId,rect:{x:4,y:20,width:900,height:1900}}));},waitUntil:async fn=>assert.equal(await fn(),true,'SYNTHETIC_STATE_NOT_REACHED'),
   getElementRect:async()=>({x:4,y:20,width:900,height:1900}),getWindowRect:async()=>({x:0,y:0,width:1080,height:2400}),
   execute:async(command,opts)=>{assert.equal(command,'mobile: scrollGesture');
    assert.equal(opts.elementId,state.screen==='account'?'account-screen':'work-scroll');
@@ -833,7 +833,8 @@ function androidViewportDouble({ rankPages = androidViewportRanks, next = true, 
     async findElements(using, query) {
       assert.equal(using,'xpath');assert.equal(query,"//*[starts-with(@resource-id, 'queue-task-')]");
       return rankPages[position].map((rank,index)=>({'element-6066-11e4-a52e-4f735466cecf':id(3000+index),ELEMENT:id(3000+index),
-        displayed:'true','attribute/resource-id':'queue-task-'+id(rank),'attribute/package':appId}));
+        displayed:'true','attribute/resource-id':'queue-task-'+id(rank),'attribute/package':appId,
+        rect:{x:20,y:100+index*300,width:900,height:200}}));
     },
     async $$(query) {
       if (query === 'id=account-screen' || query.includes("/ancestor::*[@class='android.widget.ScrollView']")) return [scope];
@@ -850,6 +851,18 @@ function androidViewportDouble({ rankPages = androidViewportRanks, next = true, 
     },
     getElementRect: async target => { assert.equal(target, scope.elementId); return view; },
     getWindowRect: async () => window,
+    async performActions(actions) {
+      assert.equal(actions.length,1);assert.equal(actions[0].id,'qp-queue-scroll');
+      assert.deepEqual(actions[0].parameters,{pointerType:'touch'});
+      const [start,down,move,hold,up]=actions[0].actions;
+      assert.equal(start.type,'pointerMove');assert.equal(start.duration,0);
+      assert.deepEqual(down,{type:'pointerDown',button:0});
+      assert.equal(move.type,'pointerMove');assert.equal(move.duration,350);
+      assert.equal(start.x,move.x);assert.ok(start.y>move.y);
+      assert.deepEqual(hold,{type:'pause',duration:250});assert.deepEqual(up,{type:'pointerUp',button:0});
+      gestures.push('down');position=Math.min(rankPages.length-1,position+1);return null;
+    },
+    releaseActions:async()=>{},
     async execute(command, args) {
       assert.equal(command, 'mobile: scrollGesture');
       assert.deepEqual(args, { elementId: scope.elementId, direction: args.direction, percent: 0.65 });
@@ -892,7 +905,7 @@ test('Android Queue batch settings are verified and restore the original selecto
  const before={shouldUseCompactResponses:true,elementResponseAttributes:'name,text',waitForIdleTimeout:500,disableIdLocatorAutocompletion:true};let state={...before};const writes=[],events=[];
  const driver={getSettings:async()=>({...state}),updateSettings:async value=>{writes.push(value);state={...state,...value};}};
  const restore=await queueEvidence.configureQPAndroidQueueRows(driver,e=>events.push(e));
- assert.equal(state.shouldUseCompactResponses,false);assert.equal(state.elementResponseAttributes,'displayed,attribute/resource-id,attribute/package');
+ assert.equal(state.shouldUseCompactResponses,false);assert.equal(state.elementResponseAttributes,'displayed,attribute/resource-id,attribute/package,rect');
  assert.equal(state.waitForIdleTimeout,500);assert.equal(state.disableIdLocatorAutocompletion,true);
  await restore();assert.deepEqual(state,before);const replay=restore();await assert.rejects(replay);assert.equal(writes.length,2);assert.deepEqual(events.map(e=>e.state),['configured','restored']);
 });
@@ -988,6 +1001,96 @@ test('Android queue rejects skipped, reordered, duplicate, excluded and unbound 
     [{ scopePackage: 'other.app' }, /QP_ANDROID_WRONG_SCROLL_PACKAGE/]]) {
     const current = androidViewportDouble(settings);
     await assert.rejects(androidQueuePage(current.c, current.page), reason);
+  }
+});
+
+test('Queue drag uses observed Android row geometry and a held physical touch instead of an inferred scroll boolean', async () => {
+  const frame={x:0,y:311,width:1080,height:1848},window={x:0,y:0,width:1080,height:2424};
+  const measured=[{x:53,y:1187,width:975,height:502},{x:53,y:1720,width:975,height:439}];
+  const geometry=queueEvidence.qpAndroidQueueDragGeometry(frame,window,measured);
+  assert.deepEqual(geometry,{x:12,fromY:2147,toY:989,distance:1158,overlap:251,moveMs:350,holdMs:250});
+  const actual=[],events=[];let releases=0;
+  const c={platform:'android',nativeOperations:0,queueViewportDiagnostics:true,record:event=>events.push(event),driver:{
+    getElementRect:async id=>{assert.equal(id,'owned-scroll');return frame;},getWindowRect:async()=>window,
+    performActions:async actions=>{actual.push(actions);return null;},releaseActions:async()=>{releases++;},
+    execute:async()=>assert.fail('A touch ACK cannot become a fabricated native edge result'),
+  }};
+  assert.equal(await queueEvidence.dragQPAndroidQueueViewport(c,{elementId:'owned-scroll'},measured),undefined);
+  assert.deepEqual(actual,[[{type:'pointer',id:'qp-queue-scroll',parameters:{pointerType:'touch'},actions:[
+    {type:'pointerMove',duration:0,x:12,y:2147},{type:'pointerDown',button:0},
+    {type:'pointerMove',duration:350,x:12,y:989},{type:'pause',duration:250},{type:'pointerUp',button:0},
+  ]}]]);
+  assert.equal(releases,1);assert.equal(c.nativeOperations,1);
+  assert.equal(events.length,1);assert.equal(events[0].acknowledged,true);assert.ok(events[0].milliseconds>=0);
+  assert.equal(Object.hasOwn(events[0],'elementId'),false);
+});
+
+test('Queue drag refuses unobserved, outside, overlapping or insufficient geometry before native input', async () => {
+  const frame={x:0,y:311,width:1080,height:1848},window={x:0,y:0,width:1080,height:2424};
+  const rows=[{x:53,y:1187,width:975,height:502},{x:53,y:1720,width:975,height:439}];
+  for(const [view,screen,sample] of [
+    [frame,window,[]],[frame,window,[{...rows[0],y:310}]],
+    [frame,window,[rows[1],rows[0]]],[frame,window,[rows[0],{...rows[1],y:1600}]],
+    [frame,window,[{...rows[0],y:320,height:40}]],
+    [{...frame,width:20},window,rows],[frame,{...window,height:1000},rows],
+    [frame,window,[{...rows[0],x:NaN}]],[frame,window,[{...rows[0],text:'not geometry'}]],
+  ]) assert.throws(()=>queueEvidence.qpAndroidQueueDragGeometry(view,screen,sample));
+  const current=androidViewportDouble(),find=current.c.driver.findElements;
+  current.c.driver.findElements=async(...args)=>(await find(...args)).map(({rect,...row})=>row);
+  await assert.rejects(androidQueuePage(current.c,current.page),/QP_ANDROID_QUEUE_GEOMETRY_REQUIRED/);
+  assert.deepEqual(current.gestures,[]);assert.equal((await current.c.driver.getSettings()).waitForIdleTimeout,500);
+});
+
+test('Queue drag keeps lost or malformed action acknowledgements terminal without replaying a gesture or native edge', async () => {
+  for(const mode of ['lost','boolean']){
+    const current=androidViewportDouble(),failure=Error('synthetic uncertain physical touch ACK');let dispatches=0,releases=0,edges=0;
+    current.c.driver.performActions=async()=>{dispatches++;if(mode==='lost')throw failure;return false;};
+    current.c.driver.releaseActions=async()=>{releases++;};
+    current.c.driver.execute=async()=>{edges++;return false;};
+    await assert.rejects(androidQueuePage(current.c,current.page),mode==='lost'?error=>error===failure:/QP_ANDROID_QUEUE_DRAG_ACK_REQUIRED/);
+    assert.equal(dispatches,1);assert.equal(edges,0);assert.equal(releases,mode==='lost'?0:1);
+    assert.equal((await current.c.driver.getSettings()).waitForIdleTimeout,500);
+  }
+});
+
+test('Queue drag checks the original owner before dispatch and releases an acknowledged touch after owner expiry', async () => {
+  for(const after of [false,true]){
+    const current=androidViewportDouble(),failure=Error('original viewport expired');let probes=0,dispatches=0,releases=0;
+    current.c.driver.performActions=async()=>{dispatches++;return null;};current.c.driver.releaseActions=async()=>{releases++;};
+    const probe=async command=>{probes++;if(probes===3&&!after)throw failure;const result=await command();if(probes===3&&after)throw failure;return result;};
+    const run=queueEvidence.dragQPAndroidQueueViewport(current.c,{elementId:'owned-scroll'},
+      [{x:20,y:100,width:900,height:200},{x:20,y:400,width:900,height:200}],probe);
+    await assert.rejects(run,error=>error===failure);assert.equal(dispatches,after?1:0);assert.equal(releases,after?1:0);
+  }
+});
+
+test('Queue drag preserves both the original page error and an uncertain touch cleanup', async () => {
+  const current=androidViewportDouble(),primary=Error('original viewport expired'),cleanup=Error('synthetic release failure');let probes=0,dispatches=0,releases=0;
+  current.c.driver.performActions=async()=>{dispatches++;return null;};current.c.driver.releaseActions=async()=>{releases++;throw cleanup;};
+  const probe=async command=>{probes++;const result=await command();if(probes===3)throw primary;return result;};
+  await assert.rejects(queueEvidence.dragQPAndroidQueueViewport(current.c,{elementId:'owned-scroll'},
+    [{x:20,y:100,width:900,height:200},{x:20,y:400,width:900,height:200}],probe),
+    error=>error instanceof AggregateError&&error.errors[0]===primary&&error.errors[1]===cleanup);
+  assert.equal(dispatches,1);assert.equal(releases,1);
+});
+
+test('Queue retains the tenth physical gesture for the actual native edge and never extends an incomplete walk', async () => {
+  const current=androidViewportDouble({rankPages:Array.from({length:15},(_,index)=>[index+1,index+2])});
+  const touch=current.c.driver.performActions,edge=current.c.driver.execute;let drags=0,edges=0;
+  current.c.driver.performActions=async actions=>{drags++;return touch(actions);};
+  current.c.driver.execute=async(...args)=>{edges++;return edge(...args);};
+  await assert.rejects(androidQueuePage(current.c,current.page),/QP_ANDROID_QUEUE_FOOTER_NOT_REACHED/);
+  assert.equal(drags,9);assert.equal(edges,1);assert.equal(current.gestures.length,10);assert.equal(current.c.nativeOperations,10);
+  assert.equal(QP.transitionMs,20000);assert.equal(QP.nativeControls,160);
+  assert.equal((await current.c.driver.getSettings()).waitForIdleTimeout,500);
+});
+
+test('Queue complete ordered rows and visible footer cannot replace the actual false native edge acknowledgement', async () => {
+  for(const acknowledgement of [true,null]){
+    const current=androidViewportDouble(),edge=current.c.driver.execute;let edges=0;
+    current.c.driver.execute=async(...args)=>{edges++;await edge(...args);return acknowledgement;};
+    await assert.rejects(androidQueuePage(current.c,current.page),acknowledgement===null?/QP_ANDROID_SCROLL_ACK_REQUIRED/:/QP_ANDROID_QUEUE_FOOTER_NOT_REACHED/);
+    assert.equal(edges,1);assert.equal(current.gestures.length,8);
   }
 });
 

@@ -193,6 +193,58 @@ class ReviewedPublicVectorTests(GitFixture):
         with self.assertRaisesRegex(scan.ScanError, "unreviewed findings"):
             check(changed, "changed")
 
+    def test_repository_public_voyageai_member_digests_bind_exact_origin_and_bytes(self):
+        import io
+        import zipfile
+
+        path = "apps/api/vendor/voyageai-0.3.7-1caseops1.json"
+        origin = "c0530de60718ab2e7a3be964ea038bffb2d55e36"
+        source = scan.git(ROOT, "show", "HEAD:" + path)
+        manifest = json.loads(source)
+        wheel_path = "apps/api/vendor/" + manifest["rebuilt"]["filename"]
+        wheel = scan.git(ROOT, "show", "HEAD:" + wheel_path)
+        self.assertEqual(len(wheel), manifest["rebuilt"]["bytes"])
+        self.assertEqual(hashlib.sha256(wheel).hexdigest(), manifest["rebuilt"]["sha256"])
+        self.assertEqual(manifest["upstream"]["filename"], "voyageai-0.3.7-py3-none-any.whl")
+        policy = (ROOT / ".gitleaksignore").read_text().splitlines()
+        origin_lines = scan.git(ROOT, "show", f"{origin}:{path}").splitlines(keepends=True)
+        spans = [
+            (38, "voyageai/api_resources/api_requestor.py"),
+            (39, "voyageai/api_resources/api_resource.py"),
+        ]
+        with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
+            for original_line, member in spans:
+                original_span = origin_lines[original_line - 1]
+                span_sha = hashlib.sha256(original_span).hexdigest()
+                fingerprint = f"{origin}:{path}:generic-api-key:{original_line}"
+                self.assertEqual(policy.count(fingerprint), 1)
+                self.assertNotIn(f"{path}:generic-api-key:{original_line}", policy)
+                self.assertNotIn(member, manifest["changed_members"])
+                entries = [entry for entry in archive.infolist() if entry.filename == member]
+                self.assertEqual(len(entries), 1)
+                self.assertLessEqual(entries[0].file_size, 1048576)
+                member_bytes = archive.read(entries[0])
+                self.assertEqual(hashlib.sha256(member_bytes).hexdigest(), manifest["unchanged_members"][member])
+                candidates = [(line, span) for line, span in enumerate(source.splitlines(keepends=True), 1)
+                              if hashlib.sha256(span).hexdigest() == span_sha]
+                self.assertEqual(len(candidates), 1)
+                current_line, span = candidates[0]
+                blame = scan.git(ROOT, "blame", "--line-porcelain", "-L", f"{current_line},{current_line}",
+                                 "HEAD", "--", path).splitlines()
+                actual_origin, original, current = blame[0].decode().split()[:3]
+                self.assertEqual((actual_origin, int(original), int(current)), (origin, original_line, current_line))
+                retained = scan.git(ROOT, "show", f"{origin}:{path}").splitlines(keepends=True)[original_line - 1]
+                self.assertEqual(hashlib.sha256(retained).hexdigest(), hashlib.sha256(span).hexdigest())
+        history_origin = "18e584ac8a563df8b2c96913517fcc75c141d929"
+        history_path = "scripts/tests/test_secret_scan_gate.py"
+        expected_history = {f"{history_origin}:{history_path}:generic-api-key:{line}" for line in (211, 212)}
+        actual_history = {entry for entry in policy if entry.startswith(f"{history_origin}:{history_path}:generic-api-key:")}
+        self.assertEqual(actual_history, expected_history)
+        for entry in expected_history:
+            self.assertEqual(policy.count(entry), 1)
+        for line in (211, 212):
+            self.assertNotIn(f"{history_path}:generic-api-key:{line}", policy)
+
     def test_repository_public_certifi_digest_review_binds_current_immutable_origin(self):
         path = "scripts/mobile/host-platform-trust.py"
         origins = {
