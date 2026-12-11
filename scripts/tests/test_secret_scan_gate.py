@@ -207,12 +207,15 @@ class ReviewedPublicVectorTests(GitFixture):
         self.assertEqual(hashlib.sha256(wheel).hexdigest(), manifest["rebuilt"]["sha256"])
         self.assertEqual(manifest["upstream"]["filename"], "voyageai-0.3.7-py3-none-any.whl")
         policy = (ROOT / ".gitleaksignore").read_text().splitlines()
+        origin_lines = scan.git(ROOT, "show", f"{origin}:{path}").splitlines(keepends=True)
         spans = [
-            (38, "voyageai/api_resources/api_requestor.py", "b9f7c2182c6990e10bfaf85ce814065d5d5f21f98cae18030a59f98c23aae01e"),
-            (39, "voyageai/api_resources/api_resource.py", "db71342c3a10167a1a29c3a2832c668b19208dc0c6eb0af0d9add83352cc878d"),
+            (38, "voyageai/api_resources/api_requestor.py"),
+            (39, "voyageai/api_resources/api_resource.py"),
         ]
         with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
-            for original_line, member, span_sha in spans:
+            for original_line, member in spans:
+                original_span = origin_lines[original_line - 1]
+                span_sha = hashlib.sha256(original_span).hexdigest()
                 fingerprint = f"{origin}:{path}:generic-api-key:{original_line}"
                 self.assertEqual(policy.count(fingerprint), 1)
                 self.assertNotIn(f"{path}:generic-api-key:{original_line}", policy)
@@ -232,6 +235,15 @@ class ReviewedPublicVectorTests(GitFixture):
                 self.assertEqual((actual_origin, int(original), int(current)), (origin, original_line, current_line))
                 retained = scan.git(ROOT, "show", f"{origin}:{path}").splitlines(keepends=True)[original_line - 1]
                 self.assertEqual(hashlib.sha256(retained).hexdigest(), hashlib.sha256(span).hexdigest())
+        history_origin = "18e584ac8a563df8b2c96913517fcc75c141d929"
+        history_path = "scripts/tests/test_secret_scan_gate.py"
+        expected_history = {f"{history_origin}:{history_path}:generic-api-key:{line}" for line in (211, 212)}
+        actual_history = {entry for entry in policy if entry.startswith(f"{history_origin}:{history_path}:generic-api-key:")}
+        self.assertEqual(actual_history, expected_history)
+        for entry in expected_history:
+            self.assertEqual(policy.count(entry), 1)
+        for line in (211, 212):
+            self.assertNotIn(f"{history_path}:generic-api-key:{line}", policy)
 
     def test_repository_public_certifi_digest_review_binds_current_immutable_origin(self):
         path = "scripts/mobile/host-platform-trust.py"
