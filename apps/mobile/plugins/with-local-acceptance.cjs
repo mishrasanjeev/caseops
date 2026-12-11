@@ -213,13 +213,19 @@ function pinGradleWrapper(androidRoot) {
     const sums = [...input.matchAll(/^distributionSha256Sum=(.*)$/gm)];
     assert.equal(urls.length, 1, 'EXACT_GRADLE_WRAPPER_URL');
     assert.ok(sums.length <= 1, 'EXACT_GRADLE_WRAPPER_CHECKSUM');
-    const oldUrl = 'https\\://services.gradle.org/distributions/gradle-9.4.1-bin.zip';
-    const newUrl = 'https\\://services.gradle.org/distributions/gradle-9.9.2-bin.zip';
-    const oldSha = '2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb';
-    const newSha = '971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b';
-    assert.ok(urls[0][1] === oldUrl || urls[0][1] === newUrl, 'REVIEWED_GRADLE_WRAPPER_SOURCE');
-    if (urls[0][1] === newUrl) assert.equal(sums[0]?.[1], newSha, 'PINNED_GRADLE_CHECKSUM_REQUIRED');
-    else if (sums.length) assert.equal(sums[0][1], oldSha, 'REVIEWED_GRADLE_TEMPLATE_CHECKSUM');
+    const templateUrl = 'https\\://services.gradle.org/distributions/gradle-9.4.1-bin.zip';
+    const newUrl = 'https\\://services.gradle.org/distributions/gradle-9.9.4-bin.zip';
+    const newSha = 'b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b';
+    const reviewed = new Map([
+      [templateUrl, '2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb'],
+      ['https\\://services.gradle.org/distributions/gradle-9.9.2-bin.zip', '971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b'],
+      [newUrl, newSha],
+    ]);
+    const inputUrl = urls[0][1];
+    const inputSha = reviewed.get(inputUrl);
+    assert.ok(inputSha, 'REVIEWED_GRADLE_WRAPPER_SOURCE');
+    if (inputUrl !== templateUrl) assert.equal(sums[0]?.[1], inputSha, 'PINNED_GRADLE_CHECKSUM_REQUIRED');
+    else if (sums.length) assert.equal(sums[0][1], inputSha, 'REVIEWED_GRADLE_TEMPLATE_CHECKSUM');
     let output = input.replace(urls[0][0], 'distributionUrl=' + newUrl);
     output = sums.length ? output.replace(sums[0][0], 'distributionSha256Sum=' + newSha) : output + (output.endsWith('\n') ? '' : '\n') + 'distributionSha256Sum=' + newSha + '\n';
     assert.ok(Buffer.byteLength(output) <= 32768, 'GRADLE_WRAPPER_OUTPUT_BOUND');

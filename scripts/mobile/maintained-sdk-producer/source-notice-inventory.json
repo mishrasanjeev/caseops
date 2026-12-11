@@ -1,6 +1,6 @@
 {
   "kind": "CASEOPS_SDK16_SOURCE_NOTICE_MEMBERSHIP",
-  "producerFingerprint": "ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77",
+  "producerFingerprint": "87a469311dbd90d459f0a5adf65b515fb62a3535f5410d41562962c85dba5642",
   "original54BytesUnchanged": false,
   "original72StageImmutable": true,
   "fullTexts": [
@@ -83,7 +83,7 @@
     "sourceClosure": "G includes these exact accompanying paths. H source-snapshot/copy inventories must include complete maintained-sdk-producer directory before expensive Gradle/app freeze."
   },
   "currentScope": {
-    "producerQualification": false,
+    "producerQualification": true,
     "installedData": false,
     "freshSecurityAudit": false,
     "gradleConsumption": false,
@@ -113,5 +113,46 @@
     "producerQualification": true,
     "installedData": true,
     "notRelabeledAsCurrentDerivative": true
+  },
+  "gradle994ReleaseDerivative": {
+    "currentProducerFingerprint": "87a469311dbd90d459f0a5adf65b515fb62a3535f5410d41562962c85dba5642",
+    "priorCodeqlProducerFingerprint": "ee6c43eb9346c13c5196383c06ca81b2db092e0f60c66065937ff3950d5eac77",
+    "priorCodeqlCatalogueSha256": "88c6c448d3557f0a8df02a17cb0330e8f8c55bf102188e078f9bedacd2dbaed2",
+    "officialGradleVersion": "9.9.4",
+    "changedPortableRoles": [
+      "QualifiedMin21OriginProbe.java",
+      "CompatWorker.java",
+      "io",
+      "provider",
+      "archive",
+      "wire",
+      "manifest"
+    ],
+    "sourceCount": 54,
+    "sourceBytes": 860366,
+    "completeProducerQualification": true,
+    "rootAcceptance": {
+      "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle994-official-20261211-H3UvoGvk/producer-pins-candidate01/sdk17-installation-preparation01/root-sdk17-producer-actual06-complete-acceptance-01.json",
+      "sha256": "f91ac05e25f89b0ae4f9d13380ec18fbd378ee1cc77fdb8155aac2496230382b",
+      "sizeBytes": 2971
+    },
+    "runtimeRecords": {
+      "terminal.json": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk17-gradle994-producer-actual06/terminal.json",
+        "sha256": "14853b090cab32b69ec9b203b9fc7296e3d56021c6eeaeaf947d6b7f75de30e4",
+        "sizeBytes": 37860
+      },
+      "sdk-owner/terminal.json": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk17-gradle994-producer-actual06/sdk-owner/terminal.json",
+        "sha256": "4e83aaeff94cd831c0aba536111c31b7decdfe8e6ce656ff5594702b5cdb1699",
+        "sizeBytes": 43045
+      },
+      "sdk-owner/sdk300-qualified-two-set-result.json": {
+        "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/sdk17-gradle994-producer-actual06/sdk-owner/sdk300-qualified-two-set-result.json",
+        "sha256": "4918a819e8aa53bd42eac4eea345048a90d20f6bcab27b1dc280b67ac301c8fb",
+        "sizeBytes": 35889
+      }
+    },
+    "publisherNoticeBodiesUnchanged": true
   }
 }

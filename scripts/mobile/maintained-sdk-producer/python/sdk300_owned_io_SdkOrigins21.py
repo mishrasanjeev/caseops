@@ -123,7 +123,7 @@ class OwnedIO:
   s=os.fstat(fd);need(s.st_size==0 and s.st_uid==os.getuid()and s.st_nlink==1 and frame(s)==frame(p.lstat()),'EMPTY_EXCLUSIVE_ARTIFACT_FD');f=os.fdopen(fd,'r+b',closefd=False);self.outputs[id(f)]={'file':f,'fd':fd,'path':p,'relative':relative,'generation':generation};return f
  def seal_output(self,f,maximum):
   row=self.outputs[id(f)];f.flush();os.fsync(row['fd']);self.charge(obs=2);s=os.fstat(row['fd']);need(0<s.st_size<=maximum and s.st_uid==os.getuid()and s.st_nlink==1 and frame(s)==frame(row['path'].lstat()),'OWNED_OUTPUT_METADATA');
-  if row['relative']=='artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip':
+  if row['relative']=='artifacts/caseops-gradle-9.9.4-guava33.8.0-r1.zip':
    receipts=getattr(self,'distribution_read_prebounds',None)
    if receipts is None:receipts={};self.distribution_read_prebounds=receipts
    receipts[row['generation']]={'generation':row['generation'],'observedOutputBytes':s.st_size,'remainingOriginalPhysicalReadBytes':self.read_limit-self.reads,'fitsOriginalPrebound':s.st_size<=self.read_limit-self.reads}
@@ -138,7 +138,7 @@ class OwnedIO:
   self.charge(obs=2);need(frame(s)==frame(os.fstat(row['fd']))==frame(row['path'].lstat()),'OUTPUT_SAME_FD_FINAL_METADATA');row['frame']=frame(s);row['record']=record;self.records[row['generation']][row['relative']]=record;return raw,record
  def seal_zip(self,f,maximum,plan,verify):
   import zipfile
-  row=self.outputs[id(f)];need(row['relative']=='artifacts/caseops-gradle-9.9.2-guava33.8.0-r1.zip'and row['file']is f and row['generation']in(0,1),'EXACT_DISTRIBUTION_OUTPUT_ONLY');provider=getattr(verify,'__self__',None);expected=getattr(type(provider),'normalized_archive_verify',None)
+  row=self.outputs[id(f)];need(row['relative']=='artifacts/caseops-gradle-9.9.4-guava33.8.0-r1.zip'and row['file']is f and row['generation']in(0,1),'EXACT_DISTRIBUTION_OUTPUT_ONLY');provider=getattr(verify,'__self__',None);expected=getattr(type(provider),'normalized_archive_verify',None)
   need(type(verify)is type(self.charge)and getattr(provider,'io',None)is self and verify.__func__ is expected and expected.__code__.co_filename==self.q['modules']['provider']['path'],'EXACT_CURRENT_PROVIDER_NORMALIZER')
   f.flush();os.fsync(row['fd']);self.charge(obs=2);s=os.fstat(row['fd']);need(0<s.st_size<=maximum and s.st_uid==os.getuid()and s.st_nlink==1 and frame(s)==frame(row['path'].lstat()),'OWNED_OUTPUT_METADATA')
   receipts=getattr(self,'distribution_read_prebounds',None)

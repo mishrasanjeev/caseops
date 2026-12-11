@@ -1,0 +1,452 @@
+{
+  "kind": "caseops-maintained-sdk-finite-member-policy-v2",
+  "ready": true,
+  "artifactWriteLimit": 1073741824,
+  "actualAllThreeClassOriginsPassed": false,
+  "sourceOnly": true,
+  "inputEnvelope": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle994-official-20261211-H3UvoGvk/producer-pins-candidate01/complete-inventory-preparation01/actual/complete-streamed-member-envelope.json",
+    "sha256": "5bbd697793fc21dabc43b5bb33bc0e1feaa8742f6a4313484b5c6ce80582afca",
+    "sizeBytes": 5836895
+  },
+  "classification": {
+    "path": "/Users/sanjeevkumar/.cache/caseops-mobile/native-release-20261111-ZzEIol4V/gradle994-official-20261211-H3UvoGvk/producer-pins-candidate01/full-producer-data-preparation01/finite-member-classification-projected.json",
+    "sha256": "d06fdec4718336d8d3f3beee4e9b9ee4d772ced15dddd2b3c5afe9991ad09436",
+    "sizeBytes": 39050
+  },
+  "publication": {
+    "kgp": {
+      "group": "com.caseops.compat.kotlin",
+      "artifact": "kotlin-gradle-plugin-caseops-guava33_8-r1",
+      "moduleVersion": "2.4.20",
+      "runtimeCompilerBase": "2.4.20",
+      "selectedOriginalClassifier": "gradle96"
+    },
+    "compiler": {
+      "group": "com.caseops.compat.kotlin",
+      "artifact": "kotlin-compiler-embeddable-caseops-guava33_8-r1",
+      "moduleVersion": "2.4.20",
+      "runtimeCompilerBase": "2.4.20"
+    },
+    "distribution": {
+      "id": "caseops-gradle-9.9.4-guava33.8.0-r1",
+      "vendorRuntimeVersion": "9.9.4",
+      "targetMember": "lib/kotlin-compiler-embeddable-2.4.21-min.jar",
+      "compilerRuntimeBase": "2.4.21",
+      "freshSeparateRootRequired": true,
+      "directGuavaOverride": {
+        "kind": "caseops-exact-distribution-direct-guava-override-v1",
+        "sourceRole": "officialGradleZip",
+        "sourceZipSha256": "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b",
+        "changes": [
+          {
+            "action": "REMOVE_EXACT",
+            "preimage": {
+              "name": "gradle-9.9.4/lib/guava-33.7.2-jre.jar",
+              "sha256": "b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c",
+              "sizeBytes": 3057659,
+              "unixMode": 33188
+            },
+            "expectedOutput": null,
+            "replacementSourceRole": null
+          },
+          {
+            "action": "ADD_EXACT_PATCHED",
+            "preimage": null,
+            "expectedOutput": {
+              "name": "gradle-9.9.4/lib/guava-33.8.0-jre.jar",
+              "sha256": "97b79ec3f2c0a6313a0c2df51ce1abdf8907e6531803467b81efcaaf99b35161",
+              "sizeBytes": 3070217,
+              "unixMode": 33188
+            },
+            "replacementSourceRole": "patchedGuava"
+          },
+          {
+            "action": "REPLACE_TWO_PROPERTY_VALUES",
+            "preimage": {
+              "name": "gradle-9.9.4/lib/guava.properties",
+              "sha256": "6369c621664c9086ca47e8324b749e682644caf42495339a214df335704cbb3a",
+              "sizeBytes": 127,
+              "unixMode": 33188
+            },
+            "expectedOutput": {
+              "name": "gradle-9.9.4/lib/guava.properties",
+              "sha256": "c85f61c372458efd8009be6e856bf56a6c22c1de54cec731c90f569c02c67b9f",
+              "sizeBytes": 127,
+              "unixMode": 33188
+            },
+            "replacementSourceRole": "fixed-original-properties-version-values"
+          }
+        ],
+        "allOtherMemberPayloadsKeepExact": true
+      }
+    },
+    "compatibilityRevision": "r1",
+    "noPublicationOrDownloadEndpointAuthorized": true,
+    "noOrgJetbrainsMarkerPublication": true
+  },
+  "normalization": {
+    "inputAudit": "All14originalmetadatafieldsretainedinqualifiedinputenvelope",
+    "preserve": [
+      "Everyunmodifiedentrypayloadbyte",
+      "Everyinputunixmodeincluding0"
+    ],
+    "output": {
+      "dateTime": [
+        1980,
+        1,
+        1,
+        0,
+        0,
+        0
+      ],
+      "createSystem": 3,
+      "compression": 8,
+      "flags": "0forASCII;0x800forUTF8nonASCII;seekablewriter02hasnodatadescriptor",
+      "extraSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "commentSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "internalAttr": 0,
+      "externalAttr": "(unixMode<<16)|(0x10ifdirectoryelse0)",
+      "crc32": "ExactCRC32ofapprovedoutputpayload",
+      "sizeBytes": "Exactapprovedpayloadextent",
+      "sha256": "ExactapprovedpayloadSHA256",
+      "name": "Exactfiniteapprovedpath"
+    },
+    "archiveComment": "empty",
+    "writer": "28accc01db98d46c01cbed2033ae13c9100eb85029275b169ce5f9a5e894fb6d",
+    "noOriginalZipMetadataEqualityClaim": true
+  },
+  "manifestPreimages": {
+    "kgp": {
+      "sha256": "ba9cf1fafc35c65106b2c34c9a25c02b1f916409b28797fbe7937808bf924bfa",
+      "sizeBytes": 135,
+      "base64": "TWFuaWZlc3QtVmVyc2lvbjogMS4wDQpJbXBsZW1lbnRhdGlvbi1WZW5kb3I6IEpldEJyYWlucw0KSW1wbGVtZW50YXRpb24tVGl0bGU6IGtvdGxpbi1ncmFkbGUtcGx1Z2luDQpJbXBsZW1lbnRhdGlvbi1WZXJzaW9uOiAyLjQuMjANCg0K",
+      "supplierSha256": "6f49688f2c6715d60f5dc52d4c1ada992ce4bed6053d1bd6e579c9392d7ba0ed"
+    },
+    "projectCompiler": {
+      "sha256": "bc280751c6eb88526e029d85af7bb49ddd73a4d5bef54db8d9dc218600bd54e4",
+      "sizeBytes": 141,
+      "base64": "TWFuaWZlc3QtVmVyc2lvbjogMS4wDQpJbXBsZW1lbnRhdGlvbi1WZW5kb3I6IEpldEJyYWlucw0KSW1wbGVtZW50YXRpb24tVGl0bGU6IGtvdGxpbi1jb21waWxlci1lbWJlZGRhYmxlDQpJbXBsZW1lbnRhdGlvbi1WZXJzaW9uOiAyLjQuMjANCg0K",
+      "supplierSha256": "cf97161430683fb9af96dc6a7017ffae1fe8737b80d12eee11f2fe3e76f8ded8"
+    },
+    "gradleCompilerMin": {
+      "sha256": "586e30da65d2fe2eaefcee3b5ef8a0320003dae7e7bd39e6eb51b07e901c722f",
+      "sizeBytes": 141,
+      "base64": "TWFuaWZlc3QtVmVyc2lvbjogMS4wDQpJbXBsZW1lbnRhdGlvbi1WZW5kb3I6IEpldEJyYWlucw0KSW1wbGVtZW50YXRpb24tVGl0bGU6IGtvdGxpbi1jb21waWxlci1lbWJlZGRhYmxlDQpJbXBsZW1lbnRhdGlvbi1WZXJzaW9uOiAyLjQuMjENCg0K",
+      "supplierSha256": "f5aad693afc7cf4f6b3ac18895d63a1ecba3b3f0d5765b16691be29ea37fe98c"
+    }
+  },
+  "manifestMutation": {
+    "preserveOriginalBytes": "Alloriginalmainheadersandversionsretainoriginalrawbytes;only4distinctnewCaseOpsheadersinsertedbeforeterminatingblankline",
+    "allow": [
+      "CaseOps-Maintained-SDK",
+      "CaseOps-Source-SHA256",
+      "CaseOps-Guava-Version",
+      "CaseOps-Failureaccess-Version"
+    ],
+    "deny": "Unknownpreimage,existingCaseOpsheader,nonCRLF/unexpectedsection/duplicatekey/refused;noMain-ClassorClass-PathorImplementation-*rewrite"
+  },
+  "notices": {
+    "paths": {
+      "guava": "META-INF/caseops/notices/guava-33.8.0-jre-LICENSE",
+      "failureaccess": "META-INF/caseops/notices/failureaccess-1.0.3-LICENSE"
+    },
+    "supplierMember": "META-INF/LICENSE",
+    "exactSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "sizeBytes": 11358,
+    "allOriginalNoticeMembersRetained": true,
+    "collision": "Refuseevenifexisting;nooverwrite",
+    "directGradleGuava": {
+      "wholeOfficialJarRetainsBundledLicense": true,
+      "outerOwnedNotice": "CASEOPS-NOTICES.txt",
+      "allOriginalUpstreamNoticesRetained": true
+    }
+  },
+  "signatures": "Noexisting8supplierentries;futureunexpectedpresenceREFUSE",
+  "serviceRules": [
+    {
+      "role": "gradleCompilerMin",
+      "files": [
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.builtins.BuiltInsLoader",
+          "sha256": "fb7d05267f3ae35985b59c368478342a013b974aaf8aefbd0d2c120c6d2d28bd",
+          "providerLines": [
+            "org.jetbrains.kotlin.serialization.deserialization.builtins.BuiltInsLoaderImpl"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.org.jline.terminal.spi.TerminalProvider",
+          "sha256": "f67692ebef3a2bbb0f1618ebac30fb3192b93595771fe42884d9750ff74275fd",
+          "providerLines": [
+            "org.jetbrains.kotlin.org.jline.terminal.impl.jni.JniTerminalProvider"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.resolve.ExternalOverridabilityCondition",
+          "sha256": "29c446a0e07244710d32cf833d1ec8e3a918422039c01260b7856b6068fccb1a",
+          "providerLines": [
+            "org.jetbrains.kotlin.load.java.FieldOverridabilityCondition",
+            "org.jetbrains.kotlin.load.java.ErasedOverridabilityCondition",
+            "org.jetbrains.kotlin.load.java.JavaIncompatibilityRulesOverridabilityCondition"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.util.ModuleVisibilityHelper",
+          "sha256": "5d3ba5a700fe198276ca1ca6f74a1ab912ea36deca1372342e4d46788674a998",
+          "providerLines": [
+            "org.jetbrains.kotlin.cli.common.ModuleVisibilityHelperImpl"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org/jline/terminal/provider/jansi",
+          "sha256": "2698202450997f47068e25f6a2cd1b46dc6ddeaca16a00c32fad8a77b8cc10eb",
+          "providerLines": [
+            "class = org.jline.terminal.impl.jansi.JansiTerminalProvider"
+          ],
+          "classification": "publisher-specific JLine provider configuration; not generic Java SPI",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org/jline/terminal/provider/jna",
+          "sha256": "76ca90db9b19e1efad35707ebafdd49dd63ff135591ee2fc68ae5541ded288f4",
+          "providerLines": [
+            "class = org.jline.terminal.impl.jna.JnaTerminalProvider"
+          ],
+          "classification": "publisher-specific JLine provider configuration; not generic Java SPI",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        }
+      ]
+    },
+    {
+      "role": "kgp",
+      "files": [
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.util.ModuleVisibilityHelper",
+          "sha256": "e076c74c1194aa7f8872f1fe13409f6a58ad8535814ff62e2310e17792fda037",
+          "providerLines": [
+            "org.jetbrains.kotlin.cli.common.ModuleVisibilityHelperImpl"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        }
+      ]
+    },
+    {
+      "role": "projectCompiler",
+      "files": [
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.builtins.BuiltInsLoader",
+          "sha256": "fb7d05267f3ae35985b59c368478342a013b974aaf8aefbd0d2c120c6d2d28bd",
+          "providerLines": [
+            "org.jetbrains.kotlin.serialization.deserialization.builtins.BuiltInsLoaderImpl"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.org.jline.terminal.spi.TerminalProvider",
+          "sha256": "f67692ebef3a2bbb0f1618ebac30fb3192b93595771fe42884d9750ff74275fd",
+          "providerLines": [
+            "org.jetbrains.kotlin.org.jline.terminal.impl.jni.JniTerminalProvider"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.resolve.ExternalOverridabilityCondition",
+          "sha256": "29c446a0e07244710d32cf833d1ec8e3a918422039c01260b7856b6068fccb1a",
+          "providerLines": [
+            "org.jetbrains.kotlin.load.java.FieldOverridabilityCondition",
+            "org.jetbrains.kotlin.load.java.ErasedOverridabilityCondition",
+            "org.jetbrains.kotlin.load.java.JavaIncompatibilityRulesOverridabilityCondition"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org.jetbrains.kotlin.util.ModuleVisibilityHelper",
+          "sha256": "5d3ba5a700fe198276ca1ca6f74a1ab912ea36deca1372342e4d46788674a998",
+          "providerLines": [
+            "org.jetbrains.kotlin.cli.common.ModuleVisibilityHelperImpl"
+          ],
+          "classification": "publisher Kotlin/JLine SPI descriptor",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org/jline/terminal/provider/jansi",
+          "sha256": "2698202450997f47068e25f6a2cd1b46dc6ddeaca16a00c32fad8a77b8cc10eb",
+          "providerLines": [
+            "class = org.jline.terminal.impl.jansi.JansiTerminalProvider"
+          ],
+          "classification": "publisher-specific JLine provider configuration; not generic Java SPI",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        },
+        {
+          "name": "META-INF/services/org/jline/terminal/provider/jna",
+          "sha256": "76ca90db9b19e1efad35707ebafdd49dd63ff135591ee2fc68ae5541ded288f4",
+          "providerLines": [
+            "class = org.jline.terminal.impl.jna.JnaTerminalProvider"
+          ],
+          "classification": "publisher-specific JLine provider configuration; not generic Java SPI",
+          "guavaOwned": false,
+          "recommendedTreatment": "preserve full exact bytes and ZIP metadata"
+        }
+      ]
+    }
+  ],
+  "guavaMavenKgp": [
+    {
+      "name": "META-INF/maven/com.google.guava/failureaccess/pom.properties",
+      "oldSourceRole": "oldFailure",
+      "oldBodyHashEqualsSupplier": true,
+      "oldSha256": "389f2d0561064720b73c834246ee3639a5da4ea00e355eb66ca73220f66498cb",
+      "replacementSourceRole": "patchedFailure",
+      "replacementSha256": "709111227afbd8e991ece32c4c9c8748a281eabd7a2a26074f99841ebc478e12",
+      "replacementSize": 64,
+      "recommendedTreatment": "Exact finite supplier metadata replacement after approved assembly policy; no host manifest substitution"
+    },
+    {
+      "name": "META-INF/maven/com.google.guava/failureaccess/pom.xml",
+      "oldSourceRole": "oldFailure",
+      "oldBodyHashEqualsSupplier": true,
+      "oldSha256": "19ebc6f4bdb4edbb3d07b6ee994f846b54ef295582a9b5634719ffa9f31d03b2",
+      "replacementSourceRole": "patchedFailure",
+      "replacementSha256": "c54beff37f6d42d43e14722d54a522c9ad51ef97fc5b79277e62a3ebf882f3bb",
+      "replacementSize": 5560,
+      "recommendedTreatment": "Exact finite supplier metadata replacement after approved assembly policy; no host manifest substitution"
+    },
+    {
+      "name": "META-INF/maven/com.google.guava/guava/pom.properties",
+      "oldSourceRole": "oldGuava",
+      "oldBodyHashEqualsSupplier": true,
+      "oldSha256": "801c6ebd8ebacae6a25cf0b4facaba8e29e701818e06e9e2a9d6f15955c76b30",
+      "replacementSourceRole": "patchedGuava",
+      "replacementSha256": "a9450500fec9f5ded2375d4cb7a39cc91a67df795ec6d73e071c1b35431a64f9",
+      "replacementSize": 61,
+      "recommendedTreatment": "Exact finite supplier metadata replacement after approved assembly policy; no host manifest substitution"
+    },
+    {
+      "name": "META-INF/maven/com.google.guava/guava/pom.xml",
+      "oldSourceRole": "oldGuava",
+      "oldBodyHashEqualsSupplier": true,
+      "oldSha256": "313b67fc13eb3b0634eda715a1229971f5de9b8188bc280762815b83a275f193",
+      "replacementSourceRole": "patchedGuava",
+      "replacementSha256": "92a296728dc8d3c32193fdeb7f0a1e744384f1234ab71d306523f97a9d0cd51b",
+      "replacementSize": 9761,
+      "recommendedTreatment": "Exact finite supplier metadata replacement after approved assembly policy; no host manifest substitution"
+    }
+  ],
+  "proguardRules": [
+    {
+      "role": "kgp",
+      "members": [
+        {
+          "name": "META-INF/proguard/",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "oldGuavaSameHash": true,
+          "patchedGuavaSameHash": true
+        },
+        {
+          "name": "META-INF/proguard/base.pro",
+          "sha256": "ce97c9ab37d0beb7d84119dfd89742e4f58a572edd03edd7d65677d87fef7fb1",
+          "size": 1248,
+          "oldGuavaSameHash": true,
+          "patchedGuavaSameHash": false
+        },
+        {
+          "name": "META-INF/proguard/cache.pro",
+          "sha256": "a08fc3b420ca91003745bc63a454e6ede2db969264e29cf8e9eeaa44d0e43095",
+          "size": 341,
+          "oldGuavaSameHash": true,
+          "patchedGuavaSameHash": true
+        },
+        {
+          "name": "META-INF/proguard/collect.pro",
+          "sha256": "a8f89b3614aa64ba84cd5d66c1afe1b947461cf5e8319e2bb93928278e38798b",
+          "size": 1090,
+          "oldGuavaSameHash": true,
+          "patchedGuavaSameHash": false
+        },
+        {
+          "name": "META-INF/proguard/concurrent.pro",
+          "sha256": "93a9e183c10e3c31118423d069dc8280376a039910c38862ec723cbe419e8118",
+          "size": 1305,
+          "oldGuavaSameHash": true,
+          "patchedGuavaSameHash": false
+        },
+        {
+          "name": "META-INF/proguard/gson.pro",
+          "sha256": "e4536a0b2d78966478338e1a176475ee75081eeb7d01fc204e0dbc12584de6c6",
+          "size": 3180,
+          "oldGuavaSameHash": false,
+          "patchedGuavaSameHash": false
+        },
+        {
+          "name": "META-INF/proguard/hash.pro",
+          "sha256": "a082bb188a9d048a06d49da0c38a06fa06cfc1a3498ef629c793f47f95507fcc",
+          "size": 351,
+          "oldGuavaSameHash": true,
+          "patchedGuavaSameHash": true
+        },
+        {
+          "name": "META-INF/proguard/io.pro",
+          "sha256": "0089cb31ad07649cf3ec2e7eb1a99a1b240a433625701943ddd5c2ac9a4574ba",
+          "size": 62,
+          "oldGuavaSameHash": true,
+          "patchedGuavaSameHash": false
+        },
+        {
+          "name": "META-INF/proguard/primitives.pro",
+          "sha256": "ac5b4a03fd46715a52a92213edff9f1b9402ec4cd770ee2726a6fb9004d7e618",
+          "size": 52,
+          "oldGuavaSameHash": true,
+          "patchedGuavaSameHash": true
+        }
+      ]
+    },
+    {
+      "role": "projectCompiler",
+      "members": []
+    },
+    {
+      "role": "gradleCompilerMin",
+      "members": []
+    }
+  ],
+  "patchedModuleDescriptorAdmission": false,
+  "existingKgpModuleAndMr": "Exact8finiteentriesretainedbyte/mode;allnewdependencyJPMSmoduleentriesexcluded",
+  "outputSets": 2,
+  "requiredAfterWrites": [
+    "Descriptor/pathfinalmetadataandwholehashreconciliation",
+    "WholeZIPbyteequalityoftwoindependentsets",
+    "Completeexpectednormalized14fieldinventoryandsameunmodifiedentrypayloads",
+    "OwnPOM/GMM/variant/capabilityhashandcoordinateclosure",
+    "Freshstrictsource+installed+locked+buildtoolsecurityauditandlicenseclosure",
+    "Actualcanonical5roots18projects57viewsconsumption",
+    "ActualAndroidandiOSbuildandnativefulltests",
+    "Exact directGradleGuava33.8.0 jarFile/alias.version/whole-payload identity and no old direct Guava JAR; all other vendor payloads unchanged"
+  ],
+  "binaryArtifactCap": "0untilseparaterootfinitechanneladmission",
+  "state": "SOURCEONLY_NOT_APPROVED_FOR_OUTPUT"
+}

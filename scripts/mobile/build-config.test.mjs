@@ -708,7 +708,7 @@ test('default Expo config retains production origins, native IDs and no QA trust
   const config = expoConfig();
   assert.equal(config.android.package, 'ai.caseops.mobile.dev');
   assert.equal(config.ios.bundleIdentifier, 'ai.caseops.mobile.dev');
-  assert.equal(config.extra.apiOrigin, 'https://caseops.ai');
+  assert.equal(config.extra.apiOrigin, 'https://api.caseops.ai');
   assert.equal(config.extra.webOrigin, 'https://caseops.ai');
   assert.equal(config.extra.automatedTest, false);
   assert.equal(config.updates.enabled, false);
@@ -1427,7 +1427,7 @@ test('actual Expo Android mod compiler applies the plugin and removes QA output 
   assert.ok(existsSync(path.join(dir, 'android/app/src/localAcceptance/res/raw/caseops_local_acceptance_ca.pem')));
   const pinnedWrapper = readFileSync(wrapper, 'utf8');
   assert.match(pinnedWrapper, /gradle-9\.9\.2-bin\.zip/);
-  assert.match(pinnedWrapper, /distributionSha256Sum=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b/);
+  assert.match(pinnedWrapper, /distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b/);
   await run({});
   assertKotlinOverlay(dir);
   assert.equal(readFileSync(settingsGradle, 'utf8'), configuredSettings);
@@ -1839,9 +1839,11 @@ test('cross-platform profile guards reject prebuilding the wrong native platform
 });
 
 const REVIEWED_OLD_GRADLE_URL = String.raw`https\://services.gradle.org/distributions/gradle-9.4.1-bin.zip`;
-const REVIEWED_NEW_GRADLE_URL = String.raw`https\://services.gradle.org/distributions/gradle-9.9.2-bin.zip`;
+const REVIEWED_PREVIOUS_GRADLE_URL = String.raw`https\://services.gradle.org/distributions/gradle-9.9.2-bin.zip`;
+const REVIEWED_NEW_GRADLE_URL = String.raw`https\://services.gradle.org/distributions/gradle-9.9.4-bin.zip`;
 const REVIEWED_OLD_GRADLE_SHA = '2ab2958f2a1e51120c326cad6f385153bb11ee93b3c216c5fccebfdfbb7ec6cb';
-const REVIEWED_NEW_GRADLE_SHA = '971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b';
+const REVIEWED_PREVIOUS_GRADLE_SHA = '971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b';
+const REVIEWED_NEW_GRADLE_SHA = 'b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b';
 function wrapperFixture(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'caseops-reviewed-gradle-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -1851,9 +1853,13 @@ function wrapperFixture(t) {
 }
 test('reviewed Gradle wrapper transition preserves unrelated properties and is idempotent', t => {
   const { root, file } = wrapperFixture(t);
-  for (const checksum of ['', `distributionSha256Sum=${REVIEWED_OLD_GRADLE_SHA}\n`]) {
+  for (const [url, checksum] of [
+    [REVIEWED_OLD_GRADLE_URL, ''],
+    [REVIEWED_OLD_GRADLE_URL, `distributionSha256Sum=${REVIEWED_OLD_GRADLE_SHA}\n`],
+    [REVIEWED_PREVIOUS_GRADLE_URL, `distributionSha256Sum=${REVIEWED_PREVIOUS_GRADLE_SHA}\n`],
+  ]) {
     const unrelated = '# public template\nnetworkTimeout=10000\nvalidateDistributionUrl=true\n';
-    writeFileSync(file, `${unrelated}distributionUrl=${REVIEWED_OLD_GRADLE_URL}\n${checksum}`);
+    writeFileSync(file, `${unrelated}distributionUrl=${url}\n${checksum}`);
     plugin.pinGradleWrapper(root);
     const expected = `${unrelated}distributionUrl=${REVIEWED_NEW_GRADLE_URL}\ndistributionSha256Sum=${REVIEWED_NEW_GRADLE_SHA}\n`;
     assert.equal(readFileSync(file, 'utf8'), expected);
@@ -1870,6 +1876,8 @@ test('reviewed Gradle wrapper rejects unknown source and ambiguous or incorrect 
     `distributionUrl=${REVIEWED_OLD_GRADLE_URL}\ndistribution\\Url=https://unreviewed.invalid/gradle.zip\n`,
     `distributionUrl=${REVIEWED_OLD_GRADLE_URL}\ndistributionUrl=${REVIEWED_OLD_GRADLE_URL}\n`,
     `distributionUrl=${REVIEWED_OLD_GRADLE_URL}\ndistributionSha256Sum=${'0'.repeat(64)}\n`,
+    `distributionUrl=${REVIEWED_PREVIOUS_GRADLE_URL}\n`,
+    `distributionUrl=${REVIEWED_PREVIOUS_GRADLE_URL}\ndistributionSha256Sum=${REVIEWED_NEW_GRADLE_SHA}\n`,
     `distributionUrl=${REVIEWED_NEW_GRADLE_URL}\n`,
     `distributionUrl=${REVIEWED_NEW_GRADLE_URL}\ndistributionSha256Sum=${REVIEWED_OLD_GRADLE_SHA}\n`,
     `distributionUrl=${REVIEWED_NEW_GRADLE_URL}\ndistributionSha256Sum=${REVIEWED_NEW_GRADLE_SHA}\ndistributionSha256Sum=${REVIEWED_NEW_GRADLE_SHA}\n`,

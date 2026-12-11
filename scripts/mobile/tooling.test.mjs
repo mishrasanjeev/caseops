@@ -6450,6 +6450,8 @@ function restoreAndroidDependencySecurity(source) {
   assert.ok(layer.endsWith(end));
   assert.equal(createHash('sha256').update(layer).digest('hex'), 'ed4b7b925627830e7ac20b4f7910e43b30a43cbe3fadb5fab52753b0e5d77a6b', 'EXACT_REVIEWED_ANDROID_DEPENDENCY_SECURITY_LAYER');
   let original = source.slice(0, at);
+  assert.equal(original.split('9.9.4').length - 1, 14, 'EXACT_GRADLE_994_VERSION_TRANSITIONS');
+  original = original.replaceAll('9.9.4', '9.9.2');
   assert.equal(createHash('sha256').update(original).digest('hex'), 'c63f8bfd68e2dedd8e7ad037d02c8281dc14b4fdadc9a56921a975bdeeba2fc2', 'EXACT_REVIEWED_GRADLE_992_TRANSPORT_PREFIX');
   const origins = [
     ["import org.gradle.internal.resource.transport.RepositoryTransportFactory", "import org.gradle.api.internal.artifacts.repositories.transport.RepositoryTransportFactory"],

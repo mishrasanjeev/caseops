@@ -162,22 +162,28 @@ def active_source_names(rows,archive,qualified):
     return result
 class VerifiedArchive:
     """Uses a caller's SHA-verified immutable buffer; does not reopen a path."""
-    def __init__(self, verified_bytes, expected_sha256, budget):
-     require(type(verified_bytes) is bytes and 0 < len(verified_bytes) <= 192 * 1024**2,
-        'IMMUTABLE_ARCHIVE_BOUND')
-     require(hashlib.sha256(verified_bytes).hexdigest() == expected_sha256,
-        'ARCHIVE_HASH_BEFORE_PARSE')
+    def __init__(self, verified_bytes, expected_sha256, budget, *, held_source=None):
+     if held_source is None:
+      require(type(verified_bytes) is bytes and 0 < len(verified_bytes) <= 192 * 1024**2,
+         'IMMUTABLE_ARCHIVE_BOUND')
+      require(hashlib.sha256(verified_bytes).hexdigest() == expected_sha256,
+         'ARCHIVE_HASH_BEFORE_PARSE')
+     else:
+      require(verified_bytes is None and held_source.sha256 == expected_sha256,
+         'EXACT_HELD_OFFICIAL_ARCHIVE')
      self.buffer = self._verified_buffer = verified_bytes
      self.expected_sha256, self.budget = expected_sha256, budget
      self.zip, self.entries = None, {}
      self.index_state, self.index_reopens, self.index_fingerprint = 'OPENING', 0, None
      self.active_readers = 0
-     self._open_index()
-    def _open_index(self):
-     require(self.buffer is self._verified_buffer and type(self.buffer) is bytes
-        and hashlib.sha256(self.buffer).hexdigest() == self.expected_sha256,
-        'SAME_IMMUTABLE_ARCHIVE_BEFORE_INDEX')
-     self.zip = zipfile.ZipFile(io.BytesIO(self.buffer))
+     self._open_index(held_source)
+    def _open_index(self, held_source=None):
+     if held_source is None:
+      require(self.buffer is self._verified_buffer and type(self.buffer) is bytes
+         and hashlib.sha256(self.buffer).hexdigest() == self.expected_sha256,
+         'SAME_IMMUTABLE_ARCHIVE_BEFORE_INDEX')
+      held_source = io.BytesIO(self.buffer)
+     self.zip = zipfile.ZipFile(held_source)
      self.entries = {}
      h = hashlib.sha256()
      try:
@@ -218,7 +224,7 @@ class VerifiedArchive:
     def suspend_index(self):
      self.budget.clock()
      require(self.index_state == 'ACTIVE' and self.index_reopens == 0
-        and self.active_readers == 0 and self.buffer is self._verified_buffer
+        and self.active_readers == 0 and type(self.buffer) is bytes and self.buffer is self._verified_buffer
         and not hasattr(self,'_retired_index_rows'),
         'SINGLE_ACTIVE_INDEX_SUSPENSION_REQUIRED')
      self.zip.close(); self.zip = None; self.entries.clear()
