@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from hmac import compare_digest
 from typing import Literal
 from uuid import UUID
@@ -83,6 +83,7 @@ from caseops_api.services.private_retrieval import (
 )
 from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 
 def _error(code: str, message: str, status: int = 409) -> HTTPException:
@@ -812,6 +813,11 @@ def _append_version(
     session.flush()
 
 
+def _assert_disclosure_date_not_future(context: SessionContext, disclosure_date: date) -> None:
+    if disclosure_date > company_today(context.company) + timedelta(days=1):
+        raise HTTPException(status_code=422, detail="Disclosure date cannot be in the future.")
+
+
 def _assert_no_duplicate_active_disclosure(
     session: Session,
     *,
@@ -884,6 +890,7 @@ def create_patent_family(
         raise _error(
             "patent_creation_conflict", "This creation key is in use. Reload before retrying."
         )
+    _assert_disclosure_date_not_future(context, payload.disclosure_date)
     _client(session, context, payload.client_id)
     _lock_source_and_dockets(session, context, payload.source, set())
     _assert_no_duplicate_active_disclosure(
@@ -993,6 +1000,7 @@ def correct_patent_family(
             "patent_client_transfer_required",
             "Client ownership cannot change in a disclosure correction.",
         )
+    _assert_disclosure_date_not_future(context, payload.facts.disclosure_date)
     _assert_no_duplicate_active_disclosure(
         session,
         context=context,

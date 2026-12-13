@@ -13,7 +13,7 @@ from caseops_api.db.models import (
 from caseops_api.services.ip_identifier_rules import normalize_ip_identifier
 
 
-def portfolio_target_search_predicate(*, company_id, query):
+def portfolio_target_search_predicate(*, company_id, query, include_party_search: bool = False):
     cleaned = query.strip()
     like = f"%{cleaned.lower()}%"
     normalized_query = normalize_ip_identifier(cleaned)
@@ -61,17 +61,6 @@ def portfolio_target_search_predicate(*, company_id, query):
         .correlate(IpDocketRecord)
         .exists()
     )
-    party_match = (
-        select(IpPartyAndRole.id)
-        .where(
-            IpPartyAndRole.company_id == company_id,
-            IpPartyAndRole.docket_id == IpDocketRecord.id,
-            IpPartyAndRole.effective_until.is_(None),
-            func.lower(IpPartyAndRole.party_name).like(like),
-        )
-        .correlate(IpDocketRecord)
-        .exists()
-    )
     international_match = (
         select(TrademarkInternationalRegistration.id)
         .where(
@@ -85,12 +74,25 @@ def portfolio_target_search_predicate(*, company_id, query):
         .correlate(IpDocketRecord)
         .exists()
     )
-    return or_(
+    clauses = [
         func.lower(IpDocketRecord.title).like(like),
         func.lower(func.coalesce(IpDocketRecord.primary_identifier, "")).like(like),
         mark_match,
         app_mark_match,
         identifier_match,
-        party_match,
         international_match,
-    )
+    ]
+    if include_party_search:
+        party_match = (
+            select(IpPartyAndRole.id)
+            .where(
+                IpPartyAndRole.company_id == company_id,
+                IpPartyAndRole.docket_id == IpDocketRecord.id,
+                IpPartyAndRole.effective_until.is_(None),
+                func.lower(IpPartyAndRole.party_name).like(like),
+            )
+            .correlate(IpDocketRecord)
+            .exists()
+        )
+        clauses.append(party_match)
+    return or_(*clauses)

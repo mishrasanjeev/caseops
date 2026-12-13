@@ -541,7 +541,6 @@ def _load_docket_serialization_rows(
     *,
     company_id: str,
     docket_ids: list[str],
-    docket_matter_ids: dict[str, str | None] | None = None,
 ) -> _DocketSerializationRows:
     if not docket_ids:
         empty_incidents = _IncidentSerializationRows({}, {}, {}, {})
@@ -653,7 +652,8 @@ def _load_docket_serialization_rows(
         company_id=company_id,
         incident_ids=[incident.id for incident in incidents],
     )
-    if evidence and docket_matter_ids is None:
+    docket_matter_ids: dict[str, str | None] = {}
+    if evidence:
         docket_matter_ids = {
             str(d_id): m_id
             for d_id, m_id in session.execute(
@@ -740,7 +740,6 @@ def _serialize_docket(
             session,
             company_id=docket.company_id,
             docket_ids=[docket.id],
-            docket_matter_ids={docket.id: docket.matter_id},
         )
     particulars = preload.particulars.get((docket.id, docket.current_version))
     if particulars is None:
@@ -1326,7 +1325,6 @@ def _list_all_ip_dockets(session: Session, *, context: SessionContext) -> IpDock
             session,
             company_id=context.company.id,
             docket_ids=[row.id for row in chunk],
-            docket_matter_ids={row.id: row.matter_id for row in chunk},
         )
         dockets.extend(
             _serialize_docket(
@@ -1376,7 +1374,11 @@ def list_ip_dockets(
         scope.append(IpDocketRecord.record_type.in_(listed_types))
     if search:
         scope.append(
-            portfolio_target_search_predicate(company_id=context.company.id, query=search)
+            portfolio_target_search_predicate(
+                company_id=context.company.id,
+                query=search,
+                include_party_search=True,
+            )
         )
     page = select(IpDocketRecord).where(*scope)
     if cursor:
@@ -1411,7 +1413,6 @@ def list_ip_dockets(
         session,
         company_id=context.company.id,
         docket_ids=[row.id for row in rows],
-        docket_matter_ids={row.id: row.matter_id for row in rows},
     )
     visible = [
         _serialize_docket(

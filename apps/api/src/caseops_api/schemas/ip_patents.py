@@ -7,7 +7,7 @@ current tenant, docket access and immutable content hash before persistence.
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -321,8 +321,6 @@ class PatentFamilyFacts(PatentContract):
     def _validate_disclosure_date(cls, value: date) -> date:
         if value.year < 1900:
             raise ValueError("Disclosure date must be on or after 1900-01-01.")
-        if value > date.today() + timedelta(days=1):
-            raise ValueError("Disclosure date cannot be in the future.")
         return value
 
 

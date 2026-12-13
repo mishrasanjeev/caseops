@@ -232,9 +232,9 @@ describe("IpAccessWorkspace", () => {
     const { rerender } = render(withClient(<IpAccessWorkspace docket={docket} onChanged={onChanged} />));
 
     const workspace = await screen.findByTestId("ip-access-workspace");
-    // Active grant has pencil edit button; revoked grant does not.
+    // Active grant has pencil edit IconButton (Tooltip); revoked grant does not.
     const editBtn = await within(workspace).findByRole("button", { name: "Edit grant for Priya Reviewer" });
-    expect(editBtn).toHaveAttribute("title", "Edit grant");
+    expect(editBtn).toHaveAccessibleName("Edit grant for Priya Reviewer");
     expect(within(workspace).queryByRole("button", { name: "Edit grant for Former Reviewer" })).not.toBeInTheDocument();
 
     fireEvent.click(editBtn);

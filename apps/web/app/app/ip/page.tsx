@@ -337,10 +337,9 @@ export default function IpDocketPage() {
   const deepLinkDocketPending = Boolean(requestedDocketId) && requestedDocket.isPending;
   const trimmedPortfolioQuery = portfolioQuery.trim();
   const hasActivePortfolioSearch = Boolean(trimmedPortfolioQuery || debouncedPortfolioQuery);
+  const portfolioQueryKeySuffix = debouncedPortfolioQuery ? [debouncedPortfolioQuery] : [];
   const listing = useQuery({
-    queryKey: debouncedPortfolioQuery
-      ? ["ip", "dockets", debouncedPortfolioQuery]
-      : ["ip", "dockets"],
+    queryKey: ["ip", "dockets", ...portfolioQueryKeySuffix],
     queryFn: ({ signal }) =>
       fetchIpDockets({
         query: debouncedPortfolioQuery || undefined,
@@ -589,17 +588,19 @@ export default function IpDocketPage() {
                   className="pl-9 pr-9"
                 />
                 {portfolioQuery ? (
-                  <button
+                  <IconButton
                     type="button"
-                    aria-label="Clear portfolio search"
+                    label="Clear portfolio search"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => {
                       setPortfolioQuery("");
                       setDebouncedPortfolioQuery("");
                     }}
-                    className="absolute right-2 inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+                    className="absolute right-1.5 h-7 w-7 p-0 text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)]"
                   >
                     <X className="h-4 w-4" aria-hidden />
-                  </button>
+                  </IconButton>
                 ) : null}
               </div>
             </CardHeader>

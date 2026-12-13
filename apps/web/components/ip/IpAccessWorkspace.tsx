@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import {
@@ -593,17 +594,16 @@ function AccessHistory({
                 ) : canManage ? (
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {onEdit ? (
-                      <Button
+                      <IconButton
                         type="button"
-                        aria-label={`Edit grant for ${row.label}`}
-                        title="Edit grant"
+                        label={`Edit grant for ${row.label}`}
                         size="sm"
                         variant="outline"
                         className="h-8 w-8 shrink-0 p-0"
                         onClick={() => onEdit(row.id)}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden />
-                      </Button>
+                      </IconButton>
                     ) : null}
                     <Button
                       className="w-full sm:w-auto"

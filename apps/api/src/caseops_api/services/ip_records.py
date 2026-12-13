@@ -516,26 +516,31 @@ def create_manual_trademark_application(
         TrademarkApplicationCreateRequest,
     )
     from caseops_api.services.ip_operations import create_ip_docket
+    from caseops_api.services.private_retrieval import lock_private_authority_writer
 
-    if not payload.confirm_duplicate:
-        matching_dockets = _find_manual_trademark_duplicates(
-            session,
-            context=context,
-            payload=payload,
-        )
-        if matching_dockets:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "code": "ip_docket_duplicate",
-                    "message": (
-                        "An active IP docket with identical details already exists. "
-                        "Review the existing docket or confirm duplicate creation."
-                    ),
-                    "matching_docket_ids": list(matching_dockets.keys()),
-                    "matching_titles": list(matching_dockets.values()),
-                },
+    # Private events must enter tenant authority before any read or write that
+    # could trigger SQLAlchemy autoflush on a caller's pending session state.
+    with session.no_autoflush:
+        lock_private_authority_writer(session, company_id=context.company.id)
+        if not payload.confirm_duplicate:
+            matching_dockets = _find_manual_trademark_duplicates(
+                session,
+                context=context,
+                payload=payload,
             )
+            if matching_dockets:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "ip_docket_duplicate",
+                        "message": (
+                            "An active IP docket with identical details already exists. "
+                            "Review the existing docket or confirm duplicate creation."
+                        ),
+                        "matching_docket_ids": list(matching_dockets.keys()),
+                        "matching_titles": list(matching_dockets.values()),
+                    },
+                )
 
     try:
         docket = create_ip_docket(

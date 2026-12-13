@@ -84,33 +84,6 @@ def _create_append_only_guard() -> None:
             )
 
 
-def _drop_append_only_guard() -> None:
-    bind = op.get_bind()
-    if bind.dialect.name == "postgresql":
-        op.execute(
-            sa.text(
-                "DROP TRIGGER IF EXISTS trg_ip_filing_txn_corrections_append_only_truncate "
-                "ON ip_filing_transaction_corrections"
-            )
-        )
-        op.execute(
-            sa.text(
-                "DROP TRIGGER IF EXISTS trg_ip_filing_txn_corrections_append_only "
-                "ON ip_filing_transaction_corrections"
-            )
-        )
-        op.execute(
-            sa.text("DROP FUNCTION IF EXISTS prevent_ip_filing_txn_correction_mutation()")
-        )
-    elif bind.dialect.name == "sqlite":
-        op.execute(
-            sa.text("DROP TRIGGER IF EXISTS trg_ip_filing_txn_corrections_append_only_update")
-        )
-        op.execute(
-            sa.text("DROP TRIGGER IF EXISTS trg_ip_filing_txn_corrections_append_only_delete")
-        )
-
-
 def upgrade() -> None:
     _set_postgres_timeouts()
     op.create_table(
@@ -182,22 +155,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    _set_postgres_timeouts()
-    retained = (
-        op.get_bind()
-        .execute(sa.text("SELECT count(*) FROM ip_filing_transaction_corrections"))
-        .scalar_one()
+    raise RuntimeError(
+        "Migration 20261213_0001 is restore-forward only; roll forward or restore from backup."
     )
-    if retained:
-        raise RuntimeError(
-            "refusing to downgrade: retained IP filing transaction correction evidence exists"
-        )
-    _drop_append_only_guard()
-    for index_name in (
-        "ix_ip_filing_txn_corrections_actor_company",
-        "ix_ip_filing_txn_corrections_application_company",
-        "ix_ip_filing_txn_corrections_docket_company",
-        "ix_ip_filing_txn_corrections_company_txn_created",
-    ):
-        op.drop_index(index_name, table_name="ip_filing_transaction_corrections")
-    op.drop_table("ip_filing_transaction_corrections")
