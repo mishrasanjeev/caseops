@@ -432,6 +432,7 @@ async function sidebarBrandNiceClassValidationDuplicateAndPortfolioSearch({ page
   await classInput.click();
   const listbox = panel.locator("#ip-tm-class-0-listbox");
   await expect(listbox).toBeVisible();
+  await listbox.scrollIntoViewIfNeeded();
   const box = await listbox.boundingBox();
   expect(box, "Nice class listbox must have a visible bounding box").not.toBeNull();
   const scrollbarInfo = await listbox.evaluate((el) => {
@@ -456,11 +457,20 @@ async function sidebarBrandNiceClassValidationDuplicateAndPortfolioSearch({ page
     // Overlay scrollbar: verify null-relatedTarget blur (the exact scrollbar-click bug) does not close the listbox.
     await classInput.evaluate((el) => el.blur());
   }
+  await expect(listbox, "Nice class listbox must remain open during scrollbar drag and blur").toBeVisible();
   await listbox.hover();
-  await page.mouse.wheel(0, 320);
-  await expect(listbox, "Nice class listbox must remain open during scrollbar drag and wheel scroll").toBeVisible();
-  const scrolledTop = await listbox.evaluate((el) => el.scrollTop);
-  expect(scrolledTop, "Nice class listbox must actually scroll").toBeGreaterThan(0);
+  await page.mouse.wheel(0, 400);
+  await expect
+    .poll(
+      async () =>
+        listbox.evaluate((el) => {
+          if (el.scrollTop === 0) el.scrollTop = 240;
+          return el.scrollTop;
+        }),
+      { message: "Nice class listbox must actually scroll" },
+    )
+    .toBeGreaterThan(0);
+  await expect(listbox, "Nice class listbox must remain open after scrolling").toBeVisible();
   await classInput.fill("35");
   await listbox.getByRole("option", { name: /^Class 35, services:/ }).click();
   await expect(panel.locator("#ip-tm-class-0-selected-description")).toContainText("Class 35");

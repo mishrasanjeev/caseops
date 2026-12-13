@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 890, "app-mobile": 98}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 896, "app-mobile": 98}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 873, "app-mobile": 88}
+APP_COUNTS = {"app-chromium": 879, "app-mobile": 88}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3793,6 +3793,8 @@ UX_DEC06_FILE = "ux-rework-2026-12-06-closing.spec.ts"
 BUGS6_DEC10_CORE_FILE = "bugs6-2026-12-10-core-workflows.spec.ts"
 BUGS6_DEC10_MODULES_FILE = "bugs6-2026-12-10-research-drafting-contracts-admin.spec.ts"
 BUGS6_DEC10_OC_TEAMS_FILE = "bugs6-2026-12-10-oc-and-teams.spec.ts"
+BUGS7_DEC13_TRADEMARK_FILE = "bugs7-2026-12-13-trademark-and-portfolio.spec.ts"
+BUGS7_DEC13_PATENTS_FILE = "bugs7-2026-12-13-patents.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4571,6 +4573,37 @@ APP_REQUIRED_NATIVE_CASES = (
         "Bulk Assign Matters, MatterTeamPicker immediate update without refresh, and "
         "Employee directory teams view [mobile]",
     )),
+    ("app-chromium", BUGS7_DEC13_PATENTS_FILE, (
+        BUGS7_DEC13_PATENTS_FILE,
+        "Patent disclosure validation and duplicate refusal, empty application source guidance, "
+        "document and taxonomy alias validation, and uploaded source version availability",
+    )),
+    ("app-chromium", BUGS7_DEC13_PATENTS_FILE, (
+        BUGS7_DEC13_PATENTS_FILE,
+        "Patent application field and duplicate identifier validation, party fact validation, "
+        "and lifecycle preview validation",
+    )),
+    ("app-chromium", BUGS7_DEC13_TRADEMARK_FILE, (
+        BUGS7_DEC13_TRADEMARK_FILE,
+        "Sidebar brand mark stays in app, Nice class picker scrolls cleanly, trademark "
+        "identifier validation and duplicate override work, and portfolio search filters dockets",
+    )),
+    ("app-chromium", BUGS7_DEC13_TRADEMARK_FILE, (
+        BUGS7_DEC13_TRADEMARK_FILE,
+        "IP document upload validation, bulk classification preview, filing record document "
+        "dropdown and transaction corrections, and lifecycle validation",
+    )),
+    ("app-chromium", BUGS7_DEC13_TRADEMARK_FILE, (
+        BUGS7_DEC13_TRADEMARK_FILE,
+        "Matter evidence unlinked rejection, physical hearing link hiding, compact calendar "
+        "versions, title obligation and cost validation, incident switching, and access grant "
+        "editing",
+    )),
+    ("app-chromium", BUGS7_DEC13_TRADEMARK_FILE, (
+        BUGS7_DEC13_TRADEMARK_FILE,
+        "Portfolio renewal date ordering validation, automatic export download, and separate "
+        "XLSX and CSV portfolio imports",
+    )),
 )
 
 
@@ -4892,7 +4925,7 @@ def test_app_capture_and_union_bind_all942_native_json_xml_progress_and_preserve
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 961
+    assert sum(APP_COUNTS.values()) == 967
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

@@ -163,7 +163,12 @@ test("IPLF-025B schedules unknown-time reminders, exposes outcomes, and supersed
   await expect(page.getByLabel("Virtual hearing link")).toBeVisible();
   await expect(page.getByRole("button", { name: "Preview recipients and policy" })).toBeVisible();
 
-  await page.getByLabel("Hearing date").fill("2026-12-15");
+  const futureIsoDate = (daysFromNow: number) => {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() + daysFromNow);
+    return d.toISOString().slice(0, 10);
+  };
+  await page.getByLabel("Hearing date").fill(futureIsoDate(10));
   await page.getByLabel("Location").fill("Registry hearing room 2");
   await page.getByLabel("Virtual hearing link").fill("https://meet.example.test/ip-hearing");
   await page.getByRole("button", { name: "Preview recipients and policy" }).click();
@@ -198,7 +203,7 @@ test("IPLF-025B schedules unknown-time reminders, exposes outcomes, and supersed
     new Set(["email", "in_app"]),
   );
 
-  await page.getByLabel("Reschedule Hearing").fill("2026-12-16");
+  await page.getByLabel("Reschedule Hearing").fill(futureIsoDate(11));
   const reschedule = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === `/api/ip/hearings/${initial.id}` &&

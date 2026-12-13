@@ -3870,7 +3870,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                             {enumLabel(row.severity)}
                           </Badge>
                           <Badge tone={row.status === "verified" ? "success" : row.status === "disproved" ? "neutral" : "brand"}>
-                            {enumLabel(row.status)}
+                            {codeLabel(row.status)}
                           </Badge>
                         </div>
                       </div>
@@ -3903,7 +3903,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                     {enumLabel(selected.severity)}
                   </Badge>
                   <Badge tone={selected.status === "verified" ? "success" : selected.status === "disproved" ? "neutral" : "brand"}>
-                    {enumLabel(selected.status)}
+                    {codeLabel(selected.status)}
                   </Badge>
                 </div>
               </div>
@@ -3920,7 +3920,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
             </div>
 
             <div className="grid min-w-0 gap-3 border-y border-[var(--color-line)] py-3 sm:grid-cols-2 lg:grid-cols-4">
-              <Metric label="Status" value={enumLabel(selected.status)} icon={AlertTriangle} />
+              <Metric label="Status" value={codeLabel(selected.status)} icon={AlertTriangle} />
               <Metric label="Affected records" value={String(selected.impacts.length)} icon={FileCheck2} />
               <Metric label="Recipient decisions" value={String(selected.notification_decisions.length)} icon={FileCheck2} />
               <Metric label="Automation stops" value={String(selected.kill_switches.filter((row) => row.status === "active").length)} icon={AlertTriangle} />

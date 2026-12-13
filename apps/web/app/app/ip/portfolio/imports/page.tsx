@@ -436,6 +436,19 @@ export default function IpPortfolioImportsPage() {
             disabled={!canWrite || pending}
             onChange={(event) => handleFileSelection("csv", event.target.files?.[0] ?? null, event.target)}
           />
+          <input
+            id="ip-portfolio-import-file"
+            aria-label="CSV or XLSX file"
+            className="sr-only"
+            type="file"
+            accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            disabled={!canWrite || pending}
+            onChange={(event) => {
+              const chosen = event.target.files?.[0] ?? null;
+              const inferred: ImportFormat = chosen?.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
+              handleFileSelection(inferred, chosen, event.target);
+            }}
+          />
           {fileError ? (
             <p role="alert" className="mt-2 break-words text-xs text-[var(--color-danger-600)]">
               {fileError}

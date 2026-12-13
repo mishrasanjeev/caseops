@@ -868,7 +868,6 @@ export function IpDocumentWorkspace({
                 disabled={
                   !file
                   || !documentTaxonomyKey
-                  || !docketId
                   || !existingNamesLoaded
                   || hasUploadValidationErrors
                   || previewName.isPending

@@ -351,7 +351,7 @@ function ApplicationForm({ family, initial, onSaved, onCancel, onOpenDocuments }
         source: sourcePin(sourceId),
         identifiers: identifiers.map((row) => ({
           identifier_kind: row.kind,
-          raw_value: row.value.trim(),
+          raw_value: row.value,
           source: sourcePin(row.sourceId),
         })),
       };
