@@ -9166,3 +9166,15 @@ script on the nine test files that edit or import these helpers: 160 passed,
 including the typography test, the punctuation oracle and both scoping
 negative controls, with source hashes unchanged during the run. No production
 code changed, so no production journey applies; PR CI on the merge is pending.
+
+---
+
+### 2026-12-13 — Bugs (6) + Outside Counsel + Team Management + Shepard's Citation Live Production Deployment & Verification (`f86b9b98`)
+
+- **Merged PRs on `main` (`0` open PRs prior to release):** `#786`, `#779`, `#785`, `#788`, `#790`, `#787`, `#789` (reconciled with `#788` via reviewed vendored `voyageai` wheel + explicit `httpx[zstd]==0.28.1`), `#791`, and `#774` (`feat/visual-restyle-20261210`).
+- **Deployed production release (`f86b9b98a35d7845a972d477ee6495b55b8f28f0`):**
+  - API: `caseops-api-00567-xgv` (`caseops-api@sha256:107b5344f590bce88063e11fe60333759be8d71ae8d3bfd9cd17b0bc56dcb62b`)
+  - Web: `caseops-web-00543-ctt` (`caseops-web@sha256:67e98514e2c3aa01ca3a887a907a48872beee276473252a3b8082436784896a3`)
+  - Pre-migration Cloud SQL backup `1797169022151`, Alembic migration (`caseops-migrate-job-r8xd4`), statute/cost seeds, HTTPS edge reconciliation (`reconcile_rate_identity_edge.py prepare/verify`), portfolio export queue provisioning, ClamAV sidecar check, worker activation, scheduler resume, QA quiescence, and `caseops-ip-qa-bootstrap-ttkwp` (gen 208) all succeeded.
+- **Live production Playwright E2E on `https://caseops.ai` / `https://api.caseops.ai` (`test-legal` / `ram@testfirm.com`):** **19/19 PASS** (15/15 desktop `prod-bugs6-chromium` + 4/4 mobile `prod-bugs6-mobile`) after fixing 2 live-RTT test races (`comm-log-toggle` textarea match and non-retrying `courtSelect` `evaluateAll`).
+- **Dispatched `prod-verify.yml` (`49120539732`):** 10/14 suites passed (`public-pages`, `test-legal-readonly`, `tester-catalog`, `test-legal-core-a`, `test-legal-core-b`, `patent-statute`, `test-legal-batches-a`, `test-legal-recent`, `nova-dec03`); the 4 failed suites exposed 8 outdated pre-Bugs (6) assertions in `*-prod.spec.ts` and `draft_pdf_production_policy_20261111.ts` (zero product regressions), all reconciled in follow-up PR alongside updated `outputs/CaseOps_Bug_Fix_Summary_Bugs6_2026-12-10.xlsx`. Note: `caseops-private-projection-maintenance-cadence` stays paused until a post-reconciliation deploy passes `prod-verify.yml` 100% green and completes its two serial maintenance executions.
