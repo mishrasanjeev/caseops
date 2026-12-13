@@ -964,13 +964,16 @@ async function documentsRecommendationsStrategyAndComms({ page, request }) {
     await page.getByTestId("comm-recipient").fill("Rahul Sharma");
     await page.getByTestId("comm-body").fill(`First logged call ${stamp}`);
     await page.getByTestId("comm-submit").click();
-    await expect(page.getByText(`First logged call ${stamp}`)).toBeVisible();
+    await expect(page.getByTestId("comm-recipient")).toBeHidden();
+    await expect(page.locator("main ul").getByText(`First logged call ${stamp}`)).toBeVisible();
 
     await page.getByTestId("comm-log-toggle").click();
+    await expect(page.getByTestId("comm-recipient")).toBeVisible();
     await page.getByTestId("comm-recipient").fill("Rahul Sharma");
     await page.getByTestId("comm-body").fill(`Second logged call ${stamp}`);
     await page.getByTestId("comm-submit").click();
-    await expect(page.getByText(`Second logged call ${stamp}`)).toBeVisible();
+    await expect(page.getByTestId("comm-recipient")).toBeHidden();
+    await expect(page.locator("main ul").getByText(`Second logged call ${stamp}`)).toBeVisible();
 
     const timelineText = (await page.locator("main ul").first().textContent()) || "";
     expect(timelineText.indexOf(`Second logged call ${stamp}`)).toBeLessThan(

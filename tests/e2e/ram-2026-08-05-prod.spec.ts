@@ -405,7 +405,7 @@ test.describe("Ram 2026-08-05 exact-release case tracking evidence", () => {
     await expect(
       page.getByRole("heading", { name: "CNR and case-number tracking" }),
     ).toBeVisible();
-    await expect(page.getByTestId("case-tracking-support-matrix")).toBeVisible();
+    await expect(page.getByTestId("case-tracking-support-matrix")).toHaveCount(0);
 
     const bookmark = page.getByTestId(`case-tracking-bookmark-${bookmarkId}`);
     await expect(bookmark).toBeVisible({ timeout: 30_000 });

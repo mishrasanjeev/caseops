@@ -85,6 +85,17 @@ describe("BUG001 production-only read boundary", () => {
     expect(allowedProductionDraftRead("/api/matters/another-matter/drafting-data")).toBe(false);
     expect(allowedProductionDraftRead(`${reviewQueue}/another-record`)).toBe(false);
   });
+  it.each(["filing-checklist", "court-profile"])("admits exact reported drafting %s GET without admitting mutations or other targets", suffix => {
+    const allowedPath = `/api/drafting/matters/${reportedDraftTarget.matterId}/drafts/${reportedDraftTarget.draftId}/${suffix}`;
+    expect(allowedProductionDraftRead(allowedPath)).toBe(true);
+    expect(productionDraftRequestPolicy(`${settings.api}${allowedPath}`, "GET", "no-paid-providers", settings)).toBe("read");
+    expect(productionDraftRequestPolicy(`${settings.api}${allowedPath}`, "GET", undefined, settings)).toBe("blocked");
+    for (const method of ["PUT", "POST", "PATCH", "DELETE"]) {
+      expect(productionDraftRequestPolicy(`${settings.api}${allowedPath}`, method, "no-paid-providers", settings)).toBe("blocked");
+    }
+    expect(allowedProductionDraftRead(`/api/drafting/matters/another-matter/drafts/${reportedDraftTarget.draftId}/${suffix}`)).toBe(false);
+    expect(allowedProductionDraftRead(`/api/drafting/matters/${reportedDraftTarget.matterId}/drafts/another-draft/${suffix}`)).toBe(false);
+  });
 });
 
 describe("BUG001 memory-only download proof", () => {
