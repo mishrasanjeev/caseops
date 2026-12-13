@@ -235,7 +235,7 @@ test("IPLF-031B completes manual identity and duplicate exception paths", async 
   const uploadDocRes = await api.post(`${apiBaseUrl}/api/ip/documents/upload`, {
     headers,
     multipart: {
-      file: {
+      upload: {
         name: "tm-filing-evidence-receipt.pdf",
         mimeType: "application/pdf",
         buffer: Buffer.from("%PDF-1.4\n% IPLF-031B filing evidence\n", "utf-8"),

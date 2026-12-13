@@ -13,7 +13,13 @@ from caseops_api.db.models import (
 from caseops_api.services.ip_identifier_rules import normalize_ip_identifier
 
 
-def portfolio_target_search_predicate(*, company_id, query, include_party_search: bool = False):
+def portfolio_target_search_predicate(
+    *,
+    company_id,
+    query,
+    include_party_search: bool = False,
+    substring_identifier_search: bool = False,
+):
     cleaned = query.strip()
     like = f"%{cleaned.lower()}%"
     normalized_query = normalize_ip_identifier(cleaned)
@@ -41,47 +47,38 @@ def portfolio_target_search_predicate(*, company_id, query, include_party_search
         .correlate(IpDocketRecord)
         .exists()
     )
-    identifier_condition = (
-        or_(
-            IpIdentifier.normalized_value.like(f"%{normalized_query}%"),
-            func.lower(IpIdentifier.raw_value).like(like),
-        )
-        if normalized_query
-        else func.lower(IpIdentifier.raw_value).like(like)
-    )
-    identifier_match = (
-        select(IpIdentifier.id)
-        .where(
-            IpIdentifier.company_id == company_id,
-            IpIdentifier.docket_id == IpDocketRecord.id,
-            IpIdentifier.effective_until.is_(None),
-            IpIdentifier.superseded_by_identifier_id.is_(None),
-            identifier_condition,
-        )
-        .correlate(IpDocketRecord)
-        .exists()
-    )
-    international_match = (
-        select(TrademarkInternationalRegistration.id)
-        .where(
-            TrademarkInternationalRegistration.company_id == company_id,
-            TrademarkInternationalRegistration.docket_id == IpDocketRecord.id,
-            or_(
-                func.lower(TrademarkInternationalRegistration.holder_name).like(like),
-                func.lower(TrademarkInternationalRegistration.mark_name).like(like),
-            ),
-        )
-        .correlate(IpDocketRecord)
-        .exists()
-    )
+    if normalized_query:
+        if substring_identifier_search:
+            identifier_condition = or_(
+                IpIdentifier.normalized_value.like(f"%{normalized_query}%"),
+                func.lower(IpIdentifier.raw_value).like(like),
+            )
+        else:
+            identifier_condition = IpIdentifier.normalized_value == normalized_query
+    elif substring_identifier_search:
+        identifier_condition = func.lower(IpIdentifier.raw_value).like(like)
+    else:
+        identifier_condition = None
     clauses = [
         func.lower(IpDocketRecord.title).like(like),
         func.lower(func.coalesce(IpDocketRecord.primary_identifier, "")).like(like),
         mark_match,
         app_mark_match,
-        identifier_match,
-        international_match,
     ]
+    if identifier_condition is not None:
+        identifier_match = (
+            select(IpIdentifier.id)
+            .where(
+                IpIdentifier.company_id == company_id,
+                IpIdentifier.docket_id == IpDocketRecord.id,
+                IpIdentifier.effective_until.is_(None),
+                IpIdentifier.superseded_by_identifier_id.is_(None),
+                identifier_condition,
+            )
+            .correlate(IpDocketRecord)
+            .exists()
+        )
+        clauses.append(identifier_match)
     if include_party_search:
         party_match = (
             select(IpPartyAndRole.id)
@@ -94,5 +91,18 @@ def portfolio_target_search_predicate(*, company_id, query, include_party_search
             .correlate(IpDocketRecord)
             .exists()
         )
-        clauses.append(party_match)
+        international_match = (
+            select(TrademarkInternationalRegistration.id)
+            .where(
+                TrademarkInternationalRegistration.company_id == company_id,
+                TrademarkInternationalRegistration.docket_id == IpDocketRecord.id,
+                or_(
+                    func.lower(TrademarkInternationalRegistration.holder_name).like(like),
+                    func.lower(TrademarkInternationalRegistration.mark_name).like(like),
+                ),
+            )
+            .correlate(IpDocketRecord)
+            .exists()
+        )
+        clauses.extend([party_match, international_match])
     return or_(*clauses)

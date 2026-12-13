@@ -3870,7 +3870,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                             {enumLabel(row.severity)}
                           </Badge>
                           <Badge tone={row.status === "verified" ? "success" : row.status === "disproved" ? "neutral" : "brand"}>
-                            {codeLabel(row.status)}
+                            {enumLabel(row.status)}
                           </Badge>
                         </div>
                       </div>
@@ -3903,7 +3903,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                     {enumLabel(selected.severity)}
                   </Badge>
                   <Badge tone={selected.status === "verified" ? "success" : selected.status === "disproved" ? "neutral" : "brand"}>
-                    {codeLabel(selected.status)}
+                    {enumLabel(selected.status)}
                   </Badge>
                 </div>
               </div>

@@ -1378,6 +1378,7 @@ def list_ip_dockets(
                 company_id=context.company.id,
                 query=search,
                 include_party_search=True,
+                substring_identifier_search=True,
             )
         )
     page = select(IpDocketRecord).where(*scope)

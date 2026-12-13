@@ -459,7 +459,7 @@ export function IpDocumentWorkspace({
   });
   const previewName = useMutation({
     mutationFn: async (inputKey: string) => {
-      if (!file || !docketId) throw new Error("Choose a file and linked docket before previewing its controlled name.");
+      if (!file) throw new Error("Choose a file before previewing its controlled name.");
       if (hasUploadValidationErrors) throw new Error("Fix the highlighted fields before previewing.");
       if (!documentTaxonomyKey) throw new Error("Choose a classification.");
       const extension = file.name.includes(".") ? (file.name.split(".").pop() ?? "") : "";
