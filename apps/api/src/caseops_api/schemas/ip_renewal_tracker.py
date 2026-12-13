@@ -29,6 +29,11 @@ class IpPortfolioDatesUpdate(BaseModel):
             raise ValueError("Use an ISO calendar date (YYYY-MM-DD), or null to clear it.")
         return date.fromisoformat(value)
 
+    @field_validator("reason", mode="before")
+    @classmethod
+    def strip_reason(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("reason")
     @classmethod
     def meaningful_reason(cls, value: str) -> str:
@@ -43,6 +48,12 @@ class IpPortfolioDatesUpdate(BaseModel):
             raise ValueError(
                 "Supply application_date or renewal_due_date; null explicitly clears it."
             )
+        if (
+            self.application_date is not None
+            and self.renewal_due_date is not None
+            and self.renewal_due_date < self.application_date
+        ):
+            raise ValueError("Renewal due date cannot be earlier than the application date.")
         return self
 
 

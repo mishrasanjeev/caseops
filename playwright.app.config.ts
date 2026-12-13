@@ -110,6 +110,8 @@ export default defineConfig({
     // Bugs (6) workbook + Outside Counsel, Team Management & Shepard's
     // Enhancement regression suites (2026-12-10), desktop and phone.
     /bugs6-2026-12-10-[a-z0-9-]+\.spec\.ts$/,
+    // Bugs (7) workbook: IP trademark, portfolio, and patent validation & UX regression suites (2026-12-13).
+    /bugs7-2026-12-13-[a-z0-9-]+\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

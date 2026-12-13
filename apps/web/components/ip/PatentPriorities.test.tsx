@@ -168,4 +168,32 @@ describe("Patent priorities and family graph", () => {
     fireEvent.click(older);
     await waitFor(() => expect(mocks.graph).toHaveBeenCalledWith(child.family_id, parent.id, "4:3", expect.any(AbortSignal)));
   });
+
+  it("B4-ADJ-22 disables relationship source select with empty-state guidance when no documents exist", async () => {
+    const registryChild: PatentApplication = {
+      ...child,
+      facts: {
+        ...child.facts,
+        source: { kind: "registry_snapshot", snapshot_id: id("b"), raw_sha256: "a".repeat(64), normalized_sha256: "b".repeat(64) },
+      },
+    };
+    mocks.sources.mockResolvedValue({ items: [], total: 0 });
+    const onOpenDocuments = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <PatentPriorities record={registryChild} canWrite onOpenDocuments={onOpenDocuments} />
+      </QueryClientProvider>,
+    );
+    const add = await screen.findByRole("button", { name: "Add relationship" });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(add);
+    const sourceSelect = await screen.findByLabelText("Relationship source version");
+    await waitFor(() =>
+      expect(sourceSelect).toHaveAccessibleDescription(/No source documents are uploaded to this application yet/i),
+    );
+    expect(sourceSelect).toBeDisabled();
+    fireEvent.click(await screen.findByRole("button", { name: "Open Documents tab" }));
+    expect(onOpenDocuments).toHaveBeenCalledOnce();
+  });
 });

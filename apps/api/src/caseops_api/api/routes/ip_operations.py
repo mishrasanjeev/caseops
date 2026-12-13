@@ -104,6 +104,7 @@ from caseops_api.schemas.ip_documents import (
 from caseops_api.schemas.ip_filing import (
     IpFilingConfirmationTransactionRequest,
     IpFilingPreparationTransactionRequest,
+    IpFilingTransactionCorrectionRequest,
     IpFilingTransactionListResponse,
     IpFilingTransactionMutationResponse,
     IpFilingTransactionRecord,
@@ -367,6 +368,7 @@ from caseops_api.services.ip_imports import (
 )
 from caseops_api.services.ip_lifecycle import (
     append_ip_docket_event,
+    correct_ip_filing_transaction,
     get_ip_prosecution_workspace,
     list_ip_docket_events,
     list_ip_filing_transactions,
@@ -2874,6 +2876,33 @@ def post_ip_filing_confirmation_transaction(
     )
 
 
+@router.post(
+    "/applications/{application_id}/filing-transactions/{transaction_id}/corrections",
+    response_model=IpFilingTransactionMutationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def post_ip_filing_transaction_correction(
+    application_id: str,
+    transaction_id: str,
+    payload: IpFilingTransactionCorrectionRequest,
+    context: IpFilingPreparer,
+    session: DbSession,
+) -> IpFilingTransactionMutationResponse:
+    application, transaction = correct_ip_filing_transaction(
+        session,
+        context=context,
+        application_id=application_id,
+        transaction_id=transaction_id,
+        payload=payload,
+    )
+    return IpFilingTransactionMutationResponse(
+        application=TrademarkApplicationResponse.model_validate(application),
+        transaction=transaction,
+        event=None,
+        idempotent_replay=False,
+    )
+
+
 @router.get(
     "/applications/{application_id}/filing-transactions",
     response_model=IpFilingTransactionListResponse,
@@ -2885,14 +2914,11 @@ def get_ip_filing_transactions(
 ) -> IpFilingTransactionListResponse:
     return IpFilingTransactionListResponse(
         application_id=application_id,
-        transactions=[
-            IpFilingTransactionRecord.model_validate(row)
-            for row in list_ip_filing_transactions(
-                session,
-                context=context,
-                application_id=application_id,
-            )
-        ],
+        transactions=list_ip_filing_transactions(
+            session,
+            context=context,
+            application_id=application_id,
+        ),
     )
 
 

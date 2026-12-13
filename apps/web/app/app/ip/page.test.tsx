@@ -67,6 +67,10 @@ const {
   fetchIpFilingTransactionsMock,
   recordIpFilingPreparationMock,
   recordIpFilingConfirmationMock,
+  reviewIpEvidenceCandidateMock,
+  addIpTitleInterestMock,
+  addIpRelatedRightObligationMock,
+  completeIpRelatedRightObligationMock,
   useCapabilityMock,
 } = vi.hoisted(() => ({
   addIpCostItemMock: vi.fn(),
@@ -117,6 +121,10 @@ const {
   fetchIpFilingTransactionsMock: vi.fn(),
   recordIpFilingPreparationMock: vi.fn(),
   recordIpFilingConfirmationMock: vi.fn(),
+  reviewIpEvidenceCandidateMock: vi.fn(),
+  addIpTitleInterestMock: vi.fn(),
+  addIpRelatedRightObligationMock: vi.fn(),
+  completeIpRelatedRightObligationMock: vi.fn(),
   useCapabilityMock: vi.fn(),
 }));
 
@@ -174,14 +182,14 @@ vi.mock("@/lib/api/endpoints", () => ({
   listCalendarConnections: listCalendarConnectionsMock,
   syncHearingToOutlook: vi.fn(),
   syncHearingToGoogleCalendar: vi.fn(),
-  addIpTitleInterest: vi.fn(),
+  addIpTitleInterest: addIpTitleInterestMock,
   addIpCostItem: addIpCostItemMock,
   correctIpCostItem: correctIpCostItemMock,
   discoverIpEvidence: vi.fn(),
-  reviewIpEvidenceCandidate: vi.fn(),
+  reviewIpEvidenceCandidate: reviewIpEvidenceCandidateMock,
   bulkReassignIpCoverage: vi.fn(),
-  addIpRelatedRightObligation: vi.fn(),
-  completeIpRelatedRightObligation: vi.fn(),
+  addIpRelatedRightObligation: addIpRelatedRightObligationMock,
+  completeIpRelatedRightObligation: completeIpRelatedRightObligationMock,
   reconcileIpCosts: vi.fn(),
   previewIpDocketEvent: previewIpDocketEventMock,
   appendIpDocketEvent: appendIpDocketEventMock,
@@ -487,6 +495,14 @@ describe("IpDocketPage", () => {
     fetchIpFilingTransactionsMock.mockResolvedValue({ application_id: "app-1", transactions: [] });
     recordIpFilingPreparationMock.mockReset();
     recordIpFilingConfirmationMock.mockReset();
+    reviewIpEvidenceCandidateMock.mockReset();
+    reviewIpEvidenceCandidateMock.mockResolvedValue({});
+    addIpTitleInterestMock.mockReset();
+    addIpTitleInterestMock.mockResolvedValue({});
+    addIpRelatedRightObligationMock.mockReset();
+    addIpRelatedRightObligationMock.mockResolvedValue({});
+    completeIpRelatedRightObligationMock.mockReset();
+    completeIpRelatedRightObligationMock.mockResolvedValue({});
     fetchIpCoverageTransfersAwaitingMeMock.mockResolvedValue({ transfers: [] });
     decideIpCoverageTransferMock.mockResolvedValue({});
     correctIpCostItemMock.mockResolvedValue({});
@@ -2956,5 +2972,559 @@ describe("IpDocketPage", () => {
         /You already hold this deadline\. Declining moves it to Anand Rao\./,
       ),
     ).toBeVisible();
+  });
+
+  it("BUG-002 renders the Portfolio search bar, debounces server queries, shows empty search state, and clears cleanly", async () => {
+    const alpha = { ...activeDocket(), id: "ip-1", title: "ALPHA CLOUD", primary_identifier: "TM-101" };
+    const birch = { ...activeDocket(), id: "ip-2", title: "BIRCH LABS", primary_identifier: "TM-202" };
+    fetchIpDocketsMock.mockImplementation(async (params?: { query?: string }) => {
+      const q = params?.query?.trim().toLowerCase() ?? "";
+      const all = [alpha, birch];
+      const filtered = q ? all.filter((row) => row.title.toLowerCase().includes(q) || (row.primary_identifier ?? "").toLowerCase().includes(q)) : all;
+      return { dockets: filtered, count: filtered.length };
+    });
+
+    render(withClient(<IpDocketPage />));
+
+    expect(await screen.findByTestId("ip-docket-ip-1")).toBeVisible();
+    expect(screen.getByTestId("ip-docket-ip-2")).toBeVisible();
+
+    const searchInput = screen.getByRole("searchbox", { name: "Search portfolio dockets" });
+    expect(searchInput).toBeVisible();
+
+    fireEvent.change(searchInput, { target: { value: "BIRCH" } });
+    await waitFor(
+      () => expect(fetchIpDocketsMock).toHaveBeenCalledWith(expect.objectContaining({ query: "BIRCH" })),
+      { timeout: 2000 },
+    );
+    await waitFor(() => expect(screen.queryByTestId("ip-docket-ip-1")).not.toBeInTheDocument());
+    expect(screen.getByTestId("ip-docket-ip-2")).toBeVisible();
+
+    fireEvent.change(searchInput, { target: { value: "NONEXISTENT" } });
+    await waitFor(
+      () => expect(fetchIpDocketsMock).toHaveBeenCalledWith(expect.objectContaining({ query: "NONEXISTENT" })),
+      { timeout: 2000 },
+    );
+    expect(await screen.findByText('No IP dockets match "NONEXISTENT".')).toBeVisible();
+    expect(screen.getByRole("searchbox", { name: "Search portfolio dockets" })).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear portfolio search" }));
+    expect(searchInput).toHaveValue("");
+    expect(await screen.findByTestId("ip-docket-ip-1")).toBeVisible();
+    expect(screen.getByTestId("ip-docket-ip-2")).toBeVisible();
+  });
+
+  it("BUG-007 validates LifecycleCard fields inline, excludes current member as second approver, guards terminal dockets, and resets drafts across dockets", async () => {
+    const first = { ...activeDocket(), id: "ip-1", title: "FIRST MARK" };
+    const second = { ...activeDocket(), id: "ip-2", title: "SECOND MARK" };
+    const closedDocket = { ...activeDocket(), id: "ip-3", title: "CLOSED MARK", status: "closed", is_active: false };
+    listCompanyUsersMock.mockResolvedValue({
+      users: [
+        { membership_id: "membership-1", full_name: "Current Actor", email: "actor@example.com", role: "partner", membership_active: true, user_active: true },
+        { membership_id: "membership-2", full_name: "Second Reviewer", email: "reviewer@example.com", role: "partner", membership_active: true, user_active: true },
+      ],
+    });
+    fetchIpDocketsMock.mockResolvedValue({ dockets: [first, second, closedDocket], count: 3 });
+
+    render(withClient(<IpDocketPage />));
+
+    const lifecycle = await screen.findByTestId("ip-lifecycle-workflow");
+    const effective = within(lifecycle).getByLabelText("Effective date and time");
+    const reason = within(lifecycle).getByLabelText("Reason");
+    const outcome = within(lifecycle).getByLabelText("Outcome");
+    const evidence = within(lifecycle).getByLabelText("Evidence reference");
+    const approver = within(lifecycle).getByLabelText("Second approver (optional)") as HTMLSelectElement;
+    const previewButton = within(lifecycle).getByRole("button", { name: "Preview lifecycle impact" });
+
+    // Current actor ("membership-1") must never be offered as second approver
+    await waitFor(() => expect(within(approver).getByRole("option", { name: /Second Reviewer/ })).toBeInTheDocument());
+    expect(within(approver).queryByRole("option", { name: /Current Actor/ })).not.toBeInTheDocument();
+
+    // Clearing effectiveAt must not throw RangeError and must show inline error
+    fireEvent.change(effective, { target: { value: "" } });
+    expect(effective).toHaveAttribute("aria-invalid", "true");
+    expect(effective).toHaveAccessibleDescription(/Effective date and time is required/i);
+
+    fireEvent.change(reason, { target: { value: "@@@@####" } });
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(reason).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(outcome, { target: { value: "1234" } });
+    expect(outcome).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(evidence, { target: { value: "123456" } });
+    expect(evidence).toHaveAttribute("aria-invalid", "true");
+    expect(evidence).toHaveAccessibleDescription(/must contain at least one letter/i);
+    expect(previewButton).toBeDisabled();
+    expect(previewIpDocketLifecycleMock).not.toHaveBeenCalled();
+
+    // Switching dockets resets draft state via key={docket.id}
+    fireEvent.click(screen.getByTestId("ip-docket-ip-2"));
+    const secondLifecycle = await screen.findByTestId("ip-lifecycle-workflow");
+    expect(within(secondLifecycle).getByLabelText("Reason")).toHaveValue("");
+    expect(within(secondLifecycle).getByLabelText("Outcome")).toHaveValue("");
+
+    // Switching to an already-terminal docket renders locked guidance instead of transition form
+    fireEvent.click(screen.getByTestId("ip-docket-ip-3"));
+    const terminalLifecycle = await screen.findByTestId("ip-lifecycle-workflow");
+    expect(within(terminalLifecycle).getByRole("status")).toHaveTextContent(/already closed and locked/i);
+    expect(within(terminalLifecycle).queryByRole("button", { name: "Preview lifecycle impact" })).not.toBeInTheDocument();
+  });
+
+  it("BUG-009 marks stale unlinked evidence candidates with an amber badge, disables Accept, and keeps Reject enabled", async () => {
+    const staleCandidate = {
+      id: "cand-stale",
+      source_type: "matter_notice",
+      source_id: "notice-stale",
+      source_fingerprint: "fp-stale",
+      evidence_kind: "official_notice",
+      suggested_link_kind: "official_notice" as const,
+      status: "needs_review" as const,
+      accepted_effect: null,
+      duplicate_of_candidate_id: null,
+      metadata_json: { label: "Detached hearing notice" },
+      source_still_linked: false,
+      reviewed_at: null,
+      created_at: "2026-08-09T00:00:00Z",
+    };
+    const linkedCandidate = {
+      ...staleCandidate,
+      id: "cand-live",
+      source_id: "notice-live",
+      metadata_json: { label: "Linked examination report" },
+      source_still_linked: true,
+    };
+    fetchIpDocketsMock.mockResolvedValue({
+      dockets: [{
+        ...activeDocket(),
+        matter_id: "matter-1",
+        evidence_candidates: [staleCandidate, linkedCandidate],
+      }],
+      count: 1,
+    });
+
+    render(withClient(<IpDocketPage />));
+
+    const staleCard = await screen.findByTestId("ip-evidence-candidate-cand-stale");
+    expect(within(staleCard).getByText("Source unlinked")).toBeVisible();
+    expect(within(staleCard).getByText("This source is no longer linked to the Matter; you can reject it to dismiss it from intake.")).toBeVisible();
+    expect(within(staleCard).getByRole("button", { name: "Accept and link" })).toBeDisabled();
+    const rejectBtn = within(staleCard).getByRole("button", { name: "Reject" });
+    expect(rejectBtn).toBeEnabled();
+
+    fireEvent.click(rejectBtn);
+    await waitFor(() =>
+      expect(reviewIpEvidenceCandidateMock).toHaveBeenCalledWith({
+        docketId: "ip-1",
+        candidate: staleCandidate,
+        action: "reject",
+      }),
+    );
+
+    const liveCard = screen.getByTestId("ip-evidence-candidate-cand-live");
+    expect(within(liveCard).queryByText("Source unlinked")).not.toBeInTheDocument();
+    expect(within(liveCard).getByRole("button", { name: "Accept and link" })).toBeEnabled();
+    expect(within(liveCard).getByRole("button", { name: "Reject" })).toBeEnabled();
+  });
+
+  it("BUG-010 hides Virtual hearing link in physical mode, clears meetingUrl, and validates URL in virtual mode", async () => {
+    fetchIpDocketsMock.mockResolvedValue({ dockets: [activeDocket()], count: 1 });
+    createIpSharedHearingMock.mockResolvedValue({
+      id: "hearing-new",
+      docket_id: "ip-1",
+      hearing_on: "2026-09-20",
+      time_status: "time_not_published",
+      hearing_time: null,
+      session_label: null,
+      timezone: "Asia/Kolkata",
+      forum_name: "Trade Marks Registry",
+      purpose: "Hearing",
+      hearing_mode: "physical",
+      location_text: "Delhi",
+      meeting_url: null,
+      source: "manual",
+      status: "scheduled",
+      time_confirmation_required: false,
+      current_schedule_generation: 1,
+      reminder_policy: null,
+      reminders: [],
+      calendar_projections: [],
+    });
+
+    render(withClient(<IpDocketPage />));
+
+    await userEvent.click(await screen.findByRole("tab", { name: "Hearings and deadlines" }));
+    const workflow = await screen.findByTestId("ip-hearing-workflow");
+
+    // Default mode is unknown ("Not confirmed") -> link visible
+    const linkInput = within(workflow).getByLabelText("Virtual hearing link");
+    expect(linkInput).toBeVisible();
+
+    // Malformed URL shows inline error and disables preview
+    fireEvent.change(linkInput, { target: { value: "not-a-valid-url" } });
+    expect(linkInput).toHaveAttribute("aria-invalid", "true");
+    expect(linkInput).toHaveAccessibleDescription(/Enter a valid virtual hearing URL/i);
+    expect(within(workflow).getByRole("button", { name: "Preview recipients and policy" })).toBeDisabled();
+
+    // Enter valid URL then switch to physical -> field hides and URL is cleared
+    fireEvent.change(linkInput, { target: { value: "https://meet.example.com/tm-hearing" } });
+    fireEvent.change(within(workflow).getByLabelText("Mode"), { target: { value: "physical" } });
+    expect(within(workflow).queryByLabelText("Virtual hearing link")).not.toBeInTheDocument();
+
+    // Preview & submit in physical mode sends meetingUrl: null
+    fireEvent.click(within(workflow).getByRole("button", { name: "Preview recipients and policy" }));
+    fireEvent.click(within(workflow).getByRole("button", { name: "Confirm hearing and reminders" }));
+    await waitFor(() => expect(createIpSharedHearingMock).toHaveBeenCalledTimes(1));
+    expect(createIpSharedHearingMock).toHaveBeenCalledWith(
+      expect.objectContaining({ hearingMode: "physical", meetingUrl: null }),
+    );
+
+    // Switching back to virtual shows empty link input
+    fireEvent.change(within(workflow).getByLabelText("Mode"), { target: { value: "virtual" } });
+    expect(within(workflow).getByLabelText("Virtual hearing link")).toHaveValue("");
+  });
+
+  it("BUG-013 validates TitleCard Owner/assignee and Evidence reference inline and trims before submit", async () => {
+    fetchIpDocketsMock.mockResolvedValue({ dockets: [activeDocket()], count: 1 });
+    render(withClient(<IpDocketPage />));
+
+    const titleCard = await screen.findByTestId("ip-title-workspace");
+    const partyInput = within(titleCard).getByLabelText("Owner / assignee");
+    const evidenceInput = within(titleCard).getByLabelText("Evidence reference");
+    const submitButton = within(titleCard).getByRole("button", { name: "Add ownership evidence" });
+
+    fireEvent.change(partyInput, { target: { value: "123456789" } });
+    expect(partyInput).toHaveAttribute("aria-invalid", "true");
+    expect(partyInput).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(partyInput, { target: { value: "@@@@####" } });
+    expect(partyInput).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(evidenceInput, { target: { value: "@@@@" } });
+    expect(evidenceInput).toHaveAttribute("aria-invalid", "true");
+    expect(submitButton).toBeDisabled();
+    expect(addIpTitleInterestMock).not.toHaveBeenCalled();
+
+    fireEvent.change(partyInput, { target: { value: "  Acme Holdings Pvt Ltd  " } });
+    fireEvent.change(evidenceInput, { target: { value: "  deed:assignment-2026  " } });
+    expect(submitButton).toBeEnabled();
+    fireEvent.click(submitButton);
+    await waitFor(() =>
+      expect(addIpTitleInterestMock).toHaveBeenCalledWith(
+        "ip-1",
+        expect.objectContaining({
+          partyName: "Acme Holdings Pvt Ltd",
+          evidenceReference: "deed:assignment-2026",
+        }),
+      ),
+    );
+  });
+
+  it("BUG-014 validates ObligationCard fields and per-row completion evidence inline", async () => {
+    listCompanyUsersMock.mockResolvedValue({
+      users: [
+        { membership_id: "member-1", full_name: "Priya Raghavan", email: "priya@example.com", role: "partner", membership_active: true, user_active: true },
+      ],
+    });
+    fetchIpDocketsMock.mockResolvedValue({
+      dockets: [{
+        ...activeDocket(),
+        related_right_obligations: [{
+          id: "obl-1",
+          title_interest_id: null,
+          obligation_type: "recordal",
+          title: "File assignment recordal",
+          owner_membership_id: "member-1",
+          due_on: "2026-10-01",
+          status: "open",
+          evidence_reference: "deed:1",
+          completion_evidence_reference: null,
+          completed_at: null,
+          created_at: "2026-08-01T00:00:00Z",
+          updated_at: "2026-08-01T00:00:00Z",
+        }],
+      }],
+      count: 1,
+    });
+
+    render(withClient(<IpDocketPage />));
+
+    const oblCard = await screen.findByTestId("ip-obligation-workspace");
+    const titleInput = within(oblCard).getByLabelText("Obligation");
+    const ownerSelect = within(oblCard).getByLabelText("Owner");
+    const evidenceInput = within(oblCard).getByLabelText("Obligation evidence");
+    const addButton = within(oblCard).getByRole("button", { name: "Add recordal obligation" });
+
+    await waitFor(() => expect(within(ownerSelect).getByRole("option", { name: /Priya Raghavan/ })).toBeInTheDocument());
+
+    fireEvent.change(titleInput, { target: { value: "123456" } });
+    expect(titleInput).toHaveAttribute("aria-invalid", "true");
+    expect(titleInput).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(evidenceInput, { target: { value: "@@@@" } });
+    expect(evidenceInput).toHaveAttribute("aria-invalid", "true");
+    expect(addButton).toBeDisabled();
+
+    // Per-row completion evidence validation
+    const completionInput = within(oblCard).getByLabelText("Completion evidence for File assignment recordal");
+    const completeButton = within(oblCard).getByRole("button", { name: "Complete" });
+    fireEvent.change(completionInput, { target: { value: "@@@@" } });
+    expect(completionInput).toHaveAttribute("aria-invalid", "true");
+    expect(completeButton).toBeDisabled();
+
+    fireEvent.change(completionInput, { target: { value: "  filing:tm-p-2026  " } });
+    expect(completeButton).toBeEnabled();
+    fireEvent.click(completeButton);
+    await waitFor(() =>
+      expect(completeIpRelatedRightObligationMock).toHaveBeenCalledWith({
+        docketId: "ip-1",
+        obligationId: "obl-1",
+        completionEvidenceReference: "filing:tm-p-2026",
+      }),
+    );
+
+    // Valid new obligation submission trims strings
+    fireEvent.change(titleInput, { target: { value: "  Record licence agreement  " } });
+    fireEvent.change(ownerSelect, { target: { value: "member-1" } });
+    fireEvent.change(evidenceInput, { target: { value: "  licence:exec-2026  " } });
+    expect(addButton).toBeEnabled();
+    fireEvent.click(addButton);
+    await waitFor(() =>
+      expect(addIpRelatedRightObligationMock).toHaveBeenCalledWith(
+        "ip-1",
+        expect.objectContaining({
+          title: "Record licence agreement",
+          ownerMembershipId: "member-1",
+          evidenceReference: "licence:exec-2026",
+        }),
+      ),
+    );
+  });
+
+  it("BUG-015 validates CostCard single-currency and multi-currency fields inline", async () => {
+    fetchIpDocketsMock.mockResolvedValue({ dockets: [activeDocket()], count: 1 });
+    render(withClient(<IpDocketPage />));
+
+    const costs = await screen.findByTestId("ip-cost-workspace");
+    const desc = within(costs).getByLabelText("Description");
+    const amount = within(costs).getByLabelText("Amount (INR)");
+    const evidence = within(costs).getByLabelText("Evidence reference");
+    const submit = within(costs).getByRole("button", { name: "Add cost evidence" });
+
+    fireEvent.change(desc, { target: { value: "@@@@####" } });
+    expect(desc).toHaveAttribute("aria-invalid", "true");
+    expect(desc).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(amount, { target: { value: "-500" } });
+    expect(amount).toHaveAttribute("aria-invalid", "true");
+    expect(amount).toHaveAccessibleDescription(/positive number/i);
+
+    fireEvent.change(amount, { target: { value: "0" } });
+    expect(amount).toHaveAccessibleDescription(/greater than zero/i);
+
+    fireEvent.change(amount, { target: { value: "abc" } });
+    expect(amount).toHaveAccessibleDescription(/positive number/i);
+
+    fireEvent.change(evidence, { target: { value: "@@@@" } });
+    expect(evidence).toHaveAttribute("aria-invalid", "true");
+    expect(submit).toBeDisabled();
+
+    // Fix single-currency fields and enable foreign currency conversion
+    fireEvent.change(desc, { target: { value: "Foreign associate search fee" } });
+    fireEvent.change(amount, { target: { value: "100.50" } });
+    fireEvent.change(evidence, { target: { value: "invoice:fa-2026-01" } });
+    expect(submit).toBeEnabled();
+
+    fireEvent.click(within(costs).getByLabelText("This cost was incurred in another currency"));
+    // Both default to INR -> distinct currency error shown immediately
+    const convertedCurrency = within(costs).getByLabelText("Converted currency");
+    expect(convertedCurrency).toHaveAttribute("aria-invalid", "true");
+    expect(convertedCurrency).toHaveAccessibleDescription("Converted currency must differ from original currency.");
+    expect(submit).toBeDisabled();
+
+    fireEvent.change(within(costs).getByLabelText("Original currency"), { target: { value: "USD" } });
+    const convertedAmount = within(costs).getByLabelText("Converted amount");
+    const fxRate = within(costs).getByLabelText("Exchange rate");
+    const fxSource = within(costs).getByLabelText("Rate source");
+    const fxDate = within(costs).getByLabelText("Conversion date");
+
+    fireEvent.change(convertedAmount, { target: { value: "0" } });
+    expect(convertedAmount).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(fxRate, { target: { value: "-1.5" } });
+    expect(fxRate).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(fxSource, { target: { value: "12345" } });
+    expect(fxSource).toHaveAttribute("aria-invalid", "true");
+    expect(submit).toBeDisabled();
+
+    fireEvent.change(convertedAmount, { target: { value: "8400.00" } });
+    fireEvent.change(fxRate, { target: { value: "83.5821" } });
+    fireEvent.change(fxSource, { target: { value: "RBI Reference Rate" } });
+    fireEvent.change(fxDate, { target: { value: "2026-08-30" } });
+    expect(submit).toBeEnabled();
+
+    fireEvent.click(submit);
+    await waitFor(() => expect(addIpCostItemMock).toHaveBeenCalledTimes(1));
+    expect(addIpCostItemMock).toHaveBeenCalledWith(
+      "ip-1",
+      expect.objectContaining({
+        description: "Foreign associate search fee",
+        amountMinor: 10050,
+        currency: "USD",
+        baseAmountMinor: 840000,
+        baseCurrency: "INR",
+        fxRate: "83.5821",
+        fxRateSource: "RBI Reference Rate",
+        fxConvertedAt: "2026-08-30T00:00:00.000Z",
+      }),
+    );
+  });
+
+  it("BUG-019 lists all 3 incidents, resets unsaved drafts when switching, and displays full saved details and action lists", async () => {
+    const incident1 = {
+      id: "inc-1",
+      matter_deadline_id: null,
+      severity: "high" as const,
+      summary: "Incident One — hearing notice delay",
+      impact_json: {},
+      evidence_snapshot_json: {},
+      preservation_manifest_sha256: "a".repeat(64),
+      defect_scope: "record_specific" as const,
+      defect_fingerprint_sha256: "b".repeat(64),
+      containment: "Manual diary check enabled",
+      correction_deadline_id: null,
+      status: "open" as const,
+      impact_scan_completed_at: null,
+      corrective_action: null,
+      root_cause: null,
+      preventive_action: null,
+      prevention_verified_at: null,
+      resolution_evidence_reference: null,
+      resolved_at: null,
+      verified_at: null,
+      version: 1,
+      created_at: "2026-08-10T00:00:00Z",
+      impacts: [],
+      actions: [{
+        id: "act-1",
+        action_type: "containment",
+        action_status: "completed" as const,
+        action_reference: "task:contain-1",
+        details: "Paused automated notice dispatch for review",
+        evidence_reference: "memo:contain-1",
+        recorded_by_membership_id: "membership-1",
+        recorded_at: "2026-08-10T02:00:00Z",
+      }],
+      notification_decisions: [],
+      kill_switches: [],
+    };
+    const incident2 = {
+      ...incident1,
+      id: "inc-2",
+      severity: "medium" as const,
+      summary: "Incident Two — holiday calendar mismatch",
+      defect_scope: "shared_rule" as const,
+      containment: null,
+      actions: [],
+    };
+    const incident3 = {
+      ...incident1,
+      id: "inc-3",
+      severity: "critical" as const,
+      summary: "Incident Three — verified platform defect",
+      defect_scope: "platform_wide" as const,
+      status: "verified" as const,
+      root_cause: "Outdated registry calendar feed",
+      corrective_action: "Recomputed affected deadlines manually",
+      preventive_action: "Added automated holiday checksum verification",
+      resolution_evidence_reference: "audit:resolution-3",
+      resolved_at: "2026-08-12T10:00:00Z",
+      verified_at: "2026-08-13T10:00:00Z",
+      actions: [{
+        id: "act-3",
+        action_type: "prevention",
+        action_status: "completed" as const,
+        action_reference: "pr:holiday-checksum",
+        details: "Deployed calendar verification check",
+        evidence_reference: "ci:build-99",
+        recorded_by_membership_id: "membership-1",
+        recorded_at: "2026-08-12T09:00:00Z",
+      }],
+      impacts: [{
+        id: "imp-3",
+        record_type: "trademark_application",
+        record_reference_sha256: "c".repeat(64),
+        relationship: "same holiday rule",
+        assessment: "affected" as const,
+        scan_method: "fingerprint",
+        evidence_reference: "scan:inc-3",
+        assessed_by_membership_id: "membership-1",
+        assessed_at: "2026-08-11T00:00:00Z",
+      }],
+      notification_decisions: [{
+        id: "notif-3",
+        recipient_type: "client" as const,
+        recipient_reference_sha256: "d".repeat(64),
+        decision: "notify" as const,
+        decision_version: 1,
+        rationale: "Client notified of adjusted filing date",
+        approval_evidence_reference: "partner:ok-3",
+        communication_reference: "email:sent-3",
+        decided_by_membership_id: "membership-1",
+        decided_at: "2026-08-11T12:00:00Z",
+      }],
+      kill_switches: [{
+        id: "ks-3",
+        feature_id: "deadline_automation",
+        status: "released" as const,
+        reason: "Paused during rule verification",
+        activation_evidence_reference: "stop:3",
+        release_reason: "Rule verified clean",
+        release_evidence_reference: "release:3",
+        version: 2,
+      }],
+    };
+    fetchIpDocketsMock.mockResolvedValue({
+      dockets: [{ ...activeDocket(), deadline_incidents: [incident1, incident2, incident3] }],
+      count: 1,
+    });
+
+    render(withClient(<IpDocketPage />));
+
+    const workspace = await screen.findByTestId("ip-incident-workspace");
+    const list = within(workspace).getByTestId("ip-incident-list");
+    expect(within(list).getByTestId("ip-incident-item-inc-1")).toBeVisible();
+    expect(within(list).getByTestId("ip-incident-item-inc-2")).toBeVisible();
+    expect(within(list).getByTestId("ip-incident-item-inc-3")).toBeVisible();
+
+    // Incident 1 is selected initially and renders its saved action
+    expect(within(workspace).getByTestId("ip-incident-actions-list")).toHaveTextContent("Paused automated notice dispatch for review");
+    expect(within(workspace).getByTestId("ip-incident-actions-list")).toHaveTextContent("task:contain-1");
+
+    // Enter unsaved draft text into Incident 1's Record Action form (including invalid check)
+    const refInput = within(workspace).getByLabelText("Action reference");
+    const detailsInput = within(workspace).getByLabelText("Action details");
+    const evInput = within(workspace).getByLabelText("Evidence reference");
+    fireEvent.change(detailsInput, { target: { value: "@@@@####" } });
+    expect(detailsInput).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(refInput, { target: { value: "draft:unsaved-inc-1" } });
+    fireEvent.change(detailsInput, { target: { value: "Unsaved draft notes for incident one" } });
+    fireEvent.change(evInput, { target: { value: "ev:unsaved-1" } });
+
+    // Switch to Incident 2 -> all draft inputs reset cleanly and empty actions copy displays
+    fireEvent.click(within(list).getByTestId("ip-incident-item-inc-2"));
+    expect(within(workspace).getByLabelText("Action reference")).toHaveValue("");
+    expect(within(workspace).getByLabelText("Action details")).toHaveValue("");
+    expect(within(workspace).getByLabelText("Evidence reference")).toHaveValue("");
+    expect(within(workspace).getByTestId("ip-incident-actions-list")).toHaveTextContent("No actions recorded for this incident yet.");
+
+    // Switch to Incident 3 (terminal) -> full saved resolution, actions, impacts, notifications, kill switches visible
+    fireEvent.click(within(list).getByTestId("ip-incident-item-inc-3"));
+    expect(within(workspace).getByTestId("ip-incident-resolution-details")).toHaveTextContent("Outdated registry calendar feed");
+    expect(within(workspace).getByTestId("ip-incident-resolution-details")).toHaveTextContent("Recomputed affected deadlines manually");
+    expect(within(workspace).getByTestId("ip-incident-resolution-details")).toHaveTextContent("audit:resolution-3");
+    expect(within(workspace).getByTestId("ip-incident-actions-list")).toHaveTextContent("Deployed calendar verification check");
+    expect(within(workspace).getByTestId("ip-incident-impacts-list")).toHaveTextContent("same holiday rule");
+    expect(within(workspace).getByTestId("ip-incident-notifications-list")).toHaveTextContent("Client notified of adjusted filing date");
+    expect(within(workspace).getByTestId("ip-incident-kill-switches-list")).toHaveTextContent("Paused during rule verification");
   });
 });

@@ -150,4 +150,82 @@ describe("Sourced patent party workspace", () => {
     await waitFor(() => expect(screen.queryByRole("form")).not.toBeInTheDocument());
     expect(mocks.create).toHaveBeenCalledOnce();
   });
+
+  it("BUG-024 validates party fields inline, strips blank address lines, and guides empty source selection", async () => {
+    mocks.sources.mockResolvedValue({ items: [], total: 0 });
+    const { open } = mount();
+    const addButton = await screen.findByRole("button", { name: "Add party" });
+    await waitFor(() => expect(addButton).toBeEnabled());
+    fireEvent.click(addButton);
+
+    const form = screen.getByRole("form", { name: "Add patent party" });
+    const sourceSelect = within(form).getByLabelText("Party source version");
+    await waitFor(() =>
+      expect(sourceSelect).toHaveAccessibleDescription(/No source documents are uploaded to this record yet/i),
+    );
+    expect(sourceSelect).toBeDisabled();
+    fireEvent.click(within(form).getByRole("button", { name: "Open Documents tab" }));
+    expect(open).toHaveBeenCalledOnce();
+
+    const nameInput = within(form).getByLabelText("Party name");
+    const addressInput = within(form).getByLabelText("Address lines");
+    const cityInput = within(form).getByLabelText("City");
+    const postalInput = within(form).getByLabelText("Postal code");
+    const countryInput = within(form).getByLabelText("Country code");
+    const fromInput = within(form).getByLabelText("Effective from");
+    const untilInput = within(form).getByLabelText("Effective until");
+    const reasonInput = within(form).getByLabelText("Party change reason");
+
+    fireEvent.change(nameInput, { target: { value: "123456" } });
+    expect(nameInput).toHaveAttribute("aria-invalid", "true");
+    expect(nameInput).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(addressInput, { target: { value: "   \n  \n" } });
+    expect(addressInput).toHaveAttribute("aria-invalid", "true");
+    expect(addressInput).toHaveAccessibleDescription(/At least one address line is required/i);
+
+    fireEvent.change(cityInput, { target: { value: "@@@@" } });
+    expect(cityInput).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(countryInput, { target: { value: "in" } });
+    expect(countryInput).toHaveValue("IN");
+    fireEvent.change(postalInput, { target: { value: "123" } });
+    expect(postalInput).toHaveAttribute("aria-invalid", "true");
+    expect(postalInput).toHaveAccessibleDescription(/6-digit Indian PIN code/i);
+
+    fireEvent.change(fromInput, { target: { value: "2026-09-10" } });
+    fireEvent.change(untilInput, { target: { value: "2026-09-01" } });
+    expect(untilInput).toHaveAttribute("min", "2026-09-10");
+    expect(untilInput).toHaveAttribute("aria-invalid", "true");
+    expect(untilInput).toHaveAccessibleDescription(/cannot be earlier than Effective from/i);
+
+    fireEvent.change(reasonInput, { target: { value: "short" } });
+    expect(reasonInput).toHaveAttribute("aria-invalid", "true");
+    expect(within(form).getByRole("button", { name: "Save party facts" })).toBeDisabled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("BUG-024 filters trailing blank address lines and trims blank optional region/postal to null on submit", async () => {
+    mount();
+    const form = await edit();
+    fireEvent.change(within(form).getByLabelText("Address lines"), { target: { value: "Line 1\n\nLine 2\n   " } });
+    fireEvent.change(within(form).getByLabelText("State or region"), { target: { value: "   " } });
+    fireEvent.change(within(form).getByLabelText("Postal code"), { target: { value: "   " } });
+    fireEvent.change(within(form).getByLabelText("Party change reason"), { target: { value: "Verified from signed assignment." } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save party facts" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(
+      family,
+      1,
+      expect.objectContaining({
+        address: expect.objectContaining({
+          address_lines: ["Line 1", "Line 2"],
+          region: null,
+          postal_code: null,
+        }),
+      }),
+      "Verified from signed assignment.",
+      party.id,
+      expect.any(String),
+    ));
+  });
 });

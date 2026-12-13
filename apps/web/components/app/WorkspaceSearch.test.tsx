@@ -627,4 +627,35 @@ describe("WorkspaceSearch", () => {
     fireEvent.keyDown(window, { key: "k" });
     expect(document.activeElement).not.toBe(box());
   });
+
+  it("keeps results open on scrollbar blur (null relatedTarget), does not preventDefault on container mousedown, and closes on outside pointerdown (BUG-005)", async () => {
+    const user = userEvent.setup();
+    render(
+      <div>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <WorkspaceSearch />
+        </QueryClientProvider>
+        <button type="button">Outside target</button>
+      </div>,
+    );
+
+    await user.type(box(), "rao");
+    const panel = await settled("rao");
+
+    const mouseDownEvent = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    panel.dispatchEvent(mouseDownEvent);
+    expect(mouseDownEvent.defaultPrevented).toBe(false);
+
+    fireEvent.blur(box(), { relatedTarget: null });
+    expect(screen.getByTestId("workspace-search-results")).toBeVisible();
+
+    const outside = screen.getByRole("button", { name: "Outside target" });
+    fireEvent.pointerDown(outside);
+    expect(screen.queryByTestId("workspace-search-results")).toBeNull();
+
+    fireEvent.focus(box());
+    expect(await screen.findByTestId("workspace-search-results")).toBeVisible();
+    fireEvent.blur(box(), { relatedTarget: outside });
+    expect(screen.queryByTestId("workspace-search-results")).toBeNull();
+  });
 });

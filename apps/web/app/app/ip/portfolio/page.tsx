@@ -18,7 +18,7 @@ import {
   Upload,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -77,6 +77,7 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
+import { dateOrderError } from "@/lib/field-validation";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { exportColumns, phaseLabel, portfolioStatus, recordStatusLabel, sourceStatusIsAhead } from "@/lib/ip/portfolio-status";
 import { codeLabel } from "@/lib/display-labels";
@@ -172,6 +173,24 @@ export default function IpPortfolioPage() {
   const [exportPreview, setExportPreview] = useState<Awaited<
     ReturnType<typeof previewIpPortfolioExport>
   > | null>(null);
+  // BUG-018: track only exports queued/retried during this session so completed
+  // jobs auto-download once while pre-existing completed history stays passive.
+  const [pendingAutoDownloadIds, setPendingAutoDownloadIds] = useState<string[]>([]);
+  const triggeredDownloadIdsRef = useRef<Set<string>>(new Set());
+
+  const appDateRangeError = dateOrderError(
+    filters.application_date_from,
+    filters.application_date_to,
+    "Application Date from",
+    "Application Date to",
+  );
+  const renewalDateRangeError = dateOrderError(
+    filters.renewal_due_from,
+    filters.renewal_due_to,
+    "Renewal Due Date from",
+    "Renewal Due Date to",
+  );
+  const hasDateRangeError = Boolean(appDateRangeError || renewalDateRangeError);
 
   const listing = useInfiniteQuery({
     queryKey: ["ip", "portfolio", filters],
@@ -183,7 +202,7 @@ export default function IpPortfolioPage() {
         include_total: pageParam == null,
       }),
     getNextPageParam: (lastPage) => lastPage.next_cursor,
-    enabled: canView && viewMode !== "tracker",
+    enabled: canView && viewMode !== "tracker" && !hasDateRangeError,
   });
   const familyListing = useInfiniteQuery({
     queryKey: ["ip", "portfolio", "families", familyGrouping, filters],
@@ -195,7 +214,7 @@ export default function IpPortfolioPage() {
         cursor: pageParam,
       }),
     getNextPageParam: (lastPage) => lastPage.next_cursor,
-    enabled: canView && viewMode === "families",
+    enabled: canView && viewMode === "families" && !hasDateRangeError,
   });
   const savedViews = useQuery({
     queryKey: ["ip", "portfolio", "views"],
@@ -207,10 +226,36 @@ export default function IpPortfolioPage() {
     queryFn: listIpPortfolioExports,
     enabled: canView,
     refetchInterval: (query) =>
-      query.state.data?.jobs.some((job) => job.status === "pending" || job.status === "running")
+      pendingAutoDownloadIds.length > 0
+      || query.state.data?.jobs.some((job) => job.status === "pending" || job.status === "running")
         ? 1500
         : false,
   });
+
+  useEffect(() => {
+    if (pendingAutoDownloadIds.length === 0) return;
+    const jobs = exports.data?.jobs ?? [];
+    for (const id of pendingAutoDownloadIds) {
+      const job = jobs.find((candidate) => candidate.id === id);
+      if (!job) continue;
+      if (job.status === "completed" && job.download_ready) {
+        if (triggeredDownloadIdsRef.current.has(id)) continue;
+        triggeredDownloadIdsRef.current.add(id);
+        setPendingAutoDownloadIds((current) => current.filter((item) => item !== id));
+        void downloadIpPortfolioExport(id)
+          .then((blob) => {
+            saveBlob(blob, `trademark-portfolio-${id}.csv`);
+            toast.success("Portfolio export downloaded.");
+          })
+          .catch((error) => {
+            toast.error(apiErrorMessage(error, "Could not download the portfolio export."));
+          });
+      } else if (job.status === "failed") {
+        setPendingAutoDownloadIds((current) => current.filter((item) => item !== id));
+        toast.error(job.error || "Portfolio export failed.");
+      }
+    }
+  }, [exports.data?.jobs, pendingAutoDownloadIds]);
   const rows = useMemo(
     () => listing.data?.pages.flatMap((page) => page.rows) ?? [],
     [listing.data],
@@ -273,9 +318,13 @@ export default function IpPortfolioPage() {
         previewToken: exportPreview.preview_token,
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (job) => {
       toast.success("Portfolio export queued.");
       setExportPreview(null);
+      if (job?.id) {
+        triggeredDownloadIdsRef.current.delete(job.id);
+        setPendingAutoDownloadIds((current) => (current.includes(job.id) ? current : [...current, job.id]));
+      }
       await queryClient.invalidateQueries({ queryKey: ["ip", "portfolio", "exports"] });
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not queue the export.")),
@@ -283,8 +332,12 @@ export default function IpPortfolioPage() {
 
   const retryExport = useMutation({
     mutationFn: retryIpPortfolioExport,
-    onSuccess: async () => {
+    onSuccess: async (job) => {
       toast.success("Portfolio export requeued.");
+      if (job?.id) {
+        triggeredDownloadIdsRef.current.delete(job.id);
+        setPendingAutoDownloadIds((current) => (current.includes(job.id) ? current : [...current, job.id]));
+      }
       await queryClient.invalidateQueries({ queryKey: ["ip", "portfolio", "exports"] });
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not retry the export.")),
@@ -402,6 +455,17 @@ export default function IpPortfolioPage() {
           </>
         }
       />
+
+      {pendingAutoDownloadIds.length > 0 ? (
+        <div
+          role="status"
+          data-testid="ip-portfolio-export-pending"
+          className="flex min-w-0 items-center gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-sm text-[var(--color-ink)]"
+        >
+          <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-[var(--color-brand-600)]" aria-hidden />
+          <span>Preparing your Trademark Portfolio export — download will start automatically when ready...</span>
+        </div>
+      ) : null}
 
       {viewMode !== "tracker" ? <section aria-label="Portfolio controls" className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-end gap-3">
@@ -552,15 +616,27 @@ export default function IpPortfolioPage() {
                 }
               />
               {([
-                ["application_date_from", "Application Date from"],
-                ["application_date_to", "Application Date to"],
-                ["renewal_due_from", "Renewal Due Date from"],
-                ["renewal_due_to", "Renewal Due Date to"],
-              ] as const).map(([key, label]) => <div key={key} className="min-w-0 space-y-1.5">
+                ["application_date_from", "Application Date from", undefined, false],
+                ["application_date_to", "Application Date to", filters.application_date_from || undefined, Boolean(appDateRangeError)],
+                ["renewal_due_from", "Renewal Due Date from", undefined, false],
+                ["renewal_due_to", "Renewal Due Date to", filters.renewal_due_from || undefined, Boolean(renewalDateRangeError)],
+              ] as const).map(([key, label, minDate, invalid]) => <div key={key} className="min-w-0 space-y-1.5">
                 <Label htmlFor={`portfolio-${key}`}>{label}</Label>
-                <Input id={`portfolio-${key}`} type="date" value={filters[key] ?? ""}
-                  onChange={(event) => setFilters((current) => ({ ...current, [key]: event.target.value || null }))} />
+                <Input
+                  id={`portfolio-${key}`}
+                  type="date"
+                  min={minDate}
+                  value={filters[key] ?? ""}
+                  aria-invalid={invalid || undefined}
+                  onChange={(event) => setFilters((current) => ({ ...current, [key]: event.target.value || null }))}
+                />
               </div>)}
+              {appDateRangeError ? (
+                <p role="alert" className="text-xs text-[var(--color-danger-500)]">{appDateRangeError}</p>
+              ) : null}
+              {renewalDateRangeError ? (
+                <p role="alert" className="text-xs text-[var(--color-danger-500)]">{renewalDateRangeError}</p>
+              ) : null}
               <FilterSelect
                 label="Registry freshness"
                 value={first(filters.registry_sync_state)}

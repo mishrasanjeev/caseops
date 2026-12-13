@@ -1,14 +1,33 @@
-"""Shared current docket, mark and identifier search without version-history scans."""
+"""Shared current docket, mark, identifier, and party search without version-history scans."""
 
 from sqlalchemy import and_, func, or_, select
 
-from caseops_api.db.models import IpAsset, IpDocketRecord, IpIdentifier, TrademarkApplication
+from caseops_api.db.models import (
+    IpAsset,
+    IpDocketRecord,
+    IpIdentifier,
+    IpPartyAndRole,
+    TrademarkApplication,
+    TrademarkInternationalRegistration,
+)
 from caseops_api.services.ip_identifier_rules import normalize_ip_identifier
 
 
 def portfolio_target_search_predicate(*, company_id, query):
-    like = f"%{query.strip().lower()}%"
+    cleaned = query.strip()
+    like = f"%{cleaned.lower()}%"
+    normalized_query = normalize_ip_identifier(cleaned)
     mark_match = (
+        select(IpAsset.id)
+        .where(
+            IpAsset.company_id == company_id,
+            IpAsset.docket_id == IpDocketRecord.id,
+            func.lower(IpAsset.title).like(like),
+        )
+        .correlate(IpDocketRecord)
+        .exists()
+    )
+    app_mark_match = (
         select(TrademarkApplication.id)
         .join(
             IpAsset,
@@ -22,6 +41,14 @@ def portfolio_target_search_predicate(*, company_id, query):
         .correlate(IpDocketRecord)
         .exists()
     )
+    identifier_condition = (
+        or_(
+            IpIdentifier.normalized_value.like(f"%{normalized_query}%"),
+            func.lower(IpIdentifier.raw_value).like(like),
+        )
+        if normalized_query
+        else func.lower(IpIdentifier.raw_value).like(like)
+    )
     identifier_match = (
         select(IpIdentifier.id)
         .where(
@@ -29,9 +56,41 @@ def portfolio_target_search_predicate(*, company_id, query):
             IpIdentifier.docket_id == IpDocketRecord.id,
             IpIdentifier.effective_until.is_(None),
             IpIdentifier.superseded_by_identifier_id.is_(None),
-            IpIdentifier.normalized_value == normalize_ip_identifier(query),
+            identifier_condition,
         )
         .correlate(IpDocketRecord)
         .exists()
     )
-    return or_(func.lower(IpDocketRecord.title).like(like), mark_match, identifier_match)
+    party_match = (
+        select(IpPartyAndRole.id)
+        .where(
+            IpPartyAndRole.company_id == company_id,
+            IpPartyAndRole.docket_id == IpDocketRecord.id,
+            IpPartyAndRole.effective_until.is_(None),
+            func.lower(IpPartyAndRole.party_name).like(like),
+        )
+        .correlate(IpDocketRecord)
+        .exists()
+    )
+    international_match = (
+        select(TrademarkInternationalRegistration.id)
+        .where(
+            TrademarkInternationalRegistration.company_id == company_id,
+            TrademarkInternationalRegistration.docket_id == IpDocketRecord.id,
+            or_(
+                func.lower(TrademarkInternationalRegistration.holder_name).like(like),
+                func.lower(TrademarkInternationalRegistration.mark_name).like(like),
+            ),
+        )
+        .correlate(IpDocketRecord)
+        .exists()
+    )
+    return or_(
+        func.lower(IpDocketRecord.title).like(like),
+        func.lower(func.coalesce(IpDocketRecord.primary_identifier, "")).like(like),
+        mark_match,
+        app_mark_match,
+        identifier_match,
+        party_match,
+        international_match,
+    )

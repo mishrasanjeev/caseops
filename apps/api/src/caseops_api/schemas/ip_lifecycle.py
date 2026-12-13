@@ -3,7 +3,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from caseops_api.services.field_validation import (
+    validate_evidence_reference,
+    validate_meaningful_text,
+)
 
 IpEventKind = Literal[
     "filing",
@@ -187,8 +192,69 @@ class IpLifecycleTransitionRequest(BaseModel):
     client_report_handling: Literal["retain", "exclude", "successor"] = "retain"
     linked_matter_handling: Literal["retain", "reviewed", "not_linked"] = "retain"
 
+    @field_validator("reason", "outcome", "source", "evidence_ref", mode="before")
+    @classmethod
+    def strip_text_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("outcome")
+    @classmethod
+    def validate_outcome(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Outcome",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("source")
+    @classmethod
+    def validate_source(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Source",
+            required=True,
+            min_length=2,
+            max_length=80,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("evidence_ref")
+    @classmethod
+    def validate_evidence_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Evidence reference",
+            required=True,
+            min_length=2,
+            max_length=512,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
     @model_validator(mode="after")
     def validate_transition_contract(self) -> IpLifecycleTransitionRequest:
+        if self.effective_at.utcoffset() is None:
+            raise ValueError("Lifecycle transition time must include a timezone.")
         if self.to_status == "transferred" and self.successor_docket_id is None:
             raise ValueError("A transferred docket requires a successor docket.")
         if self.to_status != "transferred" and self.successor_docket_id is not None:

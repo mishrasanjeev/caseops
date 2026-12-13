@@ -206,7 +206,7 @@ export function SidebarBody({
   return (
     <>
       <div className="flex h-13 shrink-0 items-center border-b border-[var(--color-side-line)] px-4">
-        <Logo onInk />
+        <Logo onInk interactive={false} />
       </div>
       {/* min-h-0 lets the nav shrink inside the fixed-height column so it,
           not the page, scrolls; overscroll-contain stops a scroll that

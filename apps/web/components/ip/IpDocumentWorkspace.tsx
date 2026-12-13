@@ -40,11 +40,118 @@ import {
 } from "@/lib/api/endpoints";
 import { todayLocalDateInput } from "@/lib/dates";
 import { apiErrorMessage, apiValidationIssues, isApiErrorShape } from "@/lib/api/config";
+import {
+  addressTextError,
+  ipIdentifierError,
+  meaningfulTextError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 import { useSession } from "@/lib/use-session";
 import { internalAppHref } from "@/lib/safe-href";
 
 const TAXONOMY_STATUS_ID = "ip-document-taxonomy-status";
 const UPLOAD_REQUIREMENTS_ID = "ip-document-upload-requirements";
+const BULK_REQUIREMENTS_ID = "ip-document-bulk-requirements";
+const ALLOWED_DOCUMENT_EXTENSIONS = new Set(["pdf", "docx", "doc", "txt", "png", "jpg", "jpeg"]);
+const DOCUMENT_ACCEPT = ".pdf,.docx,.doc,.txt,.png,.jpg,.jpeg";
+const MAX_DOCUMENT_BYTES = 50 * 1024 * 1024;
+const MAX_EXISTING_NAMES_PREVIEW = 500;
+const MAX_ALIAS_LENGTH = 160;
+const EDITABLE_DOCUMENT_STATES = new Set<IpDocumentState>(["draft", "review", "rejected"]);
+const ERROR_CLASS = "mt-1 break-words text-xs text-[var(--color-danger-text)]";
+
+function documentFileError(file: File | null): string | null {
+  if (!file) return null;
+  const parts = file.name.split(".");
+  const ext = parts.length > 1 ? (parts.pop() ?? "").toLowerCase() : "";
+  if (!ext || !ALLOWED_DOCUMENT_EXTENSIONS.has(ext)) {
+    return "Unsupported file type. Upload a PDF, DOCX, DOC, TXT, PNG, JPG, or JPEG file.";
+  }
+  if (file.size <= 0) {
+    return "File is empty. Choose a non-empty file.";
+  }
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    return "File exceeds the 50 MB limit.";
+  }
+  return null;
+}
+
+function optionalTextFieldError(value: string, label: string, maxLength: number): string | null {
+  if (value.length === 0) return null;
+  if (!value.trim()) return `${label} cannot be blank or spaces only.`;
+  return meaningfulTextError(value, label, { required: false, minLength: 2, maxLength });
+}
+
+function optionalMarkFieldError(value: string, label: string): string | null {
+  if (value.length === 0) return null;
+  if (!value.trim()) return `${label} cannot be blank or spaces only.`;
+  return addressTextError(value, label, { required: false, maxLength: 160 });
+}
+
+function documentDateFieldError(value: string): string | null {
+  if (!value.trim()) return null;
+  const calendarErr = validCalendarDateError(value, "Document date");
+  if (calendarErr) return calendarErr;
+  const year = Number(value.slice(0, 4));
+  if (year < 1800 || year > 2100) {
+    return "Document date year must be between 1800 and 2100.";
+  }
+  return null;
+}
+
+function normalizeAliasKey(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s_\-/]+/g, " ");
+}
+
+function validateAliasEntries(rawText: string): { aliases: string[]; errors: string[] } {
+  if (!rawText) return { aliases: [], errors: [] };
+  const rawTokens = rawText.split(/\r?\n|,/);
+  const aliases: string[] = [];
+  const errors: string[] = [];
+  const seen = new Map<string, string>();
+  let hasEmptyBetweenCommas = false;
+
+  for (const raw of rawTokens) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (raw.length > 0 && rawText.trim().length === 0) {
+        hasEmptyBetweenCommas = true;
+      }
+      continue;
+    }
+    aliases.push(trimmed);
+    const label = `Alias "${trimmed.slice(0, 40)}"`;
+    const textErr = meaningfulTextError(trimmed, label, {
+      required: true,
+      minLength: 2,
+      maxLength: MAX_ALIAS_LENGTH,
+    });
+    if (textErr) {
+      errors.push(textErr);
+      continue;
+    }
+    const normalized = normalizeAliasKey(trimmed);
+    const prior = seen.get(normalized);
+    if (prior) {
+      errors.push(`Duplicate alias "${trimmed}" conflicts with "${prior}" in this list.`);
+    } else {
+      seen.set(normalized, trimmed);
+    }
+  }
+
+  if (aliases.length === 0 && (rawText.length > 0 || hasEmptyBetweenCommas)) {
+    errors.push("Enter at least one valid alias name.");
+  }
+  return { aliases, errors };
+}
+
+function isDocumentEditable(document: IpDocument): boolean {
+  const version = document.versions[0];
+  if (!version) return false;
+  const retiredAt = (document as { retired_at?: string | null }).retired_at;
+  if (document.retirement || retiredAt || document.read_only_reason) return false;
+  return EDITABLE_DOCUMENT_STATES.has(version.state);
+}
 
 function formatList(items: string[]): string {
   if (items.length <= 1) return items.join("");
@@ -86,7 +193,9 @@ export function IpDocumentWorkspace({
   canConfigure: boolean;
 }) {
   const queryClient = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [clientCode, setClientCode] = useState("");
   const [mark, setMark] = useState("");
@@ -103,6 +212,7 @@ export function IpDocumentWorkspace({
   >(assetType === "Patent" ? "restricted" : "internal");
   const [isPrivileged, setIsPrivileged] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [focusedDocumentId, setFocusedDocumentId] = useState<string | null>(null);
   const [bulkTaxonomy, setBulkTaxonomy] = useState("");
   const [bulkPreview, setBulkPreview] = useState<IpDocumentBulkPreview | null>(null);
   const [bulkItems, setBulkItems] = useState<IpDocumentBulkItem[]>([]);
@@ -141,6 +251,42 @@ export function IpDocumentWorkspace({
       ) ?? [],
     [documents.data],
   );
+  const editableDocuments = useMemo(
+    () => currentDocuments.filter(isDocumentEditable),
+    [currentDocuments],
+  );
+  const editableIdSet = useMemo(
+    () => new Set(editableDocuments.map((document) => document.id)),
+    [editableDocuments],
+  );
+  const selectedDocument = useMemo(
+    () => editableDocuments.find((document) => document.id === focusedDocumentId) ?? null,
+    [editableDocuments, focusedDocumentId],
+  );
+  const focusedLockedDocument = useMemo(
+    () =>
+      focusedDocumentId && !selectedDocument
+        ? currentDocuments.find((document) => document.id === focusedDocumentId) ?? null
+        : null,
+    [currentDocuments, focusedDocumentId, selectedDocument],
+  );
+  // Keep selectedIds pruned to still-editable documents so stale IDs never send items: [].
+  useEffect(() => {
+    setSelectedIds((current) => {
+      const next = current.filter((id) => editableIdSet.has(id));
+      return next.length === current.length ? current : next;
+    });
+    setFocusedDocumentId((current) =>
+      current && currentDocuments.some((doc) => doc.id === current) ? current : null,
+    );
+  }, [currentDocuments, editableIdSet]);
+
+  const effectiveSelectedIds = useMemo(() => {
+    const checked = selectedIds.filter((id) => editableIdSet.has(id));
+    if (checked.length > 0) return checked;
+    return selectedDocument ? [selectedDocument.id] : [];
+  }, [editableIdSet, selectedDocument, selectedIds]);
+
   const taxonomy = useQuery({
     queryKey: ["ip", "document-taxonomy"],
     queryFn: fetchIpDocumentTaxonomy,
@@ -160,7 +306,7 @@ export function IpDocumentWorkspace({
   const bulkTaxonomyKey = activeTaxonomyKeys.has(bulkTaxonomy) ? bulkTaxonomy : "";
   const taxonomyReady = activeTaxonomy.length > 0;
   const taxonomyDescription = taxonomyReady ? undefined : TAXONOMY_STATUS_ID;
-  const showsBulk = currentDocuments.length > 1 && canManage;
+  const showsBulk = currentDocuments.length > 0 && canManage;
   const showsTaxonomyStatus = !taxonomyReady && (canUpload || canConfigure || showsBulk);
   const existingDisplayNames = useMemo(
     () =>
@@ -169,20 +315,53 @@ export function IpDocumentWorkspace({
         .sort((left, right) => left.localeCompare(right)),
     [documents.data],
   );
+  const boundedExistingNames = useMemo(
+    () => existingDisplayNames.slice(0, MAX_EXISTING_NAMES_PREVIEW),
+    [existingDisplayNames],
+  );
+
+  // Clear stale bulk preview whenever target classification or selection changes (BUG-011).
+  const bulkSelectionKey = `${bulkTaxonomyKey}::${effectiveSelectedIds.join(",")}`;
+  useEffect(() => {
+    setBulkPreview(null);
+    setBulkItems([]);
+  }, [bulkSelectionKey]);
+
+  const markFieldLabel = assetType === "Patent" ? "Invention" : "Mark";
+  const titleFieldError = optionalTextFieldError(title, "Title", 255);
+  const clientCodeError = ipIdentifierError(clientCode, "Client code", { required: false, maxLength: 80 });
+  const markError = optionalMarkFieldError(mark, markFieldLabel);
+  const jurisdictionError = optionalTextFieldError(jurisdiction, "Jurisdiction", 80);
+  const applicationNoError = ipIdentifierError(applicationNo, "Application number", { required: false, maxLength: 120 });
+  const proceedingTypeError = optionalTextFieldError(proceedingType, "Proceeding type", 80);
+  const proceedingNoError = ipIdentifierError(proceedingNo, "Proceeding number", { required: false, maxLength: 120 });
+  const documentDateError = documentDateFieldError(documentDate);
+  const hasUploadValidationErrors = Boolean(
+    fileError
+    || titleFieldError
+    || clientCodeError
+    || markError
+    || jurisdictionError
+    || applicationNoError
+    || proceedingTypeError
+    || proceedingNoError
+    || documentDateError,
+  );
+
   const currentPreviewKey = JSON.stringify([
     assetType,
     file?.name ?? "",
     file?.size ?? 0,
     file?.lastModified ?? 0,
-    clientCode,
-    mark,
-    jurisdiction,
-    applicationNo,
-    proceedingType,
-    proceedingNo,
+    clientCode.trim(),
+    mark.trim(),
+    jurisdiction.trim(),
+    applicationNo.trim(),
+    proceedingType.trim(),
+    proceedingNo.trim(),
     documentTaxonomyKey,
     documentDate,
-    ...existingDisplayNames,
+    ...boundedExistingNames,
   ]);
   const hasCurrentPreview = namePreview?.inputKey === currentPreviewKey;
   // The conflict check compares against every existing name, so a preview
@@ -195,21 +374,37 @@ export function IpDocumentWorkspace({
   ].filter((value): value is string => value !== null);
   const uploadHint = !taxonomyReady
     ? null
-    : uploadRequirements.length
-      ? `Choose ${formatList(uploadRequirements)} before upload.`
-      : documents.isError
-        ? "Existing document names did not load. Retry the document list before the name preview."
-        : !existingNamesLoaded
-          ? "Loading existing document names before the name preview."
-          : !hasCurrentPreview
-            ? "Preview the controlled name before upload."
-            : null;
+    : hasUploadValidationErrors
+      ? "Fix the highlighted upload fields before previewing or uploading."
+      : uploadRequirements.length
+        ? `Choose ${formatList(uploadRequirements)} before upload.`
+        : documents.isError
+          ? "Existing document names did not load. Retry the document list before the name preview."
+          : !existingNamesLoaded
+            ? "Loading existing document names before the name preview."
+            : !hasCurrentPreview
+              ? "Preview the controlled name before upload."
+              : null;
   const uploadDescription =
     taxonomyDescription ?? (uploadHint ? UPLOAD_REQUIREMENTS_ID : undefined);
-  const aliases = aliasText
-    .split(/\r?\n|,/)
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const { aliases, errors: aliasValidationErrors } = useMemo(
+    () => validateAliasEntries(aliasText),
+    [aliasText],
+  );
+  const bulkHint = !taxonomyReady
+    ? null
+    : editableDocuments.length === 0
+      ? "No editable documents are available for bulk reclassification (approved, filed, served, and accepted documents are locked)."
+      : effectiveSelectedIds.length === 0 && !bulkTaxonomyKey
+        ? "Select at least one editable document below (or click an editable document card) and choose a classification."
+        : effectiveSelectedIds.length === 0
+          ? focusedLockedDocument
+            ? "The opened document is locked. Check one or more editable draft/review documents below to reclassify."
+            : "Select at least one editable document below (or click Select all editable) to preview bulk changes."
+          : !bulkTaxonomyKey
+            ? "Choose a new classification to preview rename and classification."
+            : null;
+  const bulkDescription = taxonomyDescription ?? (bulkHint ? BULK_REQUIREMENTS_ID : undefined);
 
   useEffect(() => {
     // A new deep link chooses its record; the user's own choice is otherwise kept.
@@ -222,21 +417,22 @@ export function IpDocumentWorkspace({
   const upload = useMutation({
     mutationFn: () => {
       if (!file || !docketId) throw new Error("Choose a file and linked docket.");
+      if (hasUploadValidationErrors) throw new Error("Fix the highlighted upload fields before uploading.");
       if (!documentTaxonomyKey) throw new Error("Choose a classification.");
       if (!hasCurrentPreview) throw new Error("Preview the controlled name before upload.");
       return uploadIpDocument({
         assetType,
         file,
         taxonomyKey: documentTaxonomyKey,
-        title,
+        title: title.trim(),
         confidentiality,
         isPrivileged,
-        clientCode,
-        mark,
-        jurisdiction,
-        applicationNo,
-        proceedingType,
-        proceedingNo,
+        clientCode: clientCode.trim(),
+        mark: mark.trim(),
+        jurisdiction: jurisdiction.trim(),
+        applicationNo: applicationNo.trim(),
+        proceedingType: proceedingType.trim(),
+        proceedingNo: proceedingNo.trim(),
         documentDate,
         docketId,
       });
@@ -252,6 +448,8 @@ export function IpDocumentWorkspace({
         return;
       }
       setFile(null);
+      setFileError(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       setTitle("");
       setNamePreview(null);
       toast.success("Document uploaded; immutable original and processing evidence retained.");
@@ -261,22 +459,23 @@ export function IpDocumentWorkspace({
   });
   const previewName = useMutation({
     mutationFn: async (inputKey: string) => {
-      if (!file) throw new Error("Choose a file before previewing its controlled name.");
+      if (!file || !docketId) throw new Error("Choose a file and linked docket before previewing its controlled name.");
+      if (hasUploadValidationErrors) throw new Error("Fix the highlighted fields before previewing.");
       if (!documentTaxonomyKey) throw new Error("Choose a classification.");
       const extension = file.name.includes(".") ? (file.name.split(".").pop() ?? "") : "";
       const result = await previewIpDocumentName({
         assetType,
-        clientCode,
-        mark,
-        jurisdiction,
-        applicationNo,
-        proceedingType,
-        proceedingNo,
+        clientCode: clientCode.trim(),
+        mark: mark.trim(),
+        jurisdiction: jurisdiction.trim(),
+        applicationNo: applicationNo.trim(),
+        proceedingType: proceedingType.trim(),
+        proceedingNo: proceedingNo.trim(),
         taxonomyKey: documentTaxonomyKey,
         documentDate,
         version: 1,
         extension,
-        existingNames: existingDisplayNames,
+        existingNames: boundedExistingNames,
       });
       return { ...result, inputKey };
     },
@@ -375,14 +574,15 @@ export function IpDocumentWorkspace({
   const previewBulk = useMutation({
     mutationFn: async () => {
       if (!bulkTaxonomyKey) throw new Error("Choose the new classification.");
-      const chosen = currentDocuments.filter((row) => selectedIds.includes(row.id));
+      const chosen = editableDocuments.filter((row) => effectiveSelectedIds.includes(row.id));
+      if (chosen.length === 0) throw new Error("Select at least one editable document.");
       const items: IpDocumentBulkItem[] = chosen.map((row) => ({
         document_id: row.id,
         expected_current_version: row.current_version,
         expected_taxonomy_key: row.taxonomy_key,
         taxonomy_key: bulkTaxonomyKey,
         naming: {
-          client_code: clientCode || null,
+          client_code: clientCode.trim() || null,
           asset_type: assetType,
           document_type: bulkTaxonomyKey,
           document_date: todayLocalDateInput(),
@@ -403,7 +603,9 @@ export function IpDocumentWorkspace({
     },
     onSuccess: async () => {
       setBulkPreview(null);
+      setBulkItems([]);
       setSelectedIds([]);
+      setFocusedDocumentId(null);
       toast.success("Previewed classification and rename changes applied atomically.");
       await refresh();
     },
@@ -440,79 +642,141 @@ export function IpDocumentWorkspace({
         ) : null}
         {canUpload ? (
           <form
+            noValidate
             className="grid min-w-0 gap-3 rounded-lg border border-[var(--color-line)] p-4 md:grid-cols-2"
             onSubmit={(event) => {
               event.preventDefault();
-              upload.mutate();
+              if (!hasUploadValidationErrors) upload.mutate();
             }}
           >
             <div className="min-w-0 md:col-span-2">
               <Label htmlFor="ip-document-file">Original file</Label>
               <Input
+                ref={fileInputRef}
                 id="ip-document-file"
                 type="file"
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                accept={DOCUMENT_ACCEPT}
+                aria-invalid={fileError ? true : undefined}
+                aria-describedby={fileError ? "ip-document-file-error" : "ip-document-file-help"}
+                onChange={(event) => {
+                  const chosenFile = event.target.files?.[0] ?? null;
+                  const err = documentFileError(chosenFile);
+                  if (err) {
+                    setFile(null);
+                    setFileError(err);
+                    setNamePreview(null);
+                  } else {
+                    setFile(chosenFile);
+                    setFileError(null);
+                  }
+                }}
               />
-              <p className="mt-1 text-xs text-[var(--color-mute)]">
-                Original name and bytes remain immutable; the controlled display name is separate.
+              <p id="ip-document-file-help" className="mt-1 text-xs text-[var(--color-mute)]">
+                Accepted formats: PDF, DOCX, DOC, TXT, PNG, JPG, JPEG (up to 50 MB). Original name and bytes remain immutable; the controlled display name is separate.
               </p>
+              {fileError ? (
+                <p id="ip-document-file-error" role="alert" className={ERROR_CLASS}>
+                  {fileError}
+                </p>
+              ) : null}
             </div>
             <div className="min-w-0">
               <Label htmlFor="ip-document-title">Title</Label>
-              <Input id="ip-document-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+              <Input
+                id="ip-document-title"
+                maxLength={255}
+                value={title}
+                aria-invalid={titleFieldError ? true : undefined}
+                aria-describedby={titleFieldError ? "ip-document-title-error" : undefined}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              {titleFieldError ? <p id="ip-document-title-error" className={ERROR_CLASS}>{titleFieldError}</p> : null}
             </div>
             <div className="min-w-0">
               <Label htmlFor="ip-document-client">Client code</Label>
               <Input
                 id="ip-document-client"
+                maxLength={80}
                 value={clientCode}
+                aria-invalid={clientCodeError ? true : undefined}
+                aria-describedby={clientCodeError ? "ip-document-client-error" : undefined}
                 onChange={(e) => setClientCode(e.target.value)}
               />
+              {clientCodeError ? <p id="ip-document-client-error" className={ERROR_CLASS}>{clientCodeError}</p> : null}
             </div>
             <div className="min-w-0">
-              <Label htmlFor="ip-document-mark">{assetType === "Patent" ? "Invention" : "Mark"}</Label>
-              <Input id="ip-document-mark" value={mark} onChange={(e) => setMark(e.target.value)} />
+              <Label htmlFor="ip-document-mark">{markFieldLabel}</Label>
+              <Input
+                id="ip-document-mark"
+                maxLength={160}
+                value={mark}
+                aria-invalid={markError ? true : undefined}
+                aria-describedby={markError ? "ip-document-mark-error" : undefined}
+                onChange={(e) => setMark(e.target.value)}
+              />
+              {markError ? <p id="ip-document-mark-error" className={ERROR_CLASS}>{markError}</p> : null}
             </div>
             <div className="min-w-0">
               <Label htmlFor="ip-document-jurisdiction">Jurisdiction</Label>
               <Input
                 id="ip-document-jurisdiction"
+                maxLength={80}
                 value={jurisdiction}
+                aria-invalid={jurisdictionError ? true : undefined}
+                aria-describedby={jurisdictionError ? "ip-document-jurisdiction-error" : undefined}
                 onChange={(e) => setJurisdiction(e.target.value)}
               />
+              {jurisdictionError ? <p id="ip-document-jurisdiction-error" className={ERROR_CLASS}>{jurisdictionError}</p> : null}
             </div>
             <div className="min-w-0">
               <Label htmlFor="ip-document-application">Application number</Label>
               <Input
                 id="ip-document-application"
+                maxLength={120}
                 value={applicationNo}
+                aria-invalid={applicationNoError ? true : undefined}
+                aria-describedby={applicationNoError ? "ip-document-application-error" : undefined}
                 onChange={(e) => setApplicationNo(e.target.value)}
               />
+              {applicationNoError ? <p id="ip-document-application-error" className={ERROR_CLASS}>{applicationNoError}</p> : null}
             </div>
             <div className="min-w-0">
               <Label htmlFor="ip-document-proceeding-type">Proceeding type</Label>
               <Input
                 id="ip-document-proceeding-type"
+                maxLength={80}
                 value={proceedingType}
+                aria-invalid={proceedingTypeError ? true : undefined}
+                aria-describedby={proceedingTypeError ? "ip-document-proceeding-type-error" : undefined}
                 onChange={(e) => setProceedingType(e.target.value)}
               />
+              {proceedingTypeError ? <p id="ip-document-proceeding-type-error" className={ERROR_CLASS}>{proceedingTypeError}</p> : null}
             </div>
             <div className="min-w-0">
               <Label htmlFor="ip-document-proceeding-number">Proceeding number</Label>
               <Input
                 id="ip-document-proceeding-number"
+                maxLength={120}
                 value={proceedingNo}
+                aria-invalid={proceedingNoError ? true : undefined}
+                aria-describedby={proceedingNoError ? "ip-document-proceeding-number-error" : undefined}
                 onChange={(e) => setProceedingNo(e.target.value)}
               />
+              {proceedingNoError ? <p id="ip-document-proceeding-number-error" className={ERROR_CLASS}>{proceedingNoError}</p> : null}
             </div>
             <div className="min-w-0">
               <Label htmlFor="ip-document-date">Document date</Label>
               <Input
                 id="ip-document-date"
                 type="date"
+                min="1800-01-01"
+                max="2100-12-31"
                 value={documentDate}
+                aria-invalid={documentDateError ? true : undefined}
+                aria-describedby={documentDateError ? "ip-document-date-error" : undefined}
                 onChange={(e) => setDocumentDate(e.target.value)}
               />
+              {documentDateError ? <p id="ip-document-date-error" className={ERROR_CLASS}>{documentDateError}</p> : null}
             </div>
             <div className="min-w-0">
               <Label htmlFor="ip-document-taxonomy">Classification</Label>
@@ -584,6 +848,16 @@ export function IpDocumentWorkspace({
                     A deterministic conflict suffix will prevent overwrite.
                   </p>
                 ) : null}
+                {namePreview.warnings.length > 0 ? (
+                  <ul
+                    className="mt-2 list-disc space-y-1 pl-5 text-xs text-amber-900"
+                    data-testid="ip-document-name-warnings"
+                  >
+                    {namePreview.warnings.map((warning, idx) => (
+                      <li key={`${warning}-${idx}`} className="break-words">{warning}</li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             ) : null}
             <div className="flex min-w-0 w-full flex-wrap gap-2 md:col-span-2">
@@ -592,7 +866,12 @@ export function IpDocumentWorkspace({
                 variant="secondary"
                 onClick={() => previewName.mutate(currentPreviewKey)}
                 disabled={
-                  !file || !documentTaxonomyKey || !existingNamesLoaded || previewName.isPending
+                  !file
+                  || !documentTaxonomyKey
+                  || !docketId
+                  || !existingNamesLoaded
+                  || hasUploadValidationErrors
+                  || previewName.isPending
                 }
                 aria-describedby={uploadDescription}
               >
@@ -601,7 +880,12 @@ export function IpDocumentWorkspace({
               <Button
                 type="submit"
                 disabled={
-                  !file || !documentTaxonomyKey || !docketId || !hasCurrentPreview || upload.isPending
+                  !file
+                  || !documentTaxonomyKey
+                  || !docketId
+                  || !hasCurrentPreview
+                  || hasUploadValidationErrors
+                  || upload.isPending
                 }
                 aria-describedby={uploadDescription}
               >
@@ -672,24 +956,67 @@ export function IpDocumentWorkspace({
                   id="ip-alias-list"
                   className="min-h-24 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm"
                   value={aliasText}
+                  aria-invalid={aliasValidationErrors.length > 0 ? true : undefined}
+                  aria-describedby={aliasValidationErrors.length > 0 ? "ip-alias-list-error" : undefined}
                   onChange={(event) => {
                     setAliasText(event.target.value);
                     setAliasPreview(null);
                   }}
                 />
+                {aliasValidationErrors.length > 0 ? (
+                  <ul id="ip-alias-list-error" role="alert" className={`list-disc pl-5 ${ERROR_CLASS}`}>
+                    {aliasValidationErrors.map((err, idx) => (
+                      <li key={`${err}-${idx}`}>{err}</li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             </div>
             {aliasPreview ? (
-              <p className="text-sm" role="status">
-                {aliasPreview.imported_count} new, {aliasPreview.unchanged_count} unchanged,{" "}
-                {aliasPreview.conflicts.length} conflicts.
-              </p>
+              <div className="flex min-w-0 flex-col gap-2">
+                <p className="text-sm" role="status">
+                  {aliasPreview.imported_count} new, {aliasPreview.unchanged_count} unchanged,{" "}
+                  {aliasPreview.conflicts.length} conflicts.
+                </p>
+                {aliasPreview.conflicts.length > 0 ? (
+                  <div
+                    role="alert"
+                    data-testid="ip-alias-conflicts"
+                    className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-900"
+                  >
+                    <p className="font-semibold">
+                      Conflicting aliases cannot be imported until resolved:
+                    </p>
+                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                      {aliasPreview.conflicts.map((conflict) => {
+                        const existingLabel =
+                          activeTaxonomy.find((entry) => entry.key === conflict.existing_taxonomy_key)
+                            ?.label ?? conflict.existing_taxonomy_key;
+                        return (
+                          <li
+                            key={`${conflict.normalized_alias}-${conflict.existing_taxonomy_key}`}
+                            className="break-words"
+                          >
+                            <span className="font-medium">{conflict.alias}</span> already maps to{" "}
+                            <span className="font-medium">{existingLabel}</span>.
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
             ) : null}
             <div className="flex min-w-0 w-full flex-wrap gap-2">
               <Button
                 variant="secondary"
                 onClick={() => importAliases.mutate(true)}
-                disabled={aliases.length === 0 || !aliasTaxonomyKey || importAliases.isPending}
+                disabled={
+                  aliases.length === 0
+                  || aliasValidationErrors.length > 0
+                  || !aliasTaxonomyKey
+                  || importAliases.isPending
+                }
                 aria-describedby={taxonomyDescription}
               >
                 Preview alias import
@@ -701,6 +1028,7 @@ export function IpDocumentWorkspace({
                   || !aliasPreview.dry_run
                   || aliasPreview.conflicts.length > 0
                   || aliasPreview.imported_count === 0
+                  || aliasValidationErrors.length > 0
                   || !aliasTaxonomyKey
                   || importAliases.isPending
                 }
@@ -712,7 +1040,42 @@ export function IpDocumentWorkspace({
         ) : null}
 
         {showsBulk ? (
-          <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-[var(--color-line)] p-4">
+          <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-[var(--color-line)] p-4" data-testid="ip-bulk-classification">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-mute)]">
+              <span data-testid="ip-bulk-selection-summary">
+                {selectedIds.length > 0
+                  ? `${selectedIds.length} document${selectedIds.length === 1 ? "" : "s"} selected`
+                  : selectedDocument
+                    ? "1 opened document selected (or check rows below for multiple)"
+                    : "0 documents selected"}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {editableDocuments.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelectedIds(editableDocuments.map((row) => row.id))}
+                    disabled={selectedIds.length === editableDocuments.length}
+                  >
+                    Select all editable ({editableDocuments.length})
+                  </Button>
+                ) : null}
+                {effectiveSelectedIds.length > 0 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setSelectedIds([]);
+                      setFocusedDocumentId(null);
+                    }}
+                  >
+                    Clear selection
+                  </Button>
+                ) : null}
+              </div>
+            </div>
             <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
               <div className="min-w-0 flex-1">
                 <Label htmlFor="ip-bulk-taxonomy">Bulk classification</Label>
@@ -733,12 +1096,17 @@ export function IpDocumentWorkspace({
               <Button
                 variant="secondary"
                 onClick={() => previewBulk.mutate()}
-                disabled={selectedIds.length === 0 || !bulkTaxonomyKey || previewBulk.isPending}
-                aria-describedby={taxonomyDescription}
+                disabled={effectiveSelectedIds.length === 0 || !bulkTaxonomyKey || previewBulk.isPending}
+                aria-describedby={bulkDescription}
               >
                 Preview rename and classification
               </Button>
             </div>
+            {bulkHint ? (
+              <p id={BULK_REQUIREMENTS_ID} className="text-xs text-[var(--color-mute)]">
+                {bulkHint}
+              </p>
+            ) : null}
             {bulkPreview ? (
               <div className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3">
                 <p className="font-semibold">Review {bulkPreview.items.length} proposed changes</p>
@@ -793,6 +1161,9 @@ export function IpDocumentWorkspace({
               const retired = document.retirement ?? null;
               const closedRecord = !retired && document.read_only_reason === "closed_record";
               const readOnly = !!retired || closedRecord;
+              const editable = isDocumentEditable(document);
+              const lockedForBulk = !readOnly && !editable;
+              const isFocused = focusedDocumentId === document.id;
               const nextState = readOnly ? undefined : NEXT_STATE[version.state];
               const approvalRequired = nextState === "approved" || nextState === "filed";
               const mayOfferRetire = !retired
@@ -800,25 +1171,49 @@ export function IpDocumentWorkspace({
               return (
                 <article
                   key={document.id}
-                  className="min-w-0 rounded-lg border border-[var(--color-line)] p-4"
+                  onClick={(event) => {
+                    if (readOnly) return;
+                    const target = event.target as HTMLElement | null;
+                    if (target?.closest("button, input, select, textarea, a, label")) return;
+                    setFocusedDocumentId(document.id);
+                  }}
+                  className={`min-w-0 rounded-lg border p-4 transition-colors ${
+                    isFocused
+                      ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)]/40"
+                      : "border-[var(--color-line)]"
+                  }`}
                   data-testid={`ip-document-${document.id}`}
                   data-retired={retired ? "true" : "false"}
                   data-read-only={readOnly ? "true" : "false"}
+                  data-focused={isFocused ? "true" : "false"}
                 >
                   <div className="flex min-w-0 w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
                     <div className="flex min-w-0 gap-3">
                       {canManage && !readOnly ? (
                         <input
-                          aria-label={`Select ${version.display_name}`}
+                          aria-label={
+                            lockedForBulk
+                              ? `Locked: ${version.display_name}`
+                              : `Select ${version.display_name}`
+                          }
+                          title={
+                            lockedForBulk
+                              ? "Locked: approved, filed, served, and accepted documents cannot be bulk-reclassified."
+                              : undefined
+                          }
                           type="checkbox"
-                          checked={selectedIds.includes(document.id)}
-                          onChange={(event) =>
+                          disabled={lockedForBulk}
+                          checked={!lockedForBulk && selectedIds.includes(document.id)}
+                          onChange={(event) => {
+                            if (lockedForBulk) return;
                             setSelectedIds((current) =>
                               event.target.checked
-                                ? [...current, document.id]
+                                ? current.includes(document.id)
+                                  ? current
+                                  : [...current, document.id]
                                 : current.filter((id) => id !== document.id),
-                            )
-                          }
+                            );
+                          }}
                         />
                       ) : null}
                       <FileText className="mt-1 h-5 w-5 shrink-0" aria-hidden />
@@ -832,6 +1227,7 @@ export function IpDocumentWorkspace({
                           <Badge tone={version.state === "accepted" ? "success" : "brand"}>
                             {version.state} · v{version.version}
                           </Badge>
+                          {lockedForBulk ? <Badge tone="neutral">Locked</Badge> : null}
                           {document.is_privileged ? <Badge tone="warning">Privileged</Badge> : null}
                           {document.confidentiality !== "internal" ? (
                             <Badge tone="warning">{document.confidentiality}</Badge>
@@ -922,9 +1318,17 @@ export function IpDocumentWorkspace({
                       <Input
                         aria-label={`New version for ${version.display_name}`}
                         type="file"
+                        accept={DOCUMENT_ACCEPT}
                         onChange={(event) => {
                           const nextFile = event.target.files?.[0];
-                          if (nextFile) newVersion.mutate({ document, file: nextFile });
+                          if (!nextFile) return;
+                          const err = documentFileError(nextFile);
+                          if (err) {
+                            toast.error(err);
+                            event.target.value = "";
+                            return;
+                          }
+                          newVersion.mutate({ document, file: nextFile });
                         }}
                       />
                     </label>

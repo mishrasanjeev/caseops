@@ -137,13 +137,25 @@ def test_manual_duplicate_is_flagged_without_reusing_legacy_docket_identity(
         headers=headers,
         json=_payload(title="Original ASTER", filing_phase="draft"),
     )
-    second = client.post(
+    blocked = client.post(
         "/api/ip/trademark-applications/manual",
         headers=headers,
         json=_payload(title="Possible duplicate ASTER", filing_phase="draft"),
     )
-
     assert first.status_code == 201, first.text
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["code"] == "ip_docket_duplicate"
+
+    second = client.post(
+        "/api/ip/trademark-applications/manual",
+        headers=headers,
+        json=_payload(
+            title="Possible duplicate ASTER",
+            filing_phase="draft",
+            confirm_duplicate=True,
+        ),
+    )
+
     assert second.status_code == 201, second.text
     assert first.json()["docket"]["primary_identifier"] is None
     assert second.json()["docket"]["primary_identifier"] is None

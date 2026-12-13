@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, ClassVar, Literal
@@ -24,6 +25,13 @@ from caseops_api.schemas.ip_records import (
     IpWorkspaceConfigurationStatusResponse,
     TrademarkApplicationResponse,
 )
+from caseops_api.services.field_validation import (
+    validate_evidence_reference,
+    validate_ip_identifier,
+    validate_iso_currency_code,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+)
 from caseops_api.services.ip_nice_classes import (
     NICE_CLASS_MAX,
     NICE_CLASS_MIN,
@@ -32,6 +40,42 @@ from caseops_api.services.ip_nice_classes import (
     nice_edition_refusal,
     recordable_nice_editions,
 )
+
+_MARK_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_MARK_REPEATED_GARBAGE_RE = re.compile(r"[@#$%!*?]{2,}")
+
+
+def _validate_mark_text(
+    value: str | None,
+    *,
+    field_label: str,
+    required: bool = True,
+    min_length: int = 1,
+    max_length: int = 255,
+) -> str | None:
+    """Validate trademark mark text: allows numeric/alphanumeric marks (e.g. 501, 3M),
+    rejects blank, control characters, pure-symbol strings, and repeated garbage symbols.
+    """
+    if value is None:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    if _MARK_CONTROL_CHAR_RE.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported control characters.")
+    if len(cleaned) < min_length:
+        raise ValueError(f"{field_label} must be at least {min_length} characters.")
+    if len(cleaned) > max_length:
+        raise ValueError(f"{field_label} must be at most {max_length} characters.")
+    if not any(ch.isalnum() for ch in cleaned):
+        raise ValueError(f"{field_label} cannot contain only special characters.")
+    if _MARK_REPEATED_GARBAGE_RE.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported repeated special characters.")
+    return cleaned
 
 IpFeatureBlockedReason = Literal[
     "unknown_feature",
@@ -94,6 +138,25 @@ class TrademarkClassScope(BaseModel):
     nice_edition: str = Field(
         default_factory=lambda: nice_catalogue_in_force().edition, max_length=40
     )
+
+    @field_validator("specification", mode="before")
+    @classmethod
+    def strip_specification(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("specification")
+    @classmethod
+    def validate_specification_text(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Goods and services specification",
+            required=True,
+            min_length=SPECIFICATION_MIN_LENGTH,
+            max_length=SPECIFICATION_MAX_LENGTH,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
 
     @field_validator("nice_edition", mode="before")
     @classmethod
@@ -210,7 +273,8 @@ def validate_nice_class_rows(rows: object, *, incomplete_allowed: bool, title: s
                 )
             )
         elif not incomplete_allowed and (
-            not isinstance(specification, str) or len(specification) < SPECIFICATION_MIN_LENGTH
+            not isinstance(specification, str)
+            or len(specification.strip()) < SPECIFICATION_MIN_LENGTH
         ):
             errors.append(
                 _class_row_error(
@@ -241,6 +305,32 @@ class TrademarkParty(BaseModel):
     name: str = Field(min_length=2, max_length=255)
     address: str | None = Field(default=None, max_length=1000)
     country: str | None = Field(default=None, max_length=120)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("name")
+    @classmethod
+    def validate_party_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Party name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("address", "country", mode="before")
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
 
 class FilingManifestItem(BaseModel):
@@ -281,13 +371,80 @@ class TrademarkParticularPayload(BaseModel):
             value, incomplete_allowed=cls.incomplete_class_rows_allowed, title=cls.__name__
         )
 
+    @field_validator("representation")
+    @classmethod
+    def validate_representation_text(cls, value: dict) -> dict:
+        if isinstance(value, dict) and "text" in value and value["text"] is not None:
+            raw_text = value["text"]
+            if not isinstance(raw_text, str):
+                raise ValueError("Mark representation text must be a string.")
+            cleaned = _validate_mark_text(
+                raw_text,
+                field_label="Mark representation text",
+                required=True,
+                min_length=1,
+                max_length=255,
+            )
+            updated = dict(value)
+            updated["text"] = cleaned
+            return updated
+        return value
+
 
 class IpDocketCreateRequest(BaseModel):
     title: str = Field(min_length=2, max_length=255)
     matter_id: str | None = None
     primary_identifier: str | None = Field(default=None, max_length=120)
     restricted: bool = False
+    confirm_duplicate: bool = False
     particulars: TrademarkParticularPayload
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def strip_title(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        if cls is not IpDocketCreateRequest:
+            result = _validate_mark_text(
+                value,
+                field_label="Docket title",
+                required=True,
+                min_length=2,
+                max_length=255,
+            )
+            assert result is not None
+            return result
+        result = validate_meaningful_text(
+            value,
+            field_label="Docket title",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("primary_identifier", mode="before")
+    @classmethod
+    def normalize_primary_identifier(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("primary_identifier")
+    @classmethod
+    def validate_primary_identifier_value(cls, value: str | None) -> str | None:
+        return validate_ip_identifier(
+            value,
+            field_label="Primary identifier",
+            required=False,
+            min_length=1,
+            max_length=120,
+        )
 
 
 class ManualTrademarkApplicationCreateRequest(BaseModel):
@@ -296,6 +453,7 @@ class ManualTrademarkApplicationCreateRequest(BaseModel):
     title: str = Field(min_length=2, max_length=255)
     matter_id: str | None = None
     restricted: bool = False
+    confirm_duplicate: bool = False
     asset_title: str = Field(min_length=2, max_length=255)
     jurisdiction: str = Field(min_length=2, max_length=40)
     office: str = Field(min_length=2, max_length=80)
@@ -303,6 +461,63 @@ class ManualTrademarkApplicationCreateRequest(BaseModel):
     source_pending_identifier_allocation: bool = False
     application_number: IpApplicationNumberCreate | None = None
     particulars: TrademarkParticularPayload
+
+    @field_validator("title", "asset_title", "jurisdiction", "office", mode="before")
+    @classmethod
+    def strip_text_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Docket title",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("asset_title")
+    @classmethod
+    def validate_asset_title(cls, value: str) -> str:
+        result = _validate_mark_text(
+            value,
+            field_label="Mark name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("jurisdiction")
+    @classmethod
+    def validate_jurisdiction(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Jurisdiction",
+            required=True,
+            min_length=2,
+            max_length=40,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("office")
+    @classmethod
+    def validate_office(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Registry office",
+            required=True,
+            min_length=2,
+            max_length=80,
+        )
+        assert result is not None
+        return result
 
     @model_validator(mode="after")
     def validate_identifier_allocation(self) -> ManualTrademarkApplicationCreateRequest:
@@ -372,6 +587,7 @@ class IpEvidenceCandidateRecord(BaseModel):
     reviewed_by_membership_id: str | None
     reviewed_at: datetime | None
     created_at: datetime
+    source_still_linked: bool = True
 
 
 class IpEvidenceDiscoveryResponse(BaseModel):
@@ -669,6 +885,58 @@ class IpTitleInterestCreateRequest(BaseModel):
         "not_required", "pending", "filed", "recorded", "rejected", "withdrawn"
     ] = "not_required"
 
+    @field_validator("party_name", "evidence_reference", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("party_role", mode="before")
+    @classmethod
+    def strip_party_role(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("party_name")
+    @classmethod
+    def validate_party_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Party name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("party_role")
+    @classmethod
+    def validate_party_role(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Party role",
+            required=False,
+            min_length=2,
+            max_length=40,
+        )
+
+    @field_validator("evidence_reference")
+    @classmethod
+    def validate_evidence_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Evidence reference",
+            required=True,
+            min_length=3,
+            max_length=500,
+        )
+        assert result is not None
+        return result
+
     @model_validator(mode="after")
     def valid_dates(self) -> IpTitleInterestCreateRequest:
         if self.effective_until and self.effective_until < self.effective_from:
@@ -711,14 +979,63 @@ class IpRelatedRightObligationCreateRequest(BaseModel):
     ]
     title: str = Field(min_length=3, max_length=255)
     due_on: date | None = None
-    owner_membership_id: str
+    owner_membership_id: str = Field(min_length=1, max_length=64)
     matter_deadline_id: str | None = None
     evidence_reference: str = Field(min_length=3, max_length=500)
+
+    @field_validator("title", "owner_membership_id", "evidence_reference", mode="before")
+    @classmethod
+    def strip_text_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Obligation title",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("evidence_reference")
+    @classmethod
+    def validate_evidence_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Evidence reference",
+            required=True,
+            min_length=3,
+            max_length=500,
+        )
+        assert result is not None
+        return result
 
 
 class IpRelatedRightObligationCompleteRequest(BaseModel):
     expected_status: Literal["open"] = "open"
     completion_evidence_reference: str = Field(min_length=3, max_length=500)
+
+    @field_validator("completion_evidence_reference", mode="before")
+    @classmethod
+    def strip_completion_evidence(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("completion_evidence_reference")
+    @classmethod
+    def validate_completion_evidence(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Completion evidence reference",
+            required=True,
+            min_length=3,
+            max_length=500,
+        )
+        assert result is not None
+        return result
 
 
 class IpRelatedRightObligationRecord(BaseModel):
@@ -745,7 +1062,7 @@ class IpCostItemCreateRequest(BaseModel):
     description: str = Field(min_length=3, max_length=500)
     #: The amount exactly as incurred. When the ``fx_*`` block is supplied this
     #: remains the ORIGINAL amount and currency (UJ-52-EXC-02).
-    amount_minor: int = Field(ge=0)
+    amount_minor: int = Field(gt=0)
     currency: str = Field(default="INR", min_length=3, max_length=3)
     evidence_reference: str = Field(min_length=3, max_length=500)
     billing_link_type: Literal["invoice", "invoice_line_item", "time_entry"] | None = None
@@ -758,11 +1075,78 @@ class IpCostItemCreateRequest(BaseModel):
     #: UJ-52-EXC-05. Withhold the amount from readers without ``ip:fees_manage``.
     rate_confidential: bool = False
     #: UJ-52-EXC-02. Supplied together or not at all.
-    fx_rate: Decimal | None = Field(default=None, gt=0)
+    fx_rate: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     fx_rate_source: str | None = Field(default=None, min_length=2, max_length=120)
     fx_converted_at: datetime | None = None
-    base_amount_minor: int | None = Field(default=None, ge=0)
+    base_amount_minor: int | None = Field(default=None, gt=0)
     base_currency: str | None = Field(default=None, min_length=3, max_length=3)
+
+    @field_validator(
+        "description",
+        "currency",
+        "evidence_reference",
+        "fx_rate_source",
+        "base_currency",
+        "billing_link_id",
+        mode="before",
+    )
+    @classmethod
+    def strip_cost_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=True,
+            min_length=3,
+            max_length=500,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str) -> str:
+        result = validate_iso_currency_code(value, field_label="Currency", required=True)
+        assert result is not None
+        return result
+
+    @field_validator("base_currency")
+    @classmethod
+    def validate_base_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_iso_currency_code(value, field_label="Base currency", required=True)
+
+    @field_validator("evidence_reference")
+    @classmethod
+    def validate_evidence_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Evidence reference",
+            required=True,
+            min_length=3,
+            max_length=500,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("fx_rate_source")
+    @classmethod
+    def validate_fx_rate_source(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Exchange rate source",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
 
     @model_validator(mode="after")
     def complete_billing_link(self) -> IpCostItemCreateRequest:
@@ -808,6 +1192,38 @@ class IpCostItemCorrectionRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
     evidence_reference: str = Field(min_length=3, max_length=500)
     replacement: IpCostItemCreateRequest | None = None
+
+    @field_validator("reason", "evidence_reference", mode="before")
+    @classmethod
+    def strip_correction_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Correction reason",
+            required=True,
+            min_length=3,
+            max_length=1000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("evidence_reference")
+    @classmethod
+    def validate_evidence_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Correction evidence reference",
+            required=True,
+            min_length=3,
+            max_length=500,
+        )
+        assert result is not None
+        return result
 
     @model_validator(mode="after")
     def replacement_matches_action(self) -> IpCostItemCorrectionRequest:

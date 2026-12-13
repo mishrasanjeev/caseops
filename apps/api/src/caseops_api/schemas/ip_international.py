@@ -98,6 +98,12 @@ class TrademarkInternationalRecordCreateRequest(BaseModel):
             raise ValueError("Goods/services must provide exactly one entry for every class.")
         if any(not value.strip() for value in self.goods_services.values()):
             raise ValueError("Goods/services entries cannot be blank.")
+        if (
+            self.application_date is not None
+            and self.renewal_due_date is not None
+            and self.renewal_due_date < self.application_date
+        ):
+            raise ValueError("Renewal due date cannot be earlier than the application date.")
 
         designation_fields = (
             self.parent_registration_id,

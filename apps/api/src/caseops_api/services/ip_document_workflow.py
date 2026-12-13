@@ -65,6 +65,7 @@ from caseops_api.services.document_storage import (
     delete_stored_document,
     persist_workspace_attachment,
 )
+from caseops_api.services.field_validation import has_letter
 from caseops_api.services.file_security import verify_upload
 from caseops_api.services.ip_document_policy import (
     LOW_OCR_QUALITY_THRESHOLD,
@@ -715,14 +716,22 @@ def list_ip_documents(
 
     base_statement = select(IpDocument).where(IpDocument.company_id == context.company.id)
     if docket_id is not None:
-        base_statement = base_statement.where(
-            IpDocument.id.in_(
-                select(IpDocumentLink.document_id).where(
-                    docket_scoped_document_links(
-                        company_id=context.company.id, docket_id=docket_id
-                    )
-                )
+        family_id = _visible_patent_family_id_for_docket(
+            session, context=context, docket_id=docket_id
+        )
+        link_predicate = (
+            _patent_family_scoped_document_links(
+                company_id=context.company.id,
+                docket_id=docket_id,
+                family_id=family_id,
             )
+            if family_id is not None
+            else docket_scoped_document_links(
+                company_id=context.company.id, docket_id=docket_id
+            )
+        )
+        base_statement = base_statement.where(
+            IpDocument.id.in_(select(IpDocumentLink.document_id).where(link_predicate))
         )
     if not include_history:
         base_statement = base_statement.where(IpDocument.retired_at.is_(None))
@@ -809,6 +818,66 @@ def list_ip_documents(
         items=visible,
         total=total_visible if include_total else None,
         next_cursor=next_cursor,
+    )
+
+
+def _visible_patent_family_id_for_docket(
+    session: Session,
+    *,
+    context: SessionContext,
+    docket_id: str,
+) -> str | None:
+    """Return the patent family ID if ``docket_id`` is a visible patent family docket."""
+
+    from caseops_api.db.models import IpPatentFamily
+
+    return session.scalar(
+        select(IpPatentFamily.id)
+        .join(
+            IpDocketRecord,
+            (IpDocketRecord.id == IpPatentFamily.docket_id)
+            & (IpDocketRecord.company_id == IpPatentFamily.company_id),
+        )
+        .where(
+            IpPatentFamily.company_id == context.company.id,
+            IpPatentFamily.docket_id == docket_id,
+            ~IpDocketRecord.archived_by_matter_disposal,
+            visible_ip_dockets_filter(session, context=context),
+        )
+        .limit(1)
+    )
+
+
+def _patent_family_scoped_document_links(*, company_id: str, docket_id: str, family_id: str):
+    """Links belonging to a patent family docket or any of its child patent application dockets."""
+
+    from caseops_api.db.models import IpPatentApplication
+
+    child_dockets = select(IpPatentApplication.docket_id).where(
+        IpPatentApplication.company_id == company_id,
+        IpPatentApplication.family_id == family_id,
+    )
+
+    def on_family_dockets(model):
+        return select(model.id).where(
+            model.company_id == company_id,
+            or_(model.docket_id == docket_id, model.docket_id.in_(child_dockets)),
+        )
+
+    return and_(
+        IpDocumentLink.company_id == company_id,
+        or_(
+            (IpDocumentLink.target_type == "docket")
+            & or_(
+                IpDocumentLink.target_id == docket_id,
+                IpDocumentLink.target_id.in_(child_dockets),
+            ),
+            *(
+                (IpDocumentLink.target_type == target_type)
+                & IpDocumentLink.target_id.in_(on_family_dockets(model))
+                for target_type, model in IP_DOCUMENT_CHILD_TARGET_MODELS.items()
+            ),
+        ),
     )
 
 
@@ -1215,11 +1284,13 @@ def upload_ip_document(
                 existing_names=[],
             ),
         )
+        raw_title = (metadata.title or "").strip()
+        title = raw_title or Path(filename).stem.strip() or "Document"
         document = IpDocument(
             id=document_id,
             company_id=company_id,
             taxonomy_entry_id=taxonomy.id,
-            title=(metadata.title or Path(filename).stem or "Document").strip(),
+            title=title,
             confidentiality=metadata.confidentiality,
             is_privileged=metadata.is_privileged,
             current_version=1,
@@ -1899,29 +1970,51 @@ def import_ip_document_aliases(
 ) -> IpDocumentAliasImportResponse:
     requested: list[tuple[IpDocumentTaxonomyEntry, str, str]] = []
     seen: dict[str, str] = {}
+    intra_request_duplicates: dict[str, int] = defaultdict(int)
+    conflicts: list[IpDocumentAliasImportConflict] = []
     for entry_payload in payload.entries:
         entry = _taxonomy_or_404(
             session, company_id=context.company.id, key=entry_payload.taxonomy_key
         )
         for alias in entry_payload.aliases:
             normalized = _normalize_alias(alias)
-            if not normalized:
-                raise HTTPException(status_code=422, detail="Aliases need a letter or number.")
-            previous = seen.get(normalized)
-            if previous is not None and previous != entry.key:
+            if not normalized or not has_letter(normalized):
                 raise HTTPException(
-                    status_code=409,
-                    detail={"code": "ip_document_alias_import_request_conflict", "alias": alias},
+                    status_code=422,
+                    detail="Aliases must contain at least one letter.",
                 )
+            if len(alias) > 160 or len(normalized) > 160:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Aliases must be at most 160 characters.",
+                )
+            previous = seen.get(normalized)
+            if previous is not None:
+                if previous != entry.key:
+                    conflicts.append(
+                        IpDocumentAliasImportConflict(
+                            alias=alias,
+                            normalized_alias=normalized,
+                            existing_taxonomy_key=previous,
+                            requested_taxonomy_key=entry.key,
+                        )
+                    )
+                else:
+                    intra_request_duplicates[normalized] += 1
+                continue
             seen[normalized] = entry.key
             requested.append((entry, alias, normalized))
-    existing = list(
-        session.scalars(
-            select(IpDocumentTaxonomyAlias).where(
-                IpDocumentTaxonomyAlias.company_id == context.company.id,
-                IpDocumentTaxonomyAlias.normalized_alias.in_(list(seen)),
-            )
-        ).all()
+    existing = (
+        list(
+            session.scalars(
+                select(IpDocumentTaxonomyAlias).where(
+                    IpDocumentTaxonomyAlias.company_id == context.company.id,
+                    IpDocumentTaxonomyAlias.normalized_alias.in_(list(seen)),
+                )
+            ).all()
+        )
+        if seen
+        else []
     )
     entries_by_id = {
         row.id: row
@@ -1932,15 +2025,15 @@ def import_ip_document_aliases(
         ).all()
     }
     existing_by_normalized = {row.normalized_alias: row for row in existing}
-    conflicts: list[IpDocumentAliasImportConflict] = []
     unchanged = 0
     pending: list[tuple[IpDocumentTaxonomyEntry, str, str]] = []
     for entry, alias, normalized in requested:
         current = existing_by_normalized.get(normalized)
         if current is None:
             pending.append((entry, alias, normalized))
+            unchanged += intra_request_duplicates.get(normalized, 0)
         elif current.taxonomy_entry_id == entry.id:
-            unchanged += 1
+            unchanged += 1 + intra_request_duplicates.get(normalized, 0)
         else:
             conflicts.append(
                 IpDocumentAliasImportConflict(

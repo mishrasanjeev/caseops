@@ -29,6 +29,7 @@ import {
   type IpPortfolioFilters,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { dateOrderError, meaningfulTextError, validCalendarDateError } from "@/lib/field-validation";
 
 export type EditablePortfolioDates = IpPortfolioDatesRecord & { docket_title: string };
 const DATE_STATES: Record<IpPortfolioDateState, string> = {
@@ -82,8 +83,16 @@ export function PortfolioDateEditor({ row, onClose }: { row: EditablePortfolioDa
   const [applicationDate, setApplicationDate] = useState(row.source_application_on ?? "");
   const [renewalDate, setRenewalDate] = useState(row.source_renewal_due_on ?? "");
   const [reason, setReason] = useState("");
+  const [reasonTouched, setReasonTouched] = useState(false);
   const applicationChanged = applicationDate !== (row.source_application_on ?? "");
   const renewalChanged = renewalDate !== (row.source_renewal_due_on ?? "");
+  const applicationDateErr = validCalendarDateError(applicationDate, "Application date");
+  const renewalDateErr = validCalendarDateError(renewalDate, "Renewal due date");
+  const orderErr = dateOrderError(applicationDate, renewalDate, "Application date", "Renewal due date");
+  const reasonCheck = meaningfulTextError(reason, "Reason for change", { required: true, minLength: 5, maxLength: 500 });
+  const visibleReasonErr = reasonTouched || reason.length > 0 ? reasonCheck : null;
+  const hasValidationError = Boolean(applicationDateErr || renewalDateErr || orderErr || reasonCheck);
+  const canSave = !hasValidationError && (applicationChanged || renewalChanged);
   const save = useMutation({
     mutationFn: () => {
       const payload: IpPortfolioDatesUpdate = { expected_current_version: row.current_version, reason: reason.trim() };
@@ -103,30 +112,77 @@ export function PortfolioDateEditor({ row, onClose }: { row: EditablePortfolioDa
       <DialogContent className="max-w-lg">
         <DialogHeader><DialogTitle>Edit portfolio dates</DialogTitle></DialogHeader>
         <DialogDescription className="break-words text-sm font-medium">{row.docket_title}</DialogDescription>
-        <form className="grid min-w-0 gap-4" onSubmit={(event) => { event.preventDefault(); if (!save.isPending) save.mutate(); }}>
+        <form
+          className="grid min-w-0 gap-4"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!save.isPending && canSave) save.mutate();
+          }}
+        >
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor="ip-application-date">Application Date</Label>
-              <Input id="ip-application-date" type="date" value={applicationDate} disabled={save.isPending}
-                onChange={(event) => setApplicationDate(event.target.value)} />
+              <Input
+                id="ip-application-date"
+                type="date"
+                value={applicationDate}
+                disabled={save.isPending}
+                aria-invalid={applicationDateErr ? true : undefined}
+                aria-describedby={applicationDateErr ? "ip-application-date-error" : undefined}
+                onChange={(event) => setApplicationDate(event.target.value)}
+              />
+              {applicationDateErr ? (
+                <p id="ip-application-date-error" role="alert" className="text-xs text-[var(--color-danger-700)]">
+                  {applicationDateErr}
+                </p>
+              ) : null}
             </div>
             <div className="min-w-0 space-y-1.5">
               <Label htmlFor="ip-renewal-date">Renewal Due Date</Label>
-              <Input id="ip-renewal-date" type="date" value={renewalDate} disabled={save.isPending}
-                onChange={(event) => setRenewalDate(event.target.value)} />
+              <Input
+                id="ip-renewal-date"
+                type="date"
+                min={applicationDate || undefined}
+                value={renewalDate}
+                disabled={save.isPending}
+                aria-invalid={renewalDateErr || orderErr ? true : undefined}
+                aria-describedby={renewalDateErr || orderErr ? "ip-renewal-date-error" : undefined}
+                onChange={(event) => setRenewalDate(event.target.value)}
+              />
+              {renewalDateErr || orderErr ? (
+                <p id="ip-renewal-date-error" role="alert" className="text-xs text-[var(--color-danger-700)]">
+                  {renewalDateErr ?? orderErr}
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ip-date-change-reason">Reason for change</Label>
-            <Textarea id="ip-date-change-reason" value={reason} minLength={5} maxLength={500} required disabled={save.isPending}
-              onChange={(event) => setReason(event.target.value)} />
+            <Textarea
+              id="ip-date-change-reason"
+              value={reason}
+              minLength={5}
+              maxLength={500}
+              required
+              disabled={save.isPending}
+              aria-invalid={visibleReasonErr ? true : undefined}
+              aria-describedby={visibleReasonErr ? "ip-date-change-reason-error" : undefined}
+              onBlur={() => setReasonTouched(true)}
+              onChange={(event) => setReason(event.target.value)}
+            />
+            {visibleReasonErr ? (
+              <p id="ip-date-change-reason-error" className="text-xs text-[var(--color-danger-700)]">
+                {visibleReasonErr}
+              </p>
+            ) : null}
           </div>
           {save.isError ? <p role="alert" className="text-sm text-[var(--color-danger-700)]">
             {apiErrorMessage(save.error, "Could not save the dates. Refresh the record and try again.")}
           </p> : null}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={save.isPending || reason.trim().length < 5 || (!applicationChanged && !renewalChanged)}>
+            <Button type="submit" disabled={save.isPending || !canSave}>
               {save.isPending ? "Saving" : "Save dates"}
             </Button>
           </DialogFooter>
@@ -171,12 +227,26 @@ export function IpPortfolioRenewalTracker({ category, query = null, dateFilters 
 }) {
   const [searchDraft, setSearchDraft] = useState(query ?? "");
   useEffect(() => setSearchDraft(query ?? ""), [query]);
+  const appRangeError = dateOrderError(
+    dateFilters.application_date_from,
+    dateFilters.application_date_to,
+    "Application Date from",
+    "Application Date to",
+  );
+  const renewalRangeError = dateOrderError(
+    dateFilters.renewal_due_from,
+    dateFilters.renewal_due_to,
+    "Renewal Due Date from",
+    "Renewal Due Date to",
+  );
+  const hasFilterRangeError = Boolean(appRangeError || renewalRangeError);
   const listing = useInfiniteQuery({
     queryKey: ["ip", "portfolio", "renewal-tracker", category ?? "all", query, dateFilters],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => fetchIpRenewalTracker(
       { category, query, ...dateFilters, limit: 50, cursor: pageParam }, { signal }),
     getNextPageParam: (page) => page.next_cursor,
+    enabled: !hasFilterRangeError,
   });
   const rows = listing.data?.pages.flatMap((page) => page.rows) ?? [];
   const counts = listing.data?.pages[0]?.counts;
@@ -202,15 +272,27 @@ export function IpPortfolioRenewalTracker({ category, query = null, dateFilters 
         </div>
         <IconButton label="Search renewal tracker" type="submit" variant="outline"><Search className="h-4 w-4" aria-hidden /></IconButton>
       </form>
-      {onDateFiltersChange ? <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
-        {([
-          ["application_date_from", "Application Date from"], ["application_date_to", "Application Date to"],
-          ["renewal_due_from", "Renewal Due Date from"], ["renewal_due_to", "Renewal Due Date to"],
-        ] as const).map(([key, label]) => <div key={key} className="min-w-0 space-y-1.5">
-          <Label htmlFor={`tracker-${key}`}>{label}</Label>
-          <Input id={`tracker-${key}`} type="date" value={dateFilters[key] ?? ""}
-            onChange={(event) => onDateFiltersChange({ ...dateFilters, [key]: event.target.value || null })} />
-        </div>)}
+      {onDateFiltersChange ? <div className="flex min-w-0 flex-col gap-2">
+        <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
+          {([
+            ["application_date_from", "Application Date from", undefined, false],
+            ["application_date_to", "Application Date to", dateFilters.application_date_from || undefined, Boolean(appRangeError)],
+            ["renewal_due_from", "Renewal Due Date from", undefined, false],
+            ["renewal_due_to", "Renewal Due Date to", dateFilters.renewal_due_from || undefined, Boolean(renewalRangeError)],
+          ] as const).map(([key, label, minDate, invalid]) => <div key={key} className="min-w-0 space-y-1.5">
+            <Label htmlFor={`tracker-${key}`}>{label}</Label>
+            <Input
+              id={`tracker-${key}`}
+              type="date"
+              min={minDate}
+              value={dateFilters[key] ?? ""}
+              aria-invalid={invalid || undefined}
+              onChange={(event) => onDateFiltersChange({ ...dateFilters, [key]: event.target.value || null })}
+            />
+          </div>)}
+        </div>
+        {appRangeError ? <p role="alert" className="text-xs text-[var(--color-danger-700)]">{appRangeError}</p> : null}
+        {renewalRangeError ? <p role="alert" className="text-xs text-[var(--color-danger-700)]">{renewalRangeError}</p> : null}
       </div> : null}
       {counts ? <dl className="flex min-w-0 flex-wrap gap-x-6 gap-y-3 border-y border-[var(--color-line)] py-3 text-sm">
         {CATEGORIES.map(([key, title]) => <div key={key}><dt className="text-xs text-[var(--color-mute)]">{title}</dt><dd className="font-semibold tabular-nums">{counts[key]}</dd></div>)}

@@ -150,6 +150,7 @@ function PriorityForm({ record, sequence, initial, withdrawn = false, onCancel, 
   if (retained.kind === "document_version" && !options.some((option) => option.source.document_version_id === retained.document_version_id)) {
     options.push({ label: "Retained source version", source: retained });
   }
+  const noSources = sources.isSuccess && options.length === 0;
   const candidates = parents.data?.applications.filter((candidate) => candidate.id !== record.id) ?? [];
   const save = useMutation({
     mutationFn: async () => {
@@ -207,12 +208,19 @@ function PriorityForm({ record, sequence, initial, withdrawn = false, onCancel, 
           disabled={withdrawn} onChange={(event) => setDate(event.target.value)} /></div>
       </div>
       <div className="min-w-0"><Label htmlFor="priority-source">Relationship source version</Label><select id="priority-source" className={selectClass} required value={sourceId}
-        disabled={sources.isPending || sources.isError} onChange={(event) => setSourceId(event.target.value)}>
-        <option value="">Select source version</option>
+        disabled={sources.isPending || sources.isError || noSources} aria-describedby={noSources ? "priority-source-empty" : undefined} onChange={(event) => setSourceId(event.target.value)}>
+        <option value="">{sources.isPending ? "Loading source documents..." : noSources ? "No source documents available" : "Select source version"}</option>
         {options.map((option) => <option key={option.source.document_version_id} value={option.source.document_version_id}>{option.label}</option>)}
       </select></div>
       {sources.isError && <QueryErrorState title="Could not load relationship sources" error={sources.error} onRetry={sources.refetch} />}
-      {sources.isSuccess && !options.length && <Button type="button" variant="secondary" onClick={onOpenDocuments}><FileText size={16} />Open documents</Button>}
+      {noSources && (
+        <div className="space-y-2">
+          <p id="priority-source-empty" className="text-xs text-mute">
+            No source documents are uploaded to this application yet. Upload a document in the Documents tab first, then return here to select its source version.
+          </p>
+          <Button type="button" variant="secondary" onClick={onOpenDocuments}><FileText size={16} />Open Documents tab</Button>
+        </div>
+      )}
       <div className="min-w-0"><Label htmlFor="priority-reason">Relationship change reason</Label><Textarea id="priority-reason" required minLength={8} maxLength={1000}
         value={reason} onChange={(event) => setReason(event.target.value)} /></div>
     </fieldset>

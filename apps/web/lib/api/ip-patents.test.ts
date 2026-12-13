@@ -24,7 +24,7 @@ describe("Patent contract and shared document compatibility", () => {
     expect(patentSourceSchema.safeParse({ ...source, verified: true }).success).toBe(false);
     expect(patentFamilyFactsSchema.safeParse({ ...facts, source }).success).toBe(true);
   });
-  it.each([" ", "\0invalid", "x".repeat(256)])("rejects invalid title %s", (title) => {
+  it.each([" ", "\0invalid", "x".repeat(256), "@@@@####", "123456"])("rejects invalid title %s", (title) => {
     expect(patentFamilyFactsSchema.safeParse({ ...facts, title }).success).toBe(false);
   });
   it("rejects public disclosure, hidden state writes, and coerced response versions", () => {
@@ -139,10 +139,12 @@ describe("Complete sourced patent party contract", () => {
     });
   });
   it.each([
-    { effective_until: "2026-08-31" }, { role: "owner" }, { name: " " },
+    { effective_until: "2026-08-31" }, { role: "owner" }, { name: " " }, { name: "123456" },
     { address: { ...partyFact.address, address_lines: [] } },
     { address: { ...partyFact.address, address_lines: Array(6).fill("line") } },
+    { address: { ...partyFact.address, postal_code: "123" } },
     { address: { ...partyFact.address, country_code: "india" } },
+    { address: { ...partyFact.address, country_code: "ZZ" } },
     { address: { ...partyFact.address, approved: true } },
     { source: { ...source, content_sha256: undefined } },
   ])("rejects incomplete or invented party facts %j without a request", async (changes) => {
@@ -179,8 +181,9 @@ describe("Source-complete patent application API contract", () => {
   it.each([
     { publication_date: "2026-09-04" }, { source_pending_identifier_allocation: true },
     { identifiers: [applicationFacts.identifiers[0], applicationFacts.identifiers[0]] },
+    { identifiers: [{ ...applicationFacts.identifiers[0], raw_value: "@@@@" }] },
     { identifiers: Array.from({ length: 21 }, (_, index) => ({ ...applicationFacts.identifiers[0], raw_value: String(index) })) },
-    { prosecution_phase: "granted" }, { jurisdiction: "invented" }, { office: " " },
+    { prosecution_phase: "granted" }, { jurisdiction: "invented" }, { jurisdiction: "ZZ" }, { office: " " }, { office: "123456" },
   ])("rejects incompatible or hidden facts %j before a mutation", async (changes) => {
     request.mockClear();
     await expect(correctPatentApplication(application, { ...applicationFacts, ...changes }, "Correct the source record.")).rejects.toThrow();

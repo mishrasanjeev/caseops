@@ -5,14 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PatentApplication, PatentFamily } from "@/lib/api/ip-patents";
 
 const mocks = vi.hoisted(() => ({
-  list: vi.fn(), get: vi.fn(), create: vi.fn(), correct: vi.fn(), sources: vi.fn(),
+  list: vi.fn(), get: vi.fn(), getFamily: vi.fn(), create: vi.fn(), correct: vi.fn(), sources: vi.fn(),
   document: vi.fn(), download: vi.fn(), push: vi.fn(), capability: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("@/lib/capabilities", () => ({ useCapability: mocks.capability }));
 vi.mock("@/lib/api/ip-patents", async (original) => ({
   ...await original<typeof import("@/lib/api/ip-patents")>(),
-  fetchPatentApplications: mocks.list, fetchPatentApplication: mocks.get,
+  fetchPatentApplications: mocks.list, fetchPatentApplication: mocks.get, fetchPatentFamily: mocks.getFamily,
   createPatentApplication: mocks.create, correctPatentApplication: mocks.correct,
 }));
 vi.mock("@/lib/api/endpoints", () => ({
@@ -55,7 +55,8 @@ describe("Independent patent application journeys", () => {
   beforeEach(() => {
     vi.resetAllMocks(); mocks.capability.mockReturnValue(true);
     mocks.list.mockResolvedValue({ applications: [application], next_cursor: null });
-    mocks.get.mockResolvedValue(application); mocks.create.mockResolvedValue(application);
+    mocks.get.mockResolvedValue(application); mocks.getFamily.mockResolvedValue(family);
+    mocks.create.mockResolvedValue(application);
     mocks.correct.mockResolvedValue({ ...application, version: 2 });
     mocks.sources.mockResolvedValue({ items: [{ id: source.document_id, title: "Original evidence", versions: [
       { id: source.document_version_id, version: 1, sha256_hex: source.content_sha256 },
@@ -107,7 +108,12 @@ describe("Independent patent application journeys", () => {
     const open = vi.fn();
     mount(<PatentFamilyApplications family={family} canWrite onOpenDocuments={open} />);
     fireEvent.click(screen.getByRole("button", { name: "New application" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Open documents" }));
+    const sourceSelect = await screen.findByLabelText("Application source version");
+    await waitFor(() =>
+      expect(sourceSelect).toHaveAccessibleDescription(/No source documents are uploaded to this patent family yet/i),
+    );
+    expect(sourceSelect).toBeDisabled();
+    fireEvent.click(await screen.findByRole("button", { name: "Open Documents tab" }));
     expect(open).toHaveBeenCalledOnce(); expect(mocks.create).not.toHaveBeenCalled();
   });
   it("does not expose a blank edit form before authorization or after failed discovery", async () => {
@@ -154,5 +160,117 @@ describe("Independent patent application journeys", () => {
     expect(screen.queryByRole("button", { name: "Edit application" })).not.toBeInTheDocument();
     fireEvent.click((await screen.findAllByRole("button", { name: "Download source version" }))[1]);
     await waitFor(() => expect(mocks.download).toHaveBeenCalledWith(`/api/ip/documents/${source.document_id}/versions/1/download`, "original.txt"));
+  });
+  it("BUG-021 merges parent family and application documents without duplicates and formats version labels", async () => {
+    const familyVersionId = id("a");
+    mocks.sources.mockImplementation(async (docketId: string) => {
+      if (docketId === application.docket_id) {
+        return {
+          items: [{
+            id: source.document_id,
+            title: "App filing receipt",
+            versions: [{
+              id: source.document_version_id,
+              version: 1,
+              display_name: "ACME_App_Receipt.pdf",
+              sha256_hex: "a".repeat(64),
+            }],
+          }],
+          total: 1,
+        };
+      }
+      if (docketId === family.docket_id) {
+        return {
+          items: [
+            {
+              id: source.document_id,
+              title: "App filing receipt",
+              versions: [{
+                id: source.document_version_id,
+                version: 1,
+                display_name: "ACME_App_Receipt.pdf",
+                sha256_hex: "a".repeat(64),
+              }],
+            },
+            {
+              id: id("b"),
+              title: "Family disclosure",
+              versions: [{
+                id: familyVersionId,
+                version: 2,
+                display_name: "ACME_Disclosure_v2.pdf",
+                sha256_hex: "1234abcd" + "0".repeat(56),
+              }],
+            },
+          ],
+          total: 2,
+        };
+      }
+      return { items: [], total: 0 };
+    });
+
+    mount(<PatentApplicationDetail applicationId={application.id} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit application" }));
+
+    expect(await screen.findByRole("option", { name: "ACME_App_Receipt.pdf · v1 · aaaaaaaa" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "ACME_Disclosure_v2.pdf · v2 · 1234abcd" })).toBeInTheDocument();
+    const select = screen.getByLabelText("Application source version") as HTMLSelectElement;
+    // Placeholder + 2 deduped versions (not 3)
+    expect(select.options).toHaveLength(3);
+  });
+  it("BUG-023 validates application fields, dates, jurisdiction auto-uppercase, and duplicate identifiers inline", async () => {
+    mount(<PatentFamilyApplications family={family} canWrite onOpenDocuments={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "New application" }));
+    await screen.findByRole("option", { name: "Original evidence - version 1" });
+
+    const title = screen.getByLabelText("Application title");
+    const jurisdiction = screen.getByLabelText("Jurisdiction code");
+    const office = screen.getByLabelText("Office");
+    const filing = screen.getByLabelText("Recorded filing date");
+    const publication = screen.getByLabelText("Recorded publication date");
+    const sourceSelect = screen.getByLabelText("Application source version");
+    const submit = screen.getByRole("button", { name: "Create application" });
+
+    fireEvent.change(title, { target: { value: "123456" } });
+    expect(title).toHaveAttribute("aria-invalid", "true");
+    expect(title).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(jurisdiction, { target: { value: "zz" } });
+    expect(jurisdiction).toHaveValue("ZZ");
+    expect(jurisdiction).toHaveAttribute("aria-invalid", "true");
+    expect(jurisdiction).toHaveAccessibleDescription(/valid 2-letter ISO country/i);
+
+    fireEvent.change(office, { target: { value: "@@@@" } });
+    expect(office).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(filing, { target: { value: "2026-09-10" } });
+    fireEvent.change(publication, { target: { value: "2026-09-01" } });
+    expect(publication).toHaveAttribute("min", "2026-09-10");
+    expect(publication).toHaveAttribute("aria-invalid", "true");
+    expect(publication).toHaveAccessibleDescription(/cannot be earlier than Recorded filing date/i);
+
+    // Fix top-level fields and test identifier validation & duplicate detection
+    fireEvent.change(title, { target: { value: "Valid Patent App" } });
+    fireEvent.change(jurisdiction, { target: { value: "in" } });
+    expect(jurisdiction).toHaveValue("IN");
+    fireEvent.change(office, { target: { value: "IP India" } });
+    fireEvent.change(publication, { target: { value: "2026-09-20" } });
+    fireEvent.change(sourceSelect, { target: { value: source.document_version_id } });
+    expect(submit).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add identifier" }));
+    const id1 = screen.getByLabelText("Identifier 1 value");
+    fireEvent.change(id1, { target: { value: "@@@@" } });
+    expect(id1).toHaveAttribute("aria-invalid", "true");
+    expect(submit).toBeDisabled();
+
+    fireEvent.change(id1, { target: { value: "IN2026001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add identifier" }));
+    const id2 = screen.getByLabelText("Identifier 2 value");
+    fireEvent.change(id2, { target: { value: "in2026001" } });
+    expect(id2).toHaveAttribute("aria-invalid", "true");
+    expect(id2).toHaveAccessibleDescription(/Duplicate identifier/i);
+    expect(submit).toBeDisabled();
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 });

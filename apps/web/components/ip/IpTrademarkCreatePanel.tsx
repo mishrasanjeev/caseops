@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/Label";
 import { RecordSelect } from "@/components/ui/RecordSelect";
 import { Textarea } from "@/components/ui/Textarea";
 import { IconButton } from "@/components/ui/IconButton";
-import { ApiError, apiErrorMessage, apiFieldErrors, apiValidationIssues } from "@/lib/api/config";
+import { ApiError, apiErrorMessage, apiFieldErrors, apiValidationIssues, isApiErrorShape } from "@/lib/api/config";
 import {
   TRADEMARK_MARK_KINDS,
   createManualTrademarkApplication,
@@ -22,6 +22,13 @@ import {
   type TrademarkMarkKind,
 } from "@/lib/api/endpoints";
 import { todayLocalDateInput } from "@/lib/dates";
+import {
+  addressTextError,
+  evidenceReferenceError,
+  ipIdentifierError,
+  meaningfulTextError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 import type { Matter } from "@/lib/api/schemas";
 
 /**
@@ -58,7 +65,79 @@ const FIELD_IDS = {
   office: "ip-tm-office",
   phase: "ip-tm-phase",
   applicationNumber: "ip-tm-application-number",
+  numberSource: "ip-tm-number-source",
+  numberEffectiveFrom: "ip-tm-number-effective",
 } as const;
+
+type DuplicateConflict = {
+  message: string;
+  matches: Array<{ id?: string; title: string; identifier?: string | null }>;
+};
+
+function markTextError(value: string, label: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return `${label} is required.`;
+  const base = addressTextError(trimmed, label, { required: true, maxLength: 255 });
+  if (base) return base;
+  if (trimmed.length < MARK_MIN) return `${label} must be at least ${MARK_MIN} characters.`;
+  return null;
+}
+
+function extractDuplicateConflict(error: unknown): DuplicateConflict | null {
+  if (!isApiErrorShape(error) || error.status !== 409) return null;
+  const raw = error.data && typeof error.data === "object" ? (error.data as Record<string, unknown>) : null;
+  const nested =
+    raw && raw.detail && typeof raw.detail === "object"
+      ? (raw.detail as Record<string, unknown>)
+      : null;
+  const payload = nested ?? raw;
+  const code =
+    (typeof payload?.code === "string" ? payload.code : null) ??
+    (typeof raw?.code === "string" ? raw.code : null) ??
+    error.problemType;
+  if (code !== "ip_docket_duplicate") return null;
+
+  const candidateLists = [
+    payload?.matching_dockets,
+    payload?.duplicate_dockets,
+    payload?.duplicates,
+    payload?.existing_dockets,
+    payload?.candidates,
+    payload?.matches,
+    raw?.matching_dockets,
+    raw?.duplicate_dockets,
+    raw?.duplicates,
+    raw?.existing_dockets,
+  ];
+  const rawItems = candidateLists.find(Array.isArray) as unknown[] | undefined;
+  const matches: DuplicateConflict["matches"] = [];
+  for (const item of rawItems ?? []) {
+    if (typeof item === "string" && item.trim()) {
+      matches.push({ title: item.trim() });
+    } else if (item && typeof item === "object") {
+      const rec = item as Record<string, unknown>;
+      const title =
+        (typeof rec.title === "string" && rec.title.trim()) ||
+        (typeof rec.docket_title === "string" && rec.docket_title.trim()) ||
+        (typeof rec.name === "string" && rec.name.trim()) ||
+        "Existing trademark docket";
+      const id =
+        (typeof rec.id === "string" && rec.id) ||
+        (typeof rec.docket_id === "string" && rec.docket_id) ||
+        undefined;
+      const identifier =
+        (typeof rec.primary_identifier === "string" && rec.primary_identifier.trim()) ||
+        (typeof rec.application_number === "string" && rec.application_number.trim()) ||
+        null;
+      matches.push({ id, title, identifier });
+    }
+  }
+  const message =
+    (typeof payload?.message === "string" && payload.message.trim()) ||
+    error.detail ||
+    "A matching trademark docket already exists.";
+  return { message, matches };
+}
 
 // API field paths (without source and list indices) -> control ids.
 const FIELD_MAP: Record<string, string> = {
@@ -75,6 +154,9 @@ const FIELD_MAP: Record<string, string> = {
   office: FIELD_IDS.office,
   filing_phase: FIELD_IDS.phase,
   application_number: FIELD_IDS.applicationNumber,
+  "application_number.raw_value": FIELD_IDS.applicationNumber,
+  "application_number.source": FIELD_IDS.numberSource,
+  "application_number.effective_from": FIELD_IDS.numberEffectiveFrom,
 };
 const CONTROL_IDS = new Set<string>(Object.values(FIELD_IDS));
 
@@ -246,6 +328,21 @@ export function IpTrademarkCreatePanel({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [rowErrors, setRowErrors] = useState<RowErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [duplicateConflict, setDuplicateConflict] = useState<DuplicateConflict | null>(null);
+
+  const markTouched = (fieldId: string) => {
+    setTouched((current) => (current[fieldId] ? current : { ...current, [fieldId]: true }));
+  };
+  const clearServerFieldError = (fieldId: string) => {
+    setDuplicateConflict(null);
+    setFieldErrors((current) => {
+      if (!current[fieldId]) return current;
+      const next = { ...current };
+      delete next[fieldId];
+      return next;
+    });
+  };
 
   useEffect(() => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
@@ -254,25 +351,26 @@ export function IpTrademarkCreatePanel({
   }, []);
 
   const mutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (confirmDuplicate: boolean) =>
       createManualTrademarkApplication({
-        title,
+        title: title.trim(),
         matterId: matterId || null,
         restricted,
         assetTitle: markText.trim(),
-        jurisdiction,
-        office,
+        jurisdiction: jurisdiction.trim(),
+        office: office.trim(),
         filingPhase,
         sourcePendingIdentifierAllocation: filingPhase === "filed" && !applicationNumber.trim() && pendingAllocation,
         applicationNumber: applicationNumber.trim() || null,
-        identifierSource: numberSource,
+        identifierSource: numberSource.trim(),
         identifierEffectiveFrom: numberEffectiveFrom,
         markKind,
         markText: markText.trim(),
         classes: rows.map((row) => ({ classNumber: row.classNumber!, specification: row.specification.trim() })),
         niceEdition: catalogue.data!.edition,
-        applicantName: applicant,
-        evidenceReference: evidence,
+        applicantName: applicant.trim(),
+        evidenceReference: evidence.trim(),
+        ...(confirmDuplicate ? { confirmDuplicate: true } : {}),
       }),
     onMutate: () => {
       setFieldErrors({});
@@ -280,6 +378,7 @@ export function IpTrademarkCreatePanel({
       setFormError(null);
     },
     onSuccess: (result) => {
+      setDuplicateConflict(null);
       toast.success(
         result.duplicate_candidates.length
           ? "Draft created. Review the possible duplicate before marking it filed."
@@ -288,6 +387,14 @@ export function IpTrademarkCreatePanel({
       onCreated(result.docket);
     },
     onError: (error) => {
+      const duplicateMatch = extractDuplicateConflict(error);
+      if (duplicateMatch) {
+        setDuplicateConflict(duplicateMatch);
+        setFormError(null);
+        toast.error(duplicateMatch.message);
+        return;
+      }
+      setDuplicateConflict(null);
       const classes = classRowErrors(error);
       const byRow: RowErrors = {};
       for (const [index, messages] of Object.entries(classes.rows)) {
@@ -313,16 +420,50 @@ export function IpTrademarkCreatePanel({
     },
   });
 
+  const markLabel = markKind === "word" ? "Word mark" : "Mark name or verbal element";
+  const trimmedAppNumber = applicationNumber.trim();
+  const hasAppNumber = trimmedAppNumber.length > 0;
+
+  const clientTitleError = meaningfulTextError(title, "Docket title", { required: true, minLength: 2, maxLength: 255 });
+  const clientMarkError = markTextError(markText, markLabel);
+  const clientApplicantError = meaningfulTextError(applicant, "Applicant", { required: true, minLength: 2, maxLength: 255 });
+  const clientEvidenceError = evidenceReferenceError(evidence, "Representation evidence reference", { required: true, minLength: 3, maxLength: 500 });
+  const clientJurisdictionError = meaningfulTextError(jurisdiction, "Jurisdiction", { required: true, minLength: 2, maxLength: 80 });
+  const clientOfficeError = meaningfulTextError(office, "Registry office", { required: true, minLength: 2, maxLength: 120 });
+  const clientAppNumberError = ipIdentifierError(applicationNumber, "Application number", {
+    required: filingPhase === "filed" && !pendingAllocation,
+    maxLength: 120,
+  });
+  const clientNumberSourceError = hasAppNumber
+    ? meaningfulTextError(numberSource, "Number source", { required: true, minLength: 2, maxLength: 80 })
+    : null;
+  const clientNumberEffectiveError = hasAppNumber
+    ? validCalendarDateError(numberEffectiveFrom, "Effective from", { required: true })
+    : null;
+
+  const rowSpecClientErrors = new Map<number, string | null>(
+    rows.map((row) => [
+      row.key,
+      meaningfulTextError(row.specification, "Goods and services", {
+        required: true,
+        minLength: SPECIFICATION_MIN,
+        maxLength: SPECIFICATION_MAX,
+      }),
+    ]),
+  );
+
+  const visibleFieldError = (fieldId: string, clientError: string | null, rawValue: string): string | undefined => {
+    if (fieldErrors[fieldId]) return fieldErrors[fieldId];
+    if (!clientError) return undefined;
+    return touched[fieldId] || rawValue.length > 0 ? clientError : undefined;
+  };
+
   const chosenClasses = rows.map((row) => row.classNumber).filter((value): value is number => value !== null);
   const duplicate = new Set(chosenClasses).size !== chosenClasses.length;
-  const rowsValid = rows.every((row) => {
-    const spec = row.specification.trim();
-    return row.classNumber !== null && spec.length >= SPECIFICATION_MIN && spec.length <= SPECIFICATION_MAX;
-  }) && !duplicate;
-  const filedAllocationValid = filingPhase !== "filed" || Boolean(applicationNumber.trim()) || pendingAllocation;
+  const rowsValid = rows.every((row) => row.classNumber !== null && !rowSpecClientErrors.get(row.key)) && !duplicate;
+  const filedAllocationValid = filingPhase !== "filed" || hasAppNumber || pendingAllocation;
   const missing: string[] = [];
   if (title.trim().length < 2) missing.push("a docket title");
-  const markLabel = markKind === "word" ? "Word mark" : "Mark name or verbal element";
   if (markText.trim().length < MARK_MIN) {
     missing.push(`${markKind === "word" ? "the word mark" : "the mark name"} (at least ${MARK_MIN} characters)`);
   }
@@ -333,9 +474,23 @@ export function IpTrademarkCreatePanel({
   if (jurisdiction.trim().length < 2) missing.push("the jurisdiction");
   if (office.trim().length < 2) missing.push("the registry office");
   if (!filedAllocationValid) missing.push("the application number, or confirmation that it is pending allocation");
-  const valid = catalogue.isSuccess && rowsValid && missing.length === 0;
+
+  const hasClientValidationError = Boolean(
+    clientTitleError ||
+    clientMarkError ||
+    clientApplicantError ||
+    clientEvidenceError ||
+    clientJurisdictionError ||
+    clientOfficeError ||
+    clientAppNumberError ||
+    clientNumberSourceError ||
+    clientNumberEffectiveError ||
+    rows.some((row) => Boolean(rowSpecClientErrors.get(row.key))),
+  );
+  const valid = catalogue.isSuccess && rowsValid && missing.length === 0 && !hasClientValidationError;
 
   const updateRow = (key: number, patch: Partial<ClassRow>) => {
+    setDuplicateConflict(null);
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
     setRowErrors((current) => {
       if (!current[key]) return current;
@@ -345,11 +500,13 @@ export function IpTrademarkCreatePanel({
     });
   };
   const addRow = () => {
+    setDuplicateConflict(null);
     const key = nextKey.current++;
     setRows((current) => [...current, { key, classNumber: null, specification: "" }]);
     window.setTimeout(() => document.getElementById(classPickerId(key))?.focus(), 0);
   };
   const removeRow = (key: number) => {
+    setDuplicateConflict(null);
     const index = rows.findIndex((row) => row.key === key);
     setRows((current) => current.filter((row) => row.key !== key));
     const neighbour = rows[index + 1] ?? rows[index - 1];
@@ -374,11 +531,26 @@ export function IpTrademarkCreatePanel({
       <form
         className="grid min-w-0 gap-4 md:grid-cols-2"
         noValidate
-        onSubmit={(event) => { event.preventDefault(); if (valid && !mutation.isPending) mutation.mutate(); }}
+        onSubmit={(event) => { event.preventDefault(); if (valid && !mutation.isPending) mutation.mutate(false); }}
       >
-        <TextField ref={titleRef} id={FIELD_IDS.title} label="Docket title" value={title} error={fieldErrors[FIELD_IDS.title]} onChange={(event) => setTitle(event.target.value)} />
-        <TextField id={FIELD_IDS.mark} label={markLabel} value={markText} error={fieldErrors[FIELD_IDS.mark]} onChange={(event) => setMarkText(event.target.value)} />
-        <MatterSelect value={matterId} error={fieldErrors[FIELD_IDS.matter]} onChange={(matter) => setMatterId(matter?.id ?? "")} />
+        <TextField
+          ref={titleRef}
+          id={FIELD_IDS.title}
+          label="Docket title"
+          value={title}
+          error={visibleFieldError(FIELD_IDS.title, clientTitleError, title)}
+          onBlur={() => markTouched(FIELD_IDS.title)}
+          onChange={(event) => { setTitle(event.target.value); clearServerFieldError(FIELD_IDS.title); }}
+        />
+        <TextField
+          id={FIELD_IDS.mark}
+          label={markLabel}
+          value={markText}
+          error={visibleFieldError(FIELD_IDS.mark, clientMarkError, markText)}
+          onBlur={() => markTouched(FIELD_IDS.mark)}
+          onChange={(event) => { setMarkText(event.target.value); clearServerFieldError(FIELD_IDS.mark); }}
+        />
+        <MatterSelect value={matterId} error={fieldErrors[FIELD_IDS.matter]} onChange={(matter) => { setMatterId(matter?.id ?? ""); clearServerFieldError(FIELD_IDS.matter); }} />
 
         <fieldset className="flex min-w-0 flex-col gap-3 md:col-span-2">
           <legend className="text-sm font-semibold text-[var(--color-ink)]">Nice classes</legend>
@@ -392,7 +564,10 @@ export function IpTrademarkCreatePanel({
               ?? (duplicate && row.classNumber !== null && chosenClasses.indexOf(row.classNumber) < index
                 ? `Nice class ${row.classNumber} is already listed in another row.`
                 : undefined);
-            const specError = rowErrors[row.key]?.specification;
+            const specId = specificationId(row.key);
+            const specClientErr = rowSpecClientErrors.get(row.key) ?? null;
+            const specError = rowErrors[row.key]?.specification
+              ?? (specClientErr && (touched[specId] || row.specification.length > 0) ? specClientErr : undefined);
             const specLength = row.specification.trim().length;
             return (
               <div key={row.key} className="grid min-w-0 gap-3 rounded-md border border-[var(--color-line)] p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]" data-testid={`ip-tm-class-row-${index}`}>
@@ -409,18 +584,19 @@ export function IpTrademarkCreatePanel({
                   {classError ? <p id={`${classPickerId(row.key)}-error`} className={`mt-1 ${ERROR_CLASS}`}>{classError}</p> : null}
                 </div>
                 <div className="flex min-w-0 flex-col gap-1">
-                  <Label htmlFor={specificationId(row.key)}>{`Goods and services, row ${index + 1}`}</Label>
+                  <Label htmlFor={specId}>{`Goods and services, row ${index + 1}`}</Label>
                   <Textarea
-                    id={specificationId(row.key)}
+                    id={specId}
                     rows={2}
                     maxLength={SPECIFICATION_MAX}
                     value={row.specification}
                     aria-invalid={specError ? true : undefined}
-                    aria-describedby={specError ? `${specificationId(row.key)}-error` : undefined}
+                    aria-describedby={specError ? `${specId}-error` : undefined}
+                    onBlur={() => markTouched(specId)}
                     onChange={(event) => updateRow(row.key, { specification: event.target.value })}
                   />
                   {specError ? (
-                    <p id={`${specificationId(row.key)}-error`} className={ERROR_CLASS}>{specError}</p>
+                    <p id={`${specId}-error`} className={ERROR_CLASS}>{specError}</p>
                   ) : specLength > 0 && specLength < SPECIFICATION_MIN ? (
                     <p className="text-xs text-[var(--color-mute)]">Describe the goods or services in at least 3 characters.</p>
                   ) : null}
@@ -446,7 +622,14 @@ export function IpTrademarkCreatePanel({
           </div>
         </fieldset>
 
-        <TextField id={FIELD_IDS.applicant} label="Applicant" value={applicant} error={fieldErrors[FIELD_IDS.applicant]} onChange={(event) => setApplicant(event.target.value)} />
+        <TextField
+          id={FIELD_IDS.applicant}
+          label="Applicant"
+          value={applicant}
+          error={visibleFieldError(FIELD_IDS.applicant, clientApplicantError, applicant)}
+          onBlur={() => markTouched(FIELD_IDS.applicant)}
+          onChange={(event) => { setApplicant(event.target.value); clearServerFieldError(FIELD_IDS.applicant); }}
+        />
         <div className="flex min-w-0 flex-col gap-1">
           <Label htmlFor={FIELD_IDS.markKind}>Mark kind</Label>
           <select
@@ -455,7 +638,7 @@ export function IpTrademarkCreatePanel({
             value={markKind}
             aria-invalid={fieldErrors[FIELD_IDS.markKind] ? true : undefined}
             aria-describedby={fieldErrors[FIELD_IDS.markKind] ? `${FIELD_IDS.markKind}-error` : undefined}
-            onChange={(event) => setMarkKind(event.target.value as TrademarkMarkKind)}
+            onChange={(event) => { setMarkKind(event.target.value as TrademarkMarkKind); clearServerFieldError(FIELD_IDS.markKind); }}
           >
             {TRADEMARK_MARK_KINDS.map((kind) => (
               <option key={kind} value={kind}>{MARK_KIND_LABELS[kind]}</option>
@@ -463,12 +646,39 @@ export function IpTrademarkCreatePanel({
           </select>
           {fieldErrors[FIELD_IDS.markKind] ? <p id={`${FIELD_IDS.markKind}-error`} className={ERROR_CLASS}>{fieldErrors[FIELD_IDS.markKind]}</p> : null}
         </div>
-        <TextField id={FIELD_IDS.evidence} label="Representation evidence reference" value={evidence} placeholder="attachment:… or drive:…" error={fieldErrors[FIELD_IDS.evidence]} onChange={(event) => setEvidence(event.target.value)} />
-        <TextField id={FIELD_IDS.jurisdiction} label="Jurisdiction" value={jurisdiction} error={fieldErrors[FIELD_IDS.jurisdiction]} onChange={(event) => setJurisdiction(event.target.value.toUpperCase())} />
-        <TextField id={FIELD_IDS.office} label="Registry office" value={office} error={fieldErrors[FIELD_IDS.office]} onChange={(event) => setOffice(event.target.value)} />
+        <TextField
+          id={FIELD_IDS.evidence}
+          label="Representation evidence reference"
+          value={evidence}
+          placeholder="attachment:… or drive:…"
+          error={visibleFieldError(FIELD_IDS.evidence, clientEvidenceError, evidence)}
+          onBlur={() => markTouched(FIELD_IDS.evidence)}
+          onChange={(event) => { setEvidence(event.target.value); clearServerFieldError(FIELD_IDS.evidence); }}
+        />
+        <TextField
+          id={FIELD_IDS.jurisdiction}
+          label="Jurisdiction"
+          value={jurisdiction}
+          error={visibleFieldError(FIELD_IDS.jurisdiction, clientJurisdictionError, jurisdiction)}
+          onBlur={() => markTouched(FIELD_IDS.jurisdiction)}
+          onChange={(event) => { setJurisdiction(event.target.value.toUpperCase()); clearServerFieldError(FIELD_IDS.jurisdiction); }}
+        />
+        <TextField
+          id={FIELD_IDS.office}
+          label="Registry office"
+          value={office}
+          error={visibleFieldError(FIELD_IDS.office, clientOfficeError, office)}
+          onBlur={() => markTouched(FIELD_IDS.office)}
+          onChange={(event) => { setOffice(event.target.value); clearServerFieldError(FIELD_IDS.office); }}
+        />
         <div className="flex min-w-0 flex-col gap-1">
           <Label htmlFor={FIELD_IDS.phase}>Filing phase</Label>
-          <select id={FIELD_IDS.phase} className={SELECT_CLASS} value={filingPhase} onChange={(event) => setFilingPhase(event.target.value as typeof filingPhase)}>
+          <select
+            id={FIELD_IDS.phase}
+            className={SELECT_CLASS}
+            value={filingPhase}
+            onChange={(event) => { setFilingPhase(event.target.value as typeof filingPhase); setDuplicateConflict(null); }}
+          >
             <option value="draft">Draft</option>
             <option value="pre_filing">Pre-filing</option>
             <option value="filed">Filed</option>
@@ -478,25 +688,86 @@ export function IpTrademarkCreatePanel({
           id={FIELD_IDS.applicationNumber}
           label="Application number (optional before filing)"
           value={applicationNumber}
-          error={fieldErrors[FIELD_IDS.applicationNumber]}
-          onChange={(event) => { setApplicationNumber(event.target.value); if (event.target.value) setPendingAllocation(false); }}
+          error={visibleFieldError(FIELD_IDS.applicationNumber, clientAppNumberError, applicationNumber)}
+          onBlur={() => markTouched(FIELD_IDS.applicationNumber)}
+          onChange={(event) => {
+            setApplicationNumber(event.target.value);
+            clearServerFieldError(FIELD_IDS.applicationNumber);
+            if (event.target.value.trim()) setPendingAllocation(false);
+          }}
         />
-        {applicationNumber ? (
+        {hasAppNumber ? (
           <>
-            <TextField id="ip-tm-number-source" label="Number source" value={numberSource} onChange={(event) => setNumberSource(event.target.value)} />
-            <TextField id="ip-tm-number-effective" label="Effective from" type="date" value={numberEffectiveFrom} onChange={(event) => setNumberEffectiveFrom(event.target.value)} />
+            <TextField
+              id={FIELD_IDS.numberSource}
+              label="Number source"
+              value={numberSource}
+              error={visibleFieldError(FIELD_IDS.numberSource, clientNumberSourceError, numberSource)}
+              onBlur={() => markTouched(FIELD_IDS.numberSource)}
+              onChange={(event) => { setNumberSource(event.target.value); clearServerFieldError(FIELD_IDS.numberSource); }}
+            />
+            <TextField
+              id={FIELD_IDS.numberEffectiveFrom}
+              label="Effective from"
+              type="date"
+              value={numberEffectiveFrom}
+              error={visibleFieldError(FIELD_IDS.numberEffectiveFrom, clientNumberEffectiveError, numberEffectiveFrom)}
+              onBlur={() => markTouched(FIELD_IDS.numberEffectiveFrom)}
+              onChange={(event) => { setNumberEffectiveFrom(event.target.value); clearServerFieldError(FIELD_IDS.numberEffectiveFrom); }}
+            />
           </>
         ) : null}
-        {filingPhase === "filed" && !applicationNumber ? (
+        {filingPhase === "filed" && !hasAppNumber ? (
           <label className="flex min-w-0 items-start gap-2 text-sm md:col-span-2">
-            <input type="checkbox" className="mt-1" checked={pendingAllocation} onChange={(event) => setPendingAllocation(event.target.checked)} />
+            <input type="checkbox" className="mt-1" checked={pendingAllocation} onChange={(event) => { setPendingAllocation(event.target.checked); setDuplicateConflict(null); }} />
             Registry source confirms the application number is still pending allocation
           </label>
         ) : null}
         <label className="flex min-w-0 items-start gap-2 text-sm md:col-span-2">
-          <input type="checkbox" className="mt-1" checked={restricted} onChange={(event) => setRestricted(event.target.checked)} />
+          <input type="checkbox" className="mt-1" checked={restricted} onChange={(event) => { setRestricted(event.target.checked); setDuplicateConflict(null); }} />
           Restrict this pre-engagement record to explicitly granted members
         </label>
+        {duplicateConflict ? (
+          <div
+            role="alert"
+            data-testid="ip-tm-duplicate-warning"
+            className="flex min-w-0 flex-col gap-3 rounded-lg border border-amber-400 bg-amber-50 p-4 text-sm text-amber-950 md:col-span-2"
+          >
+            <div className="min-w-0">
+              <p className="font-semibold">Possible duplicate trademark docket detected</p>
+              <p className="mt-1 break-words">{duplicateConflict.message}</p>
+              {duplicateConflict.matches.length > 0 ? (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+                  {duplicateConflict.matches.map((match, idx) => (
+                    <li key={match.id ?? `${match.title}-${idx}`} className="break-words">
+                      <span className="font-medium">{match.title}</span>
+                      {match.identifier ? ` · ${match.identifier}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+            <div className="flex min-w-0 flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={!valid || mutation.isPending}
+                onClick={() => mutation.mutate(true)}
+              >
+                {mutation.isPending ? "Creating…" : "Create duplicate anyway"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={mutation.isPending}
+                onClick={() => setDuplicateConflict(null)}
+              >
+                Cancel / Edit details
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {formError ? <p role="alert" className={`md:col-span-2 ${ERROR_CLASS}`}>{formError}</p> : null}
         {!valid ? (
           <p id="ip-tm-create-requirements" className="break-words text-xs text-[var(--color-mute)] md:col-span-2">
@@ -505,7 +776,13 @@ export function IpTrademarkCreatePanel({
                 ? "The Nice class list could not load. Use Try again on the class field. "
                 : "Waiting for the Nice class list to load. "
               : null}
-            {missing.length ? `To create the application, add ${missing.join("; ")}.` : duplicate ? "Choose a different Nice class for each row." : null}
+            {missing.length
+              ? `To create the application, add ${missing.join("; ")}.`
+              : duplicate
+                ? "Choose a different Nice class for each row."
+                : hasClientValidationError
+                  ? "Fix the highlighted fields before creating the application."
+                  : null}
           </p>
         ) : null}
         <div className="flex min-w-0 flex-wrap items-center gap-2 md:col-span-2">

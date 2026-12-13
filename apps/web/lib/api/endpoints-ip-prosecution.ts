@@ -1224,6 +1224,7 @@ export async function createManualTrademarkApplication(input: {
   niceEdition: string;
   applicantName: string;
   evidenceReference: string;
+  confirmDuplicate?: boolean;
 }): Promise<{
   docket: IpDocket;
   asset: IpAsset;
@@ -1242,6 +1243,7 @@ export async function createManualTrademarkApplication(input: {
       office: input.office,
       filing_phase: input.filingPhase,
       source_pending_identifier_allocation: input.sourcePendingIdentifierAllocation,
+      confirm_duplicate: input.confirmDuplicate ?? false,
       application_number: input.applicationNumber
         ? {
             raw_value: input.applicationNumber,
@@ -1426,6 +1428,32 @@ export async function recordIpFilingConfirmation(
         form_refs: input.formRefs,
         fee_evidence_refs: input.feeEvidenceRefs,
         approval_reference: input.approvalReference,
+      },
+    },
+  );
+}
+
+export async function correctIpFilingTransaction(input: {
+  applicationId: string;
+  transactionId: string;
+  lifecycleVersion: number;
+  applicationVersion: number;
+  externalReference: string;
+  evidenceReference: string;
+  occurredAt: string;
+  correctionReason: string;
+}): Promise<IpFilingTransactionMutation> {
+  return apiRequest(
+    `/api/ip/applications/${encodeURIComponent(input.applicationId)}/filing-transactions/${encodeURIComponent(input.transactionId)}/corrections`,
+    {
+      method: "POST",
+      body: {
+        expected_lifecycle_version: input.lifecycleVersion,
+        expected_application_version: input.applicationVersion,
+        external_reference: input.externalReference,
+        evidence_reference: input.evidenceReference,
+        occurred_at: input.occurredAt,
+        correction_reason: input.correctionReason,
       },
     },
   );

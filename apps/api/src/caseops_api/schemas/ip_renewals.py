@@ -44,6 +44,11 @@ class IpPortfolioRenewalDateUpdateRequest(BaseModel):
     renewal_due_date: date | None
     reason: str = Field(min_length=5, max_length=500)
 
+    @field_validator("reason", mode="before")
+    @classmethod
+    def strip_reason(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("reason")
     @classmethod
     def meaningful_reason(cls, value: str) -> str:

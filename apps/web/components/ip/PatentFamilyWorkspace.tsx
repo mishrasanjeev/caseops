@@ -32,6 +32,7 @@ import {
 } from "@/lib/api/ip-patents";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { meaningfulTextError, validCalendarDateError } from "@/lib/field-validation";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const key = (id: string) => ["ip", "patent-family", id];
@@ -176,6 +177,15 @@ function FamilyForm({ initial, onSaved, onCancel }: {
   const [narrative, setNarrative] = useState(initial?.facts.disclosure_narrative ?? "");
   const [reason, setReason] = useState("");
   const [sourceId, setSourceId] = useState(initial?.facts.source?.kind === "document_version" ? initial.facts.source.document_version_id : "");
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({
+    title: false,
+    client: false,
+    date: false,
+    narrative: false,
+    reason: false,
+  });
+
   const clients = useQuery({ queryKey: ["clients", "list"], queryFn: listClients, enabled: !initial });
   const activeClients = clients.data?.clients.filter((client) => client.is_active) ?? [];
   const noActiveClient = clients.isSuccess && !activeClients.length;
@@ -184,6 +194,20 @@ function FamilyForm({ initial, onSaved, onCancel }: {
     queryFn: () => fetchIpDocumentsForDocket(initial!.docket_id), enabled: !!initial,
   });
   const options = sources.data?.items.flatMap((document) => document.versions.map((version) => ({ document, version }))) ?? [];
+
+  const titleError = meaningfulTextError(title, "Invention title", { required: true, minLength: 2, maxLength: 255 });
+  const clientError = !initial && !clientId ? "Client is required." : null;
+  const dateError = validCalendarDateError(date, "Disclosure date", { required: true });
+  const narrativeError = meaningfulTextError(narrative, "Invention disclosure", { required: true, minLength: 5, maxLength: 30_000 });
+  const reasonError = initial ? meaningfulTextError(reason, "Correction reason", { required: true, minLength: 8, maxLength: 1000 }) : null;
+  const formValid = !titleError && !clientError && !dateError && !narrativeError && !reasonError;
+
+  const showTitleError = (touched.title || submitted) ? titleError : null;
+  const showClientError = (touched.client || submitted) ? clientError : null;
+  const showDateError = (touched.date || submitted) ? dateError : null;
+  const showNarrativeError = (touched.narrative || submitted) ? narrativeError : null;
+  const showReasonError = (touched.reason || submitted) ? reasonError : null;
+
   const save = useMutation({
     mutationFn: async () => {
       const selected = options.find((option) => option.version.id === sourceId);
@@ -193,10 +217,16 @@ function FamilyForm({ initial, onSaved, onCancel }: {
         document_version_id: selected.version.id, content_sha256: selected.version.sha256_hex,
       } : retained?.kind === "document_version" && retained.document_version_id === sourceId ? retained : null;
       if (sourceId && !source) throw new Error("Select an available source document.");
-      const facts: PatentFamilyFacts = { title, client_id: clientId, disclosure_date: date,
-        disclosure_narrative: narrative, confidentiality: "restricted", source };
+      const facts: PatentFamilyFacts = {
+        title: title.trim(),
+        client_id: clientId,
+        disclosure_date: date.trim(),
+        disclosure_narrative: narrative.trim(),
+        confidentiality: "restricted",
+        source,
+      };
       creationKey.current ??= crypto.randomUUID();
-      return base.current ? correctPatentFamily(base.current, facts, reason) : createPatentFamily(facts, creationKey.current);
+      return base.current ? correctPatentFamily(base.current, facts, reason.trim()) : createPatentFamily(facts, creationKey.current);
     },
     onSuccess: async (family) => {
       await queryClient.cancelQueries({ queryKey: key(family.id), exact: true });
@@ -205,19 +235,102 @@ function FamilyForm({ initial, onSaved, onCancel }: {
       onSaved(family);
     },
   });
-  return <form className="min-w-0 space-y-4 border-y border-line py-5" aria-label={initial ? "Edit patent disclosure" : "New patent disclosure"} onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+
+  const clientDescribedBy = [
+    noActiveClient ? "patent-client-empty" : null,
+    showClientError ? "patent-client-error" : null,
+  ].filter(Boolean).join(" ") || undefined;
+
+  return <form
+    className="min-w-0 space-y-4 border-y border-line py-5"
+    aria-label={initial ? "Edit patent disclosure" : "New patent disclosure"}
+    noValidate
+    onSubmit={(event) => {
+      event.preventDefault();
+      setSubmitted(true);
+      if (!formValid) return;
+      save.mutate();
+    }}
+  >
     <h2 className="text-lg font-semibold">{initial ? "Disclosure correction" : "New disclosure"}</h2>
-    <div><Label htmlFor="patent-title">Invention title</Label><Input id="patent-title" required maxLength={255} value={title} onChange={(event) => setTitle(event.target.value)} /></div>
+    <div>
+      <Label htmlFor="patent-title">Invention title</Label>
+      <Input
+        id="patent-title"
+        required
+        maxLength={255}
+        value={title}
+        aria-invalid={showTitleError ? true : undefined}
+        aria-describedby={showTitleError ? "patent-title-error" : undefined}
+        onBlur={() => setTouched((current) => ({ ...current, title: true }))}
+        onChange={(event) => {
+          setTitle(event.target.value);
+          setTouched((current) => ({ ...current, title: true }));
+          if (save.isError) save.reset();
+        }}
+      />
+      {showTitleError ? <p id="patent-title-error" role="alert" className="mt-1 text-xs text-danger-500">{showTitleError}</p> : null}
+    </div>
     {!initial && <div><Label htmlFor="patent-client">Client</Label>
       {clients.isError ? <QueryErrorState title="Could not load clients" error={clients.error} onRetry={clients.refetch} />
-        : <select id="patent-client" className={selectClass} required disabled={clients.isPending || !activeClients.length} aria-describedby={noActiveClient ? "patent-client-empty" : undefined} value={clientId} onChange={(event) => setClientId(event.target.value)}>
+        : <select
+            id="patent-client"
+            className={selectClass}
+            required
+            disabled={clients.isPending || !activeClients.length}
+            aria-invalid={showClientError ? true : undefined}
+            aria-describedby={clientDescribedBy}
+            value={clientId}
+            onBlur={() => setTouched((current) => ({ ...current, client: true }))}
+            onChange={(event) => {
+              setClientId(event.target.value);
+              setTouched((current) => ({ ...current, client: true }));
+              if (save.isError) save.reset();
+            }}
+          >
           <option value="">{clients.isPending ? "Loading clients..." : activeClients.length ? "Select client" : "No active client"}</option>
           {activeClients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
         </select>}
       {noActiveClient && <p id="patent-client-empty" className="text-sm text-[var(--color-mute)]">A disclosure belongs to an active client. <Link href="/app/clients" className="font-semibold text-[var(--color-brand-700)]">Add or reactivate one in Clients</Link>.</p>}
+      {showClientError && !noActiveClient ? <p id="patent-client-error" role="alert" className="mt-1 text-xs text-danger-500">{showClientError}</p> : null}
     </div>}
-    <div className="max-w-xs"><Label htmlFor="patent-disclosure-date">Disclosure date</Label><Input id="patent-disclosure-date" type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></div>
-    <div><Label htmlFor="patent-narrative">Invention disclosure</Label><Textarea id="patent-narrative" required rows={8} maxLength={30_000} value={narrative} onChange={(event) => setNarrative(event.target.value)} /></div>
+    <div className="max-w-xs">
+      <Label htmlFor="patent-disclosure-date">Disclosure date</Label>
+      <Input
+        id="patent-disclosure-date"
+        type="date"
+        required
+        value={date}
+        aria-invalid={showDateError ? true : undefined}
+        aria-describedby={showDateError ? "patent-disclosure-date-error" : undefined}
+        onBlur={() => setTouched((current) => ({ ...current, date: true }))}
+        onChange={(event) => {
+          setDate(event.target.value);
+          setTouched((current) => ({ ...current, date: true }));
+          if (save.isError) save.reset();
+        }}
+      />
+      {showDateError ? <p id="patent-disclosure-date-error" role="alert" className="mt-1 text-xs text-danger-500">{showDateError}</p> : null}
+    </div>
+    <div>
+      <Label htmlFor="patent-narrative">Invention disclosure</Label>
+      <Textarea
+        id="patent-narrative"
+        required
+        rows={8}
+        maxLength={30_000}
+        value={narrative}
+        aria-invalid={showNarrativeError ? true : undefined}
+        aria-describedby={showNarrativeError ? "patent-narrative-error" : undefined}
+        onBlur={() => setTouched((current) => ({ ...current, narrative: true }))}
+        onChange={(event) => {
+          setNarrative(event.target.value);
+          setTouched((current) => ({ ...current, narrative: true }));
+          if (save.isError) save.reset();
+        }}
+      />
+      {showNarrativeError ? <p id="patent-narrative-error" role="alert" className="mt-1 text-xs text-danger-500">{showNarrativeError}</p> : null}
+    </div>
     {initial && <>
       <div><Label htmlFor="patent-source">Source document version</Label>
         <select id="patent-source" className={selectClass} value={sourceId} disabled={sources.isPending} onChange={(event) => setSourceId(event.target.value)}>
@@ -227,10 +340,28 @@ function FamilyForm({ initial, onSaved, onCancel }: {
         </select>
         {sources.isError && <QueryErrorState title="Could not load source documents" error={sources.error} onRetry={sources.refetch} />}
       </div>
-      <div><Label htmlFor="patent-reason">Correction reason</Label><Textarea id="patent-reason" required minLength={8} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} /></div>
+      <div>
+        <Label htmlFor="patent-reason">Correction reason</Label>
+        <Textarea
+          id="patent-reason"
+          required
+          minLength={8}
+          maxLength={1000}
+          value={reason}
+          aria-invalid={showReasonError ? true : undefined}
+          aria-describedby={showReasonError ? "patent-reason-error" : undefined}
+          onBlur={() => setTouched((current) => ({ ...current, reason: true }))}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setTouched((current) => ({ ...current, reason: true }));
+            if (save.isError) save.reset();
+          }}
+        />
+        {showReasonError ? <p id="patent-reason-error" role="alert" className="mt-1 text-xs text-danger-500">{showReasonError}</p> : null}
+      </div>
     </>}
     {save.isError && <p role="alert" className="break-words text-sm text-danger-500">{apiErrorMessage(save.error, "Disclosure could not be saved.")}</p>}
-    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={save.isPending || (!initial && (!clientId || clients.isPending || clients.isError))}>{save.isPending ? "Saving..." : initial ? "Save correction" : "Create disclosure"}</Button>
+    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={save.isPending || !formValid || (!initial && (!clientId || clients.isPending || clients.isError))}>{save.isPending ? "Saving..." : initial ? "Save correction" : "Create disclosure"}</Button>
       <Button type="button" variant="ghost" disabled={save.isPending} onClick={onCancel}>Cancel</Button></div>
   </form>;
 }

@@ -19,6 +19,14 @@ import {
   type PatentApplication, type PatentFamily, type PatentParty, type PatentPartyFact, type PatentPartyPage,
 } from "@/lib/api/ip-patents";
 import { codeLabel } from "@/lib/display-labels";
+import {
+  addressTextError,
+  dateOrderError,
+  isoJurisdictionCodeError,
+  meaningfulTextError,
+  postalCodeError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const rootKey = (id: string) => ["ip", "patent-parties", id];
@@ -119,6 +127,21 @@ function PartyForm({ record, sequence, initial, onCancel, onSaved, onOpenDocumen
   const [until, setUntil] = useState(initial?.fact.effective_until ?? "");
   const [reason, setReason] = useState("");
   const [sourceId, setSourceId] = useState(initial?.fact.source.kind === "document_version" ? initial.fact.source.document_version_id : "");
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({
+    role: false,
+    name: false,
+    lines: false,
+    city: false,
+    region: false,
+    postal: false,
+    country: false,
+    from: false,
+    until: false,
+    source: false,
+    reason: false,
+  });
+
   const clients = useQuery({ queryKey: ["clients", "list"], queryFn: listClients });
   const sources = useQuery({ queryKey: ["ip", "documents", record.docket_id], queryFn: () => fetchIpDocumentsForDocket(record.docket_id) });
   const unavailableClient = Boolean(clientId) && clients.isSuccess && !clients.data.clients.some((client) => client.id === clientId && client.is_active);
@@ -131,33 +154,161 @@ function PartyForm({ record, sequence, initial, onCancel, onSaved, onOpenDocumen
   if (retained?.kind === "document_version" && !options.some((option) => option.source.document_version_id === retained.document_version_id)) {
     options.push({ label: "Retained source version", source: retained });
   }
+  const noSources = sources.isSuccess && options.length === 0;
+
+  const cleanedAddressLines = lines
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const roleError = !patentPartyRoles.includes(role) ? "Party role is required." : null;
+  const nameError = meaningfulTextError(name, "Party name", { required: true, minLength: 2, maxLength: 255 });
+  const addressLinesError =
+    cleanedAddressLines.length === 0
+      ? "At least one address line is required."
+      : cleanedAddressLines.length > 5
+        ? "Address can have at most 5 lines."
+        : cleanedAddressLines
+            .map((line, index) => addressTextError(line, `Address line ${index + 1}`, { required: true, maxLength: 255 }))
+            .find(Boolean) ?? null;
+  const cityError = meaningfulTextError(city, "City", { required: true, minLength: 2, maxLength: 120 });
+  const regionError = region.trim()
+    ? meaningfulTextError(region, "State or region", { required: false, minLength: 2, maxLength: 120 })
+    : null;
+  const normalizedCountry = country.trim().toUpperCase();
+  const countryError = isoJurisdictionCodeError(normalizedCountry, "Country code", true);
+  const postalError = postal.trim() ? postalCodeError(postal, normalizedCountry, "Postal code") : null;
+  const fromError = validCalendarDateError(from, "Effective from", { required: true });
+  const untilError =
+    validCalendarDateError(until, "Effective until") ??
+    dateOrderError(from, until, "Effective from", "Effective until");
+  const sourceError = !sourceId
+    ? "Party source version is required."
+    : !options.some((option) => option.source.document_version_id === sourceId)
+      ? "Select an available source document version."
+      : null;
+  const reasonError = meaningfulTextError(reason, "Party change reason", { required: true, minLength: 8, maxLength: 500 });
+
+  const formValid =
+    !roleError &&
+    !nameError &&
+    !addressLinesError &&
+    !cityError &&
+    !regionError &&
+    !countryError &&
+    !postalError &&
+    !fromError &&
+    !untilError &&
+    !sourceError &&
+    !reasonError;
+
   const save = useMutation({
     mutationFn: async () => {
       const source = options.find((option) => option.source.document_version_id === sourceId)?.source;
       if (!source) throw new Error("Select an available source document version.");
-      const fact: PatentPartyFact = { role, name, client_id: clientId || null,
-        address: { address_lines: lines.split(/\r?\n/), city, region: region || null,
-          postal_code: postal || null, country_code: country },
-        effective_from: from, effective_until: until || null, source,
+      const fact: PatentPartyFact = {
+        role,
+        name: name.trim(),
+        client_id: clientId || null,
+        address: {
+          address_lines: cleanedAddressLines,
+          city: city.trim(),
+          region: region.trim() || null,
+          postal_code: postal.trim() || null,
+          country_code: normalizedCountry,
+        },
+        effective_from: from.trim(),
+        effective_until: until.trim() || null,
+        source,
       };
       key.current ??= crypto.randomUUID();
-      return createPatentParty(base.current.record, base.current.sequence, fact, reason, base.current.initial?.id ?? null, key.current);
+      return createPatentParty(base.current.record, base.current.sequence, fact, reason.trim(), base.current.initial?.id ?? null, key.current);
     },
     onSuccess: onSaved,
   });
-  const input = (id: string, label: string, value: string, onChange: (value: string) => void,
-    maxLength: number, required = false, type = "text") => <div className="min-w-0">
-      <Label htmlFor={id}>{label}</Label><Input id={id} value={value} type={type} maxLength={maxLength} required={required}
-        onChange={(event) => onChange(event.target.value)} /></div>;
-  return <form className="min-w-0 space-y-4 border-y border-line py-4" aria-label={initial ? "Replace patent party" : "Add patent party"}
-    onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+
+  const showRoleError = (touched.role || submitted) ? roleError : null;
+  const showNameError = (touched.name || submitted) ? nameError : null;
+  const showLinesError = (touched.lines || submitted) ? addressLinesError : null;
+  const showCityError = (touched.city || submitted) ? cityError : null;
+  const showRegionError = (touched.region || submitted) ? regionError : null;
+  const showPostalError = (touched.postal || submitted) ? postalError : null;
+  const showCountryError = (touched.country || submitted) ? countryError : null;
+  const showFromError = (touched.from || submitted) ? fromError : null;
+  const showUntilError = (touched.until || submitted) ? untilError : null;
+  const showSourceError = (touched.source || submitted) && !noSources ? sourceError : null;
+  const showReasonError = (touched.reason || submitted) ? reasonError : null;
+
+  const input = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    fieldKey: keyof typeof touched,
+    error: string | null,
+    maxLength: number,
+    required = false,
+    type = "text",
+    extra?: { min?: string; placeholder?: string },
+  ) => <div className="min-w-0">
+    <Label htmlFor={id}>{label}</Label>
+    <Input
+      id={id}
+      value={value}
+      type={type}
+      maxLength={maxLength}
+      required={required}
+      min={extra?.min}
+      placeholder={extra?.placeholder}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={error ? `${id}-error` : undefined}
+      onBlur={() => setTouched((current) => ({ ...current, [fieldKey]: true }))}
+      onChange={(event) => {
+        onChange(event.target.value);
+        setTouched((current) => ({ ...current, [fieldKey]: true }));
+        if (save.isError) save.reset();
+      }}
+    />
+    {error ? <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-danger-500">{error}</p> : null}
+  </div>;
+
+  const sourceDescribedBy = [
+    noSources ? "patent-party-source-empty" : null,
+    showSourceError ? "patent-party-source-error" : null,
+  ].filter(Boolean).join(" ") || undefined;
+
+  return <form
+    className="min-w-0 space-y-4 border-y border-line py-4"
+    aria-label={initial ? "Replace patent party" : "Add patent party"}
+    noValidate
+    onSubmit={(event) => {
+      event.preventDefault();
+      setSubmitted(true);
+      if (!formValid) return;
+      save.mutate();
+    }}
+  >
     <h3 className="font-semibold">{initial ? "Replacement party facts" : "New party facts"}</h3>
     <fieldset disabled={save.isPending} className="min-w-0 space-y-4">
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-        <div className="min-w-0"><Label htmlFor="patent-party-role">Party role</Label><select id="patent-party-role" className={selectClass} value={role} onChange={(event) => setRole(event.target.value as PatentPartyFact["role"])}>
-          {patentPartyRoles.map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
-        </select></div>
-        {input("patent-party-name", "Party name", name, setName, 255, true)}
+        <div className="min-w-0">
+          <Label htmlFor="patent-party-role">Party role</Label>
+          <select
+            id="patent-party-role"
+            className={selectClass}
+            value={role}
+            aria-invalid={showRoleError ? true : undefined}
+            aria-describedby={showRoleError ? "patent-party-role-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, role: true }))}
+            onChange={(event) => {
+              setRole(event.target.value as PatentPartyFact["role"]);
+              setTouched((current) => ({ ...current, role: true }));
+            }}
+          >
+            {patentPartyRoles.map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
+          </select>
+          {showRoleError ? <p id="patent-party-role-error" role="alert" className="mt-1 text-xs text-danger-500">{showRoleError}</p> : null}
+        </div>
+        {input("patent-party-name", "Party name", name, setName, "name", showNameError, 255, true)}
       </div>
       <div className="min-w-0"><Label htmlFor="patent-party-client">Linked client</Label><select id="patent-party-client" className={selectClass} value={clientId} disabled={clients.isPending || clients.isError} onChange={(event) => setClientId(event.target.value)}>
         <option value="">No linked client</option>
@@ -165,29 +316,90 @@ function PartyForm({ record, sequence, initial, onCancel, onSaved, onOpenDocumen
         {clientId && clients.data && !clients.data.clients.some((client) => client.id === clientId) && <option value={clientId} disabled>Retained client unavailable</option>}
       </select></div>
       {clients.isError && <QueryErrorState title="Could not load clients" error={clients.error} onRetry={clients.refetch} />}
-      <div className="min-w-0"><Label htmlFor="patent-party-address">Address lines</Label><Textarea id="patent-party-address" required rows={3} maxLength={1279} value={lines} onChange={(event) => setLines(event.target.value)} /></div>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-        {input("patent-party-city", "City", city, setCity, 120, true)}
-        {input("patent-party-region", "State or region", region, setRegion, 120)}
-        {input("patent-party-postal", "Postal code", postal, setPostal, 40)}
-        {input("patent-party-country", "Country code", country, setCountry, 2, true)}
-        {input("patent-party-from", "Effective from", from, setFrom, 10, true, "date")}
-        {input("patent-party-until", "Effective until", until, setUntil, 10, false, "date")}
+      <div className="min-w-0">
+        <Label htmlFor="patent-party-address">Address lines</Label>
+        <Textarea
+          id="patent-party-address"
+          required
+          rows={3}
+          maxLength={1279}
+          value={lines}
+          aria-invalid={showLinesError ? true : undefined}
+          aria-describedby={showLinesError ? "patent-party-address-error" : undefined}
+          onBlur={() => setTouched((current) => ({ ...current, lines: true }))}
+          onChange={(event) => {
+            setLines(event.target.value);
+            setTouched((current) => ({ ...current, lines: true }));
+            if (save.isError) save.reset();
+          }}
+        />
+        {showLinesError ? <p id="patent-party-address-error" role="alert" className="mt-1 text-xs text-danger-500">{showLinesError}</p> : null}
       </div>
-      <div className="min-w-0"><Label htmlFor="patent-party-source">Party source version</Label><select id="patent-party-source" className={selectClass} required value={sourceId} disabled={sources.isPending || sources.isError} onChange={(event) => setSourceId(event.target.value)}>
-        <option value="">{sources.isPending ? "Loading source documents..." : "Select source version"}</option>
-        {options.map((option) => <option key={option.source.document_version_id} value={option.source.document_version_id}>{option.label}</option>)}
-      </select></div>
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        {input("patent-party-city", "City", city, setCity, "city", showCityError, 120, true)}
+        {input("patent-party-region", "State or region", region, setRegion, "region", showRegionError, 120)}
+        {input("patent-party-postal", "Postal code", postal, setPostal, "postal", showPostalError, 40)}
+        {input("patent-party-country", "Country code", country, (value) => setCountry(value.toUpperCase()), "country", showCountryError, 2, true, "text", { placeholder: "IN" })}
+        {input("patent-party-from", "Effective from", from, setFrom, "from", showFromError, 10, true, "date")}
+        {input("patent-party-until", "Effective until", until, setUntil, "until", showUntilError, 10, false, "date", { min: from || undefined })}
+      </div>
+      <div className="min-w-0">
+        <Label htmlFor="patent-party-source">Party source version</Label>
+        <select
+          id="patent-party-source"
+          className={selectClass}
+          required
+          value={sourceId}
+          disabled={sources.isPending || sources.isError || noSources}
+          aria-invalid={showSourceError ? true : undefined}
+          aria-describedby={sourceDescribedBy}
+          onBlur={() => setTouched((current) => ({ ...current, source: true }))}
+          onChange={(event) => {
+            setSourceId(event.target.value);
+            setTouched((current) => ({ ...current, source: true }));
+            if (save.isError) save.reset();
+          }}
+        >
+          <option value="">{sources.isPending ? "Loading source documents..." : noSources ? "No source documents available" : "Select source version"}</option>
+          {options.map((option) => <option key={option.source.document_version_id} value={option.source.document_version_id}>{option.label}</option>)}
+        </select>
+        {showSourceError ? <p id="patent-party-source-error" role="alert" className="mt-1 text-xs text-danger-500">{showSourceError}</p> : null}
+      </div>
       {sources.isError && <QueryErrorState title="Could not load party sources" error={sources.error} onRetry={sources.refetch} />}
-      {!sources.isPending && !sources.isError && !options.length && <Button type="button" variant="secondary" onClick={onOpenDocuments}><FileText size={16} />Open documents</Button>}
-      <div className="min-w-0"><Label htmlFor="patent-party-reason">Party change reason</Label><Textarea id="patent-party-reason" required minLength={8} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} /></div>
+      {noSources && (
+        <div className="space-y-2">
+          <p id="patent-party-source-empty" className="text-xs text-mute">
+            No source documents are uploaded to this record yet. Upload a document in the Documents tab first, then return here to select its source version.
+          </p>
+          <Button type="button" variant="secondary" onClick={onOpenDocuments}><FileText size={16} />Open Documents tab</Button>
+        </div>
+      )}
+      <div className="min-w-0">
+        <Label htmlFor="patent-party-reason">Party change reason</Label>
+        <Textarea
+          id="patent-party-reason"
+          required
+          minLength={8}
+          maxLength={500}
+          value={reason}
+          aria-invalid={showReasonError ? true : undefined}
+          aria-describedby={showReasonError ? "patent-party-reason-error" : undefined}
+          onBlur={() => setTouched((current) => ({ ...current, reason: true }))}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setTouched((current) => ({ ...current, reason: true }));
+            if (save.isError) save.reset();
+          }}
+        />
+        {showReasonError ? <p id="patent-party-reason-error" role="alert" className="mt-1 text-xs text-danger-500">{showReasonError}</p> : null}
+      </div>
     </fieldset>
     {save.isError && <div className="min-w-0 space-y-2">
       <p role="alert" className="break-words text-sm text-danger-500">{apiErrorMessage(save.error, "Party facts could not be saved.")}</p>
       <Button type="button" variant="secondary" onClick={onReload}><RefreshCw size={16} />Reload record</Button>
     </div>}
     <div className="flex min-w-0 flex-wrap gap-2">
-      <Button type="submit" disabled={save.isPending || sources.isPending || sources.isError || !sourceId || unavailableClient || (Boolean(clientId) && (clients.isError || clients.isPending))}>{save.isPending ? "Saving..." : "Save party facts"}</Button>
+      <Button type="submit" disabled={save.isPending || sources.isPending || sources.isError || !formValid || unavailableClient || (Boolean(clientId) && (clients.isError || clients.isPending))}>{save.isPending ? "Saving..." : "Save party facts"}</Button>
       <Button type="button" variant="ghost" disabled={save.isPending} onClick={onCancel}>Cancel</Button>
     </div>
   </form>;

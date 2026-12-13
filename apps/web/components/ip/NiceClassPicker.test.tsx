@@ -316,6 +316,50 @@ describe("NiceClassPicker", () => {
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(input).toHaveAccessibleDescription("Class row 1: choose a Nice class between 1 and 45.");
   });
+
+  it("BUG-005 stays open when scrollbar interaction blurs inside focusable <main tabIndex={-1}> or with null relatedTarget, and closes on outside pointerdown or tab blur", async () => {
+    render(
+      withClient(
+        <main tabIndex={-1}>
+          <Single />
+          <button type="button">Outside control</button>
+        </main>,
+      ),
+    );
+    const input = await ready();
+    const main = screen.getByRole("main");
+    const outside = screen.getByRole("button", { name: "Outside control" });
+
+    fireEvent.click(input);
+    const listbox = screen.getByRole("listbox", { name: "Nice class" });
+    expect(listbox).toBeVisible();
+    expect(listbox).toHaveAttribute("tabindex", "-1");
+
+    // Dragging the native scrollbar fires pointerdown/mousedown on the listbox
+    // (not prevented) and blurs the input either to the listbox, to null, or in
+    // Chromium inside <main tabIndex={-1}> to <main>.
+    fireEvent.pointerDown(listbox);
+    const mouseDownEvent = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    listbox.dispatchEvent(mouseDownEvent);
+    expect(mouseDownEvent.defaultPrevented).toBe(false);
+    fireEvent.blur(input, { relatedTarget: main });
+    expect(screen.getByRole("listbox", { name: "Nice class" })).toBeVisible();
+    fireEvent.pointerUp(window);
+    fireEvent.blur(input, { relatedTarget: listbox });
+    expect(screen.getByRole("listbox", { name: "Nice class" })).toBeVisible();
+    fireEvent.blur(input, { relatedTarget: null });
+    expect(screen.getByRole("listbox", { name: "Nice class" })).toBeVisible();
+
+    // Clicking outside via pointerdown closes the listbox.
+    fireEvent.pointerDown(outside);
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    // Reopen and blur to an external focusable element (e.g. Shift+Tab / Tab).
+    fireEvent.click(input);
+    expect(screen.getByRole("listbox", { name: "Nice class" })).toBeVisible();
+    fireEvent.blur(input, { relatedTarget: outside });
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
 });
 
 describe("Nice class catalogue contract", () => {

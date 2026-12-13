@@ -5,10 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from caseops_api.services.field_validation import validate_meaningful_text
+
 IpAccessSubjectType = Literal["membership", "team"]
 IpAccessChangeAction = Literal[
     "set_restricted",
     "grant",
+    "update_grant",
     "revoke_grant",
     "add_wall",
     "revoke_wall",
@@ -106,6 +109,20 @@ class IpAccessChangeRequest(BaseModel):
     def strip_reason(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
 
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
     @model_validator(mode="after")
     def validate_action_fields(self) -> IpAccessChangeRequest:
         if self.action in {"grant", "add_wall"}:
@@ -113,6 +130,8 @@ class IpAccessChangeRequest(BaseModel):
                 raise ValueError("subject_type and subject_id are required for this action")
         if self.action == "revoke_grant" and self.grant_id is None:
             raise ValueError("grant_id is required for revoke_grant")
+        if self.action == "update_grant" and self.grant_id is None:
+            raise ValueError("grant_id is required for update_grant")
         if self.action == "revoke_wall" and self.wall_id is None:
             raise ValueError("wall_id is required for revoke_wall")
         if self.action == "set_restricted" and self.restricted is None:

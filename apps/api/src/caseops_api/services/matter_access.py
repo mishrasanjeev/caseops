@@ -1969,6 +1969,37 @@ def _validate_ip_access_change(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Active IP access grant not found.",
             )
+    elif payload.action == "update_grant":
+        grant = next((row for row in grants if row.id == payload.grant_id), None)
+        if grant is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Active IP access grant not found.",
+            )
+        if grant.revoked_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Revoked grants cannot be edited.",
+            )
+        resulting_effective_from = (
+            payload.effective_from
+            if "effective_from" in payload.model_fields_set
+            else grant.effective_from
+        )
+        resulting_expires_at = (
+            payload.expires_at
+            if "expires_at" in payload.model_fields_set
+            else grant.expires_at
+        )
+        if (
+            resulting_effective_from is not None
+            and resulting_expires_at is not None
+            and _as_utc(resulting_expires_at) <= _as_utc(resulting_effective_from)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="expires_at must be later than effective_from",
+            )
     elif payload.action == "revoke_wall":
         wall = next(
             (
@@ -1984,6 +2015,39 @@ def _validate_ip_access_change(
                 detail="Active IP ethical wall not found.",
             )
     return grant, wall
+
+
+def _simulated_grant_change_args(
+    payload: IpAccessChangeRequest,
+    target_grant: MatterAccessGrant | None,
+) -> tuple[str | None, tuple[str, str, datetime | None, datetime | None] | None]:
+    if payload.action == "revoke_grant" and target_grant is not None:
+        return target_grant.id, None
+    if payload.action == "grant":
+        return (
+            None,
+            (
+                str(payload.subject_type),
+                str(payload.subject_id),
+                payload.effective_from,
+                payload.expires_at,
+            ),
+        )
+    if payload.action == "update_grant" and target_grant is not None:
+        subject_type = "membership" if target_grant.membership_id else "team"
+        subject_id = str(target_grant.membership_id or target_grant.team_id)
+        effective_from = (
+            payload.effective_from
+            if "effective_from" in payload.model_fields_set
+            else target_grant.effective_from
+        )
+        expires_at = (
+            payload.expires_at
+            if "expires_at" in payload.model_fields_set
+            else target_grant.expires_at
+        )
+        return target_grant.id, (subject_type, subject_id, effective_from, expires_at)
+    return None, None
 
 
 def _assert_ip_access_change_preserves_live_roles(
@@ -2011,6 +2075,7 @@ def _assert_ip_access_change_preserves_live_roles(
         else None
     )
     now = datetime.now(UTC)
+    ignored_grant_id, added_grant_subject = _simulated_grant_change_args(payload, revoked_grant)
     blocked_membership_ids: list[str] = []
     for membership_id in sorted(role_membership_ids):
         membership = memberships.get(membership_id)
@@ -2032,26 +2097,13 @@ def _assert_ip_access_change_preserves_live_roles(
             grants=grants,
             walls=walls,
             now=now,
-            ignored_grant_id=(
-                revoked_grant.id
-                if payload.action == "revoke_grant" and revoked_grant is not None
-                else None
-            ),
+            ignored_grant_id=ignored_grant_id,
             ignored_wall_id=(
                 revoked_wall.id
                 if payload.action == "revoke_wall" and revoked_wall is not None
                 else None
             ),
-            added_grant_subject=(
-                (
-                    str(payload.subject_type),
-                    str(payload.subject_id),
-                    payload.effective_from,
-                    payload.expires_at,
-                )
-                if payload.action == "grant"
-                else None
-            ),
+            added_grant_subject=added_grant_subject,
             added_wall_subject=(
                 (
                     str(payload.subject_type),
@@ -2186,6 +2238,7 @@ def _ip_access_preview_for_docket(
     if revoked_wall is not None:
         subject_membership_id = revoked_wall.excluded_membership_id
         subject_team_id = revoked_wall.excluded_team_id
+    ignored_grant_id, added_grant_subject = _simulated_grant_change_args(payload, revoked_grant)
     for membership in memberships:
         team_ids = membership_teams.get(membership.id, set())
         before_visible = _policy_visible_from_rows(
@@ -2207,22 +2260,11 @@ def _ip_access_preview_for_docket(
             grants=grants,
             walls=walls,
             now=now,
-            ignored_grant_id=(
-                revoked_grant.id if payload.action == "revoke_grant" and revoked_grant else None
-            ),
+            ignored_grant_id=ignored_grant_id,
             ignored_wall_id=(
                 revoked_wall.id if payload.action == "revoke_wall" and revoked_wall else None
             ),
-            added_grant_subject=(
-                (
-                    str(payload.subject_type),
-                    str(payload.subject_id),
-                    payload.effective_from,
-                    payload.expires_at,
-                )
-                if payload.action == "grant"
-                else None
-            ),
+            added_grant_subject=added_grant_subject,
             added_wall_subject=(
                 (
                     str(payload.subject_type),
@@ -2530,6 +2572,7 @@ def apply_ip_access_change(
             status_code=status.HTTP_409_CONFLICT,
             detail="Access expiry passed after preview. Preview the change again.",
         )
+    grant_change_metadata: dict[str, object] = {}
     if payload.action == "set_restricted":
         docket.restricted = bool(payload.restricted)
     elif payload.action == "grant":
@@ -2548,6 +2591,46 @@ def apply_ip_access_change(
                 expires_at=payload.expires_at,
             )
         )
+    elif payload.action == "update_grant":
+        assert revoked_grant is not None
+        grant_before = {
+            "reason": revoked_grant.reason,
+            "effective_from": (
+                _as_utc(revoked_grant.effective_from).isoformat()
+                if revoked_grant.effective_from is not None
+                else None
+            ),
+            "expires_at": (
+                _as_utc(revoked_grant.expires_at).isoformat()
+                if revoked_grant.expires_at is not None
+                else None
+            ),
+            "record_version": revoked_grant.record_version,
+        }
+        revoked_grant.reason = payload.reason.strip()
+        if "effective_from" in payload.model_fields_set:
+            revoked_grant.effective_from = payload.effective_from
+        if "expires_at" in payload.model_fields_set:
+            revoked_grant.expires_at = payload.expires_at
+        revoked_grant.record_version += 1
+        session.add(revoked_grant)
+        grant_change_metadata = {
+            "grant_before": grant_before,
+            "grant_after": {
+                "reason": revoked_grant.reason,
+                "effective_from": (
+                    _as_utc(revoked_grant.effective_from).isoformat()
+                    if revoked_grant.effective_from is not None
+                    else None
+                ),
+                "expires_at": (
+                    _as_utc(revoked_grant.expires_at).isoformat()
+                    if revoked_grant.expires_at is not None
+                    else None
+                ),
+                "record_version": revoked_grant.record_version,
+            },
+        }
     elif payload.action == "revoke_grant":
         assert revoked_grant is not None
         revoked_grant.revoked_at = now
@@ -2619,6 +2702,7 @@ def apply_ip_access_change(
                 "queued_delivery_reauthorization",
             ],
             "linked_matter_permissions_copied": False,
+            **grant_change_metadata,
         },
     )
     response = IpAccessChangeResponse(
@@ -3301,11 +3385,18 @@ def add_access_grant(
         )
     )
     if existing is not None:
-        if existing.access_level != access_level:
+        normalized_reason = reason.strip() if isinstance(reason, str) else None
+        level_changed = existing.access_level != access_level
+        reason_changed = reason is not None and (existing.reason or "") != (
+            normalized_reason or ""
+        )
+        if level_changed or reason_changed:
+            before_level = existing.access_level
+            before_reason = existing.reason
             existing.access_level = access_level
-            existing.record_version += 1
             if reason is not None:
-                existing.reason = reason
+                existing.reason = normalized_reason or None
+            existing.record_version += 1
             matter.access_policy_version += 1
             session.add(existing)
             session.add(matter)
@@ -3318,6 +3409,22 @@ def add_access_grant(
                 target_version=matter.access_policy_version,
                 reason_code="matter_access_grant_updated",
                 operation_id=str(uuid4()),
+            )
+            record_from_context(
+                session,
+                context,
+                action="matter.access_grant_updated",
+                target_type="matter_access_grant",
+                target_id=existing.id,
+                matter_id=matter.id,
+                metadata={
+                    "membership_id": membership_id,
+                    "access_level_before": str(before_level),
+                    "access_level_after": str(existing.access_level),
+                    "reason_before": before_reason,
+                    "reason_after": existing.reason,
+                    "record_version": existing.record_version,
+                },
             )
             session.commit()
             session.refresh(existing)

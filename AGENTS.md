@@ -4801,3 +4801,39 @@ requirements when using the fallback.
   and PDF display dates to `DD-MM-YYYY`, replace raw CSS `.capitalize` with
   acronym-aware sentence casing, and validate seed-script string literals
   against their strict Pydantic response schemas before running browser suites.
+- When introducing shared validation helpers (`services/field_validation.py` and
+  `lib/field-validation.ts`), sweep every module including `schemas/ip_*.py` and
+  IP/Patent forms — never stop at the non-IP module boundary. Strip text and
+  reference fields in `mode="before"` Pydantic validators before checking
+  `min_length` or meaningful-text rules so whitespace-only input never persists
+  empty strings into immutable records. Preserve legally valid pure-numeric
+  trademark application numbers (IP India / EUIPO / USPTO / WIPO) while
+  rejecting symbol-only (`@@@@####`) and mixed-garbage (`@@@123###`) values.
+- Never leak raw `ZodError` JSON arrays into user-facing alerts; format Zod
+  errors cleanly in `apiErrorMessage` and validate inline before submitting.
+- Candidate review endpoints (`accept` / `reject` / `dismiss`) must handle
+  `reject` before asserting upstream source linkage so orphaned rows never turn
+  into undismissable 409 zombies; expose `source_still_linked` on read DTOs so
+  the UI disables `Accept` while keeping `Reject` actionable.
+- Custom dropdowns with scrollable listboxes (`NiceClassPicker`,
+  `WorkspaceSearch`) must put `tabIndex={-1}` on the scrollable popup container,
+  suppress `onBlur` close during active in-container pointer drags
+  (`pointerInsideRef` + `relatedTarget !== null && !currentTarget.contains(relatedTarget)`),
+  and close via `document` `pointerdown` outside `containerRef` — never put
+  `onMouseDown={preventDefault}` on a scrollable container or assume scrollbar
+  blur produces `relatedTarget === null` (inside `AppShell`'s `<main tabIndex={-1}>`,
+  Chromium focuses `<main>` on native scrollbar drags!).
+- Authenticated app shells (`Sidebar`) and native OAuth handoffs (`NativeSignIn`)
+  must mount `<Logo interactive={false} />` so clicking the header brand never
+  navigates signed-in users out to the public marketing homepage `/`.
+- Any detail panel with an add/record form (such as `IncidentCard` in Deadline
+  Incident Review) must render the persisted child collections (`actions`,
+  `impacts`, `notification_decisions`, `kill_switches`), reset draft inputs on
+  selection change, and mount keyed by parent record ID (`key={docket.id}`).
+  Never disable a primary button without visible inline prerequisite copy, and
+  enforce the `B4-ADJ-22` disabled + `aria-describedby` empty-source pattern
+  across every Patent form (`ApplicationForm`, `PatentParties`, `PatentPriorities`).
+- Preserve database-level append-only triggers on legal evidence tables
+  (`ip_filing_transactions`); implement user-facing edits via append-only
+  correction rows (`ip_filing_transaction_corrections`) with optimistic version
+  checks, chronological chain validation, and full audit logging.

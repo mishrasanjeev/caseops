@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime, time
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class SharedWorkOwnerContract(BaseModel):
@@ -144,6 +144,14 @@ class IpSharedHearingCreateRequest(BaseModel):
     responsible_membership_id: str | None = None
     reminder_policy: IpHearingReminderPolicyRequest | None = None
 
+    @field_validator("meeting_url", mode="before")
+    @classmethod
+    def normalize_meeting_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
     @model_validator(mode="after")
     def validate_precision(self) -> IpSharedHearingCreateRequest:
         if self.time_status == "exact" and self.hearing_time is None:
@@ -154,6 +162,8 @@ class IpSharedHearingCreateRequest(BaseModel):
             raise ValueError("session_label is required when time_status is session")
         if self.time_status != "session" and self.session_label is not None:
             raise ValueError("session_label is only allowed when time_status is session")
+        if self.hearing_mode == "physical" and self.meeting_url is not None:
+            raise ValueError("Virtual hearing link cannot be set for a physical hearing.")
         if len(set(self.attendee_membership_ids)) != len(self.attendee_membership_ids):
             raise ValueError("hearing attendees must be unique")
         return self
@@ -178,6 +188,14 @@ class IpSharedHearingUpdateRequest(BaseModel):
     responsible_membership_id: str | None = None
     reminder_policy: IpHearingReminderPolicyRequest | None = None
 
+    @field_validator("meeting_url", mode="before")
+    @classmethod
+    def normalize_meeting_url(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
     @model_validator(mode="after")
     def reject_null_required_fields(self) -> IpSharedHearingUpdateRequest:
         for field in (
@@ -199,6 +217,8 @@ class IpSharedHearingUpdateRequest(BaseModel):
             raise ValueError("hearing_time is only allowed when time_status is exact")
         if resulting_time_status == "session" and not (self.session_label or "").strip():
             raise ValueError("session_label is required when time_status is session")
+        if self.hearing_mode == "physical" and self.meeting_url is not None:
+            raise ValueError("Virtual hearing link cannot be set for a physical hearing.")
         if self.attendee_membership_ids is not None and len(
             set(self.attendee_membership_ids)
         ) != len(self.attendee_membership_ids):

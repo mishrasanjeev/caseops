@@ -1762,6 +1762,7 @@ export type IpEvidenceCandidate = {
   accepted_effect: string | null;
   duplicate_of_candidate_id: string | null;
   metadata_json: Record<string, unknown> | null;
+  source_still_linked?: boolean;
   reviewed_at: string | null;
   created_at: string;
 };
@@ -2698,6 +2699,9 @@ export type IpFilingTransaction = {
   details_json: Record<string, unknown>;
   recorded_by_membership_id: string;
   created_at: string;
+  correction_count?: number;
+  last_corrected_at?: string | null;
+  correction_reason?: string | null;
 };
 
 export type IpFilingTransactionList = {
@@ -2717,6 +2721,7 @@ export type IpAccessSubjectType = "membership" | "team";
 export type IpAccessChangeAction =
   | "set_restricted"
   | "grant"
+  | "update_grant"
   | "revoke_grant"
   | "add_wall"
   | "revoke_wall";

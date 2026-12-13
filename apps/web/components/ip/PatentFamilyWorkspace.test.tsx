@@ -24,6 +24,7 @@ vi.mock("@/components/ip/IpDocumentWorkspace", () => ({
   }) => <div data-testid="scoped-documents" data-upload={canUpload} data-manage={canManage} data-review={canReview}>{assetType}:{scopeDocketId}</div>,
 }));
 
+import { ApiError } from "@/lib/api/config";
 import { PatentFamilyDetail, PatentFamilyIndex } from "./PatentFamilyWorkspace";
 
 const family = {
@@ -129,5 +130,41 @@ describe("Patent disclosure workspace", () => {
     mount(<PatentFamilyDetail familyId="fa" />);
     await screen.findByText("Could not open patent family");
     expect(screen.queryByRole("button", { name: "Edit disclosure" })).not.toBeInTheDocument();
+  });
+  it("BUG-022 shows inline field validation errors, blocks invalid submit, and surfaces 409 duplicate errors inline", async () => {
+    mount(<PatentFamilyIndex />);
+    fireEvent.click(screen.getByRole("button", { name: "New disclosure" }));
+    await screen.findByRole("option", { name: "Inventor client" });
+
+    const title = screen.getByLabelText("Invention title");
+    const narrative = screen.getByLabelText("Invention disclosure");
+    const date = screen.getByLabelText("Disclosure date");
+    const clientSelect = screen.getByLabelText("Client");
+    const submit = screen.getByRole("button", { name: "Create disclosure" });
+
+    fireEvent.change(clientSelect, { target: { value: "client" } });
+    fireEvent.change(title, { target: { value: "@@@@####" } });
+    fireEvent.change(narrative, { target: { value: "123456" } });
+    fireEvent.change(date, { target: { value: "2026-09-05" } });
+
+    expect(title).toHaveAttribute("aria-invalid", "true");
+    expect(title).toHaveAccessibleDescription(/must contain letters/i);
+    expect(narrative).toHaveAttribute("aria-invalid", "true");
+    expect(narrative).toHaveAccessibleDescription(/must contain letters/i);
+    expect(submit).toBeDisabled();
+    fireEvent.submit(screen.getByRole("form", { name: "New patent disclosure" }));
+    expect(mocks.create).not.toHaveBeenCalled();
+
+    // Fix fields and verify 409 duplicate conflict renders inline
+    mocks.create.mockRejectedValueOnce(
+      new ApiError(409, "A patent disclosure with this title already exists for this client.", {}),
+    );
+    fireEvent.change(title, { target: { value: "Quantum Catalyst" } });
+    fireEvent.change(narrative, { target: { value: "Detailed novel catalyst synthesis method." } });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A patent disclosure with this title already exists for this client.",
+    );
   });
 });

@@ -10,7 +10,9 @@ import {
   FileCheck2,
   Plus,
   Scale,
+  Search,
   Settings2,
+  X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -112,6 +114,86 @@ import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/re
 import { useSession } from "@/lib/use-session";
 import { externalHref } from "@/lib/safe-href";
 import { codeLabel, enumLabel, IP_COST_STATUS_LABELS, NOTIFICATION_CHANNEL_LABELS } from "@/lib/display-labels";
+import {
+  datetimeLocalError,
+  evidenceReferenceError,
+  isoCurrencyCodeError,
+  meaningfulTextError,
+  positiveDecimalAmountError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
+
+const COMMON_ISO_CURRENCIES = [
+  "INR",
+  "USD",
+  "EUR",
+  "GBP",
+  "SGD",
+  "AED",
+  "JPY",
+  "CHF",
+  "AUD",
+  "CAD",
+] as const;
+
+function matchesDocketSearch(row: IpDocket, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  const rep = row.current_particulars?.representation_json ?? {};
+  const parties = row.current_particulars?.parties_json ?? [];
+  const candidates = [
+    row.title,
+    row.primary_identifier,
+    row.status,
+    typeof rep.word_mark === "string" ? rep.word_mark : null,
+    typeof rep.text === "string" ? rep.text : null,
+    ...parties.map((party) => party.name),
+    ...row.title_interests.map((interest) => interest.party_name),
+  ];
+  return candidates.some(
+    (value) => typeof value === "string" && value.toLowerCase().includes(needle),
+  );
+}
+
+function hearingMeetingUrlError(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "Virtual hearing link must start with http:// or https://.";
+    }
+    if (!parsed.hostname) {
+      return "Enter a valid virtual hearing URL.";
+    }
+    return null;
+  } catch {
+    return "Enter a valid virtual hearing URL (for example https://meet.example.com/room).";
+  }
+}
+
+function safeDateIso(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || validCalendarDateError(trimmed)) return null;
+  const parsed = new Date(`${trimmed}T00:00:00.000Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+function safeDateTimeIso(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+}
+
+function FieldError({ id, message }: { id: string; message: string | null }) {
+  if (!message) return null;
+  return (
+    <p id={id} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-500)]">
+      {message}
+    </p>
+  );
+}
 
 const TODAY = todayLocalDateInput();
 const IP_NEW_TRADEMARK_PANEL_ID = "ip-new-trademark-panel";
@@ -201,6 +283,20 @@ export default function IpDocketPage() {
   const [showConfiguration, setShowConfiguration] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(requestedTab);
   const [createdDocketId, setCreatedDocketId] = useState<string | null>(null);
+  const [portfolioQuery, setPortfolioQuery] = useState("");
+  const [debouncedPortfolioQuery, setDebouncedPortfolioQuery] = useState("");
+
+  useEffect(() => {
+    const trimmed = portfolioQuery.trim();
+    if (!trimmed) {
+      setDebouncedPortfolioQuery("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedPortfolioQuery(trimmed);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [portfolioQuery]);
 
   useEffect(() => {
     setActiveTab(requestedTab);
@@ -239,30 +335,64 @@ export default function IpDocketPage() {
       Boolean(requestedDocketId),
   });
   const deepLinkDocketPending = Boolean(requestedDocketId) && requestedDocket.isPending;
+  const trimmedPortfolioQuery = portfolioQuery.trim();
+  const hasActivePortfolioSearch = Boolean(trimmedPortfolioQuery || debouncedPortfolioQuery);
   const listing = useQuery({
-    queryKey: ["ip", "dockets"],
-    queryFn: fetchIpDockets,
+    queryKey: debouncedPortfolioQuery
+      ? ["ip", "dockets", debouncedPortfolioQuery]
+      : ["ip", "dockets"],
+    queryFn: ({ signal }) =>
+      fetchIpDockets({
+        query: debouncedPortfolioQuery || undefined,
+        signal,
+      }),
     enabled:
       canView &&
       readiness.data?.workspace_available === true &&
-      !requestedDocketId,
+      (!requestedDocketId || Boolean(debouncedPortfolioQuery)),
   });
   const dockets = listing.data?.dockets ?? [];
+  const visibleDockets = useMemo(() => {
+    if (!trimmedPortfolioQuery) return dockets;
+    if (debouncedPortfolioQuery === trimmedPortfolioQuery && listing.isSuccess) {
+      return dockets;
+    }
+    const fallbackPool =
+      requestedDocket.data && !dockets.some((row) => row.id === requestedDocket.data!.id)
+        ? [requestedDocket.data, ...dockets]
+        : dockets;
+    return fallbackPool.filter((row) => matchesDocketSearch(row, trimmedPortfolioQuery));
+  }, [
+    debouncedPortfolioQuery,
+    dockets,
+    listing.isSuccess,
+    requestedDocket.data,
+    trimmedPortfolioQuery,
+  ]);
   const selected = useMemo(
     () =>
       (selectedId === requestedDocketId ? requestedDocket.data : null) ??
+      visibleDockets.find((row) => row.id === selectedId) ??
       dockets.find((row) => row.id === selectedId) ??
-      dockets[0] ??
-      null,
-    [dockets, requestedDocket.data, requestedDocketId, selectedId],
+      visibleDockets[0] ??
+      (hasActivePortfolioSearch ? null : dockets[0] ?? null),
+    [
+      dockets,
+      hasActivePortfolioSearch,
+      requestedDocket.data,
+      requestedDocketId,
+      selectedId,
+      visibleDockets,
+    ],
   );
-  const portfolioDockets = useMemo(
-    () =>
-      selected && !dockets.some((row) => row.id === selected.id)
-        ? [selected, ...dockets]
-        : dockets,
-    [dockets, selected],
-  );
+  const portfolioDockets = useMemo(() => {
+    if (hasActivePortfolioSearch) {
+      return visibleDockets;
+    }
+    return selected && !dockets.some((row) => row.id === selected.id)
+      ? [selected, ...dockets]
+      : dockets;
+  }, [dockets, hasActivePortfolioSearch, selected, visibleDockets]);
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["ip", "dockets"] });
@@ -427,15 +557,15 @@ export default function IpDocketPage() {
               description={apiErrorMessage(requestedDocket.error, "The selected IP record is unavailable.")}
               action={<Button onClick={() => requestedDocket.refetch()}>Retry linked docket</Button>}
             />
-          ) : listing.isPending && !selected ? (
+          ) : listing.isPending && !selected && !hasActivePortfolioSearch ? (
             <Card><CardContent className="py-10 text-sm">Loading IP docket…</CardContent></Card>
-          ) : listing.isError && !selected ? (
+          ) : listing.isError && !selected && !hasActivePortfolioSearch ? (
             <EmptyState
               title="Could not load the IP docket"
               description={apiErrorMessage(listing.error, "The IP API did not respond.")}
               action={<Button onClick={() => listing.refetch()}>Retry</Button>}
             />
-          ) : portfolioDockets.length === 0 ? (
+          ) : portfolioDockets.length === 0 && !hasActivePortfolioSearch ? (
             <EmptyState
               title="No IP records yet"
               description="Create a trademark record to validate filing particulars and begin the evidence-backed docket."
@@ -445,9 +575,36 @@ export default function IpDocketPage() {
               {!requestedDocketId ? <CoverageDecisionsCard onChanged={refresh} /> : null}
               <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)]">
           <Card className="min-w-0">
-            <CardHeader><CardTitle as="h2">Portfolio</CardTitle></CardHeader>
+            <CardHeader className="flex flex-col gap-3">
+              <CardTitle as="h2">Portfolio</CardTitle>
+              <div className="relative flex min-w-0 items-center">
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--color-mute)]" aria-hidden />
+                <Input
+                  id="ip-portfolio-search"
+                  type="search"
+                  aria-label="Search portfolio dockets"
+                  placeholder="Search by docket title, trademark, holder, or identifier..."
+                  value={portfolioQuery}
+                  onChange={(event) => setPortfolioQuery(event.target.value)}
+                  className="pl-9 pr-9"
+                />
+                {portfolioQuery ? (
+                  <button
+                    type="button"
+                    aria-label="Clear portfolio search"
+                    onClick={() => {
+                      setPortfolioQuery("");
+                      setDebouncedPortfolioQuery("");
+                    }}
+                    className="absolute right-2 inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+                  >
+                    <X className="h-4 w-4" aria-hidden />
+                  </button>
+                ) : null}
+              </div>
+            </CardHeader>
             <CardContent className="flex flex-col gap-2">
-              {requestedDocketId ? (
+              {requestedDocketId && !hasActivePortfolioSearch ? (
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--color-line)] pb-3 text-xs text-[var(--color-mute)]" role="status">
                   <span>Showing the record selected by this link.</span>
                   <Link className="font-semibold text-[var(--color-brand-700)]" href="/app/ip/portfolio">
@@ -470,6 +627,14 @@ export default function IpDocketPage() {
                     Open full portfolio
                   </Link>
                 </div>
+              ) : null}
+              {portfolioDockets.length === 0 && hasActivePortfolioSearch && !listing.isFetching && !listing.isError ? (
+                <p
+                  className="rounded-md border border-dashed border-[var(--color-line)] p-4 text-center text-sm text-[var(--color-mute)]"
+                  role="status"
+                >
+                  No IP dockets match &quot;{trimmedPortfolioQuery || debouncedPortfolioQuery}&quot;.
+                </p>
               ) : null}
               {portfolioDockets.map((row) => (
                 <button
@@ -1492,14 +1657,20 @@ function DocketWorkspace({
         <TabsContent value="overview">
           {activeView === "overview" ? (
             <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-              <IdentityCard docket={docket} enabled={canWrite} onChanged={onChanged} />
-              <LifecycleCard docket={docket} enabled={canReview} onChanged={onChanged} />
-              <EvidenceCard docket={docket} enabled={canReview} onChanged={onChanged} />
-              <CoverageCard docket={docket} enabled={canReview} onChanged={onChanged} />
-              <IncidentCard docket={docket} enabled={canReview} onChanged={onChanged} />
-              <TitleCard docket={docket} enabled={canReview} onChanged={onChanged} />
-              <ObligationCard docket={docket} enabled={canReview} onChanged={onChanged} />
-              <CostCard docket={docket} enabled={canFinance} onChanged={onChanged} />
+              <IdentityCard key={`identity-${docket.id}`} docket={docket} enabled={canWrite} onChanged={onChanged} />
+              <LifecycleCard
+                key={`lifecycle-${docket.id}`}
+                docket={docket}
+                enabled={canReview}
+                currentMembershipId={currentMembershipId}
+                onChanged={onChanged}
+              />
+              <EvidenceCard key={`evidence-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
+              <CoverageCard key={`coverage-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
+              <IncidentCard key={`incident-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
+              <TitleCard key={`title-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
+              <ObligationCard key={`obligation-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
+              <CostCard key={`cost-${docket.id}`} docket={docket} enabled={canFinance} onChanged={onChanged} />
             </div>
           ) : null}
         </TabsContent>
@@ -1550,6 +1721,7 @@ function DocketWorkspace({
             <div className="grid min-w-0 gap-5 xl:grid-cols-2">
               <InAppNotificationCenter key={`${docket.id}:${currentMembershipId}`} docketId={docket.id} membershipId={currentMembershipId} />
               <HearingWorkflowCard
+                key={`hearing-${docket.id}`}
                 docket={docket}
                 enabled={canWrite}
                 currentMembershipId={currentMembershipId}
@@ -1635,6 +1807,7 @@ function HearingWorkflowCard({
   const parsedOffsets = parseReminderOffsetsHours(offsets);
   const offsetValues = parsedOffsets.ok ? parsedOffsets.hours : [];
   const offsetError = parsedOffsets.ok ? null : parsedOffsets.error;
+  const meetingUrlError = mode === "physical" ? null : hearingMeetingUrlError(meetingUrl);
   const reminderChannels: Array<"email" | "in_app"> = [
     ...(emailReminder ? (["email"] as const) : []),
     ...(inAppReminder ? (["in_app"] as const) : []),
@@ -1673,8 +1846,8 @@ function HearingWorkflowCard({
         forumName,
         purpose,
         hearingMode: mode,
-        locationText: locationText || null,
-        meetingUrl: meetingUrl || null,
+        locationText: locationText.trim() || null,
+        meetingUrl: mode === "physical" ? null : meetingUrl.trim() || null,
         source,
         responsibleMembershipId: currentMembershipId,
         attendeeMembershipIds: recipientIds,
@@ -1746,8 +1919,10 @@ function HearingWorkflowCard({
         {enabled ? (
           <form
             className={IP_FORM_GRID}
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
+              if (meetingUrlError || offsetError) return;
               if (previewing) create.mutate();
               else setPreviewing(true);
             }}
@@ -1765,13 +1940,41 @@ function HearingWorkflowCard({
             <Field label="IANA timezone"><Input value={timezone} onChange={(event) => setTimezone(event.target.value)} /></Field>
             <Field label="Forum"><Input value={forumName} onChange={(event) => setForumName(event.target.value)} /></Field>
             <Field label="Purpose"><Input value={purpose} onChange={(event) => setPurpose(event.target.value)} /></Field>
-            <Field label="Mode">
-              <select className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={mode} onChange={(event) => setMode(event.target.value as typeof mode)}>
+            <Field label="Mode" htmlFor="ip-hearing-mode">
+              <select
+                id="ip-hearing-mode"
+                className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                value={mode}
+                onChange={(event) => {
+                  const nextMode = event.target.value as typeof mode;
+                  setMode(nextMode);
+                  if (nextMode === "physical") {
+                    setMeetingUrl("");
+                  }
+                  setPreviewing(false);
+                }}
+              >
                 <option value="unknown">Not confirmed</option><option value="physical">Physical</option><option value="virtual">Virtual</option><option value="hybrid">Hybrid</option>
               </select>
             </Field>
             <Field label="Location"><Input value={locationText} onChange={(event) => setLocationText(event.target.value)} /></Field>
-            <Field label="Virtual hearing link"><Input type="url" value={meetingUrl} onChange={(event) => setMeetingUrl(event.target.value)} /></Field>
+            {mode !== "physical" ? (
+              <Field label="Virtual hearing link" htmlFor="ip-hearing-meeting-url">
+                <Input
+                  id="ip-hearing-meeting-url"
+                  type="url"
+                  placeholder="https://..."
+                  value={meetingUrl}
+                  aria-invalid={meetingUrlError ? true : undefined}
+                  aria-describedby={meetingUrlError ? "ip-hearing-meeting-url-error" : undefined}
+                  onChange={(event) => {
+                    setMeetingUrl(event.target.value);
+                    setPreviewing(false);
+                  }}
+                />
+                <FieldError id="ip-hearing-meeting-url-error" message={meetingUrlError} />
+              </Field>
+            ) : null}
             <Field label="Source"><Input value={source} onChange={(event) => setSource(event.target.value)} /></Field>
             <Field label="Reminder offsets" htmlFor="ip-hearing-reminder-offsets">
               <Input
@@ -1800,7 +2003,7 @@ function HearingWorkflowCard({
               </div>
             ) : null}
             <div className="col-span-full flex min-w-0 flex-wrap gap-2">
-              <Button className="h-auto min-h-10 max-w-full whitespace-normal py-2 text-left" type="submit" disabled={!hearingOn || !forumName.trim() || !purpose.trim() || !offsetValues.length || !reminderChannels.length || !recipientIds.length || create.isPending}>
+              <Button className="h-auto min-h-10 max-w-full whitespace-normal py-2 text-left" type="submit" disabled={!hearingOn || !forumName.trim() || !purpose.trim() || !offsetValues.length || !reminderChannels.length || !recipientIds.length || Boolean(meetingUrlError) || create.isPending}>
                 {previewing ? "Confirm hearing and reminders" : "Preview recipients and policy"}
               </Button>
               {previewing ? <Button className="w-full sm:w-auto" type="button" variant="secondary" onClick={() => setPreviewing(false)}>Edit details</Button> : null}
@@ -3005,7 +3208,17 @@ function ProsecutionCard({
   );
 }
 
-function LifecycleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: boolean; onChanged: () => Promise<void> }) {
+function LifecycleCard({
+  docket,
+  enabled,
+  currentMembershipId,
+  onChanged,
+}: {
+  docket: IpDocket;
+  enabled: boolean;
+  currentMembershipId: string | null;
+  onChanged: () => Promise<void>;
+}) {
   const [toStatus, setToStatus] = useState<"abandoned" | "transferred" | "retired" | "closed">("closed");
   const [effectiveAt, setEffectiveAt] = useState(localDateTimeValue);
   const [reason, setReason] = useState("");
@@ -3014,14 +3227,40 @@ function LifecycleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabl
   const [successorDocketId, setSuccessorDocketId] = useState("");
   const [secondApproverMembershipId, setSecondApproverMembershipId] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({
+    effectiveAt: false,
+    reason: false,
+    outcome: false,
+    evidenceRef: false,
+    successor: false,
+  });
+
+  const isTerminalDocket =
+    !docket.is_active ||
+    ["closed", "abandoned", "retired", "transferred"].includes(docket.status);
+  const effectiveAtError = datetimeLocalError(effectiveAt, "Effective date and time", { required: true });
+  const reasonError = meaningfulTextError(reason, "Reason", { required: true, minLength: 5, maxLength: 2000 });
+  const outcomeError = meaningfulTextError(outcome, "Outcome", { required: true, minLength: 2, maxLength: 120 });
+  const evidenceError = evidenceReferenceError(evidenceRef, "Evidence reference", {
+    required: true,
+    minLength: 2,
+    maxLength: 512,
+    requireLetter: true,
+  });
+  const successorError =
+    toStatus === "transferred" && !successorDocketId
+      ? "Successor docket is required for a transfer."
+      : null;
+
   const lifecycleInput = {
     lifecycleVersion: docket.lifecycle_version,
     toStatus,
-    effectiveAt: effectiveAt ? new Date(effectiveAt).toISOString() : "",
-    reason,
-    outcome,
-    evidenceRef,
-    successorDocketId: successorDocketId || null,
+    effectiveAt: safeDateTimeIso(effectiveAt),
+    reason: reason.trim(),
+    outcome: outcome.trim(),
+    evidenceRef: evidenceRef.trim(),
+    successorDocketId: toStatus === "transferred" ? successorDocketId || null : null,
     secondApproverMembershipId: secondApproverMembershipId || null,
     linkedMatterHandling: docket.matter_id ? "reviewed" as const : "not_linked" as const,
   };
@@ -3032,45 +3271,167 @@ function LifecycleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabl
     onSuccess: () => { setPreviewedSignature(inputSignature); setAcknowledged(false); },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not preview lifecycle impact.")),
   });
+  const clearPreview = () => {
+    setPreviewedSignature(null);
+    setAcknowledged(false);
+    preview.reset();
+  };
   const previewCurrent = previewedSignature === inputSignature ? preview.data : undefined;
   const transition = useMutation({
     mutationFn: () => transitionIpDocketLifecycle(docket.id, {
       ...lifecycleInput,
       acknowledgedExceptionCodes: acknowledged ? previewCurrent?.blocker_codes ?? [] : [],
     }),
-    onSuccess: async () => { toast.success("Docket lifecycle transition recorded."); await onChanged(); },
+    onSuccess: async () => {
+      toast.success("Docket lifecycle transition recorded.");
+      clearPreview();
+      setSubmitted(false);
+      await onChanged();
+    },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not apply lifecycle transition.")),
   });
-  const valid = reason.trim().length >= 5 && outcome.trim().length >= 2 && evidenceRef.trim().length >= 2 && (toStatus !== "transferred" || Boolean(successorDocketId));
+  const valid =
+    !isTerminalDocket &&
+    !effectiveAtError &&
+    !reasonError &&
+    !outcomeError &&
+    !evidenceError &&
+    !successorError;
   const blockersAcknowledged = !previewCurrent?.requires_exception_acknowledgement || acknowledged;
+  const showEffectiveAtError = (touched.effectiveAt || submitted) ? effectiveAtError : null;
+  const showReasonError = (touched.reason || submitted) ? reasonError : null;
+  const showOutcomeError = (touched.outcome || submitted) ? outcomeError : null;
+  const showEvidenceError = (touched.evidenceRef || submitted) ? evidenceError : null;
+  const showSuccessorError = (touched.successor || submitted) ? successorError : null;
 
   return (
     <Card className="min-w-0" data-testid="ip-lifecycle-workflow">
       <CardHeader><CardTitle as="h3">Close, transfer, or retire</CardTitle></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         <p className="text-xs text-[var(--color-mute)]">The dedicated transition locks the parent, records immutable evidence, and prevents generic updates or child work from reopening a terminal docket.</p>
-        {enabled ? (
-          <form className="grid min-w-0 gap-3" onSubmit={(event) => { event.preventDefault(); preview.mutate(); }}>
-            <Field label="Transition">
-              <select className="h-10 min-w-0 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={toStatus} onChange={(event) => setToStatus(event.target.value as typeof toStatus)}>
+        {isTerminalDocket ? (
+          <p role="status" className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-xs text-[var(--color-ink-2)]">
+            This docket is already {codeLabel(docket.status).toLowerCase()} and locked. Terminal dockets cannot be closed, transferred, or retired again.
+          </p>
+        ) : enabled ? (
+          <form
+            className="grid min-w-0 gap-3"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSubmitted(true);
+              if (!valid) return;
+              preview.mutate();
+            }}
+          >
+            <Field label="Transition" htmlFor="lifecycle-to-status">
+              <select
+                id="lifecycle-to-status"
+                className="h-10 min-w-0 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                value={toStatus}
+                onChange={(event) => {
+                  const nextStatus = event.target.value as typeof toStatus;
+                  setToStatus(nextStatus);
+                  if (nextStatus !== "transferred") setSuccessorDocketId("");
+                  clearPreview();
+                }}
+              >
                 <option value="closed">Close</option><option value="abandoned">Abandon</option><option value="retired">Retire</option><option value="transferred">Transfer</option>
               </select>
             </Field>
-            <Field label="Effective date and time"><Input type="datetime-local" value={effectiveAt} onChange={(event) => setEffectiveAt(event.target.value)} /></Field>
-            <Field label="Reason"><Input value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
-            <Field label="Outcome"><Input value={outcome} onChange={(event) => setOutcome(event.target.value)} /></Field>
-            <Field label="Evidence reference"><Input value={evidenceRef} onChange={(event) => setEvidenceRef(event.target.value)} /></Field>
-            {toStatus === "transferred" ? (
-              <IpDocketPicker
-                id="lifecycle-successor-docket"
-                label="Successor docket"
-                value={successorDocketId}
-                onChange={(docketId) => setSuccessorDocketId(docketId)}
-                excludeIds={[docket.id]}
-                required
+            <Field label="Effective date and time" htmlFor="lifecycle-effective-at">
+              <Input
+                id="lifecycle-effective-at"
+                type="datetime-local"
+                value={effectiveAt}
+                aria-invalid={showEffectiveAtError ? true : undefined}
+                aria-describedby={showEffectiveAtError ? "lifecycle-effective-at-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, effectiveAt: true }))}
+                onChange={(event) => {
+                  setEffectiveAt(event.target.value);
+                  setTouched((current) => ({ ...current, effectiveAt: true }));
+                  clearPreview();
+                }}
               />
+              <FieldError id="lifecycle-effective-at-error" message={showEffectiveAtError} />
+            </Field>
+            <Field label="Reason" htmlFor="lifecycle-reason">
+              <Input
+                id="lifecycle-reason"
+                maxLength={2000}
+                value={reason}
+                aria-invalid={showReasonError ? true : undefined}
+                aria-describedby={showReasonError ? "lifecycle-reason-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, reason: true }))}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  setTouched((current) => ({ ...current, reason: true }));
+                  clearPreview();
+                }}
+              />
+              <FieldError id="lifecycle-reason-error" message={showReasonError} />
+            </Field>
+            <Field label="Outcome" htmlFor="lifecycle-outcome">
+              <Input
+                id="lifecycle-outcome"
+                maxLength={120}
+                value={outcome}
+                aria-invalid={showOutcomeError ? true : undefined}
+                aria-describedby={showOutcomeError ? "lifecycle-outcome-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, outcome: true }))}
+                onChange={(event) => {
+                  setOutcome(event.target.value);
+                  setTouched((current) => ({ ...current, outcome: true }));
+                  clearPreview();
+                }}
+              />
+              <FieldError id="lifecycle-outcome-error" message={showOutcomeError} />
+            </Field>
+            <Field label="Evidence reference" htmlFor="lifecycle-evidence">
+              <Input
+                id="lifecycle-evidence"
+                maxLength={512}
+                value={evidenceRef}
+                aria-invalid={showEvidenceError ? true : undefined}
+                aria-describedby={showEvidenceError ? "lifecycle-evidence-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, evidenceRef: true }))}
+                onChange={(event) => {
+                  setEvidenceRef(event.target.value);
+                  setTouched((current) => ({ ...current, evidenceRef: true }));
+                  clearPreview();
+                }}
+              />
+              <FieldError id="lifecycle-evidence-error" message={showEvidenceError} />
+            </Field>
+            {toStatus === "transferred" ? (
+              <div className="flex min-w-0 flex-col gap-1">
+                <IpDocketPicker
+                  id="lifecycle-successor-docket"
+                  label="Successor docket"
+                  value={successorDocketId}
+                  onChange={(docketId) => {
+                    setSuccessorDocketId(docketId);
+                    setTouched((current) => ({ ...current, successor: true }));
+                    clearPreview();
+                  }}
+                  excludeIds={[docket.id]}
+                  required
+                />
+                <FieldError id="lifecycle-successor-docket-error" message={showSuccessorError} />
+              </div>
             ) : null}
-            <Field label="Second approver (optional)" htmlFor="lifecycle-second-approver"><PersonPicker id="lifecycle-second-approver" value={secondApproverMembershipId} onChange={setSecondApproverMembershipId} placeholder="No second approver" /></Field>
+            <Field label="Second approver (optional)" htmlFor="lifecycle-second-approver">
+              <PersonPicker
+                id="lifecycle-second-approver"
+                value={secondApproverMembershipId}
+                excludeMembershipIds={currentMembershipId ? [currentMembershipId] : []}
+                onChange={(membershipId) => {
+                  setSecondApproverMembershipId(membershipId);
+                  clearPreview();
+                }}
+                placeholder="No second approver"
+              />
+            </Field>
             <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
               <Button size="sm" className="w-full sm:w-auto" type="submit" disabled={!valid || preview.isPending}>Preview lifecycle impact</Button>
               <Button size="sm" className="w-full sm:w-auto" type="button" onClick={() => transition.mutate()} disabled={!previewCurrent || !blockersAcknowledged || transition.isPending}>Apply lifecycle transition</Button>
@@ -3113,22 +3474,33 @@ function EvidenceCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
   });
   const pending = docket.evidence_candidates.filter((row) => row.status === "needs_review" || row.status === "duplicate");
   return (
-    <Card className="min-w-0">
+    <Card className="min-w-0" data-testid="ip-evidence-intake">
       <CardHeader><CardTitle as="h3">Matter evidence intake</CardTitle></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         <p className="text-xs text-[var(--color-mute)]">Discover linked notices, mailbox communications, attachments, and Drive candidates. Every result requires review; duplicates never auto-link.</p>
-        {pending.map((row) => (
-          <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
-            <div className="break-words font-semibold">{String(row.metadata_json?.label ?? codeLabel(row.evidence_kind))}</div>
-            <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {codeLabel(row.status)}</div>
-            {enabled ? (
-              <div className="mt-3 flex min-w-0 w-full flex-wrap gap-2">
-                <Button size="sm" onClick={() => review.mutate({ candidate: row, action: "accept" })} disabled={review.isPending}>Accept and link</Button>
-                <Button size="sm" variant="secondary" onClick={() => review.mutate({ candidate: row, action: "reject" })} disabled={review.isPending}>Reject</Button>
+        {pending.map((row) => {
+          const sourceUnlinked = row.source_still_linked === false || !docket.matter_id;
+          return (
+            <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid={`ip-evidence-candidate-${row.id}`}>
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 break-words font-semibold">{String(row.metadata_json?.label ?? codeLabel(row.evidence_kind))}</div>
+                {sourceUnlinked ? <Badge tone="warning">Source unlinked</Badge> : null}
               </div>
-            ) : null}
-          </div>
-        ))}
+              <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {codeLabel(row.status)}</div>
+              {sourceUnlinked ? (
+                <p className="mt-2 text-xs text-amber-800">
+                  This source is no longer linked to the Matter; you can reject it to dismiss it from intake.
+                </p>
+              ) : null}
+              {enabled ? (
+                <div className="mt-3 flex min-w-0 w-full flex-wrap gap-2">
+                  <Button size="sm" onClick={() => review.mutate({ candidate: row, action: "accept" })} disabled={review.isPending || sourceUnlinked}>Accept and link</Button>
+                  <Button size="sm" variant="secondary" onClick={() => review.mutate({ candidate: row, action: "reject" })} disabled={review.isPending}>Reject</Button>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
         {enabled && docket.matter_id ? (
           <Button size="sm" className="w-full sm:w-auto" onClick={() => discover.mutate()} disabled={discover.isPending}>{discover.isPending ? "Scanning…" : "Discover Matter evidence"}</Button>
         ) : <p className="text-xs text-[var(--color-mute)]">Link this docket to a Matter to enable evidence discovery.</p>}
@@ -3141,14 +3513,25 @@ function CoverageCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
   const [fromMembershipId, setFromMembershipId] = useState("");
   const [toMembershipId, setToMembershipId] = useState("");
   const [reason, setReason] = useState("");
+  const [reasonTouched, setReasonTouched] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const reasonError = meaningfulTextError(reason, "Transfer reason", { required: true, minLength: 5, maxLength: 500 });
+  const showReasonError = (reasonTouched || submitted) ? reasonError : null;
+  const canSubmit = Boolean(fromMembershipId && toMembershipId && !reasonError);
   const mutation = useMutation({
     mutationFn: () => bulkReassignIpCoverage({
       fromMembershipId,
       toMembershipId,
-      reason,
+      reason: reason.trim(),
       expectedVersions: Object.fromEntries(docket.deadline_coverages.filter((row) => row.responsible_membership_id === fromMembershipId || row.backup_membership_id === fromMembershipId).map((row) => [row.id, row.reassignment_version])),
     }),
-    onSuccess: async (result) => { toast.success(result.pending_count ? `${result.pending_count} deadline coverage assignment(s) offered. Responsibility moves once the replacement accepts.` : `${result.reassigned_count} deadline coverage assignment(s) transferred.`); setReason(""); await onChanged(); },
+    onSuccess: async (result) => {
+      toast.success(result.pending_count ? `${result.pending_count} deadline coverage assignment(s) offered. Responsibility moves once the replacement accepts.` : `${result.reassigned_count} deadline coverage assignment(s) transferred.`);
+      setReason("");
+      setReasonTouched(false);
+      setSubmitted(false);
+      await onChanged();
+    },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not transfer deadline coverage.")),
   });
   return (
@@ -3164,11 +3547,34 @@ function CoverageCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
           </div>
         ))}
         {enabled && docket.deadline_coverages.length ? (
-          <form className="grid min-w-0 gap-2" onSubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
+          <form
+            className="grid min-w-0 gap-2"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSubmitted(true);
+              if (!canSubmit) return;
+              mutation.mutate();
+            }}
+          >
             <Field label="Currently responsible" htmlFor="coverage-from"><PersonPicker id="coverage-from" value={fromMembershipId} onChange={setFromMembershipId} /></Field>
             <Field label="Offer the work to" htmlFor="coverage-to"><PersonPicker id="coverage-to" value={toMembershipId} onChange={setToMembershipId} excludeMembershipIds={[fromMembershipId]} /></Field>
-            <Field label="Transfer reason"><Input value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
-            <Button size="sm" className="w-full sm:w-auto" type="submit" disabled={!fromMembershipId || !toMembershipId || reason.length < 5 || mutation.isPending}>Offer covered deadlines</Button>
+            <Field label="Transfer reason" htmlFor="coverage-reason">
+              <Input
+                id="coverage-reason"
+                maxLength={500}
+                value={reason}
+                aria-invalid={showReasonError ? true : undefined}
+                aria-describedby={showReasonError ? "coverage-reason-error" : undefined}
+                onBlur={() => setReasonTouched(true)}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  setReasonTouched(true);
+                }}
+              />
+              <FieldError id="coverage-reason-error" message={showReasonError} />
+            </Field>
+            <Button size="sm" className="w-full sm:w-auto" type="submit" disabled={!canSubmit || mutation.isPending}>Offer covered deadlines</Button>
           </form>
         ) : <p className="text-xs text-[var(--color-mute)]">No covered deadlines are attached to this docket.</p>}
       </CardContent>
@@ -3189,11 +3595,26 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
   const [sourceReference, setSourceReference] = useState("");
   const [killFeatures, setKillFeatures] = useState<string[]>([]);
   const [killEvidence, setKillEvidence] = useState("");
+  const [createTouched, setCreateTouched] = useState({
+    summary: false,
+    fingerprint: false,
+    sourceReference: false,
+    killEvidence: false,
+  });
+  const [createSubmitted, setCreateSubmitted] = useState(false);
+
   const [actionType, setActionType] = useState<"containment" | "corrective_task" | "filing" | "external_advice" | "prevention">("containment");
   const [actionStatus, setActionStatus] = useState<"planned" | "completed" | "not_available">("completed");
   const [actionReference, setActionReference] = useState("");
   const [actionDetails, setActionDetails] = useState("");
   const [actionEvidence, setActionEvidence] = useState("");
+  const [actionTouched, setActionTouched] = useState({
+    reference: false,
+    details: false,
+    evidence: false,
+  });
+  const [actionSubmitted, setActionSubmitted] = useState(false);
+
   const [recordType, setRecordType] = useState("trademark_application");
   const [recordReference, setRecordReference] = useState("");
   const [relationship, setRelationship] = useState("");
@@ -3214,31 +3635,104 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
   const [resolutionEvidence, setResolutionEvidence] = useState("");
   const [releaseReason, setReleaseReason] = useState("");
   const [releaseEvidence, setReleaseEvidence] = useState("");
+
   const selected = showCreateIncident ? null : (
     docket.deadline_incidents.find((row) => row.id === selectedId)
       ?? docket.deadline_incidents.find((row) => !["verified", "disproved"].includes(row.status))
       ?? docket.deadline_incidents[0]
       ?? null
   );
+  const activeSelectedId = selected?.id ?? "";
   const terminal = selected ? ["verified", "disproved"].includes(selected.status) : false;
   const refresh = async () => { await onChanged(); };
+
+  // Reset all incident-specific draft states whenever the selected incident changes
+  // so unsaved text from one incident can never bleed into another (BUG-019).
+  useEffect(() => {
+    setActionType("containment");
+    setActionStatus("completed");
+    setActionReference("");
+    setActionDetails("");
+    setActionEvidence("");
+    setActionTouched({ reference: false, details: false, evidence: false });
+    setActionSubmitted(false);
+    setRecordType("trademark_application");
+    setRecordReference("");
+    setRelationship("");
+    setAssessment("pending");
+    setScanMethod("");
+    setScanEvidence("");
+    setScanComplete(false);
+    setRecipientType("client");
+    setRecipientReference("");
+    setDecision("pending");
+    setRationale("");
+    setApprovalEvidence("");
+    setCommunicationReference("");
+    setOutcome("verified");
+    setCorrectiveAction("");
+    setRootCause("");
+    setPreventiveAction("");
+    setResolutionEvidence("");
+    setReleaseReason("");
+    setReleaseEvidence("");
+  }, [activeSelectedId]);
+
+  const summaryError = meaningfulTextError(summary, "Incident summary", { required: true, minLength: 5, maxLength: 2000 });
+  const fingerprintError = evidenceReferenceError(fingerprint, "Defect fingerprint", { required: true, minLength: 3, maxLength: 255 });
+  const sourceRefError = evidenceReferenceError(sourceReference, "Source evidence reference", { required: true, minLength: 3, maxLength: 500 });
+  const killFeaturesError = scope === "platform_wide" && !killFeatures.length
+    ? "Select at least one automation to stop for a platform-wide incident."
+    : null;
+  const killEvidenceError = scope === "platform_wide"
+    ? evidenceReferenceError(killEvidence, "Automation stop evidence", { required: true, minLength: 3, maxLength: 500 })
+    : null;
+  const createValid = !summaryError && !fingerprintError && !sourceRefError && !killFeaturesError && !killEvidenceError;
+
+  const actionReferenceError = evidenceReferenceError(actionReference, "Action reference", { required: true, minLength: 3, maxLength: 255 });
+  const actionDetailsError = meaningfulTextError(actionDetails, "Action details", { required: true, minLength: 5, maxLength: 2000 });
+  const actionEvidenceError = evidenceReferenceError(actionEvidence, "Evidence reference", { required: true, minLength: 3, maxLength: 500 });
+  const actionValid = !actionReferenceError && !actionDetailsError && !actionEvidenceError;
+
+  const impactValid =
+    recordReference.trim().length >= 1 &&
+    relationship.trim().length >= 2 &&
+    scanMethod.trim().length >= 2 &&
+    scanEvidence.trim().length >= 3 &&
+    !(scanComplete && assessment === "pending");
+
+  const notifyValid =
+    recipientReference.trim().length >= 1 &&
+    rationale.trim().length >= 5 &&
+    approvalEvidence.trim().length >= 3 &&
+    (decision !== "notify" || communicationReference.trim().length >= 3);
+
+  const resolveValid =
+    correctiveAction.trim().length >= 5 &&
+    rootCause.trim().length >= 5 &&
+    preventiveAction.trim().length >= 5 &&
+    resolutionEvidence.trim().length >= 3;
+
+  const releaseValid = releaseReason.trim().length >= 5 && releaseEvidence.trim().length >= 3;
 
   const create = useMutation({
     mutationFn: () => createIpDeadlineIncident({
       docketId: docket.id,
       severity,
-      summary,
+      summary: summary.trim(),
       defectScope: scope,
-      defectFingerprint: fingerprint,
-      sourceReference,
+      defectFingerprint: fingerprint.trim(),
+      sourceReference: sourceReference.trim(),
       killSwitchFeatures: scope === "platform_wide" ? killFeatures : [],
-      killSwitchEvidenceReference: scope === "platform_wide" ? killEvidence : null,
+      killSwitchEvidenceReference: scope === "platform_wide" ? killEvidence.trim() : null,
     }),
     onSuccess: async (updated) => {
       const created = updated.deadline_incidents[0];
       setSelectedId(created?.id ?? "");
       setShowCreateIncident(false);
-      setSummary(""); setFingerprint(""); setSourceReference(""); setKillEvidence("");
+      setSummary(""); setFingerprint(""); setSourceReference(""); setKillEvidence(""); setKillFeatures([]);
+      setCreateTouched({ summary: false, fingerprint: false, sourceReference: false, killEvidence: false });
+      setCreateSubmitted(false);
       toast.success("Deadline incident opened with preserved evidence.");
       await refresh();
     },
@@ -3246,77 +3740,374 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
   });
   const action = useMutation({
     mutationFn: () => recordIpDeadlineIncidentAction({
-      docketId: docket.id, incidentId: selected!.id, actionType, actionStatus,
-      actionReference, details: actionDetails, evidenceReference: actionEvidence,
+      docketId: docket.id,
+      incidentId: selected!.id,
+      actionType,
+      actionStatus,
+      actionReference: actionReference.trim(),
+      details: actionDetails.trim(),
+      evidenceReference: actionEvidence.trim(),
     }),
-    onSuccess: async () => { setActionReference(""); setActionDetails(""); setActionEvidence(""); toast.success("Incident action recorded."); await refresh(); },
+    onSuccess: async () => {
+      setActionReference("");
+      setActionDetails("");
+      setActionEvidence("");
+      setActionTouched({ reference: false, details: false, evidence: false });
+      setActionSubmitted(false);
+      toast.success("Incident action recorded.");
+      await refresh();
+    },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not record incident action.")),
   });
   const scan = useMutation({
     mutationFn: () => recordIpDeadlineIncidentImpact({
-      docketId: docket.id, incidentId: selected!.id, recordType, recordReference,
-      relationship, assessment, scanMethod, evidenceReference: scanEvidence, complete: scanComplete,
+      docketId: docket.id,
+      incidentId: selected!.id,
+      recordType: recordType.trim(),
+      recordReference: recordReference.trim(),
+      relationship: relationship.trim(),
+      assessment,
+      scanMethod: scanMethod.trim(),
+      evidenceReference: scanEvidence.trim(),
+      complete: scanComplete,
     }),
     onSuccess: async () => { setRecordReference(""); setRelationship(""); setScanMethod(""); setScanEvidence(""); toast.success("Impact evidence recorded."); await refresh(); },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not record impact scan.")),
   });
   const notify = useMutation({
     mutationFn: () => decideIpDeadlineIncidentNotification({
-      docketId: docket.id, incidentId: selected!.id, recipientType, recipientReference,
-      decision, rationale, approvalEvidenceReference: approvalEvidence,
-      communicationReference: communicationReference || null,
+      docketId: docket.id,
+      incidentId: selected!.id,
+      recipientType,
+      recipientReference: recipientReference.trim(),
+      decision,
+      rationale: rationale.trim(),
+      approvalEvidenceReference: approvalEvidence.trim(),
+      communicationReference: communicationReference.trim() || null,
     }),
     onSuccess: async () => { setRecipientReference(""); setRationale(""); setApprovalEvidence(""); setCommunicationReference(""); toast.success("Recipient decision recorded."); await refresh(); },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not record recipient decision.")),
   });
   const resolve = useMutation({
     mutationFn: () => resolveIpDeadlineIncident({
-      docketId: docket.id, incidentId: selected!.id, outcome, correctiveAction,
-      rootCause, preventiveAction, resolutionEvidenceReference: resolutionEvidence,
+      docketId: docket.id,
+      incidentId: selected!.id,
+      outcome,
+      correctiveAction: correctiveAction.trim(),
+      rootCause: rootCause.trim(),
+      preventiveAction: preventiveAction.trim(),
+      resolutionEvidenceReference: resolutionEvidence.trim(),
     }),
     onSuccess: async () => { toast.success(`Incident ${outcome}.`); await refresh(); },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not resolve incident.")),
   });
   const release = useMutation({
     mutationFn: (row: IpDeadlineIncident["kill_switches"][number]) => releaseIpIncidentKillSwitch({
-      docketId: docket.id, incidentId: selected!.id, featureId: row.feature_id,
-      expectedVersion: row.version, releaseReason, releaseEvidenceReference: releaseEvidence,
+      docketId: docket.id,
+      incidentId: selected!.id,
+      featureId: row.feature_id,
+      expectedVersion: row.version,
+      releaseReason: releaseReason.trim(),
+      releaseEvidenceReference: releaseEvidence.trim(),
     }),
     onSuccess: async () => { setReleaseReason(""); setReleaseEvidence(""); toast.success("Automation stop released."); await refresh(); },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not release automation stop.")),
   });
 
   const selectClass = "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm";
+  const showSummaryError = (createTouched.summary || createSubmitted) ? summaryError : null;
+  const showFingerprintError = (createTouched.fingerprint || createSubmitted) ? fingerprintError : null;
+  const showSourceRefError = (createTouched.sourceReference || createSubmitted) ? sourceRefError : null;
+  const showKillEvidenceError = (createTouched.killEvidence || createSubmitted) ? killEvidenceError : null;
+  const showActionReferenceError = (actionTouched.reference || actionSubmitted) ? actionReferenceError : null;
+  const showActionDetailsError = (actionTouched.details || actionSubmitted) ? actionDetailsError : null;
+  const showActionEvidenceError = (actionTouched.evidence || actionSubmitted) ? actionEvidenceError : null;
+
   return (
     <Card className="min-w-0 xl:col-span-2" data-testid="ip-incident-workspace">
       <CardHeader><CardTitle as="h3">Deadline incident review</CardTitle></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-4">
         {docket.deadline_incidents.length ? (
-          <Field label="Incident" htmlFor="incident-select">
-            <select id="incident-select" className={selectClass} value={selected?.id ?? ""} onChange={(event) => { setShowCreateIncident(false); setSelectedId(event.target.value); }}>
-              {docket.deadline_incidents.map((row) => <option key={row.id} value={row.id}>{row.severity.toUpperCase()} · {codeLabel(row.status)} · {row.summary}</option>)}
-            </select>
-          </Field>
+          <>
+            <Field label="Incident" htmlFor="incident-select">
+              <select
+                id="incident-select"
+                className={selectClass}
+                value={selected?.id ?? ""}
+                onChange={(event) => { setShowCreateIncident(false); setSelectedId(event.target.value); }}
+              >
+                {docket.deadline_incidents.map((row) => <option key={row.id} value={row.id}>{row.severity.toUpperCase()} · {codeLabel(row.status)} · {row.summary}</option>)}
+              </select>
+            </Field>
+            <ul
+              className="flex min-w-0 flex-col gap-2"
+              aria-label="Saved deadline incidents"
+              data-testid="ip-incident-list"
+            >
+              {docket.deadline_incidents.map((row) => {
+                const isSelected = !showCreateIncident && selected?.id === row.id;
+                return (
+                  <li key={row.id} className="min-w-0">
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      data-testid={`ip-incident-item-${row.id}`}
+                      onClick={() => {
+                        setShowCreateIncident(false);
+                        setSelectedId(row.id);
+                      }}
+                      className={`flex w-full min-w-0 flex-col gap-1.5 rounded-md border p-3 text-left transition-colors ${
+                        isSelected
+                          ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)]"
+                          : "border-[var(--color-line)] bg-white hover:bg-[var(--color-bg-2)]"
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 break-words text-sm font-semibold">{row.summary}</span>
+                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                          <Badge tone={row.severity === "critical" || row.severity === "high" ? "warning" : "neutral"}>
+                            {enumLabel(row.severity)}
+                          </Badge>
+                          <Badge tone={row.status === "verified" ? "success" : row.status === "disproved" ? "neutral" : "brand"}>
+                            {enumLabel(row.status)}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-mute)]">
+                        <span>Created {new Date(row.created_at).toLocaleDateString()}</span>
+                        <span>{row.actions.length} {row.actions.length === 1 ? "action" : "actions"}</span>
+                        <span>{codeLabel(row.defect_scope)}</span>
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         ) : null}
 
         {selected ? (
-          <div className="grid min-w-0 gap-3 border-y border-[var(--color-line)] py-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Metric label="Status" value={codeLabel(selected.status)} icon={AlertTriangle} />
-            <Metric label="Affected records" value={String(selected.impacts.length)} icon={FileCheck2} />
-            <Metric label="Recipient decisions" value={String(selected.notification_decisions.length)} icon={FileCheck2} />
-            <Metric label="Automation stops" value={String(selected.kill_switches.filter((row) => row.status === "active").length)} icon={AlertTriangle} />
+          <div className="flex min-w-0 flex-col gap-4" data-testid="ip-incident-detail">
+            <div className="min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-sm">
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h4 className="break-words font-semibold">{selected.summary}</h4>
+                  <p className="mt-1 text-xs text-[var(--color-mute)]">
+                    Scope: {codeLabel(selected.defect_scope)} · Opened {new Date(selected.created_at).toLocaleString()}
+                    {selected.containment ? ` · Containment: ${selected.containment}` : ""}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-1.5">
+                  <Badge tone={selected.severity === "critical" || selected.severity === "high" ? "warning" : "neutral"}>
+                    {enumLabel(selected.severity)}
+                  </Badge>
+                  <Badge tone={selected.status === "verified" ? "success" : selected.status === "disproved" ? "neutral" : "brand"}>
+                    {enumLabel(selected.status)}
+                  </Badge>
+                </div>
+              </div>
+              {(selected.corrective_action || selected.root_cause || selected.preventive_action || selected.resolution_evidence_reference || selected.resolved_at || selected.verified_at) ? (
+                <dl className="mt-3 grid gap-2 border-t border-[var(--color-line)] pt-3 text-xs sm:grid-cols-2" data-testid="ip-incident-resolution-details">
+                  {selected.root_cause ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Recorded root cause</dt><dd className="break-words">{selected.root_cause}</dd></div> : null}
+                  {selected.corrective_action ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Recorded corrective action</dt><dd className="break-words">{selected.corrective_action}</dd></div> : null}
+                  {selected.preventive_action ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Recorded preventive action</dt><dd className="break-words">{selected.preventive_action}</dd></div> : null}
+                  {selected.resolution_evidence_reference ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Recorded resolution evidence</dt><dd className="break-all">{selected.resolution_evidence_reference}</dd></div> : null}
+                  {selected.resolved_at ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Resolved at</dt><dd>{new Date(selected.resolved_at).toLocaleString()}</dd></div> : null}
+                  {selected.verified_at ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Verified at</dt><dd>{new Date(selected.verified_at).toLocaleString()}</dd></div> : null}
+                </dl>
+              ) : null}
+            </div>
+
+            <div className="grid min-w-0 gap-3 border-y border-[var(--color-line)] py-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Metric label="Status" value={enumLabel(selected.status)} icon={AlertTriangle} />
+              <Metric label="Affected records" value={String(selected.impacts.length)} icon={FileCheck2} />
+              <Metric label="Recipient decisions" value={String(selected.notification_decisions.length)} icon={FileCheck2} />
+              <Metric label="Automation stops" value={String(selected.kill_switches.filter((row) => row.status === "active").length)} icon={AlertTriangle} />
+            </div>
+
+            <section className="min-w-0 space-y-2" aria-label="Recorded incident actions" data-testid="ip-incident-actions-list">
+              <h4 className="text-sm font-semibold">Recorded actions ({selected.actions.length})</h4>
+              {selected.actions.length ? (
+                <ul className="space-y-2">
+                  {selected.actions.map((item) => (
+                    <li key={item.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">{enumLabel(item.action_type)} · {enumLabel(item.action_status)}</span>
+                        <span className="text-[var(--color-mute)]">{new Date(item.recorded_at).toLocaleString()}</span>
+                      </div>
+                      <p className="mt-1 break-words text-sm">{item.details}</p>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[var(--color-mute)]">
+                        <span className="break-all">Ref: {item.action_reference}</span>
+                        <span className="break-all">Evidence: {item.evidence_reference}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-[var(--color-mute)]">No actions recorded for this incident yet.</p>
+              )}
+            </section>
+
+            <section className="min-w-0 space-y-2" aria-label="Recorded affected records" data-testid="ip-incident-impacts-list">
+              <h4 className="text-sm font-semibold">Recorded affected records ({selected.impacts.length})</h4>
+              {selected.impacts.length ? (
+                <ul className="space-y-2">
+                  {selected.impacts.map((item) => (
+                    <li key={item.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">{enumLabel(item.record_type)} · {enumLabel(item.assessment)}</span>
+                        <span className="text-[var(--color-mute)]">{new Date(item.assessed_at).toLocaleString()}</span>
+                      </div>
+                      <p className="mt-1 break-words">Relationship: {item.relationship} · Scan: {item.scan_method}</p>
+                      <p className="mt-1 break-all text-[var(--color-mute)]">Evidence: {item.evidence_reference}</p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-[var(--color-mute)]">No affected records recorded for this incident yet.</p>
+              )}
+            </section>
+
+            <section className="min-w-0 space-y-2" aria-label="Recorded recipient decisions" data-testid="ip-incident-notifications-list">
+              <h4 className="text-sm font-semibold">Recorded recipient decisions ({selected.notification_decisions.length})</h4>
+              {selected.notification_decisions.length ? (
+                <ul className="space-y-2">
+                  {selected.notification_decisions.map((item) => (
+                    <li key={item.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">{enumLabel(item.recipient_type)} · {enumLabel(item.decision)} (v{item.decision_version})</span>
+                        <span className="text-[var(--color-mute)]">{new Date(item.decided_at).toLocaleString()}</span>
+                      </div>
+                      <p className="mt-1 break-words">{item.rationale}</p>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[var(--color-mute)]">
+                        <span className="break-all">Approval: {item.approval_evidence_reference}</span>
+                        {item.communication_reference ? <span className="break-all">Comm: {item.communication_reference}</span> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-[var(--color-mute)]">No recipient decisions recorded for this incident yet.</p>
+              )}
+            </section>
+
+            {selected.kill_switches.length ? (
+              <section className="min-w-0 space-y-2" aria-label="Recorded automation stops" data-testid="ip-incident-kill-switches-list">
+                <h4 className="text-sm font-semibold">Recorded automation stops ({selected.kill_switches.length})</h4>
+                <ul className="space-y-2">
+                  {selected.kill_switches.map((item) => (
+                    <li key={item.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold">{enumLabel(item.feature_id)}</span>
+                        <Badge tone={item.status === "active" ? "warning" : "success"}>{enumLabel(item.status)}</Badge>
+                      </div>
+                      <p className="mt-1 break-words">{item.reason}</p>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[var(--color-mute)]">
+                        <span className="break-all">Activation evidence: {item.activation_evidence_reference}</span>
+                        {item.release_reason ? <span className="break-words">Released: {item.release_reason}</span> : null}
+                        {item.release_evidence_reference ? <span className="break-all">Release evidence: {item.release_evidence_reference}</span> : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
           </div>
         ) : null}
 
         {enabled && !selected ? (
-          <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); create.mutate(); }}>
-            <Field label="Severity"><select className={selectClass} value={severity} onChange={(event) => setSeverity(event.target.value as typeof severity)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></Field>
-            <Field label="Defect scope"><select className={selectClass} value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}><option value="record_specific">Record specific</option><option value="shared_rule">Shared rule</option><option value="shared_source">Shared source</option><option value="platform_wide">Platform wide</option></select></Field>
-            <Field label="Incident summary"><Textarea value={summary} onChange={(event) => setSummary(event.target.value)} /></Field>
-            <Field label="Defect fingerprint"><Input value={fingerprint} onChange={(event) => setFingerprint(event.target.value)} /></Field>
-            <Field label="Source evidence reference"><Input value={sourceReference} onChange={(event) => setSourceReference(event.target.value)} /></Field>
-            {scope === "platform_wide" ? <div className="grid min-w-0 gap-2"><Label>Automation stops</Label>{["registry_sync", "deadline_automation", "notification_automation", "watch_operations"].map((feature) => <label key={feature} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={killFeatures.includes(feature)} onChange={(event) => setKillFeatures((current) => event.target.checked ? [...current, feature] : current.filter((row) => row !== feature))} />{codeLabel(feature)}</label>)}<Input aria-label="Automation stop evidence" value={killEvidence} onChange={(event) => setKillEvidence(event.target.value)} /></div> : null}
-            <div className="md:col-span-2"><Button type="submit" disabled={summary.length < 5 || fingerprint.length < 3 || sourceReference.length < 3 || (scope === "platform_wide" && (!killFeatures.length || killEvidence.length < 3)) || create.isPending}>Open incident</Button></div>
+          <form
+            className="grid min-w-0 gap-3 md:grid-cols-2"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              setCreateSubmitted(true);
+              if (!createValid) return;
+              create.mutate();
+            }}
+          >
+            <Field label="Severity" htmlFor="incident-severity">
+              <select id="incident-severity" className={selectClass} value={severity} onChange={(event) => setSeverity(event.target.value as typeof severity)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select>
+            </Field>
+            <Field label="Defect scope" htmlFor="incident-scope">
+              <select id="incident-scope" className={selectClass} value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}><option value="record_specific">Record specific</option><option value="shared_rule">Shared rule</option><option value="shared_source">Shared source</option><option value="platform_wide">Platform wide</option></select>
+            </Field>
+            <Field label="Incident summary" htmlFor="incident-summary">
+              <Textarea
+                id="incident-summary"
+                maxLength={2000}
+                value={summary}
+                aria-invalid={showSummaryError ? true : undefined}
+                aria-describedby={showSummaryError ? "incident-summary-error" : undefined}
+                onBlur={() => setCreateTouched((current) => ({ ...current, summary: true }))}
+                onChange={(event) => {
+                  setSummary(event.target.value);
+                  setCreateTouched((current) => ({ ...current, summary: true }));
+                }}
+              />
+              <FieldError id="incident-summary-error" message={showSummaryError} />
+            </Field>
+            <Field label="Defect fingerprint" htmlFor="incident-fingerprint">
+              <Input
+                id="incident-fingerprint"
+                maxLength={255}
+                value={fingerprint}
+                aria-invalid={showFingerprintError ? true : undefined}
+                aria-describedby={showFingerprintError ? "incident-fingerprint-error" : undefined}
+                onBlur={() => setCreateTouched((current) => ({ ...current, fingerprint: true }))}
+                onChange={(event) => {
+                  setFingerprint(event.target.value);
+                  setCreateTouched((current) => ({ ...current, fingerprint: true }));
+                }}
+              />
+              <FieldError id="incident-fingerprint-error" message={showFingerprintError} />
+            </Field>
+            <Field label="Source evidence reference" htmlFor="incident-source-ref">
+              <Input
+                id="incident-source-ref"
+                maxLength={500}
+                value={sourceReference}
+                aria-invalid={showSourceRefError ? true : undefined}
+                aria-describedby={showSourceRefError ? "incident-source-ref-error" : undefined}
+                onBlur={() => setCreateTouched((current) => ({ ...current, sourceReference: true }))}
+                onChange={(event) => {
+                  setSourceReference(event.target.value);
+                  setCreateTouched((current) => ({ ...current, sourceReference: true }));
+                }}
+              />
+              <FieldError id="incident-source-ref-error" message={showSourceRefError} />
+            </Field>
+            {scope === "platform_wide" ? (
+              <div className="grid min-w-0 gap-2">
+                <Label>Automation stops</Label>
+                {["registry_sync", "deadline_automation", "notification_automation", "watch_operations"].map((feature) => (
+                  <label key={feature} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={killFeatures.includes(feature)} onChange={(event) => setKillFeatures((current) => event.target.checked ? [...current, feature] : current.filter((row) => row !== feature))} />
+                    {codeLabel(feature)}
+                  </label>
+                ))}
+                <FieldError id="incident-kill-features-error" message={createSubmitted ? killFeaturesError : null} />
+                <Input
+                  aria-label="Automation stop evidence"
+                  maxLength={500}
+                  value={killEvidence}
+                  aria-invalid={showKillEvidenceError ? true : undefined}
+                  aria-describedby={showKillEvidenceError ? "incident-kill-evidence-error" : undefined}
+                  onBlur={() => setCreateTouched((current) => ({ ...current, killEvidence: true }))}
+                  onChange={(event) => {
+                    setKillEvidence(event.target.value);
+                    setCreateTouched((current) => ({ ...current, killEvidence: true }));
+                  }}
+                />
+                <FieldError id="incident-kill-evidence-error" message={showKillEvidenceError} />
+              </div>
+            ) : null}
+            <div className="flex flex-wrap gap-2 md:col-span-2">
+              <Button type="submit" disabled={!createValid || create.isPending}>Open incident</Button>
+              {docket.deadline_incidents.length ? (
+                <Button type="button" variant="ghost" onClick={() => setShowCreateIncident(false)}>Cancel</Button>
+              ) : null}
+            </div>
           </form>
         ) : null}
 
@@ -3325,33 +4116,92 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="Incident review stages">
               {(["actions", "impact", "notifications", "resolution"] as IncidentPanel[]).map((item) => <Button key={item} type="button" size="sm" variant={panel === item ? "selected" : "outline"} onClick={() => setPanel(item)}>{item === "notifications" ? "Recipients" : item[0].toUpperCase() + item.slice(1)}</Button>)}
             </div>
-            {panel === "actions" ? <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); action.mutate(); }}>
-              <Field label="Action"><select className={selectClass} value={actionType} onChange={(event) => setActionType(event.target.value as typeof actionType)}><option value="containment">Containment</option><option value="corrective_task">Corrective task</option><option value="filing">Filing</option><option value="external_advice">External advice</option><option value="prevention">Prevention</option></select></Field>
-              <Field label="Action status"><select className={selectClass} value={actionStatus} onChange={(event) => setActionStatus(event.target.value as typeof actionStatus)}><option value="planned">Planned</option><option value="completed">Completed</option><option value="not_available">Not available</option></select></Field>
-              <Field label="Action reference"><Input value={actionReference} onChange={(event) => setActionReference(event.target.value)} /></Field><Field label="Evidence reference"><Input value={actionEvidence} onChange={(event) => setActionEvidence(event.target.value)} /></Field>
-              <Field label="Action details"><Textarea value={actionDetails} onChange={(event) => setActionDetails(event.target.value)} /></Field><div className="flex items-end"><Button type="submit" disabled={actionReference.length < 3 || actionDetails.length < 5 || actionEvidence.length < 3 || action.isPending}>Record action</Button></div>
-            </form> : null}
-            {panel === "impact" ? <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); scan.mutate(); }}>
+            {panel === "actions" ? (
+              <form
+                className="grid min-w-0 gap-3 md:grid-cols-2"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setActionSubmitted(true);
+                  if (!actionValid) return;
+                  action.mutate();
+                }}
+              >
+                <Field label="Action" htmlFor="incident-action-type">
+                  <select id="incident-action-type" className={selectClass} value={actionType} onChange={(event) => setActionType(event.target.value as typeof actionType)}><option value="containment">Containment</option><option value="corrective_task">Corrective task</option><option value="filing">Filing</option><option value="external_advice">External advice</option><option value="prevention">Prevention</option></select>
+                </Field>
+                <Field label="Action status" htmlFor="incident-action-status">
+                  <select id="incident-action-status" className={selectClass} value={actionStatus} onChange={(event) => setActionStatus(event.target.value as typeof actionStatus)}><option value="planned">Planned</option><option value="completed">Completed</option><option value="not_available">Not available</option></select>
+                </Field>
+                <Field label="Action reference" htmlFor="incident-action-reference">
+                  <Input
+                    id="incident-action-reference"
+                    maxLength={255}
+                    value={actionReference}
+                    aria-invalid={showActionReferenceError ? true : undefined}
+                    aria-describedby={showActionReferenceError ? "incident-action-reference-error" : undefined}
+                    onBlur={() => setActionTouched((current) => ({ ...current, reference: true }))}
+                    onChange={(event) => {
+                      setActionReference(event.target.value);
+                      setActionTouched((current) => ({ ...current, reference: true }));
+                    }}
+                  />
+                  <FieldError id="incident-action-reference-error" message={showActionReferenceError} />
+                </Field>
+                <Field label="Evidence reference" htmlFor="incident-action-evidence">
+                  <Input
+                    id="incident-action-evidence"
+                    maxLength={500}
+                    value={actionEvidence}
+                    aria-invalid={showActionEvidenceError ? true : undefined}
+                    aria-describedby={showActionEvidenceError ? "incident-action-evidence-error" : undefined}
+                    onBlur={() => setActionTouched((current) => ({ ...current, evidence: true }))}
+                    onChange={(event) => {
+                      setActionEvidence(event.target.value);
+                      setActionTouched((current) => ({ ...current, evidence: true }));
+                    }}
+                  />
+                  <FieldError id="incident-action-evidence-error" message={showActionEvidenceError} />
+                </Field>
+                <Field label="Action details" htmlFor="incident-action-details">
+                  <Textarea
+                    id="incident-action-details"
+                    maxLength={2000}
+                    value={actionDetails}
+                    aria-invalid={showActionDetailsError ? true : undefined}
+                    aria-describedby={showActionDetailsError ? "incident-action-details-error" : undefined}
+                    onBlur={() => setActionTouched((current) => ({ ...current, details: true }))}
+                    onChange={(event) => {
+                      setActionDetails(event.target.value);
+                      setActionTouched((current) => ({ ...current, details: true }));
+                    }}
+                  />
+                  <FieldError id="incident-action-details-error" message={showActionDetailsError} />
+                </Field>
+                <div className="flex items-end"><Button type="submit" disabled={!actionValid || action.isPending}>Record action</Button></div>
+              </form>
+            ) : null}
+            {panel === "impact" ? <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!impactValid) return; scan.mutate(); }}>
               <Field label="Record type"><Input value={recordType} onChange={(event) => setRecordType(event.target.value)} /></Field><Field label="Record reference"><Input value={recordReference} onChange={(event) => setRecordReference(event.target.value)} /></Field>
               <Field label="Relationship"><Input value={relationship} onChange={(event) => setRelationship(event.target.value)} /></Field><Field label="Assessment"><select className={selectClass} value={assessment} onChange={(event) => setAssessment(event.target.value as typeof assessment)}><option value="pending">Pending</option><option value="affected">Affected</option><option value="not_affected">Not affected</option></select></Field>
               <Field label="Scan method"><Input value={scanMethod} onChange={(event) => setScanMethod(event.target.value)} /></Field><Field label="Scan evidence"><Input value={scanEvidence} onChange={(event) => setScanEvidence(event.target.value)} /></Field>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={scanComplete} onChange={(event) => setScanComplete(event.target.checked)} />Complete impact scan</label><div className="flex items-end"><Button type="submit" disabled={recordReference.length < 1 || relationship.length < 2 || scanMethod.length < 2 || scanEvidence.length < 3 || (scanComplete && assessment === "pending") || scan.isPending}>Record impact</Button></div>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={scanComplete} onChange={(event) => setScanComplete(event.target.checked)} />Complete impact scan</label><div className="flex items-end"><Button type="submit" disabled={!impactValid || scan.isPending}>Record impact</Button></div>
             </form> : null}
-            {panel === "notifications" ? <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); notify.mutate(); }}>
+            {panel === "notifications" ? <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!notifyValid) return; notify.mutate(); }}>
               <Field label="Recipient"><select className={selectClass} value={recipientType} onChange={(event) => setRecipientType(event.target.value as typeof recipientType)}><option value="client">Client</option><option value="insurer">Insurer</option><option value="regulator">Regulator</option><option value="court">Court</option><option value="external_counsel">External counsel</option></select></Field><Field label="Private recipient reference"><Input value={recipientReference} onChange={(event) => setRecipientReference(event.target.value)} /></Field>
               <Field label="Decision"><select className={selectClass} value={decision} onChange={(event) => setDecision(event.target.value as typeof decision)}><option value="pending">Pending</option><option value="notify">Notify</option><option value="do_not_notify">Do not notify</option><option value="not_applicable">Not applicable</option></select></Field><Field label="Approval evidence"><Input value={approvalEvidence} onChange={(event) => setApprovalEvidence(event.target.value)} /></Field>
               <Field label="Decision rationale"><Textarea value={rationale} onChange={(event) => setRationale(event.target.value)} /></Field><Field label="Communication reference"><Input value={communicationReference} onChange={(event) => setCommunicationReference(event.target.value)} /></Field>
-              <div className="md:col-span-2"><Button type="submit" disabled={recipientReference.length < 1 || rationale.length < 5 || approvalEvidence.length < 3 || (decision === "notify" && communicationReference.length < 3) || notify.isPending}>Record recipient decision</Button></div>
+              <div className="md:col-span-2"><Button type="submit" disabled={!notifyValid || notify.isPending}>Record recipient decision</Button></div>
             </form> : null}
-            {panel === "resolution" ? <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); resolve.mutate(); }}>
+            {panel === "resolution" ? <form className="grid min-w-0 gap-3 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); if (!resolveValid) return; resolve.mutate(); }}>
               <Field label="Outcome"><select className={selectClass} value={outcome} onChange={(event) => setOutcome(event.target.value as typeof outcome)}><option value="verified">Verified defect</option><option value="disproved">Disproved suspicion</option></select></Field><Field label="Resolution evidence"><Input value={resolutionEvidence} onChange={(event) => setResolutionEvidence(event.target.value)} /></Field>
               <Field label="Corrective action"><Textarea value={correctiveAction} onChange={(event) => setCorrectiveAction(event.target.value)} /></Field><Field label="Root cause"><Textarea value={rootCause} onChange={(event) => setRootCause(event.target.value)} /></Field>
-              <Field label="Preventive action"><Textarea value={preventiveAction} onChange={(event) => setPreventiveAction(event.target.value)} /></Field><div className="flex items-end"><Button type="submit" disabled={correctiveAction.length < 5 || rootCause.length < 5 || preventiveAction.length < 5 || resolutionEvidence.length < 3 || resolve.isPending}>Resolve incident</Button></div>
+              <Field label="Preventive action"><Textarea value={preventiveAction} onChange={(event) => setPreventiveAction(event.target.value)} /></Field><div className="flex items-end"><Button type="submit" disabled={!resolveValid || resolve.isPending}>Resolve incident</Button></div>
             </form> : null}
           </>
         ) : null}
 
-        {enabled && selected?.kill_switches.some((row) => row.status === "active") ? <div className="grid min-w-0 gap-3 border-t border-[var(--color-line)] pt-3 md:grid-cols-2"><Field label="Release reason"><Textarea value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} /></Field><Field label="Release evidence"><Input value={releaseEvidence} onChange={(event) => setReleaseEvidence(event.target.value)} /></Field>{selected.kill_switches.filter((row) => row.status === "active").map((row) => <Button key={row.id} size="sm" variant="secondary" disabled={!terminal || releaseReason.length < 5 || releaseEvidence.length < 3 || release.isPending} onClick={() => release.mutate(row)}>Release {codeLabel(row.feature_id).toLowerCase()}</Button>)}</div> : null}
+        {enabled && selected?.kill_switches.some((row) => row.status === "active") ? <div className="grid min-w-0 gap-3 border-t border-[var(--color-line)] pt-3 md:grid-cols-2"><Field label="Release reason"><Textarea value={releaseReason} onChange={(event) => setReleaseReason(event.target.value)} /></Field><Field label="Release evidence"><Input value={releaseEvidence} onChange={(event) => setReleaseEvidence(event.target.value)} /></Field>{selected.kill_switches.filter((row) => row.status === "active").map((row) => <Button key={row.id} size="sm" variant="secondary" disabled={!terminal || !releaseValid || release.isPending} onClick={() => release.mutate(row)}>Release {codeLabel(row.feature_id).toLowerCase()}</Button>)}</div> : null}
 
         {enabled && selected ? <Button size="sm" variant="secondary" onClick={() => setShowCreateIncident(true)}>Open another incident</Button> : null}
       </CardContent>
@@ -3362,13 +4212,34 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
 function TitleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: boolean; onChanged: () => Promise<void> }) {
   const [party, setParty] = useState("");
   const [evidence, setEvidence] = useState("");
+  const [touched, setTouched] = useState({ party: false, evidence: false });
+  const [submitted, setSubmitted] = useState(false);
+
+  const partyError = meaningfulTextError(party, "Owner / Assignee", { required: true, minLength: 2, maxLength: 255 });
+  const evidenceError = evidenceReferenceError(evidence, "Evidence reference", { required: true, minLength: 3, maxLength: 500 });
+  const valid = !partyError && !evidenceError;
+  const showPartyError = (touched.party || submitted) ? partyError : null;
+  const showEvidenceError = (touched.evidence || submitted) ? evidenceError : null;
+
   const mutation = useMutation({
-    mutationFn: () => addIpTitleInterest(docket.id, { interestType: "ownership", partyName: party, effectiveFrom: TODAY, evidenceReference: evidence }),
-    onSuccess: async () => { toast.success("Title evidence added."); setParty(""); setEvidence(""); await onChanged(); },
+    mutationFn: () => addIpTitleInterest(docket.id, {
+      interestType: "ownership",
+      partyName: party.trim(),
+      effectiveFrom: TODAY,
+      evidenceReference: evidence.trim(),
+    }),
+    onSuccess: async () => {
+      toast.success("Title evidence added.");
+      setParty("");
+      setEvidence("");
+      setTouched({ party: false, evidence: false });
+      setSubmitted(false);
+      await onChanged();
+    },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not add title evidence.")),
   });
   return (
-    <Card className="min-w-0">
+    <Card className="min-w-0" data-testid="ip-title-workspace">
       <CardHeader><CardTitle as="h3">Chain of title</CardTitle></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         {docket.title_interests.map((row) => (
@@ -3378,10 +4249,47 @@ function TitleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: 
           </div>
         ))}
         {enabled ? (
-          <form className="grid min-w-0 gap-2" onSubmit={(e) => { e.preventDefault(); mutation.mutate(); }}>
-            <Field label="Owner / assignee"><Input value={party} onChange={(e) => setParty(e.target.value)} /></Field>
-            <Field label="Evidence reference"><Input value={evidence} onChange={(e) => setEvidence(e.target.value)} /></Field>
-            <Button size="sm" type="submit" disabled={party.length < 2 || evidence.length < 3 || mutation.isPending}>Add ownership evidence</Button>
+          <form
+            className="grid min-w-0 gap-2"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSubmitted(true);
+              if (!valid) return;
+              mutation.mutate();
+            }}
+          >
+            <Field label="Owner / assignee" htmlFor="title-party">
+              <Input
+                id="title-party"
+                maxLength={255}
+                value={party}
+                aria-invalid={showPartyError ? true : undefined}
+                aria-describedby={showPartyError ? "title-party-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, party: true }))}
+                onChange={(event) => {
+                  setParty(event.target.value);
+                  setTouched((current) => ({ ...current, party: true }));
+                }}
+              />
+              <FieldError id="title-party-error" message={showPartyError} />
+            </Field>
+            <Field label="Evidence reference" htmlFor="title-evidence">
+              <Input
+                id="title-evidence"
+                maxLength={500}
+                value={evidence}
+                aria-invalid={showEvidenceError ? true : undefined}
+                aria-describedby={showEvidenceError ? "title-evidence-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, evidence: true }))}
+                onChange={(event) => {
+                  setEvidence(event.target.value);
+                  setTouched((current) => ({ ...current, evidence: true }));
+                }}
+              />
+              <FieldError id="title-evidence-error" message={showEvidenceError} />
+            </Field>
+            <Button size="sm" type="submit" disabled={!valid || mutation.isPending}>Add ownership evidence</Button>
           </form>
         ) : null}
       </CardContent>
@@ -3394,40 +4302,176 @@ function ObligationCard({ docket, enabled, onChanged }: { docket: IpDocket; enab
   const [ownerMembershipId, setOwnerMembershipId] = useState("");
   const [dueOn, setDueOn] = useState("");
   const [evidence, setEvidence] = useState("");
+  const [touched, setTouched] = useState({ title: false, owner: false, dueOn: false, evidence: false });
+  const [submitted, setSubmitted] = useState(false);
   const [completionEvidence, setCompletionEvidence] = useState<Record<string, string>>({});
+  const [completionTouched, setCompletionTouched] = useState<Record<string, boolean>>({});
+
+  const titleError = meaningfulTextError(title, "Obligation", { required: true, minLength: 3, maxLength: 255 });
+  const ownerError = !ownerMembershipId ? "Owner is required." : null;
+  const dueOnError = validCalendarDateError(dueOn, "Due date");
+  const evidenceError = evidenceReferenceError(evidence, "Obligation evidence", { required: true, minLength: 3, maxLength: 500 });
+  const valid = !titleError && !ownerError && !dueOnError && !evidenceError;
+
+  const showTitleError = (touched.title || submitted) ? titleError : null;
+  const showOwnerError = (touched.owner || submitted) ? ownerError : null;
+  const showDueOnError = (touched.dueOn || submitted) ? dueOnError : null;
+  const showEvidenceError = (touched.evidence || submitted) ? evidenceError : null;
+
   const create = useMutation({
-    mutationFn: () => addIpRelatedRightObligation(docket.id, { title, obligationType: "recordal", ownerMembershipId, dueOn: dueOn || null, evidenceReference: evidence }),
-    onSuccess: async () => { toast.success("Related-right obligation added."); setTitle(""); setDueOn(""); setEvidence(""); await onChanged(); },
+    mutationFn: () => addIpRelatedRightObligation(docket.id, {
+      title: title.trim(),
+      obligationType: "recordal",
+      ownerMembershipId,
+      dueOn: dueOn.trim() || null,
+      evidenceReference: evidence.trim(),
+    }),
+    onSuccess: async () => {
+      toast.success("Related-right obligation added.");
+      setTitle("");
+      setDueOn("");
+      setEvidence("");
+      setTouched({ title: false, owner: false, dueOn: false, evidence: false });
+      setSubmitted(false);
+      await onChanged();
+    },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not add obligation.")),
   });
   const complete = useMutation({
-    mutationFn: (obligationId: string) => completeIpRelatedRightObligation({ docketId: docket.id, obligationId, completionEvidenceReference: completionEvidence[obligationId] ?? "" }),
-    onSuccess: async () => { toast.success("Obligation completed with evidence."); await onChanged(); },
+    mutationFn: (obligationId: string) => completeIpRelatedRightObligation({
+      docketId: docket.id,
+      obligationId,
+      completionEvidenceReference: (completionEvidence[obligationId] ?? "").trim(),
+    }),
+    onSuccess: async (_result, obligationId) => {
+      toast.success("Obligation completed with evidence.");
+      setCompletionEvidence((current) => ({ ...current, [obligationId]: "" }));
+      setCompletionTouched((current) => ({ ...current, [obligationId]: false }));
+      await onChanged();
+    },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not complete obligation.")),
   });
   return (
-    <Card className="min-w-0">
+    <Card className="min-w-0" data-testid="ip-obligation-workspace">
       <CardHeader><CardTitle as="h3">Related rights and obligations</CardTitle></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
-        {docket.related_right_obligations.map((row) => (
-          <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
-            <div className="break-words font-semibold">{row.title}</div>
-            <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.obligation_type)} · {codeLabel(row.status)}{row.due_on ? ` · due ${row.due_on}` : ""}</div>
-            {enabled && row.status === "open" ? (
-              <div className="mt-3 flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
-                <Input className="min-w-0 flex-1" aria-label={`Completion evidence for ${row.title}`} placeholder="Completion evidence reference" value={completionEvidence[row.id] ?? ""} onChange={(event) => setCompletionEvidence((current) => ({ ...current, [row.id]: event.target.value }))} />
-                <Button size="sm" className="w-full sm:w-auto" onClick={() => complete.mutate(row.id)} disabled={(completionEvidence[row.id] ?? "").length < 3 || complete.isPending}>Complete</Button>
-              </div>
-            ) : null}
-          </div>
-        ))}
+        {docket.related_right_obligations.map((row) => {
+          const completionValue = completionEvidence[row.id] ?? "";
+          const completionErr = evidenceReferenceError(completionValue, "Completion evidence", {
+            required: true,
+            minLength: 3,
+            maxLength: 500,
+          });
+          const showCompletionErr = completionTouched[row.id] ? completionErr : null;
+          return (
+            <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
+              <div className="break-words font-semibold">{row.title}</div>
+              <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.obligation_type)} · {codeLabel(row.status)}{row.due_on ? ` · due ${row.due_on}` : ""}</div>
+              {enabled && row.status === "open" ? (
+                <div className="mt-3 flex min-w-0 flex-col gap-1">
+                  <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
+                    <Input
+                      className="min-w-0 flex-1"
+                      maxLength={500}
+                      aria-label={`Completion evidence for ${row.title}`}
+                      aria-invalid={showCompletionErr ? true : undefined}
+                      aria-describedby={showCompletionErr ? `obligation-completion-error-${row.id}` : undefined}
+                      placeholder="Completion evidence reference"
+                      value={completionValue}
+                      onBlur={() => setCompletionTouched((current) => ({ ...current, [row.id]: true }))}
+                      onChange={(event) => {
+                        setCompletionEvidence((current) => ({ ...current, [row.id]: event.target.value }));
+                        setCompletionTouched((current) => ({ ...current, [row.id]: true }));
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      className="w-full sm:w-auto"
+                      onClick={() => {
+                        setCompletionTouched((current) => ({ ...current, [row.id]: true }));
+                        if (completionErr) return;
+                        complete.mutate(row.id);
+                      }}
+                      disabled={Boolean(completionErr) || complete.isPending}
+                    >
+                      Complete
+                    </Button>
+                  </div>
+                  <FieldError id={`obligation-completion-error-${row.id}`} message={showCompletionErr} />
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
         {enabled ? (
-          <form className="grid min-w-0 gap-2" onSubmit={(event) => { event.preventDefault(); create.mutate(); }}>
-            <Field label="Obligation"><Input value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
-            <Field label="Owner" htmlFor="obligation-owner"><PersonPicker id="obligation-owner" value={ownerMembershipId} onChange={setOwnerMembershipId} /></Field>
-            <Field label="Due date (optional)"><Input type="date" value={dueOn} onChange={(event) => setDueOn(event.target.value)} /></Field>
-            <Field label="Obligation evidence"><Input value={evidence} onChange={(event) => setEvidence(event.target.value)} /></Field>
-            <Button size="sm" className="w-full sm:w-auto" type="submit" disabled={title.length < 3 || !ownerMembershipId || evidence.length < 3 || create.isPending}>Add recordal obligation</Button>
+          <form
+            className="grid min-w-0 gap-2"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSubmitted(true);
+              if (!valid) return;
+              create.mutate();
+            }}
+          >
+            <Field label="Obligation" htmlFor="obligation-title">
+              <Input
+                id="obligation-title"
+                maxLength={255}
+                value={title}
+                aria-invalid={showTitleError ? true : undefined}
+                aria-describedby={showTitleError ? "obligation-title-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, title: true }))}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  setTouched((current) => ({ ...current, title: true }));
+                }}
+              />
+              <FieldError id="obligation-title-error" message={showTitleError} />
+            </Field>
+            <Field label="Owner" htmlFor="obligation-owner">
+              <PersonPicker
+                id="obligation-owner"
+                value={ownerMembershipId}
+                errorId={showOwnerError ? "obligation-owner-error" : undefined}
+                onChange={(membershipId) => {
+                  setOwnerMembershipId(membershipId);
+                  setTouched((current) => ({ ...current, owner: true }));
+                }}
+              />
+              <FieldError id="obligation-owner-error" message={showOwnerError} />
+            </Field>
+            <Field label="Due date (optional)" htmlFor="obligation-due-on">
+              <Input
+                id="obligation-due-on"
+                type="date"
+                value={dueOn}
+                aria-invalid={showDueOnError ? true : undefined}
+                aria-describedby={showDueOnError ? "obligation-due-on-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, dueOn: true }))}
+                onChange={(event) => {
+                  setDueOn(event.target.value);
+                  setTouched((current) => ({ ...current, dueOn: true }));
+                }}
+              />
+              <FieldError id="obligation-due-on-error" message={showDueOnError} />
+            </Field>
+            <Field label="Obligation evidence" htmlFor="obligation-evidence">
+              <Input
+                id="obligation-evidence"
+                maxLength={500}
+                value={evidence}
+                aria-invalid={showEvidenceError ? true : undefined}
+                aria-describedby={showEvidenceError ? "obligation-evidence-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, evidence: true }))}
+                onChange={(event) => {
+                  setEvidence(event.target.value);
+                  setTouched((current) => ({ ...current, evidence: true }));
+                }}
+              />
+              <FieldError id="obligation-evidence-error" message={showEvidenceError} />
+            </Field>
+            <Button size="sm" className="w-full sm:w-auto" type="submit" disabled={!valid || create.isPending}>Add recordal obligation</Button>
           </form>
         ) : null}
       </CardContent>
@@ -3460,6 +4504,14 @@ function CostAmount({ row }: { row: IpDocket["cost_items"][number] }) {
       </span>
     </span>
   );
+}
+
+function currencyOptionsFor(current: string): string[] {
+  const normalized = current.trim().toUpperCase();
+  if (normalized && !COMMON_ISO_CURRENCIES.includes(normalized as (typeof COMMON_ISO_CURRENCIES)[number])) {
+    return [normalized, ...COMMON_ISO_CURRENCIES];
+  }
+  return [...COMMON_ISO_CURRENCIES];
 }
 
 function CostCorrectionEditor({
@@ -3497,33 +4549,96 @@ function CostCorrectionEditor({
     row.base_amount_minor === null ? "" : (row.base_amount_minor / 100).toFixed(2),
   );
   const [baseCurrency, setBaseCurrency] = useState(row.base_currency ?? "INR");
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({
+    reason: false,
+    correctionEvidence: false,
+    description: false,
+    amount: false,
+    currency: false,
+    replacementEvidence: false,
+    baseAmount: false,
+    baseCurrency: false,
+    fxRate: false,
+    fxRateSource: false,
+    fxConvertedAt: false,
+  });
   const hasBillingOwner = Boolean(docket.matter_id);
   const canLinkBilling = hasBillingOwner && billable && costNature === "actual";
+
+  const normalizedCurrency = currency.trim().toUpperCase();
+  const normalizedBaseCurrency = baseCurrency.trim().toUpperCase();
+
+  const reasonError = meaningfulTextError(reason, "Correction reason", { required: true, minLength: 3, maxLength: 1000 });
+  const correctionEvidenceError = evidenceReferenceError(correctionEvidence, "Correction evidence reference", { required: true, minLength: 3, maxLength: 500 });
+  const descriptionError = action === "supersede"
+    ? meaningfulTextError(description, "Corrected description", { required: true, minLength: 3, maxLength: 500 })
+    : null;
+  const amountError = action === "supersede"
+    ? positiveDecimalAmountError(amount, "Corrected amount", { required: true, maxDecimals: 2 })
+    : null;
+  const currencyError = action === "supersede"
+    ? isoCurrencyCodeError(normalizedCurrency, "Corrected currency")
+    : null;
+  const replacementEvidenceError = action === "supersede"
+    ? evidenceReferenceError(replacementEvidence, "Replacement evidence reference", { required: true, minLength: 3, maxLength: 500 })
+    : null;
+  const baseAmountError = action === "supersede" && converted
+    ? positiveDecimalAmountError(baseAmount, "Corrected converted amount", { required: true, maxDecimals: 2 })
+    : null;
+  const baseCurrencyError = action === "supersede" && converted
+    ? (isoCurrencyCodeError(normalizedBaseCurrency, "Corrected converted currency") ??
+      (normalizedBaseCurrency === normalizedCurrency
+        ? "Converted currency must differ from original currency."
+        : null))
+    : null;
+  const fxRateError = action === "supersede" && converted
+    ? positiveDecimalAmountError(fxRate, "Corrected exchange rate", { required: true })
+    : null;
+  const fxRateSourceError = action === "supersede" && converted
+    ? meaningfulTextError(fxRateSource, "Corrected rate source", { required: true, minLength: 2, maxLength: 120 })
+    : null;
+  const fxConvertedAtError = action === "supersede" && converted
+    ? validCalendarDateError(fxConvertedAt, "Corrected conversion date", { required: true })
+    : null;
+
+  const billingLinkIncomplete = action === "supersede" && canLinkBilling && Boolean(billingLinkType) !== Boolean(billingLinkId);
+  const formValid =
+    !reasonError &&
+    !correctionEvidenceError &&
+    !descriptionError &&
+    !amountError &&
+    !currencyError &&
+    !replacementEvidenceError &&
+    !baseAmountError &&
+    !baseCurrencyError &&
+    !fxRateError &&
+    !fxRateSourceError &&
+    !fxConvertedAtError &&
+    !billingLinkIncomplete;
 
   const correction = useMutation({
     mutationFn: () => correctIpCostItem(docket.id, row.id, {
       action,
-      reason,
-      correctionEvidenceReference: correctionEvidence,
+      reason: reason.trim(),
+      correctionEvidenceReference: correctionEvidence.trim(),
       replacement: action === "supersede"
         ? {
             category,
-            description,
-            amountMinor: Math.round(Number(amount) * 100),
-            currency,
-            evidenceReference: replacementEvidence,
+            description: description.trim(),
+            amountMinor: Math.round(Number(amount.trim()) * 100),
+            currency: normalizedCurrency,
+            evidenceReference: replacementEvidence.trim(),
             billingLinkType: canLinkBilling ? billingLinkType || null : null,
             billingLinkId: canLinkBilling ? billingLinkId || null : null,
             billable: hasBillingOwner ? billable : false,
             costNature,
             rateConfidential,
-            fxRate: converted ? fxRate : null,
-            fxRateSource: converted ? fxRateSource : null,
-            fxConvertedAt: converted && fxConvertedAt
-              ? new Date(fxConvertedAt).toISOString()
-              : null,
-            baseAmountMinor: converted ? Math.round(Number(baseAmount) * 100) : null,
-            baseCurrency: converted ? baseCurrency : null,
+            fxRate: converted ? fxRate.trim() : null,
+            fxRateSource: converted ? fxRateSource.trim() : null,
+            fxConvertedAt: converted ? safeDateIso(fxConvertedAt) : null,
+            baseAmountMinor: converted ? Math.round(Number(baseAmount.trim()) * 100) : null,
+            baseCurrency: converted ? normalizedBaseCurrency : null,
           }
         : null,
     }),
@@ -3532,6 +4647,7 @@ function CostCorrectionEditor({
         ? "Cost evidence voided; the original history is retained."
         : "Replacement cost evidence appended; the original is retained as superseded.");
       setOpen(false);
+      setSubmitted(false);
       await onChanged();
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not correct cost evidence.")),
@@ -3545,21 +4661,29 @@ function CostCorrectionEditor({
     );
   }
 
-  const conversionIncomplete = converted
-    && (!fxRate || !fxRateSource || !fxConvertedAt || !baseAmount || baseCurrency === currency);
-  const invalidReplacement = action === "supersede"
-    && (
-      description.length < 3
-      || !amount
-      || replacementEvidence.length < 3
-      || currency.length !== 3
-      || conversionIncomplete
-      || (canLinkBilling && Boolean(billingLinkType) !== Boolean(billingLinkId))
-    );
+  const showReasonError = (touched.reason || submitted) ? reasonError : null;
+  const showCorrectionEvidenceError = (touched.correctionEvidence || submitted) ? correctionEvidenceError : null;
+  const showDescriptionError = (touched.description || submitted) ? descriptionError : null;
+  const showAmountError = (touched.amount || submitted) ? amountError : null;
+  const showCurrencyError = (touched.currency || submitted) ? currencyError : null;
+  const showReplacementEvidenceError = (touched.replacementEvidence || submitted) ? replacementEvidenceError : null;
+  const showBaseAmountError = (touched.baseAmount || submitted) ? baseAmountError : null;
+  const showBaseCurrencyError = baseCurrencyError;
+  const showFxRateError = (touched.fxRate || submitted) ? fxRateError : null;
+  const showFxRateSourceError = (touched.fxRateSource || submitted) ? fxRateSourceError : null;
+  const showFxConvertedAtError = (touched.fxConvertedAt || submitted) ? fxConvertedAtError : null;
+  const idPrefix = `ip-cost-correction-${row.id}`;
+
   return (
     <form
       className="mt-3 grid min-w-0 gap-2 rounded-md border border-[var(--color-line)] p-3"
-      onSubmit={(event) => { event.preventDefault(); correction.mutate(); }}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        setSubmitted(true);
+        if (!formValid) return;
+        correction.mutate();
+      }}
     >
       <p className="text-xs text-[var(--color-mute)]">
         The original cost and evidence never change. A supersession appends a complete,
@@ -3567,8 +4691,9 @@ function CostCorrectionEditor({
         than copied silently. A void keeps only the historical row. Inactive rows are
         excluded from reconciliation counts and cost totals.
       </p>
-      <Field label="Correction action">
+      <Field label="Correction action" htmlFor={`${idPrefix}-action`}>
         <select
+          id={`${idPrefix}-action`}
           className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
           value={action}
           onChange={(event) => setAction(event.target.value as typeof action)}
@@ -3577,16 +4702,41 @@ function CostCorrectionEditor({
           <option value="void">Void without replacement</option>
         </select>
       </Field>
-      <Field label="Correction reason">
-        <Textarea value={reason} onChange={(event) => setReason(event.target.value)} />
+      <Field label="Correction reason" htmlFor={`${idPrefix}-reason`}>
+        <Textarea
+          id={`${idPrefix}-reason`}
+          maxLength={1000}
+          value={reason}
+          aria-invalid={showReasonError ? true : undefined}
+          aria-describedby={showReasonError ? `${idPrefix}-reason-error` : undefined}
+          onBlur={() => setTouched((current) => ({ ...current, reason: true }))}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setTouched((current) => ({ ...current, reason: true }));
+          }}
+        />
+        <FieldError id={`${idPrefix}-reason-error`} message={showReasonError} />
       </Field>
-      <Field label="Correction evidence reference">
-        <Input value={correctionEvidence} onChange={(event) => setCorrectionEvidence(event.target.value)} />
+      <Field label="Correction evidence reference" htmlFor={`${idPrefix}-evidence`}>
+        <Input
+          id={`${idPrefix}-evidence`}
+          maxLength={500}
+          value={correctionEvidence}
+          aria-invalid={showCorrectionEvidenceError ? true : undefined}
+          aria-describedby={showCorrectionEvidenceError ? `${idPrefix}-evidence-error` : undefined}
+          onBlur={() => setTouched((current) => ({ ...current, correctionEvidence: true }))}
+          onChange={(event) => {
+            setCorrectionEvidence(event.target.value);
+            setTouched((current) => ({ ...current, correctionEvidence: true }));
+          }}
+        />
+        <FieldError id={`${idPrefix}-evidence-error`} message={showCorrectionEvidenceError} />
       </Field>
       {action === "supersede" ? (
         <div className="grid min-w-0 gap-2">
-          <Field label="Corrected category">
+          <Field label="Corrected category" htmlFor={`${idPrefix}-category`}>
             <select
+              id={`${idPrefix}-category`}
               className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
               value={category}
               onChange={(event) => setCategory(event.target.value as typeof category)}
@@ -3598,20 +4748,74 @@ function CostCorrectionEditor({
               <option value="other">Other</option>
             </select>
           </Field>
-          <Field label="Corrected description">
-            <Input value={description} onChange={(event) => setDescription(event.target.value)} />
+          <Field label="Corrected description" htmlFor={`${idPrefix}-description`}>
+            <Input
+              id={`${idPrefix}-description`}
+              maxLength={500}
+              value={description}
+              aria-invalid={showDescriptionError ? true : undefined}
+              aria-describedby={showDescriptionError ? `${idPrefix}-description-error` : undefined}
+              onBlur={() => setTouched((current) => ({ ...current, description: true }))}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                setTouched((current) => ({ ...current, description: true }));
+              }}
+            />
+            <FieldError id={`${idPrefix}-description-error`} message={showDescriptionError} />
           </Field>
-          <Field label={`Corrected amount (${currency})`}>
-            <Input type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} />
+          <Field label={`Corrected amount (${normalizedCurrency || currency})`} htmlFor={`${idPrefix}-amount`}>
+            <Input
+              id={`${idPrefix}-amount`}
+              type="text"
+              inputMode="decimal"
+              maxLength={24}
+              value={amount}
+              aria-invalid={showAmountError ? true : undefined}
+              aria-describedby={showAmountError ? `${idPrefix}-amount-error` : undefined}
+              onBlur={() => setTouched((current) => ({ ...current, amount: true }))}
+              onChange={(event) => {
+                setAmount(event.target.value);
+                setTouched((current) => ({ ...current, amount: true }));
+              }}
+            />
+            <FieldError id={`${idPrefix}-amount-error`} message={showAmountError} />
           </Field>
-          <Field label="Corrected currency">
-            <Input value={currency} maxLength={3} onChange={(event) => setCurrency(event.target.value.toUpperCase())} />
-          </Field>
-          <Field label="Replacement evidence reference">
-            <Input value={replacementEvidence} onChange={(event) => setReplacementEvidence(event.target.value)} />
-          </Field>
-          <Field label="Corrected cost nature">
+          <Field label="Corrected currency" htmlFor={`${idPrefix}-currency`}>
             <select
+              id={`${idPrefix}-currency`}
+              className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+              value={normalizedCurrency}
+              aria-invalid={showCurrencyError ? true : undefined}
+              aria-describedby={showCurrencyError ? `${idPrefix}-currency-error` : undefined}
+              onChange={(event) => {
+                setCurrency(event.target.value.toUpperCase());
+                setTouched((current) => ({ ...current, currency: true }));
+              }}
+            >
+              {currencyOptionsFor(normalizedCurrency).map((code) => (
+                <option key={code} value={code}>{code}</option>
+              ))}
+            </select>
+            <FieldError id={`${idPrefix}-currency-error`} message={showCurrencyError} />
+          </Field>
+          <Field label="Replacement evidence reference" htmlFor={`${idPrefix}-replacement-evidence`}>
+            <Input
+              id={`${idPrefix}-replacement-evidence`}
+              maxLength={500}
+              value={replacementEvidence}
+              aria-invalid={showReplacementEvidenceError ? true : undefined}
+              aria-describedby={showReplacementEvidenceError ? `${idPrefix}-replacement-evidence-error` : undefined}
+              onBlur={() => setTouched((current) => ({ ...current, replacementEvidence: true }))}
+              onChange={(event) => {
+                setReplacementEvidence(event.target.value);
+                setTouched((current) => ({ ...current, replacementEvidence: true }));
+              }}
+            />
+            <FieldError id={`${idPrefix}-replacement-evidence-error`} message={showReplacementEvidenceError} />
+          </Field>
+          <Field label="Corrected cost nature" htmlFor={`${idPrefix}-cost-nature`}>
+            <select
+              id={`${idPrefix}-cost-nature`}
               className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
               value={costNature}
               onChange={(event) => setCostNature(event.target.value as typeof costNature)}
@@ -3640,27 +4844,95 @@ function CostCorrectionEditor({
           </label>
           {converted ? (
             <div className="grid min-w-0 gap-2 rounded-md border border-[var(--color-line)] p-3">
-              <Field label="Corrected converted amount">
-                <Input type="number" min="0" step="0.01" value={baseAmount} onChange={(event) => setBaseAmount(event.target.value)} />
+              <Field label="Corrected converted amount" htmlFor={`${idPrefix}-base-amount`}>
+                <Input
+                  id={`${idPrefix}-base-amount`}
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={24}
+                  value={baseAmount}
+                  aria-invalid={showBaseAmountError ? true : undefined}
+                  aria-describedby={showBaseAmountError ? `${idPrefix}-base-amount-error` : undefined}
+                  onBlur={() => setTouched((current) => ({ ...current, baseAmount: true }))}
+                  onChange={(event) => {
+                    setBaseAmount(event.target.value);
+                    setTouched((current) => ({ ...current, baseAmount: true }));
+                  }}
+                />
+                <FieldError id={`${idPrefix}-base-amount-error`} message={showBaseAmountError} />
               </Field>
-              <Field label="Corrected converted currency">
-                <Input value={baseCurrency} maxLength={3} onChange={(event) => setBaseCurrency(event.target.value.toUpperCase())} />
+              <Field label="Corrected converted currency" htmlFor={`${idPrefix}-base-currency`}>
+                <select
+                  id={`${idPrefix}-base-currency`}
+                  className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                  value={normalizedBaseCurrency}
+                  aria-invalid={showBaseCurrencyError ? true : undefined}
+                  aria-describedby={showBaseCurrencyError ? `${idPrefix}-base-currency-error` : undefined}
+                  onChange={(event) => {
+                    setBaseCurrency(event.target.value.toUpperCase());
+                    setTouched((current) => ({ ...current, baseCurrency: true }));
+                  }}
+                >
+                  {currencyOptionsFor(normalizedBaseCurrency).map((code) => (
+                    <option key={code} value={code}>{code}</option>
+                  ))}
+                </select>
+                <FieldError id={`${idPrefix}-base-currency-error`} message={showBaseCurrencyError} />
               </Field>
-              <Field label="Corrected exchange rate">
-                <Input value={fxRate} onChange={(event) => setFxRate(event.target.value)} />
+              <Field label="Corrected exchange rate" htmlFor={`${idPrefix}-fx-rate`}>
+                <Input
+                  id={`${idPrefix}-fx-rate`}
+                  type="text"
+                  inputMode="decimal"
+                  maxLength={24}
+                  value={fxRate}
+                  aria-invalid={showFxRateError ? true : undefined}
+                  aria-describedby={showFxRateError ? `${idPrefix}-fx-rate-error` : undefined}
+                  onBlur={() => setTouched((current) => ({ ...current, fxRate: true }))}
+                  onChange={(event) => {
+                    setFxRate(event.target.value);
+                    setTouched((current) => ({ ...current, fxRate: true }));
+                  }}
+                />
+                <FieldError id={`${idPrefix}-fx-rate-error`} message={showFxRateError} />
               </Field>
-              <Field label="Corrected rate source">
-                <Input value={fxRateSource} onChange={(event) => setFxRateSource(event.target.value)} />
+              <Field label="Corrected rate source" htmlFor={`${idPrefix}-fx-source`}>
+                <Input
+                  id={`${idPrefix}-fx-source`}
+                  maxLength={120}
+                  value={fxRateSource}
+                  aria-invalid={showFxRateSourceError ? true : undefined}
+                  aria-describedby={showFxRateSourceError ? `${idPrefix}-fx-source-error` : undefined}
+                  onBlur={() => setTouched((current) => ({ ...current, fxRateSource: true }))}
+                  onChange={(event) => {
+                    setFxRateSource(event.target.value);
+                    setTouched((current) => ({ ...current, fxRateSource: true }));
+                  }}
+                />
+                <FieldError id={`${idPrefix}-fx-source-error`} message={showFxRateSourceError} />
               </Field>
-              <Field label="Corrected conversion date">
-                <Input type="date" value={fxConvertedAt} onChange={(event) => setFxConvertedAt(event.target.value)} />
+              <Field label="Corrected conversion date" htmlFor={`${idPrefix}-fx-date`}>
+                <Input
+                  id={`${idPrefix}-fx-date`}
+                  type="date"
+                  value={fxConvertedAt}
+                  aria-invalid={showFxConvertedAtError ? true : undefined}
+                  aria-describedby={showFxConvertedAtError ? `${idPrefix}-fx-date-error` : undefined}
+                  onBlur={() => setTouched((current) => ({ ...current, fxConvertedAt: true }))}
+                  onChange={(event) => {
+                    setFxConvertedAt(event.target.value);
+                    setTouched((current) => ({ ...current, fxConvertedAt: true }));
+                  }}
+                />
+                <FieldError id={`${idPrefix}-fx-date-error`} message={showFxConvertedAtError} />
               </Field>
             </div>
           ) : null}
           {canLinkBilling ? (
             <>
-              <Field label="Corrected Matter billing link type">
+              <Field label="Corrected Matter billing link type" htmlFor={`${idPrefix}-billing-type`}>
                 <select
+                  id={`${idPrefix}-billing-type`}
                   className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
                   value={billingLinkType}
                   onChange={(event) => { setBillingLinkType(event.target.value as typeof billingLinkType); setBillingLinkId(""); }}
@@ -3689,7 +4961,7 @@ function CostCorrectionEditor({
         <Button
           size="sm"
           type="submit"
-          disabled={reason.length < 3 || correctionEvidence.length < 3 || invalidReplacement || correction.isPending}
+          disabled={!formValid || correction.isPending}
         >
           {action === "void" ? "Void cost evidence" : "Append corrected cost"}
         </Button>
@@ -3717,6 +4989,18 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
   const [baseAmount, setBaseAmount] = useState("");
   const [baseCurrency, setBaseCurrency] = useState("INR");
   const [category, setCategory] = useState<IpCostCategory>("official_fee");
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({
+    description: false,
+    amount: false,
+    evidence: false,
+    currency: false,
+    baseAmount: false,
+    baseCurrency: false,
+    fxRate: false,
+    fxRateSource: false,
+    fxConvertedAt: false,
+  });
 
   // UJ-52-EXC-01: with no billing Matter the cost is still recorded, but only
   // as nonbillable evidence. The billing decision is deferred, not the fee.
@@ -3724,29 +5008,81 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
   // An estimate and a nonbillable cost have nothing in the ledger to point at.
   const canLinkBilling = hasBillingOwner && costNature === "actual";
 
+  const normalizedCurrency = currency.trim().toUpperCase();
+  const normalizedBaseCurrency = baseCurrency.trim().toUpperCase();
+
+  const descriptionError = meaningfulTextError(description, "Description", { required: true, minLength: 3, maxLength: 500 });
+  const amountError = positiveDecimalAmountError(amount, "Amount", { required: true, maxDecimals: 2 });
+  const evidenceError = evidenceReferenceError(evidence, "Evidence reference", { required: true, minLength: 3, maxLength: 500 });
+  const currencyError = isoCurrencyCodeError(normalizedCurrency, "Original currency");
+  const baseAmountError = converted
+    ? positiveDecimalAmountError(baseAmount, "Converted amount", { required: true, maxDecimals: 2 })
+    : null;
+  const baseCurrencyError = converted
+    ? (isoCurrencyCodeError(normalizedBaseCurrency, "Converted currency") ??
+      (normalizedBaseCurrency === normalizedCurrency
+        ? "Converted currency must differ from original currency."
+        : null))
+    : null;
+  const fxRateError = converted
+    ? positiveDecimalAmountError(fxRate, "Exchange rate", { required: true })
+    : null;
+  const fxRateSourceError = converted
+    ? meaningfulTextError(fxRateSource, "Rate source", { required: true, minLength: 2, maxLength: 120 })
+    : null;
+  const fxConvertedAtError = converted
+    ? validCalendarDateError(fxConvertedAt, "Conversion date", { required: true })
+    : null;
+
+  const billingLinkIncomplete = canLinkBilling && Boolean(billingLinkType) !== Boolean(billingLinkId);
+  const formValid =
+    !descriptionError &&
+    !amountError &&
+    !evidenceError &&
+    !currencyError &&
+    !baseAmountError &&
+    !baseCurrencyError &&
+    !fxRateError &&
+    !fxRateSourceError &&
+    !fxConvertedAtError &&
+    !billingLinkIncomplete;
+
   const resetForm = () => {
     setDescription(""); setAmount(""); setEvidence(""); setBillingLinkId("");
     setFxRate(""); setFxRateSource(""); setFxConvertedAt(""); setBaseAmount("");
-    setConverted(false); setCurrency("INR"); setRateConfidential(false); setCategory("official_fee");
+    setConverted(false); setCurrency("INR"); setBaseCurrency("INR");
+    setRateConfidential(false); setCategory("official_fee");
+    setSubmitted(false);
+    setTouched({
+      description: false,
+      amount: false,
+      evidence: false,
+      currency: false,
+      baseAmount: false,
+      baseCurrency: false,
+      fxRate: false,
+      fxRateSource: false,
+      fxConvertedAt: false,
+    });
   };
 
   const mutation = useMutation({
     mutationFn: () => addIpCostItem(docket.id, {
       category,
-      description,
-      amountMinor: Math.round(Number(amount) * 100),
-      currency,
-      evidenceReference: evidence,
+      description: description.trim(),
+      amountMinor: Math.round(Number(amount.trim()) * 100),
+      currency: normalizedCurrency,
+      evidenceReference: evidence.trim(),
       billingLinkType: canLinkBilling ? billingLinkType || null : null,
       billingLinkId: canLinkBilling ? billingLinkId || null : null,
       billable: hasBillingOwner,
       costNature,
       rateConfidential,
-      fxRate: converted ? fxRate : null,
-      fxRateSource: converted ? fxRateSource : null,
-      fxConvertedAt: converted && fxConvertedAt ? new Date(fxConvertedAt).toISOString() : null,
-      baseAmountMinor: converted ? Math.round(Number(baseAmount) * 100) : null,
-      baseCurrency: converted ? baseCurrency : null,
+      fxRate: converted ? fxRate.trim() : null,
+      fxRateSource: converted ? fxRateSource.trim() : null,
+      fxConvertedAt: converted ? safeDateIso(fxConvertedAt) : null,
+      baseAmountMinor: converted ? Math.round(Number(baseAmount.trim()) * 100) : null,
+      baseCurrency: converted ? normalizedBaseCurrency : null,
     }),
     onSuccess: async () => {
       toast.success("Immutable cost evidence added.");
@@ -3766,7 +5102,15 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
     onError: (error) => toast.error(apiErrorMessage(error, "Could not reconcile IP costs.")),
   });
 
-  const conversionIncomplete = converted && (!fxRate || !fxRateSource || !fxConvertedAt || !baseAmount || baseCurrency === currency);
+  const showDescriptionError = (touched.description || submitted) ? descriptionError : null;
+  const showAmountError = (touched.amount || submitted) ? amountError : null;
+  const showEvidenceError = (touched.evidence || submitted) ? evidenceError : null;
+  const showCurrencyError = (touched.currency || submitted) ? currencyError : null;
+  const showBaseAmountError = (touched.baseAmount || submitted) ? baseAmountError : null;
+  const showBaseCurrencyError = baseCurrencyError;
+  const showFxRateError = (touched.fxRate || submitted) ? fxRateError : null;
+  const showFxRateSourceError = (touched.fxRateSource || submitted) ? fxRateSourceError : null;
+  const showFxConvertedAtError = (touched.fxConvertedAt || submitted) ? fxConvertedAtError : null;
 
   return (
     <Card className="min-w-0" data-testid="ip-cost-workspace">
@@ -3804,7 +5148,16 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
           </div>
         ))}
         {enabled ? (
-          <form className="grid min-w-0 gap-2" onSubmit={(e) => { e.preventDefault(); mutation.mutate(); }}>
+          <form
+            className="grid min-w-0 gap-2"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSubmitted(true);
+              if (!formValid) return;
+              mutation.mutate();
+            }}
+          >
             {!hasBillingOwner ? (
               <p className="text-xs text-[var(--color-mute)]">
                 This record has no Matter billing owner, so the cost is captured as
@@ -3814,16 +5167,60 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
                 attempt, or collection.
               </p>
             ) : null}
-            <Field label="Category">
-              <select className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={category} onChange={(event) => setCategory(event.target.value as IpCostCategory)}>
+            <Field label="Category" htmlFor="ip-cost-category">
+              <select id="ip-cost-category" className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={category} onChange={(event) => setCategory(event.target.value as IpCostCategory)}>
                 {COST_CATEGORIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </Field>
-            <Field label="Description"><Input value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-            <Field label={`Amount (${currency})`}><Input type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-            <Field label="Evidence reference"><Input value={evidence} onChange={(e) => setEvidence(e.target.value)} /></Field>
-            <Field label="Cost nature">
-              <select className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={costNature} onChange={(event) => setCostNature(event.target.value as typeof costNature)}>
+            <Field label="Description" htmlFor="ip-cost-description">
+              <Input
+                id="ip-cost-description"
+                maxLength={500}
+                value={description}
+                aria-invalid={showDescriptionError ? true : undefined}
+                aria-describedby={showDescriptionError ? "ip-cost-description-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, description: true }))}
+                onChange={(event) => {
+                  setDescription(event.target.value);
+                  setTouched((current) => ({ ...current, description: true }));
+                }}
+              />
+              <FieldError id="ip-cost-description-error" message={showDescriptionError} />
+            </Field>
+            <Field label={`Amount (${normalizedCurrency || currency})`} htmlFor="ip-cost-amount">
+              <Input
+                id="ip-cost-amount"
+                type="text"
+                inputMode="decimal"
+                maxLength={24}
+                value={amount}
+                aria-invalid={showAmountError ? true : undefined}
+                aria-describedby={showAmountError ? "ip-cost-amount-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, amount: true }))}
+                onChange={(event) => {
+                  setAmount(event.target.value);
+                  setTouched((current) => ({ ...current, amount: true }));
+                }}
+              />
+              <FieldError id="ip-cost-amount-error" message={showAmountError} />
+            </Field>
+            <Field label="Evidence reference" htmlFor="ip-cost-evidence">
+              <Input
+                id="ip-cost-evidence"
+                maxLength={500}
+                value={evidence}
+                aria-invalid={showEvidenceError ? true : undefined}
+                aria-describedby={showEvidenceError ? "ip-cost-evidence-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, evidence: true }))}
+                onChange={(event) => {
+                  setEvidence(event.target.value);
+                  setTouched((current) => ({ ...current, evidence: true }));
+                }}
+              />
+              <FieldError id="ip-cost-evidence-error" message={showEvidenceError} />
+            </Field>
+            <Field label="Cost nature" htmlFor="ip-cost-nature">
+              <select id="ip-cost-nature" className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={costNature} onChange={(event) => setCostNature(event.target.value as typeof costNature)}>
                 <option value="actual">Actual expense incurred</option>
                 <option value="estimate">Provider estimate or quote</option>
               </select>
@@ -3833,7 +5230,18 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
               Confidential rate — hide the amount from members without fee-management access
             </label>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={converted} onChange={(event) => setConverted(event.target.checked)} />
+              <input
+                type="checkbox"
+                checked={converted}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setConverted(checked);
+                  if (!checked) {
+                    setCurrency("INR");
+                    setBaseCurrency("INR");
+                  }
+                }}
+              />
               This cost was incurred in another currency
             </label>
             {converted ? (
@@ -3842,20 +5250,111 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
                   The amount above stays as originally incurred. Record what it was
                   converted to, at which rate, from which source, and when.
                 </p>
-                <Field label="Original currency"><Input value={currency} maxLength={3} onChange={(event) => setCurrency(event.target.value.toUpperCase())} /></Field>
-                <Field label="Converted amount"><Input type="number" min="0" step="0.01" value={baseAmount} onChange={(event) => setBaseAmount(event.target.value)} /></Field>
-                <Field label="Converted currency"><Input value={baseCurrency} maxLength={3} onChange={(event) => setBaseCurrency(event.target.value.toUpperCase())} /></Field>
-                <Field label="Exchange rate"><Input value={fxRate} onChange={(event) => setFxRate(event.target.value)} /></Field>
-                <Field label="Rate source"><Input value={fxRateSource} onChange={(event) => setFxRateSource(event.target.value)} /></Field>
-                <Field label="Conversion date"><Input type="date" value={fxConvertedAt} onChange={(event) => setFxConvertedAt(event.target.value)} /></Field>
-                {baseCurrency === currency ? (
-                  <p className="text-xs text-[var(--color-mute)]">Choose a converted currency different from the original.</p>
-                ) : null}
+                <Field label="Original currency" htmlFor="ip-cost-original-currency">
+                  <select
+                    id="ip-cost-original-currency"
+                    className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                    value={normalizedCurrency}
+                    aria-invalid={showCurrencyError ? true : undefined}
+                    aria-describedby={showCurrencyError ? "ip-cost-original-currency-error" : undefined}
+                    onChange={(event) => {
+                      setCurrency(event.target.value.toUpperCase());
+                      setTouched((current) => ({ ...current, currency: true }));
+                    }}
+                  >
+                    {currencyOptionsFor(normalizedCurrency).map((code) => (
+                      <option key={code} value={code}>{code}</option>
+                    ))}
+                  </select>
+                  <FieldError id="ip-cost-original-currency-error" message={showCurrencyError} />
+                </Field>
+                <Field label="Converted amount" htmlFor="ip-cost-converted-amount">
+                  <Input
+                    id="ip-cost-converted-amount"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={24}
+                    value={baseAmount}
+                    aria-invalid={showBaseAmountError ? true : undefined}
+                    aria-describedby={showBaseAmountError ? "ip-cost-converted-amount-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, baseAmount: true }))}
+                    onChange={(event) => {
+                      setBaseAmount(event.target.value);
+                      setTouched((current) => ({ ...current, baseAmount: true }));
+                    }}
+                  />
+                  <FieldError id="ip-cost-converted-amount-error" message={showBaseAmountError} />
+                </Field>
+                <Field label="Converted currency" htmlFor="ip-cost-converted-currency">
+                  <select
+                    id="ip-cost-converted-currency"
+                    className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                    value={normalizedBaseCurrency}
+                    aria-invalid={showBaseCurrencyError ? true : undefined}
+                    aria-describedby={showBaseCurrencyError ? "ip-cost-converted-currency-error" : undefined}
+                    onChange={(event) => {
+                      setBaseCurrency(event.target.value.toUpperCase());
+                      setTouched((current) => ({ ...current, baseCurrency: true }));
+                    }}
+                  >
+                    {currencyOptionsFor(normalizedBaseCurrency).map((code) => (
+                      <option key={code} value={code}>{code}</option>
+                    ))}
+                  </select>
+                  <FieldError id="ip-cost-converted-currency-error" message={showBaseCurrencyError} />
+                </Field>
+                <Field label="Exchange rate" htmlFor="ip-cost-fx-rate">
+                  <Input
+                    id="ip-cost-fx-rate"
+                    type="text"
+                    inputMode="decimal"
+                    maxLength={24}
+                    value={fxRate}
+                    aria-invalid={showFxRateError ? true : undefined}
+                    aria-describedby={showFxRateError ? "ip-cost-fx-rate-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, fxRate: true }))}
+                    onChange={(event) => {
+                      setFxRate(event.target.value);
+                      setTouched((current) => ({ ...current, fxRate: true }));
+                    }}
+                  />
+                  <FieldError id="ip-cost-fx-rate-error" message={showFxRateError} />
+                </Field>
+                <Field label="Rate source" htmlFor="ip-cost-fx-source">
+                  <Input
+                    id="ip-cost-fx-source"
+                    maxLength={120}
+                    value={fxRateSource}
+                    aria-invalid={showFxRateSourceError ? true : undefined}
+                    aria-describedby={showFxRateSourceError ? "ip-cost-fx-source-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, fxRateSource: true }))}
+                    onChange={(event) => {
+                      setFxRateSource(event.target.value);
+                      setTouched((current) => ({ ...current, fxRateSource: true }));
+                    }}
+                  />
+                  <FieldError id="ip-cost-fx-source-error" message={showFxRateSourceError} />
+                </Field>
+                <Field label="Conversion date" htmlFor="ip-cost-fx-date">
+                  <Input
+                    id="ip-cost-fx-date"
+                    type="date"
+                    value={fxConvertedAt}
+                    aria-invalid={showFxConvertedAtError ? true : undefined}
+                    aria-describedby={showFxConvertedAtError ? "ip-cost-fx-date-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, fxConvertedAt: true }))}
+                    onChange={(event) => {
+                      setFxConvertedAt(event.target.value);
+                      setTouched((current) => ({ ...current, fxConvertedAt: true }));
+                    }}
+                  />
+                  <FieldError id="ip-cost-fx-date-error" message={showFxConvertedAtError} />
+                </Field>
               </div>
             ) : null}
             {canLinkBilling ? (
-              <Field label="Matter billing link type">
-                <select className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={billingLinkType} onChange={(event) => { setBillingLinkType(event.target.value as typeof billingLinkType); setBillingLinkId(""); }}>
+              <Field label="Matter billing link type" htmlFor="ip-cost-billing-link-type">
+                <select id="ip-cost-billing-link-type" className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={billingLinkType} onChange={(event) => { setBillingLinkType(event.target.value as typeof billingLinkType); setBillingLinkId(""); }}>
                   <option value="">No billing link</option>
                   <option value="invoice">Invoice</option>
                   <option value="invoice_line_item">Invoice line item</option>
@@ -3880,7 +5379,7 @@ function CostCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: b
               />
             ) : null}
             <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
-              <Button size="sm" className="w-full sm:w-auto" type="submit" disabled={description.length < 3 || !amount || evidence.length < 3 || (canLinkBilling && Boolean(billingLinkType) !== Boolean(billingLinkId)) || conversionIncomplete || mutation.isPending}>
+              <Button size="sm" className="w-full sm:w-auto" type="submit" disabled={!formValid || mutation.isPending}>
                 {hasBillingOwner ? "Add cost evidence" : "Add nonbillable cost evidence"}
               </Button>
               <Button size="sm" className="w-full sm:w-auto" type="button" variant="secondary" onClick={() => reconcile.mutate()} disabled={reconcile.isPending}>

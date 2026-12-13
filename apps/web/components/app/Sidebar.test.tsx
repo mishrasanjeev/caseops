@@ -335,4 +335,11 @@ describe("SidebarBody primary links and collapsible groups", () => {
     expect(screen.getByTestId("sidebar-group-more")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("sidebar-group-ip")).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("renders the sidebar brand logo as non-interactive so clicking it never exits /app (BUG-012)", () => {
+    const { container } = render(<SidebarBody pathname="/app" />);
+    expect(screen.getByText("CaseOps")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "CaseOps home" })).toBeNull();
+    expect(container.querySelector('a[href="/"]')).toBeNull();
+  });
 });

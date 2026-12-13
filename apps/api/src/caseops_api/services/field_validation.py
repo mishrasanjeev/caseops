@@ -345,3 +345,207 @@ def validate_practice_area_list(values: list[str] | None) -> list[str]:
             )
         cleaned_list.append(item)
     return cleaned_list
+
+
+_DISALLOWED_IDENTIFIER_CHARS_RE = re.compile(r"[@#$%!*?^~;<>{}\[\]|\\\"'`=+,]")
+_ISO_CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+
+# Complete ISO 3166-1 alpha-2 country codes plus WIPO ST.3 regional/IP office codes.
+VALID_IP_JURISDICTION_CODES: frozenset[str] = frozenset(
+    {
+        "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW", "AX",
+        "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN", "BO", "BQ",
+        "BR", "BS", "BT", "BV", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG", "CH", "CI", "CK",
+        "CL", "CM", "CN", "CO", "CR", "CU", "CV", "CW", "CX", "CY", "CZ", "DE", "DJ", "DK", "DM",
+        "DO", "DZ", "EC", "EE", "EG", "EH", "ER", "ES", "ET", "FI", "FJ", "FK", "FM", "FO", "FR",
+        "GA", "GB", "GD", "GE", "GF", "GG", "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GS",
+        "GT", "GU", "GW", "GY", "HK", "HM", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IM", "IN",
+        "IO", "IQ", "IR", "IS", "IT", "JE", "JM", "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN",
+        "KP", "KR", "KW", "KY", "KZ", "LA", "LB", "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV",
+        "LY", "MA", "MC", "MD", "ME", "MF", "MG", "MH", "MK", "ML", "MM", "MN", "MO", "MP", "MQ",
+        "MR", "MS", "MT", "MU", "MV", "MW", "MX", "MY", "MZ", "NA", "NC", "NE", "NF", "NG", "NI",
+        "NL", "NO", "NP", "NR", "NU", "NZ", "OM", "PA", "PE", "PF", "PG", "PH", "PK", "PL", "PM",
+        "PN", "PR", "PS", "PT", "PW", "PY", "QA", "RE", "RO", "RS", "RU", "RW", "SA", "SB", "SC",
+        "SD", "SE", "SG", "SH", "SI", "SJ", "SK", "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SV",
+        "SX", "SY", "SZ", "TC", "TD", "TF", "TG", "TH", "TJ", "TK", "TL", "TM", "TN", "TO", "TR",
+        "TT", "TV", "TW", "TZ", "UA", "UG", "UM", "US", "UY", "UZ", "VA", "VC", "VE", "VG", "VI",
+        "VN", "VU", "WF", "WS", "YE", "YT", "ZA", "ZM", "ZW",
+        # WIPO ST.3 regional / intergovernmental IP offices
+        "AP", "BX", "EA", "EM", "EP", "EU", "GC", "IB", "OA", "QZ", "WO", "XN", "XV",
+    }
+)
+
+
+def validate_ip_identifier(
+    value: str | None,
+    *,
+    field_label: str = "Identifier",
+    required: bool = False,
+    min_length: int = 1,
+    max_length: int = 120,
+    preserve_raw: bool = False,
+) -> str | None:
+    """Validate an IP registry/application/proceeding identifier.
+
+    Allows Unicode letters and digits (including pure-numeric IP India / EUIPO /
+    USPTO / WIPO numbers) with standard registry separators (-, –, /, ., _, :,
+    parentheses, spaces), while rejecting blank, symbol-only, and disallowed
+    special-character garbage such as ``@@@@####`` or ``@@@123###``.
+    """
+
+    if value is None:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    if _CONTROL_CHAR_RE.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported control characters.")
+    if len(cleaned) < min_length:
+        raise ValueError(f"{field_label} must be at least {min_length} characters.")
+    if len(cleaned) > max_length:
+        raise ValueError(f"{field_label} must be at most {max_length} characters.")
+    if _DISALLOWED_IDENTIFIER_CHARS_RE.search(cleaned):
+        raise ValueError(
+            f"{field_label} contains unsupported special characters; use letters, "
+            "numbers, spaces, or separators (-, /, ., _, :)."
+        )
+    if not any(ch.isalnum() for ch in cleaned):
+        raise ValueError(f"{field_label} must contain at least one Unicode letter or number.")
+    return value if preserve_raw else cleaned
+
+
+def validate_filing_reference(
+    value: str | None,
+    *,
+    field_label: str = "Reference",
+    required: bool = True,
+    min_length: int = 3,
+    max_length: int = 255,
+) -> str | None:
+    """Validate an office filing / payment / communication reference.
+
+    Rejects whitespace-only, symbol-only (@@@@####), disallowed garbage symbols,
+    and numeric-only (123456789) values while permitting structured registry
+    references such as ``TM-MUM-2026-008451`` or ``registry:fixture``.
+    """
+
+    if value is None:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    if _CONTROL_CHAR_RE.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported control characters.")
+    if len(cleaned) < min_length:
+        raise ValueError(f"{field_label} must be at least {min_length} characters.")
+    if len(cleaned) > max_length:
+        raise ValueError(f"{field_label} must be at most {max_length} characters.")
+    if _DISALLOWED_IDENTIFIER_CHARS_RE.search(cleaned):
+        raise ValueError(
+            f"{field_label} contains unsupported special characters; use letters, "
+            "numbers, and standard separators (-, /, ., _, :)."
+        )
+    if not has_letter(cleaned):
+        raise ValueError(
+            f"{field_label} must include at least one letter and cannot be only "
+            "numbers or special characters."
+        )
+    return cleaned
+
+
+def validate_evidence_reference(
+    value: str | None,
+    *,
+    field_label: str = "Evidence reference",
+    required: bool = True,
+    min_length: int = 2,
+    max_length: int = 500,
+    require_letter: bool = False,
+) -> str | None:
+    """Validate a document or evidence reference string.
+
+    Permits structured references, URIs, document IDs, and filenames while
+    rejecting blank, control-char, symbol-only (@@@@####), and symbol-wrapped
+    garbage (@@@123###).
+    """
+
+    if value is None:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    if _CONTROL_CHAR_RE.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported control characters.")
+    if len(cleaned) < min_length:
+        raise ValueError(f"{field_label} must be at least {min_length} characters.")
+    if len(cleaned) > max_length:
+        raise ValueError(f"{field_label} must be at most {max_length} characters.")
+    if not any(ch.isalnum() for ch in cleaned):
+        raise ValueError(f"{field_label} cannot contain only special characters.")
+    if re.search(r"[@#$%!*?]{2,}", cleaned):
+        raise ValueError(f"{field_label} contains unsupported repeated special characters.")
+    if require_letter and not has_letter(cleaned):
+        raise ValueError(
+            f"{field_label} must contain at least one letter and cannot be only "
+            "numbers or special characters."
+        )
+    return cleaned
+
+
+def validate_iso_currency_code(
+    value: str | None,
+    *,
+    field_label: str = "Currency",
+    required: bool = True,
+) -> str | None:
+    """Validate a 3-letter ISO-4217 alphabetic currency code (e.g. INR, USD, EUR)."""
+
+    if value is None:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    cleaned = value.strip().upper()
+    if not cleaned:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    if not _ISO_CURRENCY_RE.match(cleaned):
+        raise ValueError(f"{field_label} must be a 3-letter ISO currency code (e.g. INR, USD).")
+    return cleaned
+
+
+def validate_jurisdiction_code(
+    value: str | None,
+    *,
+    field_label: str = "Jurisdiction code",
+    required: bool = True,
+) -> str | None:
+    """Validate a 2-letter ISO 3166-1 alpha-2 or WIPO ST.3 IP office code."""
+
+    if value is None:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    cleaned = value.strip().upper()
+    if not cleaned:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    if cleaned not in VALID_IP_JURISDICTION_CODES:
+        raise ValueError(
+            f"{field_label} must be a valid 2-letter ISO country or WIPO office code "
+            "(for example IN, US, EP, WO)."
+        )
+    return cleaned

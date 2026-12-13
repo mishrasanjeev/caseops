@@ -136,7 +136,7 @@ describe("IpPortfolioImportsPage", () => {
     const file = new File([
       "Title,Mark Text,Nice Class,Applicant\nASTER DEVICE,ASTER,9,Aster Products Private Limited",
     ], "trademarks.csv", { type: "text/csv" });
-    fireEvent.change(screen.getByLabelText("CSV or XLSX file"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Import CSV file"), { target: { files: [file] } });
     fireEvent.click(screen.getByRole("button", { name: "Validate file" }));
 
     expect(await screen.findByRole("heading", { name: "Review trademarks.csv" })).toBeInTheDocument();
@@ -168,7 +168,7 @@ describe("IpPortfolioImportsPage", () => {
     const user = userEvent.setup();
 
     const file = new File(["Title,Mark Text,Nice Class,Applicant\nASTER,ASTER,9,Aster"], "duplicates.csv", { type: "text/csv" });
-    await user.upload(screen.getByLabelText("CSV or XLSX file"), file);
+    await user.upload(screen.getByLabelText("Import CSV file"), file);
     await user.click(screen.getByRole("button", { name: "Validate file" }));
     expect(await screen.findByText("Eligible rows will be committed; duplicate and unusable rows will be skipped.")).toBeInTheDocument();
     expect(toast.success).toHaveBeenCalledWith("1 valid source rows; 0 blocked rows. Duplicates and blocked rows are skipped by default.");
@@ -245,7 +245,7 @@ describe("IpPortfolioImportsPage", () => {
     uploadMock.mockResolvedValue(unusable);
     render(withClient(<IpPortfolioImportsPage />));
     const user = userEvent.setup();
-    await user.upload(screen.getByLabelText("CSV or XLSX file"), new File(["Comment\nOnly notes"], "source.csv"));
+    await user.upload(screen.getByLabelText("Import CSV file"), new File(["Comment\nOnly notes"], "source.csv"));
     await user.click(screen.getByRole("button", { name: "Validate file" }));
     await screen.findByRole("heading", { name: "Review trademarks.csv" });
     expect(screen.getByRole("button", { name: "Commit to portfolio" })).toBeDisabled();
@@ -262,7 +262,7 @@ describe("IpPortfolioImportsPage", () => {
     uploadMock.mockResolvedValue(source);
     render(withClient(<IpPortfolioImportsPage />));
     const user = userEvent.setup();
-    await user.upload(screen.getByLabelText("CSV or XLSX file"), new File(["Trademark\nSynthetic"], "source.csv"));
+    await user.upload(screen.getByLabelText("Import CSV file"), new File(["Trademark\nSynthetic"], "source.csv"));
     await user.click(screen.getByRole("button", { name: "Validate file" }));
     const notes = await screen.findByRole("group", { name: "Non-blocking notes for row 1" });
     expect(within(notes).getByText("Specification: Not supplied; new imported records remain drafts.")).toBeVisible();
@@ -355,7 +355,7 @@ describe("IpPortfolioImportsPage", () => {
     uploadMock.mockResolvedValue(source);
     render(withClient(<IpPortfolioImportsPage />));
     const user = userEvent.setup();
-    await user.upload(screen.getByLabelText("CSV or XLSX file"), new File(["Trademark\nSynthetic"], "source.csv"));
+    await user.upload(screen.getByLabelText("Import CSV file"), new File(["Trademark\nSynthetic"], "source.csv"));
     await user.click(screen.getByRole("button", { name: "Validate file" }));
     const notes = await screen.findByRole("group", { name: "Non-blocking notes for row 1" });
     expect(within(notes).getByText(/Status: Imported as Filed\. "Registered" is kept as the unverified source status/)).toBeVisible();
@@ -406,5 +406,45 @@ describe("IpPortfolioImportsPage", () => {
     render(withClient(<IpPortfolioImportsPage />));
     expect(screen.getByText("IP portfolio access required")).toBeInTheDocument();
     expect(historyMock).toHaveBeenCalledTimes(historyCalls);
+  });
+
+  it("BUG-017 exposes separate Import XLSX and Import CSV entry options, validates extensions, and runs unified preview for XLSX", async () => {
+    const xlsxPreview = preview();
+    xlsxPreview.job.filename = "portfolio.xlsx";
+    uploadMock.mockResolvedValue(xlsxPreview);
+    render(withClient(<IpPortfolioImportsPage />));
+
+    expect(screen.getByRole("button", { name: "Import XLSX" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Import CSV" })).toBeVisible();
+    const xlsxInput = screen.getByLabelText("Import XLSX file");
+    const csvInput = screen.getByLabelText("Import CSV file");
+    expect(xlsxInput).toHaveAttribute("accept", ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(csvInput).toHaveAttribute("accept", ".csv,text/csv");
+
+    // Wrong file type under Import XLSX is rejected immediately.
+    fireEvent.change(xlsxInput, {
+      target: { files: [new File(["hello"], "wrong.csv", { type: "text/csv" })] },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/Invalid file type for Import XLSX/);
+    expect(screen.getByRole("button", { name: "Validate file" })).toBeDisabled();
+
+    // Wrong file type under Import CSV is rejected immediately.
+    fireEvent.change(csvInput, {
+      target: { files: [new File(["hello"], "notes.txt", { type: "text/plain" })] },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/Invalid file type for Import CSV/);
+    expect(screen.getByRole("button", { name: "Validate file" })).toBeDisabled();
+
+    // Valid XLSX file flows through unified preview -> commit UI.
+    const xlsxFile = new File(["PK\x03\x04xlsx"], "portfolio.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    fireEvent.change(xlsxInput, { target: { files: [xlsxFile] } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("ip-import-selected-file")).toHaveTextContent("XLSX · portfolio.xlsx");
+
+    fireEvent.click(screen.getByRole("button", { name: "Validate file" }));
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledWith(xlsxFile, expect.anything()));
+    expect(await screen.findByRole("heading", { name: "Review portfolio.xlsx" })).toBeInTheDocument();
   });
 });

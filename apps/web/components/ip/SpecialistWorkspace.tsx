@@ -23,6 +23,7 @@ import { fetchSpecialistContracts, fetchSpecialistObservations, fetchSpecialistR
 import { useCapability } from "@/lib/capabilities";
 import { SpecialistWorkflows } from "@/components/ip/SpecialistWorkflows";
 import { codeLabel } from "@/lib/display-labels";
+import { datetimeLocalError, evidenceReferenceError, meaningfulTextError } from "@/lib/field-validation";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const label = (value: string) => value.replaceAll("_", " ");
@@ -154,7 +155,7 @@ export function SpecialistDetail({ recordId }: { recordId: string }) {
     </section>}
     {area === "evidence" && <SpecialistEvidence record={current} contract={contract} canWrite={canWrite && current.is_active} canUpload={canUpload && current.is_active && !!contract?.intake_available} />}
     {area === "workflows" && <SpecialistWorkflows record={current} canWrite={canWrite && current.is_active && !!contract?.intake_available} onEvidence={() => setArea("evidence")} />}
-    {area === "lifecycle" && <SpecialistLifecycle record={current} canReview={canReview} onSaved={saved} />}
+    {area === "lifecycle" && <SpecialistLifecycle key={current.id} record={current} canReview={canReview} onSaved={saved} />}
   </div>;
 }
 
@@ -245,24 +246,128 @@ function SpecialistLifecycle({ record, canReview, onSaved }: { record: Specialis
   const [effective, setEffective] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [acknowledged, setAcknowledged] = useState<string[]>([]);
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({ effective: false, reason: false, evidence: false });
+
+  const effectiveError = datetimeLocalError(effective, "Effective date and time", { required: true });
+  const reasonError = meaningfulTextError(reason, "Lifecycle reason", { required: true, minLength: 5, maxLength: 2000 });
+  const evidenceError = evidenceReferenceError(evidence, "Instruction or evidence reference", {
+    required: true,
+    minLength: 2,
+    maxLength: 512,
+    requireLetter: true,
+  });
+  const valid = !effectiveError && !reasonError && !evidenceError;
+
   const date = new Date(effective);
-  const input: IpLifecycleInput = { lifecycleVersion: record.lifecycle_version, toStatus: record.is_active ? "closed" : "ready",
-    effectiveAt: Number.isNaN(date.getTime()) ? "" : date.toISOString(), reason, outcome: record.is_active ? "closed" : "reopened",
-    evidenceRef: evidence, linkedMatterHandling: "reviewed" };
-  const preview = useMutation({ mutationFn: async () => ({ input, result: await previewIpDocketLifecycle(record.docket_id, input) }),
-    onMutate: () => { setConfirmed(false); setAcknowledged([]); } });
+  const input: IpLifecycleInput = {
+    lifecycleVersion: record.lifecycle_version,
+    toStatus: record.is_active ? "closed" : "ready",
+    effectiveAt: Number.isNaN(date.getTime()) ? "" : date.toISOString(),
+    reason: reason.trim(),
+    outcome: record.is_active ? "closed" : "reopened",
+    evidenceRef: evidence.trim(),
+    linkedMatterHandling: "reviewed",
+  };
+  const preview = useMutation({
+    mutationFn: async () => ({ input, result: await previewIpDocketLifecycle(record.docket_id, input) }),
+    onMutate: () => { setConfirmed(false); setAcknowledged([]); },
+  });
   const reviewed = preview.data && JSON.stringify(preview.data.input) === JSON.stringify(input) ? preview.data : undefined;
-  const apply = useMutation({ mutationFn: () => transitionIpDocketLifecycle(record.docket_id, { ...input, acknowledgedExceptionCodes: acknowledged }),
-    onSuccess: async (result) => { await onSaved({ ...record, lifecycle_version: result.lifecycle_version, lifecycle_status: result.status, is_active: result.is_active });
-      preview.reset(); setConfirmed(false); setAcknowledged([]); } });
+  const apply = useMutation({
+    mutationFn: () => transitionIpDocketLifecycle(record.docket_id, { ...input, acknowledgedExceptionCodes: acknowledged }),
+    onSuccess: async (result) => {
+      await onSaved({ ...record, lifecycle_version: result.lifecycle_version, lifecycle_status: result.status, is_active: result.is_active });
+      preview.reset();
+      setConfirmed(false);
+      setAcknowledged([]);
+      setReason("");
+      setEvidence("");
+      setEffective("");
+      setSubmitted(false);
+      setTouched({ effective: false, reason: false, evidence: false });
+    },
+  });
+
+  const showEffectiveError = (touched.effective || submitted) ? effectiveError : null;
+  const showReasonError = (touched.reason || submitted) ? reasonError : null;
+  const showEvidenceError = (touched.evidence || submitted) ? evidenceError : null;
+  const resetPreview = () => {
+    setConfirmed(false);
+    setAcknowledged([]);
+    preview.reset();
+  };
+
   return <section className="min-w-0 space-y-4"><h2 className="text-lg font-semibold">Record lifecycle</h2>
     <p className="capitalize">{codeLabel(record.lifecycle_status)} / Lifecycle version {record.lifecycle_version}</p>
-    {canReview && <form className="min-w-0 space-y-4" onSubmit={(event) => { event.preventDefault(); preview.mutate(); }}>
+    {canReview && <form
+      className="min-w-0 space-y-4"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        setSubmitted(true);
+        if (!valid) return;
+        preview.mutate();
+      }}
+    >
       <fieldset disabled={preview.isPending || apply.isPending} className="min-w-0 space-y-4">
-        <div><Label htmlFor="specialist-effective">Effective date and time</Label><Input id="specialist-effective" type="datetime-local" required value={effective} onChange={(event) => setEffective(event.target.value)} /></div>
-        <div><Label htmlFor="specialist-lifecycle-reason">Lifecycle reason</Label><Textarea id="specialist-lifecycle-reason" required minLength={5} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} /></div>
-        <div><Label htmlFor="specialist-lifecycle-evidence">Instruction or evidence reference</Label><Input id="specialist-lifecycle-evidence" required minLength={2} maxLength={512} value={evidence} onChange={(event) => setEvidence(event.target.value)} /></div>
-        <Button type="submit" variant="secondary"><Eye size={16} />{record.is_active ? "Preview closure" : "Preview reopening"}</Button>
+        <div>
+          <Label htmlFor="specialist-effective">Effective date and time</Label>
+          <Input
+            id="specialist-effective"
+            type="datetime-local"
+            required
+            value={effective}
+            aria-invalid={showEffectiveError ? true : undefined}
+            aria-describedby={showEffectiveError ? "specialist-effective-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, effective: true }))}
+            onChange={(event) => {
+              setEffective(event.target.value);
+              setTouched((current) => ({ ...current, effective: true }));
+              resetPreview();
+            }}
+          />
+          {showEffectiveError ? <p id="specialist-effective-error" role="alert" className="mt-1 text-xs text-danger-500">{showEffectiveError}</p> : null}
+        </div>
+        <div>
+          <Label htmlFor="specialist-lifecycle-reason">Lifecycle reason</Label>
+          <Textarea
+            id="specialist-lifecycle-reason"
+            required
+            minLength={5}
+            maxLength={2000}
+            value={reason}
+            aria-invalid={showReasonError ? true : undefined}
+            aria-describedby={showReasonError ? "specialist-lifecycle-reason-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, reason: true }))}
+            onChange={(event) => {
+              setReason(event.target.value);
+              setTouched((current) => ({ ...current, reason: true }));
+              resetPreview();
+            }}
+          />
+          {showReasonError ? <p id="specialist-lifecycle-reason-error" role="alert" className="mt-1 text-xs text-danger-500">{showReasonError}</p> : null}
+        </div>
+        <div>
+          <Label htmlFor="specialist-lifecycle-evidence">Instruction or evidence reference</Label>
+          <Input
+            id="specialist-lifecycle-evidence"
+            required
+            minLength={2}
+            maxLength={512}
+            value={evidence}
+            aria-invalid={showEvidenceError ? true : undefined}
+            aria-describedby={showEvidenceError ? "specialist-lifecycle-evidence-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, evidence: true }))}
+            onChange={(event) => {
+              setEvidence(event.target.value);
+              setTouched((current) => ({ ...current, evidence: true }));
+              resetPreview();
+            }}
+          />
+          {showEvidenceError ? <p id="specialist-lifecycle-evidence-error" role="alert" className="mt-1 text-xs text-danger-500">{showEvidenceError}</p> : null}
+        </div>
+        <Button type="submit" variant="secondary" disabled={!valid || preview.isPending || apply.isPending}><Eye size={16} />{record.is_active ? "Preview closure" : "Preview reopening"}</Button>
       </fieldset></form>}
     {preview.isError && <p role="alert">{errors(preview.error)}</p>}
     {reviewed && canReview && <div className="min-w-0 space-y-3 border-y border-line py-4"><p className="capitalize">{codeLabel(reviewed.result.from_status)} to {codeLabel(reviewed.result.to_status)}</p>

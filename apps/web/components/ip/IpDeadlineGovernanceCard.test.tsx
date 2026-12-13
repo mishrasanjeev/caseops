@@ -668,4 +668,27 @@ describe("IpDeadlineGovernanceCard", () => {
     expect(await screen.findByText(/Preview the impact again, then confirm./)).toBeVisible();
     expect(screen.getByRole("button", { name: "Emergency-disable rule" })).toBeDisabled();
   });
+
+  it("BUG-016 bounds Calendar versions and Rule versions in hidden-scrollbar internal scroll containers", async () => {
+    const calendars = Array.from({ length: 6 }, (_, idx) =>
+      workingCalendar({ id: `cal-${idx + 1}`, version: idx + 1, name: `IP India Calendar ${idx + 1}` }),
+    );
+    const rules = Array.from({ length: 6 }, (_, idx) =>
+      governedRule({ id: `rule-${idx + 1}`, version: idx + 1 }),
+    );
+    mocks.workspace.mockResolvedValue(workspace({ calendars, rules }));
+    renderCard();
+
+    const calendarsList = await screen.findByTestId("ip-governance-calendars-list");
+    const rulesList = screen.getByTestId("ip-governance-rules-list");
+    for (const container of [calendarsList, rulesList]) {
+      const tokens = container.className.split(/\s+/);
+      expect(tokens).toEqual(
+        expect.arrayContaining(["max-h-[24rem]", "overflow-y-auto", "overscroll-contain", "scrollbar-none"]),
+      );
+    }
+    expect(screen.getByText("Calendar versions")).toBeVisible();
+    expect(screen.getByText("Rule versions")).toBeVisible();
+    expect(within(calendarsList).getByTestId("ip-calendar-version-cal-6")).toBeInTheDocument();
+  });
 });

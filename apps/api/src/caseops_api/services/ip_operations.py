@@ -364,6 +364,7 @@ class _DocketSerializationRows:
     particulars: dict[tuple[str, int], IpTrademarkParticularVersion]
     notice_links: dict[str, list[CompanyNoticeIpLink]]
     evidence_candidates: dict[str, list[IpEvidenceCandidate]]
+    candidate_source_linked: dict[str, bool]
     coverages: dict[str, list[IpDeadlineCoverage]]
     incidents: dict[str, list[IpDeadlineIncident]]
     interests: dict[str, list[IpTitleInterest]]
@@ -371,6 +372,100 @@ class _DocketSerializationRows:
     costs: dict[str, list[IpCostItem]]
     cost_corrections: dict[str, list[IpCostItemCorrection]]
     incident_rows: _IncidentSerializationRows
+
+
+def _batch_candidate_source_still_linked(
+    session: Session,
+    *,
+    company_id: str,
+    docket_matter_ids: dict[str, str | None],
+    candidates: list[IpEvidenceCandidate],
+) -> dict[str, bool]:
+    """Batch-check live upstream Matter linkage for evidence candidates (zero N+1)."""
+
+    if not candidates:
+        return {}
+    by_type: dict[str, list[tuple[IpEvidenceCandidate, str]]] = defaultdict(list)
+    linked: dict[str, bool] = {}
+    for candidate in candidates:
+        matter_id = docket_matter_ids.get(candidate.docket_id)
+        if not matter_id:
+            linked[candidate.id] = False
+            continue
+        by_type[candidate.source_type].append((candidate, matter_id))
+
+    if items := by_type.get("company_notice"):
+        notice_ids = {cand.source_id for cand, _ in items}
+        matter_ids = {m_id for _, m_id in items}
+        live = {
+            (str(notice_id), str(m_id))
+            for notice_id, m_id in session.execute(
+                select(
+                    CompanyNoticeMatterLink.notice_id,
+                    CompanyNoticeMatterLink.matter_id,
+                ).where(
+                    CompanyNoticeMatterLink.company_id == company_id,
+                    CompanyNoticeMatterLink.notice_id.in_(notice_ids),
+                    CompanyNoticeMatterLink.matter_id.in_(matter_ids),
+                )
+            ).all()
+        }
+        for cand, m_id in items:
+            linked[cand.id] = (cand.source_id, m_id) in live
+
+    if items := by_type.get("communication"):
+        comm_ids = {cand.source_id for cand, _ in items}
+        matter_ids = {m_id for _, m_id in items}
+        live = {
+            (str(comm_id), str(m_id))
+            for comm_id, m_id in session.execute(
+                select(Communication.id, Communication.matter_id).where(
+                    Communication.company_id == company_id,
+                    Communication.id.in_(comm_ids),
+                    Communication.matter_id.in_(matter_ids),
+                )
+            ).all()
+        }
+        for cand, m_id in items:
+            linked[cand.id] = (cand.source_id, m_id) in live
+
+    if items := by_type.get("matter_attachment"):
+        attachment_ids = {cand.source_id for cand, _ in items}
+        matter_ids = {m_id for _, m_id in items}
+        live = {
+            (str(att_id), str(m_id))
+            for att_id, m_id in session.execute(
+                select(MatterAttachment.id, MatterAttachment.matter_id).where(
+                    MatterAttachment.id.in_(attachment_ids),
+                    MatterAttachment.matter_id.in_(matter_ids),
+                )
+            ).all()
+        }
+        for cand, m_id in items:
+            linked[cand.id] = (cand.source_id, m_id) in live
+
+    if items := by_type.get("drive_file_candidate"):
+        drive_ids = {cand.source_id for cand, _ in items}
+        matter_ids = {m_id for _, m_id in items}
+        live = {
+            (str(drive_id), str(m_id))
+            for drive_id, m_id in session.execute(
+                select(
+                    DriveFileCandidate.id,
+                    DriveFileCandidate.linked_matter_id,
+                ).where(
+                    DriveFileCandidate.company_id == company_id,
+                    DriveFileCandidate.id.in_(drive_ids),
+                    DriveFileCandidate.linked_matter_id.in_(matter_ids),
+                )
+            ).all()
+        }
+        for cand, m_id in items:
+            linked[cand.id] = (cand.source_id, m_id) in live
+
+    for candidate in candidates:
+        linked.setdefault(candidate.id, False)
+    return linked
 
 
 def _load_incident_serialization_rows(
@@ -446,10 +541,13 @@ def _load_docket_serialization_rows(
     *,
     company_id: str,
     docket_ids: list[str],
+    docket_matter_ids: dict[str, str | None] | None = None,
 ) -> _DocketSerializationRows:
     if not docket_ids:
         empty_incidents = _IncidentSerializationRows({}, {}, {}, {})
-        return _DocketSerializationRows({}, {}, {}, {}, {}, {}, {}, {}, {}, empty_incidents)
+        return _DocketSerializationRows(
+            {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, empty_incidents
+        )
     particulars = list(
         session.scalars(
             select(IpTrademarkParticularVersion).where(
@@ -555,10 +653,27 @@ def _load_docket_serialization_rows(
         company_id=company_id,
         incident_ids=[incident.id for incident in incidents],
     )
+    if evidence and docket_matter_ids is None:
+        docket_matter_ids = {
+            str(d_id): m_id
+            for d_id, m_id in session.execute(
+                select(IpDocketRecord.id, IpDocketRecord.matter_id).where(
+                    IpDocketRecord.company_id == company_id,
+                    IpDocketRecord.id.in_(docket_ids),
+                )
+            ).all()
+        }
+    candidate_source_linked = _batch_candidate_source_still_linked(
+        session,
+        company_id=company_id,
+        docket_matter_ids=docket_matter_ids or {},
+        candidates=evidence,
+    )
     return _DocketSerializationRows(
         particulars={(row.docket_id, row.version): row for row in particulars},
         notice_links=_group_rows(notice_links, "docket_id"),
         evidence_candidates=_group_rows(evidence, "docket_id"),
+        candidate_source_linked=candidate_source_linked,
         coverages=_group_rows(coverages, "docket_id"),
         incidents=_group_rows(incidents, "docket_id"),
         interests=_group_rows(interests, "docket_id"),
@@ -622,7 +737,10 @@ def _serialize_docket(
     assert_trademark_docket(docket)
     if preload is None:
         preload = _load_docket_serialization_rows(
-            session, company_id=docket.company_id, docket_ids=[docket.id]
+            session,
+            company_id=docket.company_id,
+            docket_ids=[docket.id],
+            docket_matter_ids={docket.id: docket.matter_id},
         )
     particulars = preload.particulars.get((docket.id, docket.current_version))
     if particulars is None:
@@ -665,7 +783,12 @@ def _serialize_docket(
         current_particulars=TrademarkParticularVersionRecord.model_validate(particulars),
         notice_links=[IpNoticeLinkRecord.model_validate(row) for row in notice_links],
         evidence_candidates=[
-            IpEvidenceCandidateRecord.model_validate(row) for row in evidence_candidates
+            IpEvidenceCandidateRecord.model_validate(row).model_copy(
+                update={
+                    "source_still_linked": preload.candidate_source_linked.get(row.id, True)
+                }
+            )
+            for row in evidence_candidates
         ],
         deadline_coverages=[IpDeadlineCoverageRecord.model_validate(row) for row in coverages],
         deadline_incidents=[
@@ -823,13 +946,33 @@ def _create_ip_docket_record(
                     },
                 )
     errors = _readiness_errors(payload.particulars)
+    cleaned_primary_identifier = (payload.primary_identifier or "").strip()
+    if cleaned_primary_identifier:
+        from caseops_api.services.field_validation import validate_ip_identifier
+
+        try:
+            cleaned_primary_identifier = (
+                validate_ip_identifier(
+                    cleaned_primary_identifier,
+                    field_label="Primary identifier",
+                    required=False,
+                    min_length=1,
+                    max_length=120,
+                )
+                or ""
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
     docket_values = {
         "company_id": context.company.id,
         "matter_id": payload.matter_id,
         "record_type": "trademark",
         "title": payload.title.strip(),
         "primary_identifier": (
-            payload.primary_identifier.strip().upper() if payload.primary_identifier else None
+            cleaned_primary_identifier.upper() if cleaned_primary_identifier else None
         ),
         "status": "draft" if errors else "ready",
         "restricted": payload.restricted,
@@ -1183,6 +1326,7 @@ def _list_all_ip_dockets(session: Session, *, context: SessionContext) -> IpDock
             session,
             company_id=context.company.id,
             docket_ids=[row.id for row in chunk],
+            docket_matter_ids={row.id: row.matter_id for row in chunk},
         )
         dockets.extend(
             _serialize_docket(
@@ -1232,12 +1376,7 @@ def list_ip_dockets(
         scope.append(IpDocketRecord.record_type.in_(listed_types))
     if search:
         scope.append(
-            or_(
-                portfolio_target_search_predicate(company_id=context.company.id, query=search),
-                func.lower(func.coalesce(IpDocketRecord.primary_identifier, "")).like(
-                    f"%{search.lower()}%"
-                ),
-            )
+            portfolio_target_search_predicate(company_id=context.company.id, query=search)
         )
     page = select(IpDocketRecord).where(*scope)
     if cursor:
@@ -1272,6 +1411,7 @@ def list_ip_dockets(
         session,
         company_id=context.company.id,
         docket_ids=[row.id for row in rows],
+        docket_matter_ids={row.id: row.matter_id for row in rows},
     )
     visible = [
         _serialize_docket(
@@ -1656,8 +1796,19 @@ def discover_ip_evidence_candidates(
             .order_by(IpEvidenceCandidate.created_at.desc())
         ).all()
     )
+    linked_map = _batch_candidate_source_still_linked(
+        session,
+        company_id=context.company.id,
+        docket_matter_ids={docket.id: docket.matter_id},
+        candidates=rows,
+    )
     return IpEvidenceDiscoveryResponse(
-        candidates=[IpEvidenceCandidateRecord.model_validate(row) for row in rows],
+        candidates=[
+            IpEvidenceCandidateRecord.model_validate(row).model_copy(
+                update={"source_still_linked": linked_map.get(row.id, False)}
+            )
+            for row in rows
+        ],
         discovered_count=discovered,
         duplicate_count=duplicates,
     )
@@ -1745,13 +1896,13 @@ def review_ip_evidence_candidate(
         raise HTTPException(status_code=404, detail="IP evidence candidate not found.")
     if candidate.status != payload.expected_status:
         raise HTTPException(status_code=409, detail="IP evidence candidate changed; reload.")
-    if not _candidate_source_still_linked(session, docket=docket, candidate=candidate):
-        raise HTTPException(
-            status_code=409,
-            detail="The source is no longer linked to this Matter.",
-        )
     now = _now()
     if payload.action == "accept":
+        if not _candidate_source_still_linked(session, docket=docket, candidate=candidate):
+            raise HTTPException(
+                status_code=409,
+                detail="The source is no longer linked to this Matter.",
+            )
         candidate.status = "accepted"
         candidate.accepted_effect = payload.accepted_effect
         if candidate.source_type == "company_notice":

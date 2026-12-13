@@ -4,22 +4,26 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  applyIpDocumentBulkMock,
   fetchIpDocketMock,
   fetchIpDocketsMock,
   downloadApiFileMock,
   fetchIpDocumentsMock,
   fetchIpDocumentTaxonomyMock,
   importIpDocumentAliasesMock,
+  previewIpDocumentBulkMock,
   previewIpDocumentNameMock,
   seedIpDocumentTaxonomyMock,
   uploadIpDocumentMock,
 } = vi.hoisted(() => ({
+  applyIpDocumentBulkMock: vi.fn(),
   fetchIpDocketMock: vi.fn(),
   fetchIpDocketsMock: vi.fn(),
   downloadApiFileMock: vi.fn(),
   fetchIpDocumentsMock: vi.fn(),
   fetchIpDocumentTaxonomyMock: vi.fn(),
   importIpDocumentAliasesMock: vi.fn(),
+  previewIpDocumentBulkMock: vi.fn(),
   previewIpDocumentNameMock: vi.fn(),
   seedIpDocumentTaxonomyMock: vi.fn(),
   uploadIpDocumentMock: vi.fn(),
@@ -27,14 +31,14 @@ const {
 
 vi.mock("@/lib/api/endpoints", () => ({
   addIpDocumentLinks: vi.fn(),
-  applyIpDocumentBulk: vi.fn(),
+  applyIpDocumentBulk: applyIpDocumentBulkMock,
   downloadApiFile: downloadApiFileMock,
   fetchIpDocket: fetchIpDocketMock,
   fetchIpDockets: fetchIpDocketsMock,
   fetchIpDocuments: fetchIpDocumentsMock,
   fetchIpDocumentTaxonomy: fetchIpDocumentTaxonomyMock,
   importIpDocumentAliases: importIpDocumentAliasesMock,
-  previewIpDocumentBulk: vi.fn(),
+  previewIpDocumentBulk: previewIpDocumentBulkMock,
   previewIpDocumentName: previewIpDocumentNameMock,
   seedIpDocumentTaxonomy: seedIpDocumentTaxonomyMock,
   transitionIpDocument: vi.fn(),
@@ -621,5 +625,212 @@ describe("IpDocumentWorkspace", () => {
     expect(await screen.findByTestId("ip-document-scope-docket")).toHaveTextContent("Battery family");
     expect(screen.queryByRole("combobox", { name: "Linked docket" })).not.toBeInTheDocument();
     expect(fetchIpDocketsMock).not.toHaveBeenCalled();
+  });
+
+  it("BUG-006/BUG-025 validates upload file type, metadata fields, displays naming warnings, and caps existingNames at 500", async () => {
+    const docWithManyVersions = {
+      id: "doc-many",
+      taxonomy_key: "evidence",
+      taxonomy_label: "Evidence",
+      title: "Archive doc",
+      confidentiality: "internal" as const,
+      is_privileged: false,
+      current_version: 505,
+      created_by_membership_id: "membership-1",
+      created_at: "2026-08-09T00:00:00Z",
+      updated_at: "2026-08-09T00:00:00Z",
+      links: [],
+      versions: Array.from({ length: 505 }, (_, i) => ({
+        id: `ver-${i}`,
+        version: 505 - i,
+        original_filename: `doc-${i}.pdf`,
+        display_name: `ACME_doc_${String(i).padStart(4, "0")}.pdf`,
+        content_type: "application/pdf",
+        size_bytes: 100,
+        sha256_hex: "a".repeat(64),
+        processing_status: "indexed",
+        extracted_char_count: 50,
+        extraction_error: null,
+        ocr_quality_score: 0.9,
+        low_ocr_quality: false,
+        ai_eligible: true,
+        state: "draft" as const,
+        uploaded_by_membership_id: "membership-1",
+        locked_by_membership_id: null,
+        locked_at: null,
+        created_at: "2026-08-09T00:00:00Z",
+      })),
+    };
+    fetchIpDocumentsMock.mockResolvedValue({ items: [docWithManyVersions], total: 1 });
+    previewIpDocumentNameMock.mockResolvedValue({
+      pattern: "[ClientCode]",
+      requested_name: "ACME_evidence_1.pdf",
+      resolved_name: "ACME_evidence_1.pdf",
+      conflict_detected: false,
+      conflict_suffix: null,
+      sanitized_components: [],
+      omitted_components: [],
+      warnings: ["Jurisdiction omitted from controlled name."],
+      export_safe_name: "ACME_evidence_1.pdf",
+    });
+
+    render(withClient(<IpDocumentWorkspace canUpload canManage canReview canConfigure={false} />));
+    await chooseDocket();
+
+    const fileInput = screen.getByLabelText("Original file");
+    expect(fileInput).toHaveAttribute("accept", ".pdf,.docx,.doc,.txt,.png,.jpg,.jpeg");
+
+    // Reject unsupported extension.
+    fireEvent.change(fileInput, {
+      target: { files: [new File(["bin"], "script.exe", { type: "application/octet-stream" })] },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/Unsupported file type/);
+    expect(screen.getByRole("button", { name: "Preview controlled name" })).toBeDisabled();
+
+    // Valid file + invalid title/application number blocks preview.
+    fireEvent.change(fileInput, {
+      target: { files: [new File(["pdf"], "filing.pdf", { type: "application/pdf" })] },
+    });
+    const classification = await screen.findByRole("combobox", { name: "Classification" });
+    await waitFor(() => expect(classification).toBeEnabled());
+    fireEvent.change(classification, { target: { value: "evidence" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "@@@@####" } });
+    expect(screen.getByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Preview controlled name" })).toBeDisabled();
+
+    // Fix fields -> preview succeeds, shows warnings, and slices existingNames to 500.
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Affidavit copy" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Preview controlled name" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Preview controlled name" }));
+
+    expect(await screen.findByTestId("ip-document-name-warnings")).toHaveTextContent(
+      "Jurisdiction omitted from controlled name.",
+    );
+    expect(previewIpDocumentNameMock.mock.calls[0][0].existingNames).toHaveLength(500);
+  });
+
+  it("BUG-011 auto-targets a clicked editable document in Bulk classification, disables locked rows, and clears stale previews", async () => {
+    const draftDoc = {
+      id: "doc-draft",
+      taxonomy_key: "evidence",
+      taxonomy_label: "Evidence",
+      title: "Draft affidavit",
+      confidentiality: "internal" as const,
+      is_privileged: false,
+      current_version: 1,
+      created_by_membership_id: "membership-1",
+      created_at: "2026-08-09T00:00:00Z",
+      updated_at: "2026-08-09T00:00:00Z",
+      links: [],
+      versions: [{
+        id: "ver-draft",
+        version: 1,
+        original_filename: "draft.pdf",
+        display_name: "ACME_Trademark_ASTER_evidence_2026-08-09_1.pdf",
+        content_type: "application/pdf",
+        size_bytes: 100,
+        sha256_hex: "a".repeat(64),
+        processing_status: "indexed",
+        extracted_char_count: 100,
+        extraction_error: null,
+        ocr_quality_score: 0.95,
+        low_ocr_quality: false,
+        ai_eligible: true,
+        state: "draft" as const,
+        uploaded_by_membership_id: "membership-1",
+        locked_by_membership_id: null,
+        locked_at: null,
+        created_at: "2026-08-09T00:00:00Z",
+      }],
+    };
+    const lockedDoc = {
+      ...draftDoc,
+      id: "doc-locked",
+      title: "Filed certificate",
+      versions: [{
+        ...draftDoc.versions[0],
+        id: "ver-locked",
+        display_name: "ACME_Trademark_ASTER_filed_2026-08-09_1.pdf",
+        state: "filed" as const,
+      }],
+    };
+    fetchIpDocumentsMock.mockResolvedValue({ items: [draftDoc, lockedDoc], total: 2 });
+    previewIpDocumentBulkMock.mockResolvedValue({
+      preview_token: "bulk-tok-1",
+      conflict_count: 0,
+      items: [{
+        document_id: "doc-draft",
+        taxonomy_key: "correspondence",
+        current_display_name: "ACME_Trademark_ASTER_evidence_2026-08-09_1.pdf",
+        proposed_display_name: "ACME_Trademark_ASTER_correspondence_2026-08-09_1.pdf",
+        conflict_detected: false,
+        warnings: [],
+      }],
+    });
+
+    render(withClient(<IpDocumentWorkspace canUpload={false} canManage canReview canConfigure={false} />));
+
+    const lockedCheckbox = await screen.findByRole("checkbox", {
+      name: "Locked: ACME_Trademark_ASTER_filed_2026-08-09_1.pdf",
+    });
+    expect(lockedCheckbox).toBeDisabled();
+    expect(screen.getByText("Locked")).toBeVisible();
+
+    // Exact BUG-011 repro: click on uploaded editable document, select classification, click Preview.
+    fireEvent.click(screen.getByTestId("ip-document-doc-draft"));
+    expect(screen.getByTestId("ip-bulk-selection-summary")).toHaveTextContent(
+      "1 opened document selected (or check rows below for multiple)",
+    );
+    const bulkSelect = screen.getByRole("combobox", { name: "Bulk classification" });
+    await waitFor(() => expect(bulkSelect).toBeEnabled());
+    fireEvent.change(bulkSelect, { target: { value: "correspondence" } });
+
+    const previewBtn = screen.getByRole("button", { name: "Preview rename and classification" });
+    expect(previewBtn).toBeEnabled();
+    fireEvent.click(previewBtn);
+
+    expect(await screen.findByText("Review 1 proposed changes")).toBeVisible();
+    expect(previewIpDocumentBulkMock).toHaveBeenCalledWith([
+      expect.objectContaining({ document_id: "doc-draft", taxonomy_key: "correspondence" }),
+    ]);
+
+    // Changing classification clears stale bulk preview.
+    fireEvent.change(bulkSelect, { target: { value: "evidence" } });
+    expect(screen.queryByText("Review 1 proposed changes")).not.toBeInTheDocument();
+  });
+
+  it("BUG-025 validates alias input client-side and lists every alias conflict from preview", async () => {
+    importIpDocumentAliasesMock.mockResolvedValue({
+      dry_run: true,
+      imported_count: 0,
+      unchanged_count: 0,
+      conflicts: [{
+        alias: "Office Letter",
+        normalized_alias: "office letter",
+        existing_taxonomy_key: "correspondence",
+        requested_taxonomy_key: "evidence",
+      }],
+    });
+    render(withClient(<IpDocumentWorkspace canUpload={false} canManage canReview canConfigure />));
+
+    const aliasTaxonomy = screen.getByRole("combobox", { name: "Alias classification" });
+    await waitFor(() => expect(aliasTaxonomy).toBeEnabled());
+    fireEvent.change(aliasTaxonomy, { target: { value: "evidence" } });
+
+    const aliasInput = screen.getByLabelText("Supplied document names");
+    // Symbol-only & duplicates blocked client-side.
+    fireEvent.change(aliasInput, { target: { value: "@@@@####\nAffidavit Copy\naffidavit-copy" } });
+    expect(aliasInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Preview alias import" })).toBeDisabled();
+
+    // Valid alias that collides with an existing taxonomy entry shows individual conflict detail.
+    fireEvent.change(aliasInput, { target: { value: "Office Letter" } });
+    expect(screen.getByRole("button", { name: "Preview alias import" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Preview alias import" }));
+
+    const conflicts = await screen.findByTestId("ip-alias-conflicts");
+    expect(conflicts).toHaveTextContent("Office Letter");
+    expect(conflicts).toHaveTextContent("Correspondence");
+    expect(screen.getByRole("button", { name: "Import reviewed aliases" })).toBeDisabled();
   });
 });

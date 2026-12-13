@@ -97,11 +97,48 @@ describe("Patent family lifecycle", () => {
     let resolve!: (value: typeof review) => void;
     mocks.preview.mockImplementation(() => new Promise((done) => { resolve = done; }));
     const { rerender } = mount();
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Client instructed closure." } });
+    fireEvent.change(screen.getByLabelText("Outcome"), { target: { value: "Closed on instruction" } });
+    fireEvent.change(screen.getByLabelText("Instruction or evidence reference"), { target: { value: "instruction:original" } });
     fireEvent.submit(screen.getByRole("form", { name: "Family lifecycle command" }));
     await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
     rerender({ ...family, lifecycle_version: 2 });
     await act(async () => resolve(review));
     expect(screen.queryByRole("button", { name: "Confirm lifecycle change" })).not.toBeInTheDocument();
+  });
+  it("BUG-026 disables preview and renders inline errors until all mandatory lifecycle fields are valid", async () => {
+    mount();
+    const previewButton = screen.getByRole("button", { name: "Preview lifecycle change" });
+    expect(previewButton).toBeDisabled();
+
+    const dateInput = screen.getByLabelText("Effective date and time");
+    const reasonInput = screen.getByLabelText("Reason");
+    const outcomeInput = screen.getByLabelText("Outcome");
+    const evidenceInput = screen.getByLabelText("Instruction or evidence reference");
+
+    fireEvent.change(dateInput, { target: { value: "" } });
+    expect(dateInput).toHaveAttribute("aria-invalid", "true");
+    expect(dateInput).toHaveAccessibleDescription(/Effective date and time is required/i);
+
+    fireEvent.change(reasonInput, { target: { value: "@@@@####" } });
+    expect(reasonInput).toHaveAttribute("aria-invalid", "true");
+    expect(reasonInput).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(outcomeInput, { target: { value: "12345" } });
+    expect(outcomeInput).toHaveAttribute("aria-invalid", "true");
+    expect(outcomeInput).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(evidenceInput, { target: { value: "123456" } });
+    expect(evidenceInput).toHaveAttribute("aria-invalid", "true");
+    expect(evidenceInput).toHaveAccessibleDescription(/must contain at least one letter/i);
+    expect(previewButton).toBeDisabled();
+    expect(mocks.preview).not.toHaveBeenCalled();
+
+    fireEvent.change(dateInput, { target: { value: "2026-09-10T10:30" } });
+    fireEvent.change(reasonInput, { target: { value: "Client instructed closure." } });
+    fireEvent.change(outcomeInput, { target: { value: "Closed on instruction" } });
+    fireEvent.change(evidenceInput, { target: { value: "instruction:ref-1" } });
+    expect(previewButton).toBeEnabled();
   });
   it("closes only the selected application and leaves its family and sibling caches unchanged", async () => {
     const application: PatentApplication = {
