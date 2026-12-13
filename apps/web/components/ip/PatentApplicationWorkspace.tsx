@@ -27,11 +27,18 @@ import { apiErrorMessage } from "@/lib/api/config";
 import { fetchIpDocumentsForDocket } from "@/lib/api/endpoints";
 import {
   correctPatentApplication, createPatentApplication, fetchPatentApplication, fetchPatentApplications,
-  patentApplicationKinds, type PatentApplication, type PatentApplicationFacts,
+  fetchPatentFamily, patentApplicationKinds, type PatentApplication, type PatentApplicationFacts,
   type PatentFamily, type PatentFamilyStatusScope, type PatentSource,
 } from "@/lib/api/ip-patents";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import {
+  dateOrderError,
+  ipIdentifierError,
+  isoJurisdictionCodeError,
+  meaningfulTextError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const key = (id: string) => ["ip", "patent-application", id];
@@ -198,19 +205,134 @@ function ApplicationForm({ family, initial, onSaved, onCancel, onOpenDocuments }
     key: `saved-${index}`, kind: row.identifier_kind, value: row.raw_value,
     sourceId: row.source.kind === "document_version" ? row.source.document_version_id : "",
   })) ?? []);
-  const docketId = initial?.docket_id ?? family!.docket_id;
-  const sources = useQuery({ queryKey: ["ip", "documents", docketId], queryFn: () => fetchIpDocumentsForDocket(docketId) });
-  const options = sources.data?.items.flatMap((document) => document.versions.map((version) => ({
-    label: `${document.title} - version ${version.version}`, pin: {
-      kind: "document_version" as const, document_id: document.id, document_version_id: version.id, content_sha256: version.sha256_hex,
-    },
-  }))) ?? [];
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({
+    title: false,
+    kind: false,
+    jurisdiction: false,
+    office: false,
+    filingDate: false,
+    publicationDate: false,
+    source: false,
+    reason: false,
+  });
+  const [identifierTouched, setIdentifierTouched] = useState<Record<string, { value?: boolean; source?: boolean }>>({});
+
+  const primaryDocketId = initial?.docket_id ?? family!.docket_id;
+  const parentFamily = useQuery({
+    queryKey: ["ip", "patent-family", initial?.family_id],
+    queryFn: ({ signal }) => fetchPatentFamily(initial!.family_id, undefined, signal),
+    enabled: Boolean(initial && !family),
+    retry: false,
+  });
+  const familyDocketId = family?.docket_id ?? parentFamily.data?.docket_id ?? null;
+  const primarySources = useQuery({
+    queryKey: ["ip", "documents", primaryDocketId],
+    queryFn: () => fetchIpDocumentsForDocket(primaryDocketId),
+  });
+  const familySources = useQuery({
+    queryKey: ["ip", "documents", familyDocketId],
+    queryFn: () => fetchIpDocumentsForDocket(familyDocketId!),
+    enabled: Boolean(familyDocketId && familyDocketId !== primaryDocketId),
+    retry: false,
+  });
+
+  const options: Array<{ label: string; pin: Extract<PatentSource, { kind: "document_version" }> }> = [];
+  const seenVersionIds = new Set<string>();
+  const appendDocuments = (items: Awaited<ReturnType<typeof fetchIpDocumentsForDocket>>["items"] | undefined) => {
+    for (const document of items ?? []) {
+      for (const version of document.versions) {
+        if (seenVersionIds.has(version.id)) continue;
+        seenVersionIds.add(version.id);
+        const versionLabel = version.display_name
+          ? `${version.display_name} · v${version.version} · ${version.sha256_hex.slice(0, 8)}`
+          : `${document.title} - version ${version.version}`;
+        options.push({
+          label: versionLabel,
+          pin: {
+            kind: "document_version",
+            document_id: document.id,
+            document_version_id: version.id,
+            content_sha256: version.sha256_hex,
+          },
+        });
+      }
+    }
+  };
+  appendDocuments(primarySources.data?.items);
+  appendDocuments(familySources.data?.items);
   const retained = initial ? [initial.facts.source, ...initial.facts.identifiers.map((row) => row.source)] : [];
   for (const source of retained) {
-    if (source.kind === "document_version" && !options.some((option) => option.pin.document_version_id === source.document_version_id)) {
+    if (source.kind === "document_version" && !seenVersionIds.has(source.document_version_id)) {
+      seenVersionIds.add(source.document_version_id);
       options.push({ label: "Retained source version", pin: source });
     }
   }
+
+  const sourcesLoading = primarySources.isPending;
+  const sourcesError = primarySources.isError;
+  const noSources = !sourcesLoading && !sourcesError && !familySources.isFetching && options.length === 0;
+
+  const titleError = meaningfulTextError(title, "Application title", { required: true, minLength: 2, maxLength: 255 });
+  const kindError = !patentApplicationKinds.includes(kind) ? "Application kind is required." : null;
+  const jurisdictionError = isoJurisdictionCodeError(jurisdiction, "Jurisdiction code", true);
+  const officeError = meaningfulTextError(office, "Office", { required: true, minLength: 2, maxLength: 80 });
+  const filingDateError = validCalendarDateError(filingDate, "Recorded filing date");
+  const publicationDateError =
+    validCalendarDateError(publicationDate, "Recorded publication date") ??
+    dateOrderError(filingDate, publicationDate, "Recorded filing date", "Recorded publication date");
+  const sourceError = !sourceId
+    ? "Application source version is required."
+    : !options.some((option) => option.pin.document_version_id === sourceId)
+      ? "Select an available source document version."
+      : null;
+  const reasonError = initial
+    ? meaningfulTextError(reason, "Correction reason", { required: true, minLength: 8, maxLength: 1000 })
+    : null;
+
+  const identifierCounts = new Map<string, number>();
+  for (const row of identifiers) {
+    const normalizedValue = row.value.trim().toUpperCase();
+    if (!normalizedValue) continue;
+    const signature = `${row.kind}::${normalizedValue}`;
+    identifierCounts.set(signature, (identifierCounts.get(signature) ?? 0) + 1);
+  }
+  const identifierErrors = identifiers.map((row, index) => {
+    const rowKindError = !(["application", "publication", "grant"] as const).includes(row.kind)
+      ? `Identifier ${index + 1} kind is required.`
+      : null;
+    const normalizedValue = row.value.trim().toUpperCase();
+    const baseValueError = ipIdentifierError(row.value, `Identifier ${index + 1} value`, {
+      required: true,
+      minLength: 1,
+      maxLength: 120,
+    });
+    const duplicateError =
+      !baseValueError && normalizedValue && (identifierCounts.get(`${row.kind}::${normalizedValue}`) ?? 0) > 1
+        ? "Duplicate identifier: this kind and value is already listed."
+        : null;
+    const rowSourceError =
+      !row.sourceId || !options.some((option) => option.pin.document_version_id === row.sourceId)
+        ? `Identifier ${index + 1} source version is required.`
+        : null;
+    return {
+      kindError: rowKindError,
+      valueError: baseValueError ?? duplicateError,
+      sourceError: rowSourceError,
+    };
+  });
+
+  const formValid =
+    !titleError &&
+    !kindError &&
+    !jurisdictionError &&
+    !officeError &&
+    !filingDateError &&
+    !publicationDateError &&
+    !sourceError &&
+    !reasonError &&
+    identifierErrors.every((entry) => !entry.kindError && !entry.valueError && !entry.sourceError);
+
   const sourcePin = (id: string): PatentSource => {
     const chosen = options.find((option) => option.pin.document_version_id === id);
     if (!chosen) throw new Error("Select an available source document version.");
@@ -218,13 +340,23 @@ function ApplicationForm({ family, initial, onSaved, onCancel, onOpenDocuments }
   };
   const save = useMutation({
     mutationFn: async () => {
-      const facts: PatentApplicationFacts = { title, application_kind: kind, jurisdiction, office,
-        filing_date: filingDate || null, publication_date: publicationDate || null,
-        source_pending_identifier_allocation: pending, source: sourcePin(sourceId),
-        identifiers: identifiers.map((row) => ({ identifier_kind: row.kind, raw_value: row.value, source: sourcePin(row.sourceId) })),
+      const facts: PatentApplicationFacts = {
+        title: title.trim(),
+        application_kind: kind,
+        jurisdiction: jurisdiction.trim().toUpperCase(),
+        office: office.trim(),
+        filing_date: filingDate.trim() || null,
+        publication_date: publicationDate.trim() || null,
+        source_pending_identifier_allocation: pending,
+        source: sourcePin(sourceId),
+        identifiers: identifiers.map((row) => ({
+          identifier_kind: row.kind,
+          raw_value: row.value,
+          source: sourcePin(row.sourceId),
+        })),
       };
       creationKey.current ??= crypto.randomUUID();
-      if (base.current.initial) return correctPatentApplication(base.current.initial, facts, reason);
+      if (base.current.initial) return correctPatentApplication(base.current.initial, facts, reason.trim());
       if (!base.current.family) throw new Error("Reload the application family before saving.");
       return createPatentApplication(base.current.family, facts, creationKey.current);
     },
@@ -235,32 +367,200 @@ function ApplicationForm({ family, initial, onSaved, onCancel, onOpenDocuments }
       onSaved(application);
     },
   });
-  const selectSource = (id: string, name: string, value: string, onChange: (value: string) => void) => <div className="min-w-0">
-    <Label htmlFor={id}>{name}</Label><select id={id} className={selectClass} required value={value}
-      disabled={sources.isPending || sources.isError} onChange={(event) => onChange(event.target.value)}>
-      <option value="">{sources.isPending ? "Loading source documents..." : "Select source version"}</option>
-      {options.map((option) => <option key={option.pin.document_version_id} value={option.pin.document_version_id}>{option.label}</option>)}
-    </select>
-  </div>;
-  const updateIdentifier = (key: string, changes: Partial<IdentifierInput>) => setIdentifiers((rows) => rows.map((row) => row.key === key ? { ...row, ...changes } : row));
-  return <form className="min-w-0 space-y-4 border-y border-line py-5" aria-label={initial ? "Edit patent application" : "New patent application"}
-    onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+
+  const showTitleError = (touched.title || submitted) ? titleError : null;
+  const showKindError = (touched.kind || submitted) ? kindError : null;
+  const showJurisdictionError = (touched.jurisdiction || submitted) ? jurisdictionError : null;
+  const showOfficeError = (touched.office || submitted) ? officeError : null;
+  const showFilingDateError = (touched.filingDate || submitted) ? filingDateError : null;
+  const showPublicationDateError = (touched.publicationDate || submitted) ? publicationDateError : null;
+  const showSourceError = (touched.source || submitted) && !noSources ? sourceError : null;
+  const showReasonError = (touched.reason || submitted) ? reasonError : null;
+
+  const selectSource = (
+    id: string,
+    name: string,
+    value: string,
+    onChange: (value: string) => void,
+    fieldError: string | null,
+    onBlur?: () => void,
+  ) => {
+    const errorId = `${id}-error`;
+    const describedBy = [
+      noSources ? "patent-app-source-empty" : null,
+      fieldError ? errorId : null,
+    ].filter(Boolean).join(" ") || undefined;
+    return <div className="min-w-0">
+      <Label htmlFor={id}>{name}</Label>
+      <select
+        id={id}
+        className={selectClass}
+        required
+        value={value}
+        disabled={sourcesLoading || sourcesError || noSources}
+        aria-invalid={fieldError ? true : undefined}
+        aria-describedby={describedBy}
+        onBlur={onBlur}
+        onChange={(event) => {
+          onChange(event.target.value);
+          if (save.isError) save.reset();
+        }}
+      >
+        <option value="">{sourcesLoading ? "Loading source documents..." : noSources ? "No source documents available" : "Select source version"}</option>
+        {options.map((option) => <option key={option.pin.document_version_id} value={option.pin.document_version_id}>{option.label}</option>)}
+      </select>
+      {fieldError ? <p id={errorId} role="alert" className="mt-1 text-xs text-danger-500">{fieldError}</p> : null}
+    </div>;
+  };
+  const updateIdentifier = (rowKey: string, changes: Partial<IdentifierInput>) =>
+    setIdentifiers((rows) => rows.map((row) => row.key === rowKey ? { ...row, ...changes } : row));
+
+  return <form
+    className="min-w-0 space-y-4 border-y border-line py-5"
+    aria-label={initial ? "Edit patent application" : "New patent application"}
+    noValidate
+    onSubmit={(event) => {
+      event.preventDefault();
+      setSubmitted(true);
+      if (!formValid) return;
+      save.mutate();
+    }}
+  >
     <h2 className="text-lg font-semibold">{initial ? "Application correction" : "New application"}</h2>
     <fieldset className="min-w-0 space-y-4" disabled={save.isPending}>
-      <div><Label htmlFor="patent-app-title">Application title</Label><Input id="patent-app-title" required maxLength={255} value={title} onChange={(event) => setTitle(event.target.value)} /></div>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-        <div className="min-w-0"><Label htmlFor="patent-app-kind">Application kind</Label><select id="patent-app-kind" className={selectClass} value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
-          {patentApplicationKinds.map((value) => <option key={value} value={value}>{label(value)}</option>)}
-        </select></div>
-        <div className="min-w-0"><Label htmlFor="patent-app-jurisdiction">Jurisdiction code</Label><Input id="patent-app-jurisdiction" required pattern="[A-Z]{2}" minLength={2} maxLength={2} value={jurisdiction} onChange={(event) => setJurisdiction(event.target.value)} /></div>
-        <div className="min-w-0 sm:col-span-2"><Label htmlFor="patent-app-office">Office</Label><Input id="patent-app-office" required maxLength={80} value={office} onChange={(event) => setOffice(event.target.value)} /></div>
-        <div className="min-w-0"><Label htmlFor="patent-app-filing">Recorded filing date</Label><Input id="patent-app-filing" type="date" value={filingDate} onChange={(event) => setFilingDate(event.target.value)} /></div>
-        <div className="min-w-0"><Label htmlFor="patent-app-publication">Recorded publication date</Label><Input id="patent-app-publication" type="date" value={publicationDate} onChange={(event) => setPublicationDate(event.target.value)} /></div>
+      <div>
+        <Label htmlFor="patent-app-title">Application title</Label>
+        <Input
+          id="patent-app-title"
+          required
+          maxLength={255}
+          value={title}
+          aria-invalid={showTitleError ? true : undefined}
+          aria-describedby={showTitleError ? "patent-app-title-error" : undefined}
+          onBlur={() => setTouched((current) => ({ ...current, title: true }))}
+          onChange={(event) => {
+            setTitle(event.target.value);
+            setTouched((current) => ({ ...current, title: true }));
+            if (save.isError) save.reset();
+          }}
+        />
+        {showTitleError ? <p id="patent-app-title-error" role="alert" className="mt-1 text-xs text-danger-500">{showTitleError}</p> : null}
       </div>
-      {selectSource("patent-app-source", "Application source version", sourceId, setSourceId)}
-      {sources.isError && <QueryErrorState title="Could not load application sources" error={sources.error} onRetry={sources.refetch} />}
-      {!sources.isPending && !sources.isError && !options.length && <div className="space-y-2"><p className="text-sm">No source documents are available.</p>
-        <Button type="button" variant="secondary" onClick={onOpenDocuments}><FileText size={16} />Open documents</Button></div>}
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <div className="min-w-0">
+          <Label htmlFor="patent-app-kind">Application kind</Label>
+          <select
+            id="patent-app-kind"
+            className={selectClass}
+            value={kind}
+            aria-invalid={showKindError ? true : undefined}
+            aria-describedby={showKindError ? "patent-app-kind-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, kind: true }))}
+            onChange={(event) => {
+              setKind(event.target.value as typeof kind);
+              setTouched((current) => ({ ...current, kind: true }));
+              if (save.isError) save.reset();
+            }}
+          >
+            {patentApplicationKinds.map((value) => <option key={value} value={value}>{label(value)}</option>)}
+          </select>
+          {showKindError ? <p id="patent-app-kind-error" role="alert" className="mt-1 text-xs text-danger-500">{showKindError}</p> : null}
+        </div>
+        <div className="min-w-0">
+          <Label htmlFor="patent-app-jurisdiction">Jurisdiction code</Label>
+          <Input
+            id="patent-app-jurisdiction"
+            required
+            pattern="[A-Z]{2}"
+            minLength={2}
+            maxLength={2}
+            placeholder="IN"
+            value={jurisdiction}
+            aria-invalid={showJurisdictionError ? true : undefined}
+            aria-describedby={showJurisdictionError ? "patent-app-jurisdiction-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, jurisdiction: true }))}
+            onChange={(event) => {
+              setJurisdiction(event.target.value.toUpperCase());
+              setTouched((current) => ({ ...current, jurisdiction: true }));
+              if (save.isError) save.reset();
+            }}
+          />
+          {showJurisdictionError ? <p id="patent-app-jurisdiction-error" role="alert" className="mt-1 text-xs text-danger-500">{showJurisdictionError}</p> : null}
+        </div>
+        <div className="min-w-0 sm:col-span-2">
+          <Label htmlFor="patent-app-office">Office</Label>
+          <Input
+            id="patent-app-office"
+            required
+            maxLength={80}
+            value={office}
+            aria-invalid={showOfficeError ? true : undefined}
+            aria-describedby={showOfficeError ? "patent-app-office-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, office: true }))}
+            onChange={(event) => {
+              setOffice(event.target.value);
+              setTouched((current) => ({ ...current, office: true }));
+              if (save.isError) save.reset();
+            }}
+          />
+          {showOfficeError ? <p id="patent-app-office-error" role="alert" className="mt-1 text-xs text-danger-500">{showOfficeError}</p> : null}
+        </div>
+        <div className="min-w-0">
+          <Label htmlFor="patent-app-filing">Recorded filing date</Label>
+          <Input
+            id="patent-app-filing"
+            type="date"
+            value={filingDate}
+            aria-invalid={showFilingDateError ? true : undefined}
+            aria-describedby={showFilingDateError ? "patent-app-filing-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, filingDate: true }))}
+            onChange={(event) => {
+              setFilingDate(event.target.value);
+              setTouched((current) => ({ ...current, filingDate: true }));
+              if (save.isError) save.reset();
+            }}
+          />
+          {showFilingDateError ? <p id="patent-app-filing-error" role="alert" className="mt-1 text-xs text-danger-500">{showFilingDateError}</p> : null}
+        </div>
+        <div className="min-w-0">
+          <Label htmlFor="patent-app-publication">Recorded publication date</Label>
+          <Input
+            id="patent-app-publication"
+            type="date"
+            min={filingDate || undefined}
+            value={publicationDate}
+            aria-invalid={showPublicationDateError ? true : undefined}
+            aria-describedby={showPublicationDateError ? "patent-app-publication-error" : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, publicationDate: true }))}
+            onChange={(event) => {
+              setPublicationDate(event.target.value);
+              setTouched((current) => ({ ...current, publicationDate: true }));
+              if (save.isError) save.reset();
+            }}
+          />
+          {showPublicationDateError ? <p id="patent-app-publication-error" role="alert" className="mt-1 text-xs text-danger-500">{showPublicationDateError}</p> : null}
+        </div>
+      </div>
+      {selectSource(
+        "patent-app-source",
+        "Application source version",
+        sourceId,
+        (value) => {
+          setSourceId(value);
+          setTouched((current) => ({ ...current, source: true }));
+        },
+        showSourceError,
+        () => setTouched((current) => ({ ...current, source: true })),
+      )}
+      {sourcesError && <QueryErrorState title="Could not load application sources" error={primarySources.error} onRetry={primarySources.refetch} />}
+      {noSources && (
+        <div className="space-y-2">
+          <p id="patent-app-source-empty" className="text-xs text-mute">
+            No source documents are uploaded to this patent family yet. Upload a document in the Documents tab first, then return here to select its source version.
+          </p>
+          <Button type="button" variant="secondary" onClick={onOpenDocuments}><FileText size={16} />Open Documents tab</Button>
+        </div>
+      )}
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={pending}
         disabled={identifiers.some((row) => row.kind === "application")} onChange={(event) => setPending(event.target.checked)} />
         <span className="min-w-0">Application number pending allocation</span></label>
@@ -269,20 +569,75 @@ function ApplicationForm({ family, initial, onSaved, onCancel, onOpenDocuments }
           <Button type="button" variant="secondary" disabled={identifiers.length >= 20} onClick={() => {
             setPending(false); setIdentifiers((rows) => [...rows, { key: crypto.randomUUID(), kind: "application", value: "", sourceId }]);
           }}><Plus size={16} />Add identifier</Button></div>
-        {identifiers.map((row, index) => <div key={row.key} className="min-w-0 space-y-3 border-t border-line py-3">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-medium">Identifier {index + 1}</h4>
-            <IconButton label={`Remove identifier ${index + 1}`} type="button" variant="ghost" onClick={() => setIdentifiers((rows) => rows.filter((item) => item.key !== row.key))}><Trash2 size={16} /></IconButton></div>
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2"><div className="min-w-0"><Label htmlFor={`patent-id-kind-${index}`}>Identifier {index + 1} kind</Label>
-            <select id={`patent-id-kind-${index}`} className={selectClass} value={row.kind} onChange={(event) => { if (event.target.value === "application") setPending(false); updateIdentifier(row.key, { kind: event.target.value as IdentifierInput["kind"] }); }}>
-              <option value="application">Application</option><option value="publication">Publication</option><option value="grant">Grant</option>
-            </select></div><div className="min-w-0"><Label htmlFor={`patent-id-value-${index}`}>Identifier {index + 1} value</Label><Input id={`patent-id-value-${index}`} required maxLength={120} value={row.value} onChange={(event) => updateIdentifier(row.key, { value: event.target.value })} /></div></div>
-          {selectSource(`patent-id-source-${index}`, `Identifier ${index + 1} source version`, row.sourceId, (value) => updateIdentifier(row.key, { sourceId: value }))}
-        </div>)}
+        {identifiers.map((row, index) => {
+          const rowError = identifierErrors[index];
+          const rowTouched = identifierTouched[row.key] ?? {};
+          const showRowValueError = (rowTouched.value || submitted) ? rowError.valueError : null;
+          const showRowSourceError = (rowTouched.source || submitted) && !noSources ? rowError.sourceError : null;
+          return <div key={row.key} className="min-w-0 space-y-3 border-t border-line py-3">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-medium">Identifier {index + 1}</h4>
+              <IconButton label={`Remove identifier ${index + 1}`} type="button" variant="ghost" onClick={() => setIdentifiers((rows) => rows.filter((item) => item.key !== row.key))}><Trash2 size={16} /></IconButton></div>
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <div className="min-w-0"><Label htmlFor={`patent-id-kind-${index}`}>Identifier {index + 1} kind</Label>
+                <select id={`patent-id-kind-${index}`} className={selectClass} value={row.kind} onChange={(event) => { if (event.target.value === "application") setPending(false); updateIdentifier(row.key, { kind: event.target.value as IdentifierInput["kind"] }); }}>
+                  <option value="application">Application</option><option value="publication">Publication</option><option value="grant">Grant</option>
+                </select>
+              </div>
+              <div className="min-w-0">
+                <Label htmlFor={`patent-id-value-${index}`}>Identifier {index + 1} value</Label>
+                <Input
+                  id={`patent-id-value-${index}`}
+                  required
+                  maxLength={120}
+                  value={row.value}
+                  aria-invalid={showRowValueError ? true : undefined}
+                  aria-describedby={showRowValueError ? `patent-id-value-${index}-error` : undefined}
+                  onBlur={() => setIdentifierTouched((current) => ({ ...current, [row.key]: { ...current[row.key], value: true } }))}
+                  onChange={(event) => {
+                    updateIdentifier(row.key, { value: event.target.value });
+                    setIdentifierTouched((current) => ({ ...current, [row.key]: { ...current[row.key], value: true } }));
+                    if (save.isError) save.reset();
+                  }}
+                />
+                {showRowValueError ? <p id={`patent-id-value-${index}-error`} role="alert" className="mt-1 text-xs text-danger-500">{showRowValueError}</p> : null}
+              </div>
+            </div>
+            {selectSource(
+              `patent-id-source-${index}`,
+              `Identifier ${index + 1} source version`,
+              row.sourceId,
+              (value) => {
+                updateIdentifier(row.key, { sourceId: value });
+                setIdentifierTouched((current) => ({ ...current, [row.key]: { ...current[row.key], source: true } }));
+              },
+              showRowSourceError,
+              () => setIdentifierTouched((current) => ({ ...current, [row.key]: { ...current[row.key], source: true } })),
+            )}
+          </div>;
+        })}
       </section>
-      {initial && <div><Label htmlFor="patent-app-reason">Correction reason</Label><Textarea id="patent-app-reason" required minLength={8} maxLength={1000} value={reason} onChange={(event) => setReason(event.target.value)} /></div>}
+      {initial && <div>
+        <Label htmlFor="patent-app-reason">Correction reason</Label>
+        <Textarea
+          id="patent-app-reason"
+          required
+          minLength={8}
+          maxLength={1000}
+          value={reason}
+          aria-invalid={showReasonError ? true : undefined}
+          aria-describedby={showReasonError ? "patent-app-reason-error" : undefined}
+          onBlur={() => setTouched((current) => ({ ...current, reason: true }))}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setTouched((current) => ({ ...current, reason: true }));
+            if (save.isError) save.reset();
+          }}
+        />
+        {showReasonError ? <p id="patent-app-reason-error" role="alert" className="mt-1 text-xs text-danger-500">{showReasonError}</p> : null}
+      </div>}
     </fieldset>
     {save.isError && <p role="alert" className="break-words text-sm text-danger-500">{apiErrorMessage(save.error, "Application could not be saved.")}</p>}
-    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={save.isPending || sources.isPending || sources.isError || !sourceId}>{save.isPending ? "Saving..." : initial ? "Save application correction" : "Create application"}</Button>
+    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={save.isPending || sourcesLoading || sourcesError || !formValid}>{save.isPending ? "Saving..." : initial ? "Save application correction" : "Create application"}</Button>
       <Button type="button" variant="ghost" disabled={save.isPending} onClick={onCancel}>Cancel</Button></div>
   </form>;
 }

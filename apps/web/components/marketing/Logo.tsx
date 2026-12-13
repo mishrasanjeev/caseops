@@ -2,18 +2,21 @@ import Link from "next/link";
 
 import { cn } from "@/lib/cn";
 
-/** `onInk` draws the mark for a dark surface (sidebar or dark band): a white square on ink. */
-export function Logo({ className, onInk = false }: { className?: string; onInk?: boolean }) {
-  return (
-    <Link
-      href="/"
-      className={cn(
-        "inline-flex items-center gap-2.5 transition-opacity hover:opacity-80",
-        onInk ? "text-white" : "text-[var(--color-ink)]",
-        className,
-      )}
-      aria-label="CaseOps home"
-    >
+/** `onInk` draws the mark for a dark surface (sidebar or dark band): a white square on ink.
+ * Pass `interactive={false}` inside authenticated shells and handoff views so clicking the brand
+ * mark does not navigate away to the public marketing homepage (BUG-012).
+ */
+export function Logo({
+  className,
+  onInk = false,
+  interactive = true,
+}: {
+  className?: string;
+  onInk?: boolean;
+  interactive?: boolean;
+}) {
+  const content = (
+    <>
       <span
         aria-hidden
         className={cn(
@@ -40,6 +43,34 @@ export function Logo({ className, onInk = false }: { className?: string; onInk?:
         </svg>
       </span>
       <span className="text-[0.95rem] font-semibold tracking-tight">CaseOps</span>
+    </>
+  );
+
+  if (!interactive) {
+    return (
+      <div
+        className={cn(
+          "inline-flex select-none items-center gap-2.5",
+          onInk ? "text-white" : "text-[var(--color-ink)]",
+          className,
+        )}
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <Link
+      href="/"
+      className={cn(
+        "inline-flex items-center gap-2.5 transition-opacity hover:opacity-80",
+        onInk ? "text-white" : "text-[var(--color-ink)]",
+        className,
+      )}
+      aria-label="CaseOps home"
+    >
+      {content}
     </Link>
   );
 }

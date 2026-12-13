@@ -1,11 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import {
@@ -15,23 +17,47 @@ import {
   listTeams,
   previewIpAccessChange,
   type IpAccessChangeInput,
+  type IpAccessGrant,
   type IpAccessPreview,
   type IpAccessSubjectType,
   type IpDocket,
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
+import { datetimeLocalError, meaningfulTextError } from "@/lib/field-validation";
 
 function toIso(value: string): string | null {
   if (!value) return null;
-  return new Date(value).toISOString();
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+function toDateTimeLocal(iso: string | null): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+}
+
+function accessWindowOrderError(effectiveFrom: string, expiresAt: string): string | null {
+  if (!effectiveFrom.trim() || !expiresAt.trim()) return null;
+  const start = new Date(effectiveFrom);
+  const end = new Date(expiresAt);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+  if (end.getTime() <= start.getTime()) {
+    return "Expires at must be later than Effective from.";
+  }
+  return null;
 }
 
 export function IpAccessWorkspace({
   docket,
   onChanged,
+  canManage = true,
 }: {
   docket: IpDocket;
   onChanged: () => Promise<void>;
+  canManage?: boolean;
 }) {
   const queryClient = useQueryClient();
   const panel = useQuery({
@@ -54,6 +80,11 @@ export function IpAccessWorkspace({
   const [reason, setReason] = useState("");
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [expiresAt, setExpiresAt] = useState("");
+  const [editingGrantId, setEditingGrantId] = useState<string | null>(null);
+  const [editReason, setEditReason] = useState("");
+  const [editEffectiveFrom, setEditEffectiveFrom] = useState("");
+  const [editExpiresAt, setEditExpiresAt] = useState("");
+  const [editReasonTouched, setEditReasonTouched] = useState(false);
   const [pending, setPending] = useState<{
     input: IpAccessChangeInput;
     preview: IpAccessPreview;
@@ -85,6 +116,7 @@ export function IpAccessWorkspace({
       applyIpAccessChange(docket.id, input, result.preview_token),
     onSuccess: async () => {
       setPending(null);
+      setEditingGrantId(null);
       setReason("");
       toast.success("IP access policy updated and invalidation checks scheduled.");
       await queryClient.invalidateQueries({ queryKey: ["ip", "access", docket.id] });
@@ -100,9 +132,33 @@ export function IpAccessWorkspace({
   });
 
   const current = panel.data;
-  const reasonReady = reason.trim().length >= 5;
+  const reasonError = meaningfulTextError(reason, "Reason for change", { required: true, minLength: 5, maxLength: 500 });
+  const windowOrderError = accessWindowOrderError(effectiveFrom, expiresAt);
+  const reasonReady = reasonError === null;
+  const startEditingGrant = (grant: IpAccessGrant) => {
+    if (editingGrantId === grant.id) {
+      setEditingGrantId(null);
+      return;
+    }
+    setEditingGrantId(grant.id);
+    setEditReason(grant.reason ?? "");
+    setEditEffectiveFrom(toDateTimeLocal(grant.effective_from));
+    setEditExpiresAt(toDateTimeLocal(grant.expires_at));
+    setEditReasonTouched(false);
+    setPending(null);
+  };
+  const editReasonErr = meaningfulTextError(editReason, "Reason for change", {
+    required: true,
+    minLength: 5,
+    maxLength: 500,
+  });
+  const editEffectiveErr = datetimeLocalError(editEffectiveFrom, "Effective from", { required: false });
+  const editExpiresErr = datetimeLocalError(editExpiresAt, "Expires at", { required: false });
+  const editWindowOrderErr = accessWindowOrderError(editEffectiveFrom, editExpiresAt);
+  const editValid = !editReasonErr && !editEffectiveErr && !editExpiresErr && !editWindowOrderErr;
+
   const previewPolicy = (restricted: boolean) => {
-    if (!current || !reasonReady) return;
+    if (!current || !reasonReady || !canManage) return;
     preview.mutate({
       action: "set_restricted",
       expectedAccessPolicyVersion: current.access_policy_version,
@@ -111,7 +167,7 @@ export function IpAccessWorkspace({
     });
   };
   const previewSubjectChange = () => {
-    if (!current || !reasonReady || !subjectId) return;
+    if (!current || !reasonReady || !subjectId || windowOrderError || !canManage) return;
     preview.mutate({
       action: changeKind,
       expectedAccessPolicyVersion: current.access_policy_version,
@@ -122,8 +178,20 @@ export function IpAccessWorkspace({
       expiresAt: toIso(expiresAt),
     });
   };
+  const previewGrantUpdate = (grantId: string) => {
+    setEditReasonTouched(true);
+    if (!current || !editValid || !canManage) return;
+    preview.mutate({
+      action: "update_grant",
+      expectedAccessPolicyVersion: current.access_policy_version,
+      reason: editReason.trim(),
+      grantId,
+      effectiveFrom: toIso(editEffectiveFrom),
+      expiresAt: toIso(editExpiresAt),
+    });
+  };
   const previewRevocation = (input: { grantId?: string; wallId?: string }) => {
-    if (!current || !reasonReady) return;
+    if (!current || !reasonReady || !canManage) return;
     preview.mutate({
       action: input.grantId ? "revoke_grant" : "revoke_wall",
       expectedAccessPolicyVersion: current.access_policy_version,
@@ -247,8 +315,15 @@ export function IpAccessWorkspace({
                   id={`ip-access-expires-${docket.id}`}
                   type="datetime-local"
                   value={expiresAt}
+                  aria-invalid={windowOrderError ? true : undefined}
+                  aria-describedby={windowOrderError ? `ip-access-expires-error-${docket.id}` : undefined}
                   onChange={(event) => setExpiresAt(event.target.value)}
                 />
+                {windowOrderError ? (
+                  <p id={`ip-access-expires-error-${docket.id}`} role="alert" className="mt-1 text-xs text-[var(--color-danger-text)]">
+                    {windowOrderError}
+                  </p>
+                ) : null}
               </div>
             </div>
 
@@ -256,7 +331,7 @@ export function IpAccessWorkspace({
               <Button
                 className="w-full sm:w-auto"
                 onClick={previewSubjectChange}
-                disabled={!reasonReady || !subjectId || preview.isPending}
+                disabled={!canManage || !reasonReady || !subjectId || Boolean(windowOrderError) || preview.isPending}
               >
                 {preview.isPending
                   ? "Previewing access change..."
@@ -266,7 +341,7 @@ export function IpAccessWorkspace({
                 className="w-full sm:w-auto"
                 variant="secondary"
                 onClick={() => previewPolicy(!current.restricted)}
-                disabled={!reasonReady || preview.isPending}
+                disabled={!canManage || !reasonReady || preview.isPending}
               >
                 {preview.isPending
                   ? "Previewing access change..."
@@ -282,23 +357,109 @@ export function IpAccessWorkspace({
 
             <AccessHistory
               title="Grant history"
+              canManage={canManage}
               rows={current.grants.map((row) => ({
                 id: row.id,
                 label: row.subject_label,
                 detail: `${row.subject_type} · ${row.reason ?? "No reason recorded"}`,
                 revokedAt: row.revoked_at,
+                effectiveFrom: row.effective_from,
                 expiresAt: row.expires_at,
               }))}
               reasonReady={reasonReady}
               onRevoke={(id) => previewRevocation({ grantId: id })}
+              editingId={editingGrantId}
+              onEdit={(id) => {
+                const grant = current.grants.find((item) => item.id === id);
+                if (grant) startEditingGrant(grant);
+              }}
+              renderEditForm={(row) => (
+                <form
+                  aria-label={`Edit grant for ${row.label}`}
+                  data-testid={`ip-access-grant-edit-${row.id}`}
+                  noValidate
+                  className="mt-3 grid min-w-0 gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 sm:grid-cols-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    previewGrantUpdate(row.id);
+                  }}
+                >
+                  <div className="min-w-0 sm:col-span-2">
+                    <Label htmlFor={`ip-grant-edit-reason-${row.id}`}>Reason for change</Label>
+                    <Input
+                      id={`ip-grant-edit-reason-${row.id}`}
+                      value={editReason}
+                      maxLength={500}
+                      aria-invalid={editReasonErr && (editReasonTouched || editReason.length > 0) ? true : undefined}
+                      aria-describedby={editReasonErr && (editReasonTouched || editReason.length > 0) ? `ip-grant-edit-reason-error-${row.id}` : undefined}
+                      onBlur={() => setEditReasonTouched(true)}
+                      onChange={(event) => setEditReason(event.target.value)}
+                    />
+                    {editReasonErr && (editReasonTouched || editReason.length > 0) ? (
+                      <p id={`ip-grant-edit-reason-error-${row.id}`} className="mt-1 text-xs text-[var(--color-danger-text)]">
+                        {editReasonErr}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="min-w-0">
+                    <Label htmlFor={`ip-grant-edit-effective-${row.id}`}>Effective from</Label>
+                    <Input
+                      id={`ip-grant-edit-effective-${row.id}`}
+                      type="datetime-local"
+                      value={editEffectiveFrom}
+                      aria-invalid={editEffectiveErr ? true : undefined}
+                      onChange={(event) => setEditEffectiveFrom(event.target.value)}
+                    />
+                    {editEffectiveErr ? (
+                      <p className="mt-1 text-xs text-[var(--color-danger-text)]">{editEffectiveErr}</p>
+                    ) : null}
+                  </div>
+                  <div className="min-w-0">
+                    <Label htmlFor={`ip-grant-edit-expires-${row.id}`}>Expires at</Label>
+                    <Input
+                      id={`ip-grant-edit-expires-${row.id}`}
+                      type="datetime-local"
+                      value={editExpiresAt}
+                      aria-invalid={editExpiresErr || editWindowOrderErr ? true : undefined}
+                      aria-describedby={editExpiresErr || editWindowOrderErr ? `ip-grant-edit-expires-error-${row.id}` : undefined}
+                      onChange={(event) => setEditExpiresAt(event.target.value)}
+                    />
+                    {editExpiresErr || editWindowOrderErr ? (
+                      <p id={`ip-grant-edit-expires-error-${row.id}`} role="alert" className="mt-1 text-xs text-[var(--color-danger-text)]">
+                        {editExpiresErr ?? editWindowOrderErr}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex min-w-0 flex-wrap gap-2 sm:col-span-2">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={!editValid || preview.isPending}
+                    >
+                      {preview.isPending ? "Previewing update..." : "Preview grant update"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={preview.isPending}
+                      onClick={() => setEditingGrantId(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </form>
+              )}
             />
             <AccessHistory
               title="Ethical-wall history"
+              canManage={canManage}
               rows={current.walls.map((row) => ({
                 id: row.id,
                 label: row.subject_label,
                 detail: `${row.subject_type} · ${row.reason ?? "No reason recorded"}`,
                 revokedAt: row.revoked_at,
+                effectiveFrom: row.effective_from,
                 expiresAt: row.expires_at,
               }))}
               reasonReady={reasonReady}
@@ -376,20 +537,36 @@ function AccessMetric({ label, value }: { label: string; value: string }) {
 
 function AccessHistory({
   title,
+  canManage,
   rows,
   reasonReady,
   onRevoke,
+  editingId,
+  onEdit,
+  renderEditForm,
 }: {
   title: string;
+  canManage: boolean;
   rows: Array<{
     id: string;
     label: string;
     detail: string;
     revokedAt: string | null;
+    effectiveFrom?: string | null;
     expiresAt: string | null;
   }>;
   reasonReady: boolean;
   onRevoke: (id: string) => void;
+  editingId?: string | null;
+  onEdit?: (id: string) => void;
+  renderEditForm?: (row: {
+    id: string;
+    label: string;
+    detail: string;
+    revokedAt: string | null;
+    effectiveFrom?: string | null;
+    expiresAt: string | null;
+  }) => React.ReactNode;
 }) {
   return (
     <div className="min-w-0">
@@ -401,29 +578,47 @@ function AccessHistory({
           rows.map((row) => (
             <div
               key={row.id}
-              className="flex min-w-0 flex-col gap-2 rounded-md border border-[var(--color-line)] p-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between"
+              className="flex min-w-0 flex-col gap-2 rounded-md border border-[var(--color-line)] p-3"
             >
-              <div className="min-w-0 flex-1">
-                <div className="break-words text-sm font-semibold">{row.label}</div>
-                <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
-                  {row.detail}
-                  {row.expiresAt ? ` · expires ${new Date(row.expiresAt).toLocaleString()}` : ""}
+              <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+                <div className="min-w-0 flex-1">
+                  <div className="break-words text-sm font-semibold">{row.label}</div>
+                  <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
+                    {row.detail}
+                    {row.effectiveFrom ? ` · effective ${new Date(row.effectiveFrom).toLocaleString()}` : ""}
+                    {row.expiresAt ? ` · expires ${new Date(row.expiresAt).toLocaleString()}` : ""}
+                  </div>
                 </div>
+                {row.revokedAt ? (
+                  <span className="text-xs font-semibold text-[var(--color-mute)]">Revoked</span>
+                ) : canManage ? (
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    {onEdit ? (
+                      <IconButton
+                        type="button"
+                        label={`Edit grant for ${row.label}`}
+                        size="sm"
+                        variant="outline"
+                        className="h-8 w-8 shrink-0 p-0"
+                        onClick={() => onEdit(row.id)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden />
+                      </IconButton>
+                    ) : null}
+                    <Button
+                      className="w-full sm:w-auto"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onRevoke(row.id)}
+                      disabled={!reasonReady}
+                      aria-label={`Preview revoke access for ${row.label}`}
+                    >
+                      Preview revoke
+                    </Button>
+                  </div>
+                ) : null}
               </div>
-              {row.revokedAt ? (
-                <span className="text-xs font-semibold text-[var(--color-mute)]">Revoked</span>
-              ) : (
-                <Button
-                  className="w-full sm:w-auto"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => onRevoke(row.id)}
-                  disabled={!reasonReady}
-                  aria-label={`Preview revoke access for ${row.label}`}
-                >
-                  Preview revoke
-                </Button>
-              )}
+              {canManage && !row.revokedAt && editingId === row.id && renderEditForm ? renderEditForm(row) : null}
             </div>
           ))
         )}

@@ -1388,6 +1388,87 @@ class IpFilingTransaction(Base):
     )
 
 
+class IpFilingTransactionCorrection(Base):
+    """Append-only correction lineage for immutable trademark filing transactions.
+
+    ``ip_filing_transactions`` remains strictly append-only (enforced by DB
+    triggers). Any factual correction to a pre-filing transaction appends a
+    correction row here so the original record and every subsequent edit stay
+    fully preserved and auditable.
+    """
+
+    __tablename__ = "ip_filing_transaction_corrections"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["transaction_id", "company_id"],
+            ["ip_filing_transactions.id", "ip_filing_transactions.company_id"],
+            name="fk_ip_filing_txn_corr_transaction_company",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["docket_id", "company_id"],
+            ["ip_docket_records.id", "ip_docket_records.company_id"],
+            name="fk_ip_filing_txn_corr_docket_company",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["application_id", "company_id"],
+            ["trademark_applications.id", "trademark_applications.company_id"],
+            name="fk_ip_filing_txn_corr_application_company",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["corrected_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ip_filing_txn_corr_actor_company",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "id", "company_id", name="uq_ip_filing_txn_correction_id_company"
+        ),
+        Index(
+            "ix_ip_filing_txn_corrections_company_txn_created",
+            "company_id",
+            "transaction_id",
+            "created_at",
+        ),
+        Index(
+            "ix_ip_filing_txn_corrections_docket_company",
+            "docket_id",
+            "company_id",
+        ),
+        Index(
+            "ix_ip_filing_txn_corrections_application_company",
+            "application_id",
+            "company_id",
+        ),
+        Index(
+            "ix_ip_filing_txn_corrections_actor_company",
+            "corrected_by_membership_id",
+            "company_id",
+        ),
+        CheckConstraint(
+            "length(trim(correction_reason)) >= 5",
+            name="ck_ip_filing_txn_corr_reason_nonblank",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    docket_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    application_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    transaction_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    external_reference: Mapped[str] = mapped_column(String(255), nullable=False)
+    evidence_reference: Mapped[str] = mapped_column(String(500), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    correction_reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    details_json: Mapped[dict] = mapped_column(jsonb_type(), nullable=False, default=dict)
+    corrected_by_membership_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 class TrademarkApplicationScope(Base):
     __tablename__ = "trademark_application_scopes"
     __table_args__ = (

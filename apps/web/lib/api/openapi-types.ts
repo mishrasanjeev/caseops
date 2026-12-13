@@ -5279,6 +5279,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ip/applications/{application_id}/filing-transactions/{transaction_id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Ip Filing Transaction Correction */
+        post: operations["post_ip_filing_transaction_correction_api_ip_applications__application_id__filing_transactions__transaction_id__corrections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ip/applications/{application_id}/filing-transactions/confirmation": {
         parameters: {
             query?: never;
@@ -29569,7 +29586,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "set_restricted" | "grant" | "revoke_grant" | "add_wall" | "revoke_wall";
+            action: "set_restricted" | "grant" | "update_grant" | "revoke_grant" | "add_wall" | "revoke_wall";
             /** Effective From */
             effective_from?: string | null;
             /** Expected Access Policy Version */
@@ -29597,7 +29614,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "set_restricted" | "grant" | "revoke_grant" | "add_wall" | "revoke_wall";
+            action: "set_restricted" | "grant" | "update_grant" | "revoke_grant" | "add_wall" | "revoke_wall";
             /** Effective From */
             effective_from?: string | null;
             /** Expected Access Policy Version */
@@ -29623,7 +29640,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "set_restricted" | "grant" | "revoke_grant" | "add_wall" | "revoke_wall";
+            action: "set_restricted" | "grant" | "update_grant" | "revoke_grant" | "add_wall" | "revoke_wall";
             /** Invalidation Operation Id */
             invalidation_operation_id: string;
             panel: components["schemas"]["IpAccessPanelResponse"];
@@ -29703,7 +29720,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "set_restricted" | "grant" | "revoke_grant" | "add_wall" | "revoke_wall";
+            action: "set_restricted" | "grant" | "update_grant" | "revoke_grant" | "add_wall" | "revoke_wall";
             /** Affected Memberships */
             affected_memberships: components["schemas"]["IpAccessAffectedMembership"][];
             /** Docket Id */
@@ -31732,6 +31749,11 @@ export interface components {
         };
         /** IpDocketCreateRequest */
         IpDocketCreateRequest: {
+            /**
+             * Confirm Duplicate
+             * @default false
+             */
+            confirm_duplicate: boolean;
             /** Matter Id */
             matter_id?: string | null;
             particulars: components["schemas"]["TrademarkParticularPayload"];
@@ -32909,6 +32931,11 @@ export interface components {
             source_fingerprint: string;
             /** Source Id */
             source_id: string;
+            /**
+             * Source Still Linked
+             * @default true
+             */
+            source_still_linked: boolean;
             /** Source Type */
             source_type: string;
             /** Status */
@@ -33054,6 +33081,28 @@ export interface components {
              */
             transaction_kind: "submitted" | "fee_paid" | "resubmitted";
         };
+        /** IpFilingTransactionCorrectionRequest */
+        IpFilingTransactionCorrectionRequest: {
+            /** Correction Reason */
+            correction_reason: string;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
+            /** Evidence Reference */
+            evidence_reference: string;
+            /** Expected Application Version */
+            expected_application_version: number;
+            /** Expected Lifecycle Version */
+            expected_lifecycle_version: number;
+            /** External Reference */
+            external_reference: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
         /** IpFilingTransactionListResponse */
         IpFilingTransactionListResponse: {
             /** Application Id */
@@ -33083,6 +33132,13 @@ export interface components {
             /** Company Id */
             company_id: string;
             /**
+             * Correction Count
+             * @default 0
+             */
+            correction_count: number;
+            /** Correction Reason */
+            correction_reason?: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -33103,6 +33159,8 @@ export interface components {
             id: string;
             /** Idempotency Key */
             idempotency_key: string;
+            /** Last Corrected At */
+            last_corrected_at?: string | null;
             /**
              * Occurred At
              * Format: date-time
@@ -41883,6 +41941,11 @@ export interface components {
             application_number?: components["schemas"]["IpApplicationNumberCreate"] | null;
             /** Asset Title */
             asset_title: string;
+            /**
+             * Confirm Duplicate
+             * @default false
+             */
+            confirm_duplicate: boolean;
             /**
              * Filing Phase
              * @default draft
@@ -67781,6 +67844,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IpFilingTransactionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ip_filing_transaction_correction_api_ip_applications__application_id__filing_transactions__transaction_id__corrections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IpFilingTransactionCorrectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpFilingTransactionMutationResponse"];
                 };
             };
             /** @description Validation Error */

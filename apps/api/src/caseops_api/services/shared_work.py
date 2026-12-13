@@ -826,6 +826,15 @@ def update_ip_shared_hearing(
     if "reminder_policy" in updates:
         updates["reminder_policy_json"] = _validated_reminder_policy(payload.reminder_policy)
         updates.pop("reminder_policy", None)
+    resulting_mode = updates.get("hearing_mode", hearing.hearing_mode)
+    if resulting_mode == "physical":
+        if "meeting_url" in updates and updates["meeting_url"] is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Virtual hearing link cannot be set for a physical hearing.",
+            )
+        if hearing.meeting_url is not None:
+            updates["meeting_url"] = None
     old_date = hearing.hearing_on
     old_status = hearing.status
     old_schedule = (

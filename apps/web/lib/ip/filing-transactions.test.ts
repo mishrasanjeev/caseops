@@ -7,10 +7,13 @@ import {
   filingAttempts,
   filingChainFor,
   filingStage,
+  isCorrectableFilingTransaction,
+  isoToLocalDateTime,
   localDateTimeToIso,
   nextAttemptKey,
   nowAsLocalDateTime,
   referenceLines,
+  validateFilingOccurredAt,
 } from "./filing-transactions";
 
 let serial = 0;
@@ -152,5 +155,23 @@ describe("filing helpers", () => {
     expect(localDateTimeToIso("2026-12-03")).toBeNull();
     expect(localDateTimeToIso("not a date")).toBeNull();
     expect(nowAsLocalDateTime(new Date(2026, 11, 3, 9, 5))).toBe("2026-12-03T09:05");
+    expect(isoToLocalDateTime(new Date(2026, 11, 3, 9, 5).toISOString())).toBe("2026-12-03T09:05");
+  });
+
+  it("BUG-008 validates filing occurred_at ordering, future rejection, and correctable kinds", () => {
+    const now = new Date(2026, 11, 13, 12, 0, 0);
+    const submittedAt = new Date(2026, 11, 10, 10, 0, 0).toISOString();
+    expect(validateFilingOccurredAt("2026-12-13T12:30", { action: "submitted", now })).toBe(
+      "Date and time cannot be in the future.",
+    );
+    expect(
+      validateFilingOccurredAt("2026-12-10T09:00", { action: "fee_paid", relatedOccurredAt: submittedAt, now }),
+    ).toBe("Payment date cannot be earlier than the office submission date.");
+    expect(
+      validateFilingOccurredAt("2026-12-10T10:30", { action: "fee_paid", relatedOccurredAt: submittedAt, now }),
+    ).toBeNull();
+    expect(isCorrectableFilingTransaction({ transaction_kind: "submitted" })).toBe(true);
+    expect(isCorrectableFilingTransaction({ transaction_kind: "fee_paid" })).toBe(true);
+    expect(isCorrectableFilingTransaction({ transaction_kind: "accepted" })).toBe(false);
   });
 });

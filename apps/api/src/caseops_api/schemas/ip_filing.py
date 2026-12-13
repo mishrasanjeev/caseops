@@ -1,12 +1,26 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from caseops_api.schemas.ip_lifecycle import IpDocketEventResponse
 from caseops_api.schemas.ip_records import TrademarkApplicationResponse
+from caseops_api.services.field_validation import (
+    validate_evidence_reference,
+    validate_filing_reference,
+    validate_meaningful_text,
+)
+
+_MAX_FUTURE_CLOCK_SKEW = timedelta(minutes=5)
+
+
+def _validate_filing_timestamp(value: datetime) -> None:
+    if value.utcoffset() is None:
+        raise ValueError("Filing transaction time must include a timezone.")
+    if value.astimezone(UTC) > datetime.now(UTC) + _MAX_FUTURE_CLOCK_SKEW:
+        raise ValueError("Filing transaction time cannot be in the future.")
 
 
 class _IpFilingTransactionRequest(BaseModel):
@@ -25,17 +39,48 @@ class _IpFilingTransactionRequest(BaseModel):
         "idempotency_key",
         "external_reference",
         "evidence_reference",
+        mode="before",
     )
     @classmethod
-    def validate_non_blank_reference(cls, value: str) -> str:
+    def strip_reference_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("attempt_key", "idempotency_key")
+    @classmethod
+    def validate_non_blank_key(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("Filing identifiers and evidence references cannot be blank.")
         return value.strip()
 
+    @field_validator("external_reference")
+    @classmethod
+    def validate_external_reference(cls, value: str) -> str:
+        result = validate_filing_reference(
+            value,
+            field_label="External reference",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("evidence_reference")
+    @classmethod
+    def validate_evidence_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Evidence reference",
+            required=True,
+            min_length=3,
+            max_length=500,
+        )
+        assert result is not None
+        return result
+
     @model_validator(mode="after")
     def validate_common_contract(self) -> _IpFilingTransactionRequest:
-        if self.occurred_at.utcoffset() is None:
-            raise ValueError("Filing transaction time must include a timezone.")
+        _validate_filing_timestamp(self.occurred_at)
         return self
 
 
@@ -64,20 +109,57 @@ class IpFilingConfirmationTransactionRequest(_IpFilingTransactionRequest):
     fee_evidence_refs: list[str] = Field(default_factory=list, max_length=100)
     approval_reference: str | None = Field(default=None, max_length=500)
 
+    @field_validator("authorized_confirmation", "approval_reference", mode="before")
+    @classmethod
+    def strip_optional_evidence(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("document_refs", "form_refs", "fee_evidence_refs")
     @classmethod
     def validate_evidence_refs(cls, value: list[str]) -> list[str]:
-        normalized = [item.strip() for item in value]
-        if any(not item or len(item) > 500 for item in normalized):
-            raise ValueError(
-                "Filing evidence references must be non-blank and at most 500 characters."
+        normalized: list[str] = []
+        for item in value:
+            cleaned = item.strip()
+            if not cleaned or len(cleaned) > 500:
+                raise ValueError(
+                    "Filing evidence references must be non-blank and at most 500 characters."
+                )
+            validated = validate_evidence_reference(
+                cleaned,
+                field_label="Filing evidence reference",
+                required=True,
+                min_length=1,
+                max_length=500,
             )
+            assert validated is not None
+            normalized.append(validated)
         return normalized
 
-    @field_validator("authorized_confirmation", "approval_reference")
+    @field_validator("authorized_confirmation")
     @classmethod
-    def normalize_optional_evidence(cls, value: str | None) -> str | None:
-        return value.strip() if value is not None else None
+    def validate_authorized_confirmation(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value,
+            field_label="Authorized confirmation",
+            required=True,
+            min_length=5,
+            max_length=500,
+        )
+
+    @field_validator("approval_reference")
+    @classmethod
+    def validate_approval_reference(cls, value: str | None) -> str | None:
+        if value is None or not value:
+            return value
+        return validate_evidence_reference(
+            value,
+            field_label="Approval reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+        )
 
     @model_validator(mode="after")
     def validate_confirmation_contract(self) -> IpFilingConfirmationTransactionRequest:
@@ -96,6 +178,71 @@ class IpFilingConfirmationTransactionRequest(_IpFilingTransactionRequest):
                 raise ValueError("Acceptance requires an approval evidence reference.")
         elif self.authorized_confirmation is not None:
             raise ValueError("Authorized confirmation is reserved for an accepted filing.")
+        return self
+
+
+class IpFilingTransactionCorrectionRequest(BaseModel):
+    expected_lifecycle_version: int = Field(ge=0)
+    expected_application_version: int = Field(ge=1)
+    external_reference: str = Field(min_length=3, max_length=255)
+    evidence_reference: str = Field(min_length=3, max_length=500)
+    occurred_at: datetime
+    correction_reason: str = Field(min_length=5, max_length=500)
+    details: dict[str, object] | None = None
+
+    @field_validator(
+        "external_reference",
+        "evidence_reference",
+        "correction_reason",
+        mode="before",
+    )
+    @classmethod
+    def strip_correction_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("external_reference")
+    @classmethod
+    def validate_external_reference(cls, value: str) -> str:
+        result = validate_filing_reference(
+            value,
+            field_label="External reference",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("evidence_reference")
+    @classmethod
+    def validate_evidence_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Evidence reference",
+            required=True,
+            min_length=3,
+            max_length=500,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("correction_reason")
+    @classmethod
+    def validate_correction_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Correction reason",
+            required=True,
+            min_length=5,
+            max_length=500,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @model_validator(mode="after")
+    def validate_timestamp(self) -> IpFilingTransactionCorrectionRequest:
+        _validate_filing_timestamp(self.occurred_at)
         return self
 
 
@@ -118,6 +265,9 @@ class IpFilingTransactionRecord(BaseModel):
     details_json: dict[str, object]
     recorded_by_membership_id: str
     created_at: datetime
+    correction_count: int = 0
+    last_corrected_at: datetime | None = None
+    correction_reason: str | None = None
 
 
 class IpFilingTransactionMutationResponse(BaseModel):

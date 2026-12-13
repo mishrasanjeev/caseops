@@ -24,7 +24,7 @@ const SOURCE_FILE = /\.tsx?$/;
 // offender. The IP home docket list states its cap (`has_more`) and links to
 // the full portfolio; it feeds no picker (B4-ADJ-18 moved the Documents
 // "Linked docket" field to IpDocketPicker).
-const ACKNOWLEDGED = ['app/app/ip/page.tsx queryKey: ["ip", "dockets"]'];
+const ACKNOWLEDGED = ['app/app/ip/page.tsx queryKey: ["ip", "dockets", ...portfolioQueryKeySuffix]'];
 
 // The only readers allowed to page dockets themselves. A new paged reader is a
 // new picker or check and must be reviewed for search, totals and states.

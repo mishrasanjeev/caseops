@@ -203,4 +203,93 @@ describe("IpTrademarkCreatePanel", () => {
       expect.objectContaining({ markKind: "device", assetTitle: "Tiger device", markText: "Tiger device" }),
     );
   });
+
+  it("BUG-004 rejects symbol-only, numeric-only text fields and malformed application numbers while accepting valid numeric/Unicode identifiers", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    await fillApplication(user);
+    const submit = screen.getByRole("button", { name: "Create application" });
+    await waitFor(() => expect(submit).toBeEnabled());
+
+    // Symbol-only docket title is rejected inline.
+    const titleInput = screen.getByLabelText("Docket title");
+    await user.clear(titleInput);
+    await user.type(titleInput, "@@@@####");
+    expect(titleInput).toHaveAttribute("aria-invalid", "true");
+    expect(submit).toBeDisabled();
+
+    // Numeric-only applicant is rejected inline.
+    await user.clear(titleInput);
+    await user.type(titleInput, "Aster Filing");
+    const applicantInput = screen.getByLabelText("Applicant");
+    await user.clear(applicantInput);
+    await user.type(applicantInput, "123456789");
+    expect(applicantInput).toHaveAttribute("aria-invalid", "true");
+    expect(submit).toBeDisabled();
+    await user.clear(applicantInput);
+    await user.type(applicantInput, "Aster Applicant LLP");
+
+    // Spaces-only application number is rejected and does NOT open Number source.
+    const appNumInput = screen.getByLabelText("Application number (optional before filing)");
+    await user.type(appNumInput, "   ");
+    expect(appNumInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByLabelText("Number source")).not.toBeInTheDocument();
+    expect(submit).toBeDisabled();
+
+    // Symbol-polluted application number is rejected.
+    await user.clear(appNumInput);
+    await user.type(appNumInput, "@@@123###");
+    expect(appNumInput).toHaveAttribute("aria-invalid", "true");
+    expect(submit).toBeDisabled();
+
+    // Pure numeric trademark application number (valid IP India / USPTO format) is accepted.
+    await user.clear(appNumInput);
+    await user.type(appNumInput, "5432109");
+    expect(appNumInput).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByLabelText("Number source")).toBeInTheDocument();
+    await waitFor(() => expect(submit).toBeEnabled());
+  });
+
+  it("BUG-001 displays duplicate warning on 409 ip_docket_duplicate, clears on edit, and supports confirmDuplicate", async () => {
+    const user = userEvent.setup();
+    createManualTrademarkApplicationMock
+      .mockRejectedValueOnce(
+        new ApiError(409, "A trademark docket with matching particulars already exists.", {
+          code: "ip_docket_duplicate",
+          matching_dockets: [{ id: "docket-existing", title: "Aster filing", primary_identifier: "TM-2026-001" }],
+        }),
+      );
+    const { onCreated } = renderPanel();
+
+    await fillApplication(user);
+    await user.click(screen.getByRole("button", { name: "Create application" }));
+
+    const warning = await screen.findByTestId("ip-tm-duplicate-warning");
+    expect(warning).toHaveAttribute("role", "alert");
+    expect(warning).toHaveTextContent("Aster filing");
+    expect(warning).toHaveTextContent("TM-2026-001");
+
+    // Editing any form field clears the duplicate banner.
+    await user.type(screen.getByLabelText("Docket title"), " v2");
+    expect(screen.queryByTestId("ip-tm-duplicate-warning")).not.toBeInTheDocument();
+
+    // Trigger duplicate again and confirm via "Create duplicate anyway".
+    createManualTrademarkApplicationMock
+      .mockRejectedValueOnce(
+        new ApiError(409, "A trademark docket with matching particulars already exists.", {
+          code: "ip_docket_duplicate",
+          matching_dockets: [{ id: "docket-existing", title: "Aster filing" }],
+        }),
+      )
+      .mockResolvedValueOnce(created);
+    await user.click(screen.getByRole("button", { name: "Create application" }));
+    const warningAgain = await screen.findByTestId("ip-tm-duplicate-warning");
+    await user.click(within(warningAgain).getByRole("button", { name: "Create duplicate anyway" }));
+
+    await waitFor(() => expect(createManualTrademarkApplicationMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ confirmDuplicate: true }),
+    ));
+    expect(onCreated).toHaveBeenCalledWith(created.docket);
+  });
 });

@@ -114,7 +114,7 @@ const ALLOWED: Record<string, Exception> = {
   },
   "app/app/ip/page.tsx::releaseIpIncidentKillSwitch": {
     reason: "Release stays disabled until the incident is resolved and a release reason and evidence reference are typed; it lifts an automation stop with an audited reason and deletes nothing.",
-    evidence: "releaseReason.length < 5",
+    evidence: "releaseReason.trim().length >= 5",
     paths: 1,
   },
   "components/ip/IpDeadlineGovernanceCard.tsx::withdrawIpWorkingCalendar": {

@@ -288,25 +288,37 @@ function GovernanceBody({ data }: { data: IpDeadlineWorkspace }) {
       <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-3">
         <div className="flex min-w-0 flex-col gap-2" data-testid="ip-governance-calendars">
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">Calendar versions</div>
-          {data.calendars.map((row) => <CalendarVersionRow key={row.id} row={row} onSaved={refresh} />)}
-          {data.calendars.length === 0 ? (
+          {data.calendars.length > 0 ? (
+            <div
+              data-testid="ip-governance-calendars-list"
+              className="flex min-w-0 max-h-[24rem] flex-col gap-2 overflow-y-auto overscroll-contain scrollbar-none"
+            >
+              {data.calendars.map((row) => <CalendarVersionRow key={row.id} row={row} onSaved={refresh} />)}
+            </div>
+          ) : (
             <p className="text-sm text-[var(--color-mute)]">No working calendar has been proposed for this workspace yet.</p>
-          ) : null}
+          )}
         </div>
         <div className="flex min-w-0 flex-col gap-2" data-testid="ip-governance-rules">
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">Rule versions</div>
-          {data.rules.map((row) => (
-            <RuleVersionRow
-              key={row.id}
-              row={row}
-              transition={governance.rule_activation}
-              selected={(data.eligible_rule_version_ids ?? []).includes(row.id)}
-              onSaved={refresh}
-            />
-          ))}
-          {data.rules.length === 0 ? (
+          {data.rules.length > 0 ? (
+            <div
+              data-testid="ip-governance-rules-list"
+              className="flex min-w-0 max-h-[24rem] flex-col gap-2 overflow-y-auto overscroll-contain scrollbar-none"
+            >
+              {data.rules.map((row) => (
+                <RuleVersionRow
+                  key={row.id}
+                  row={row}
+                  transition={governance.rule_activation}
+                  selected={(data.eligible_rule_version_ids ?? []).includes(row.id)}
+                  onSaved={refresh}
+                />
+              ))}
+            </div>
+          ) : (
             <p className="text-sm text-[var(--color-mute)]">No deadline rule has been proposed for this workspace yet.</p>
-          ) : null}
+          )}
         </div>
       </div>
 

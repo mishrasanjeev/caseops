@@ -13900,6 +13900,75 @@
       }
     },
     {
+      "id": "ip_filing_transaction_corrections",
+      "table_name": "ip_filing_transaction_corrections",
+      "purpose": "Repository SQL persistence class `ip_filing_transaction_corrections`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "tenant_restricted_legal_content",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "application_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "corrected_by_membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "correction_reason": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(500)",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "details_json": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "JSON",
+          "nullable": false
+        },
+        "docket_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "evidence_reference": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(500)",
+          "nullable": false
+        },
+        "external_reference": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "occurred_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "transaction_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        }
+      }
+    },
+    {
       "id": "ip_filing_transactions",
       "table_name": "ip_filing_transactions",
       "purpose": "Repository SQL persistence class `ip_filing_transactions`; its exact column inventory is intentionally versioned below.",
@@ -35287,12 +35356,12 @@
       }
     }
   ],
-  "schema_fingerprint": "d7862924f57937df36058b1da2196d56a62be08eb5c04e23520cc92c55c11dec",
+  "schema_fingerprint": "320043b75b48f70b8527779443339d0b8d881a5bb1c92b4ced54ef03acc13597",
   "index_inventory": {
-    "orm_index_count": 1605,
-    "orm_index_fingerprint": "c6a670c6321d8240b3e0bf5a969eba741062590963cb301c1f95ecc6f4f29936",
-    "migration_index_count": 1887,
-    "migration_index_fingerprint": "aed629419225812a7a36fa5f0d84ce8cc7316656d6b8cf401a3eddc3ac676fdb",
+    "orm_index_count": 1609,
+    "orm_index_fingerprint": "5598d805b6830328be18087afbbfdec9b8738ae49fa44b0a765b331767b3b583",
+    "migration_index_count": 1891,
+    "migration_index_fingerprint": "506880f84dd2ef4759e7d35b11b3720828a71607136691d67bc67aaa4bc4652b",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

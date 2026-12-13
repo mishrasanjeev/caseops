@@ -20,7 +20,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from secrets import token_hex
 from threading import Lock
@@ -403,6 +403,18 @@ def _validate_row(
             normalized[field] = _parse_date(raw)
         except ValueError:
             warnings.append({"field": field, "code": "invalid_optional_date"})
+    if (
+        normalized.get("application_date")
+        and normalized.get("renewal_due_date")
+        and date.fromisoformat(str(normalized["renewal_due_date"]))
+        < date.fromisoformat(str(normalized["application_date"]))
+    ):
+        errors.append(
+            {
+                "field": "renewal_due_date",
+                "code": "renewal_before_application_date",
+            }
+        )
     for field in METADATA_FIELDS - {"priority_date"}:
         if field in mapped:
             normalized[field] = source_value(mapped[field])

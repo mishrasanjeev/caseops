@@ -1,10 +1,47 @@
 import { z } from "zod";
 
+import {
+  addressTextError,
+  ipIdentifierError,
+  isoJurisdictionCodeError,
+  meaningfulTextError,
+  postalCodeError,
+} from "../field-validation";
 import { apiRequest } from "./client";
 
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const hash = z.string().regex(/^[a-f0-9]{64}$/, "Source content hash is invalid.");
 const text = (max: number) => z.string().min(1).max(max).regex(/\S/)
   .refine((value) => !value.includes("\0"), "Text cannot contain a null character.");
+const meaningfulText = (label: string, minLength: number, maxLength: number) =>
+  z.string().superRefine((value, ctx) => {
+    const error = meaningfulTextError(value, label, { required: true, minLength, maxLength });
+    if (error) ctx.addIssue({ code: "custom", message: error });
+  });
+const optionalMeaningfulText = (label: string, minLength: number, maxLength: number) =>
+  z.string().superRefine((value, ctx) => {
+    const error = meaningfulTextError(value, label, { required: false, minLength, maxLength });
+    if (error) ctx.addIssue({ code: "custom", message: error });
+  });
+const addressLineText = z.string().superRefine((value, ctx) => {
+  const error = addressTextError(value, "Address line", { required: true, maxLength: 255 });
+  if (error) ctx.addIssue({ code: "custom", message: error });
+});
+const identifierText = z.string().superRefine((value, ctx) => {
+  const error = ipIdentifierError(value, "Identifier value", { required: true, minLength: 1, maxLength: 120 });
+  if (error) ctx.addIssue({ code: "custom", message: error });
+});
+const jurisdictionCode = (label = "Jurisdiction code") =>
+  z.string().superRefine((value, ctx) => {
+    if (value !== value.toUpperCase()) {
+      ctx.addIssue({
+        code: "custom",
+        message: `${label} must be an uppercase 2-letter ISO country or WIPO office code (for example IN, US, EP, WO).`,
+      });
+      return;
+    }
+    const error = isoJurisdictionCodeError(value, label, true);
+    if (error) ctx.addIssue({ code: "custom", message: error });
+  });
 const documentSource = z.object({
   kind: z.literal("document_version"), document_id: z.string().uuid(),
   document_version_id: z.string().uuid(), content_sha256: hash,
@@ -15,9 +52,12 @@ const registrySource = z.object({
 }).strict();
 export const patentSourceSchema = z.discriminatedUnion("kind", [documentSource, registrySource]);
 export const patentFamilyFactsSchema = z.object({
-  title: text(255), client_id: z.string().uuid(),
-  disclosure_date: z.string().date(), disclosure_narrative: text(30_000),
-  confidentiality: z.literal("restricted"), source: patentSourceSchema.nullable().optional(),
+  title: meaningfulText("Invention title", 2, 255),
+  client_id: z.string().uuid("Select a valid client."),
+  disclosure_date: z.string().date("Enter a valid disclosure date."),
+  disclosure_narrative: meaningfulText("Invention disclosure", 5, 30_000),
+  confidentiality: z.literal("restricted"),
+  source: patentSourceSchema.nullable().optional(),
 }).strict();
 export const patentFamilySchema = z.object({
   id: z.string().uuid(), docket_id: z.string().uuid(), asset_id: z.string().uuid(),
@@ -79,7 +119,8 @@ export async function correctPatentFamily(family: PatentFamily, facts: PatentFam
     `/api/ip/patents/families/${encodeURIComponent(family.id)}/corrections`, {
       method: "POST", body: {
         expected_version: family.version, expected_lifecycle_version: family.lifecycle_version,
-        reason, facts: patentFamilyFactsSchema.parse(facts),
+        reason: meaningfulText("Correction reason", 8, 1000).parse(reason),
+        facts: patentFamilyFactsSchema.parse(facts),
       },
     },
   ));
@@ -91,22 +132,26 @@ export const patentApplicationKinds = [
 ] as const;
 export const patentIdentifierSchema = z.object({
   identifier_kind: z.enum(["application", "publication", "grant"]),
-  raw_value: text(120), source: patentSourceSchema,
+  raw_value: identifierText, source: patentSourceSchema,
 }).strict();
 export const patentApplicationFactsSchema = z.object({
-  title: text(255), application_kind: z.enum(patentApplicationKinds),
-  jurisdiction: z.string().regex(/^[A-Z]{2}$/), office: text(80),
-  filing_date: z.string().date().nullable(), publication_date: z.string().date().nullable(),
-  identifiers: z.array(patentIdentifierSchema).max(20),
-  source_pending_identifier_allocation: z.boolean(), source: patentSourceSchema,
+  title: meaningfulText("Application title", 2, 255),
+  application_kind: z.enum(patentApplicationKinds),
+  jurisdiction: jurisdictionCode("Jurisdiction code"),
+  office: meaningfulText("Office", 2, 80),
+  filing_date: z.string().date("Enter a valid filing date.").nullable(),
+  publication_date: z.string().date("Enter a valid publication date.").nullable(),
+  identifiers: z.array(patentIdentifierSchema).max(20, "At most 20 identifiers can be recorded."),
+  source_pending_identifier_allocation: z.boolean(),
+  source: patentSourceSchema,
 }).strict().superRefine((facts, context) => {
   if (facts.filing_date && facts.publication_date && facts.publication_date < facts.filing_date) {
-    context.addIssue({ code: "custom", path: ["publication_date"], message: "Publication cannot precede filing." });
+    context.addIssue({ code: "custom", path: ["publication_date"], message: "Recorded publication date cannot be earlier than Recorded filing date." });
   }
   if (facts.source_pending_identifier_allocation && facts.identifiers.some((row) => row.identifier_kind === "application")) {
     context.addIssue({ code: "custom", path: ["identifiers"], message: "An allocated application number cannot also be pending allocation." });
   }
-  if (new Set(facts.identifiers.map((row) => JSON.stringify([row.identifier_kind, row.raw_value]))).size !== facts.identifiers.length) {
+  if (new Set(facts.identifiers.map((row) => JSON.stringify([row.identifier_kind, row.raw_value.trim().toUpperCase()]))).size !== facts.identifiers.length) {
     context.addIssue({ code: "custom", path: ["identifiers"], message: "An identifier fact may appear only once." });
   }
 });
@@ -153,7 +198,9 @@ export async function correctPatentApplication(application: PatentApplication, f
   return patentApplicationSchema.parse(await apiRequest<unknown>(
     `/api/ip/patents/applications/${encodeURIComponent(application.id)}/corrections`, {
       method: "POST", body: { expected_version: application.version,
-        expected_lifecycle_version: application.lifecycle_version, reason, facts: patentApplicationFactsSchema.parse(facts) },
+        expected_lifecycle_version: application.lifecycle_version,
+        reason: meaningfulText("Correction reason", 8, 1000).parse(reason),
+        facts: patentApplicationFactsSchema.parse(facts) },
     },
   ));
 }
@@ -168,22 +215,39 @@ export async function fetchPatentApplicationLifecycleHistory(id: string, cursor?
 
 export const patentPartyRoles = ["inventor", "applicant", "proprietor", "agent", "licensee"] as const;
 export const patentPartyFactSchema = z.object({
-  role: z.enum(patentPartyRoles), name: text(255), client_id: z.string().uuid().nullable(),
+  role: z.enum(patentPartyRoles),
+  name: meaningfulText("Party name", 2, 255),
+  client_id: z.string().uuid("Select a valid client.").nullable(),
   address: z.object({
-    address_lines: z.array(text(255)).min(1).max(5), city: text(120),
-    region: text(120).nullable(), postal_code: text(40).nullable(),
-    country_code: z.string().regex(/^[A-Z]{2}$/),
+    address_lines: z.array(addressLineText).min(1, "At least one address line is required.").max(5, "Address can have at most 5 lines."),
+    city: meaningfulText("City", 2, 120),
+    region: optionalMeaningfulText("State or region", 2, 120).nullable(),
+    postal_code: text(40).nullable(),
+    country_code: jurisdictionCode("Country code"),
   }).strict(),
-  effective_from: z.string().date(), effective_until: z.string().date().nullable(),
+  effective_from: z.string().date("Enter a valid effective start date."),
+  effective_until: z.string().date("Enter a valid effective end date.").nullable(),
   source: patentSourceSchema,
-}).strict().refine((fact) => !fact.effective_until || fact.effective_until >= fact.effective_from, {
-  path: ["effective_until"], message: "The effective end cannot precede the start.",
+}).strict().superRefine((fact, context) => {
+  if (fact.effective_until && fact.effective_until < fact.effective_from) {
+    context.addIssue({
+      code: "custom",
+      path: ["effective_until"],
+      message: "Effective until cannot be earlier than Effective from.",
+    });
+  }
+  if (fact.address.postal_code) {
+    const postalErr = postalCodeError(fact.address.postal_code, fact.address.country_code, "Postal code");
+    if (postalErr) {
+      context.addIssue({ code: "custom", path: ["address", "postal_code"], message: postalErr });
+    }
+  }
 });
 export const patentPartySchema = z.object({
   id: z.string().uuid(), docket_id: z.string().uuid(), sequence: z.number().int().positive(),
   anchor_version: z.number().int().positive(), lifecycle_version: z.number().int().nonnegative(),
   supersedes_party_id: z.string().uuid().nullable(), is_current: z.boolean(),
-  fact: patentPartyFactSchema, reason: text(1000).refine((value) => value.length >= 8),
+  fact: patentPartyFactSchema, reason: meaningfulText("Party change reason", 8, 1000),
   created_at: z.string().datetime({ offset: true }),
 }).strict();
 export const patentPartyPageSchema = z.object({
@@ -212,7 +276,7 @@ export async function createPatentParty(record: PatentFamily | PatentApplication
   const request = z.object({
     expected_version: z.number().int().positive(), expected_lifecycle_version: z.number().int().nonnegative(),
     expected_party_sequence: z.number().int().nonnegative(),
-    fact: patentPartyFactSchema, reason: text(1000).refine((value) => value.length >= 8),
+    fact: patentPartyFactSchema, reason: meaningfulText("Party change reason", 8, 1000),
     supersedes_party_id: z.string().uuid().nullable(),
   }).strict().parse({
     expected_version: record.version, expected_lifecycle_version: record.lifecycle_version,

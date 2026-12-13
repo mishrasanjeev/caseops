@@ -87,11 +87,19 @@ def enable_ip_workspace(client: TestClient, headers: dict[str, str], membership_
     return enabled.json()
 
 
+_DOCKET_SEQ = 0
+
+
 def _create_docket(client: TestClient, headers: dict[str, str]) -> str:
+    global _DOCKET_SEQ
+    _DOCKET_SEQ += 1
+    payload = manual_trademark_payload(number=None)
+    payload["title"] = f"{payload['title']} #{_DOCKET_SEQ}"
+    payload["asset_title"] = f"{payload['asset_title']} {_DOCKET_SEQ}"
     created = client.post(
         "/api/ip/trademark-applications/manual",
         headers=headers,
-        json=manual_trademark_payload(number=None),
+        json=payload,
     )
     assert created.status_code == 201, created.text
     return str(created.json()["docket"]["id"])

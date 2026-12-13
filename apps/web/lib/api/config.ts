@@ -88,6 +88,20 @@ export function apiErrorMessage(err: unknown, fallback: string): string {
   if (isApiErrorShape(err) && err.detail.trim().length > 0) {
     return err.detail;
   }
+  if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues?: unknown }).issues)) {
+    const issues = (err as { issues: Array<{ path?: Array<string | number>; message?: string }> }).issues;
+    const formatted = issues
+      .map((issue) => {
+        const msg = typeof issue?.message === "string" ? issue.message.trim() : "";
+        if (!msg) return "";
+        const field = Array.isArray(issue?.path) && issue.path.length > 0 ? humanizeApiFieldPath(issue.path) : "";
+        return field && !msg.toLowerCase().includes(field.toLowerCase()) ? `${field}: ${msg}` : msg;
+      })
+      .filter(Boolean);
+    if (formatted.length > 0) {
+      return formatted.join(" ");
+    }
+  }
   if (err instanceof Error && err.message && err.message.trim().length > 0) {
     return err.message;
   }

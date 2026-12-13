@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FileText,
   History,
   LoaderCircle,
   Pencil,
@@ -15,7 +16,7 @@ import {
   Upload,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -130,15 +131,64 @@ function statusTone(status: string): "success" | "warning" | "neutral" {
   return "neutral";
 }
 
+type ImportFormat = "xlsx" | "csv";
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+
+function validateImportFile(chosen: File, format: ImportFormat): string | null {
+  const lower = chosen.name.toLowerCase();
+  if (format === "xlsx" && !lower.endsWith(".xlsx")) {
+    return "Invalid file type for Import XLSX. Choose an Excel (.xlsx) workbook.";
+  }
+  if (format === "csv" && !lower.endsWith(".csv")) {
+    return "Invalid file type for Import CSV. Choose a comma-separated (.csv) file.";
+  }
+  if (chosen.size <= 0) {
+    return "The selected file is empty. Choose a non-empty spreadsheet.";
+  }
+  if (chosen.size > MAX_IMPORT_BYTES) {
+    return "File exceeds the 10 MB limit.";
+  }
+  return null;
+}
+
 export default function IpPortfolioImportsPage() {
   const canRead = useCapability("ip:read");
   const canWrite = useCapability("ip:write");
   const canConfigure = useCapability("ip:taxonomy_admin");
   const queryClient = useQueryClient();
+  const xlsxInputRef = useRef<HTMLInputElement>(null);
+  const csvInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [selectedFormat, setSelectedFormat] = useState<ImportFormat | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [preview, setPreview] = useState<IpImportPreview | null>(null);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [downloading, setDownloading] = useState(false);
+
+  const handleFileSelection = (format: ImportFormat, chosen: File | null, inputEl: HTMLInputElement | null) => {
+    setPreview(null);
+    setDecisions({});
+    if (!chosen) {
+      setFile(null);
+      setSelectedFormat(null);
+      setFileError(null);
+      return;
+    }
+    const err = validateImportFile(chosen, format);
+    if (err) {
+      setFile(null);
+      setSelectedFormat(format);
+      setFileError(err);
+      if (inputEl) inputEl.value = "";
+      return;
+    }
+    setFile(chosen);
+    setSelectedFormat(format);
+    setFileError(null);
+    // Clear the sibling input so re-selecting another file always fires onChange.
+    const sibling = format === "xlsx" ? csvInputRef.current : xlsxInputRef.current;
+    if (sibling) sibling.value = "";
+  };
 
   const history = useQuery({
     queryKey: ["ip-portfolio-imports"],
@@ -348,29 +398,76 @@ export default function IpPortfolioImportsPage() {
           <p className="mt-1 text-sm text-[var(--color-mute)]">
             Source columns are optional. Missing facts remain empty; incomplete records stay in draft. Exact duplicates are skipped by default.
           </p>
-          <Label className="mt-4 block" htmlFor="ip-portfolio-import-file">CSV or XLSX file</Label>
-          <Input
+          <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="Import file format">
+            <Button
+              type="button"
+              variant={selectedFormat === "xlsx" && file ? "primary" : "outline"}
+              disabled={!canWrite || pending}
+              onClick={() => xlsxInputRef.current?.click()}
+            >
+              <FileSpreadsheet className="h-4 w-4" aria-hidden /> Import XLSX
+            </Button>
+            <Button
+              type="button"
+              variant={selectedFormat === "csv" && file ? "primary" : "outline"}
+              disabled={!canWrite || pending}
+              onClick={() => csvInputRef.current?.click()}
+            >
+              <FileText className="h-4 w-4" aria-hidden /> Import CSV
+            </Button>
+          </div>
+          <input
+            ref={xlsxInputRef}
+            id="ip-portfolio-import-xlsx"
+            aria-label="Import XLSX file"
+            className="sr-only"
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            disabled={!canWrite || pending}
+            onChange={(event) => handleFileSelection("xlsx", event.target.files?.[0] ?? null, event.target)}
+          />
+          <input
+            ref={csvInputRef}
+            id="ip-portfolio-import-csv"
+            aria-label="Import CSV file"
+            className="sr-only"
+            type="file"
+            accept=".csv,text/csv"
+            disabled={!canWrite || pending}
+            onChange={(event) => handleFileSelection("csv", event.target.files?.[0] ?? null, event.target)}
+          />
+          <input
             id="ip-portfolio-import-file"
-            className="mt-2"
+            aria-label="CSV or XLSX file"
+            className="sr-only"
             type="file"
             accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             disabled={!canWrite || pending}
             onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-              setPreview(null);
-              setDecisions({});
+              const chosen = event.target.files?.[0] ?? null;
+              const inferred: ImportFormat = chosen?.name.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
+              handleFileSelection(inferred, chosen, event.target);
             }}
           />
-          {file ? <p className="mt-2 break-all text-xs text-[var(--color-mute)]">{file.name} · {Math.max(1, Math.ceil(file.size / 1024))} KB</p> : null}
+          {fileError ? (
+            <p role="alert" className="mt-2 break-words text-xs text-[var(--color-danger-600)]">
+              {fileError}
+            </p>
+          ) : null}
+          {file ? (
+            <p className="mt-2 break-all text-xs text-[var(--color-mute)]" data-testid="ip-import-selected-file">
+              {selectedFormat ? `${selectedFormat.toUpperCase()} · ` : ""}{file.name} · {Math.max(1, Math.ceil(file.size / 1024))} KB
+            </p>
+          ) : null}
           <Button
             className="mt-4 w-full"
-            disabled={!canWrite || !file || pending}
+            disabled={!canWrite || !file || Boolean(fileError) || pending}
             onClick={() => file && uploadMutation.mutate(file)}
           >
             {uploadMutation.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
             Validate file
           </Button>
-          <p className="mt-2 text-xs text-[var(--color-mute)]">Maximum 1,000 rows and 10 MB. Uploading does not change the live portfolio.</p>
+          <p className="mt-2 text-xs text-[var(--color-mute)]">Choose Import XLSX (.xlsx) or Import CSV (.csv). Maximum 1,000 rows and 10 MB. Uploading does not change the live portfolio.</p>
           {!canWrite ? <p className="mt-3 text-sm text-[var(--color-danger-600)]">Write permission is required to upload or commit imports.</p> : null}
         </div>
 

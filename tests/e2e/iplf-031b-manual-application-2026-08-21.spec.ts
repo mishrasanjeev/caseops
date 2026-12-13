@@ -151,7 +151,14 @@ async function recordFilingStep(
   const form = filing.getByRole("form", { name: action });
   await expect(form).toBeVisible();
   for (const [label, value] of Object.entries(fields)) {
-    await form.getByLabel(label, { exact: true }).fill(value);
+    const control = form.getByLabel(label, { exact: true });
+    const tagName = await control.evaluate((el) => el.tagName);
+    if (tagName === "SELECT") {
+      await expect(control).toBeEnabled();
+      await control.selectOption(value);
+    } else {
+      await control.fill(value);
+    }
   }
   const posted = page.waitForResponse((response) =>
     /\/filing-transactions\/(preparation|confirmation)$/.test(new URL(response.url()).pathname)
@@ -207,14 +214,49 @@ test("IPLF-031B completes manual identity and duplicate exception paths", async 
     .fill("TM / 2026 / 00421");
   await creationForm.getByLabel("Filing phase").selectOption("draft");
 
-  const createResponse = page.waitForResponse((response) =>
+  const duplicateCheck = page.waitForResponse((response) =>
     response.url().includes("/api/ip/trademark-applications/manual") &&
     response.request().method() === "POST",
   );
   await creationForm.getByRole("button", { name: "Create application" }).click();
+  expect((await duplicateCheck).status()).toBe(409);
+  await expect(creationForm.getByTestId("ip-tm-duplicate-warning")).toBeVisible();
+
+  const createResponse = page.waitForResponse((response) =>
+    response.url().includes("/api/ip/trademark-applications/manual") &&
+    response.request().method() === "POST",
+  );
+  await creationForm.getByRole("button", { name: "Create duplicate anyway" }).click();
   const createdResponse = await createResponse;
   expect(createdResponse.status()).toBe(201);
   const created = await createdResponse.json();
+
+  // BUG-008: Upload a docket document so IpFilingRecord's Evidence dropdown offers it.
+  const uploadDocRes = await api.post(`${apiBaseUrl}/api/ip/documents/upload`, {
+    headers,
+    multipart: {
+      upload: {
+        name: "tm-filing-evidence-receipt.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4\n% IPLF-031B filing evidence\n", "utf-8"),
+      },
+      metadata_json: JSON.stringify({
+        taxonomy_key: "evidence",
+        title: "Filing receipt evidence",
+        confidentiality: "internal",
+        is_privileged: false,
+        links: [{ target_type: "docket", target_id: created.docket.id }],
+      }),
+    },
+  });
+  expect(uploadDocRes.status(), await uploadDocRes.text()).toBe(200);
+  const uploadedDocPayload = await uploadDocRes.json();
+  expect(uploadedDocPayload.document.links).toHaveLength(1);
+  const uploadedDocId = uploadedDocPayload.document.id as string;
+
+  // Reload the created docket so IpFilingRecord's document query reflects the out-of-band upload.
+  await page.goto(`/app/ip?docket=${created.docket.id}`);
+  await page.getByRole("tab", { name: "Overview" }).click();
 
   const identity = page.getByTestId("ip-identity-workspace");
   await expect(identity.getByText("Application no.")).toBeVisible();
@@ -242,18 +284,18 @@ test("IPLF-031B completes manual identity and duplicate exception paths", async 
   await expect(stage).toHaveText("Not yet submitted");
   await recordFilingStep(page, filing, "Record submission", {
     "Office filing reference": "TMR/EFILE/2026/00421",
-    Evidence: "e-filing receipt PDF in matter documents",
+    Evidence: uploadedDocId,
   });
   await expect(stage).toHaveText("Awaiting the office acknowledgement");
   await expect(filing.getByTestId("ip-filing-entry-submitted")).toContainText("TMR/EFILE/2026/00421");
   await recordFilingStep(page, filing, "Record acknowledgement", {
     "Acknowledgement reference": "TMR/ACK/2026/00421",
-    Evidence: "Office acknowledgement email",
+    Evidence: uploadedDocId,
   });
   await expect(stage).toHaveText("Acknowledged; acceptance not yet recorded");
   const accepted = await recordFilingStep(page, filing, "Record acceptance", {
     "Office acceptance reference": "TMR/ACCEPT/2026/00421",
-    Evidence: "Office acceptance notice",
+    Evidence: uploadedDocId,
     "Authorised confirmation": "Accepted by the office on the recorded date.",
     "Filing documents (one per line)": "Filed TM-A form PDF",
     "Fee evidence or no-fee basis (one per line)": "Fee receipt TMR/FEE/00421",

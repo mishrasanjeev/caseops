@@ -168,4 +168,61 @@ describe("Specialist IP typed intake", () => {
     expect(screen.getByLabelText("Title")).toHaveValue("Retained draft");
     expect(mocks.push).not.toHaveBeenCalled();
   });
+
+  it("BUG-007 validates SpecialistLifecycle inputs inline and trims values before preview", async () => {
+    const original = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation((path: string, options?: { method?: string; body?: unknown }) => {
+      if (path.endsWith("/lifecycle/preview")) {
+        return Promise.resolve({
+          docket_id: record.docket_id,
+          from_status: "draft",
+          to_status: "closed",
+          expected_lifecycle_version: 0,
+          impacts: [],
+          blocker_codes: [],
+          requires_exception_acknowledgement: false,
+          reopen_without_child_resurrection: false,
+        });
+      }
+      return original(path, options);
+    });
+
+    mount(<SpecialistDetail recordId={id} />);
+    fireEvent.click(await screen.findByRole("tab", { name: "lifecycle" }));
+
+    const effective = await screen.findByLabelText("Effective date and time");
+    const reason = screen.getByLabelText("Lifecycle reason");
+    const evidence = screen.getByLabelText("Instruction or evidence reference");
+    const previewButton = screen.getByRole("button", { name: "Preview closure" });
+
+    expect(previewButton).toBeDisabled();
+
+    fireEvent.change(reason, { target: { value: "@@@@####" } });
+    expect(reason).toHaveAttribute("aria-invalid", "true");
+    expect(reason).toHaveAccessibleDescription(/must contain letters/i);
+
+    fireEvent.change(evidence, { target: { value: "123456" } });
+    expect(evidence).toHaveAttribute("aria-invalid", "true");
+    expect(evidence).toHaveAccessibleDescription(/must contain at least one letter/i);
+    expect(previewButton).toBeDisabled();
+
+    fireEvent.change(effective, { target: { value: "2026-09-12T09:00" } });
+    fireEvent.change(reason, { target: { value: "  Client closed design record.  " } });
+    fireEvent.change(evidence, { target: { value: "  instruction:design-close-1  " } });
+    expect(previewButton).toBeEnabled();
+
+    fireEvent.click(previewButton);
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith(
+        `/api/ip/dockets/${record.docket_id}/lifecycle/preview`,
+        expect.objectContaining({
+          method: "POST",
+          body: expect.objectContaining({
+            reason: "Client closed design record.",
+            evidence_ref: "instruction:design-close-1",
+          }),
+        }),
+      ),
+    );
+  });
 });

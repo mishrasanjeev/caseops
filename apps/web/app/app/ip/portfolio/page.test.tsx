@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   createExportMock,
+  downloadExportMock,
   fetchFamiliesMock,
   fetchPortfolioMock,
   fetchTrackerMock,
@@ -13,9 +14,13 @@ const {
   listViewsMock,
   previewExportMock,
   retryExportMock,
+  saveBlobMock,
+  toastErrorMock,
+  toastSuccessMock,
   useCapabilityMock,
 } = vi.hoisted(() => ({
   createExportMock: vi.fn(),
+  downloadExportMock: vi.fn(),
   fetchFamiliesMock: vi.fn(),
   fetchPortfolioMock: vi.fn(),
   fetchTrackerMock: vi.fn(),
@@ -23,6 +28,9 @@ const {
   listViewsMock: vi.fn(),
   previewExportMock: vi.fn(),
   retryExportMock: vi.fn(),
+  saveBlobMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
   useCapabilityMock: vi.fn(),
 }));
 
@@ -38,14 +46,18 @@ vi.mock("@/lib/api/endpoints", () => ({
   createIpPortfolioSavedView: vi.fn(),
   updateIpPortfolioSavedView: vi.fn(),
   deleteIpPortfolioSavedView: vi.fn(),
-  downloadIpPortfolioExport: vi.fn(),
+  downloadIpPortfolioExport: downloadExportMock,
 }));
 
 vi.mock("@/lib/capabilities", () => ({
   useCapability: (capability: string) => useCapabilityMock(capability),
 }));
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/lib/download", () => ({
+  saveBlob: saveBlobMock,
+}));
+
+vi.mock("sonner", () => ({ toast: { success: toastSuccessMock, error: toastErrorMock } }));
 
 import IpPortfolioPage from "@/app/app/ip/portfolio/page";
 
@@ -179,6 +191,11 @@ describe("IpPortfolioPage", () => {
     listExportsMock.mockResolvedValue({ jobs: [] });
     createExportMock.mockReset();
     createExportMock.mockResolvedValue({ id: "export-1", status: "pending" });
+    downloadExportMock.mockReset();
+    downloadExportMock.mockResolvedValue(new Blob(["mark\nASTER"], { type: "text/csv" }));
+    saveBlobMock.mockReset();
+    toastSuccessMock.mockReset();
+    toastErrorMock.mockReset();
     previewExportMock.mockReset();
     previewExportMock.mockResolvedValue({
       format: "csv",
@@ -421,5 +438,48 @@ describe("IpPortfolioPage", () => {
     );
     // Page 1 counts bar stays visible even though page 2 returned counts: null.
     expect(screen.getByText("Registry sync unavailable")).toBeInTheDocument();
+  });
+
+  it("BUG-018 auto-downloads newly queued exports once when completed without auto-downloading pre-existing completed exports", async () => {
+    const priorCompleted = {
+      id: "export-prior-1",
+      status: "completed" as const,
+      format: "csv" as const,
+      columns: ["mark"],
+      row_limit: 50000,
+      row_count: 5,
+      size_bytes: 256,
+      error: null,
+      download_ready: true,
+      created_at: "2026-08-20T10:00:00Z",
+      started_at: "2026-08-20T10:00:00Z",
+      completed_at: "2026-08-20T10:00:01Z",
+    };
+    const newCompleted = {
+      ...priorCompleted,
+      id: "export-new-1",
+      row_count: 1,
+    };
+    listExportsMock
+      .mockResolvedValueOnce({ jobs: [priorCompleted] })
+      .mockResolvedValue({ jobs: [newCompleted, priorCompleted] });
+    createExportMock.mockResolvedValue({ id: "export-new-1", status: "pending" });
+
+    render(withClient(<IpPortfolioPage />));
+    await screen.findByRole("heading", { name: "Recent exports" });
+
+    // Pre-existing completed export does NOT auto-download.
+    expect(downloadExportMock).not.toHaveBeenCalled();
+
+    // Queue a new export; when exports refetch shows it completed, it auto-downloads once.
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await screen.findByRole("heading", { name: "Confirm portfolio export" });
+    fireEvent.click(screen.getByRole("button", { name: "Queue export" }));
+
+    await waitFor(() => expect(downloadExportMock).toHaveBeenCalledTimes(1));
+    expect(downloadExportMock).toHaveBeenCalledWith("export-new-1");
+    await waitFor(() => expect(saveBlobMock).toHaveBeenCalledWith(expect.any(Blob), "trademark-portfolio-export-new-1.csv"));
+    expect(toastSuccessMock).toHaveBeenCalledWith("Portfolio export downloaded.");
+    expect(screen.queryByTestId("ip-portfolio-export-pending")).not.toBeInTheDocument();
   });
 });

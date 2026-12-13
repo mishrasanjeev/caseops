@@ -126,4 +126,40 @@ describe("IP15 portfolio date editor and tracker", () => {
     fireEvent.click(button);
     expect(edit).not.toHaveBeenCalled();
   });
+
+  it("BUG-003 blocks saving when Renewal Due Date is earlier than Application Date or reason is non-meaningful", () => {
+    render(wrap(<PortfolioDateEditor row={row} onClose={vi.fn()} />));
+    const appInput = screen.getByLabelText("Application Date");
+    const renewalInput = screen.getByLabelText("Renewal Due Date");
+    expect(renewalInput).toHaveAttribute("min", "2026-01-31");
+
+    fireEvent.change(appInput, { target: { value: "2026-06-15" } });
+    fireEvent.change(renewalInput, { target: { value: "2026-06-01" } });
+    fireEvent.change(screen.getByLabelText("Reason for change"), { target: { value: "Updated from certificate" } });
+
+    expect(renewalInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Renewal due date cannot be earlier than Application date.");
+    expect(screen.getByRole("button", { name: "Save dates" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Save dates" }));
+    expect(updateDates).not.toHaveBeenCalled();
+
+    // Fix date order, then test garbage reason.
+    fireEvent.change(renewalInput, { target: { value: "2028-06-15" } });
+    fireEvent.change(screen.getByLabelText("Reason for change"), { target: { value: "@@@@####" } });
+    expect(screen.getByRole("button", { name: "Save dates" })).toBeDisabled();
+  });
+
+  it("BUG-003 flags inverted filter date ranges in the renewal tracker without querying", () => {
+    render(wrap(
+      <IpPortfolioRenewalTracker
+        dateFilters={{ application_date_from: "2026-10-01", application_date_to: "2026-01-01" }}
+        onDateFiltersChange={vi.fn()}
+        onQueryChange={vi.fn()}
+        onCategoryChange={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    ));
+    expect(screen.getByRole("alert")).toHaveTextContent("Application Date to cannot be earlier than Application Date from.");
+    expect(fetchTracker).not.toHaveBeenCalled();
+  });
 });

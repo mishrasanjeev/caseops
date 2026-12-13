@@ -9,12 +9,13 @@ from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     IpAsset,
+    IpDocketRecord,
     IpIdentifier,
     IpPartyAndRole,
     IpProceeding,
@@ -337,6 +338,164 @@ def create_trademark_application(
     return row, identifier, duplicates
 
 
+def _normalize_duplicate_token(value: str | None) -> str:
+    return " ".join((value or "").strip().split()).casefold()
+
+
+def _find_manual_trademark_duplicates(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: ManualTrademarkApplicationCreateRequest,
+) -> dict[str, str]:
+    """Return active visible ``{docket_id: docket_title}`` duplicates for a manual TM create."""
+
+    from caseops_api.services.matter_access import visible_ip_dockets_filter
+
+    company_id = context.company.id
+    visible = visible_ip_dockets_filter(session, context=context)
+    matches: dict[str, str] = {}
+
+    norm_jurisdiction = _normalize_duplicate_token(payload.jurisdiction)
+    norm_office = _normalize_duplicate_token(payload.office)
+    norm_title = _normalize_duplicate_token(payload.title)
+    norm_asset = _normalize_duplicate_token(payload.asset_title)
+
+    # (a) Active application-number collision scoped by company, office, and jurisdiction
+    if payload.application_number is not None:
+        normalized_number = normalize_ip_identifier(payload.application_number.raw_value)
+        if normalized_number:
+            id_rows = session.execute(
+                select(
+                    IpDocketRecord.id,
+                    IpDocketRecord.title,
+                    IpIdentifier.office,
+                    IpIdentifier.jurisdiction,
+                )
+                .join(
+                    IpDocketRecord,
+                    (IpDocketRecord.id == IpIdentifier.docket_id)
+                    & (IpDocketRecord.company_id == IpIdentifier.company_id),
+                )
+                .where(
+                    IpIdentifier.company_id == company_id,
+                    IpIdentifier.identifier_kind == "application",
+                    IpIdentifier.normalized_value == normalized_number,
+                    IpIdentifier.effective_until.is_(None),
+                    IpIdentifier.superseded_by_identifier_id.is_(None),
+                    IpDocketRecord.is_active.is_(True),
+                    IpDocketRecord.archived_by_matter_disposal.is_(False),
+                    visible,
+                )
+                .order_by(IpDocketRecord.created_at, IpDocketRecord.id)
+            ).all()
+            for docket_id, docket_title, row_office, row_jurisdiction in id_rows:
+                if (
+                    _normalize_duplicate_token(row_office) == norm_office
+                    and _normalize_duplicate_token(row_jurisdiction) == norm_jurisdiction
+                ):
+                    matches.setdefault(str(docket_id), str(docket_title))
+
+    # (b) Identical active docket/asset/application particulars in the same company
+    incoming_classes = sorted({row.class_number for row in payload.particulars.classes})
+    incoming_applicants = sorted(
+        {
+            _normalize_duplicate_token(party.name)
+            for party in payload.particulars.parties
+            if party.role in {"applicant", "owner"} and party.name.strip()
+        }
+    )
+
+    candidate_rows = session.execute(
+        select(
+            IpDocketRecord.id,
+            IpDocketRecord.title,
+            IpDocketRecord.current_version,
+            IpAsset.title,
+            TrademarkApplication.jurisdiction,
+            TrademarkApplication.office,
+        )
+        .join(
+            TrademarkApplication,
+            (TrademarkApplication.docket_id == IpDocketRecord.id)
+            & (TrademarkApplication.company_id == IpDocketRecord.company_id),
+        )
+        .join(
+            IpAsset,
+            (IpAsset.id == TrademarkApplication.asset_id)
+            & (IpAsset.company_id == TrademarkApplication.company_id),
+        )
+        .where(
+            IpDocketRecord.company_id == company_id,
+            IpDocketRecord.is_active.is_(True),
+            IpDocketRecord.archived_by_matter_disposal.is_(False),
+            TrademarkApplication.is_active.is_(True),
+            visible,
+            or_(
+                func.lower(IpAsset.title) == payload.asset_title.strip().lower(),
+                func.lower(IpDocketRecord.title) == payload.title.strip().lower(),
+            ),
+        )
+        .order_by(IpDocketRecord.created_at, IpDocketRecord.id)
+    ).all()
+
+    same_office_candidates = [
+        row
+        for row in candidate_rows
+        if _normalize_duplicate_token(row[4]) == norm_jurisdiction
+        and _normalize_duplicate_token(row[5]) == norm_office
+    ]
+    if same_office_candidates:
+        candidate_docket_ids = list({str(row[0]) for row in same_office_candidates})
+        particular_rows = session.scalars(
+            select(IpTrademarkParticularVersion).where(
+                IpTrademarkParticularVersion.company_id == company_id,
+                IpTrademarkParticularVersion.docket_id.in_(candidate_docket_ids),
+            )
+        ).all()
+        particulars_by_key = {
+            (row.docket_id, row.version): row for row in particular_rows
+        }
+        for (
+            docket_id,
+            docket_title,
+            current_version,
+            asset_title,
+            _cand_jurisdiction,
+            _cand_office,
+        ) in same_office_candidates:
+            cand_title = _normalize_duplicate_token(docket_title)
+            cand_asset = _normalize_duplicate_token(asset_title)
+            if cand_title == norm_title and cand_asset == norm_asset:
+                matches.setdefault(str(docket_id), str(docket_title))
+                continue
+            if cand_asset != norm_asset:
+                continue
+            particulars = particulars_by_key.get((str(docket_id), int(current_version)))
+            if particulars is None:
+                continue
+            cand_classes = sorted(
+                {
+                    int(item["class_number"])
+                    for item in (particulars.classes_json or [])
+                    if isinstance(item, dict) and isinstance(item.get("class_number"), int)
+                }
+            )
+            cand_applicants = sorted(
+                {
+                    _normalize_duplicate_token(str(item.get("name", "")))
+                    for item in (particulars.parties_json or [])
+                    if isinstance(item, dict)
+                    and item.get("role") in {"applicant", "owner"}
+                    and str(item.get("name", "")).strip()
+                }
+            )
+            if cand_classes == incoming_classes and cand_applicants == incoming_applicants:
+                matches.setdefault(str(docket_id), str(docket_title))
+
+    return matches
+
+
 def create_manual_trademark_application(
     session: Session,
     *,
@@ -357,6 +516,31 @@ def create_manual_trademark_application(
         TrademarkApplicationCreateRequest,
     )
     from caseops_api.services.ip_operations import create_ip_docket
+    from caseops_api.services.private_retrieval import lock_private_authority_writer
+
+    # Private events must enter tenant authority before any read or write that
+    # could trigger SQLAlchemy autoflush on a caller's pending session state.
+    with session.no_autoflush:
+        lock_private_authority_writer(session, company_id=context.company.id)
+        if not payload.confirm_duplicate:
+            matching_dockets = _find_manual_trademark_duplicates(
+                session,
+                context=context,
+                payload=payload,
+            )
+            if matching_dockets:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "ip_docket_duplicate",
+                        "message": (
+                            "An active IP docket with identical details already exists. "
+                            "Review the existing docket or confirm duplicate creation."
+                        ),
+                        "matching_docket_ids": list(matching_dockets.keys()),
+                        "matching_titles": list(matching_dockets.values()),
+                    },
+                )
 
     try:
         docket = create_ip_docket(
@@ -367,6 +551,7 @@ def create_manual_trademark_application(
                 matter_id=payload.matter_id,
                 primary_identifier=None,
                 restricted=payload.restricted,
+                confirm_duplicate=payload.confirm_duplicate,
                 particulars=payload.particulars,
             ),
             commit=False,

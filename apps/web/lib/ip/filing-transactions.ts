@@ -227,3 +227,65 @@ export function nowAsLocalDateTime(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
+
+/** Convert an ISO timestamp to a local `datetime-local` input value (YYYY-MM-DDTHH:mm). */
+export function isoToLocalDateTime(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return nowAsLocalDateTime();
+  return nowAsLocalDateTime(parsed);
+}
+
+/** Pre-acceptance transactions may be corrected via the append-only corrections endpoint (BUG-008). */
+export function isCorrectableFilingTransaction(
+  row: Pick<IpFilingTransaction, "transaction_kind">,
+): boolean {
+  return row.transaction_kind !== "accepted";
+}
+
+const RELATED_ORDER_MESSAGE: Record<FilingAction, string> = {
+  submitted: "Submission date cannot be earlier than the previous filing step.",
+  fee_paid: "Payment date cannot be earlier than the office submission date.",
+  acknowledgement_received: "Acknowledgement date cannot be earlier than the office submission date.",
+  defect_recorded: "Defect date cannot be earlier than the related filing step.",
+  rejected: "Rejection date cannot be earlier than the related filing step.",
+  resubmitted: "Resubmission date cannot be earlier than the office defect or rejection date.",
+  accepted: "Acceptance date cannot be earlier than the office acknowledgement date.",
+};
+
+/**
+ * Validate a filing transaction's `occurred_at` local datetime input:
+ * - must be a valid datetime-local value,
+ * - must not be in the future,
+ * - must not precede its related predecessor transaction,
+ * - when correcting an existing transaction, must not follow any dependent child transaction.
+ */
+export function validateFilingOccurredAt(
+  localValue: string,
+  opts: {
+    action: FilingAction;
+    relatedOccurredAt?: string | null;
+    earliestDependentOccurredAt?: string | null;
+    now?: Date;
+  },
+): string | null {
+  const iso = localDateTimeToIso(localValue);
+  if (!iso) return "Enter a valid date and time.";
+  const instant = new Date(iso);
+  const now = opts.now ?? new Date();
+  if (instant.getTime() > now.getTime()) {
+    return "Date and time cannot be in the future.";
+  }
+  if (opts.relatedOccurredAt) {
+    const related = new Date(opts.relatedOccurredAt);
+    if (!Number.isNaN(related.getTime()) && instant.getTime() < related.getTime()) {
+      return RELATED_ORDER_MESSAGE[opts.action];
+    }
+  }
+  if (opts.earliestDependentOccurredAt) {
+    const dependent = new Date(opts.earliestDependentOccurredAt);
+    if (!Number.isNaN(dependent.getTime()) && instant.getTime() > dependent.getTime()) {
+      return "Date and time cannot be later than a subsequent filing transaction that depends on it.";
+    }
+  }
+  return null;
+}

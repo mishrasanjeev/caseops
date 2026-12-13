@@ -26,6 +26,7 @@ from caseops_api.schemas.ip_documents import (
     IpDocumentTaxonomyUpsertRequest,
 )
 from caseops_api.services.audit import record_audit, record_from_context
+from caseops_api.services.field_validation import has_letter
 from caseops_api.services.session_context import SessionContext
 
 # The one source of truth for the IP document taxonomy version. Workspace
@@ -345,8 +346,16 @@ def upsert_ip_document_taxonomy_entry(
     aliases_by_normalized: dict[str, str] = {}
     for alias in requested_aliases:
         normalized = _normalize_alias(alias)
-        if not normalized:
-            raise HTTPException(status_code=422, detail="Aliases must contain a letter or number.")
+        if not normalized or not has_letter(normalized):
+            raise HTTPException(
+                status_code=422,
+                detail="Aliases must contain at least one letter.",
+            )
+        if len(alias) > 160 or len(normalized) > 160:
+            raise HTTPException(
+                status_code=422,
+                detail="Aliases must be at most 160 characters.",
+            )
         aliases_by_normalized.setdefault(normalized, alias)
     collision = session.scalar(
         select(IpDocumentTaxonomyAlias).where(

@@ -228,3 +228,178 @@ export function validCalendarDateError(
   }
   return null;
 }
+
+const DISALLOWED_IP_ID_RE = /[@#$%!*?^~;<>{}\[\]|\\"'`=+,]/;
+const REPEATED_GARBAGE_RE = /[@#$%!*?]{2,}/;
+const ISO_CURRENCY_RE = /^[A-Z]{3}$/;
+const POSITIVE_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+
+export const VALID_IP_JURISDICTION_CODES = new Set([
+  "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO", "AQ", "AR", "AS", "AT", "AU", "AW", "AX",
+  "AZ", "BA", "BB", "BD", "BE", "BF", "BG", "BH", "BI", "BJ", "BL", "BM", "BN", "BO", "BQ",
+  "BR", "BS", "BT", "BV", "BW", "BY", "BZ", "CA", "CC", "CD", "CF", "CG", "CH", "CI", "CK",
+  "CL", "CM", "CN", "CO", "CR", "CU", "CV", "CW", "CX", "CY", "CZ", "DE", "DJ", "DK", "DM",
+  "DO", "DZ", "EC", "EE", "EG", "EH", "ER", "ES", "ET", "FI", "FJ", "FK", "FM", "FO", "FR",
+  "GA", "GB", "GD", "GE", "GF", "GG", "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GS",
+  "GT", "GU", "GW", "GY", "HK", "HM", "HN", "HR", "HT", "HU", "ID", "IE", "IL", "IM", "IN",
+  "IO", "IQ", "IR", "IS", "IT", "JE", "JM", "JO", "JP", "KE", "KG", "KH", "KI", "KM", "KN",
+  "KP", "KR", "KW", "KY", "KZ", "LA", "LB", "LC", "LI", "LK", "LR", "LS", "LT", "LU", "LV",
+  "LY", "MA", "MC", "MD", "ME", "MF", "MG", "MH", "MK", "ML", "MM", "MN", "MO", "MP", "MQ",
+  "MR", "MS", "MT", "MU", "MV", "MW", "MX", "MY", "MZ", "NA", "NC", "NE", "NF", "NG", "NI",
+  "NL", "NO", "NP", "NR", "NU", "NZ", "OM", "PA", "PE", "PF", "PG", "PH", "PK", "PL", "PM",
+  "PN", "PR", "PS", "PT", "PW", "PY", "QA", "RE", "RO", "RS", "RU", "RW", "SA", "SB", "SC",
+  "SD", "SE", "SG", "SH", "SI", "SJ", "SK", "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SV",
+  "SX", "SY", "SZ", "TC", "TD", "TF", "TG", "TH", "TJ", "TK", "TL", "TM", "TN", "TO", "TR",
+  "TT", "TV", "TW", "TZ", "UA", "UG", "UM", "US", "UY", "UZ", "VA", "VC", "VE", "VG", "VI",
+  "VN", "VU", "WF", "WS", "YE", "YT", "ZA", "ZM", "ZW",
+  "AP", "BX", "EA", "EM", "EP", "EU", "GC", "IB", "OA", "QZ", "WO", "XN", "XV",
+]);
+
+export function ipIdentifierError(
+  value: string | null | undefined,
+  label = "Identifier",
+  opts: { required?: boolean; minLength?: number; maxLength?: number } = {},
+): string | null {
+  const { required = false, minLength = 1, maxLength = 120 } = opts;
+  const raw = value ?? "";
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    if (required || raw.length > 0) {
+      return `${label} cannot be blank or spaces only.`;
+    }
+    return null;
+  }
+  if (CONTROL_CHAR_RE.test(trimmed)) return `${label} contains unsupported control characters.`;
+  if (trimmed.length < minLength) return `${label} must be at least ${minLength} characters.`;
+  if (trimmed.length > maxLength) return `${label} must be at most ${maxLength} characters.`;
+  if (DISALLOWED_IP_ID_RE.test(trimmed)) {
+    return `${label} contains unsupported special characters; use letters, numbers, spaces, or separators (-, /, ., _, :).`;
+  }
+  if (!ALNUM_RE.test(trimmed)) {
+    return `${label} must contain at least one Unicode letter or number.`;
+  }
+  return null;
+}
+
+export function filingReferenceError(
+  value: string | null | undefined,
+  label = "Reference",
+  opts: { required?: boolean; minLength?: number; maxLength?: number } = {},
+): string | null {
+  const { required = true, minLength = 3, maxLength = 255 } = opts;
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return required ? `${label} is required.` : null;
+  if (CONTROL_CHAR_RE.test(trimmed)) return `${label} contains unsupported control characters.`;
+  if (trimmed.length < minLength) return `${label} must be at least ${minLength} characters.`;
+  if (trimmed.length > maxLength) return `${label} must be at most ${maxLength} characters.`;
+  if (DISALLOWED_IP_ID_RE.test(trimmed)) {
+    return `${label} contains unsupported special characters; use letters, numbers, and standard separators (-, /, ., _, :).`;
+  }
+  if (!LETTER_RE.test(trimmed)) {
+    return `${label} must include at least one letter and cannot be only numbers or special characters.`;
+  }
+  return null;
+}
+
+export function evidenceReferenceError(
+  value: string | null | undefined,
+  label = "Evidence reference",
+  opts: { required?: boolean; minLength?: number; maxLength?: number; requireLetter?: boolean } = {},
+): string | null {
+  const { required = true, minLength = 2, maxLength = 500, requireLetter = false } = opts;
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return required ? `${label} is required.` : null;
+  if (CONTROL_CHAR_RE.test(trimmed)) return `${label} contains unsupported control characters.`;
+  if (trimmed.length < minLength) return `${label} must be at least ${minLength} characters.`;
+  if (trimmed.length > maxLength) return `${label} must be at most ${maxLength} characters.`;
+  if (!ALNUM_RE.test(trimmed)) return `${label} cannot contain only special characters.`;
+  if (REPEATED_GARBAGE_RE.test(trimmed)) {
+    return `${label} contains unsupported repeated special characters.`;
+  }
+  if (requireLetter && !LETTER_RE.test(trimmed)) {
+    return `${label} must contain at least one letter and cannot be only numbers or special characters.`;
+  }
+  return null;
+}
+
+export function positiveDecimalAmountError(
+  value: string | null | undefined,
+  label = "Amount",
+  opts: { required?: boolean; maxDecimals?: number } = {},
+): string | null {
+  const { required = true, maxDecimals } = opts;
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return required ? `${label} is required.` : null;
+  if (!POSITIVE_DECIMAL_RE.test(trimmed)) {
+    return `${label} must be a positive number.`;
+  }
+  if (maxDecimals !== undefined) {
+    const dot = trimmed.indexOf(".");
+    if (dot !== -1 && trimmed.length - dot - 1 > maxDecimals) {
+      return `${label} can have at most ${maxDecimals} decimal places.`;
+    }
+  }
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num <= 0) {
+    return `${label} must be greater than zero.`;
+  }
+  return null;
+}
+
+export function isoCurrencyCodeError(
+  value: string | null | undefined,
+  label = "Currency",
+  required = true,
+): string | null {
+  const trimmed = (value ?? "").trim().toUpperCase();
+  if (!trimmed) return required ? `${label} is required.` : null;
+  if (!ISO_CURRENCY_RE.test(trimmed)) {
+    return `${label} must be a 3-letter ISO currency code (e.g. INR, USD).`;
+  }
+  return null;
+}
+
+export function isoJurisdictionCodeError(
+  value: string | null | undefined,
+  label = "Jurisdiction code",
+  required = true,
+): string | null {
+  const trimmed = (value ?? "").trim().toUpperCase();
+  if (!trimmed) return required ? `${label} is required.` : null;
+  if (!VALID_IP_JURISDICTION_CODES.has(trimmed)) {
+    return `${label} must be a valid 2-letter ISO country or WIPO office code (for example IN, US, EP, WO).`;
+  }
+  return null;
+}
+
+export function dateOrderError(
+  earlierDate: string | null | undefined,
+  laterDate: string | null | undefined,
+  earlierLabel: string,
+  laterLabel: string,
+): string | null {
+  const first = (earlierDate ?? "").trim();
+  const second = (laterDate ?? "").trim();
+  if (!first || !second) return null;
+  if (validCalendarDateError(first, earlierLabel) || validCalendarDateError(second, laterLabel)) {
+    return null;
+  }
+  if (second < first) {
+    return `${laterLabel} cannot be earlier than ${earlierLabel}.`;
+  }
+  return null;
+}
+
+export function datetimeLocalError(
+  value: string | null | undefined,
+  label = "Date and time",
+  opts: { required?: boolean } = {},
+): string | null {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return opts.required ? `${label} is required.` : null;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return `Enter a valid ${label.toLowerCase()}.`;
+  }
+  return null;
+}

@@ -176,6 +176,8 @@ export function WorkspaceSearch() {
   const router = useRouter();
   const pathname = usePathname();
   const listId = `workspace-search${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const containerRef = useRef<HTMLFormElement>(null);
+  const pointerInsideRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
@@ -464,6 +466,30 @@ export function WorkspaceSearch() {
   }, [pickedShown, listId]);
 
   useEffect(() => {
+    if (!open) {
+      pointerInsideRef.current = false;
+      return;
+    }
+    function handlePointerDown(event: PointerEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        pointerInsideRef.current = false;
+        setOpen(false);
+      }
+    }
+    function handlePointerEnd() {
+      pointerInsideRef.current = false;
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+    };
+  }, [open]);
+
+  useEffect(() => {
     if (/Mac|iPhone|iPad/.test(window.navigator.platform)) setShortcut("⌘K");
     function onKeyDown(event: globalThis.KeyboardEvent) {
       // Autofill can send a keydown with no key at all.
@@ -550,12 +576,22 @@ export function WorkspaceSearch() {
 
   return (
     <form
+      ref={containerRef}
       onSubmit={handleSubmit}
       className="flex-1 max-w-md md:relative"
       role="search"
       aria-label="Workspace search"
+      onPointerDownCapture={() => {
+        pointerInsideRef.current = true;
+      }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+        if (pointerInsideRef.current) return;
+        if (
+          event.relatedTarget !== null &&
+          !event.currentTarget.contains(event.relatedTarget as Node)
+        ) {
+          setOpen(false);
+        }
       }}
     >
       <div className="relative">
@@ -600,9 +636,8 @@ export function WorkspaceSearch() {
           data-testid="workspace-search-results"
           data-query={query}
           aria-busy={loading}
-          // Clicking a result must not blur the box before the click lands.
-          onMouseDown={(event) => event.preventDefault()}
-          className="absolute inset-x-3 top-full z-40 max-h-[45vh] overflow-y-auto rounded-lg border border-[var(--color-line)] bg-white p-1 shadow-[var(--shadow-raised)] md:inset-x-auto md:left-0 md:mt-1 md:max-h-[70vh] md:w-[30rem] md:max-w-[calc(100vw-20rem)]"
+          tabIndex={-1}
+          className="absolute inset-x-3 top-full z-40 max-h-[45vh] overflow-y-auto rounded-lg border border-[var(--color-line)] bg-white p-1 shadow-[var(--shadow-raised)] focus:outline-none md:inset-x-auto md:left-0 md:mt-1 md:max-h-[70vh] md:w-[30rem] md:max-w-[calc(100vw-20rem)]"
         >
           <div id={listId} role="listbox" aria-label="Search results">
             {GROUPS.map((group) => {

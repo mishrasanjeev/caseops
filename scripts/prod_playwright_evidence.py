@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 890, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 873, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 896, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 879, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -452,6 +452,23 @@ BUGS6_DEC10_MOBILE_CASES = (
     (BUGS6_DEC10_OC_TEAMS_FILE,
      "Team Management Create Team Name/Slug/Duplicate validations, Team Details 6 tabs, Bulk Assign Matters, MatterTeamPicker immediate update without refresh, and Employee directory teams view [mobile]"),
 )
+# Bugs (7) IP validation, UX, filing corrections, access edits, and patent workflows (13 Dec 2026).
+BUGS7_DEC13_TRADEMARK_FILE = "bugs7-2026-12-13-trademark-and-portfolio.spec.ts"
+BUGS7_DEC13_PATENTS_FILE = "bugs7-2026-12-13-patents.spec.ts"
+BUGS7_DEC13_DESKTOP_CASES = (
+    (BUGS7_DEC13_PATENTS_FILE,
+     "Patent disclosure validation and duplicate refusal, empty application source guidance, document and taxonomy alias validation, and uploaded source version availability"),
+    (BUGS7_DEC13_PATENTS_FILE,
+     "Patent application field and duplicate identifier validation, party fact validation, and lifecycle preview validation"),
+    (BUGS7_DEC13_TRADEMARK_FILE,
+     "Sidebar brand mark stays in app, Nice class picker scrolls cleanly, trademark identifier validation and duplicate override work, and portfolio search filters dockets"),
+    (BUGS7_DEC13_TRADEMARK_FILE,
+     "IP document upload validation, bulk classification preview, filing record document dropdown and transaction corrections, and lifecycle validation"),
+    (BUGS7_DEC13_TRADEMARK_FILE,
+     "Matter evidence unlinked rejection, physical hearing link hiding, compact calendar versions, title obligation and cost validation, incident switching, and access grant editing"),
+    (BUGS7_DEC13_TRADEMARK_FILE,
+     "Portfolio renewal date ordering validation, automatic export download, and separate XLSX and CSV portfolio imports"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -843,6 +860,8 @@ APP_REQUIRED_CASES = (
     # Bugs (6) + OC + Teams + Shepard's Dec10.
     *(("app-chromium", file, (file, title)) for file, title in BUGS6_DEC10_DESKTOP_CASES),
     *(("app-mobile", file, (file, title)) for file, title in BUGS6_DEC10_MOBILE_CASES),
+    # Bugs (7) IP validation, UX, filing corrections, access edits, and patents Dec13.
+    *(("app-chromium", file, (file, title)) for file, title in BUGS7_DEC13_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

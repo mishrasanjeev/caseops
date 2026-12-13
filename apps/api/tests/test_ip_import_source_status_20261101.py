@@ -251,11 +251,15 @@ def test_two_path_parity_with_the_interactive_create_command(client: TestClient)
     manual = "/api/ip/trademark-applications/manual"
     for phase, number in (("filed", "TM/PARITY/1"), ("pre_filing", None)):
         payload = manual_payload(number=number)
+        payload["title"] = f"Aster manual filing {phase}"
+        payload["asset_title"] = f"ASTER {phase}"
         payload["filing_phase"] = phase
         created = client.post(manual, headers=headers, json=payload)
         assert created.status_code == 201, created.text
         assert created.json()["application"]["filing_phase"] == phase
     refused = manual_payload(number=None)
+    refused["title"] = "Aster manual filing refused"
+    refused["asset_title"] = "ASTER REFUSED"
     refused["filing_phase"] = "filed"
     interactive = client.post(manual, headers=headers, json=refused)
     assert interactive.status_code == 409, interactive.text

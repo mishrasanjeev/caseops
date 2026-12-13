@@ -43,6 +43,25 @@ def update_portfolio_dates(
             )
         )
         before = current_dates(session, version=version, docket_id=docket.id)
+        effective_application_date = (
+            payload.application_date
+            if "application_date" in payload.model_fields_set
+            else before["source_application_on"]
+        )
+        effective_renewal_due_date = (
+            payload.renewal_due_date
+            if "renewal_due_date" in payload.model_fields_set
+            else before["source_renewal_due_on"]
+        )
+        if (
+            effective_application_date is not None
+            and effective_renewal_due_date is not None
+            and effective_renewal_due_date < effective_application_date
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Renewal due date cannot be earlier than the application date.",
+            )
         representation = deepcopy(version.representation_json)
         corrections = representation.get("portfolio_dates")
         corrections = deepcopy(corrections) if isinstance(corrections, dict) else {}

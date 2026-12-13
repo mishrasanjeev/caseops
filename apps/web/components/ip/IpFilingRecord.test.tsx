@@ -5,8 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   readiness: vi.fn(),
   list: vi.fn(),
+  documents: vi.fn(),
   prepare: vi.fn(),
   confirm: vi.fn(),
+  correct: vi.fn(),
   phase: vi.fn(),
 }));
 
@@ -14,8 +16,10 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api/endpoints", () => ({
   fetchIpWorkspaceReadiness: mocks.readiness,
   fetchIpFilingTransactions: mocks.list,
+  fetchIpDocumentsForDocket: mocks.documents,
   recordIpFilingPreparation: mocks.prepare,
   recordIpFilingConfirmation: mocks.confirm,
+  correctIpFilingTransaction: mocks.correct,
   updateTrademarkApplicationPhase: mocks.phase,
 }));
 
@@ -135,10 +139,46 @@ function fill(scope: HTMLElement, label: string, value: string) {
   fireEvent.change(within(scope).getByLabelText(label), { target: { value } });
 }
 
+const docketDoc = {
+  id: "doc-receipt-1",
+  taxonomy_key: "filing_receipt",
+  taxonomy_label: "Filing receipt",
+  title: "E-filing receipt",
+  confidentiality: "internal" as const,
+  is_privileged: false,
+  current_version: 1,
+  created_by_membership_id: "member",
+  created_at: "2026-12-01T00:00:00Z",
+  updated_at: "2026-12-01T00:00:00Z",
+  links: [],
+  retirement: null,
+  versions: [{
+    id: "ver-receipt-1",
+    version: 1,
+    original_filename: "receipt.pdf",
+    display_name: "ACME_Trademark_ASTER_receipt_2026-12-01_1.pdf",
+    content_type: "application/pdf",
+    size_bytes: 1200,
+    sha256_hex: "a".repeat(64),
+    processing_status: "indexed",
+    extracted_char_count: 100,
+    extraction_error: null,
+    ocr_quality_score: 0.98,
+    low_ocr_quality: false,
+    ai_eligible: true,
+    state: "draft" as const,
+    uploaded_by_membership_id: "member",
+    locked_by_membership_id: null,
+    locked_at: null,
+    created_at: "2026-12-01T00:00:00Z",
+  }],
+};
+
 beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.readiness.mockResolvedValue(readiness());
   mocks.list.mockResolvedValue({ application_id: "app-1", transactions: [] });
+  mocks.documents.mockResolvedValue({ items: [docketDoc], total: 1 });
 });
 
 describe("IpFilingRecord (IPLF-039I, UJ-32)", () => {
@@ -165,7 +205,8 @@ describe("IpFilingRecord (IPLF-039I, UJ-32)", () => {
     const submit = within(form).getByRole("button", { name: "Record submission" });
     expect(submit).toBeDisabled();
     fill(form, "Office filing reference", "TMR/EFILE/1");
-    fill(form, "Evidence", "e-filing receipt");
+    await waitFor(() => expect(within(form).getByLabelText("Evidence")).toBeEnabled());
+    fill(form, "Evidence", "doc-receipt-1");
     fill(form, "Submitted on", "2026-12-01T11:00");
     expect(submit).toBeEnabled();
     fireEvent.click(submit);
@@ -179,7 +220,7 @@ describe("IpFilingRecord (IPLF-039I, UJ-32)", () => {
       attemptKey: "attempt-1",
       relatedTransactionId: null,
       externalReference: "TMR/EFILE/1",
-      evidenceReference: "e-filing receipt",
+      evidenceReference: "doc-receipt-1",
       occurredAt: new Date("2026-12-01T11:00").toISOString(),
     });
     expect(sent.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
@@ -213,7 +254,8 @@ describe("IpFilingRecord (IPLF-039I, UJ-32)", () => {
     const form = await findByRole("form", { name: "Record acceptance" });
     expect(within(form).getByLabelText("Form version (one per line)")).toHaveValue("TM-A 2026.1");
     fill(form, "Office acceptance reference", "TMR/ACCEPT/1");
-    fill(form, "Evidence", "Acceptance notice");
+    await waitFor(() => expect(within(form).getByLabelText("Evidence")).toBeEnabled());
+    fill(form, "Evidence", "doc-receipt-1");
     fill(form, "Authorised confirmation", "Accepted by the office.");
     fill(form, "Filing documents (one per line)", "Filed form PDF\nClass schedule");
     fill(form, "Fee evidence or no-fee basis (one per line)", "Fee receipt 9");
@@ -261,9 +303,10 @@ describe("IpFilingRecord (IPLF-039I, UJ-32)", () => {
     const form = await findByRole("form", { name: "Record acceptance" });
     expect(within(form).getByText(/TM\/2026\/00421/)).toBeInTheDocument();
     expect(within(form).queryByRole("checkbox")).toBeNull();
+    await waitFor(() => expect(within(form).getByLabelText("Evidence")).toBeEnabled());
     for (const [label, value] of [
       ["Office acceptance reference", "TMR/ACCEPT/2"],
-      ["Evidence", "Acceptance notice"],
+      ["Evidence", "doc-receipt-1"],
       ["Authorised confirmation", "Accepted by the office."],
       ["Filing documents (one per line)", "Filed form PDF"],
       ["Fee evidence or no-fee basis (one per line)", "No fee: govt exemption 4"],
@@ -373,5 +416,63 @@ describe("IpFilingRecord (IPLF-039I, UJ-32)", () => {
     await waitFor(() => expect(view.queryByRole("form")).toBeNull());
     expect(view.queryAllByRole("button")).toHaveLength(0);
     expect(mocks.prepare).not.toHaveBeenCalled();
+  });
+
+  it("BUG-008 explains when no docket documents exist, validates references & chronological timestamps, and corrects pre-acceptance transactions via the pencil button", async () => {
+    mocks.documents.mockResolvedValueOnce({ items: [], total: 0 });
+    const submitted = { ...tx("submitted"), occurred_at: "2026-12-05T10:00:00Z", evidence_reference: "doc-receipt-1" };
+    mocks.list.mockResolvedValue({ application_id: "app-1", transactions: [submitted] });
+    const first = renderRecord();
+
+    fireEvent.click(await first.findByRole("button", { name: "Record fee payment" }));
+    const emptyForm = await first.findByRole("form", { name: "Record fee payment" });
+    expect(
+      await within(emptyForm).findByText(
+        "No documents uploaded to this trademark docket yet. Upload a document in the Documents tab to attach evidence.",
+      ),
+    ).toBeVisible();
+    expect(within(emptyForm).getByLabelText("Evidence")).toBeDisabled();
+
+    // Invalid reference and payment earlier than submission are rejected inline.
+    fill(emptyForm, "Payment reference", "@@@@####");
+    expect(within(emptyForm).getByLabelText("Payment reference")).toHaveAttribute("aria-invalid", "true");
+    fill(emptyForm, "Payment reference", "123456789");
+    expect(within(emptyForm).getByLabelText("Payment reference")).toHaveAttribute("aria-invalid", "true");
+    fill(emptyForm, "Payment reference", "TM-MUM-2026-008451");
+    expect(within(emptyForm).getByLabelText("Payment reference")).not.toHaveAttribute("aria-invalid");
+    fill(emptyForm, "Paid on", "2026-12-04T09:00");
+    expect(within(emptyForm).getByRole("alert")).toHaveTextContent(
+      "Payment date cannot be earlier than the office submission date.",
+    );
+    expect(within(emptyForm).getByRole("button", { name: "Record fee payment" })).toBeDisabled();
+    first.unmount();
+
+    // Now render with an uploaded document and test editing the recorded submission transaction.
+    mocks.documents.mockResolvedValue({ items: [docketDoc], total: 1 });
+    const editedSubmitted = { ...submitted, external_reference: "TM-MUM-2026-008451", correction_count: 1, correction_reason: "Fixed office receipt typo" };
+    mocks.correct.mockResolvedValue({ application: application(), transaction: editedSubmitted, event: null, idempotent_replay: false });
+    const second = renderRecord();
+
+    const entry = await second.findByTestId("ip-filing-entry-submitted");
+    // Ledger displays date AND time.
+    expect(entry.querySelector("time")?.textContent).toMatch(/\d{2}:\d{2}/);
+
+    fireEvent.click(within(entry).getByRole("button", { name: "Edit submitted to the office transaction" }));
+    const editForm = await second.findByTestId(`ip-filing-edit-form-${submitted.id}`);
+    fill(editForm, "Office filing reference", "TM-MUM-2026-008451");
+    fill(editForm, "Correction reason", "Fixed office receipt typo");
+    const saveBtn = within(editForm).getByRole("button", { name: "Save correction" });
+    expect(saveBtn).toBeEnabled();
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => expect(mocks.correct).toHaveBeenCalledWith(expect.objectContaining({
+      applicationId: "app-1",
+      transactionId: submitted.id,
+      lifecycleVersion: 4,
+      applicationVersion: 3,
+      externalReference: "TM-MUM-2026-008451",
+      evidenceReference: "doc-receipt-1",
+      correctionReason: "Fixed office receipt typo",
+    })));
   });
 });

@@ -24,6 +24,7 @@ from caseops_api.db.models import (
     IpDocketEvent,
     IpDocketRecord,
     IpFilingTransaction,
+    IpFilingTransactionCorrection,
     IpForeignAssociateInstruction,
     IpIdentifier,
     IpProceeding,
@@ -45,6 +46,8 @@ from caseops_api.db.models import (
 from caseops_api.schemas.ip_filing import (
     IpFilingConfirmationTransactionRequest,
     IpFilingPreparationTransactionRequest,
+    IpFilingTransactionCorrectionRequest,
+    IpFilingTransactionRecord,
 )
 from caseops_api.schemas.ip_lifecycle import (
     IpChecklistItem,
@@ -1025,6 +1028,72 @@ def _filing_transaction(
     return row
 
 
+def _load_filing_corrections_by_transaction(
+    session: Session,
+    *,
+    company_id: str,
+    transaction_ids: list[str],
+) -> dict[str, list[IpFilingTransactionCorrection]]:
+    if not transaction_ids:
+        return {}
+    rows = session.scalars(
+        select(IpFilingTransactionCorrection)
+        .where(
+            IpFilingTransactionCorrection.company_id == company_id,
+            IpFilingTransactionCorrection.transaction_id.in_(transaction_ids),
+        )
+        .order_by(
+            IpFilingTransactionCorrection.created_at.asc(),
+            IpFilingTransactionCorrection.id.asc(),
+        )
+    ).all()
+    grouped: dict[str, list[IpFilingTransactionCorrection]] = {}
+    for row in rows:
+        grouped.setdefault(row.transaction_id, []).append(row)
+    return grouped
+
+
+def _serialize_filing_transaction(
+    row: IpFilingTransaction,
+    corrections: list[IpFilingTransactionCorrection],
+) -> IpFilingTransactionRecord:
+    record = IpFilingTransactionRecord.model_validate(row)
+    if not corrections:
+        return record
+    latest = corrections[-1]
+    return record.model_copy(
+        update={
+            "external_reference": latest.external_reference,
+            "evidence_reference": latest.evidence_reference,
+            "occurred_at": latest.occurred_at,
+            "correction_count": len(corrections),
+            "last_corrected_at": latest.created_at,
+            "correction_reason": latest.correction_reason,
+        }
+    )
+
+
+def _effective_transaction_occurred_at(
+    session: Session,
+    *,
+    company_id: str,
+    txn: IpFilingTransaction,
+) -> datetime:
+    latest_occurred = session.scalar(
+        select(IpFilingTransactionCorrection.occurred_at)
+        .where(
+            IpFilingTransactionCorrection.company_id == company_id,
+            IpFilingTransactionCorrection.transaction_id == txn.id,
+        )
+        .order_by(
+            IpFilingTransactionCorrection.created_at.desc(),
+            IpFilingTransactionCorrection.id.desc(),
+        )
+        .limit(1)
+    )
+    return _as_utc(latest_occurred if latest_occurred is not None else txn.occurred_at)
+
+
 def _validate_filing_transaction_chain(
     session: Session,
     *,
@@ -1054,17 +1123,73 @@ def _validate_filing_transaction_chain(
             )
         return None
     if kind == "fee_paid" and related is None:
+        attempt_submission = session.scalar(
+            select(IpFilingTransaction).where(
+                IpFilingTransaction.company_id == application.company_id,
+                IpFilingTransaction.application_id == application.id,
+                IpFilingTransaction.attempt_key == payload.attempt_key,
+                IpFilingTransaction.transaction_kind.in_(("submitted", "resubmitted")),
+            )
+        )
+        if attempt_submission is not None:
+            submission_time = _effective_transaction_occurred_at(
+                session,
+                company_id=application.company_id,
+                txn=attempt_submission,
+            )
+            if _as_utc(payload.occurred_at) < submission_time:
+                raise _filing_problem(
+                    "ip_filing_transaction_time_invalid",
+                    "Fee payment cannot predate the submission in the same filing attempt.",
+                )
         return None
     if related is None or related.transaction_kind not in allowed_related_kinds[kind]:
         raise _filing_problem(
             "ip_filing_transaction_order_invalid",
             f"{kind.replace('_', ' ')} does not follow the referenced filing transaction.",
         )
-    if _as_utc(payload.occurred_at) < _as_utc(related.occurred_at):
+    related_time = _effective_transaction_occurred_at(
+        session,
+        company_id=application.company_id,
+        txn=related,
+    )
+    if _as_utc(payload.occurred_at) < related_time:
         raise _filing_problem(
             "ip_filing_transaction_time_invalid",
             "A filing transaction cannot predate the transaction it references.",
         )
+    if kind == "defect_recorded":
+        attempt_rows = list(
+            session.scalars(
+                select(IpFilingTransaction).where(
+                    IpFilingTransaction.company_id == application.company_id,
+                    IpFilingTransaction.application_id == application.id,
+                    IpFilingTransaction.attempt_key == payload.attempt_key,
+                    IpFilingTransaction.transaction_kind.in_(
+                        ("submitted", "resubmitted", "acknowledgement_received")
+                    ),
+                )
+            ).all()
+        )
+        if attempt_rows:
+            corr_map = _load_filing_corrections_by_transaction(
+                session,
+                company_id=application.company_id,
+                transaction_ids=[item.id for item in attempt_rows],
+            )
+            latest_prereq = max(
+                _as_utc(
+                    corr_map[item.id][-1].occurred_at
+                    if corr_map.get(item.id)
+                    else item.occurred_at
+                )
+                for item in attempt_rows
+            )
+            if _as_utc(payload.occurred_at) < latest_prereq:
+                raise _filing_problem(
+                    "ip_filing_transaction_time_invalid",
+                    "A recorded defect cannot predate earlier submission or acknowledgement steps.",
+                )
     if kind == "resubmitted":
         if payload.attempt_key == related.attempt_key:
             raise _filing_problem(
@@ -1157,6 +1282,18 @@ def record_ip_filing_transaction(
             "ip_filing_application_version_changed",
             "Application version changed; reload before recording filing evidence.",
         )
+    citation_refs = [payload.evidence_reference]
+    if isinstance(payload, IpFilingConfirmationTransactionRequest):
+        citation_refs.extend(payload.document_refs)
+        citation_refs.extend(payload.form_refs)
+        citation_refs.extend(payload.fee_evidence_refs)
+        if payload.approval_reference:
+            citation_refs.append(payload.approval_reference)
+    _reject_retired_event_refs(
+        session,
+        company_id=docket.company_id,
+        refs=citation_refs,
+    )
     related = _validate_filing_transaction_chain(
         session,
         application=application,
@@ -1297,12 +1434,204 @@ def record_ip_filing_transaction(
     return application, row, event, False
 
 
+def correct_ip_filing_transaction(
+    session: Session,
+    *,
+    context: SessionContext,
+    application_id: str,
+    transaction_id: str,
+    payload: IpFilingTransactionCorrectionRequest,
+) -> tuple[TrademarkApplication, IpFilingTransactionRecord]:
+    """Append an immutable correction row for a pre-acceptance filing transaction."""
+
+    discovered = session.execute(
+        select(TrademarkApplication.docket_id).where(
+            TrademarkApplication.id == application_id,
+            TrademarkApplication.company_id == context.company.id,
+        )
+    ).one_or_none()
+    if discovered is None:
+        raise HTTPException(status_code=404, detail="Trademark application not found.")
+    docket = _authorized_lifecycle_docket(
+        session,
+        context=context,
+        docket_id=discovered.docket_id,
+        for_update=True,
+    )
+    application, _ = _owned_target(
+        session,
+        company_id=docket.company_id,
+        docket_id=docket.id,
+        application_id=application_id,
+        proceeding_id=None,
+        for_update=True,
+    )
+    assert application is not None
+    txn = session.scalar(
+        select(IpFilingTransaction).where(
+            IpFilingTransaction.id == transaction_id,
+            IpFilingTransaction.company_id == docket.company_id,
+            IpFilingTransaction.application_id == application.id,
+        )
+    )
+    if txn is None:
+        raise HTTPException(status_code=404, detail="Filing transaction not found.")
+    feature_id = (
+        "filing_prepare"
+        if txn.transaction_kind in {"submitted", "fee_paid", "resubmitted"}
+        else "filing_confirm"
+    )
+    assert_ip_feature_available(session, context=context, feature_id=feature_id)
+    if not docket.is_active:
+        raise _filing_problem(
+            "ip_filing_docket_terminal",
+            "Terminal IP records cannot correct filing transactions.",
+        )
+    if not application.is_active:
+        raise _filing_problem(
+            "ip_filing_application_terminal",
+            "Terminal trademark applications cannot correct filing transactions.",
+        )
+    if application.filing_phase != "pre_filing":
+        raise _filing_problem(
+            "ip_filing_phase_closed",
+            "Filing transactions can be corrected only while the application "
+            "is in pre-filing phase.",
+        )
+    if txn.transaction_kind == "accepted":
+        raise _filing_problem(
+            "ip_filing_accepted_immutable",
+            "An accepted filing transaction cannot be corrected.",
+        )
+    if docket.lifecycle_version != payload.expected_lifecycle_version:
+        raise _filing_problem(
+            "ip_filing_lifecycle_version_changed",
+            "Docket lifecycle version changed; reload before correcting filing evidence.",
+        )
+    if application.version != payload.expected_application_version:
+        raise _filing_problem(
+            "ip_filing_application_version_changed",
+            "Application version changed; reload before correcting filing evidence.",
+        )
+    _reject_retired_event_refs(
+        session,
+        company_id=docket.company_id,
+        refs=[payload.evidence_reference],
+    )
+
+    all_txns = list(
+        session.scalars(
+            select(IpFilingTransaction).where(
+                IpFilingTransaction.company_id == docket.company_id,
+                IpFilingTransaction.application_id == application.id,
+            )
+        ).all()
+    )
+    corrections_by_txn = _load_filing_corrections_by_transaction(
+        session,
+        company_id=docket.company_id,
+        transaction_ids=[item.id for item in all_txns],
+    )
+    effective_times = {
+        item.id: _as_utc(
+            corrections_by_txn[item.id][-1].occurred_at
+            if corrections_by_txn.get(item.id)
+            else item.occurred_at
+        )
+        for item in all_txns
+    }
+    new_time = _as_utc(payload.occurred_at)
+    if txn.related_transaction_id and txn.related_transaction_id in effective_times:
+        if new_time < effective_times[txn.related_transaction_id]:
+            raise _filing_problem(
+                "ip_filing_transaction_time_invalid",
+                "Corrected filing transaction time cannot predate the referenced transaction.",
+            )
+    if txn.transaction_kind == "fee_paid" and txn.related_transaction_id is None:
+        for other in all_txns:
+            if (
+                other.attempt_key == txn.attempt_key
+                and other.transaction_kind in {"submitted", "resubmitted"}
+                and new_time < effective_times[other.id]
+            ):
+                raise _filing_problem(
+                    "ip_filing_transaction_time_invalid",
+                    "Fee payment cannot predate the submission in the same filing attempt.",
+                )
+    for other in all_txns:
+        if other.related_transaction_id == txn.id and effective_times[other.id] < new_time:
+            raise _filing_problem(
+                "ip_filing_transaction_time_invalid",
+                "Corrected filing transaction time cannot be later than a dependent transaction.",
+            )
+        if (
+            txn.transaction_kind in {"submitted", "resubmitted"}
+            and other.attempt_key == txn.attempt_key
+            and other.transaction_kind == "fee_paid"
+            and other.related_transaction_id is None
+            and effective_times[other.id] < new_time
+        ):
+            raise _filing_problem(
+                "ip_filing_transaction_time_invalid",
+                "Corrected submission time cannot be later than a fee payment in the same attempt.",
+            )
+
+    existing_for_txn = corrections_by_txn.get(txn.id, [])
+    before_record = _serialize_filing_transaction(txn, existing_for_txn)
+    correction = IpFilingTransactionCorrection(
+        company_id=docket.company_id,
+        docket_id=docket.id,
+        application_id=application.id,
+        transaction_id=txn.id,
+        external_reference=payload.external_reference,
+        evidence_reference=payload.evidence_reference,
+        occurred_at=payload.occurred_at,
+        correction_reason=payload.correction_reason,
+        details_json=dict(payload.details) if payload.details is not None else {},
+        corrected_by_membership_id=context.membership.id,
+    )
+    session.add(correction)
+    application.version += 1
+    session.add(application)
+    session.flush()
+    record_from_context(
+        session,
+        context,
+        action="ip_filing.transaction_corrected",
+        target_type="ip_filing_transaction",
+        target_id=txn.id,
+        matter_id=docket.matter_id,
+        ip_docket_id=docket.id,
+        metadata={
+            "application_id": application.id,
+            "correction_id": correction.id,
+            "transaction_kind": txn.transaction_kind,
+            "correction_reason": correction.correction_reason,
+            "application_version": application.version,
+            "before": {
+                "external_reference": before_record.external_reference,
+                "evidence_reference": before_record.evidence_reference,
+                "occurred_at": _as_utc(before_record.occurred_at).isoformat(),
+            },
+            "after": {
+                "external_reference": correction.external_reference,
+                "evidence_reference": correction.evidence_reference,
+                "occurred_at": _as_utc(correction.occurred_at).isoformat(),
+            },
+        },
+    )
+    session.commit()
+    session.refresh(application)
+    session.refresh(correction)
+    return application, _serialize_filing_transaction(txn, [*existing_for_txn, correction])
+
+
 def list_ip_filing_transactions(
     session: Session,
     *,
     context: SessionContext,
     application_id: str,
-) -> list[IpFilingTransaction]:
+) -> list[IpFilingTransactionRecord]:
     discovered = session.execute(
         select(TrademarkApplication.docket_id).where(
             TrademarkApplication.id == application_id,
@@ -1317,7 +1646,7 @@ def list_ip_filing_transactions(
         docket_id=discovered.docket_id,
         for_update=False,
     )
-    return list(
+    rows = list(
         session.scalars(
             select(IpFilingTransaction)
             .where(
@@ -1328,6 +1657,17 @@ def list_ip_filing_transactions(
             .order_by(IpFilingTransaction.occurred_at, IpFilingTransaction.id)
         )
     )
+    corrections_by_txn = _load_filing_corrections_by_transaction(
+        session,
+        company_id=docket.company_id,
+        transaction_ids=[row.id for row in rows],
+    )
+    records = [
+        _serialize_filing_transaction(row, corrections_by_txn.get(row.id, []))
+        for row in rows
+    ]
+    records.sort(key=lambda item: (_as_utc(item.occurred_at), item.id))
+    return records
 
 
 def _lifecycle_impacts(
@@ -1478,6 +1818,39 @@ def preview_ip_docket_lifecycle(
     )
     if docket.lifecycle_version != payload.expected_lifecycle_version:
         raise HTTPException(status_code=409, detail="IP lifecycle version changed; reload.")
+    was_terminal = docket.status in TERMINAL_IP_DOCKET_STATUSES
+    will_be_terminal = payload.to_status in TERMINAL_IP_DOCKET_STATUSES
+    if was_terminal == will_be_terminal:
+        raise HTTPException(
+            status_code=409,
+            detail="Lifecycle transitions must cross the active/terminal boundary.",
+        )
+    if payload.second_approver_membership_id:
+        if payload.second_approver_membership_id == context.membership.id:
+            raise HTTPException(
+                status_code=422,
+                detail="The second approver must be a different active tenant member.",
+            )
+        _active_membership(
+            session,
+            company_id=docket.company_id,
+            membership_id=payload.second_approver_membership_id,
+        )
+    if payload.successor_docket_id:
+        successor = session.scalar(
+            select(IpDocketRecord).where(
+                IpDocketRecord.id == payload.successor_docket_id,
+                IpDocketRecord.company_id == docket.company_id,
+                IpDocketRecord.is_active.is_(True),
+            )
+        )
+        if successor is None or successor.id == docket.id:
+            raise HTTPException(status_code=422, detail="Successor must be another active docket.")
+    _reject_retired_event_refs(
+        session,
+        company_id=docket.company_id,
+        refs=[payload.evidence_ref],
+    )
     impacts = _lifecycle_impacts(session, docket=docket, payload=payload)
     blocker_codes = [row.blocker_code for row in impacts if row.blocker_code]
     return IpLifecyclePreviewResponse(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from hmac import compare_digest
 from typing import Literal
 from uuid import UUID
@@ -12,6 +12,7 @@ from sqlalchemy import (
     BigInteger,
     cast,
     column,
+    func,
     literal,
     literal_column,
     null,
@@ -82,6 +83,7 @@ from caseops_api.services.private_retrieval import (
 )
 from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 
 def _error(code: str, message: str, status: int = 409) -> HTTPException:
@@ -811,6 +813,54 @@ def _append_version(
     session.flush()
 
 
+def _assert_disclosure_date_not_future(context: SessionContext, disclosure_date: date) -> None:
+    if disclosure_date > company_today(context.company) + timedelta(days=1):
+        raise HTTPException(status_code=422, detail="Disclosure date cannot be in the future.")
+
+
+def _assert_no_duplicate_active_disclosure(
+    session: Session,
+    *,
+    context: SessionContext,
+    client_id: UUID,
+    title: str,
+    exclude_family_id: str | None = None,
+) -> None:
+    normalized_title = title.strip().lower()
+    statement = (
+        select(IpPatentFamily.id)
+        .join(
+            IpDocketRecord,
+            (IpDocketRecord.id == IpPatentFamily.docket_id)
+            & (IpDocketRecord.company_id == IpPatentFamily.company_id),
+        )
+        .join(
+            IpPatentFamilyVersion,
+            (IpPatentFamilyVersion.company_id == IpPatentFamily.company_id)
+            & (IpPatentFamilyVersion.family_id == IpPatentFamily.id)
+            & (IpPatentFamilyVersion.version == IpDocketRecord.current_version),
+        )
+        .where(
+            IpPatentFamily.company_id == context.company.id,
+            IpPatentFamily.client_id == str(client_id),
+            IpPatentFamilyVersion.client_id == str(client_id),
+            IpDocketRecord.record_type == "patent_family",
+            IpDocketRecord.is_active.is_(True),
+            ~IpDocketRecord.archived_by_matter_disposal,
+            visible_ip_dockets_filter(session, context=context),
+            func.lower(func.trim(IpPatentFamilyVersion.title)) == normalized_title,
+        )
+    )
+    if exclude_family_id is not None:
+        statement = statement.where(IpPatentFamily.id != exclude_family_id)
+    if session.scalar(statement.limit(1)) is not None:
+        raise _error(
+            "patent_disclosure_duplicate",
+            "A patent disclosure with the same invention title already exists for this client.",
+            409,
+        )
+
+
 def create_patent_family(
     session: Session,
     *,
@@ -840,8 +890,15 @@ def create_patent_family(
         raise _error(
             "patent_creation_conflict", "This creation key is in use. Reload before retrying."
         )
+    _assert_disclosure_date_not_future(context, payload.disclosure_date)
     _client(session, context, payload.client_id)
     _lock_source_and_dockets(session, context, payload.source, set())
+    _assert_no_duplicate_active_disclosure(
+        session,
+        context=context,
+        client_id=payload.client_id,
+        title=payload.title,
+    )
     docket = IpDocketRecord(
         company_id=context.company.id,
         record_type="patent_family",
@@ -943,6 +1000,14 @@ def correct_patent_family(
             "patent_client_transfer_required",
             "Client ownership cannot change in a disclosure correction.",
         )
+    _assert_disclosure_date_not_future(context, payload.facts.disclosure_date)
+    _assert_no_duplicate_active_disclosure(
+        session,
+        context=context,
+        client_id=payload.facts.client_id,
+        title=payload.facts.title,
+        exclude_family_id=family.id,
+    )
     docket.current_version += 1
     docket.title = payload.facts.title
     asset = session.scalar(

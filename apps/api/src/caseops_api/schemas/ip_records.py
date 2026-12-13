@@ -4,10 +4,14 @@ from datetime import date, datetime
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from caseops_api.schemas.ip_lifecycle import IpDocketEventResponse
 from caseops_api.schemas.provider_operations import ProviderAdapterContractRecord
+from caseops_api.services.field_validation import (
+    validate_ip_identifier,
+    validate_meaningful_text,
+)
 from caseops_api.services.ip_identifier_rules import (
     normalize_ip_identifier,
     validate_identifier_owner,
@@ -35,6 +39,11 @@ class IpIdentifierCreate(BaseModel):
     application_id: str | None = None
     proceeding_id: str | None = None
 
+    @field_validator("office", "jurisdiction", "source", mode="before")
+    @classmethod
+    def strip_metadata_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
     @model_validator(mode="after")
     def validate_contract(self) -> IpIdentifierCreate:
         validate_identifier_owner(
@@ -44,6 +53,14 @@ class IpIdentifierCreate(BaseModel):
         )
         if self.effective_until is not None and self.effective_until < self.effective_from:
             raise ValueError("effective_until cannot precede effective_from")
+        validate_ip_identifier(
+            self.raw_value,
+            field_label="Identifier",
+            required=True,
+            min_length=1,
+            max_length=160,
+            preserve_raw=True,
+        )
         if not normalize_ip_identifier(self.raw_value):
             raise ValueError("identifier must contain at least one Unicode letter or number")
         return self
@@ -56,6 +73,24 @@ class IpIdentifierCreate(BaseModel):
 class IpIdentifierCorrectionCreate(IpIdentifierCreate):
     supersedes_identifier_id: str
     correction_reason: str = Field(min_length=5, max_length=500)
+
+    @field_validator("correction_reason", mode="before")
+    @classmethod
+    def strip_correction_reason(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("correction_reason")
+    @classmethod
+    def validate_correction_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Correction reason",
+            required=True,
+            min_length=5,
+            max_length=500,
+        )
+        assert result is not None
+        return result
 
 
 class IpAssetCreateRequest(BaseModel):
@@ -70,8 +105,21 @@ class IpApplicationNumberCreate(BaseModel):
     effective_from: date
     is_primary: bool = True
 
+    @field_validator("source", mode="before")
+    @classmethod
+    def strip_source(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
     @model_validator(mode="after")
     def validate_value(self) -> IpApplicationNumberCreate:
+        validate_ip_identifier(
+            self.raw_value,
+            field_label="Application number",
+            required=True,
+            min_length=1,
+            max_length=160,
+            preserve_raw=True,
+        )
         if not normalize_ip_identifier(self.raw_value):
             raise ValueError("identifier must contain at least one Unicode letter or number")
         return self

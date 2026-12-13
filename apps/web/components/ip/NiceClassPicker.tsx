@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, X } from "lucide-react";
-import { useEffect, useMemo, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Label } from "@/components/ui/Label";
@@ -141,6 +141,8 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
   const byNumber = useMemo(() => new Map(classes.map((row) => [row.number, row])), [classes]);
   const blocked = useMemo(() => new Set(unavailable ?? []), [unavailable]);
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  const pointerInsideRef = useRef(false);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [preferred, setPreferred] = useState<number | null>(null);
@@ -172,6 +174,36 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
   useEffect(() => {
     if (controlDisabled) setOpen(false);
   }, [controlDisabled]);
+
+  // Close on clicks outside the picker while leaving native scrollbar dragging
+  // inside <ul role="listbox"> fully interactive (BUG-005). Clicking/dragging a
+  // native scrollbar inside a focusable page landmark (<main tabIndex={-1}>)
+  // blurs the combobox input with relatedTarget pointing to that ancestor unless
+  // the listbox itself accepts programmatic focus (tabIndex={-1}) and active
+  // inside-container pointer interactions suppress blur-close.
+  useEffect(() => {
+    if (!open) {
+      pointerInsideRef.current = false;
+      return;
+    }
+    function handlePointerDown(event: PointerEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        pointerInsideRef.current = false;
+        setOpen(false);
+      }
+    }
+    function handlePointerEnd() {
+      pointerInsideRef.current = false;
+    }
+    document.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+    };
+  }, [open]);
 
   function choose(row: IpNiceClass) {
     if (!selectable(row)) return;
@@ -230,7 +262,13 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
   }
 
   function onBlur(event: FocusEvent<HTMLDivElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
+    if (pointerInsideRef.current) return;
+    if (
+      event.relatedTarget !== null &&
+      !event.currentTarget.contains(event.relatedTarget as Node)
+    ) {
+      setOpen(false);
+    }
   }
 
   const singleRow = !multiple && selected.length === 1 ? byNumber.get(selected[0]) : undefined;
@@ -263,7 +301,21 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
         : `${matches.length} of ${classes.length} classes shown.`;
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", className)} onBlur={onBlur}>
+    <div
+      ref={containerRef}
+      className={cn("flex min-w-0 flex-col gap-2", className)}
+      onPointerDownCapture={() => {
+        pointerInsideRef.current = true;
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+        }
+      }}
+      onBlur={onBlur}
+    >
       <Label id={labelId} htmlFor={id} className="break-words leading-snug">
         {label}
       </Label>
@@ -355,9 +407,10 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
         <ul
           id={listboxId}
           role="listbox"
+          tabIndex={-1}
           aria-labelledby={labelId}
           aria-multiselectable={multiple || undefined}
-          className="max-h-80 min-w-0 overflow-y-auto py-1"
+          className="max-h-80 min-w-0 overflow-y-auto py-1 [scrollbar-gutter:stable] focus:outline-none"
         >
           {open
             ? matches.map((row) => {
