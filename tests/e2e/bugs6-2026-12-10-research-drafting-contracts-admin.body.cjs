@@ -876,6 +876,7 @@ async function billingUsageInboundEmailAndWorkspaceOtp({ page, browser, request 
   try {
     const anonPage = await anonContext.newPage();
     await anonPage.goto(`${cfg.webBase}/sign-in?tab=new`, { waitUntil: "networkidle" });
+    await expect(anonPage.getByRole("tab", { name: "New workspace", selected: true })).toBeVisible();
     const newWorkspaceSubmit = anonPage.locator("main").getByTestId("new-workspace-submit");
     await expect(newWorkspaceSubmit).toBeVisible();
 
@@ -990,6 +991,14 @@ async function draftingPredictiveIntelligenceAndKnowledgeGraph({ page, request }
 
     // 2. BUG-115: High Court matter filters Court Profile dropdown strictly to High Court profiles.
     await expect(courtSelect).toBeVisible();
+    await expect
+      .poll(async () => {
+        const vals = await courtSelect
+          .locator("option")
+          .evaluateAll((opts) => opts.map((o) => /** @type {HTMLOptionElement} */ (o).value));
+        return vals.filter(Boolean).length;
+      })
+      .toBeGreaterThan(0);
     const profileValues = await courtSelect.locator("option").evaluateAll((opts) =>
       opts.map((o) => /** @type {HTMLOptionElement} */ (o).value),
     );

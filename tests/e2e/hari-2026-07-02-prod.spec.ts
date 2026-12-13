@@ -153,7 +153,7 @@ test.describe("Hari 2026-07-02 deployed fixes", () => {
 
       // Notice details are required since the 2026-11-27 validation fix.
       await page.getByTestId("matter-notice-received-on").fill("2026-07-02");
-      await page.getByTestId("matter-notice-type").fill("Legal demand");
+      await page.getByTestId("matter-notice-type").selectOption("Legal demand");
       await page.getByTestId("matter-notice-subject").fill("Section 138 demand notice");
       await page.getByTestId("matter-notice-reply-due-on").fill("2026-07-17");
       const fixtureDir = path.join(process.cwd(), ".e2e", "prod-upload-fixtures");

@@ -445,7 +445,9 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
     await statusSelect.click();
     await expect(page.getByRole("option", { name: "Dispose" })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(dialog).toContainText(/not an intake gate/i);
+    await expect(dialog).toContainText(
+      /New matters start Active by default\. Potential conflicts automatically place the matter on hold/i,
+    );
 
     const code = uniqueCode("RAM715-PROD-A");
     await dialog.getByLabel("Title").fill(`July 15 Active default ${RUN_ID}`);

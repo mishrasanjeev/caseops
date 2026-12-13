@@ -127,7 +127,8 @@ test("IPLF-062B production proves the exact scoped-assistant release", async ({
     await expect(page).toHaveURL(`${WEB}/app/matters/${matterRecord.id}`);
     await page.goBack();
     await page.getByRole("button", { name: new RegExp(`Ask.*Production assistant ${runId}`) }).click();
-    await expect(page.getByText(/tokens$/)).toBeVisible();
+    await expect(page.getByText(/What is this matter's status and practice area\?/)).toBeVisible();
+    await expect(page.getByText(/tokens$/)).toHaveCount(0);
 
     await page.setViewportSize({ width: 360, height: 800 });
     await expect(

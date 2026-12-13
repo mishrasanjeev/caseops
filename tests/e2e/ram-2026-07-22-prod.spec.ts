@@ -318,7 +318,7 @@ test.describe.serial("Ram 2026-07-22 deployed optional conflict review", () => {
     intakeMatter = await getMatter(intakeMatter.id);
     expect(intakeMatter.status).toBe("active");
     await page.reload();
-    await expect(page.getByText("active", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
   });
 
   test("BUG-001 lifecycle: pre-reopen clearance is historical and nonblocking", async () => {
@@ -484,7 +484,7 @@ test.describe.serial("Ram 2026-07-22 deployed optional conflict review", () => {
     onHoldMatter = await getMatter(onHoldMatter.id);
     expect(onHoldMatter.status).toBe("active");
     await page.reload();
-    await expect(page.getByText("active", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
     await expect(conflictCard.getByTestId("conflict-status-historical")).toContainText(
       "Cleared",
     );

@@ -4801,6 +4801,14 @@ requirements when using the fallback.
   and PDF display dates to `DD-MM-YYYY`, replace raw CSS `.capitalize` with
   acronym-aware sentence casing, and validate seed-script string literals
   against their strict Pydantic response schemas before running browser suites.
+- Every UI label, badge casing, CSV/XLSX template header, dropdown control or
+  read-only draft GET endpoint change must update dated `tests/e2e/*prod*.spec.ts`
+  and `tests/e2e/support/draft_pdf_production_policy_20261111.ts` alongside
+  local Playwright specs in the same PR; PR CI does not run `*-prod.spec.ts`.
+  Under live production latency, poll async `<option>` lists with `expect.poll`,
+  wait for form close before toggling, wait for Next.js `<Suspense>` hydration,
+  and scope text assertions to their owning list or card instead of matching
+  live textarea input or duplicate summary/timeline headings.
 - When introducing shared validation helpers (`services/field_validation.py` and
   `lib/field-validation.ts`), sweep every module including `schemas/ip_*.py` and
   IP/Patent forms — never stop at the non-IP module boundary. Strip text and

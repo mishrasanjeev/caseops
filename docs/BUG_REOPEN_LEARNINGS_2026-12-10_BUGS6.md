@@ -106,3 +106,16 @@
    - `tests/e2e/bugs6-2026-12-10-research-drafting-contracts-admin.spec.ts` + `.body.cjs` (5 tests)
    - `tests/e2e/bugs6-2026-12-10-oc-and-teams.spec.ts` + `.body.cjs` (5 tests)
    - Registered in `playwright.app.config.ts` (`app-chromium` + `app-mobile`) and verified against `test_prod_verification_workflow.py` + `test_deploy_prod_hardening.py` (987 passed).
+
+---
+
+### 13. Dated `*-prod.spec.ts` & `draft_pdf_production_policy_20261111.ts` were left behind during PR #786
+- **What went wrong on live deploy (`prod-verify.yml` run `49120539732` on `f86b9b98`)**: PR #786 updated local `tests/e2e/*.spec.ts` assertions for `BUG-004` (27th `Tags` column), `BUG-005`/`007` (New Matter copy), `BUG-006` (sentence-case `Active` badge), `BUG-029` (notice type/mode/status `<select>` dropdowns), `BUG-075` (removing raw `/tokens$/`), `BUG-082` (removing `case-tracking-support-matrix`), and `BUG-112`–`BUG-114` (adding read-only `GET /api/drafting/matters/<id>/drafts/<id>/filing-checklist` and `/court-profile`), yet missed the parallel `*-prod.spec.ts` specs (`iplf-062b-workspace-assistant-2026-08-27-prod.spec.ts`, `ram-2026-07-15-prod.spec.ts`, `ram-2026-07-22-prod.spec.ts`, `ram-2026-07-23-prod.spec.ts`, `ram-2026-08-05-prod.spec.ts`, `hari-2026-07-02-prod.spec.ts`, `notice-module-prod.spec.ts`) and `allowedProductionDraftRead` in `tests/e2e/support/draft_pdf_production_policy_20261111.ts`, because PR CI does not execute `*-prod.spec.ts`.
+- **Permanent cure**: Reconciled all 8 production specs + `DraftPdfProductionPolicy.test.ts` and added a permanent rule in `AGENTS.md`: every UI/template/read-endpoint change must grep and update `tests/e2e/*prod*.spec.ts` and `draft_pdf_production_policy_20261111.ts` in the same PR.
+
+### 14. Non-retrying `evaluateAll` and unscoped `getByText` raced under live production RTT
+- **What went wrong during live `https://caseops.ai` E2E**:
+  - `courtSelect.locator("option").evaluateAll(...)` ran once without retry before `GET /api/drafting/court-profiles` returned over HTTPS.
+  - `page.getByText(\`First logged call ${stamp}\`)` matched the `<textarea>`'s own text before `POST /communications` finished, clicking `comm-log-toggle` while the form was still open and toggling it closed.
+  - Unscoped `page.getByText("Past unclosed listing")` matched both the `Completed hearings` summary card and the chronological `Matter timeline` heading.
+- **Permanent cure**: Replaced one-shot `evaluateAll` with `expect.poll(...)`, waited for `comm-recipient` to hide + scoped assertions to `main ul`, scoped `Completed hearings` assertions to its card container, and waited for Next.js `<Suspense>` hydration on `/sign-in?tab=new`. Re-executed live against production `https://caseops.ai` (`f86b9b98`, API `caseops-api-00567-xgv`, Web `caseops-web-00543-ctt`): **19/19 PASS** (15/15 desktop + 4/4 mobile).

@@ -52,8 +52,10 @@ export function productionDraftSettings(baseURL: string, env: Record<string, str
 export function allowedProductionDraftRead(pathname: string): boolean {
   const matter = `/api/matters/${reportedDraftTarget.matterId}`;
   const draft = `${matter}/drafts/${reportedDraftTarget.draftId}`;
+  const draftingDraft = `/api/drafting/matters/${reportedDraftTarget.matterId}/drafts/${reportedDraftTarget.draftId}`;
   return ["/api/auth/me", "/api/build", "/api/drafting/court-profiles", "/api/teams/", matter, `${matter}/workspace`, `${matter}/drafts`, `${matter}/drafting-data`,
-    draft, `${draft}/compare`, `${draft}/filing-checklist`, `${draft}/export.pdf`].includes(pathname);
+    draft, `${draft}/compare`, `${draft}/filing-checklist`, `${draft}/export.pdf`,
+    `${draftingDraft}/filing-checklist`, `${draftingDraft}/court-profile`].includes(pathname);
 }
 
 export function productionDraftRequestPolicy(value: string, method: string, marker: string | undefined, settings: { web: string; api: string }) {
