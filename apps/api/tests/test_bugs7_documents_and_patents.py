@@ -741,3 +741,169 @@ def test_patent_party_accepts_clean_optional_blank_region_postal_and_us_zip(
     second = _post_party(client, base, headers, us_party)
     assert second.status_code == 201, second.text
     assert second.json()["fact"]["address"]["postal_code"] == "94105"
+
+
+def test_patent_read_endpoints_tolerate_preexisting_legacy_invalid_db_rows(
+    client: TestClient,
+) -> None:
+    """Historical pre-Bugs-7 DB rows must never cause 500s on Patent GET endpoints."""
+
+    from datetime import date
+    from uuid import uuid4
+
+    import pytest
+    from pydantic import ValidationError
+    from sqlalchemy import select
+
+    from caseops_api.db.models import (
+        IpDocketRecord,
+        IpPatentApplication,
+        IpPatentApplicationVersion,
+        IpPatentFamily,
+        IpPatentFamilyVersion,
+    )
+    from caseops_api.db.session import get_session_factory
+    from caseops_api.schemas.ip_patents import (
+        PatentAddressSnapshot,
+        PatentApplicationCreateRequest,
+        PatentApplicationFacts,
+        PatentFamilyCreateRequest,
+        PatentFamilyFacts,
+        PatentIdentifierFact,
+        PatentPartyCreateRequest,
+        PatentPartyFact,
+    )
+
+    _, headers, family, app, base, payload = _party_fixture(client)
+    family_id = str(family["id"])
+    app_id = str(app["id"])
+    created_party = _post_party(client, base, headers, payload)
+    assert created_party.status_code == 201, created_party.text
+
+    # Append legacy-shaped version rows (bypassing new write validators, honoring append-only
+    # triggers) to reproduce the exact pre-Bugs-7 production row ('52352435256323').
+    with get_session_factory()() as db_session:
+        fam_row = db_session.get(IpPatentFamily, family_id)
+        fam_v1 = db_session.scalar(
+            select(IpPatentFamilyVersion).where(
+                IpPatentFamilyVersion.family_id == family_id,
+                IpPatentFamilyVersion.version == 1,
+            )
+        )
+        assert fam_row is not None and fam_v1 is not None
+        fam_docket = db_session.get(IpDocketRecord, fam_row.docket_id)
+        assert fam_docket is not None
+        db_session.add(
+            IpPatentFamilyVersion(
+                id=str(uuid4()),
+                company_id=fam_v1.company_id,
+                family_id=fam_v1.family_id,
+                version=2,
+                title="52352435256323",
+                client_id=fam_v1.client_id,
+                disclosure_date=fam_v1.disclosure_date,
+                disclosure_narrative="123456789",
+                reason="Legacy pre-validation disclosure",
+                created_by_membership_id=fam_v1.created_by_membership_id,
+            )
+        )
+        fam_docket.current_version = 2
+
+        app_row = db_session.get(IpPatentApplication, app_id)
+        app_v1 = db_session.scalar(
+            select(IpPatentApplicationVersion).where(
+                IpPatentApplicationVersion.application_id == app_id,
+                IpPatentApplicationVersion.version == 1,
+            )
+        )
+        assert app_row is not None and app_v1 is not None
+        app_docket = db_session.get(IpDocketRecord, app_row.docket_id)
+        assert app_docket is not None
+        db_session.add(
+            IpPatentApplicationVersion(
+                id=str(uuid4()),
+                company_id=app_v1.company_id,
+                application_id=app_v1.application_id,
+                version=2,
+                title="99887766",
+                application_kind=app_v1.application_kind,
+                jurisdiction="ZZ",
+                office="12345",
+                filing_date=app_v1.filing_date,
+                publication_date=app_v1.publication_date,
+                source_document_id=app_v1.source_document_id,
+                source_document_version_id=app_v1.source_document_version_id,
+                source_sha256=app_v1.source_sha256,
+                source_pending_identifier_allocation=app_v1.source_pending_identifier_allocation,
+                reason="Legacy pre-validation application",
+                created_by_membership_id=app_v1.created_by_membership_id,
+            )
+        )
+        app_docket.current_version = 2
+        db_session.commit()
+
+    families = client.get("/api/ip/patents/families", headers=headers)
+    assert families.status_code == 200, families.text
+    assert any(item["facts"]["title"] == "52352435256323" for item in families.json()["families"])
+
+    apps = client.get(f"/api/ip/patents/applications?family_id={family_id}", headers=headers)
+    assert apps.status_code == 200, apps.text
+    assert any(item["facts"]["jurisdiction"] == "ZZ" for item in apps.json()["applications"])
+
+    # Shared read DTOs accept legacy values, while write Request schemas strictly reject them.
+    source = payload["fact"]["source"]
+    legacy_party = PatentPartyFact(
+        role="inventor",
+        name="123456789",
+        address=PatentAddressSnapshot(
+            address_lines=("@@@@####",),
+            city="12345",
+            region="@@@@",
+            postal_code="000",
+            country_code="ZZ",
+        ),
+        effective_from=date(2026, 9, 1),
+        source=source,
+    )
+    assert legacy_party.name == "123456789"
+    with pytest.raises(ValidationError):
+        PatentPartyCreateRequest(
+            expected_version=1,
+            expected_lifecycle_version=0,
+            expected_party_sequence=1,
+            reason="Valid party change reason",
+            fact=legacy_party,
+        )
+
+    legacy_app_facts = PatentApplicationFacts(
+        title="99887766",
+        application_kind="provisional",
+        jurisdiction="ZZ",
+        office="12345",
+        identifiers=(
+            PatentIdentifierFact(
+                identifier_kind="application",
+                raw_value="@@@@####",
+                source=source,
+            ),
+        ),
+        source=source,
+    )
+    assert legacy_app_facts.jurisdiction == "ZZ"
+    with pytest.raises(ValidationError):
+        PatentApplicationCreateRequest(
+            family_id=family_id,
+            expected_family_version=1,
+            expected_family_lifecycle_version=0,
+            facts=legacy_app_facts,
+        )
+
+    legacy_fam_facts = PatentFamilyFacts(
+        title="52352435256323",
+        client_id=family["facts"]["client_id"],
+        disclosure_date=date(2026, 9, 1),
+        disclosure_narrative="123456789",
+    )
+    assert legacy_fam_facts.title == "52352435256323"
+    with pytest.raises(ValidationError):
+        PatentFamilyCreateRequest(**legacy_fam_facts.model_dump())

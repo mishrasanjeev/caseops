@@ -4845,3 +4845,11 @@ requirements when using the fallback.
   (`ip_filing_transactions`); implement user-facing edits via append-only
   correction rows (`ip_filing_transaction_corrections`) with optimistic version
   checks, chronological chain validation, and full audit logging.
+- Never attach new write-time strict input validators directly onto shared
+  Request+Response Pydantic DTOs (`PatentFamilyFacts`, `PatentApplicationFacts`,
+  `PatentIdentifierFact`, `PatentPartyFact`, `PatentAddressSnapshot`, or any
+  model serialized by a `GET` endpoint); pre-existing historical production DB
+  rows (such as numeric/symbol values entered by testers before the fix) will
+  crash `GET` with 500. Enforce strict content/ISO validation exclusively on
+  write-only `*CreateRequest` / `*CorrectionRequest` models and add a test that
+  mutates legacy DB rows and asserts `GET` still returns 200.

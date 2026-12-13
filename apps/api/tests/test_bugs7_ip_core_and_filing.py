@@ -195,7 +195,7 @@ def test_bug001_manual_trademark_duplicate_detection_and_confirm_override(
 ) -> None:
     headers = auth_headers(str(bootstrap_company(client)["access_token"]))
 
-    # 1. Unnumbered pre-filing duplicate detection (mark + jurisdiction + office + applicant)
+    # 1. Unnumbered pre-filing duplicate detection (same docket title + office + jurisdiction)
     first = client.post(
         "/api/ip/trademark-applications/manual",
         headers=headers,
@@ -208,7 +208,7 @@ def test_bug001_manual_trademark_duplicate_detection_and_confirm_override(
         "/api/ip/trademark-applications/manual",
         headers=headers,
         json=_manual_tm_payload(
-            title="Different Title Same Particulars",
+            title="  nova pulse pre-filing  ",
             asset_title="nova pulse",
             office="  trade marks registry mumbai  ",
             applicant_name="aster ventures pvt ltd",
@@ -219,6 +219,20 @@ def test_bug001_manual_trademark_duplicate_detection_and_confirm_override(
     assert body["code"] == "ip_docket_duplicate"
     assert first_docket_id in body["matching_docket_ids"]
     assert "Nova Pulse Pre-Filing" in body["matching_titles"]
+
+    # Distinct docket title for the same unnumbered word mark (e.g. separate logo/foreign series)
+    # is allowed without false-positive 409 collisions.
+    distinct_series = client.post(
+        "/api/ip/trademark-applications/manual",
+        headers=headers,
+        json=_manual_tm_payload(
+            title="Nova Pulse Logo Series",
+            asset_title="nova pulse",
+            office="Trade Marks Registry Mumbai",
+            applicant_name="Aster Ventures Pvt Ltd",
+        ),
+    )
+    assert distinct_series.status_code == 201, distinct_series.text
 
     # 2. Same (docket.title, asset.title, jurisdiction, office) even with different class
     dup_title = client.post(

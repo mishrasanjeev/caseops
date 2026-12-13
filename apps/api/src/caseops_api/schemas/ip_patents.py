@@ -113,16 +113,8 @@ def _validate_plausible_date(
 
 
 NonBlankText = Annotated[str, StringConstraints(pattern=r"\S"), AfterValidator(_no_null_character)]
-CountryCode = Annotated[
-    str,
-    StringConstraints(pattern=r"^[A-Z]{2}$"),
-    AfterValidator(_validate_country_code),
-]
-JurisdictionCode = Annotated[
-    str,
-    StringConstraints(pattern=r"^[A-Z]{2}$"),
-    AfterValidator(_validate_jurisdiction_code),
-]
+CountryCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
+JurisdictionCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 PositiveVersion = Annotated[int, Field(strict=True, ge=1)]
 
@@ -155,20 +147,6 @@ class PatentIdentifierFact(PatentContract):
     raw_value: NonBlankText = Field(min_length=1, max_length=120)
     source: PatentSourcePin
 
-    @field_validator("raw_value")
-    @classmethod
-    def _validate_raw_value(cls, value: str) -> str:
-        validated = validate_ip_identifier(
-            value,
-            field_label="Identifier value",
-            required=True,
-            min_length=1,
-            max_length=120,
-            preserve_raw=True,
-        )
-        assert validated is not None
-        return validated
-
 
 class PatentAddressSnapshot(PatentContract):
     address_lines: tuple[Annotated[NonBlankText, Field(max_length=255)], ...] = Field(
@@ -180,65 +158,6 @@ class PatentAddressSnapshot(PatentContract):
     postal_code: str | None = Field(default=None, max_length=40)
     country_code: CountryCode
 
-    @field_validator("address_lines")
-    @classmethod
-    def _validate_address_lines(cls, values: tuple[str, ...]) -> tuple[str, ...]:
-        cleaned: list[str] = []
-        for line in values:
-            validated = validate_address_text(
-                line,
-                field_label="Address line",
-                required=True,
-                max_length=255,
-            )
-            assert validated is not None
-            cleaned.append(validated)
-        return tuple(cleaned)
-
-    @field_validator("city", mode="before")
-    @classmethod
-    def _validate_city(cls, value: object) -> object:
-        if not isinstance(value, str):
-            return value
-        return validate_meaningful_text(
-            value,
-            field_label="City",
-            required=True,
-            min_length=2,
-            max_length=120,
-        )
-
-    @field_validator("region", mode="before")
-    @classmethod
-    def _validate_region(cls, value: object) -> object:
-        if value is None or not isinstance(value, str):
-            return value
-        return validate_meaningful_text(
-            value,
-            field_label="State or region",
-            required=False,
-            min_length=2,
-            max_length=120,
-        )
-
-    @field_validator("postal_code", mode="before")
-    @classmethod
-    def _clean_postal_code(cls, value: object) -> object:
-        if value is None or not isinstance(value, str):
-            return value
-        stripped = value.strip()
-        return stripped or None
-
-    @model_validator(mode="after")
-    def _validate_postal_code_for_country(self) -> Self:
-        if self.postal_code is not None:
-            validate_postal_code(
-                self.postal_code,
-                country=self.country_code,
-                field_label="Postal code",
-            )
-        return self
-
 
 class PatentPartyFact(PatentContract):
     role: PatentPartyRole
@@ -248,31 +167,6 @@ class PatentPartyFact(PatentContract):
     effective_from: date
     effective_until: date | None = None
     source: PatentSourcePin
-
-    @field_validator("name", mode="before")
-    @classmethod
-    def _validate_name(cls, value: object) -> object:
-        if not isinstance(value, str):
-            return value
-        return validate_person_or_org_name(
-            value,
-            field_label="Party name",
-            required=True,
-            min_length=2,
-            max_length=255,
-        )
-
-    @field_validator("effective_from")
-    @classmethod
-    def _validate_effective_from(cls, value: date) -> date:
-        validated = _validate_plausible_date(value, field_label="Effective from date")
-        assert validated is not None
-        return validated
-
-    @field_validator("effective_until")
-    @classmethod
-    def _validate_effective_until(cls, value: date | None) -> date | None:
-        return _validate_plausible_date(value, field_label="Effective until date")
 
     @model_validator(mode="after")
     def ordered_effective_range(self) -> Self:
@@ -289,6 +183,136 @@ class PatentFamilyFacts(PatentContract):
     confidentiality: Literal["restricted"] = "restricted"
     source: PatentSourcePin | None = None
 
+
+def _validate_family_facts_for_write(facts: PatentFamilyFacts) -> PatentFamilyFacts:
+    cleaned_title = validate_meaningful_text(
+        facts.title,
+        field_label="Invention title",
+        required=True,
+        min_length=2,
+        max_length=255,
+    )
+    cleaned_narrative = validate_meaningful_text(
+        facts.disclosure_narrative,
+        field_label="Invention disclosure",
+        required=True,
+        min_length=5,
+        max_length=30_000,
+        allow_multiline=True,
+    )
+    if facts.disclosure_date.year < 1900:
+        raise ValueError("Disclosure date must be on or after 1900-01-01.")
+    assert cleaned_title is not None and cleaned_narrative is not None
+    return facts.model_copy(
+        update={"title": cleaned_title, "disclosure_narrative": cleaned_narrative}
+    )
+
+
+def _validate_application_facts_for_write(facts: PatentApplicationFacts) -> PatentApplicationFacts:
+    cleaned_title = validate_meaningful_text(
+        facts.title,
+        field_label="Application title",
+        required=True,
+        min_length=2,
+        max_length=255,
+    )
+    cleaned_office = validate_meaningful_text(
+        facts.office,
+        field_label="Office",
+        required=True,
+        min_length=2,
+        max_length=80,
+    )
+    validated_jurisdiction = _validate_jurisdiction_code(facts.jurisdiction)
+    _validate_plausible_date(facts.filing_date, field_label="Filing date")
+    _validate_plausible_date(facts.publication_date, field_label="Publication date")
+    validated_identifiers: list[PatentIdentifierFact] = []
+    for identifier in facts.identifiers:
+        validated_raw = validate_ip_identifier(
+            identifier.raw_value,
+            field_label="Identifier value",
+            required=True,
+            min_length=1,
+            max_length=120,
+            preserve_raw=True,
+        )
+        assert validated_raw is not None
+        validated_identifiers.append(identifier.model_copy(update={"raw_value": validated_raw}))
+    assert cleaned_title is not None and cleaned_office is not None
+    return facts.model_copy(
+        update={
+            "title": cleaned_title,
+            "office": cleaned_office,
+            "jurisdiction": validated_jurisdiction,
+            "identifiers": tuple(validated_identifiers),
+        }
+    )
+
+
+def _validate_party_fact_for_write(fact: PatentPartyFact) -> PatentPartyFact:
+    cleaned_name = validate_person_or_org_name(
+        fact.name,
+        field_label="Party name",
+        required=True,
+        min_length=2,
+        max_length=255,
+    )
+    _validate_plausible_date(fact.effective_from, field_label="Effective from date")
+    _validate_plausible_date(fact.effective_until, field_label="Effective until date")
+    addr = fact.address
+    cleaned_lines: list[str] = []
+    for line in addr.address_lines:
+        validated_line = validate_address_text(
+            line,
+            field_label="Address line",
+            required=True,
+            max_length=255,
+        )
+        assert validated_line is not None
+        cleaned_lines.append(validated_line)
+    cleaned_city = validate_meaningful_text(
+        addr.city,
+        field_label="City",
+        required=True,
+        min_length=2,
+        max_length=120,
+    )
+    cleaned_region = (
+        validate_meaningful_text(
+            addr.region,
+            field_label="State or region",
+            required=False,
+            min_length=2,
+            max_length=120,
+        )
+        if addr.region is not None
+        else None
+    )
+    validated_country = _validate_country_code(addr.country_code)
+    cleaned_postal: str | None = None
+    if addr.postal_code is not None:
+        stripped_postal = addr.postal_code.strip()
+        if stripped_postal:
+            validate_postal_code(
+                stripped_postal,
+                country=validated_country,
+                field_label="Postal code",
+            )
+            cleaned_postal = stripped_postal
+    assert cleaned_name is not None and cleaned_city is not None
+    cleaned_address = addr.model_copy(
+        update={
+            "address_lines": tuple(cleaned_lines),
+            "city": cleaned_city,
+            "region": cleaned_region,
+            "postal_code": cleaned_postal,
+            "country_code": validated_country,
+        }
+    )
+    return fact.model_copy(update={"name": cleaned_name, "address": cleaned_address})
+
+
+class PatentFamilyCreateRequest(PatentFamilyFacts):
     @field_validator("title", mode="before")
     @classmethod
     def _validate_title(cls, value: object) -> object:
@@ -324,10 +348,6 @@ class PatentFamilyFacts(PatentContract):
         return value
 
 
-class PatentFamilyCreateRequest(PatentFamilyFacts):
-    pass
-
-
 class PatentFamilyCorrectionRequest(PatentContract):
     expected_version: PositiveVersion
     expected_lifecycle_version: Annotated[int, Field(strict=True, ge=0)]
@@ -346,6 +366,11 @@ class PatentFamilyCorrectionRequest(PatentContract):
             min_length=8,
             max_length=1000,
         )
+
+    @field_validator("facts", mode="after")
+    @classmethod
+    def _validate_facts(cls, value: PatentFamilyFacts) -> PatentFamilyFacts:
+        return _validate_family_facts_for_write(value)
 
 
 class PatentFamilyLifecycleEvent(PatentContract):
@@ -375,42 +400,6 @@ class PatentApplicationFacts(PatentContract):
     source_pending_identifier_allocation: StrictBool = False
     source: PatentSourcePin
 
-    @field_validator("title", mode="before")
-    @classmethod
-    def _validate_title(cls, value: object) -> object:
-        if not isinstance(value, str):
-            return value
-        return validate_meaningful_text(
-            value,
-            field_label="Application title",
-            required=True,
-            min_length=2,
-            max_length=255,
-        )
-
-    @field_validator("office", mode="before")
-    @classmethod
-    def _validate_office(cls, value: object) -> object:
-        if not isinstance(value, str):
-            return value
-        return validate_meaningful_text(
-            value,
-            field_label="Office",
-            required=True,
-            min_length=2,
-            max_length=80,
-        )
-
-    @field_validator("filing_date")
-    @classmethod
-    def _validate_filing_date(cls, value: date | None) -> date | None:
-        return _validate_plausible_date(value, field_label="Filing date")
-
-    @field_validator("publication_date")
-    @classmethod
-    def _validate_publication_date(cls, value: date | None) -> date | None:
-        return _validate_plausible_date(value, field_label="Publication date")
-
     @model_validator(mode="after")
     def consistent_recorded_facts(self) -> Self:
         if (
@@ -435,6 +424,11 @@ class PatentApplicationCreateRequest(PatentContract):
     expected_family_lifecycle_version: Annotated[int, Field(strict=True, ge=0)]
     facts: PatentApplicationFacts
 
+    @field_validator("facts", mode="after")
+    @classmethod
+    def _validate_facts(cls, value: PatentApplicationFacts) -> PatentApplicationFacts:
+        return _validate_application_facts_for_write(value)
+
 
 class PatentApplicationCorrectionRequest(PatentContract):
     expected_version: PositiveVersion
@@ -454,6 +448,11 @@ class PatentApplicationCorrectionRequest(PatentContract):
             min_length=8,
             max_length=1000,
         )
+
+    @field_validator("facts", mode="after")
+    @classmethod
+    def _validate_facts(cls, value: PatentApplicationFacts) -> PatentApplicationFacts:
+        return _validate_application_facts_for_write(value)
 
 
 class PatentPriorityCreateRequest(PatentContract):
@@ -510,6 +509,11 @@ class PatentPartyCreateRequest(PatentContract):
             min_length=8,
             max_length=1000,
         )
+
+    @field_validator("fact", mode="after")
+    @classmethod
+    def _validate_fact(cls, value: PatentPartyFact) -> PatentPartyFact:
+        return _validate_party_fact_for_write(value)
 
 
 class PatentAnchorRecord(PatentContract):
