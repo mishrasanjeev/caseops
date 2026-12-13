@@ -241,17 +241,18 @@ test("IPLF-031B completes manual identity and duplicate exception paths", async 
         buffer: Buffer.from("%PDF-1.4\n% IPLF-031B filing evidence\n", "utf-8"),
       },
       metadata_json: JSON.stringify({
-        docket_id: created.docket.id,
         taxonomy_key: "evidence",
         title: "Filing receipt evidence",
-        display_name: "TM-Filing-Receipt-00421.pdf",
         confidentiality: "internal",
         is_privileged: false,
+        links: [{ target_type: "docket", target_id: created.docket.id }],
       }),
     },
   });
   expect(uploadDocRes.status(), await uploadDocRes.text()).toBe(200);
-  const uploadedDocId = ((await uploadDocRes.json()).document.id) as string;
+  const uploadedDocPayload = await uploadDocRes.json();
+  expect(uploadedDocPayload.document.links).toHaveLength(1);
+  const uploadedDocId = uploadedDocPayload.document.id as string;
 
   // Reload the created docket so IpFilingRecord's document query reflects the out-of-band upload.
   await page.goto(`/app/ip?docket=${created.docket.id}`);
