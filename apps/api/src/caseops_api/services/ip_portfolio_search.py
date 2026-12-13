@@ -61,10 +61,11 @@ def portfolio_target_search_predicate(
         identifier_condition = None
     clauses = [
         func.lower(IpDocketRecord.title).like(like),
-        func.lower(func.coalesce(IpDocketRecord.primary_identifier, "")).like(like),
         mark_match,
         app_mark_match,
     ]
+    if substring_identifier_search:
+        clauses.append(func.lower(func.coalesce(IpDocketRecord.primary_identifier, "")).like(like))
     if identifier_condition is not None:
         identifier_match = (
             select(IpIdentifier.id)

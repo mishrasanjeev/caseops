@@ -875,8 +875,9 @@ async function billingUsageInboundEmailAndWorkspaceOtp({ page, browser, request 
   });
   try {
     const anonPage = await anonContext.newPage();
-    await anonPage.goto(`${cfg.webBase}/sign-in?tab=new`);
-    await expect(anonPage.getByTestId("new-workspace-submit")).toBeVisible();
+    await anonPage.goto(`${cfg.webBase}/sign-in?tab=new`, { waitUntil: "networkidle" });
+    const newWorkspaceSubmit = anonPage.locator("main").getByTestId("new-workspace-submit");
+    await expect(newWorkspaceSubmit).toBeVisible();
 
     const otpSlug = `b6-otp-${stamp.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 28)}`;
     const otpEmail = `${otpSlug}@example.com`;
@@ -886,11 +887,11 @@ async function billingUsageInboundEmailAndWorkspaceOtp({ page, browser, request 
     await anonPage.getByLabel(/Your full name/i).fill("QA Signer");
     await anonPage.getByLabel(/Your work email/i).fill(otpEmail);
     await anonPage.getByLabel(/^Password$/i).fill("weakpass");
-    await anonPage.getByTestId("new-workspace-submit").click();
+    await newWorkspaceSubmit.click();
     await expect(anonPage.getByText(/At least 12 characters/i)).toBeVisible();
 
     await anonPage.getByLabel(/^Password$/i).fill("StrongPass!234");
-    await anonPage.getByTestId("new-workspace-submit").click();
+    await newWorkspaceSubmit.click();
 
     await expect(anonPage.getByTestId("workspace-otp-step")).toBeVisible({ timeout: 15_000 });
     await expect(anonPage.getByText("Verify your work email")).toBeVisible();

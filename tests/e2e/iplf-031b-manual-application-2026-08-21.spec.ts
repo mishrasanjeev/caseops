@@ -253,6 +253,10 @@ test("IPLF-031B completes manual identity and duplicate exception paths", async 
   expect(uploadDocRes.status(), await uploadDocRes.text()).toBe(200);
   const uploadedDocId = ((await uploadDocRes.json()).document.id) as string;
 
+  // Reload the created docket so IpFilingRecord's document query reflects the out-of-band upload.
+  await page.goto(`/app/ip?docket=${created.docket.id}`);
+  await page.getByRole("tab", { name: "Overview" }).click();
+
   const identity = page.getByTestId("ip-identity-workspace");
   await expect(identity.getByText("Application no.")).toBeVisible();
   const repeatedApplicationNumber = identity.getByText("TM / 2026 / 00421", { exact: true });
