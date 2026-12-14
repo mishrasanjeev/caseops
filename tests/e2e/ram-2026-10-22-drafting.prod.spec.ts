@@ -127,6 +127,23 @@ test("B3-DRAFT-PROD read-only retained finalized and mutable Appeal controls per
     const marked = method === "OPTIONS" || pending.headers()["x-caseops-automated-test"] === "no-paid-providers";
     const login = url.origin === api.origin && url.pathname === "/api/auth/login" && method === "POST";
     const safeRead = ["GET", "HEAD", "OPTIONS"].includes(method);
+    const recentViewTelemetry =
+      url.origin === api.origin &&
+      (method === "POST" || method === "OPTIONS") &&
+      fixtures.some((fixture) => url.pathname === `/api/matters/${fixture.matterId}/recent-view`);
+    if (recentViewTelemetry && marked) {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          "access-control-allow-origin": web.origin,
+          "access-control-allow-credentials": "true",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "authorization, content-type, x-caseops-automated-test",
+        },
+        body: "",
+      });
+      return;
+    }
     const prohibited = url.origin === api.origin && /(?:\/(?:export(?:[./]|$)|filing-bundle|generate(?:\/|$)|download(?:\/|$))|\/api\/(?:authorities\/providers|case-tracking\/providers|assistant)(?:\/|$))/.test(url.pathname);
     if (!localOrigin || !marked || prohibited || (!safeRead && !login) || (login && ++logins > 1)) {
       violations.add(!localOrigin ? "external-origin" : !marked ? "missing-no-paid-marker" : "prohibited-operation");

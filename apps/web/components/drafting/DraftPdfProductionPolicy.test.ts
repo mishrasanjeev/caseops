@@ -96,6 +96,14 @@ describe("BUG001 production-only read boundary", () => {
     expect(allowedProductionDraftRead(`/api/drafting/matters/another-matter/drafts/${reportedDraftTarget.draftId}/${suffix}`)).toBe(false);
     expect(allowedProductionDraftRead(`/api/drafting/matters/${reportedDraftTarget.matterId}/drafts/another-draft/${suffix}`)).toBe(false);
   });
+  it("classifies exact reported matter recent-view POST/OPTIONS as telemetry without admitting other matters or unmarked writes", () => {
+    const recentView = `/api/matters/${reportedDraftTarget.matterId}/recent-view`;
+    expect(allowedProductionDraftRead(recentView)).toBe(false);
+    expect(productionDraftRequestPolicy(`${settings.api}${recentView}`, "POST", "no-paid-providers", settings)).toBe("telemetry");
+    expect(productionDraftRequestPolicy(`${settings.api}${recentView}`, "OPTIONS", undefined, settings)).toBe("telemetry");
+    expect(productionDraftRequestPolicy(`${settings.api}${recentView}`, "POST", undefined, settings)).toBe("blocked");
+    expect(productionDraftRequestPolicy(`${settings.api}/api/matters/another-matter/recent-view`, "POST", "no-paid-providers", settings)).toBe("blocked");
+  });
 });
 
 describe("BUG001 memory-only download proof", () => {

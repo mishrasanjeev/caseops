@@ -66,7 +66,6 @@ def _no_full_aadhaar(value: str | None) -> str | None:
 # letters or digits; the tail differs for regular, TDS/TCS, UIN and
 # non-resident registrations, so only the shared shape is enforced.
 PAN_PATTERN = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
-GSTIN_PATTERN = re.compile(r"^[0-9]{2}[0-9A-Z]{13}$")
 
 
 def normalize_tax_identifier(value: str | None, *, label: str, pattern: re.Pattern[str],
@@ -83,7 +82,6 @@ def normalize_tax_identifier(value: str | None, *, label: str, pattern: re.Patte
 
 
 PAN_RULE = "10 characters: 5 letters, 4 digits, then 1 letter (for example ABCDE1234F)"
-GSTIN_RULE = "15 characters: a 2-digit state code, then 13 letters or digits"
 
 
 class _ClientValidatedFields(BaseModel):

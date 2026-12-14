@@ -190,7 +190,13 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   }
   if (alternateLawyer) await lawyerSelect.selectOption(alternateLawyer);
   const expectedLawyer = alternateLawyer ?? lawyer.name;
-  const edited = page.waitForResponse(r => new URL(r.url()).pathname === "/api/cause-lists/preview");
+  const edited = page.waitForResponse((r) => {
+    if (new URL(r.url()).pathname !== "/api/cause-lists/preview" || r.request().method() !== "POST") {
+      return false;
+    }
+    const asked = r.request().postDataJSON() as { overrides?: unknown[] } | null;
+    return Array.isArray(asked?.overrides) && asked.overrides.length > 0;
+  });
   await form.getByRole("button", { name: "Apply to this list" }).click();
   const editedRow = (await json<{ rows: CauseRow[] }>(await edited, "Preview with the edit")).rows
     .find(item => item.file_number === matter.code)!;

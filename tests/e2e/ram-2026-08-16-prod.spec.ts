@@ -514,17 +514,18 @@ async function installSafeBillingGetStubs(
   return blocked;
 }
 
+function formatDdMmYyyy(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : isoDate;
+}
+
 function acknowledgementLabel(row: CoverageRow): string {
   const docket = row.docket_identifier
     ? `${row.docket_title} (${row.docket_identifier})`
     : row.docket_title;
   const deadline = row.deadline_title?.trim() || "Untitled deadline";
   const due = row.due_on
-    ? `due ${new Intl.DateTimeFormat("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(new Date(`${row.due_on}T00:00:00`))}`
+    ? `due ${formatDdMmYyyy(row.due_on)}`
     : "no due date recorded";
   return `${docket} · ${deadline} · ${due}`;
 }

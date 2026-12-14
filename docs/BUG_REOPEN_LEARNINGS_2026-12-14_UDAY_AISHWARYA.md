@@ -64,6 +64,14 @@
 - **Root causes**: Feeding 150–180 candidates (1,500 chars each) into a 2-vCPU cross-encoder to render 10 cards; zero embedding/search pagination caching; running 3–9 sequential reranked searches PLUS a 2nd full rerank during drafting; re-running full corpus search on court-profile switch; and uncached `COUNT(*)` + 500-row regex passes on every court profile view.
 - **Permanent Fix & Guard**: Tightly bound CPU cross-encoder candidate & character budgets, add bounded TTL+LRU caches for read-only global query embeddings, search pagination, and global court analytics (keeping tenant counts live), batch-embed multi-query fan-outs with single-pass reranking, reuse `source_manifest_json` on court-profile switch, bound intelligent review source prompt budgets cleanly, and surface granular live stage progress in Research/Review UIs.
 
+### 7. Post-Deploy `prod-verify.yml` Reconciliation (`486f7f9c`, Run `49403396133`)
+- **What broke on first prod deploy**: Even though PR `#796` passed 100% of PR CI (`8/8` API shards, `16/16` Postgres shards, `4/4` Playwright shards), `prod-verify.yml` caught 1 real UI edge case and 4 production-only test reconciliations:
+  1. `reviewProgressLabel` in `apps/web/app/app/research/reviews/page.tsx` rendered inherited terminal `progress_message` strings (`"Abstained"`, `"Failed"`, `"Completed"`) when a review object transitioned or was stubbed as `"running"` (`iplf-063b-intelligent-review-2026-08-28-prod.spec.ts`). Fixed to ignore terminal status strings while `state` is `"queued"` or `"running"`, with a Vitest regression test.
+  2. Strict read-only production route guards (`ram-2026-10-22-drafting.prod.spec.ts`, `draft_pdf_production_policy_20261111.ts`) aborted the new `POST /api/matters/{id}/recent-view` navigation telemetry fired by `MatterCockpitLayout` as a prohibited write. Fixed to intercept exact-target `/recent-view` telemetry in-browser with `204` so read-only prod suites remain zero-write without false mutation flags.
+  3. `ram-2026-08-16-prod.spec.ts` `acknowledgementLabel` still asserted legacy `en-IN` `20 Aug 2026` instead of global `DD-MM-YYYY` (`20-08-2026`).
+  4. `ram-2026-10-31-invoice-pdf.spec.ts` `STATUS_DOCUMENT` lacked `paid`/`partially_paid`/`overdue` when a human tester marked a reported `test-legal` invoice `paid`, and `ram-2026-12-02-cause-list.spec.ts` raced with the initial auto-preview on `Apply to this list` by not filtering `postDataJSON().overrides`.
+- **Permanent Lesson**: Whenever adding layout-level navigation telemetry (`POST /recent-view`), audit ALL `blockedbyclient` read-only production specs; whenever adding a new DTO field (`progress_message`), ensure active-state renderers guard against stale terminal strings!
+
 ---
 
 ## Permanent Engineering Checklist (Enforced Going Forward)
@@ -74,3 +82,4 @@
 5. **Automated background + read-time escalations**: Time-based workflow transitions (overdue task reassignment to Admin) run in both the scheduled worker and read paths, using `company_today(company)` (never `date.today()`).
 6. **Honest naming & zero raw internal UUIDs**: Never back "Recently opened" with `created_at DESC`, never render raw internal run/snapshot UUIDs in user-facing UI, never render `Edit` on closed/completed hearings, and always query every `CITING_FOREIGN_KEYS` entry inside `matter_document_removal._dependencies()`.
 7. **Bounded CPU reranking & zero double-reranks**: Keep CPU cross-encoder candidate counts `<= 30`, batch-embed multi-query searches, and cache read-only global embeddings and court profile analytics with bounded TTLs.
+8. **Production-only test parity**: Every layout-level request, display date change, or new DTO progress field must be reconciled against `tests/e2e/*prod*.spec.ts` and `draft_pdf_production_policy_20261111.ts` before merge.

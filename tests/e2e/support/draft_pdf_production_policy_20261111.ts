@@ -66,6 +66,10 @@ export function productionDraftRequestPolicy(value: string, method: string, mark
   const loginPath = url.origin === settings.api && url.pathname === "/api/auth/login";
   if (loginPath && method === "POST") return "login";
   if (loginPath && method === "OPTIONS") return "read";
+  const recentViewPath =
+    url.origin === settings.api &&
+    url.pathname === `/api/matters/${reportedDraftTarget.matterId}/recent-view`;
+  if (recentViewPath && (method === "POST" || method === "OPTIONS")) return "telemetry";
   return ["GET", "HEAD", "OPTIONS"].includes(method)
     && (url.origin === settings.web || allowedProductionDraftRead(url.pathname)) ? "read" : "blocked";
 }

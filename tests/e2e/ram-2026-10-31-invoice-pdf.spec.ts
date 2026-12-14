@@ -47,6 +47,9 @@ const STATUS_DOCUMENT: Record<string, { label: string; banner: string }> = {
   needs_review: { label: "Review copy PDF", banner: "OUTSIDE COUNSEL INVOICE - SUBMITTED FOR REVIEW" },
   void: { label: "Void PDF", banner: "VOID - CANCELLED INVOICE" },
   issued: { label: "PDF", banner: "Invoice" },
+  partially_paid: { label: "PDF", banner: "Invoice" },
+  paid: { label: "PDF", banner: "Invoice" },
+  overdue: { label: "PDF", banner: "Invoice" },
 };
 
 const compact = (value: string) => value.replace(/\s+/g, "");

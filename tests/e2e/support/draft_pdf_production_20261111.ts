@@ -62,6 +62,18 @@ export async function productionDraftPdfJourney(browser: Browser, baseURL: strin
       return route.abort("blockedbyclient");
     }
     const decision = productionDraftRequestPolicy(url.href, method, request.headers()["x-caseops-automated-test"], settings);
+    if (decision === "telemetry") {
+      return route.fulfill({
+        status: 204,
+        headers: {
+          "access-control-allow-origin": settings.web,
+          "access-control-allow-credentials": "true",
+          "access-control-allow-methods": "POST, OPTIONS",
+          "access-control-allow-headers": "authorization, content-type, x-caseops-automated-test",
+        },
+        body: "",
+      });
+    }
     if (!["GET", "HEAD", "OPTIONS"].includes(method) && decision !== "login") attemptedMutations++;
     if (decision === "external") { blockedExternal++; return route.abort("blockedbyclient"); }
     if (decision === "blocked" || (decision === "login" && ++logins > 1)) {
