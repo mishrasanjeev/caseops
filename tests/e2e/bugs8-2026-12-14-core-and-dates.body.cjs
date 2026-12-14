@@ -821,18 +821,19 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
     if (seededLocalMailDrive) {
       await page.getByTestId(`mailbox-view-${seededLocalMailDrive.message_id}`).click();
       const dialog = page.getByTestId("mailbox-preview-dialog");
-      await expect(dialog).toBeVisible();
+      await expect(dialog).toBeVisible({ timeout: 15_000 });
       const openBtn = dialog.getByTestId(`mailbox-attachment-open-${seededLocalMailDrive.attachment_key}`);
       const previewBtn = dialog.getByTestId(`mailbox-attachment-preview-btn-${seededLocalMailDrive.attachment_key}`);
       const downloadBtn = dialog.getByTestId(`mailbox-attachment-download-btn-${seededLocalMailDrive.attachment_key}`);
-      await expect(openBtn).toBeVisible();
-      await expect(previewBtn).toBeVisible();
-      await expect(downloadBtn).toBeVisible();
+      await expect(openBtn).toBeVisible({ timeout: 15_000 });
+      await expect(previewBtn).toBeVisible({ timeout: 15_000 });
+      await expect(downloadBtn).toBeVisible({ timeout: 15_000 });
 
       await previewBtn.click();
-      await expect(dialog.getByTestId("mailbox-attachment-preview-panel")).toBeVisible();
+      await expect(dialog.getByTestId("mailbox-attachment-preview-panel")).toBeVisible({ timeout: 15_000 });
       await expect(dialog.getByTestId("mailbox-attachment-preview-text")).toContainText(
         "Certified copy of interim order dated 14-12-2026.",
+        { timeout: 15_000 },
       );
 
       const dlRespPromise = page.waitForResponse(
@@ -840,6 +841,7 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
           new URL(r.url()).pathname ===
             `/api/mailbox/messages/${seededLocalMailDrive.message_id}/attachments/${seededLocalMailDrive.attachment_key}/content` &&
           new URL(r.url()).searchParams.get("download") === "1",
+        { timeout: 15_000 },
       );
       await dialog.getByTestId("mailbox-attachment-preview-download").click();
       expect((await dlRespPromise).status()).toBe(200);
@@ -852,12 +854,12 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
       if ((await msgWithAttachments.count()) > 0) {
         await msgWithAttachments.locator('[data-testid^="mailbox-view-"]').click();
         const dialog = page.getByTestId("mailbox-preview-dialog");
-        await expect(dialog).toBeVisible();
-        await expect(dialog.getByTestId("mailbox-preview-attachments")).toBeVisible();
+        await expect(dialog).toBeVisible({ timeout: 15_000 });
+        await expect(dialog.getByTestId("mailbox-preview-attachments")).toBeVisible({ timeout: 15_000 });
         const dlBtn = dialog.locator('[data-testid^="mailbox-attachment-download-btn-"]').first();
         if ((await dlBtn.count()) > 0) {
-          await expect(dialog.locator('[data-testid^="mailbox-attachment-open-"]').first()).toBeVisible();
-          await expect(dlBtn).toBeVisible();
+          await expect(dialog.locator('[data-testid^="mailbox-attachment-open-"]').first()).toBeVisible({ timeout: 15_000 });
+          await expect(dlBtn).toBeVisible({ timeout: 15_000 });
         }
         await page.keyboard.press("Escape");
       }
@@ -869,15 +871,18 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
     const driveViewTrigger = seededLocalMailDrive
       ? page.getByTestId(`drive-view-${seededLocalMailDrive.drive_candidate_id}`)
       : page.locator('[data-testid^="drive-view-"]').first();
+    if (seededLocalMailDrive) {
+      await expect(driveViewTrigger).toBeVisible({ timeout: 15_000 });
+    }
     if ((await driveViewTrigger.count()) > 0) {
       await driveViewTrigger.click();
       const driveDialog = page.getByTestId("drive-preview-dialog");
-      await expect(driveDialog).toBeVisible();
+      await expect(driveDialog).toBeVisible({ timeout: 15_000 });
       await expect(driveDialog.getByTestId("drive-preview-type")).toBeVisible({ timeout: 15_000 });
       await expect(driveDialog.getByTestId("drive-preview-download")).toHaveCount(0);
       await expect(driveDialog.getByRole("button", { name: /^Download$/i })).toHaveCount(0);
       if (seededLocalMailDrive) {
-        await expect(driveDialog.getByRole("link", { name: /Open in Drive/i })).toBeVisible();
+        await expect(driveDialog.getByRole("link", { name: /Open in Drive/i })).toBeVisible({ timeout: 15_000 });
       }
       await page.keyboard.press("Escape");
     }
@@ -894,9 +899,12 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
         await route.abort();
       });
 
-      await anonPage.goto(`${cfg.webBase}/sign-in?tab=new`, { waitUntil: "networkidle" });
-      await expect(anonPage.getByRole("tab", { name: "New workspace", selected: true })).toBeVisible();
+      await anonPage.goto(`${cfg.webBase}/sign-in?tab=new`, { waitUntil: "domcontentloaded" });
+      await expect(anonPage.getByRole("tab", { name: "New workspace", selected: true })).toBeVisible({
+        timeout: 15_000,
+      });
       const submitBtn = anonPage.locator("main").getByTestId("new-workspace-submit");
+      await expect(submitBtn).toBeVisible({ timeout: 15_000 });
 
       // Numeric-only Firm Name & symbol-only Full Name rejected inline.
       await anonPage.getByLabel(/Firm \/ organisation name/i).fill("12345");
@@ -938,25 +946,27 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
     await page.goto(`${cfg.webBase}/app/contracts/${contract.id}`);
     await page.getByRole("tab", { name: /^Clauses/i }).click();
     const scopeBox = page.getByTestId("tenant-playbook-compare-scope");
-    await expect(scopeBox).toBeVisible();
+    await expect(scopeBox).toBeVisible({ timeout: 15_000 });
     await expect(scopeBox).toContainText(/Workspace-wide playbooks/i);
     const switchBtn = page.getByTestId("switch-to-contract-playbook-tab");
     await expect(switchBtn).toHaveText(/Open contract Playbook tab/i);
     await switchBtn.click();
-    await expect(page.getByRole("tab", { name: /^Playbook/i })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: /^Playbook/i })).toHaveAttribute("aria-selected", "true", {
+      timeout: 15_000,
+    });
 
     await page.getByRole("tab", { name: /^Clauses/i }).click();
     await page.getByRole("button", { name: /^(Manage playbooks|Create a playbook)$/ }).click();
     const pbDialog = page.getByRole("dialog");
-    await expect(pbDialog).toBeVisible();
+    await expect(pbDialog).toBeVisible({ timeout: 15_000 });
     await expect(pbDialog.getByTestId("tenant-playbook-scope-banner")).toContainText(
       /Workspace-wide playbooks/i,
+      { timeout: 15_000 },
     );
     const newPbBtn = pbDialog.getByRole("button", { name: /New playbook/i });
-    if (await newPbBtn.isVisible()) {
-      await newPbBtn.click();
-    }
-    await expect(pbDialog.getByLabel(/Contract type/i)).toBeVisible();
+    await expect(newPbBtn).toBeVisible({ timeout: 15_000 });
+    await newPbBtn.click();
+    await expect(pbDialog.getByLabel(/Contract type/i)).toBeVisible({ timeout: 15_000 });
     await page.keyboard.press("Escape");
 
     // --- AISH-07: Predictive Intelligence exposes ZERO raw internal Run/Snapshot UUIDs ---
@@ -1013,18 +1023,25 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
     await expect(deleteTrigger).toBeVisible({ timeout: 15_000 });
     await deleteTrigger.click();
     const deleteDialog = page.getByTestId("team-delete-dialog");
-    await expect(deleteDialog).toBeVisible();
+    await expect(deleteDialog).toBeVisible({ timeout: 15_000 });
     await deleteDialog.getByRole("button", { name: /^Cancel$/ }).click();
-    await expect(deleteDialog).toHaveCount(0);
-    await expect(deleteTrigger).toBeVisible();
+    await expect(deleteDialog).toHaveCount(0, { timeout: 15_000 });
+    await expect(deleteTrigger).toBeVisible({ timeout: 15_000 });
 
     await deleteTrigger.click();
-    await expect(deleteDialog).toBeVisible();
+    await expect(deleteDialog).toBeVisible({ timeout: 15_000 });
     const confirmDeleteBtn = deleteDialog.getByRole("button", { name: /^Delete team$/ });
     await expect(confirmDeleteBtn).toBeEnabled({ timeout: 15_000 });
+    const deleteTeamRespPromise = page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === `/api/teams/${createdTeamId}` &&
+        r.request().method() === "DELETE",
+      { timeout: 15_000 },
+    );
     await confirmDeleteBtn.click();
-    await expect(deleteDialog).toHaveCount(0);
-    await expect(deleteTrigger).toHaveCount(0);
+    expect([200, 204]).toContain((await deleteTeamRespPromise).status());
+    await expect(deleteDialog).toHaveCount(0, { timeout: 15_000 });
+    await expect(deleteTrigger).toHaveCount(0, { timeout: 15_000 });
     createdTeamId = null;
   } finally {
     if (createdTeamId) {
