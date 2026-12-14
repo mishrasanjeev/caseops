@@ -516,12 +516,13 @@ async function taskPastDueDateOverdueEscalationAndCompletedHearings({ page, requ
     const titleInput = taskForm.getByPlaceholder("Prepare reply affidavit");
     const dueInput = taskForm.locator('input[data-date-input="date"]').first();
 
+    // Use -2 days so the date is strictly in the past across both UTC browser and Asia/Kolkata server clocks.
     await titleInput.fill(`Backdated compliance check ${tag}`);
-    await dueInput.fill(ddMmYyyyOffset(-1));
+    await dueInput.fill(ddMmYyyyOffset(-2));
     await taskForm.getByRole("button", { name: /^Add$/ }).click();
 
     const alert = page.getByTestId("create-task-error");
-    await expect(alert).toBeVisible();
+    await expect(alert).toBeVisible({ timeout: 15_000 });
     await expect(alert).toHaveAttribute("role", "alert");
     await expect(alert).toContainText(/cannot be in the past/i);
 
@@ -529,7 +530,7 @@ async function taskPastDueDateOverdueEscalationAndCompletedHearings({ page, requ
       headers,
       data: {
         title: `API backdated task ${tag}`,
-        due_on: isoDateOffset(-1),
+        due_on: isoDateOffset(-2),
         priority: "high",
       },
     });
@@ -906,7 +907,7 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
       await expect(anonPage.getByRole("tab", { name: "New workspace", selected: true })).toBeVisible({
         timeout: 15_000,
       });
-      const submitBtn = anonPage.locator("main").getByTestId("new-workspace-submit");
+      const submitBtn = anonPage.getByRole("button", { name: /^Create workspace$/i });
       await expect(submitBtn).toBeVisible({ timeout: 15_000 });
 
       // Numeric-only Firm Name & symbol-only Full Name rejected inline.
@@ -987,7 +988,7 @@ async function mailboxDriveWorkspaceValidationPlaybookPredictiveAndTeams({ page,
 
     // --- AISH-11 & UDAY-07: Admin Teams validation + Create + Delete ConfirmDialog ---
     await page.goto(`${cfg.webBase}/app/admin/teams`);
-    await page.getByTestId("new-team-trigger").click();
+    await page.getByTestId("new-team-trigger").first().click();
     const teamDialog = page.getByRole("dialog");
     await expect(teamDialog).toBeVisible();
 
