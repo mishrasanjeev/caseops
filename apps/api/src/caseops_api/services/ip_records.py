@@ -9,7 +9,7 @@ from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.settings import get_settings
@@ -431,10 +431,7 @@ def _find_manual_trademark_duplicates(
             IpDocketRecord.archived_by_matter_disposal.is_(False),
             TrademarkApplication.is_active.is_(True),
             visible,
-            or_(
-                func.lower(IpAsset.title) == payload.asset_title.strip().lower(),
-                func.lower(IpDocketRecord.title) == payload.title.strip().lower(),
-            ),
+            func.lower(IpDocketRecord.title) == payload.title.strip().lower(),
         )
         .order_by(IpDocketRecord.created_at, IpDocketRecord.id)
     ).all()
@@ -466,10 +463,10 @@ def _find_manual_trademark_duplicates(
         ) in same_office_candidates:
             cand_title = _normalize_duplicate_token(docket_title)
             cand_asset = _normalize_duplicate_token(asset_title)
-            if cand_title == norm_title and cand_asset == norm_asset:
-                matches.setdefault(str(docket_id), str(docket_title))
+            if cand_title != norm_title:
                 continue
-            if cand_asset != norm_asset:
+            if cand_asset == norm_asset:
+                matches.setdefault(str(docket_id), str(docket_title))
                 continue
             particulars = particulars_by_key.get((str(docket_id), int(current_version)))
             if particulars is None:
