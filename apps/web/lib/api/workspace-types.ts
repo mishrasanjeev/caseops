@@ -126,6 +126,7 @@ export type WorkspaceAttachment = {
   hearing_id?: string | null;
   outside_counsel_task_id?: string | null;
   outside_counsel_id?: string | null;
+  submitted_by_portal_user_id?: string | null;
   oc_task_title?: string | null;
   oc_counsel_name?: string | null;
   oc_review_status?: string | null;

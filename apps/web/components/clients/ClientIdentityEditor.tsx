@@ -39,7 +39,7 @@ import {
   parseGstin,
   parsePan,
 } from "@/lib/client-identifiers";
-import { meaningfulTextError } from "@/lib/field-validation";
+import { meaningfulTextError, personOrOrgNameError } from "@/lib/field-validation";
 
 type Values = { name: string; client_type: ClientType; pan: string; gstin: string; internal_notes: string };
 
@@ -63,7 +63,7 @@ function buildPatch(initial: Values, values: Values) {
   const errors: Partial<Record<keyof Values, string>> = {};
   const name = values.name.trim();
   if (name !== initial.name.trim()) {
-    const nameErr = meaningfulTextError(name, "Legal name", {
+    const nameErr = personOrOrgNameError(name, "Legal name", {
       required: true,
       minLength: CLIENT_NAME_MIN_LENGTH,
       maxLength: CLIENT_NAME_MAX_LENGTH,
@@ -87,6 +87,7 @@ function buildPatch(initial: Values, values: Values) {
       ? meaningfulTextError(notes, "Internal notes", {
           minLength: 2,
           maxLength: CLIENT_NOTES_MAX_LENGTH,
+          allowMultiline: true,
         })
       : null;
     if (notesErr) errors.internal_notes = notesErr;

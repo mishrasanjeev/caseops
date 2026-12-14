@@ -821,7 +821,7 @@ def test_drafting_prefill_bug_a_transferor_case_number_and_bug_b_confirmed_extra
 
 
 def test_semantic_validation_covers_100_percent_of_46_templates_and_formats_filing_date() -> None:
-    # 1. Every string, text, date, and number schema field across ALL 46 templates has a role.
+    # 1. Every schema field across ALL 46 templates has a semantic role.
     for template_type in DraftTemplateType:
         schema = get_template_schema(template_type)
         for field in schema.fields:
@@ -829,10 +829,9 @@ def test_semantic_validation_covers_100_percent_of_46_templates_and_formats_fili
                 field.name,
                 label=field.label,
                 kind=field.kind,
-                in_schema=True,
             )
             if field.kind in {"boolean", "enum"}:
-                assert role is None
+                assert role == field.kind
             else:
                 assert role is not None, (
                     f"{template_type.value}.{field.name} ({field.kind}) unvalidated"

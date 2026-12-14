@@ -183,18 +183,32 @@ def resolve_authority_court(session: Session, document: AuthorityDocument) -> Co
     needle = normalise(document.court_name)
     if not needle:
         return None
+    from caseops_api.services.courts_analytics import _expand_high_court_name_variants
+
     courts = list(session.scalars(select(Court).where(Court.is_active.is_(True))))
-    exact = [
-        court
-        for court in courts
-        if needle in {normalise(court.name), normalise(court.short_name)}
-    ]
+    exact: list[Court] = []
+    variant_sets: dict[str, set[str]] = {}
+    for court in courts:
+        vset = {normalise(court.name)}
+        if court.short_name:
+            vset.add(normalise(court.short_name))
+        for variant in _expand_high_court_name_variants(court.name, seat_city=court.seat_city):
+            norm_v = normalise(variant)
+            if norm_v:
+                vset.add(norm_v)
+        variant_sets[court.id] = vset
+        if needle in vset:
+            exact.append(court)
     if len(exact) == 1:
         return exact[0]
     contained = [
         court
         for court in courts
-        if normalise(court.name) in needle or needle in normalise(court.name)
+        if any(
+            candidate and (candidate in needle or needle in candidate)
+            for candidate in variant_sets[court.id]
+            if len(candidate) >= 5
+        )
     ]
     return contained[0] if len(contained) == 1 else None
 

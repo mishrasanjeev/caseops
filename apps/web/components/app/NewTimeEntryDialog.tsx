@@ -23,10 +23,22 @@ import { Label } from "@/components/ui/Label";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import { createMatterTimeEntry } from "@/lib/api/endpoints";
+import { meaningfulTextError, validCalendarDateError } from "@/lib/field-validation";
 
 const schema = z.object({
-  work_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "DD-MM-YYYY."),
-  description: z.string().min(2, "At least 2 characters.").max(500),
+  work_date: z.string().superRefine((value, ctx) => {
+    const err = validCalendarDateError(value, "Work date", { required: true });
+    if (err) ctx.addIssue({ code: "custom", message: err });
+  }),
+  description: z.string().superRefine((value, ctx) => {
+    const err = meaningfulTextError(value, "Description", {
+      required: true,
+      minLength: 2,
+      maxLength: 500,
+      allowMultiline: true,
+    });
+    if (err) ctx.addIssue({ code: "custom", message: err });
+  }),
   duration_minutes: z
     .number({ error: "Enter a whole number of minutes." })
     .int("Whole minutes only.")
@@ -132,6 +144,8 @@ export function NewTimeEntryDialog({ matterId }: { matterId: string }) {
                   <Input
                     id="work-date"
                     type="date"
+                    aria-invalid={Boolean(form.formState.errors.work_date) || undefined}
+                    aria-describedby={form.formState.errors.work_date ? "work-date-error" : undefined}
                     name={field.name}
                     value={field.value ?? ""}
                     onChange={(e) => field.onChange(e.target.value)}
@@ -152,6 +166,10 @@ export function NewTimeEntryDialog({ matterId }: { matterId: string }) {
                 min={1}
                 max={1440}
                 inputMode="numeric"
+                aria-invalid={Boolean(form.formState.errors.duration_minutes) || undefined}
+                aria-describedby={
+                  form.formState.errors.duration_minutes ? "duration-error" : undefined
+                }
                 {...form.register("duration_minutes", { valueAsNumber: true })}
               />
             </FormField>
@@ -166,6 +184,10 @@ export function NewTimeEntryDialog({ matterId }: { matterId: string }) {
               id="time-description"
               rows={3}
               placeholder="Drafted reply to S.U-B rejoinder; reviewed Ram v. State authorities."
+              aria-invalid={Boolean(form.formState.errors.description) || undefined}
+              aria-describedby={
+                form.formState.errors.description ? "time-description-error" : undefined
+              }
               {...form.register("description")}
             />
           </FormField>
@@ -184,6 +206,8 @@ export function NewTimeEntryDialog({ matterId }: { matterId: string }) {
               id="rate"
               inputMode="decimal"
               placeholder="8000"
+              aria-invalid={Boolean(form.formState.errors.rate_amount_rupees) || undefined}
+              aria-describedby={form.formState.errors.rate_amount_rupees ? "rate-error" : undefined}
               {...form.register("rate_amount_rupees")}
             />
           </FormField>

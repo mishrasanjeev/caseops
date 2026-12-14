@@ -23,6 +23,29 @@ import {
   createMatterCourtOrder,
   uploadMatterAttachment,
 } from "@/lib/api/endpoints";
+import {
+  meaningfulTextError,
+  personOrOrgNameError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
+
+function judgeNamesInputError(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parts = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0) {
+    return "Judge name must contain letters and cannot be only punctuation.";
+  }
+  for (const name of parts) {
+    const err = personOrOrgNameError(name, "Judge name", {
+      required: true,
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (err) return err;
+  }
+  return null;
+}
 
 /**
  * AddCourtOrderDialog — BUG-032 (Hari 2026-05-09).
@@ -84,6 +107,32 @@ export function AddCourtOrderDialog({
     setFile(null);
   }
 
+  const orderDateErr = validCalendarDateError(orderDate, "Order date", {
+    required: true,
+  });
+  const titleErr = meaningfulTextError(title, "Title", {
+    required: true,
+    minLength: 2,
+    maxLength: 255,
+  });
+  const summaryErr = meaningfulTextError(summary, "Summary", {
+    required: true,
+    minLength: 2,
+    maxLength: 4000,
+    allowMultiline: true,
+  });
+  const benchErr = personOrOrgNameError(benchName, "Bench", {
+    required: false,
+    minLength: 2,
+    maxLength: 255,
+  });
+  const judgesErr = judgeNamesInputError(judgeNamesRaw);
+  const stayUntilErr = validCalendarDateError(stayUntil, "Stay effective until");
+
+  const visibleOrderDateErr = orderDate.length > 0 ? orderDateErr : null;
+  const visibleTitleErr = title.length > 0 ? titleErr : null;
+  const visibleSummaryErr = summary.length > 0 ? summaryErr : null;
+
   const mutation = useMutation({
     mutationFn: async () => {
       // Two-step: optional upload first, then create. Re-uses
@@ -133,9 +182,12 @@ export function AddCourtOrderDialog({
   });
 
   const canSubmit =
-    Boolean(orderDate) &&
-    title.trim().length >= 2 &&
-    summary.trim().length >= 2 &&
+    !orderDateErr &&
+    !titleErr &&
+    !summaryErr &&
+    !benchErr &&
+    !judgesErr &&
+    !stayUntilErr &&
     !mutation.isPending;
 
   return (
@@ -162,6 +214,7 @@ export function AddCourtOrderDialog({
         </DialogHeader>
         <form
           className="flex flex-col gap-3"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             if (canSubmit) mutation.mutate();
@@ -176,9 +229,16 @@ export function AddCourtOrderDialog({
                 type="date"
                 required
                 value={orderDate}
+                aria-invalid={Boolean(visibleOrderDateErr) || undefined}
+                aria-describedby={visibleOrderDateErr ? "order_date-error" : undefined}
                 onChange={(e) => setOrderDate(e.target.value)}
                 data-testid="add-court-order-date"
               />
+              {visibleOrderDateErr ? (
+                <p id="order_date-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {visibleOrderDateErr}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="order_kind">Order kind</Label>
@@ -208,10 +268,17 @@ export function AddCourtOrderDialog({
               minLength={2}
               maxLength={255}
               value={title}
+              aria-invalid={Boolean(visibleTitleErr) || undefined}
+              aria-describedby={visibleTitleErr ? "order_title-error" : undefined}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Stay continued — bail application"
               data-testid="add-court-order-title"
             />
+            {visibleTitleErr ? (
+              <p id="order_title-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                {visibleTitleErr}
+              </p>
+            ) : null}
           </div>
           <div>
             <Label htmlFor="summary">Summary</Label>
@@ -221,11 +288,18 @@ export function AddCourtOrderDialog({
               minLength={2}
               maxLength={4000}
               value={summary}
+              aria-invalid={Boolean(visibleSummaryErr) || undefined}
+              aria-describedby={visibleSummaryErr ? "order_summary-error" : undefined}
               onChange={(e) => setSummary(e.target.value)}
               rows={3}
               placeholder="Brief operative excerpt or remarks the court recorded."
               data-testid="add-court-order-summary"
             />
+            {visibleSummaryErr ? (
+              <p id="order_summary-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                {visibleSummaryErr}
+              </p>
+            ) : null}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -233,20 +307,34 @@ export function AddCourtOrderDialog({
               <Input
                 id="bench_name"
                 value={benchName}
+                aria-invalid={Boolean(benchErr) || undefined}
+                aria-describedby={benchErr ? "order_bench-error" : undefined}
                 onChange={(e) => setBenchName(e.target.value)}
                 placeholder="Division Bench"
                 data-testid="add-court-order-bench"
               />
+              {benchErr ? (
+                <p id="order_bench-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {benchErr}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="judge_names">Judges (optional)</Label>
               <Input
                 id="judge_names"
                 value={judgeNamesRaw}
+                aria-invalid={Boolean(judgesErr) || undefined}
+                aria-describedby={judgesErr ? "order_judges-error" : undefined}
                 onChange={(e) => setJudgeNamesRaw(e.target.value)}
                 placeholder="Comma-separated"
                 data-testid="add-court-order-judges"
               />
+              {judgesErr ? (
+                <p id="order_judges-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {judgesErr}
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -286,9 +374,16 @@ export function AddCourtOrderDialog({
                 id="stay_until"
                 type="date"
                 value={stayUntil}
+                aria-invalid={Boolean(stayUntilErr) || undefined}
+                aria-describedby={stayUntilErr ? "order_stay_until-error" : undefined}
                 onChange={(e) => setStayUntil(e.target.value)}
                 data-testid="add-court-order-stay-until"
               />
+              {stayUntilErr ? (
+                <p id="order_stay_until-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                  {stayUntilErr}
+                </p>
+              ) : null}
             </div>
           </div>
           <div>

@@ -203,9 +203,11 @@ type AttachmentWithOC = WorkspaceAttachment & {
 function isOutsideCounselSubmission(doc: AttachmentWithOC): boolean {
   return Boolean(
     doc.outside_counsel_task_id ||
+      doc.outside_counsel_id ||
       doc.oc_task_title ||
       doc.oc_counsel_name ||
-      doc.oc_review_status,
+      doc.oc_review_status ||
+      doc.document_type === "outside_counsel_submission",
   );
 }
 

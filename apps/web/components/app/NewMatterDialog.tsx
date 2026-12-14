@@ -57,6 +57,8 @@ import {
   caseNumberError,
   cnrError,
   meaningfulTextError,
+  personOrOrgNameError,
+  placeNameError,
   validCalendarDateError,
 } from "@/lib/field-validation";
 import { CLAIM_CURRENCIES, parseClaimAmountInput } from "@/lib/matter-claim";
@@ -163,6 +165,10 @@ const schema = z.object({
         .string()
         .min(2, "At least 2 characters.")
         .max(40, "Keep it short and unique.")
+        .refine(
+          (value) => !value.includes("--"),
+          "Matter code cannot contain consecutive hyphens ('--').",
+        )
         .regex(/^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])$/, MATTER_CODE_MESSAGE),
     ),
   practice_area: z
@@ -181,7 +187,7 @@ const schema = z.object({
     .optional()
     .superRefine((value, ctx) => {
       if (!value?.trim()) return;
-      const err = meaningfulTextError(value, "Client name", {
+      const err = personOrOrgNameError(value, "Client name", {
         minLength: 2,
         maxLength: 255,
       });
@@ -192,7 +198,7 @@ const schema = z.object({
     .optional()
     .superRefine((value, ctx) => {
       if (!value?.trim()) return;
-      const err = meaningfulTextError(value, "Opposing party", {
+      const err = personOrOrgNameError(value, "Opposing party", {
         minLength: 2,
         maxLength: 255,
       });
@@ -229,6 +235,13 @@ const schema = z.object({
       const err = validCalendarDateError(value, "Next hearing date");
       if (err) ctx.addIssue({ code: "custom", message: err });
     }),
+  filing_date: z
+    .string()
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = validCalendarDateError(value, "Filing date");
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
   claim_amount: z.string().superRefine((value, ctx) => {
     const parsed = parseClaimAmountInput(value);
     if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
@@ -237,13 +250,14 @@ const schema = z.object({
   status: z.enum(["intake", "active", "on_hold"]),
   description: z
     .string()
-    .max(2000)
+    .max(4000)
     .optional()
     .superRefine((value, ctx) => {
       if (!value?.trim()) return;
       const err = meaningfulTextError(value, "Description", {
         minLength: 2,
-        maxLength: 2000,
+        maxLength: 4000,
+        allowMultiline: true,
       });
       if (err) ctx.addIssue({ code: "custom", message: err });
     }),
@@ -376,12 +390,31 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
   const unverifiedLinkedClient = Boolean(
     linkClientId && linkClientKycStatus && linkClientKycStatus !== "verified",
   );
+  const forumFallbackInvalid = Boolean(
+    placeNameError(forumSelection.forum_state, "State", {
+      minLength: 2,
+      maxLength: 120,
+    }) ||
+      placeNameError(forumSelection.forum_district, "District", {
+        minLength: 2,
+        maxLength: 120,
+      }) ||
+      placeNameError(forumSelection.forum_city, "City", {
+        minLength: 2,
+        maxLength: 120,
+      }) ||
+      meaningfulTextError(forumSelection.court_name, "Court / forum name", {
+        minLength: 2,
+        maxLength: 255,
+      }),
+  );
   const forumSubmissionBlocked =
     forumCatalogQuery.isPending ||
     (forumCatalogUnavailable && !legacyFallbackSelected) ||
     legacyFallbackIncomplete ||
     districtFallbackIncomplete ||
     consumerDistrictFallbackIncomplete ||
+    forumFallbackInvalid ||
     unverifiedLinkedClient;
   const forumCatalogStatusMessage = forumCatalogQuery.isPending
     ? "Loading forum catalog before matter creation."
@@ -576,7 +609,7 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
           className="grid gap-x-4 gap-y-3 md:grid-cols-2"
           onSubmit={form.handleSubmit(
             (values) => {
-              if (unverifiedLinkedClient) return;
+              if (unverifiedLinkedClient || forumFallbackInvalid) return;
               mutation.mutate(values);
             },
             (errors) => {

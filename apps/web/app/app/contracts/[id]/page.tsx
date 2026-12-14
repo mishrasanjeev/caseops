@@ -1271,11 +1271,11 @@ export default function ContractDetailPage() {
                             </div>
                             <div>
                               <dt className="text-[var(--color-mute)]">Status</dt>
-                              <dd className="capitalize">{o.status.replaceAll("_", " ")}</dd>
+                              <dd>{codeLabel(o.status)}</dd>
                             </div>
                             <div>
                               <dt className="text-[var(--color-mute)]">Priority</dt>
-                              <dd className="capitalize">{codeLabel(o.priority)}</dd>
+                              <dd>{codeLabel(o.priority)}</dd>
                             </div>
                           </dl>
                         </>
@@ -1976,9 +1976,9 @@ function RiskBadge({ level }: { level: string }) {
   };
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${palette[level] ?? palette.medium}`}
+      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${palette[level] ?? palette.medium}`}
     >
-      {level} risk
+      {codeLabel(level)} risk
     </span>
   );
 }

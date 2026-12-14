@@ -24,6 +24,7 @@ import {
 import { CLIENT_KYC_LINK_REQUIRED_MESSAGE } from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 // services/matter_operational_guard.py: only these lifecycle states take new
 // client links or unlinks (disposed Matters answer 409).
@@ -84,6 +85,10 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
   const selectedClientUnverified = Boolean(
     clientId && selectedClientKyc && selectedClientKyc !== "verified",
   );
+  const roleErr = meaningfulTextError(role, "Role on this matter", {
+    minLength: 2,
+    maxLength: 60,
+  });
   const primaryChecked = makePrimary ?? !hasPrimary;
   const primaryCaption = !linksKnown
     ? "Checking whether this matter already has a primary client…"
@@ -171,9 +176,10 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
         {linking && !blockedReason ? (
           <form
             className="grid gap-3 rounded-md border border-[var(--color-line)] p-3 md:grid-cols-2"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (clientId && !selectedClientUnverified) linkMutation.mutate();
+              if (clientId && !selectedClientUnverified && !roleErr) linkMutation.mutate();
             }}
             data-testid="matter-clients-link-form"
           >
@@ -206,9 +212,20 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
                 id="matter-clients-role"
                 value={role}
                 maxLength={60}
+                aria-invalid={Boolean(roleErr) || undefined}
+                aria-describedby={roleErr ? "matter-clients-role-error" : undefined}
                 placeholder="Petitioner, respondent, guarantor…"
                 onChange={(event) => setRole(event.target.value)}
               />
+              {roleErr ? (
+                <p
+                  id="matter-clients-role-error"
+                  role="alert"
+                  className="text-xs text-[var(--color-danger-500)]"
+                >
+                  {roleErr}
+                </p>
+              ) : null}
             </div>
             <div className="flex min-w-0 flex-col gap-1 self-end pb-2">
               <label className="flex items-center gap-2 text-sm text-[var(--color-ink)]">
@@ -237,7 +254,13 @@ export function MatterClientsCard({ matter, className }: MatterClientsCardProps)
               <Button
                 type="submit"
                 size="sm"
-                disabled={!clientId || !linksKnown || selectedClientUnverified || linkMutation.isPending}
+                disabled={
+                  !clientId ||
+                  !linksKnown ||
+                  selectedClientUnverified ||
+                  Boolean(roleErr) ||
+                  linkMutation.isPending
+                }
                 data-testid="matter-clients-link-submit"
               >
                 {linkMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
@@ -394,7 +417,7 @@ function LinkedClientRow({
           </Button>
         )}
       </div>
-      <p className="text-xs capitalize text-[var(--color-mute)]">{codeLabel(client.client_type)}</p>
+      <p className="text-xs text-[var(--color-mute)]">{codeLabel(client.client_type)}</p>
       <ClientContactDetails client={client} />
       {confirming ? (
         <div

@@ -645,4 +645,35 @@ describe("ForumSelector", () => {
     );
     expect(screen.getByText(/DRAT \/ DRT > Delhi > DRT-2/)).toBeInTheDocument();
   });
+
+  it("BUG-007: flags numeric or symbol-only district and legacy fallback inputs inline", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.selectOptions(
+      screen.getByTestId("test-forum-category"),
+      "legacy",
+    );
+    const legacyInput = screen.getByTestId("test-forum-legacy-court");
+    await user.clear(legacyInput);
+    await user.type(legacyInput, "123456");
+    expect(legacyInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent(/must contain letters/i);
+
+    await user.selectOptions(
+      screen.getByTestId("test-forum-category"),
+      "district_court",
+    );
+    await user.selectOptions(
+      screen.getByTestId("test-forum-district-state"),
+      "Maharashtra",
+    );
+    const districtInput = screen.getByTestId("test-forum-district-name");
+    await user.type(districtInput, "@@@@");
+    expect(districtInput).toHaveAttribute("aria-invalid", "true");
+    const districtCourtInput = screen.getByTestId("test-forum-district-court");
+    await user.type(districtCourtInput, "123456");
+    expect(districtCourtInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+  });
 });

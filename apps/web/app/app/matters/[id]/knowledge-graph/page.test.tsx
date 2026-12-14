@@ -172,7 +172,7 @@ describe("LegalKnowledgeGraphPage", () => {
     render(withClient(<LegalKnowledgeGraphPage />));
 
     expect(await screen.findByTestId("legal-knowledge-graph-page")).toBeInTheDocument();
-    expect(screen.getByText("Legal Knowledge Graph")).toBeInTheDocument();
+    expect(screen.getByText("Legal knowledge graph")).toBeInTheDocument();
     expect(screen.getByTestId("legal-knowledge-graph-disclaimer")).toHaveTextContent(
       /not legal advice/i,
     );

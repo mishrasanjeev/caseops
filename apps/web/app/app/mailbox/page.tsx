@@ -1003,7 +1003,7 @@ export default function MailboxPage() {
                 </div>
                 <div>
                   <dt className="text-xs font-medium uppercase tracking-wide text-[var(--color-mute)]">
-                    Date / Time
+                    Date / time
                   </dt>
                   <dd className="mt-0.5 text-[var(--color-ink)]" data-testid="mailbox-preview-date">
                     {when(preview.received_at)}

@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from caseops_api.db.models import (
@@ -27,20 +27,28 @@ from caseops_api.db.models import (
     MatterClientAssignment,
     MatterCourtOrder,
     MatterHearing,
+    MatterStatuteReference,
+    Statute,
+    StatuteSection,
 )
 from caseops_api.schemas.drafting_templates import (
     DraftingFieldSpec,
     DraftTemplateSchema,
     DraftTemplateType,
+    get_template_facts_model,
     get_template_schema,
 )
 from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.drafting_data_extraction import reviewed_fields_for_prompt
 from caseops_api.services.field_validation import (
     validate_address_text,
+    validate_calendar_date,
+    validate_case_number,
+    validate_cnr_number,
     validate_ip_identifier,
     validate_meaningful_text,
     validate_person_or_org_name,
+    validate_place_name,
 )
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.record_access_policy import visible_clients_filter
@@ -51,6 +59,7 @@ _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _DMY_DATE_RE = re.compile(r"^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$")
 _WHOLE_INT_RE = re.compile(r"^[+-]?\d+$")
+_GST_STATE_PREFIX_RE = re.compile(r"^\d{2}\s*[-–:]\s*(.+)$")
 
 # Semantic keyword sets used for dynamic field-role inference.
 _DEFENSIVE_TEMPLATE_HINTS = (
@@ -198,6 +207,57 @@ _NAME_VALIDATION_HINTS = (
     "deceased",
     "aggrieved_person",
 )
+_IDENTIFIER_EXACT_NAMES = frozenset(
+    {
+        "cnr_number",
+        "cheque_number",
+        "fir_number",
+        "case_number",
+        "suit_number",
+        "petition_number",
+        "high_court_case_number",
+        "case_number_in_transferor_court",
+        "main_proceeding_number",
+        "pwdva_application_number",
+        "counsel_enrollment_number",
+    }
+)
+_CROSS_FIELD_DATE_PAIRS: tuple[tuple[str, str, str], ...] = (
+    ("marriage_date", "separation_date", "separation_date"),
+    ("cheque_date", "bank_memo_date", "bank_memo_date"),
+    ("will_date", "deceased_date_of_death", "will_date"),
+    ("impugned_order_date", "review_dismissed_date", "review_dismissed_date"),
+)
+
+
+@dataclass(frozen=True)
+class AssignedClientInfo:
+    """Verified linked client record for multi-party block composition."""
+
+    name: str
+    role: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    email: str | None = None
+
+
+@dataclass(frozen=True)
+class OrderSummaryItem:
+    """Verified MatterCourtOrder summary entry for chronology and particulars."""
+
+    order_date: date
+    title: str | None = None
+    summary: str | None = None
+
+
+@dataclass(frozen=True)
+class HearingSummaryItem:
+    """Verified MatterHearing summary entry for chronology."""
+
+    hearing_on: date
+    forum_name: str | None = None
+    purpose: str | None = None
+    outcome_note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -214,9 +274,11 @@ class MatterPrefillContext:
     client_state: str | None = None
     client_role: str | None = None
     client_is_org: bool = False
+    assigned_clients: tuple[AssignedClientInfo, ...] = ()
     opposing_party: str | None = None
     opposing_counsel: str | None = None
     court_name: str | None = None
+    court_forum_number: str | None = None
     forum_level: str | None = None
     forum_city: str | None = None
     forum_district: str | None = None
@@ -226,6 +288,8 @@ class MatterPrefillContext:
     cnr_number: str | None = None
     filing_number: str | None = None
     filing_date: date | None = None
+    next_hearing_on: date | None = None
+    matter_type: str | None = None
     practice_area: str | None = None
     description: str | None = None
     claim_amount_inr: float | None = None
@@ -233,12 +297,27 @@ class MatterPrefillContext:
     counsel_email: str | None = None
     firm_name: str | None = None
     firm_address: str | None = None
+    firm_address_source: str | None = None
+    billing_place_of_supply: str | None = None
     latest_order_date: date | None = None
     latest_order_title: str | None = None
     latest_order_summary: str | None = None
+    recent_orders: tuple[OrderSummaryItem, ...] = ()
     latest_hearing_on: date | None = None
     latest_hearing_forum: str | None = None
     latest_hearing_purpose: str | None = None
+    recent_hearings: tuple[HearingSummaryItem, ...] = ()
+    statute_references: tuple[str, ...] = ()
+    statute_section_refs: tuple[str, ...] = ()
+    notice_filename: str | None = None
+    notice_subject: str | None = None
+    notice_summary: str | None = None
+    notice_source: str | None = None
+    notice_authority: str | None = None
+    notice_received_on: date | None = None
+    notice_sent_on: date | None = None
+    notice_reply_due_on: date | None = None
+    notice_mode: str | None = None
     extracted: dict[str, str] = field(default_factory=dict)
     attachment_names: tuple[str, ...] = ()
     tenant_today: date | None = None
@@ -324,15 +403,27 @@ def _load_matter_for_prefill(
     return matter
 
 
+def _clean_place_of_supply(raw: str | None) -> str | None:
+    cleaned = _clean(raw)
+    if not cleaned:
+        return None
+    match = _GST_STATE_PREFIX_RE.match(cleaned)
+    if match:
+        stripped = _clean(match.group(1))
+        if stripped:
+            return stripped
+    return cleaned
+
+
 def collect_matter_prefill_context(
     session: Session,
     *,
     context: SessionContext,
     matter: Matter,
 ) -> MatterPrefillContext:
-    """Gather all verified Matter + Client + Workspace + Order + Hearing + Extraction facts."""
-    # 1. Linked Client (primary assignment preferred; fallback name match in same tenant).
-    assignment_row = session.execute(
+    """Gather verified Matter, Client, Workspace, Order, Hearing, Statute, and Notice facts."""
+    # 1. Linked Clients (up to 10 visible assignments ordered primary-first; fallback name match).
+    assignment_rows = session.execute(
         select(MatterClientAssignment, Client)
         .join(Client, Client.id == MatterClientAssignment.client_id)
         .where(
@@ -344,13 +435,27 @@ def collect_matter_prefill_context(
             MatterClientAssignment.is_primary.desc(),
             MatterClientAssignment.created_at.asc(),
         )
-        .limit(1)
-    ).first()
+        .limit(10)
+    ).all()
     linked_client: Client | None = None
     client_role: str | None = None
-    if assignment_row is not None:
-        assignment, linked_client = assignment_row
-        client_role = _clean(assignment.role)
+    assigned_clients: list[AssignedClientInfo] = []
+    if assignment_rows:
+        primary_assignment, linked_client = assignment_rows[0]
+        client_role = _clean(primary_assignment.role)
+        for row_assignment, row_client in assignment_rows:
+            row_name = _clean(row_client.name)
+            if not row_name:
+                continue
+            assigned_clients.append(
+                AssignedClientInfo(
+                    name=row_name,
+                    role=_clean(row_assignment.role),
+                    address=_compose_client_address(row_client),
+                    phone=_clean(row_client.primary_contact_phone),
+                    email=_clean(row_client.primary_contact_email),
+                )
+            )
     elif _clean(matter.client_name):
         linked_client = session.scalar(
             select(Client)
@@ -413,20 +518,56 @@ def collect_matter_prefill_context(
         _clean(billing_profile.firm_legal_name if billing_profile else None)
         or _clean(getattr(context.company, "name", None))
     )
-    firm_address = _clean(billing_profile.firm_address if billing_profile else None)
-
-    # 3. Latest Court Order & Latest Hearing.
-    latest_order = session.scalar(
-        select(MatterCourtOrder)
-        .where(MatterCourtOrder.matter_id == matter.id)
-        .order_by(MatterCourtOrder.order_date.desc(), MatterCourtOrder.created_at.desc())
-        .limit(1)
+    billing_firm_address = _clean(billing_profile.firm_address if billing_profile else None)
+    company_headquarters = _clean(getattr(context.company, "headquarters", None))
+    firm_address = billing_firm_address or company_headquarters
+    firm_address_source = (
+        "billing_profile.firm_address"
+        if billing_firm_address
+        else ("company.headquarters" if company_headquarters else None)
     )
-    latest_hearing = session.scalar(
-        select(MatterHearing)
-        .where(MatterHearing.matter_id == matter.id)
-        .order_by(MatterHearing.hearing_on.desc(), MatterHearing.created_at.desc())
-        .limit(1)
+    billing_place_of_supply = _clean_place_of_supply(
+        billing_profile.default_place_of_supply if billing_profile else None
+    )
+
+    # 3. Recent Court Orders & Recent Hearings (up to 10 each).
+    orders = list(
+        session.scalars(
+            select(MatterCourtOrder)
+            .where(MatterCourtOrder.matter_id == matter.id)
+            .order_by(MatterCourtOrder.order_date.desc(), MatterCourtOrder.created_at.desc())
+            .limit(10)
+        ).all()
+    )
+    latest_order = orders[0] if orders else None
+    recent_orders = tuple(
+        OrderSummaryItem(
+            order_date=order.order_date,
+            title=_clean(order.title),
+            summary=_clean(order.summary),
+        )
+        for order in orders
+        if order.order_date is not None
+    )
+
+    hearings = list(
+        session.scalars(
+            select(MatterHearing)
+            .where(MatterHearing.matter_id == matter.id)
+            .order_by(MatterHearing.hearing_on.desc(), MatterHearing.created_at.desc())
+            .limit(10)
+        ).all()
+    )
+    latest_hearing = hearings[0] if hearings else None
+    recent_hearings = tuple(
+        HearingSummaryItem(
+            hearing_on=hearing.hearing_on,
+            forum_name=_clean(hearing.forum_name),
+            purpose=_clean(hearing.purpose),
+            outcome_note=_clean(hearing.outcome_note),
+        )
+        for hearing in hearings
+        if hearing.hearing_on is not None
     )
 
     # 4. Confirmed / overridden DraftingDataExtractionField entries.
@@ -449,7 +590,81 @@ def collect_matter_prefill_context(
         if cleaned:
             extracted[key] = cleaned
 
-    # 5. Non-removed attachments (for supporting documents / index templates).
+    # 5. Attached verified Statute References (for governing_law & section fields).
+    statute_rows = session.execute(
+        select(
+            Statute.short_name,
+            Statute.long_name,
+            Statute.enacted_year,
+            StatuteSection.section_number,
+        )
+        .select_from(MatterStatuteReference)
+        .join(StatuteSection, StatuteSection.id == MatterStatuteReference.section_id)
+        .join(Statute, Statute.id == StatuteSection.statute_id)
+        .where(MatterStatuteReference.matter_id == matter.id)
+        .order_by(MatterStatuteReference.created_at.asc())
+        .limit(15)
+    ).all()
+    statute_references: list[str] = []
+    statute_section_refs: list[str] = []
+    seen_full_refs: set[str] = set()
+    seen_compact_refs: set[str] = set()
+    for short_name, long_name, enacted_year, section_number in statute_rows:
+        act_full = _clean(long_name) or _clean(short_name)
+        act_short = _clean(short_name) or act_full
+        sec_clean = _clean(section_number)
+        if not act_full:
+            continue
+        if enacted_year and str(enacted_year) not in act_full:
+            act_display = f"{act_full}, {enacted_year}"
+        else:
+            act_display = act_full
+        if sec_clean:
+            sec_lower = sec_clean.lower()
+            if sec_lower.startswith(("section ", "s.", "article ", "art.", "order ", "rule ")):
+                sec_display = sec_clean
+                sec_compact = sec_clean
+            else:
+                sec_display = f"Section {sec_clean}"
+                sec_compact = f"s.{sec_clean}"
+            full_ref = f"{act_display}, {sec_display}"
+            compact_ref = f"{act_short} {sec_compact}"
+        else:
+            full_ref = act_display
+            compact_ref = act_short or act_display
+        if full_ref not in seen_full_refs:
+            seen_full_refs.add(full_ref)
+            statute_references.append(full_ref)
+        if compact_ref not in seen_compact_refs:
+            seen_compact_refs.add(compact_ref)
+            statute_section_refs.append(compact_ref)
+
+    # 6. Latest notice attachment metadata (for notice & reply templates).
+    latest_notice = session.scalar(
+        select(MatterAttachment)
+        .where(
+            MatterAttachment.matter_id == matter.id,
+            MatterAttachment.removed_at.is_(None),
+            or_(
+                MatterAttachment.document_type == "notice",
+                MatterAttachment.notice_subject.is_not(None),
+                MatterAttachment.notice_summary.is_not(None),
+                MatterAttachment.notice_authority.is_not(None),
+                MatterAttachment.notice_source.is_not(None),
+                MatterAttachment.notice_received_on.is_not(None),
+                MatterAttachment.notice_sent_on.is_not(None),
+                MatterAttachment.notice_reply_due_on.is_not(None),
+                MatterAttachment.notice_mode.is_not(None),
+            ),
+        )
+        .order_by(
+            MatterAttachment.notice_received_on.desc().nullslast(),
+            MatterAttachment.created_at.desc(),
+        )
+        .limit(1)
+    )
+
+    # 7. Non-removed attachments (for supporting documents / index templates).
     attachments = list(
         session.scalars(
             select(MatterAttachment.original_filename)
@@ -477,11 +692,13 @@ def collect_matter_prefill_context(
         client_state=client_state,
         client_role=client_role,
         client_is_org=client_is_org,
+        assigned_clients=tuple(assigned_clients),
         opposing_party=_clean(matter.opposing_party),
         opposing_counsel=_clean(matter.opposing_counsel),
         court_name=_clean(matter.court_name) or _clean(
             latest_hearing.forum_name if latest_hearing else None
         ),
+        court_forum_number=_clean(matter.court_forum_number),
         forum_level=_clean(matter.forum_level),
         forum_city=_clean(matter.forum_city),
         forum_district=_clean(matter.forum_district),
@@ -496,6 +713,8 @@ def collect_matter_prefill_context(
         cnr_number=_clean(matter.cnr_number),
         filing_number=_clean(matter.filing_number),
         filing_date=matter.filing_date,
+        next_hearing_on=matter.next_hearing_on,
+        matter_type=_clean(matter.matter_type),
         practice_area=_clean(matter.practice_area),
         description=_clean(matter.description),
         claim_amount_inr=claim_amount_inr,
@@ -503,12 +722,27 @@ def collect_matter_prefill_context(
         counsel_email=counsel_email,
         firm_name=firm_name,
         firm_address=firm_address,
+        firm_address_source=firm_address_source,
+        billing_place_of_supply=billing_place_of_supply,
         latest_order_date=latest_order.order_date if latest_order else None,
         latest_order_title=_clean(latest_order.title if latest_order else None),
         latest_order_summary=_clean(latest_order.summary if latest_order else None),
+        recent_orders=recent_orders,
         latest_hearing_on=latest_hearing.hearing_on if latest_hearing else None,
         latest_hearing_forum=_clean(latest_hearing.forum_name if latest_hearing else None),
         latest_hearing_purpose=_clean(latest_hearing.purpose if latest_hearing else None),
+        recent_hearings=recent_hearings,
+        statute_references=tuple(statute_references),
+        statute_section_refs=tuple(statute_section_refs),
+        notice_filename=_clean(latest_notice.original_filename if latest_notice else None),
+        notice_subject=_clean(latest_notice.notice_subject if latest_notice else None),
+        notice_summary=_clean(latest_notice.notice_summary if latest_notice else None),
+        notice_source=_clean(latest_notice.notice_source if latest_notice else None),
+        notice_authority=_clean(latest_notice.notice_authority if latest_notice else None),
+        notice_received_on=latest_notice.notice_received_on if latest_notice else None,
+        notice_sent_on=latest_notice.notice_sent_on if latest_notice else None,
+        notice_reply_due_on=latest_notice.notice_reply_due_on if latest_notice else None,
+        notice_mode=_clean(latest_notice.notice_mode if latest_notice else None),
         extracted=extracted,
         attachment_names=tuple(name for name in attachments if name and name.strip()),
         tenant_today=company_today(context.company),
@@ -566,25 +800,65 @@ def _match_enum_option(candidate: str | None, options: list[str] | None) -> str 
     return None
 
 
-def _compose_parties_block(ctx: MatterPrefillContext, *, defensive: bool) -> str | None:
+def _template_party_labels(template_slug: str, *, defensive: bool) -> tuple[str, str, bool]:
+    """Return (client_side_label, opposing_side_label, override_client_role)."""
+    if template_slug == "conveyancing_deed":
+        return "First Party", "Second Party", True
+    if template_slug == "execution_application":
+        return "Decree-Holder", "Judgment-Debtor", True
+    if template_slug == "mutual_consent_divorce":
+        return "First Petitioner", "Second Petitioner", True
+    if template_slug in {"criminal_complaint", "cheque_bounce_complaint"}:
+        return "Complainant", "Accused", True
+    if template_slug == "written_statement":
+        return "Defendant", "Plaintiff", True
+    if template_slug == "civil_suit":
+        return "Plaintiff", "Defendant", True
+    if defensive:
+        return "Respondent", "Petitioner", False
+    return "Petitioner", "Respondent", False
+
+
+def _compose_parties_block(
+    ctx: MatterPrefillContext,
+    *,
+    defensive: bool,
+    template_slug: str = "",
+) -> str | None:
     lines: list[str] = []
-    if ctx.client_name:
-        role_label = ctx.client_role.title() if ctx.client_role else (
-            "Defendant / Respondent" if defensive else "Petitioner / Complainant / Plaintiff"
+    client_base_label, opp_label, override_role = _template_party_labels(
+        template_slug, defensive=defensive
+    )
+
+    clients_to_render: list[AssignedClientInfo] = list(ctx.assigned_clients)
+    if not clients_to_render and ctx.client_name:
+        clients_to_render.append(
+            AssignedClientInfo(
+                name=ctx.client_name,
+                role=ctx.client_role,
+                address=ctx.client_address,
+                phone=ctx.client_phone,
+                email=ctx.client_email,
+            )
         )
-        client_bits = [f"{role_label}: {ctx.client_name}"]
-        if ctx.client_address:
-            client_bits.append(f"Address: {ctx.client_address}")
-        contact_bits = [b for b in (ctx.client_phone, ctx.client_email) if b]
+
+    multi_clients = len(clients_to_render) > 1
+    for idx, client_info in enumerate(clients_to_render, start=1):
+        role_label = (
+            client_base_label
+            if override_role or not client_info.role
+            else client_info.role.title()
+        )
+        numbered_label = f"{role_label} {idx}" if multi_clients else role_label
+        client_bits = [f"{numbered_label}: {client_info.name}"]
+        if client_info.address:
+            client_bits.append(f"Address: {client_info.address}")
+        contact_bits = [b for b in (client_info.phone, client_info.email) if b]
         if contact_bits:
             client_bits.append(f"Contact: {', '.join(contact_bits)}")
         lines.append(" | ".join(client_bits))
+
     if ctx.opposing_party:
-        opp_label = (
-            "Plaintiff / Petitioner"
-            if defensive
-            else "Respondent / Defendant / Opposite Party"
-        )
         opp_line = f"{opp_label}: {ctx.opposing_party}"
         if ctx.opposing_counsel:
             opp_line += f" (Counsel: {ctx.opposing_counsel})"
@@ -610,6 +884,56 @@ def _compose_sender_details(ctx: MatterPrefillContext) -> str | None:
     return "\n".join(lines) if lines else None
 
 
+def _compose_notice_reference(ctx: MatterPrefillContext) -> str | None:
+    has_notice_meta = any(
+        (
+            ctx.notice_subject,
+            ctx.notice_summary,
+            ctx.notice_authority,
+            ctx.notice_source,
+            ctx.notice_sent_on,
+            ctx.notice_received_on,
+        )
+    )
+    if not has_notice_meta:
+        return None
+    lines: list[str] = []
+    if ctx.notice_subject:
+        lines.append(f"Notice Subject: {ctx.notice_subject}")
+    elif ctx.notice_filename:
+        lines.append(f"Notice Document: {ctx.notice_filename}")
+    issuer = ctx.notice_authority or ctx.notice_source
+    if issuer:
+        lines.append(f"Issued By / Authority: {issuer}")
+    if ctx.notice_sent_on:
+        lines.append(f"Notice Date: {format_display_date(ctx.notice_sent_on)}")
+    if ctx.notice_received_on:
+        lines.append(f"Received On: {format_display_date(ctx.notice_received_on)}")
+    if ctx.notice_summary:
+        lines.append(f"Summary: {ctx.notice_summary}")
+    return "\n".join(lines) if lines else None
+
+
+def _compose_notice_service(ctx: MatterPrefillContext) -> str | None:
+    parts: list[str] = []
+    if ctx.notice_mode:
+        parts.append(f"Mode: {ctx.notice_mode}")
+    if ctx.notice_sent_on:
+        parts.append(f"Sent On: {format_display_date(ctx.notice_sent_on)}")
+    if ctx.notice_received_on:
+        parts.append(f"Received On: {format_display_date(ctx.notice_received_on)}")
+    issuer = ctx.notice_authority or ctx.notice_source
+    if issuer:
+        parts.append(f"Authority / Source: {issuer}")
+    return " | ".join(parts) if parts else None
+
+
+def _compose_notice_deadline(ctx: MatterPrefillContext) -> str | None:
+    if ctx.notice_reply_due_on is None:
+        return None
+    return f"Reply due on or before {format_display_date(ctx.notice_reply_due_on)}"
+
+
 def _compose_case_particulars(ctx: MatterPrefillContext) -> str | None:
     lines: list[str] = []
     if ctx.case_number:
@@ -618,11 +942,23 @@ def _compose_case_particulars(ctx: MatterPrefillContext) -> str | None:
         lines.append(f"CNR: {ctx.cnr_number}")
     if ctx.filing_number and ctx.filing_number != ctx.case_number:
         lines.append(f"Filing Number: {ctx.filing_number}")
+    if ctx.matter_type:
+        lines.append(f"Matter Type: {ctx.matter_type}")
+    if ctx.court_forum_number:
+        lines.append(f"Court / Bench No.: {ctx.court_forum_number}")
     if ctx.filing_date:
         lines.append(f"Filing Date: {format_display_date(ctx.filing_date)}")
     if ctx.judge_name:
         lines.append(f"Presiding Judge: {ctx.judge_name}")
-    if ctx.latest_order_date and ctx.latest_order_summary:
+    if ctx.next_hearing_on:
+        lines.append(f"Next Hearing Date: {format_display_date(ctx.next_hearing_on)}")
+    if ctx.recent_orders:
+        for order in ctx.recent_orders[:3]:
+            desc = order.title or "Order"
+            if order.summary:
+                desc = f"{desc} — {order.summary[:240]}"
+            lines.append(f"Order ({format_display_date(order.order_date)}): {desc}")
+    elif ctx.latest_order_date and ctx.latest_order_summary:
         lines.append(
             f"Latest Order ({format_display_date(ctx.latest_order_date)}): "
             f"{ctx.latest_order_summary[:240]}"
@@ -632,17 +968,55 @@ def _compose_case_particulars(ctx: MatterPrefillContext) -> str | None:
 
 def _compose_chronology(ctx: MatterPrefillContext) -> str | None:
     entries: list[tuple[date, str]] = []
+    seen: set[tuple[date, str]] = set()
+
+    def _add(dt: date | None, text: str) -> None:
+        if dt is None or not text:
+            return
+        key = (dt, text)
+        if key not in seen:
+            seen.add(key)
+            entries.append(key)
+
     if ctx.filing_date:
         ref_code = ctx.case_number or ctx.matter.matter_code
-        entries.append((ctx.filing_date, f"Matter filed ({ref_code})"))
-    if ctx.latest_order_date:
+        _add(ctx.filing_date, f"Matter filed ({ref_code})")
+    if ctx.notice_sent_on:
+        subj = ctx.notice_subject or "Notice issued"
+        _add(ctx.notice_sent_on, f"Notice sent: {subj[:140]}")
+    if ctx.notice_received_on:
+        subj = ctx.notice_subject or "Notice received"
+        _add(ctx.notice_received_on, f"Notice received: {subj[:140]}")
+
+    if ctx.recent_orders:
+        for order in ctx.recent_orders:
+            label = order.title or "Court order passed"
+            if order.summary:
+                label = f"{label} — {order.summary[:140]}"
+            _add(order.order_date, label)
+    elif ctx.latest_order_date:
         label = ctx.latest_order_title or "Court order passed"
         if ctx.latest_order_summary:
             label = f"{label} — {ctx.latest_order_summary[:140]}"
-        entries.append((ctx.latest_order_date, label))
-    if ctx.latest_hearing_on:
+        _add(ctx.latest_order_date, label)
+
+    hearing_dates: set[date] = set()
+    if ctx.recent_hearings:
+        for hearing in ctx.recent_hearings:
+            hearing_dates.add(hearing.hearing_on)
+            purpose = hearing.purpose or "Hearing listed"
+            desc = f"Hearing: {purpose}"
+            if hearing.outcome_note:
+                desc = f"{desc} ({hearing.outcome_note[:100]})"
+            _add(hearing.hearing_on, desc)
+    elif ctx.latest_hearing_on:
+        hearing_dates.add(ctx.latest_hearing_on)
         purpose = ctx.latest_hearing_purpose or "Hearing listed"
-        entries.append((ctx.latest_hearing_on, f"Hearing: {purpose}"))
+        _add(ctx.latest_hearing_on, f"Hearing: {purpose}")
+
+    if ctx.next_hearing_on and ctx.next_hearing_on not in hearing_dates:
+        _add(ctx.next_hearing_on, "Next hearing scheduled")
+
     if not entries:
         return None
     entries.sort(key=lambda item: item[0])
@@ -666,7 +1040,7 @@ def _infer_field_value(
     client_on_defense = _client_plays_respondent_side(ctx, schema)
     template_slug = schema.template_type.lower()
 
-    # Never prefill explicit transaction selector under any circumstance.
+    # Never prefill explicit transaction selector.
     if name == "instrument_type":
         return None
 
@@ -694,7 +1068,7 @@ def _infer_field_value(
         elif kind in {"string", "text"}:
             return raw_val, f"extraction.{name}"
 
-    # Never fabricate unrecorded personal attributes or bar enrollment numbers.
+    # Never fabricate unrecorded personal attributes from unrelated matter fields.
     if name in {
         "deponent_age",
         "deponent_occupation",
@@ -722,13 +1096,18 @@ def _infer_field_value(
                 return matched, "client.role"
         if name == "matter_type" and ctx.practice_area:
             pa = ctx.practice_area.lower()
-            for candidate in ("criminal", "matrimonial", "family", "civil"):
+            for candidate, target in (
+                ("criminal", "criminal"),
+                ("matrimonial", "matrimonial"),
+                ("family", "matrimonial"),
+                ("commercial", "civil"),
+                ("civil", "civil"),
+            ):
                 if candidate in pa:
-                    target = "matrimonial" if candidate == "family" else candidate
                     matched = _match_enum_option(target, field_spec.enum_options)
                     if matched:
                         return matched, "matter.practice_area"
-        if name in {"writ_kind", "contempt_kind"} and ctx.practice_area:
+        if name in {"writ_kind", "contempt_kind", "slp_kind"} and ctx.practice_area:
             pa = ctx.practice_area.lower()
             if "criminal" in pa:
                 matched = _match_enum_option("criminal", field_spec.enum_options)
@@ -785,18 +1164,22 @@ def _infer_field_value(
     if ("counsel" in name_tokens or "advocate" in name_tokens) and "opposing" not in name_tokens:
         if "address" in name_tokens:
             if ctx.firm_address:
-                return ctx.firm_address, "billing_profile.firm_address"
+                return ctx.firm_address, ctx.firm_address_source or "billing_profile.firm_address"
             return None
         if "name" in name_tokens or name in {"counsel", "advocate"}:
             if ctx.counsel_name:
                 return ctx.counsel_name, "matter.responsible_lawyer"
             return None
 
-    # 7. Structured multi-party / sender / addressee blocks.
+    # 7. Structured multi-party / sender / addressee / notice metadata blocks.
     if name == "parties" or (
         "parties" in name_tokens and kind == "text" and "opposite" not in name_tokens
     ):
-        composed = _compose_parties_block(ctx, defensive=defensive or client_on_defense)
+        composed = _compose_parties_block(
+            ctx,
+            defensive=defensive or client_on_defense,
+            template_slug=template_slug,
+        )
         if composed:
             return composed, "matter.parties"
         return None
@@ -813,6 +1196,37 @@ def _infer_field_value(
             if ctx.opposing_counsel:
                 text = f"{text}\nThrough Counsel: {ctx.opposing_counsel}"
             return text, "matter.opposing_party"
+        fallback_addressee = ctx.notice_authority or ctx.notice_source
+        if fallback_addressee:
+            return fallback_addressee, "attachment.notice_authority"
+        return None
+
+    if name == "reference_document":
+        notice_ref = _compose_notice_reference(ctx)
+        if notice_ref:
+            return notice_ref, "attachment.notice_metadata"
+        return None
+
+    if name == "service_details":
+        service = _compose_notice_service(ctx)
+        if service:
+            return service, "attachment.notice_service"
+        return None
+
+    if name == "deadline_terms":
+        deadline = _compose_notice_deadline(ctx)
+        if deadline:
+            return deadline, "attachment.notice_reply_due_on"
+        return None
+
+    if name == "notice_requirements":
+        req_bits = [
+            bit
+            for bit in (_compose_notice_service(ctx), _compose_notice_deadline(ctx))
+            if bit
+        ]
+        if req_bits:
+            return "\n".join(req_bits), "attachment.notice_metadata"
         return None
 
     # 8. Address fields.
@@ -832,38 +1246,80 @@ def _infer_field_value(
             return ctx.client_address, "client.address"
         return None
 
-    # 9. Court / Forum / Bench fields (do not intercept case/filing numbers like
-    # case_number_in_transferor_court or high_court_case_number).
+    # 9. Case / suit / petition / FIR / reference number & particulars (BEFORE Court/Forum!).
+    if name == "case_particulars":
+        particulars = _compose_case_particulars(ctx)
+        if particulars:
+            return particulars, "matter.case_particulars"
+        return None
+
+    if "fir" in name_tokens and "number" in name_tokens:
+        if "fir_number" in ctx.extracted:
+            return ctx.extracted["fir_number"], "extraction.fir_number"
+        return None
+
+    if "police" in name_tokens and "station" in name_tokens:
+        if "police_station" in ctx.extracted:
+            return ctx.extracted["police_station"], "extraction.police_station"
+        return None
+
+    case_id_tokens = {
+        "case",
+        "suit",
+        "petition",
+        "proceeding",
+        "filing",
+        "matter",
+        "pwdva",
+        "application",
+    }
+    if (name_tokens & {"number", "reference"}) and (name_tokens & case_id_tokens):
+        if "high" in name_tokens:
+            court_lower = (ctx.court_name or "").lower()
+            if ctx.case_number and (
+                ctx.forum_level == "high_court"
+                or "high court" in court_lower
+                or bool(re.search(r"\bhc\b", court_lower))
+            ):
+                return ctx.case_number, "matter.case_number"
+            return None
+        if ctx.case_number:
+            return ctx.case_number, "matter.case_number"
+        return None
+
+    # 10. Court / Forum / Bench fields.
     if ("court" in name_tokens or "forum" in name_tokens) and not (
         name_tokens & {"number", "reference"}
     ):
+        court_lower = (ctx.court_name or "").lower()
         if "high" in name_tokens:
             if ctx.court_name and (
-                ctx.forum_level == "high_court" or "high court" in ctx.court_name.lower()
+                ctx.forum_level == "high_court"
+                or "high court" in court_lower
+                or bool(re.search(r"\bhc\b", court_lower))
             ):
                 return ctx.court_name, "matter.court_name"
             return None
-        if name_tokens & {"lower", "magistrate", "transferor", "transferee"}:
-            if "transferee" in name_tokens:
-                return None
+        if "transferee" in name_tokens:
+            return None
+        if "transferor" in name_tokens:
+            # Transfer petitions can originate from District Courts, High Courts, or Tribunals.
+            if (
+                ctx.court_name
+                and ctx.forum_level != "supreme_court"
+                and "supreme court" not in court_lower
+            ):
+                return ctx.court_name, "matter.court_name"
+            return None
+        if name_tokens & {"lower", "magistrate"}:
             if ctx.court_name and (
-                ctx.forum_level == "district_court"
-                or any(w in ctx.court_name.lower() for w in ("magistrate", "district", "sessions"))
+                ctx.forum_level in {"district_court", "lower_court"}
+                or any(w in court_lower for w in ("magistrate", "district", "sessions"))
             ):
                 return ctx.court_name, "matter.court_name"
             return None
         if ctx.court_name:
             return ctx.court_name, "matter.court_name"
-        return None
-
-    # 10. FIR & Police station (confirmed extraction).
-    if "fir" in name_tokens and "number" in name_tokens:
-        if "fir_number" in ctx.extracted:
-            return ctx.extracted["fir_number"], "extraction.fir_number"
-        return None
-    if "police" in name_tokens and "station" in name_tokens:
-        if "police_station" in ctx.extracted:
-            return ctx.extracted["police_station"], "extraction.police_station"
         return None
 
     # 11. Deponent name (Affidavit / Counter-affidavit).
@@ -929,66 +1385,30 @@ def _infer_field_value(
             return ctx.matter.title.strip(), "matter.title"
         return None
     if name == "subject":
+        if ctx.notice_subject:
+            return ctx.notice_subject, "attachment.notice_subject"
         if _clean(ctx.matter.title):
             return ctx.matter.title.strip(), "matter.title"
         return None
 
-    # 15. Case / suit / petition / proceeding number & particulars.
-    if name == "case_particulars":
-        particulars = _compose_case_particulars(ctx)
-        if particulars:
-            return particulars, "matter.case_particulars"
-        return None
-    case_id_tokens = {
-        "case",
-        "suit",
-        "petition",
-        "proceeding",
-        "filing",
-        "matter",
-        "pwdva",
-        "application",
-    }
-    if (name_tokens & {"number", "reference"}) and (name_tokens & case_id_tokens):
-        if "high" in name_tokens:
-            if ctx.case_number and (
-                ctx.forum_level == "high_court"
-                or "high court" in (ctx.court_name or "").lower()
-            ):
-                return ctx.case_number, "matter.case_number"
-            return None
-        if ctx.case_number:
-            return ctx.case_number, "matter.case_number"
-        return None
-
-    # 16. Place / city of swearing or execution.
+    # 15. Place / city of swearing or execution.
     if name in {"sworn_place", "execution_place"} or (
         ("place" in name_tokens or "city" in name_tokens)
         and not (name_tokens & {"marriage", "incident", "cause"})
     ):
-        place = ctx.forum_city or ctx.client_city or ctx.forum_district or ctx.forum_state
-        if place:
-            return place, "matter.forum_city" if ctx.forum_city else (
-                "client.city" if ctx.client_city else "matter.forum_location"
-            )
+        if ctx.forum_city:
+            return ctx.forum_city, "matter.forum_city"
+        if ctx.client_city:
+            return ctx.client_city, "client.city"
+        if ctx.forum_district:
+            return ctx.forum_district, "matter.forum_location"
+        if ctx.forum_state:
+            return ctx.forum_state, "matter.forum_location"
+        if ctx.billing_place_of_supply:
+            return ctx.billing_place_of_supply, "billing_profile.default_place_of_supply"
         return None
 
-    # 17. Impugned order / proceedings summary.
-    if (
-        ("impugned" in name_tokens or "underlying" in name_tokens)
-        and (name_tokens & {"order", "proceedings", "action", "summary"})
-        and "reliefs" not in name_tokens
-    ):
-        if ctx.latest_order_summary:
-            summary = (
-                f"{ctx.latest_order_title}: {ctx.latest_order_summary}"
-                if ctx.latest_order_title
-                else ctx.latest_order_summary
-            )
-            return summary, "court_order.latest.summary"
-        return None
-
-    # 18. Facts / background / case summary / material facts.
+    # 16. Facts / background / case summary / material facts / narrative (BEFORE impugned order!).
     if name in {
         "facts_brief",
         "material_facts",
@@ -997,6 +1417,7 @@ def _infer_field_value(
         "main_petition_summary",
         "main_proceeding_summary",
         "underlying_cause_of_action",
+        "narrative",
     } or (
         "facts" in name_tokens
         and kind == "text"
@@ -1007,20 +1428,43 @@ def _infer_field_value(
             return ctx.description, "matter.description"
         return None
 
-    # 19. Statute sections from confirmed extractions.
+    # 17. Impugned order / proceedings summary.
     if (
-        name in {
-            "sections_charged",
-            "alleged_sections",
-            "apprehended_sections",
-            "statutory_offences",
-            "statutory_offences_compounded",
-        }
-        and "statute_sections" in ctx.extracted
+        ("impugned" in name_tokens or "underlying" in name_tokens)
+        and (name_tokens & {"order", "proceedings", "action", "summary"})
+        and "reliefs" not in name_tokens
+        and "cause" not in name_tokens
     ):
-        return ctx.extracted["statute_sections"], "extraction.statute_sections"
+        if ctx.latest_order_summary:
+            summary = (
+                f"{ctx.latest_order_title}: {ctx.latest_order_summary}"
+                if ctx.latest_order_title
+                else ctx.latest_order_summary
+            )
+            return summary, "court_order.latest.summary"
+        return None
 
-    # 20. Chronology & Supporting documents.
+    # 18. Governing law & statute sections (confirmed extractions first, then attached statutes).
+    if name == "governing_law":
+        if ctx.statute_references:
+            return "; ".join(ctx.statute_references), "matter.statute_references"
+        return None
+
+    if name in {
+        "sections_charged",
+        "alleged_sections",
+        "apprehended_sections",
+        "statutory_offences",
+        "statutory_offences_compounded",
+        "statutory_violations",
+    }:
+        if "statute_sections" in ctx.extracted:
+            return ctx.extracted["statute_sections"], "extraction.statute_sections"
+        if ctx.statute_section_refs:
+            return ", ".join(ctx.statute_section_refs), "matter.statute_references"
+        return None
+
+    # 19. Chronology & Supporting documents.
     if name == "chronology":
         chron = _compose_chronology(ctx)
         if chron:
@@ -1032,7 +1476,7 @@ def _infer_field_value(
             return "\n".join(ctx.attachment_names), "matter.attachments"
         return None
 
-    # 21. Consideration / valuation text field.
+    # 20. Consideration / valuation text field.
     if name == "consideration" and ctx.claim_amount_inr is not None:
         return f"INR {ctx.claim_amount_inr:,.2f}", "matter.claim_amount_minor"
 
@@ -1083,51 +1527,8 @@ def build_template_prefill(
 
 # ---------------------------------------------------------------
 # Centralized semantic field-wise validation across ALL templates
-# (BUG-078 & BUG-113).
+# (BUG-078, BUG-113, BUG-004).
 # ---------------------------------------------------------------
-
-
-_IDENTIFIER_EXACT_NAMES: frozenset[str] = frozenset(
-    {
-        "case_number",
-        "suit_number",
-        "petition_number",
-        "fir_number",
-        "cheque_number",
-        "counsel_enrollment_number",
-        "case_number_in_transferor_court",
-        "impugned_judgment_citation",
-    }
-)
-_IDENTIFIER_SUFFIXES: tuple[str, ...] = (
-    "_case_number",
-    "_application_number",
-    "_proceeding_number",
-    "_reference",
-)
-_COURT_OR_PLACE_EXACT_NAMES: frozenset[str] = frozenset(
-    {
-        "main_filing_court",
-        "transferee_court_proposed",
-        "police_station",
-    }
-)
-# Exact bounds matching the *Facts schemas in schemas/drafting_templates.py:
-# field_name -> (min_val, max_val, strict_gt_min, require_int)
-_NUMERIC_FIELD_BOUNDS: dict[str, tuple[float | int | None, float | int | None, bool, bool]] = {
-    "suit_valuation_inr": (0, None, True, False),
-    "cheque_amount_inr": (0, None, True, False),
-    "estate_total_value_inr": (0, None, True, False),
-    "prior_bail_applications": (0, 20, False, True),
-    "witness_count": (0, 50, False, True),
-    "children_minor_count": (0, 20, False, True),
-    "delay_condonation_days": (0, 10000, False, True),
-    "delay_days": (0, 20000, False, True),
-    "total_pages_estimate": (1, 10000, False, True),
-    "response_deadline_days": (7, 60, False, True),
-}
-_LEGAL_CITATION_DISALLOWED_RE = re.compile(r"[@#$%!*?^~;<>{}|\\\"'`=+]|^\s*$")
-_COUNSEL_PLACEHOLDER_RE = re.compile(r"^\[[A-Za-z0-9\s.,;:/()\-&']{2,160}\]$")
 
 
 def classify_field_semantic_role(
@@ -1135,118 +1536,68 @@ def classify_field_semantic_role(
     *,
     label: str = "",
     kind: str = "string",
-    in_schema: bool = True,
-) -> str | None:
-    """Return semantic validation category for a drafting field across all 46 templates."""
+) -> str:
+    """Return the universal semantic validation role for every drafting field."""
     lower = name.lower()
-    label_lower = label.lower()
+    label_lower = label.lower().strip()
     tokens = _tokenize(lower)
 
-    if kind == "boolean" or kind == "enum":
-        return None
+    if kind == "boolean":
+        return "boolean"
+    if kind == "enum":
+        return "enum"
     if kind == "date" or lower.endswith("_date") or lower == "custody_since":
         return "date"
-    if "age" in tokens or label_lower.strip() == "age":
+    if "age" in tokens or label_lower == "age":
         return "age"
-    if kind == "number" or lower in _NUMERIC_FIELD_BOUNDS:
-        return "numeric_bounded"
+    if kind == "number":
+        return "number"
+    if lower == "statement_paragraphs":
+        return "statement_paragraphs"
     if "occupation" in tokens:
         return "occupation"
     if "address" in tokens or "residence" in tokens:
         return "address"
-    if lower == "statement_paragraphs":
-        return "statement_paragraphs"
-    if lower in _IDENTIFIER_EXACT_NAMES or lower.endswith(_IDENTIFIER_SUFFIXES):
-        return "identifier"
-    if lower in _COURT_OR_PLACE_EXACT_NAMES or (
-        (tokens & {"court", "forum"}) and not (tokens & {"number", "reference", "citation"})
-    ):
-        return "court_or_place"
     if (tokens & {"place", "city", "jurisdiction"}) and not (tokens & {"date"}):
         return "place"
+    if kind == "string" and (
+        lower in _IDENTIFIER_EXACT_NAMES
+        or (
+            "number" in tokens
+            and not (tokens & {"pages", "children", "witness", "days"})
+        )
+    ):
+        return "identifier"
+    if kind == "string" and (tokens & {"court", "forum"}):
+        return "court_or_forum"
     if (
-        (lower.endswith("_name") or any(hint in lower for hint in _NAME_VALIDATION_HINTS))
+        kind == "string"
+        and (lower.endswith("_name") or any(hint in lower for hint in _NAME_VALIDATION_HINTS))
         and not (tokens & _NAME_VALIDATION_EXCLUDE)
     ):
         return "name"
-    if in_schema and kind in {"string", "text"}:
-        return "meaningful_text"
-    return None
+    return "meaningful_text"
 
 
-def _validate_numeric_bounded(
-    value: object,
-    *,
+def _extract_property_constraints(
+    json_schema: dict[str, Any],
     field_name: str,
-    field_label: str,
-) -> str | None:
-    if isinstance(value, bool):
-        return f"{field_label} must be a valid number."
-    if isinstance(value, (int, float)):
-        num = float(value)
-    elif isinstance(value, str):
-        cleaned = value.strip()
-        if not cleaned:
-            return None
-        try:
-            num = float(cleaned)
-        except ValueError:
-            return f"{field_label} must be a valid number."
-    else:
-        return f"{field_label} must be a valid number."
-    if not math.isfinite(num):
-        return f"{field_label} must be a finite number."
-    bounds = _NUMERIC_FIELD_BOUNDS.get(field_name)
-    if bounds is None:
-        return None
-    min_val, max_val, strict_gt_min, require_int = bounds
-    if require_int and not num.is_integer():
-        return f"{field_label} must be a whole number."
-    if min_val is not None:
-        if strict_gt_min and num <= min_val:
-            return f"{field_label} must be greater than {min_val}."
-        if not strict_gt_min and num < min_val:
-            return f"{field_label} must be at least {min_val}."
-    if max_val is not None and num > max_val:
-        return f"{field_label} must be at most {max_val}."
-    return None
-
-
-def _validate_identifier(
-    value: object,
-    *,
-    field_name: str,
-    field_label: str,
-) -> str | None:
-    if not isinstance(value, str):
-        return f"{field_label} must be a valid identifier."
-    cleaned = value.strip()
-    if not cleaned:
-        return None
-    if _COUNSEL_PLACEHOLDER_RE.match(cleaned):
-        return None
-    if field_name == "impugned_judgment_citation":
-        if (
-            len(cleaned) > 255
-            or _LEGAL_CITATION_DISALLOWED_RE.search(cleaned)
-            or not any(ch.isalnum() for ch in cleaned)
-        ):
-            return (
-                f"{field_label} must contain letters or numbers with standard legal "
-                "citation punctuation."
-            )
-        return None
-    try:
-        validate_ip_identifier(
-            cleaned,
-            field_label=field_label,
-            required=False,
-            min_length=1,
-            max_length=160,
-        )
-    except ValueError as exc:
-        return str(exc)
-    return None
+) -> dict[str, Any]:
+    """Unwrap Pydantic v2 property metadata (including anyOf for Optional fields)."""
+    props = json_schema.get("properties")
+    if not isinstance(props, dict):
+        return {}
+    raw_prop = props.get(field_name)
+    if not isinstance(raw_prop, dict):
+        return {}
+    effective: dict[str, Any] = dict(raw_prop)
+    any_of = raw_prop.get("anyOf")
+    if isinstance(any_of, list):
+        for branch in any_of:
+            if isinstance(branch, dict) and branch.get("type") != "null":
+                effective.update(branch)
+                break
+    return effective
 
 
 def _validate_age(value: object, *, field_label: str) -> str | None:
@@ -1255,13 +1606,13 @@ def _validate_age(value: object, *, field_label: str) -> str | None:
     if isinstance(value, int):
         age = value
     elif isinstance(value, float):
-        if not value.is_integer():
+        if not math.isfinite(value) or not value.is_integer():
             return f"{field_label} must be a whole number between 1 and 120."
         age = int(value)
     elif isinstance(value, str):
         cleaned = value.strip()
         if not cleaned:
-            return None
+            return f"{field_label} must be a whole number between 1 and 120."
         if not _WHOLE_INT_RE.match(cleaned):
             return f"{field_label} must be a whole number between 1 and 120."
         age = int(cleaned)
@@ -1272,20 +1623,110 @@ def _validate_age(value: object, *, field_label: str) -> str | None:
     return None
 
 
+def _validate_number(
+    value: object,
+    *,
+    field_label: str,
+    constraints: dict[str, Any],
+) -> str | None:
+    if isinstance(value, bool):
+        return f"{field_label} must be a valid number."
+    if isinstance(value, (int, float)):
+        num = float(value)
+    elif isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return f"{field_label} must be a valid number."
+        try:
+            num = float(cleaned)
+        except ValueError:
+            return f"{field_label} must be a valid number."
+    else:
+        return f"{field_label} must be a valid number."
+
+    if not math.isfinite(num):
+        return f"{field_label} must be a valid number."
+
+    if constraints.get("type") == "integer" and not num.is_integer():
+        return f"{field_label} must be a whole number."
+
+    exclusive_min = constraints.get("exclusiveMinimum")
+    if isinstance(exclusive_min, (int, float)) and num <= exclusive_min:
+        return f"{field_label} must be greater than {exclusive_min}."
+
+    minimum = constraints.get("minimum")
+    if isinstance(minimum, (int, float)) and num < minimum:
+        return f"{field_label} must be at least {minimum}."
+
+    exclusive_max = constraints.get("exclusiveMaximum")
+    if isinstance(exclusive_max, (int, float)) and num >= exclusive_max:
+        return f"{field_label} must be less than {exclusive_max}."
+
+    maximum = constraints.get("maximum")
+    if isinstance(maximum, (int, float)) and num > maximum:
+        return f"{field_label} must be at most {maximum}."
+
+    return None
+
+
+def _validate_identifier(
+    value: object,
+    *,
+    field_name: str,
+    field_label: str,
+    max_length: int,
+    for_preview: bool,
+) -> str | None:
+    if not isinstance(value, str):
+        return f"{field_label} must be a valid identifier."
+    cleaned = value.strip()
+    if not cleaned:
+        return f"{field_label} cannot be blank or spaces only."
+    lower = field_name.lower()
+    try:
+        if lower == "cnr_number":
+            validate_cnr_number(cleaned)
+            return None
+        if lower == "cheque_number":
+            validate_ip_identifier(
+                cleaned,
+                field_label=field_label,
+                required=True,
+                min_length=1 if for_preview else 2,
+                max_length=min(max_length, 64),
+            )
+            return None
+        # Permit composite "+" references (e.g. "FIR 145/2025 + Crl. M.C. 412/2026").
+        segments = cleaned.split("+") if "+" in cleaned else [cleaned]
+        for seg in segments:
+            seg_clean = seg.strip()
+            if not seg_clean:
+                return (
+                    f"{field_label} must contain letters or digits and permitted separators "
+                    "(/, -, ., (, ))."
+                )
+            if for_preview and len(seg_clean) == 1 and seg_clean.isalnum():
+                continue
+            validate_case_number(seg_clean, field_label=field_label)
+        return None
+    except ValueError as exc:
+        return str(exc)
+
+
 def _validate_calendar_date(
     value: object,
     *,
     field_name: str,
     field_label: str,
     today: date | None,
-) -> str | None:
+) -> tuple[str | None, date | None]:
     if not isinstance(value, str):
-        return f"{field_label} must be a valid calendar date (DD-MM-YYYY)."
+        return f"{field_label} must be a valid calendar date (DD-MM-YYYY).", None
     cleaned = value.strip()
     if not cleaned:
-        return None
+        return f"{field_label} cannot be blank or spaces only.", None
     iso_match = _ISO_DATE_RE.match(cleaned)
-    dmy_match = _DMY_DATE_RE.match(cleaned) if not iso_match else None
+    dmy_match = re.match(r"^(\d{2})-(\d{2})-(\d{4})$", cleaned) if not iso_match else None
     if iso_match:
         year, month, day = (
             int(iso_match.group(1)),
@@ -1299,65 +1740,24 @@ def _validate_calendar_date(
             int(dmy_match.group(3)),
         )
     else:
-        return f"{field_label} must be a valid calendar date (DD-MM-YYYY)."
-    if year < 1900 or year > 2100:
-        return f"{field_label} must have a realistic year between 1900 and 2100."
+        return f"{field_label} must be a valid calendar date (DD-MM-YYYY).", None
     try:
         parsed = date(year, month, day)
     except ValueError:
-        return f"{field_label} is not a valid calendar date."
+        return f"{field_label} is not a valid calendar date.", None
+    try:
+        validate_calendar_date(parsed, field_label=field_label)
+    except ValueError as exc:
+        return str(exc), None
     if today is not None:
         if field_name in _HISTORICAL_DATE_HINTS and parsed > today:
-            return f"{field_label} cannot be a future date."
+            return f"{field_label} cannot be a future date.", parsed
         if field_name in {"sworn_date", "execution_date"}:
             if parsed < date(1950, 1, 1):
-                return f"{field_label} is too far in the past."
+                return f"{field_label} is too far in the past.", parsed
             if parsed > today + timedelta(days=30):
-                return f"{field_label} cannot be more than 30 days in the future."
-    return None
-
-
-def _validate_meaningful_text_or_list(
-    raw_value: object,
-    *,
-    label: str,
-    required: bool,
-    allow_multiline: bool,
-    max_length: int,
-) -> str | None:
-    if isinstance(raw_value, list):
-        items = [str(item).strip() for item in raw_value if str(item).strip()]
-        if not items:
-            if required:
-                return f"{label} is required."
-            return None
-        for item in items:
-            try:
-                validate_meaningful_text(
-                    item,
-                    field_label=label,
-                    required=True,
-                    min_length=2,
-                    max_length=max_length,
-                    allow_multiline=allow_multiline,
-                )
-            except ValueError as exc:
-                return str(exc)
-        return None
-    if isinstance(raw_value, str):
-        try:
-            validate_meaningful_text(
-                raw_value,
-                field_label=label,
-                required=required,
-                min_length=2,
-                max_length=max_length,
-                allow_multiline=allow_multiline,
-            )
-        except ValueError as exc:
-            return str(exc)
-        return None
-    return f"{label} must be valid text."
+                return f"{field_label} cannot be more than 30 days in the future.", parsed
+    return None, parsed
 
 
 def validate_draft_facts_semantics(
@@ -1365,121 +1765,241 @@ def validate_draft_facts_semantics(
     facts: dict[str, object] | None,
     *,
     today: date | None = None,
+    for_preview: bool = False,
 ) -> list[dict[str, object]]:
-    """Validate supplied fact values across all 46 drafting templates (BUG-078, BUG-113, UDAY-03).
+    """Validate supplied fact values across all 46 drafting templates (BUG-078, BUG-113, BUG-004).
 
-    Only validates fields that were actually supplied so legacy partial-fact
-    callers stay compatible while invalid values (numeric-only names/text,
-    impossible dates, out-of-range numbers/ages, malformed identifiers,
-    symbol-only values, and whitespace-only required fields) are consistently
-    rejected with field-specific errors.
+    Validates every supplied field across all 46 templates (including whitespace-only
+    strings, semantic roles, schema-driven numeric bounds, enum options, and
+    cross-field chronological date ordering) while keeping shell drafts with
+    ``facts={}`` and partial previews with omitted fields supported.
     """
     if not facts or not isinstance(facts, dict):
         return []
 
     spec_by_name: dict[str, DraftingFieldSpec] = {}
+    json_schema: dict[str, Any] = {}
     if template_type:
         try:
-            schema = get_template_schema(DraftTemplateType(template_type))
+            template_enum = DraftTemplateType(template_type)
+            schema = get_template_schema(template_enum)
             spec_by_name = {f.name: f for f in schema.fields}
+            json_schema = get_template_facts_model(template_enum).model_json_schema()
         except ValueError:
             spec_by_name = {}
+            json_schema = {}
 
+    min_text_len = 1 if for_preview else 2
     errors: list[dict[str, object]] = []
+    parsed_dates: dict[str, date] = {}
+    labels_by_name: dict[str, str] = {}
+
     for raw_key, raw_value in facts.items():
         field_name = str(raw_key)
-        spec = spec_by_name.get(field_name)
-        label = spec.label if spec else field_name.replace("_", " ").capitalize()
-        kind = spec.kind if spec else "string"
         if raw_value is None:
             continue
-        if isinstance(raw_value, str) and not raw_value.strip():
-            if spec is not None and spec.required:
-                errors.append(
-                    {
-                        "loc": ["body", "facts", field_name],
-                        "msg": f"{label} is required.",
-                        "type": "value_error",
-                    }
-                )
-            continue
-        role = classify_field_semantic_role(
-            field_name,
-            label=label,
-            kind=kind,
-            in_schema=(spec is not None),
+
+        spec = spec_by_name.get(field_name)
+        label = spec.label if spec else field_name.replace("_", " ").capitalize()
+        labels_by_name[field_name] = label
+        if spec is not None:
+            kind = spec.kind
+        elif isinstance(raw_value, bool):
+            kind = "boolean"
+        elif isinstance(raw_value, (int, float)):
+            kind = "number"
+        else:
+            kind = "string"
+        constraints = _extract_property_constraints(json_schema, field_name)
+        prop_max_len = (
+            int(constraints["maxLength"])
+            if isinstance(constraints.get("maxLength"), int)
+            else None
         )
-        if role is None:
+        role = classify_field_semantic_role(field_name, label=label, kind=kind)
+
+        # Reject whitespace-only strings when explicitly supplied (preserve omitted preview fields).
+        if isinstance(raw_value, str) and not raw_value.strip():
+            if for_preview and raw_value == "":
+                continue
+            errors.append(
+                {
+                    "loc": ["body", "facts", field_name],
+                    "msg": f"{label} cannot be blank or spaces only.",
+                    "type": "value_error",
+                }
+            )
             continue
 
         message: str | None = None
-        if role == "age":
+        if role == "boolean":
+            if not isinstance(raw_value, bool):
+                message = f"{label} must be true or false."
+        elif role == "enum":
+            if not isinstance(raw_value, str):
+                message = f"Choose a supported option for {label.lower()}."
+            elif spec and spec.enum_options and raw_value.strip() not in spec.enum_options:
+                message = f"Choose a supported option for {label.lower()}."
+        elif role == "age":
             message = _validate_age(raw_value, field_label=label)
-        elif role == "numeric_bounded":
-            message = _validate_numeric_bounded(
-                raw_value, field_name=field_name, field_label=label,
-            )
+        elif role == "number":
+            message = _validate_number(raw_value, field_label=label, constraints=constraints)
         elif role == "date":
-            message = _validate_calendar_date(
+            date_err, parsed_dt = _validate_calendar_date(
                 raw_value, field_name=field_name, field_label=label, today=today,
             )
-        elif role == "identifier":
-            message = _validate_identifier(
-                raw_value, field_name=field_name, field_label=label,
-            )
+            message = date_err
+            if parsed_dt is not None and date_err is None:
+                parsed_dates[field_name] = parsed_dt
         elif role == "name":
             if isinstance(raw_value, str):
                 try:
                     validate_person_or_org_name(
-                        raw_value, field_label=label, required=False, min_length=2, max_length=500,
+                        raw_value,
+                        field_label=label,
+                        required=True,
+                        min_length=min_text_len,
+                        max_length=prop_max_len or 500,
                     )
                 except ValueError as exc:
                     message = str(exc)
             else:
                 message = f"{label} must be valid text."
-        elif role in {"occupation", "place", "court_or_place", "meaningful_text"}:
-            max_len = 8000 if kind == "text" else 1000
-            message = _validate_meaningful_text_or_list(
-                raw_value,
-                label=label,
-                required=bool(spec and spec.required),
-                allow_multiline=(kind == "text"),
-                max_length=max_len,
-            )
+        elif role == "place":
+            if isinstance(raw_value, str):
+                try:
+                    validate_place_name(
+                        raw_value,
+                        field_label=label,
+                        required=True,
+                        min_length=min_text_len,
+                        max_length=prop_max_len or 500,
+                    )
+                except ValueError as exc:
+                    message = str(exc)
+            else:
+                message = f"{label} must be valid place text."
         elif role == "address":
             if isinstance(raw_value, str):
                 try:
                     validate_address_text(
-                        raw_value, field_label=label, required=False, max_length=1000,
+                        raw_value,
+                        field_label=label,
+                        required=True,
+                        min_length=min_text_len,
+                        max_length=prop_max_len or 2000,
                     )
                 except ValueError as exc:
                     message = str(exc)
             else:
                 message = f"{label} must be valid address text."
-        elif role == "statement_paragraphs":
-            text_val = (
-                "\n".join(str(x) for x in raw_value)
-                if isinstance(raw_value, list)
-                else str(raw_value)
+        elif role == "identifier":
+            message = _validate_identifier(
+                raw_value,
+                field_name=field_name,
+                field_label=label,
+                max_length=prop_max_len or 120,
+                for_preview=for_preview,
             )
-            lines = [ln.strip() for ln in text_val.splitlines() if ln.strip()]
-            if not lines:
-                message = f"{label} must contain at least one statement paragraph."
+        elif role in {"court_or_forum", "occupation"}:
+            if isinstance(raw_value, str):
+                try:
+                    validate_meaningful_text(
+                        raw_value,
+                        field_label=label,
+                        required=True,
+                        min_length=min_text_len,
+                        max_length=prop_max_len or 500,
+                        allow_multiline=False,
+                    )
+                except ValueError as exc:
+                    message = str(exc)
             else:
-                for line in lines:
-                    stripped = re.sub(r"^\d+\.\s*", "", line).strip()
-                    try:
-                        validate_meaningful_text(
-                            stripped,
-                            field_label=label,
-                            required=True,
-                            min_length=2,
-                            max_length=4000,
-                            allow_multiline=True,
-                        )
-                    except ValueError as exc:
-                        message = str(exc)
-                        break
+                message = f"{label} must be valid text."
+        elif role == "statement_paragraphs":
+            if isinstance(raw_value, list):
+                if not raw_value:
+                    message = f"{label} must contain at least one statement paragraph."
+                else:
+                    for item in raw_value:
+                        if not isinstance(item, str) or not item.strip():
+                            message = f"{label} paragraphs cannot be blank."
+                            break
+                        stripped = re.sub(r"^\d+\.\s*", "", item.strip()).strip()
+                        try:
+                            validate_meaningful_text(
+                                stripped,
+                                field_label=label,
+                                required=True,
+                                min_length=min_text_len,
+                                max_length=4000,
+                                allow_multiline=True,
+                            )
+                        except ValueError as exc:
+                            message = str(exc)
+                            break
+            elif isinstance(raw_value, str):
+                lines = [ln.strip() for ln in raw_value.splitlines() if ln.strip()]
+                if not lines:
+                    message = f"{label} must contain at least one statement paragraph."
+                else:
+                    for line in lines:
+                        stripped = re.sub(r"^\d+\.\s*", "", line).strip()
+                        try:
+                            validate_meaningful_text(
+                                stripped,
+                                field_label=label,
+                                required=True,
+                                min_length=min_text_len,
+                                max_length=4000,
+                                allow_multiline=True,
+                            )
+                        except ValueError as exc:
+                            message = str(exc)
+                            break
+            else:
+                message = f"{label} must contain valid statement paragraphs."
+        elif role == "meaningful_text":
+            if isinstance(raw_value, list):
+                if not raw_value and not for_preview and spec and spec.required:
+                    message = f"{label} must contain at least one entry."
+                else:
+                    for item in raw_value:
+                        if not isinstance(item, str) or not item.strip():
+                            message = f"{label} entries cannot be blank."
+                            break
+                        try:
+                            validate_meaningful_text(
+                                item,
+                                field_label=label,
+                                required=True,
+                                min_length=min_text_len,
+                                max_length=4000,
+                                allow_multiline=True,
+                            )
+                        except ValueError as exc:
+                            message = str(exc)
+                            break
+            elif isinstance(raw_value, str):
+                is_multiline_field = (
+                    kind == "text"
+                    or constraints.get("type") == "array"
+                    or "\n" in raw_value
+                )
+                default_max = 12000 if is_multiline_field else 4000
+                try:
+                    validate_meaningful_text(
+                        raw_value,
+                        field_label=label,
+                        required=True,
+                        min_length=min_text_len,
+                        max_length=prop_max_len or default_max,
+                        allow_multiline=is_multiline_field,
+                    )
+                except ValueError as exc:
+                    message = str(exc)
+            else:
+                message = f"{label} must be valid text."
 
         if message:
             errors.append(
@@ -1489,11 +2009,40 @@ def validate_draft_facts_semantics(
                     "type": "value_error",
                 }
             )
+
+    # Cross-field chronological date ordering checks.
+    for earlier_key, later_key, attach_key in _CROSS_FIELD_DATE_PAIRS:
+        earlier_dt = parsed_dates.get(earlier_key)
+        later_dt = parsed_dates.get(later_key)
+        if earlier_dt is not None and later_dt is not None and later_dt < earlier_dt:
+            earlier_label = labels_by_name.get(
+                earlier_key,
+                spec_by_name[earlier_key].label
+                if earlier_key in spec_by_name
+                else earlier_key.replace("_", " ").capitalize(),
+            )
+            later_label = labels_by_name.get(
+                later_key,
+                spec_by_name[later_key].label
+                if later_key in spec_by_name
+                else later_key.replace("_", " ").capitalize(),
+            )
+            errors.append(
+                {
+                    "loc": ["body", "facts", attach_key],
+                    "msg": f"{later_label} cannot be earlier than {earlier_label}.",
+                    "type": "value_error",
+                }
+            )
+
     return errors
 
 
 __all__ = [
+    "AssignedClientInfo",
+    "HearingSummaryItem",
     "MatterPrefillContext",
+    "OrderSummaryItem",
     "TemplatePrefillResult",
     "build_template_prefill",
     "classify_field_semantic_role",

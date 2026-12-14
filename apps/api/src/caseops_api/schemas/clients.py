@@ -11,9 +11,11 @@ from caseops_api.services.aadhaar_privacy import reject_full_aadhaar
 from caseops_api.services.field_validation import (
     validate_address_text,
     validate_email_address,
+    validate_gstin,
     validate_meaningful_text,
     validate_person_or_org_name,
     validate_phone,
+    validate_place_name,
     validate_postal_code,
 )
 
@@ -108,14 +110,14 @@ class _ClientValidatedFields(BaseModel):
     @field_validator("pan", check_fields=False)
     @classmethod
     def _validate_pan(cls, value: str | None) -> str | None:
+        _no_full_aadhaar(value)
         return normalize_tax_identifier(value, label="PAN", pattern=PAN_PATTERN, rule=PAN_RULE)
 
     @field_validator("gstin", check_fields=False)
     @classmethod
     def _validate_gstin(cls, value: str | None) -> str | None:
-        return normalize_tax_identifier(
-            value, label="GSTIN", pattern=GSTIN_PATTERN, rule=GSTIN_RULE,
-        )
+        _no_full_aadhaar(value)
+        return validate_gstin(value, field_label="GSTIN", required=False)
 
     @field_validator("name", check_fields=False)
     @classmethod
@@ -164,21 +166,21 @@ class _ClientValidatedFields(BaseModel):
     @field_validator("city", check_fields=False)
     @classmethod
     def _validate_city(cls, value: str | None) -> str | None:
-        return validate_meaningful_text(
+        return validate_place_name(
             value, field_label="City", required=False, min_length=2, max_length=255
         )
 
     @field_validator("state", check_fields=False)
     @classmethod
     def _validate_state(cls, value: str | None) -> str | None:
-        return validate_meaningful_text(
+        return validate_place_name(
             value, field_label="State", required=False, min_length=2, max_length=120
         )
 
     @field_validator("country", check_fields=False)
     @classmethod
     def _validate_country(cls, value: str | None) -> str | None:
-        return validate_meaningful_text(
+        return validate_place_name(
             value, field_label="Country", required=False, min_length=2, max_length=120
         )
 
@@ -253,12 +255,21 @@ class ClientUpdateRequest(_ClientValidatedFields):
     @model_validator(mode="after")
     def _validate_postal_with_country(self) -> ClientUpdateRequest:
         if self.postal_code is not None:
-            country_arg = self.country if "country" in self.model_fields_set else None
-            self.postal_code = validate_postal_code(
-                self.postal_code,
-                country=country_arg,
-                field_label="Postal code",
-            )
+            if "country" in self.model_fields_set:
+                self.postal_code = validate_postal_code(
+                    self.postal_code,
+                    country=self.country or "India",
+                    field_label="Postal code",
+                )
+            else:
+                # Country is omitted on PATCH: verify generic postal shape here
+                # and enforce country-specific rules (e.g. 6-digit Indian PIN)
+                # in services/clients.py against the persisted client.country.
+                self.postal_code = validate_postal_code(
+                    self.postal_code,
+                    country="international",
+                    field_label="Postal code",
+                )
         return self
 
 
@@ -321,6 +332,20 @@ class KycRejectRequest(BaseModel):
 
     # The reason is stored on the client and shown to the submitter (BUG-003).
     _reason_holds_no_aadhaar = field_validator("reason")(_no_full_aadhaar)
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        _no_full_aadhaar(value)
+        cleaned = validate_meaningful_text(
+            value,
+            field_label="Rejection reason",
+            required=True,
+            min_length=4,
+            max_length=1000,
+        )
+        assert cleaned is not None
+        return cleaned
 
 
 class ClientKycDocumentRecord(BaseModel):
@@ -418,6 +443,17 @@ class MatterClientAssignRequest(BaseModel):
     # makes this client the Matter's only primary client.
     is_primary: bool | None = None
 
+    @field_validator("role")
+    @classmethod
+    def _validate_role(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Role",
+            required=False,
+            min_length=2,
+            max_length=60,
+        )
+
 
 class MatterClientAssignmentRecord(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -441,7 +477,19 @@ class ClientVerificationUpdateRequest(BaseModel):
     # the same rule as /clients/{id}/kyc/verify|reject (BUG-003).
     reviewed_document_ids: list[str] | None = Field(default=None, max_length=50)
 
-    _reason_holds_no_aadhaar = field_validator("rejection_reason")(_no_full_aadhaar)
+    @field_validator("rejection_reason")
+    @classmethod
+    def _validate_rejection_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        _no_full_aadhaar(value)
+        return validate_meaningful_text(
+            value,
+            field_label="Rejection reason",
+            required=False,
+            min_length=4,
+            max_length=1000,
+        )
 
 
 class MatterClientVerificationRecord(BaseModel):

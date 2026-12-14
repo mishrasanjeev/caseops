@@ -62,10 +62,18 @@ def _strip_honorific(raw: str) -> tuple[str, str | None]:
     return name, None
 
 
+def _seed_path_for(court_id: str) -> Path:
+    if court_id == "supreme-court-india":
+        sci_path = SEED_DIR / "sci_sitting_judges.json"
+        if sci_path.exists():
+            return sci_path
+    return SEED_DIR / f"{court_id}_sitting_judges.json"
+
+
 def _seed(session: Session, *, court_id: str) -> tuple[int, int]:
     """Returns (inserted, updated). Raises FileNotFoundError or
     RuntimeError on a config / data problem the operator must fix."""
-    seed_path = SEED_DIR / f"{court_id}_sitting_judges.json"
+    seed_path = _seed_path_for(court_id)
     if not seed_path.exists():
         raise FileNotFoundError(f"seed file missing: {seed_path}")
 
@@ -126,17 +134,41 @@ def _seed(session: Session, *, court_id: str) -> tuple[int, int]:
     return inserted, updated
 
 
+def seed_all_available_courts(session: Session) -> dict[str, tuple[int, int]]:
+    """Idempotently seed sitting judges for every curated JSON file whose Court row exists."""
+    results: dict[str, tuple[int, int]] = {}
+    for seed_file in sorted(SEED_DIR.glob("*_sitting_judges.json")):
+        stem = seed_file.name.removesuffix("_sitting_judges.json")
+        court_id = "supreme-court-india" if stem == "sci" else stem
+        court = session.scalar(select(Court).where(Court.id == court_id))
+        if court is None:
+            logger.info("seed_hc_judges: skip %s — no matching courts row", court_id)
+            continue
+        inserted, updated = _seed(session, court_id=court_id)
+        results[court_id] = (inserted, updated)
+    return results
+
+
 def main() -> int:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     if len(sys.argv) < 2:
-        logger.error("usage: python -m caseops_api.scripts.seed_hc_judges <court_id>")
+        logger.error("usage: python -m caseops_api.scripts.seed_hc_judges <court_id|--all>")
         return 1
     court_id = sys.argv[1].strip()
     try:
         with get_session_factory()() as session:
+            if court_id == "--all":
+                summary = seed_all_available_courts(session)
+                logger.info(
+                    "seed_hc_judges: seeded %d courts (inserted=%d updated=%d)",
+                    len(summary),
+                    sum(v[0] for v in summary.values()),
+                    sum(v[1] for v in summary.values()),
+                )
+                return 0
             inserted, updated = _seed(session, court_id=court_id)
     except FileNotFoundError as exc:
         logger.error("seed file missing: %s", exc)

@@ -321,4 +321,23 @@ describe("MatterClientsCard", () => {
     expect(page.getByText(/This matter is disposed/)).toBeInTheDocument();
     expect(listClientsMock).not.toHaveBeenCalled();
   });
+
+  it("BUG-005: blocks numeric or symbol-only client-matter role inline without calling API", async () => {
+    const user = userEvent.setup();
+    fetchMatterClientVerificationMock.mockResolvedValue({ matter_id: "m-1", clients: [] });
+    listClientsMock.mockResolvedValue({ clients: [clientRecord(4)], next_cursor: null });
+    const { page } = renderCard({ id: "m-1", status: "active", client_name: "Typed Only Pvt Ltd" });
+
+    await page.findByText(/as typed text only/);
+    await user.click(page.getByTestId("matter-clients-link-open"));
+    const select = await page.findByLabelText("Client to link");
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.selectOptions(select, "client-4");
+
+    const roleInput = page.getByLabelText(/Role on this matter/i);
+    await user.type(roleInput, "12345");
+    expect(page.getByRole("alert")).toHaveTextContent(/must contain letters/i);
+    expect(page.getByTestId("matter-clients-link-submit")).toBeDisabled();
+    expect(assignClientToMatterMock).not.toHaveBeenCalled();
+  });
 });

@@ -875,7 +875,7 @@ function ReviewDetail({
                 ) : null}
                 {review.state === "finalized" ? (
                   <Button className="w-full sm:w-auto" disabled={!canPublish || !draftHandoffAvailable || publishMutation.isPending} onClick={() => publishMutation.mutate()}>
-                    {publishMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <FileCheck2 className="h-4 w-4" aria-hidden />} Publish to Drafts
+                    {publishMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <FileCheck2 className="h-4 w-4" aria-hidden />} Publish to drafts
                   </Button>
                 ) : null}
                 {publishedDraftHref ? (

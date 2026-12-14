@@ -420,7 +420,7 @@ describe("IntelligentReviewsPage", () => {
     mocks.publish.mockResolvedValue({ review: published, draft_id: "draft-1", draft_version_id: "version-1" });
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Finalize review" }));
-    await user.click(await screen.findByRole("button", { name: "Publish to Drafts" }));
+    await user.click(await screen.findByRole("button", { name: "Publish to drafts" }));
     expect(await screen.findByRole("link", { name: /Open Draft/ })).toHaveAttribute(
       "href",
       "/app/matters/matter-1/drafts/draft-1",

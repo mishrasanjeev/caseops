@@ -1192,6 +1192,7 @@ def _attachment_record(
         id=attachment.id,
         matter_id=attachment.matter_id,
         uploaded_by_membership_id=attachment.uploaded_by_membership_id,
+        submitted_by_portal_user_id=getattr(attachment, "submitted_by_portal_user_id", None),
         uploaded_by_name=(
             attachment.uploaded_by_membership.user.full_name
             if attachment.uploaded_by_membership and attachment.uploaded_by_membership.user
@@ -1438,7 +1439,12 @@ def _clean_attachment_text(value: str | None) -> str | None:
 def _load_oc_attachment_metadata(
     session: Session,
     attachments: list[MatterAttachment],
-) -> tuple[dict[str, tuple[str, str | None, str | None]], dict[str, str], dict[str, str]]:
+) -> tuple[
+    dict[str, tuple[str, str | None, str | None]],
+    dict[str, str],
+    dict[str, str],
+    dict[str, str],
+]:
     """Batch-load Outside Counsel task titles and counsel/portal-user names for OC attachments."""
     task_ids = {
         att.outside_counsel_task_id
@@ -1450,15 +1456,20 @@ def _load_oc_attachment_metadata(
         for att in attachments
         if getattr(att, "outside_counsel_id", None)
     }
-    if not task_ids and not direct_counsel_ids:
-        return {}, {}, {}
+    direct_portal_user_ids = {
+        att.submitted_by_portal_user_id
+        for att in attachments
+        if getattr(att, "submitted_by_portal_user_id", None)
+    }
+    if not task_ids and not direct_counsel_ids and not direct_portal_user_ids:
+        return {}, {}, {}, {}
 
     from caseops_api.db.models import OutsideCounsel, PortalUser
     from caseops_api.db.outside_counsel_workflow_models import OutsideCounselTask
 
     task_map: dict[str, tuple[str, str | None, str | None]] = {}
     counsel_ids = set(direct_counsel_ids)
-    portal_user_ids: set[str] = set()
+    portal_user_ids = set(direct_portal_user_ids)
     if task_ids:
         rows = session.execute(
             select(
@@ -1485,13 +1496,18 @@ def _load_oc_attachment_metadata(
             counsel_map[cid] = cname
 
     portal_user_map: dict[str, str] = {}
+    oc_portal_user_map: dict[str, str] = {}
     if portal_user_ids:
-        for puid, pname in session.execute(
-            select(PortalUser.id, PortalUser.full_name).where(PortalUser.id.in_(portal_user_ids))
+        for puid, pname, prole in session.execute(
+            select(PortalUser.id, PortalUser.full_name, PortalUser.role).where(
+                PortalUser.id.in_(portal_user_ids)
+            )
         ).all():
             portal_user_map[puid] = pname
+            if prole == "outside_counsel":
+                oc_portal_user_map[puid] = pname
 
-    return task_map, counsel_map, portal_user_map
+    return task_map, counsel_map, portal_user_map, oc_portal_user_map
 
 
 def _attachment_record_map(
@@ -1507,19 +1523,22 @@ def _attachment_record_map(
             target_type=DocumentProcessingTargetType.MATTER_ATTACHMENT,
             attachment_ids=[attachment.id for attachment in attachments],
         )
-        task_map, counsel_map, portal_user_map = _load_oc_attachment_metadata(
+        task_map, counsel_map, portal_user_map, oc_portal_user_map = _load_oc_attachment_metadata(
             session, attachments
         )
         records: list[MatterAttachmentRecord] = []
         for attachment in attachments:
             oc_task_id = getattr(attachment, "outside_counsel_task_id", None)
             oc_id = getattr(attachment, "outside_counsel_id", None)
+            portal_uid = getattr(attachment, "submitted_by_portal_user_id", None)
             task_info = task_map.get(oc_task_id) if oc_task_id else None
             task_title = task_info[0] if task_info else None
             resolved_counsel_id = oc_id or (task_info[1] if task_info else None)
             counsel_name = counsel_map.get(resolved_counsel_id) if resolved_counsel_id else None
             if counsel_name is None and task_info and task_info[2]:
                 counsel_name = portal_user_map.get(task_info[2])
+            if counsel_name is None and portal_uid:
+                counsel_name = oc_portal_user_map.get(portal_uid)
             records.append(
                 _attachment_record(
                     attachment,

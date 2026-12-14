@@ -5,7 +5,15 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from caseops_api.db.models import DEFAULT_MATTER_STATUS
 from caseops_api.schemas.billing import InvoiceRecord, TimeEntryRecord
@@ -14,10 +22,15 @@ from caseops_api.schemas.document_processing import DocumentProcessingJobRecord
 from caseops_api.schemas.matter_tags import MatterTagRecord
 from caseops_api.schemas.storage_governance import StorageUploadPolicy
 from caseops_api.services.field_validation import (
+    validate_calendar_date,
     validate_case_number,
     validate_cnr_number,
+    validate_ip_identifier,
+    validate_iso_currency_code,
     validate_meaningful_text,
     validate_person_or_org_name,
+    validate_phone,
+    validate_place_name,
 )
 
 MatterStatusLiteral = Literal["intake", "active", "on_hold", "disposed"]
@@ -128,9 +141,39 @@ def normalize_matter_code(value: object) -> str:
         raise ValueError("Matter code must be at least 2 characters.")
     if len(normalized) > 80:
         raise ValueError("Matter code must be at most 80 characters.")
+    if "--" in normalized:
+        raise ValueError("Matter code cannot contain consecutive hyphens ('--').")
     if not MATTER_CODE_PATTERN.fullmatch(normalized):
         raise ValueError(MATTER_CODE_ERROR)
     return normalized
+
+
+_SINGLE_HASH_BEFORE_ALNUM_RE = re.compile(r"#(?=[A-Za-z0-9])")
+
+
+def _validate_court_forum_number(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if "##" in cleaned:
+        raise ValueError(
+            "Court / forum number contains unsupported special characters; use letters, "
+            "numbers, spaces, or separators (-, /, ., _, :)."
+        )
+    if len(cleaned) > 120:
+        raise ValueError("Court / forum number must be at most 120 characters.")
+    # Permit a single '#' immediately before a room/court number (e.g. 'Court #4 / Bench-A').
+    probe = _SINGLE_HASH_BEFORE_ALNUM_RE.sub("", cleaned)
+    validate_ip_identifier(
+        probe,
+        field_label="Court / forum number",
+        required=False,
+        min_length=1,
+        max_length=120,
+    )
+    return cleaned
 
 
 def _normalize_claim_currency(value: object) -> str:
@@ -346,6 +389,10 @@ class MatterCreateRequest(BaseModel):
         "client_name",
         "opposing_party",
         "court_name",
+        "forum_state",
+        "forum_district",
+        "forum_city",
+        "claim_amount_notes",
         "judge_name",
         "description",
         mode="before",
@@ -375,6 +422,25 @@ class MatterCreateRequest(BaseModel):
         assert result is not None
         return result
 
+    @field_validator("matter_type")
+    @classmethod
+    def validate_matter_type(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Matter type", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("client_code")
+    @classmethod
+    def validate_client_code(cls, value: str | None) -> str | None:
+        return validate_ip_identifier(
+            value, field_label="Client code", required=False, min_length=2, max_length=60
+        )
+
+    @field_validator("client_contact_number")
+    @classmethod
+    def validate_client_contact_number(cls, value: str | None) -> str | None:
+        return validate_phone(value, field_label="Client contact number", required=False)
+
     @field_validator("client_name")
     @classmethod
     def validate_client_name(cls, value: str | None) -> str | None:
@@ -403,11 +469,49 @@ class MatterCreateRequest(BaseModel):
             value, field_label="Court name", required=False, min_length=2, max_length=255
         )
 
+    @field_validator("court_forum_number")
+    @classmethod
+    def validate_court_forum_number(cls, value: str | None) -> str | None:
+        return _validate_court_forum_number(value)
+
+    @field_validator("forum_state")
+    @classmethod
+    def validate_forum_state(cls, value: str | None) -> str | None:
+        return validate_place_name(
+            value, field_label="Forum state", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("forum_district")
+    @classmethod
+    def validate_forum_district(cls, value: str | None) -> str | None:
+        return validate_place_name(
+            value, field_label="Forum district", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("forum_city")
+    @classmethod
+    def validate_forum_city(cls, value: str | None) -> str | None:
+        return validate_place_name(
+            value, field_label="Forum city", required=False, min_length=2, max_length=120
+        )
+
     @field_validator("judge_name")
     @classmethod
     def validate_judge_name(cls, value: str | None) -> str | None:
         return validate_person_or_org_name(
             value, field_label="Judge / bench", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("claim_amount_notes")
+    @classmethod
+    def validate_claim_amount_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Claim amount notes",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
         )
 
     @field_validator("description")
@@ -421,6 +525,16 @@ class MatterCreateRequest(BaseModel):
             max_length=4000,
             allow_multiline=True,
         )
+
+    @field_validator("next_hearing_on")
+    @classmethod
+    def validate_next_hearing_on(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Next hearing date")
+
+    @field_validator("filing_date")
+    @classmethod
+    def validate_filing_date(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Filing date")
 
     @field_validator("case_number")
     @classmethod
@@ -575,6 +689,10 @@ class MatterUpdateRequest(BaseModel):
         "client_name",
         "opposing_party",
         "court_name",
+        "forum_state",
+        "forum_district",
+        "forum_city",
+        "claim_amount_notes",
         "judge_name",
         "description",
         mode="before",
@@ -604,6 +722,25 @@ class MatterUpdateRequest(BaseModel):
             value, field_label="Practice area", required=True, min_length=2, max_length=120
         )
 
+    @field_validator("matter_type")
+    @classmethod
+    def validate_matter_type(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Matter type", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("client_code")
+    @classmethod
+    def validate_client_code(cls, value: str | None) -> str | None:
+        return validate_ip_identifier(
+            value, field_label="Client code", required=False, min_length=2, max_length=60
+        )
+
+    @field_validator("client_contact_number")
+    @classmethod
+    def validate_client_contact_number(cls, value: str | None) -> str | None:
+        return validate_phone(value, field_label="Client contact number", required=False)
+
     @field_validator("client_name")
     @classmethod
     def validate_client_name(cls, value: str | None) -> str | None:
@@ -632,11 +769,49 @@ class MatterUpdateRequest(BaseModel):
             value, field_label="Court name", required=False, min_length=2, max_length=255
         )
 
+    @field_validator("court_forum_number")
+    @classmethod
+    def validate_court_forum_number(cls, value: str | None) -> str | None:
+        return _validate_court_forum_number(value)
+
+    @field_validator("forum_state")
+    @classmethod
+    def validate_forum_state(cls, value: str | None) -> str | None:
+        return validate_place_name(
+            value, field_label="Forum state", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("forum_district")
+    @classmethod
+    def validate_forum_district(cls, value: str | None) -> str | None:
+        return validate_place_name(
+            value, field_label="Forum district", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("forum_city")
+    @classmethod
+    def validate_forum_city(cls, value: str | None) -> str | None:
+        return validate_place_name(
+            value, field_label="Forum city", required=False, min_length=2, max_length=120
+        )
+
     @field_validator("judge_name")
     @classmethod
     def validate_judge_name(cls, value: str | None) -> str | None:
         return validate_person_or_org_name(
             value, field_label="Judge / bench", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("claim_amount_notes")
+    @classmethod
+    def validate_claim_amount_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Claim amount notes",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
         )
 
     @field_validator("description")
@@ -650,6 +825,16 @@ class MatterUpdateRequest(BaseModel):
             max_length=4000,
             allow_multiline=True,
         )
+
+    @field_validator("next_hearing_on")
+    @classmethod
+    def validate_next_hearing_on(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Next hearing date")
+
+    @field_validator("filing_date")
+    @classmethod
+    def validate_filing_date(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Filing date")
 
     @field_validator("case_number")
     @classmethod
@@ -999,9 +1184,41 @@ class MatterWorkspaceMembership(BaseModel):
     is_active: bool
 
 
+def _blank_str_to_none(value: object) -> object:
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or None
+    return value
+
+
+def _strip_str(value: object) -> object:
+    if isinstance(value, str):
+        return value.strip()
+    return value
+
+
 class MatterNoteCreateRequest(BaseModel):
     body: str = Field(min_length=2, max_length=4000)
     expected_lifecycle_version: int | None = Field(default=None, ge=0, strict=True)
+
+    @field_validator("body", mode="before")
+    @classmethod
+    def _strip_body(cls, value: object) -> object:
+        return _strip_str(value)
+
+    @field_validator("body")
+    @classmethod
+    def _validate_body(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Note",
+            required=True,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
 
 
 class MatterNoteRecord(BaseModel):
@@ -1023,6 +1240,40 @@ class MatterTaskCreateRequest(BaseModel):
     status: MatterTaskWriteStatusLiteral = "todo"
     priority: MatterTaskPriorityLiteral = "medium"
 
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        return _strip_str(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _coerce_description(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Task title", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Task description",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    # Note: MatterTask.due_on intentionally admits the full ISO calendar-date range
+    # (0001-01-01..9999-12-31) with no year horizon; Pydantic `date` validates calendar validity.
+
 
 class MatterTaskUpdateRequest(BaseModel):
     expected_lifecycle_version: int | None = Field(default=None, ge=0, strict=True)
@@ -1033,6 +1284,37 @@ class MatterTaskUpdateRequest(BaseModel):
     due_on: date | None = None
     status: MatterTaskWriteStatusLiteral | None = None
     priority: MatterTaskPriorityLiteral | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        return _strip_str(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _coerce_description(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value, field_label="Task title", required=True, min_length=2, max_length=255
+        )
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Task description",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
 
     @field_validator("expected_updated_at", mode="before")
     @classmethod
@@ -1086,6 +1368,44 @@ class MatterDeadlineCreateRequest(BaseModel):
     due_on: date
     assignee_membership_id: str | None = None
 
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        return _strip_str(value)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _coerce_notes(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Deadline title", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("notes")
+    @classmethod
+    def _validate_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Deadline notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("due_on")
+    @classmethod
+    def _validate_due_on(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Due date")
+        assert result is not None
+        return result
+
 
 class MatterDeadlineUpdateRequest(BaseModel):
     title: str | None = Field(default=None, min_length=2, max_length=255)
@@ -1093,6 +1413,42 @@ class MatterDeadlineUpdateRequest(BaseModel):
     due_on: date | None = None
     status: MatterDeadlineStatusLiteral | None = None
     assignee_membership_id: str | None = None
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        return _strip_str(value)
+
+    @field_validator("notes", mode="before")
+    @classmethod
+    def _coerce_notes(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value, field_label="Deadline title", required=True, min_length=2, max_length=255
+        )
+
+    @field_validator("notes")
+    @classmethod
+    def _validate_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Deadline notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("due_on")
+    @classmethod
+    def _validate_due_on(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Due date")
 
 
 class MatterDeadlineRecord(BaseModel):
@@ -1139,6 +1495,69 @@ class MatterHearingCreateRequest(BaseModel):
     escalation_membership_id: str | None = None
     notification_critical: bool = True
 
+    @field_validator("forum_name", "purpose", mode="before")
+    @classmethod
+    def _strip_required_fields(cls, value: object) -> object:
+        return _strip_str(value)
+
+    @field_validator("judge_name", "outcome_note", mode="before")
+    @classmethod
+    def _coerce_optional_text(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("hearing_on")
+    @classmethod
+    def _validate_hearing_on(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Hearing date")
+        assert result is not None
+        return result
+
+    @field_validator("forum_name")
+    @classmethod
+    def _validate_forum_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Forum name", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("judge_name")
+    @classmethod
+    def _validate_judge_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Judge / bench", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("purpose")
+    @classmethod
+    def _validate_purpose(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Purpose", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("outcome_note")
+    @classmethod
+    def _validate_outcome_note(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Outcome note",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("session_label")
+    @classmethod
+    def _validate_session_label(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return value
+        return validate_meaningful_text(
+            value, field_label="Session label", required=True, min_length=2, max_length=80
+        )
+
     @model_validator(mode="after")
     def validate_time_and_notification_plan(self) -> MatterHearingCreateRequest:
         if self.time_status == "exact" and self.hearing_time is None:
@@ -1177,6 +1596,37 @@ class MatterHearingUpdateRequest(BaseModel):
     hearing_time: time | None = None
     session_label: str | None = Field(default=None, max_length=80)
     timezone: str | None = Field(default=None, min_length=3, max_length=64)
+
+    @field_validator("outcome_note", mode="before")
+    @classmethod
+    def _coerce_outcome_note(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("hearing_on")
+    @classmethod
+    def _validate_hearing_on(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Hearing date")
+
+    @field_validator("outcome_note")
+    @classmethod
+    def _validate_outcome_note(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Outcome note",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("session_label")
+    @classmethod
+    def _validate_session_label(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return value
+        return validate_meaningful_text(
+            value, field_label="Session label", required=True, min_length=2, max_length=80
+        )
 
 
 class MatterHearingRecord(BaseModel):
@@ -1320,6 +1770,18 @@ class MatterCourtOrderUpdateRequest(BaseModel):
     stay_status: MatterStayStatusLiteral | None = None
     stay_effective_until: date | None = None
 
+    @field_validator("bench_name", mode="before")
+    @classmethod
+    def _coerce_bench_name(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("bench_name")
+    @classmethod
+    def _validate_bench_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Bench", required=False, min_length=2, max_length=255
+        )
+
     @field_validator("judge_names", mode="before")
     @classmethod
     def clean_judge_names(cls, value: object) -> list[str] | None:
@@ -1328,6 +1790,25 @@ class MatterCourtOrderUpdateRequest(BaseModel):
         if not isinstance(value, list):
             raise ValueError("judge_names must be a list of names")
         return _clean_judge_names(value)
+
+    @field_validator("judge_names")
+    @classmethod
+    def _validate_judge_names(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        validated: list[str] = []
+        for item in value:
+            cleaned = validate_person_or_org_name(
+                item, field_label="Judge name", required=True, min_length=2, max_length=255
+            )
+            assert cleaned is not None
+            validated.append(cleaned)
+        return validated
+
+    @field_validator("stay_effective_until")
+    @classmethod
+    def _validate_stay_effective_until(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Stay effective until")
 
 
 # BUG-032 (Hari 2026-05-09) — manual court-order create. The hearings
@@ -1361,6 +1842,70 @@ class MatterCourtOrderCreateRequest(BaseModel):
     stay_status: MatterStayStatusLiteral | None = None
     stay_effective_until: date | None = None
 
+    @field_validator("title", "summary", mode="before")
+    @classmethod
+    def _strip_strings(cls, value: object) -> object:
+        return _strip_str(value)
+
+    @field_validator("bench_name", "order_text", mode="before")
+    @classmethod
+    def _coerce_optional_text(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("order_date")
+    @classmethod
+    def _validate_order_date(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Order date")
+        assert result is not None
+        return result
+
+    @field_validator("stay_effective_until")
+    @classmethod
+    def _validate_stay_effective_until(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Stay effective until")
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Order title", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("summary")
+    @classmethod
+    def _validate_summary(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Order summary",
+            required=True,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("order_text")
+    @classmethod
+    def _validate_order_text(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Order text",
+            required=False,
+            min_length=2,
+            max_length=20000,
+            allow_multiline=True,
+        )
+
+    @field_validator("bench_name")
+    @classmethod
+    def _validate_bench_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Bench", required=False, min_length=2, max_length=255
+        )
+
     @field_validator("judge_names", mode="before")
     @classmethod
     def clean_judge_names(cls, value: object) -> list[str] | None:
@@ -1370,13 +1915,19 @@ class MatterCourtOrderCreateRequest(BaseModel):
             raise ValueError("judge_names must be a list of names")
         return _clean_judge_names(value)
 
-    @field_validator("title", "summary", mode="before")
+    @field_validator("judge_names")
     @classmethod
-    def _strip_strings(cls, value: object) -> object:
-        if isinstance(value, str):
-            stripped = value.strip()
-            return stripped or value
-        return value
+    def _validate_judge_names(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        validated: list[str] = []
+        for item in value:
+            cleaned = validate_person_or_org_name(
+                item, field_label="Judge name", required=True, min_length=2, max_length=255
+            )
+            assert cleaned is not None
+            validated.append(cleaned)
+        return validated
 
 
 class MatterTimelineLinkRecord(BaseModel):
@@ -1460,6 +2011,7 @@ class MatterAttachmentRecord(BaseModel):
     id: str
     matter_id: str
     uploaded_by_membership_id: str | None
+    submitted_by_portal_user_id: str | None = None
     uploaded_by_name: str | None
     original_filename: str
     content_type: str | None
@@ -1525,6 +2077,26 @@ class MatterAttachmentPreviewResponse(BaseModel):
     table_rows: list[list[str]] = Field(default_factory=list)
 
 
+_ATTACHMENT_NOTICE_SINGLE_LINE_FIELDS = (
+    "notice_source",
+    "notice_subject",
+    "notice_type",
+    "notice_mode",
+    "notice_authority",
+    "notice_received_from",
+    "notice_status",
+    "notice_department",
+    "notice_internal_spoc",
+    "notice_counsel_engaged",
+)
+_ATTACHMENT_NOTICE_MULTILINE_FIELDS = (
+    "notice_response",
+    "notice_summary",
+    "notice_remarks",
+    "notice_internal_remarks",
+)
+
+
 class MatterAttachmentMetadataUpdateRequest(BaseModel):
     document_type: MatterDocumentTypeLiteral | None = None
     lifecycle_stage: MatterLifecycleStageLiteral | None = None
@@ -1564,6 +2136,43 @@ class MatterAttachmentMetadataUpdateRequest(BaseModel):
     # Keep an edit whose new notice details match another notice on this
     # matter, as on upload; the override is audited. Never overrides same file.
     allow_duplicate: bool = False
+
+    @field_validator(
+        *_ATTACHMENT_NOTICE_SINGLE_LINE_FIELDS,
+        *_ATTACHMENT_NOTICE_MULTILINE_FIELDS,
+        mode="before",
+    )
+    @classmethod
+    def _coerce_notice_text(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator(*_ATTACHMENT_NOTICE_SINGLE_LINE_FIELDS)
+    @classmethod
+    def _validate_notice_single_line(cls, value: str | None, info: ValidationInfo) -> str | None:
+        field_name = info.field_name or "notice_field"
+        label = field_name.replace("notice_", "").replace("_", " ").capitalize()
+        return validate_meaningful_text(
+            value, field_label=label, required=False, min_length=1, allow_multiline=False
+        )
+
+    @field_validator(*_ATTACHMENT_NOTICE_MULTILINE_FIELDS)
+    @classmethod
+    def _validate_notice_multiline(cls, value: str | None, info: ValidationInfo) -> str | None:
+        field_name = info.field_name or "notice_field"
+        label = field_name.replace("notice_", "").replace("_", " ").capitalize()
+        return validate_meaningful_text(
+            value, field_label=label, required=False, min_length=1, allow_multiline=True
+        )
+
+    @field_validator("notice_currency")
+    @classmethod
+    def _validate_notice_currency(cls, value: str | None) -> str | None:
+        return validate_iso_currency_code(value, field_label="Notice currency", required=False)
+
+    @field_validator("document_date")
+    @classmethod
+    def _validate_document_date(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Document date")
 
 
 class MatterWorkspaceNextAction(BaseModel):

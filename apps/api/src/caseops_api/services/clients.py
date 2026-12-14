@@ -548,23 +548,39 @@ def update_client(
             if field in ("pan", "gstin"):
                 value = value.upper()
             update_data[field] = value
-    if "postal_code" in update_data and update_data["postal_code"]:
-        effective_country = (
-            update_data["country"]
-            if "country" in update_data
-            else client.country
+    if "postal_code" in update_data or "country" in update_data:
+        effective_postal = (
+            update_data["postal_code"]
+            if "postal_code" in update_data
+            else client.postal_code
         )
-        try:
-            update_data["postal_code"] = validate_postal_code(
-                update_data["postal_code"],
-                country=effective_country or "India",
-                field_label="Postal code",
+        if effective_postal:
+            effective_country = (
+                update_data["country"]
+                if "country" in update_data
+                else client.country
             )
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=str(exc),
-            ) from exc
+            # Only enforce 6-digit Indian PIN when effective country is explicitly India;
+            # clearing country to None leaves country unspecified, so accept standard
+            # international postal codes (e.g. QA-001, SW1A 1AA).
+            validation_country = (
+                effective_country.strip()
+                if isinstance(effective_country, str) and effective_country.strip()
+                else "International"
+            )
+            try:
+                validated_postal = validate_postal_code(
+                    effective_postal,
+                    country=validation_country,
+                    field_label="Postal code",
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=str(exc),
+                ) from exc
+            if "postal_code" in update_data:
+                update_data["postal_code"] = validated_postal
     # Tax identifiers are identity evidence: record which changed, masked, and
     # the verification state at the time, so a verified client's PAN or GSTIN
     # cannot change without a reviewable trail.

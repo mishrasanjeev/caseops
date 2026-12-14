@@ -291,6 +291,8 @@ def upload_oc_work_product(
         matter_id=audit_matter_id,
         uploaded_by_membership_id=None,
         submitted_by_portal_user_id=portal_user_id,
+        document_type="outside_counsel_submission",
+        oc_submitted_at=datetime.now(UTC),
         original_filename=sanitize_filename(filename),
         storage_key="pending",
         content_type=content_type,

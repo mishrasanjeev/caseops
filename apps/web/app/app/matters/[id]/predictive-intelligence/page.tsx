@@ -853,7 +853,7 @@ function FeatureRow({ feature }: { feature: PredictionFeatureContribution }) {
         <span className="text-sm font-semibold text-[var(--color-ink)]">
           {feature.label}
         </span>
-        <span className="rounded-full bg-[var(--color-bg)] px-2 py-0.5 text-[11px] font-medium capitalize text-[var(--color-mute)]">
+        <span className="rounded-full bg-[var(--color-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-mute)]">
           {codeLabel(feature.direction)}
         </span>
       </div>

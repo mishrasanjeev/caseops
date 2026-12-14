@@ -250,7 +250,7 @@ export default function OutsideCounselPage() {
                       data-testid={`counsel-archive-${row.id}`}
                     >
                       <Archive className="h-3.5 w-3.5" aria-hidden />
-                      Set Inactive
+                      Set inactive
                     </Button>
                   )}
                 </>

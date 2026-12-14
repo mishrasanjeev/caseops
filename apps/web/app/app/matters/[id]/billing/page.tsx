@@ -594,7 +594,7 @@ export default function MatterBillingPage() {
                                   data-testid={`invoice-oc-issue-${inv.id}`}
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                                  Approve &amp; Issue
+                                  Approve &amp; issue
                                 </Button>
                               ) : null}
                               {canIssueInvoice ? (
