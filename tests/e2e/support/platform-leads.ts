@@ -136,9 +136,13 @@ export async function leadDetails(page: Page, lead: Lead): Promise<void> {
   }
   const time = row.locator("time");
   await expect(time).toHaveAttribute("datetime", lead.submitted_at);
-  await expect(time).toHaveText(new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
-  }).format(new Date(lead.submitted_at)));
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false, hourCycle: "h23",
+  }).formatToParts(new Date(lead.submitted_at));
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? "";
+  const hour = pick("hour") === "24" ? "00" : pick("hour").padStart(2, "0");
+  await expect(time).toHaveText(`${pick("day")}-${pick("month")}-${pick("year")}, ${hour}:${pick("minute")}`);
   await expect(row.locator("script, img, iframe")).toHaveCount(0);
   await noOverflow(page);
 }

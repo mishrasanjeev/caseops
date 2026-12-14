@@ -2022,7 +2022,7 @@ function HearingWorkflowCard({
                 <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <h4 className="break-words font-semibold">{hearing.purpose}</h4>
-                    <p className="break-words text-xs text-[var(--color-mute)]">{hearing.hearing_on} · {hearing.time_status === "exact" ? hearing.hearing_time : hearing.session_label ?? "Time not published"} · {hearing.timezone} · {hearing.forum_name} · {hearing.hearing_mode}</p>
+                    <p className="break-words text-xs text-[var(--color-mute)]">{formatLegalDate(hearing.hearing_on)} · {hearing.time_status === "exact" ? hearing.hearing_time : hearing.session_label ?? "Time not published"} · {hearing.timezone} · {hearing.forum_name} · {hearing.hearing_mode}</p>
                     <p className="mt-1 break-words text-xs">Source: {hearing.source}</p>
                     {hearing.reminder_policy ? <div className="mt-1 space-y-1 break-words text-xs" data-testid="ip-hearing-saved-policy">
                       <p>Reminder offsets: {(hearing.reminder_policy.offsets_hours ?? []).join(", ")} hours</p>
@@ -2123,7 +2123,7 @@ function HearingWorkflowCard({
             onOpenChange={(open) => {
               if (!open) setCancellingHearing(null);
             }}
-            title={`Cancel the hearing "${cancellingHearing.purpose}" on ${cancellingHearing.hearing_on}?`}
+            title={`Cancel the hearing "${cancellingHearing.purpose}" on ${formatLegalDate(cancellingHearing.hearing_on)}?`}
             description="It is marked cancelled and its pending reminders are cancelled with it. Record a new hearing if the matter is listed again."
             confirmLabel="Cancel hearing"
             cancelLabel="Keep hearing"
@@ -2466,7 +2466,7 @@ function DeadlineWorkspaceCard({
                 >
                   <strong className="break-words">{item.exception_kinds.map(deadlineExceptionLabel).join(" · ")}</strong>
                   <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
-                    {affected ? `${affected.title} · ` : ""}{item.result_on ?? "No reliable legal date"}
+                    {affected ? `${affected.title} · ` : ""}{item.result_on ? formatLegalDate(item.result_on) : "No reliable legal date"}
                   </div>
                 </div>
               );
@@ -2664,7 +2664,7 @@ function DeadlineWorkspaceCard({
                 <div className="min-w-0 flex-1">
                   <div className="break-words font-semibold">{deadline.title}</div>
                   <div className="mt-1 break-words text-sm">
-                    {deadline.result_on ?? "Provisional — source date unresolved"} · {deadline.state} · v{deadline.version}
+                    {deadline.result_on ? formatLegalDate(deadline.result_on) : "Provisional — source date unresolved"} · {deadline.state} · v{deadline.version}
                   </div>
                   <div className="mt-2 break-words text-xs text-[var(--color-mute)]">
                     {deadline.explanation}
@@ -4361,7 +4361,7 @@ function ObligationCard({ docket, enabled, onChanged }: { docket: IpDocket; enab
           return (
             <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
               <div className="break-words font-semibold">{row.title}</div>
-              <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.obligation_type)} · {codeLabel(row.status)}{row.due_on ? ` · due ${row.due_on}` : ""}</div>
+              <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.obligation_type)} · {codeLabel(row.status)}{row.due_on ? ` · due ${formatLegalDate(row.due_on)}` : ""}</div>
               {enabled && row.status === "open" ? (
                 <div className="mt-3 flex min-w-0 flex-col gap-1">
                   <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap">

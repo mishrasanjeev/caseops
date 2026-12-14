@@ -456,7 +456,7 @@ export const DateInput = forwardRef<HTMLInputElement, DateInputProps>(function D
           }}
           aria-expanded={open}
           aria-haspopup="dialog"
-          className="absolute inset-y-0 right-0 flex items-center px-2.5 text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 rounded-r-md disabled:cursor-not-allowed disabled:opacity-40"
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 rounded-r-md disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Calendar className="h-4 w-4" aria-hidden />
         </button>
@@ -850,7 +850,7 @@ export const DateTimeInput = forwardRef<HTMLInputElement, DateInputProps>(functi
           }}
           aria-expanded={open}
           aria-haspopup="dialog"
-          className="absolute inset-y-0 right-0 flex items-center px-2.5 text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 rounded-r-md disabled:cursor-not-allowed disabled:opacity-40"
+          className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--color-mute)] hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 rounded-r-md disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Calendar className="h-4 w-4" aria-hidden />
         </button>

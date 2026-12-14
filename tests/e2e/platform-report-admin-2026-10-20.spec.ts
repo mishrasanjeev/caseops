@@ -30,8 +30,17 @@ type Activity = {
 };
 type ReportData = { generated_at: string; items?: Array<Record<string, unknown>>; has_more?: boolean } & Record<string, unknown>;
 const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(minor / 100);
-const dateOnly = (date: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" }).format(new Date(date));
-const timestamp = (date: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }).format(new Date(date));
+const istParts = (date: string) => {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hour12: false, hourCycle: "h23",
+  }).formatToParts(new Date(date));
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? "";
+  const hour = pick("hour") === "24" ? "00" : pick("hour").padStart(2, "0");
+  return { day: pick("day").padStart(2, "0"), month: pick("month").padStart(2, "0"), year: pick("year"), hour, minute: pick("minute").padStart(2, "0") };
+};
+const dateOnly = (date: string) => { const p = istParts(date); return `${p.day}-${p.month}-${p.year}`; };
+const timestamp = (date: string) => { const p = istParts(date); return `${p.day}-${p.month}-${p.year}, ${p.hour}:${p.minute}`; };
 
 async function visibleText(cell: Locator, value: string): Promise<void> {
   await cell.scrollIntoViewIfNeeded();

@@ -227,7 +227,7 @@ for (const width of [1280, 393]) {
         const lines = (await csv.text()).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
         expect(lines[0]).toBe("Mark,Application Date,Renewal Due Date");
         // All controlled fixture cells exclude commas/newlines, so compare exact CSV records.
-        expect(lines.slice(1).sort()).toEqual(fixture.names.map(name => `${name},2020-01-15,`).sort());
+        expect(lines.slice(1).sort()).toEqual(fixture.names.map(name => `${name},15-01-2020,`).sort());
         await expect(exportDialog).toHaveCount(0);
         await select(page, "Renewal tracker category", "Upcoming Renewals");
         await tracker.getByLabel("Renewal Due Date from", { exact: true }).fill(fixture.due);

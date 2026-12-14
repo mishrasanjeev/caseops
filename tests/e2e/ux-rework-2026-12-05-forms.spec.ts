@@ -157,12 +157,13 @@ test("[local-only] New matter is created from the short form, and the optional f
     status: "on_hold",
   });
 
+  const toDmy = (iso: string) => iso.split("-").reverse().join("-");
   // And they read back from the matter itself, through the edit form.
   await page.goto(`/app/matters/${detailed.id}`);
   await page.getByTestId("matter-edit-open").click();
   await expect(page.getByTestId("matter-edit-temporary-e-case-number")).toHaveValue(temporary);
   await expect(page.getByTestId("matter-edit-case-number")).toHaveValue("WP(C) 91/2026");
-  await expect(page.getByTestId("matter-edit-next-hearing")).toHaveValue(hearingOn);
+  await expect(page.getByTestId("matter-edit-next-hearing")).toHaveValue(toDmy(hearingOn));
 
   // A mistake in an optional field is never left hidden.
   dialog = await openNewMatter(page);
@@ -217,8 +218,9 @@ test("[local-only] the Cause list opens with tomorrow's list already shown", asy
   await expect(page.getByRole("heading", { level: 1, name: "Cause list" })).toBeVisible();
   // Nothing was clicked: the dates are tomorrow and the row is there.
   const main = page.locator("main");
-  await expect(main.getByLabel("From", { exact: true })).toHaveValue(listedOn);
-  await expect(main.getByLabel("To", { exact: true })).toHaveValue(listedOn);
+  const listedOnDmy = listedOn.split("-").reverse().join("-");
+  await expect(main.getByLabel("From", { exact: true })).toHaveValue(listedOnDmy);
+  await expect(main.getByLabel("To", { exact: true })).toHaveValue(listedOnDmy);
   await expect(main.getByRole("cell", { name: title })).toBeVisible();
 
   // Changing a filter clears it, and it waits for Preview as before.

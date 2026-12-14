@@ -228,7 +228,7 @@ for (const width of [1280, 393]) {
     const notes = (await list()).items;
     const receipt = notes.find((row: { body: string | null }) => row.body?.includes(mark));
     expect(receipt, "The exact fresh imported mark must have its actual delivered receipt.").toBeTruthy();
-    expect(receipt.body).toContain(due);
+    expect(receipt.body).toContain(due.split("-").reverse().join("-"));
     expect(receipt.body).toContain(`/app/ip?docket=${alertDocketId}`);
     expect(receipt.body).not.toContain("private import remark");
     await openSchedule(page, workspace, alertDocketId);

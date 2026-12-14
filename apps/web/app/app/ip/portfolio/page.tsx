@@ -1183,7 +1183,7 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
           {row.open_deadline_count} open · {row.unconfirmed_deadline_count} unconfirmed · {row.overdue_deadline_count} overdue
           {row.source_renewal_due_on ? (
             <span className="mt-1 block text-xs text-[var(--color-warning-700)]">
-              Renewal (unverified source): <time dateTime={row.source_renewal_due_on}>{row.source_renewal_due_on}</time>
+              Renewal (unverified source): <time dateTime={row.source_renewal_due_on}>{formatLegalDate(row.source_renewal_due_on)}</time>
               <span className="block">Alert: {codeLabel(row.source_renewal_alert_status) || "not scheduled"}</span>
               {row.source_renewal_alert_status === "delivered" && row.source_renewal_alert_body ? (
                 <details className="mt-2 min-w-0 text-[var(--color-ink)]">

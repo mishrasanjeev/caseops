@@ -91,7 +91,7 @@ const schema = z.object({
       if (val.length < 2 || val.length > 80) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "Workspace address must be between 2 and 80 characters.",
+          message: "Choose a workspace address of 2 to 80 characters.",
         });
         return;
       }

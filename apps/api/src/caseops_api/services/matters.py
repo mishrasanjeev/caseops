@@ -3035,15 +3035,14 @@ def _upsert_matter_recent_view(
             set_={"last_opened_at": timestamp},
         )
     )
-    if not ignore_missing_table:
-        session.execute(stmt)
-        return
-    try:
-        with session.begin_nested():
+    if ignore_missing_table and session.get_bind().dialect.name == "sqlite":
+        try:
             session.execute(stmt)
-    except (OperationalError, ProgrammingError) as exc:
-        if not _is_missing_recent_views_table_error(exc):
-            raise
+        except (OperationalError, ProgrammingError) as exc:
+            if not _is_missing_recent_views_table_error(exc):
+                raise
+        return
+    session.execute(stmt)
 
 
 def record_matter_opened(
