@@ -191,8 +191,8 @@ def test_existing_date_filters_saved_view_and_csv_preserve_current_source(
         {
             "Mark": "IP18 source selected",
             "Application numbers": "IP18-1002",
-            "Application Date": "2020-01-01",
-            "Renewal Due Date": "2028-03-16",
+            "Application Date": "01-01-2020",
+            "Renewal Due Date": "16-03-2028",
         }
     ]
 

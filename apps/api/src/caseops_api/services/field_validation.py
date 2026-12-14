@@ -21,7 +21,7 @@ _PHONE_ALLOWED_RE = re.compile(r"^\+?[0-9][0-9\s\-().]{6,22}[0-9]$")
 _POSTAL_INDIA_RE = re.compile(r"^[1-9][0-9]{5}$")
 _POSTAL_GENERIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s\-]{2,11}$")
 _TEAM_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_DISALLOWED_NAME_SYMBOLS_RE = re.compile(r"[@#$%!*?^~;<>{}\[\]|\\]")
+_DISALLOWED_NAME_SYMBOLS_RE = re.compile(r"[@#$%!*?^~<>{}\[\]|\\]")
 _STRATEGY_TITLE_ALLOWED_RE = re.compile(r"^[A-Za-z0-9\s.\-/():&',]+$")
 _EMAIL_BASIC_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$")
 

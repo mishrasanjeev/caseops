@@ -15,6 +15,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import (
     Session,
     joinedload,
@@ -2636,6 +2637,7 @@ def create_matter(
         company_id=context.company.id,
         membership_id=context.membership.id,
         matter_id=matter.id,
+        ignore_missing_table=True,
     )
     if commit:
         response_matter_id = matter.id
@@ -2998,6 +3000,15 @@ def get_matter_dashboard_summary(
     )
 
 
+def _is_missing_recent_views_table_error(exc: Exception) -> bool:
+    message = str(exc).lower()
+    return "user_matter_recent_views" in message and (
+        "no such table" in message
+        or "does not exist" in message
+        or "undefinedtable" in message
+    )
+
+
 def _upsert_matter_recent_view(
     session: Session,
     *,
@@ -3005,12 +3016,13 @@ def _upsert_matter_recent_view(
     membership_id: str,
     matter_id: str,
     opened_at: datetime | None = None,
+    ignore_missing_table: bool = False,
 ) -> None:
     """Record or refresh a membership's recent open/edit timestamp for a matter."""
 
     timestamp = opened_at or utcnow()
     insert_fn = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
-    session.execute(
+    stmt = (
         insert_fn(UserMatterRecentView)
         .values(
             company_id=company_id,
@@ -3023,6 +3035,15 @@ def _upsert_matter_recent_view(
             set_={"last_opened_at": timestamp},
         )
     )
+    if not ignore_missing_table:
+        session.execute(stmt)
+        return
+    try:
+        with session.begin_nested():
+            session.execute(stmt)
+    except (OperationalError, ProgrammingError) as exc:
+        if not _is_missing_recent_views_table_error(exc):
+            raise
 
 
 def record_matter_opened(
@@ -4217,6 +4238,7 @@ def update_matter(
         company_id=context.company.id,
         membership_id=context.membership.id,
         matter_id=matter.id,
+        ignore_missing_table=True,
     )
     if commit:
         # Reload the response graph without replaying the workspace's eager loaders.

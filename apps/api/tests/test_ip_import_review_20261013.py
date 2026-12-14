@@ -284,7 +284,7 @@ def test_new_current_version_reminder_uses_current_particulars_not_original_sour
         assert body == (
             "Current source mark; application not recorded; classes 42; "
             "applicant Current Source Owner. "
-            "Source renewal date 2028-03-30 (not a verified legal deadline). "
+            "Source renewal date 30-03-2028 (not a verified legal deadline). "
             f"10 days remaining on the alert date. /app/ip?docket={docket_id}"
         )
         assert intent.delivered_at.replace(tzinfo=UTC) == now

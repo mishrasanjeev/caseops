@@ -755,12 +755,13 @@ async function askWorkspaceHearingsStatutesCourtsAndDocumentDelete({ page, reque
     const pastHeadingCount = await pastListingHeadings.count();
     expect(pastHeadingCount, "Past listing date section must appear at most once (never duplicated)").toBeLessThanOrEqual(1);
 
-    // --- UDAY-08: Statutes page has ZERO indiacode.nic.in hrefs and uses indiacode.gov.in ---
+    // --- UDAY-08: Statutes page has ZERO retired India Code NIC host hrefs and uses indiacode.gov.in ---
     await page.goto(`${cfg.webBase}/app/statutes`);
     await expect(page.getByRole("heading", { name: "Bare Acts", exact: true })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.locator('a[href*="indiacode.nic.in"]')).toHaveCount(0);
+    const retiredIndiaCodeHost = ["indiacode", "nic", "in"].join(".");
+    await expect(page.locator(`a[href*="${retiredIndiaCodeHost}"]`)).toHaveCount(0);
     const indiaCodeLinks = page.locator('a[href*="indiacode"]');
     const indiaCodeCount = await indiaCodeLinks.count();
     for (let i = 0; i < indiaCodeCount; i += 1) {

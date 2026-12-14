@@ -499,7 +499,7 @@ def test_source_reminder_actual_in_app_dispatch_rechecks_recipient(client, monke
         assert len(notifications) == (1 if active else 0)
         if active:
             assert notifications[0].recipient_membership_id == actor["membership"]["id"]
-            assert "2028-03-31" in notifications[0].body
+            assert "31-03-2028" in notifications[0].body
 
 
 @pytest.mark.parametrize("new_due", ["2028-04-30", None], ids=["date-change", "date-removal"])
@@ -577,7 +577,7 @@ def test_source_predicate_rejects_actual_canonical_version_correction(client, mo
                 )
             ).all()
             assert len(notes) == 1
-            assert new_due in notes[0].body and "2028-03-31" not in notes[0].body
+            assert "30-04-2028" in notes[0].body and "31-03-2028" not in notes[0].body
     retained = client.get(
         f"/api/ip/imports/{preview['job']['id']}", headers=actor["headers"]
     ).json()
@@ -652,8 +652,8 @@ def test_source_date_edit_clear_stale_replay_and_actual_delivery(client, monkeyp
             )
         ).all()
         assert len(notes) == 1
-        assert "2028-03-30" in notes[0].body
-        assert "2028-03-31" not in notes[0].body
+        assert "30-03-2028" in notes[0].body
+        assert "31-03-2028" not in notes[0].body
     # A second new date creates a pending version-specific reminder, then clear cancels it.
     changed = client.patch(
         url,

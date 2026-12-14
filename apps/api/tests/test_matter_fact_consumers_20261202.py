@@ -49,7 +49,7 @@ _EXPECTED_FACT_LINES = [
     'Case number: "CS(COMM) 412/2026"',
     'CNR: "DLHC010123452026"',
     'Filing number: "FIL/2026/0099"',
-    'Filing date: "2026-03-04"',
+    'Filing date: "04-03-2026"',
     'Court/forum number: "Court 34"',
 ]
 
