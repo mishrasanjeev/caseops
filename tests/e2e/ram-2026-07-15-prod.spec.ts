@@ -237,6 +237,10 @@ async function runClearedConflictCheck(
 }
 
 async function createMatterWithoutStatus(code: string): Promise<MatterRecord> {
+  // Use distinct party names that do not share RUN_ID tokens with lifecycleMatter
+  // so Policy A2 auto-conflict scan does not place this omitted-status probe on_hold.
+  const clientTag = Math.random().toString(36).slice(2, 10).toUpperCase();
+  const opposingTag = Math.random().toString(36).slice(2, 10).toUpperCase();
   const response = await context.request.post(
     `${PROD_API_BASE_URL}/api/matters/`,
     {
@@ -244,8 +248,8 @@ async function createMatterWithoutStatus(code: string): Promise<MatterRecord> {
       data: {
         title: `July 15 omitted-status regression ${code}`,
         matter_code: code,
-        client_name: `Regression Client ${RUN_ID}`,
-        opposing_party: `Regression Opponent B ${RUN_ID}`,
+        client_name: `Kaveri Logistics ${clientTag}`,
+        opposing_party: `Narmada Steel ${opposingTag}`,
         practice_area: "Commercial Litigation",
         forum_level: "high_court",
         court_name: "Delhi High Court",
