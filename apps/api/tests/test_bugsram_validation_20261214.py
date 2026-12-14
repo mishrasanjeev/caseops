@@ -424,11 +424,13 @@ def test_bug007_matter_subentity_schemas_and_court_order_whitespace_fix() -> Non
         == "Adjourned for final arguments."
     )
 
-    # Tasks
+    # Tasks (preserve full ISO date horizon 0001-01-01..9999-12-31 per work-queue contract)
     with pytest.raises(ValidationError):
         MatterTaskCreateRequest(title="123456")
-    with pytest.raises(ValidationError):
-        MatterTaskCreateRequest(title="File vakalatnama", due_on=date(2105, 1, 1))
+    assert (
+        MatterTaskCreateRequest(title="File vakalatnama", due_on=date(9999, 12, 31)).due_on
+        == date(9999, 12, 31)
+    )
     assert (
         MatterTaskCreateRequest(title="File vakalatnama", due_on=date(2026, 12, 20)).title
         == "File vakalatnama"

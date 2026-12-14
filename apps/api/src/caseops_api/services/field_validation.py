@@ -16,7 +16,7 @@ from datetime import date
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _REPEATED_GARBAGE_SINGLE_RE = re.compile(r"[@#$%!*?^~]{2,}")
 _REPEATED_GARBAGE_MULTI_RE = re.compile(r"[@$%^~]{2,}|[@#$%!^~]{3,}")
-_DISALLOWED_NAME_SYMBOL_RE = re.compile(r"[@#$%!*?^~;<>{}\[\]|\\\"`=+]")
+_DISALLOWED_NAME_SYMBOL_RE = re.compile(r"[@#$%!*?^~<>{}\[\]|\\\"`=+]")
 _REPEATED_NAME_PUNCT_RE = re.compile(r"[.,'\-&/]{3,}")
 _REPEATED_CASE_PUNCT_RE = re.compile(r"[./()\-:,&'#]{3,}")
 _CNR_STANDARD_RE = re.compile(r"^[A-Z]{4}[0-9]{10,14}$")
@@ -245,7 +245,7 @@ def validate_postal_code(
 
 
 def validate_cnr_number(value: str | None) -> str | None:
-    """Validate Indian eCourts CNR format (alphanumeric 8-24 chars with letters & digits)."""
+    """Validate Indian eCourts CNR format (16-char standard or 8-24 char alphanumeric)."""
 
     if value is None:
         return None
@@ -253,14 +253,14 @@ def validate_cnr_number(value: str | None) -> str | None:
     if not cleaned:
         return None
     has_alpha = any(ch.isalpha() for ch in cleaned)
-    has_digit = any(ch.isdigit() for ch in cleaned)
+    has_variety = len(set(cleaned)) >= 2
     if not (
         _CNR_STANDARD_RE.match(cleaned)
-        or (_CNR_FALLBACK_RE.match(cleaned) and has_alpha and has_digit)
+        or (_CNR_FALLBACK_RE.match(cleaned) and has_alpha and has_variety)
     ):
         raise ValueError(
-            "CNR number must be 8 to 24 alphanumeric characters containing both letters "
-            "and digits (e.g. DLHC010317282019)."
+            "CNR number must be 8 to 24 alphanumeric characters containing letters "
+            "(e.g. DLHC010317282019)."
         )
     return cleaned
 

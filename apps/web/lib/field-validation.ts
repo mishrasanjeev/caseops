@@ -13,7 +13,7 @@ const ALNUM_RE = /[\p{L}\p{N}]/u;
 const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const REPEATED_GARBAGE_SINGLE_RE = /[@#$%!*?^~]{2,}/;
 const REPEATED_GARBAGE_MULTI_RE = /[@$%^~]{2,}|[@#$%!^~]{3,}/;
-const DISALLOWED_NAME_SYMBOL_RE = /[@#$%!*?^~;<>{}\[\]|\\\"`=+]/;
+const DISALLOWED_NAME_SYMBOL_RE = /[@#$%!*?^~<>{}\[\]|\\\"`=+]/;
 const REPEATED_NAME_PUNCT_RE = /[.,'\-&/]{3,}/;
 const REPEATED_CASE_PUNCT_RE = /[./()\-:,&'#]{3,}/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
@@ -195,11 +195,11 @@ export function cnrError(value: string | null | undefined): string | null {
   const cleaned = (value ?? "").trim().replace(/[\s\-_./]/g, "").toUpperCase();
   if (!cleaned) return null;
   const hasAlpha = /[A-Z]/.test(cleaned);
-  const hasDigit = /[0-9]/.test(cleaned);
+  const hasVariety = new Set(cleaned).size >= 2;
   if (
-    !(CNR_STANDARD_RE.test(cleaned) || (CNR_FALLBACK_RE.test(cleaned) && hasAlpha && hasDigit))
+    !(CNR_STANDARD_RE.test(cleaned) || (CNR_FALLBACK_RE.test(cleaned) && hasAlpha && hasVariety))
   ) {
-    return "CNR number must be 8 to 24 alphanumeric characters containing both letters and digits (e.g. DLHC010317282019).";
+    return "CNR number must be 8 to 24 alphanumeric characters containing letters (e.g. DLHC010317282019).";
   }
   return null;
 }

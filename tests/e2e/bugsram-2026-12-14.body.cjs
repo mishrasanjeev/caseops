@@ -368,7 +368,7 @@ async function clientAndMatterFieldValidation({ page, request }) {
 
   await expect(matterDialog.getByText(/unsupported (repeated )?special characters/i).first()).toBeVisible();
   await expect(matterDialog.getByText(/consecutive hyphens|letters, digits/i).first()).toBeVisible();
-  await expect(matterDialog.getByText(/both letters and digits/i).first()).toBeVisible();
+  await expect(matterDialog.getByText(/8 to 24 alphanumeric characters containing letters/i).first()).toBeVisible();
 
   // Now enter valid data and submit successfully!
   const validCode = `VM-${stamp.slice(-7)}`;

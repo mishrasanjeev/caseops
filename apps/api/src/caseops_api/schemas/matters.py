@@ -1271,10 +1271,8 @@ class MatterTaskCreateRequest(BaseModel):
             allow_multiline=True,
         )
 
-    @field_validator("due_on")
-    @classmethod
-    def _validate_due_on(cls, value: date | None) -> date | None:
-        return validate_calendar_date(value, field_label="Due date")
+    # Note: MatterTask.due_on intentionally admits the full ISO calendar-date range
+    # (0001-01-01..9999-12-31) with no year horizon; Pydantic `date` validates calendar validity.
 
 
 class MatterTaskUpdateRequest(BaseModel):
@@ -1317,11 +1315,6 @@ class MatterTaskUpdateRequest(BaseModel):
             max_length=4000,
             allow_multiline=True,
         )
-
-    @field_validator("due_on")
-    @classmethod
-    def _validate_due_on(cls, value: date | None) -> date | None:
-        return validate_calendar_date(value, field_label="Due date")
 
     @field_validator("expected_updated_at", mode="before")
     @classmethod

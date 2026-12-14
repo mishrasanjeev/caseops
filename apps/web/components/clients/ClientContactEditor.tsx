@@ -62,9 +62,10 @@ function validateContactPatch(
   const patch: ContactPatch = {};
   const errors: Partial<Record<ContactField, string>> = {};
   const countryChanged = (values.country.trim() || null) !== (initial.country.trim() || null);
-  const effectiveCountry = countryChanged
-    ? values.country.trim() || "India"
-    : values.country.trim() || initial.country.trim() || "India";
+  const rawEffectiveCountry = countryChanged
+    ? values.country.trim()
+    : values.country.trim() || initial.country.trim();
+  const effectiveCountry = rawEffectiveCountry || "International";
 
   for (const { key, label } of CONTACT_FIELDS) {
     const value = values[key].trim() || null;

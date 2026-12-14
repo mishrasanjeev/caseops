@@ -560,10 +560,18 @@ def update_client(
                 if "country" in update_data
                 else client.country
             )
+            # Only enforce 6-digit Indian PIN when effective country is explicitly India;
+            # clearing country to None leaves country unspecified, so accept standard
+            # international postal codes (e.g. QA-001, SW1A 1AA).
+            validation_country = (
+                effective_country.strip()
+                if isinstance(effective_country, str) and effective_country.strip()
+                else "International"
+            )
             try:
                 validated_postal = validate_postal_code(
                     effective_postal,
-                    country=effective_country or "India",
+                    country=validation_country,
                     field_label="Postal code",
                 )
             except ValueError as exc:
