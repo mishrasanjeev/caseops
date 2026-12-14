@@ -1,3 +1,42 @@
+## December 14 - workbook "CaseOps_BugsRam" (Ram, test-legal, 7 rows)
+
+Reconciled before triage: one sheet, 7 data rows (`BUG-001`–`BUG-007`,
+`CaseOps_BugsRam.xlsx`). Branch `fix/bugsram-20261214`. Analysis:
+`docs/BUG_REOPEN_LEARNINGS_2026-12-14_BUGSRAM.md`; summary workbook:
+`outputs/CaseOps_Bug_Fix_Summary_BugsRam_2026-12-14.xlsx`; Playwright E2E:
+`tests/e2e/bugsram-2026-12-14.spec.ts` (3 desktop tests registered across all
+evidence/inventory guards).
+
+- **Classification**:
+  - **4 valid defects fixed end-to-end**: `BUG-001` (draft court-profile
+    loading race, `lower_court`/abbreviation/template-affinity/persisted-key
+    filtering), `BUG-004` (3 prefill hijack fixes + verified DB sources +
+    universal 46-template validation & schema-driven numeric bounds +
+    cross-date rules), `BUG-005` (mixed garbage-symbol rejection, international
+    PATCH postal fix, country-change postal revalidation, KYC/link sub-forms),
+    `BUG-007` (Create/Edit Matter + `ForumSelector` + API-only fields +
+    product-wide sibling sweep across Intake, Billing, OC, Teams, Notices).
+  - **1 valid underlying defect with misdiagnosed label rename**: `BUG-002`
+    (direct OC Portal work-product upload `e201ae10-8627-42a6-a376-d9b63c2454ab`
+    on matter `56264441-dd0d-48e6-9c57-691892c63912` landed under `Unclassified`;
+    fixed `upload_oc_work_product` + `_attachment_record` +
+    `_load_oc_attachment_metadata` strictly for `PortalUser.role == "outside_counsel"`
+    so new & legacy direct OC uploads group under `Outside Counsel submissions`
+    while rejecting the typo `"Outside Console"` rename per Policy A5).
+  - **1 partially valid software defect + external corpus ingestion dependency**:
+    `BUG-003` (expanded B-tree-safe court-name variants in `courts_analytics.py`
+    and `judge_mapping.py`, added `seed_hc_judges.py --all`, clarified empty
+    state; transparently documented that 828,187 / 828,210 live authorities
+    belong to 8 bulk-ingested courts while 17 High Courts incl. `punjab-hc`
+    await corpus ingestion).
+  - **1 partially valid inconsistency (Title Case rejected; Smart Sentence case
+    enforced)**: `BUG-006` (retained CaseOps's 98.6% Smart Sentence case
+    standard per `display-labels.ts:sentenceCase()` and cleaned uncontested
+    Title-Case outliers and conflicting Tailwind `capitalize` classes).
+- **Production verdict**: **Pending local Playwright E2E, PR merge, production
+  deployment, and live `https://caseops.ai` verification** (updated once live
+  release SHA is verified).
+
 ## December 10 - workbook "Caseops Bugs (6)" (115 rows) + Outside Counsel, Team Management & Shepard's Enhancement Specs
 
 Reconciled before triage: one sheet, 115 data rows (`BUG-001`–`BUG-115`,

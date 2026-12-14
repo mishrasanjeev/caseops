@@ -8,6 +8,7 @@
  */
 import { ApiError, apiValidationIssues } from "@/lib/api/config";
 import { todayLocalDateInput } from "@/lib/dates";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 export type NoticeRuleDirection = "received" | "sent";
 
@@ -25,7 +26,24 @@ export type NoticeFieldKey =
   | "currency"
   | "file";
 
-export type NoticeFieldErrors = Partial<Record<NoticeFieldKey, string>>;
+/** Optional notice text fields validated with `meaningfulTextError` parity. */
+export type NoticeExtraTextFieldKey =
+  | "title"
+  | "authority"
+  | "summary"
+  | "notes"
+  | "remarks"
+  | "response"
+  | "internal_remarks"
+  | "received_from"
+  | "department"
+  | "internal_spoc"
+  | "counsel_engaged"
+  | "mode";
+
+export type NoticeFieldErrors = Partial<
+  Record<NoticeFieldKey | NoticeExtraTextFieldKey, string>
+>;
 
 export type NoticeRuleInput = {
   direction: NoticeRuleDirection;
@@ -41,6 +59,18 @@ export type NoticeRuleInput = {
   disputeAmount: string;
   recoveredAmount: string;
   currency: string;
+  title?: string;
+  authority?: string;
+  summary?: string;
+  notes?: string;
+  remarks?: string;
+  response?: string;
+  internalRemarks?: string;
+  receivedFrom?: string;
+  department?: string;
+  internalSpoc?: string;
+  counselEngaged?: string;
+  mode?: string;
   /** Date inputs whose typed text is not a real date (`validity.badInput`). */
   unparsableDates?: ReadonlySet<NoticeFieldKey>;
 };
@@ -171,8 +201,53 @@ export function validateNoticeDraft(
   if (!received) {
     checkDate("sent_on", input.sentOn, NOTICE_MESSAGES.sentOnRequired, NOTICE_MESSAGES.sentOnFuture);
   }
-  if (!input.subject.trim()) errors.subject = NOTICE_MESSAGES.subjectRequired;
-  if (!input.noticeType.trim()) errors.type = NOTICE_MESSAGES.typeRequired;
+  if (!input.subject.trim()) {
+    errors.subject = NOTICE_MESSAGES.subjectRequired;
+  } else {
+    const subjectErr = meaningfulTextError(input.subject, "Subject", {
+      required: true,
+      minLength: 1,
+      maxLength: 500,
+    });
+    if (subjectErr) errors.subject = subjectErr;
+  }
+  if (!input.noticeType.trim()) {
+    errors.type = NOTICE_MESSAGES.typeRequired;
+  } else {
+    const typeErr = meaningfulTextError(input.noticeType, "Notice type", {
+      required: true,
+      minLength: 1,
+      maxLength: 120,
+    });
+    if (typeErr) errors.type = typeErr;
+  }
+
+  const optionalTextChecks: Array<
+    [NoticeExtraTextFieldKey, string | undefined, string, number, boolean]
+  > = [
+    ["title", input.title, "Title", 500, false],
+    ["authority", input.authority, "Authority", 255, false],
+    ["received_from", input.receivedFrom, "Received from", 255, false],
+    ["department", input.department, "Department", 160, false],
+    ["mode", input.mode, "Delivery mode", 80, false],
+    ["internal_spoc", input.internalSpoc, "Internal SPOC", 160, false],
+    ["counsel_engaged", input.counselEngaged, "Counsel engaged", 255, false],
+    ["summary", input.summary, "Summary", 6000, true],
+    ["notes", input.notes, "Notes", 4000, true],
+    ["remarks", input.remarks, "Remarks", 4000, true],
+    ["response", input.response, "Response", 4000, true],
+    ["internal_remarks", input.internalRemarks, "Internal remarks", 4000, true],
+  ];
+  for (const [key, value, label, maxLength, allowMultiline] of optionalTextChecks) {
+    if (!value?.trim()) continue;
+    const err = meaningfulTextError(value, label, {
+      required: false,
+      minLength: 1,
+      maxLength,
+      allowMultiline,
+    });
+    if (err) errors[key] = err;
+  }
 
   if (received) {
     if (bad.has("reply_due_on") || (input.replyDueOn && !isRealIsoDate(input.replyDueOn))) {

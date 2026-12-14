@@ -56,7 +56,9 @@ import {
   addressTextError,
   emailError,
   meaningfulTextError,
+  personOrOrgNameError,
   phoneError,
+  placeNameError,
   postalCodeError,
 } from "@/lib/field-validation";
 
@@ -139,7 +141,7 @@ function ClientCard({ client }: { client: ClientRecord }): React.JSX.Element {
               <div className="text-sm font-semibold text-[var(--color-ink)]">
                 {client.name}
               </div>
-              <div className="mt-0.5 text-xs text-[var(--color-mute)] capitalize">
+              <div className="mt-0.5 text-xs text-[var(--color-mute)]">
                 {codeLabel(client.client_type)}
                 {client.city ? ` · ${client.city}` : ""}
                 {!client.is_active ? " · archived" : ""}
@@ -170,6 +172,7 @@ function NewClientDialog(): React.JSX.Element {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
   const [clientType, setClientType] = useState<ClientType>("individual");
   const [contactName, setContactName] = useState("");
   const [email, setEmail] = useState("");
@@ -190,24 +193,21 @@ function NewClientDialog(): React.JSX.Element {
   const [internalNotes, setInternalNotes] = useState("");
   const parsedPan = parsePan(pan);
   const parsedGstin = parseGstin(gstin);
-  const nameErr =
-    name.length > 0
-      ? meaningfulTextError(name, "Name", { required: true, minLength: 2, maxLength: 255 })
-      : null;
-  const contactErr = contactName.trim()
-    ? meaningfulTextError(contactName, "Contact name", { minLength: 2, maxLength: 255 })
-    : null;
-  const cityErr = city.trim()
-    ? meaningfulTextError(city, "City", { minLength: 2, maxLength: 255 })
-    : null;
+  const rawNameErr = personOrOrgNameError(name, "Name", {
+    required: true,
+    minLength: 2,
+    maxLength: 255,
+  });
+  const nameErr = name.length > 0 || nameTouched ? rawNameErr : null;
+  const contactErr = personOrOrgNameError(contactName, "Contact name", {
+    minLength: 2,
+    maxLength: 255,
+  });
+  const cityErr = placeNameError(city, "City", { minLength: 2, maxLength: 255 });
   const emailErr = emailError(email);
   const phoneErr = phoneError(phone);
-  const stateErr = stateName.trim()
-    ? meaningfulTextError(stateName, "State", { minLength: 2, maxLength: 120 })
-    : null;
-  const countryErr = country.trim()
-    ? meaningfulTextError(country, "Country", { minLength: 2, maxLength: 120 })
-    : null;
+  const stateErr = placeNameError(stateName, "State", { minLength: 2, maxLength: 120 });
+  const countryErr = placeNameError(country, "Country", { minLength: 2, maxLength: 120 });
   const postalErr = postalCodeError(postalCode, country || "India");
   const addr1Err = addressTextError(addressLine1, "Address line 1");
   const addr2Err = addressTextError(addressLine2, "Address line 2");
@@ -215,10 +215,11 @@ function NewClientDialog(): React.JSX.Element {
     ? meaningfulTextError(internalNotes, "Internal notes", {
         minLength: 2,
         maxLength: CLIENT_NOTES_MAX_LENGTH,
+        allowMultiline: true,
       })
     : null;
   const hasFieldError = Boolean(
-    meaningfulTextError(name, "Name", { required: true, minLength: 2, maxLength: 255 }) ||
+    rawNameErr ||
       contactErr ||
       cityErr ||
       emailErr ||
@@ -255,6 +256,7 @@ function NewClientDialog(): React.JSX.Element {
       toast.success("Client added.");
       setOpen(false);
       setName("");
+      setNameTouched(false);
       setContactName("");
       setEmail("");
       setPhone("");
@@ -278,7 +280,13 @@ function NewClientDialog(): React.JSX.Element {
   const canSubmit = !hasFieldError && !mutation.isPending;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setNameTouched(false);
+      }}
+    >
       <DialogTrigger asChild>
         <Button size="sm" data-testid="new-client-open">
           <Plus className="h-4 w-4" aria-hidden /> New client
@@ -296,6 +304,7 @@ function NewClientDialog(): React.JSX.Element {
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
+            setNameTouched(true);
             if (canSubmit) mutation.mutate();
           }}
         >
@@ -305,6 +314,7 @@ function NewClientDialog(): React.JSX.Element {
               id="client-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              onBlur={() => setNameTouched(true)}
               placeholder="Acme Industries Pvt Ltd"
               required
               minLength={2}
@@ -377,7 +387,7 @@ function NewClientDialog(): React.JSX.Element {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                maxLength={320}
+                maxLength={254}
                 aria-invalid={Boolean(emailErr) || undefined}
                 aria-describedby={emailErr ? "client-email-error" : undefined}
               />
@@ -391,6 +401,7 @@ function NewClientDialog(): React.JSX.Element {
               <Label htmlFor="client-phone">Phone</Label>
               <Input
                 id="client-phone"
+                type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 maxLength={40}

@@ -71,35 +71,83 @@ const ACTION_LABEL: Record<string, string> = {
   finalize: "Finalized",
 };
 
-const VALID_FORUM_CATEGORIES = new Set([
-  "high_court",
-  "supreme_court",
-  "district_court",
-  "tribunal",
+const SUPREME_COURT_ONLY_TEMPLATES = new Set([
+  "special_leave_petition",
+  "supreme_court_appeal",
+  "curative_petition",
 ]);
 
-function resolveMatterCourtCategory(
+const HIGH_COURT_AFFINITY_TEMPLATES = new Set([
+  "writ_petition",
+  "quashing_petition",
+  "dv_quashing_petition",
+]);
+
+const TRIBUNAL_PROFILE_KEYS = new Set(["tribunal", "nclt", "nclat", "drt"]);
+
+function resolveDraftCourtCategory(
+  templateType?: string | null,
   forumLevel?: string | null,
   courtName?: string | null,
+  persistedProfileKey?: string | null,
 ): string | undefined {
+  const normTemplate = (templateType ?? "").trim().toLowerCase();
   const normForum = (forumLevel ?? "").trim().toLowerCase();
-  if (VALID_FORUM_CATEGORIES.has(normForum)) {
-    return normForum;
-  }
   const normCourt = (courtName ?? "").trim().toLowerCase();
-  if (!normCourt) return undefined;
-  if (normCourt.includes("supreme court")) return "supreme_court";
-  if (normCourt.includes("high court")) return "high_court";
-  if (normCourt.includes("tribunal") || normCourt.includes("nclt") || normCourt.includes("drt")) {
-    return "tribunal";
+
+  // 1. Template court affinity FIRST when unambiguous.
+  if (SUPREME_COURT_ONLY_TEMPLATES.has(normTemplate)) {
+    return "supreme_court";
   }
   if (
-    normCourt.includes("district court") ||
-    normCourt.includes("sessions court") ||
-    normCourt.includes("magistrate")
+    HIGH_COURT_AFFINITY_TEMPLATES.has(normTemplate) &&
+    normForum !== "supreme_court" &&
+    !normCourt.includes("supreme court") &&
+    !/\b(sc|sci)\b/i.test(normCourt)
   ) {
-    return "district_court";
+    return "high_court";
   }
+
+  // 2. Matter forum_level.
+  if (normForum === "high_court") return "high_court";
+  if (normForum === "supreme_court") return "supreme_court";
+  if (normForum === "district_court" || normForum === "lower_court") return "district_court";
+  if (normForum === "tribunal") return "tribunal";
+
+  // 3. Expanded courtName matching.
+  if (normCourt) {
+    if (normCourt.includes("supreme court") || /\b(sc|sci)\b/i.test(normCourt)) {
+      return "supreme_court";
+    }
+    if (normCourt.includes("high court") || /\bhc\b/i.test(normCourt)) {
+      return "high_court";
+    }
+    if (
+      normCourt.includes("tribunal") ||
+      /\b(nclt|nclat|drt|cat|itat|cestat|aptel)\b/i.test(normCourt)
+    ) {
+      return "tribunal";
+    }
+    if (
+      normCourt.includes("district") ||
+      normCourt.includes("sessions") ||
+      normCourt.includes("magistrate") ||
+      normCourt.includes("city civil") ||
+      normCourt.includes("small causes")
+    ) {
+      return "district_court";
+    }
+  }
+
+  // 4. Fallback from persisted court_profile_key.
+  const normKey = (persistedProfileKey ?? "").trim().toLowerCase();
+  if (normKey) {
+    if (normKey === "high_court" || normKey.endsWith("_hc")) return "high_court";
+    if (normKey === "supreme_court") return "supreme_court";
+    if (normKey === "district_court") return "district_court";
+    if (TRIBUNAL_PROFILE_KEYS.has(normKey)) return "tribunal";
+  }
+
   return undefined;
 }
 
@@ -116,10 +164,7 @@ export default function MatterDraftDetailPage() {
 
   const workspace = useMatterWorkspace(matterId);
   const matter = workspace?.data?.matter;
-  const matterCourtCategory = resolveMatterCourtCategory(
-    matter?.forum_level,
-    matter?.court_name,
-  );
+  const workspacePending = workspace?.isPending === true;
 
   const refreshCaches = async () => {
     await Promise.all([
@@ -210,7 +255,9 @@ export default function MatterDraftDetailPage() {
         <DraftBody
           draft={query.data}
           matterId={matterId}
-          matterCourtCategory={matterCourtCategory}
+          matterForumLevel={matter?.forum_level}
+          matterCourtName={matter?.court_name}
+          workspacePending={workspacePending}
           onRefreshAll={refreshCaches}
           onGenerate={(focusNote) => generate.mutate(focusNote)}
           onSubmit={() => submit.mutate()}
@@ -302,7 +349,9 @@ const CATEGORY_LABEL: Record<string, string> = {
 function DraftBody({
   draft,
   matterId,
-  matterCourtCategory,
+  matterForumLevel,
+  matterCourtName,
+  workspacePending,
   onRefreshAll,
   onGenerate,
   onSubmit,
@@ -316,7 +365,9 @@ function DraftBody({
 }: {
   draft: Draft;
   matterId: string;
-  matterCourtCategory?: string;
+  matterForumLevel?: string | null;
+  matterCourtName?: string | null;
+  workspacePending: boolean;
   onRefreshAll: () => Promise<void>;
   onGenerate: (focusNote?: string) => void;
   onSubmit: () => void;
@@ -401,22 +452,39 @@ function DraftBody({
     }
   }, [profileStateQuery.data?.court_profile_key]);
 
-  // BUG-115: load profiles filtered to the matter's court category when known
-  // (High Court -> all 25 Indian High Courts only; Supreme Court -> SC only).
+  // BUG-001 & BUG-115: resolve court category from template affinity, matter forum/court,
+  // and persisted profile key; wait for pending workspace / profile-state queries so
+  // unfiltered mixed profiles never flash on High Court or Supreme Court drafts.
+  const categoryFromMatterOrTemplate = resolveDraftCourtCategory(
+    draft.template_type,
+    matterForumLevel,
+    matterCourtName,
+    null,
+  );
+  const effectiveCourtCategory = resolveDraftCourtCategory(
+    draft.template_type,
+    matterForumLevel,
+    matterCourtName,
+    profileStateQuery.data?.court_profile_key ?? null,
+  );
+  const waitingForCourtCategory =
+    workspacePending || (profileStateQuery.isPending && !categoryFromMatterOrTemplate);
+
   const profilesQuery = useQuery({
-    queryKey: ["drafting", "court-profiles", matterCourtCategory ?? "all"],
+    queryKey: ["drafting", "court-profiles", effectiveCourtCategory ?? "all"],
     queryFn: () =>
-      matterCourtCategory
-        ? listCourtFormatProfilesByCategory(matterCourtCategory)
+      effectiveCourtCategory
+        ? listCourtFormatProfilesByCategory(effectiveCourtCategory)
         : listCourtFormatProfiles(),
-    enabled: canExport && !isNonCourtDocument,
+    enabled: canExport && !isNonCourtDocument && !waitingForCourtCategory,
   });
 
   const visibleProfiles = useMemo(() => {
+    if (waitingForCourtCategory) return [];
     const all = profilesQuery.data ?? [];
-    if (!matterCourtCategory) return all;
-    return all.filter((profile) => profile.category === matterCourtCategory);
-  }, [profilesQuery.data, matterCourtCategory]);
+    if (!effectiveCourtCategory) return all;
+    return all.filter((profile) => profile.category === effectiveCourtCategory);
+  }, [profilesQuery.data, effectiveCourtCategory, waitingForCourtCategory]);
 
   // BUG-114: update court profile & auto-regenerate draft body preserving matter facts.
   const profileRegenMutation = useMutation({
@@ -509,7 +577,7 @@ function DraftBody({
             {draft.title}
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
-            <span className="capitalize">{isConveyancingDeed ? "Conveyancing deed" : codeLabel(draft.draft_type, DRAFT_TYPE_LABELS)}</span>
+            <span>{isConveyancingDeed ? "Conveyancing deed" : codeLabel(draft.draft_type, DRAFT_TYPE_LABELS)}</span>
             <span>·</span>
             <span data-testid="draft-current-revision">
               {currentVersion
@@ -608,9 +676,9 @@ function DraftBody({
                 profiles={visibleProfiles}
                 selectedProfile={selectedProfile}
                 value={courtProfileKey}
-                loading={profilesQuery.isLoading}
+                loading={profilesQuery.isLoading || waitingForCourtCategory}
                 disabled={busyTransitioning || editing}
-                categoryHint={matterCourtCategory}
+                categoryHint={effectiveCourtCategory}
                 onChange={handleCourtProfileChange}
               /> : null}
               <Button

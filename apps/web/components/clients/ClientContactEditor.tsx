@@ -27,8 +27,9 @@ import { useCapability } from "@/lib/capabilities";
 import {
   addressTextError,
   emailError,
-  meaningfulTextError,
+  personOrOrgNameError,
   phoneError,
+  placeNameError,
   postalCodeError,
 } from "@/lib/field-validation";
 
@@ -60,7 +61,11 @@ function validateContactPatch(
 ): { patch: ContactPatch; errors: Partial<Record<ContactField, string>> } {
   const patch: ContactPatch = {};
   const errors: Partial<Record<ContactField, string>> = {};
-  const effectiveCountry = values.country.trim() || initial.country.trim() || "India";
+  const countryChanged = (values.country.trim() || null) !== (initial.country.trim() || null);
+  const rawEffectiveCountry = countryChanged
+    ? values.country.trim()
+    : values.country.trim() || initial.country.trim();
+  const effectiveCountry = rawEffectiveCountry || "International";
 
   for (const { key, label } of CONTACT_FIELDS) {
     const value = values[key].trim() || null;
@@ -68,7 +73,9 @@ function validateContactPatch(
     if (value === before) continue;
     if (value !== null) {
       let err: string | null = null;
-      if (key === "primary_contact_email") {
+      if (key === "primary_contact_name") {
+        err = personOrOrgNameError(value, label, { minLength: 2, maxLength: 255 });
+      } else if (key === "primary_contact_email") {
         err = emailError(value);
       } else if (key === "primary_contact_phone") {
         err = phoneError(value);
@@ -76,8 +83,10 @@ function validateContactPatch(
         err = postalCodeError(value, effectiveCountry);
       } else if (key === "address_line_1" || key === "address_line_2") {
         err = addressTextError(value, label);
-      } else {
-        err = meaningfulTextError(value, label, { minLength: 2, maxLength: 255 });
+      } else if (key === "city") {
+        err = placeNameError(value, label, { minLength: 2, maxLength: 255 });
+      } else if (key === "state" || key === "country") {
+        err = placeNameError(value, label, { minLength: 2, maxLength: 120 });
       }
       if (err) {
         errors[key] = err;
@@ -85,6 +94,14 @@ function validateContactPatch(
       }
     }
     patch[key] = value;
+  }
+
+  const currentPostal = values.postal_code.trim();
+  if (countryChanged && currentPostal && !errors.postal_code) {
+    const postalErr = postalCodeError(currentPostal, effectiveCountry);
+    if (postalErr) {
+      errors.postal_code = postalErr;
+    }
   }
   return { patch, errors };
 }

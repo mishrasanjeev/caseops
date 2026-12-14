@@ -145,6 +145,9 @@ describe("CourtProfilePage", () => {
     render(withClient(<CourtProfilePage />));
     expect(await screen.findByTestId("court-context-explorer")).toBeInTheDocument();
     expect(screen.getByText("No indexed court context yet")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Sitting judges \(2\) and your matters here \(7\) remain available below/),
+    ).toBeInTheDocument();
   });
 
   it("filters Judges by name/honorific/position and displays empty state when nothing matches (BUG-093)", async () => {

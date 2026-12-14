@@ -68,6 +68,23 @@ class TeamCreateRequest(BaseModel):
     def _validate_slug(cls, value: str) -> str:
         return _validate_strict_slug(value)
 
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        return validate_meaningful_text(
+            cleaned,
+            field_label="Description",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
     @field_validator("department")
     @classmethod
     def _validate_department(cls, value: str | None) -> str | None:
@@ -127,6 +144,22 @@ class TeamUpdateRequest(BaseModel):
         if value is None:
             return None
         return _validate_strict_slug(value)
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not value.strip():
+            return ""
+        return validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
 
     @field_validator("department")
     @classmethod
@@ -287,10 +320,24 @@ class TeamBulkAssignMattersRequest(BaseModel):
     access_level: TeamAccessLevelLiteral = "view"
     reason: str | None = Field(default=None, max_length=500)
 
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Reason", required=False, min_length=2, max_length=500
+        )
+
 
 class TeamMatterAccessUpdateRequest(BaseModel):
     access_level: TeamAccessLevelLiteral
     reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Reason", required=False, min_length=2, max_length=500
+        )
 
 
 class TeamBulkAssignMattersResponse(BaseModel):

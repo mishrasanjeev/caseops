@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { cn } from "@/lib/cn";
 import type { ForumCatalogEntry } from "@/lib/api/schemas";
+import { meaningfulTextError, placeNameError } from "@/lib/field-validation";
 
 export type ForumSelection = {
   forum_category?: ForumCategory;
@@ -18,6 +19,37 @@ export type ForumSelection = {
   forum_city: string | null;
   forum_consumer_level: string | null;
 };
+
+export type ForumSelectionFieldErrors = Partial<
+  Record<"forum_state" | "forum_district" | "forum_city" | "court_name", string>
+>;
+
+export function forumSelectionErrors(
+  value: ForumSelection,
+): ForumSelectionFieldErrors {
+  const errors: ForumSelectionFieldErrors = {};
+  const stateErr = placeNameError(value.forum_state, "State", {
+    minLength: 2,
+    maxLength: 120,
+  });
+  if (stateErr) errors.forum_state = stateErr;
+  const districtErr = placeNameError(value.forum_district, "District", {
+    minLength: 2,
+    maxLength: 120,
+  });
+  if (districtErr) errors.forum_district = districtErr;
+  const cityErr = placeNameError(value.forum_city, "City", {
+    minLength: 2,
+    maxLength: 120,
+  });
+  if (cityErr) errors.forum_city = cityErr;
+  const courtErr = meaningfulTextError(value.court_name, "Court / forum name", {
+    minLength: 2,
+    maxLength: 255,
+  });
+  if (courtErr) errors.court_name = courtErr;
+  return errors;
+}
 
 export type ForumCategory =
   | "supreme_court"
@@ -737,54 +769,91 @@ export function ForumSelector({
               </option>
             </select>
           </div>
-          {districtFallbackSelected ? (
-            <>
-              <div>
-                <Label htmlFor={`${idPrefix}-district-name`}>District</Label>
-                <Input
-                  id={`${idPrefix}-district-name`}
-                  className="mt-1.5"
-                  value={value.forum_district ?? ""}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onChange({
-                      ...value,
-                      forum_category: "district_court",
-                      forum_level: "lower_court",
-                      forum_district: event.target.value,
-                      forum_catalog_entry_id: null,
-                      court_id: null,
-                    })
-                  }
-                  placeholder="e.g. Pune"
-                  data-testid={`${idPrefix}-district-name`}
-                />
-              </div>
-              <div>
-                <Label htmlFor={`${idPrefix}-district-court`}>
-                  Court / forum name
-                </Label>
-                <Input
-                  id={`${idPrefix}-district-court`}
-                  className="mt-1.5"
-                  value={value.court_name ?? ""}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onChange({
-                      ...value,
-                      forum_category: "district_court",
-                      forum_level: "lower_court",
-                      court_name: event.target.value,
-                      forum_catalog_entry_id: null,
-                      court_id: null,
-                    })
-                  }
-                  placeholder="e.g. Pune District Court"
-                  data-testid={`${idPrefix}-district-court`}
-                />
-              </div>
-            </>
-          ) : null}
+          {districtFallbackSelected ? (() => {
+            const districtErr = placeNameError(value.forum_district, "District", {
+              minLength: 2,
+              maxLength: 120,
+            });
+            const courtErr = meaningfulTextError(
+              value.court_name,
+              "Court / forum name",
+              { minLength: 2, maxLength: 255 },
+            );
+            return (
+              <>
+                <div>
+                  <Label htmlFor={`${idPrefix}-district-name`}>District</Label>
+                  <Input
+                    id={`${idPrefix}-district-name`}
+                    className="mt-1.5"
+                    value={value.forum_district ?? ""}
+                    disabled={disabled}
+                    aria-invalid={Boolean(districtErr) || undefined}
+                    aria-describedby={
+                      districtErr ? `${idPrefix}-district-name-error` : undefined
+                    }
+                    onChange={(event) =>
+                      onChange({
+                        ...value,
+                        forum_category: "district_court",
+                        forum_level: "lower_court",
+                        forum_district: event.target.value,
+                        forum_catalog_entry_id: null,
+                        court_id: null,
+                      })
+                    }
+                    placeholder="e.g. Pune"
+                    data-testid={`${idPrefix}-district-name`}
+                  />
+                  {districtErr ? (
+                    <p
+                      id={`${idPrefix}-district-name-error`}
+                      role="alert"
+                      className="mt-1 text-xs text-[var(--color-danger-500)]"
+                    >
+                      {districtErr}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor={`${idPrefix}-district-court`}>
+                    Court / forum name
+                  </Label>
+                  <Input
+                    id={`${idPrefix}-district-court`}
+                    className="mt-1.5"
+                    value={value.court_name ?? ""}
+                    disabled={disabled}
+                    aria-invalid={Boolean(courtErr) || undefined}
+                    aria-describedby={
+                      courtErr ? `${idPrefix}-district-court-error` : undefined
+                    }
+                    onChange={(event) =>
+                      onChange({
+                        ...value,
+                        forum_category: "district_court",
+                        forum_level: "lower_court",
+                        court_name: event.target.value,
+                        forum_catalog_entry_id: null,
+                        court_id: null,
+                      })
+                    }
+                    placeholder="e.g. Pune District Court"
+                    data-testid={`${idPrefix}-district-court`}
+                  />
+                  {courtErr ? (
+                    <p
+                      id={`${idPrefix}-district-court-error`}
+                      role="alert"
+                      className="mt-1 text-xs text-[var(--color-danger-500)]"
+                    >
+                      {courtErr}
+                    </p>
+                  ) : null}
+                </div>
+              </>
+            );
+          })() : null}
         </>
       ) : null}
 
@@ -925,58 +994,99 @@ export function ForumSelector({
               </select>
             </div>
           ) : null}
-          {consumerDistrictFallbackSelected ? (
-            <>
-              <div>
-                <Label htmlFor={`${idPrefix}-consumer-district-name`}>
-                  District
-                </Label>
-                <Input
-                  id={`${idPrefix}-consumer-district-name`}
-                  className="mt-1.5"
-                  value={value.forum_district ?? ""}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onChange({
-                      ...value,
-                      forum_category: "district_commission",
-                      forum_level: "tribunal",
-                      forum_consumer_level: "district",
-                      forum_district: event.target.value,
-                      forum_catalog_entry_id: null,
-                      court_id: null,
-                    })
-                  }
-                  placeholder="e.g. Jaipur"
-                  data-testid={`${idPrefix}-consumer-district-name`}
-                />
-              </div>
-              <div>
-                <Label htmlFor={`${idPrefix}-consumer-forum-name`}>
-                  Consumer forum name
-                </Label>
-                <Input
-                  id={`${idPrefix}-consumer-forum-name`}
-                  className="mt-1.5"
-                  value={value.court_name ?? ""}
-                  disabled={disabled}
-                  onChange={(event) =>
-                    onChange({
-                      ...value,
-                      forum_category: "district_commission",
-                      forum_level: "tribunal",
-                      forum_consumer_level: "district",
-                      court_name: event.target.value,
-                      forum_catalog_entry_id: null,
-                      court_id: null,
-                    })
-                  }
-                  placeholder="e.g. Jaipur DCDRC"
-                  data-testid={`${idPrefix}-consumer-forum-name`}
-                />
-              </div>
-            </>
-          ) : null}
+          {consumerDistrictFallbackSelected ? (() => {
+            const districtErr = placeNameError(value.forum_district, "District", {
+              minLength: 2,
+              maxLength: 120,
+            });
+            const forumErr = meaningfulTextError(
+              value.court_name,
+              "Consumer forum name",
+              { minLength: 2, maxLength: 255 },
+            );
+            return (
+              <>
+                <div>
+                  <Label htmlFor={`${idPrefix}-consumer-district-name`}>
+                    District
+                  </Label>
+                  <Input
+                    id={`${idPrefix}-consumer-district-name`}
+                    className="mt-1.5"
+                    value={value.forum_district ?? ""}
+                    disabled={disabled}
+                    aria-invalid={Boolean(districtErr) || undefined}
+                    aria-describedby={
+                      districtErr
+                        ? `${idPrefix}-consumer-district-name-error`
+                        : undefined
+                    }
+                    onChange={(event) =>
+                      onChange({
+                        ...value,
+                        forum_category: "district_commission",
+                        forum_level: "tribunal",
+                        forum_consumer_level: "district",
+                        forum_district: event.target.value,
+                        forum_catalog_entry_id: null,
+                        court_id: null,
+                      })
+                    }
+                    placeholder="e.g. Jaipur"
+                    data-testid={`${idPrefix}-consumer-district-name`}
+                  />
+                  {districtErr ? (
+                    <p
+                      id={`${idPrefix}-consumer-district-name-error`}
+                      role="alert"
+                      className="mt-1 text-xs text-[var(--color-danger-500)]"
+                    >
+                      {districtErr}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor={`${idPrefix}-consumer-forum-name`}>
+                    Consumer forum name
+                  </Label>
+                  <Input
+                    id={`${idPrefix}-consumer-forum-name`}
+                    className="mt-1.5"
+                    value={value.court_name ?? ""}
+                    disabled={disabled}
+                    aria-invalid={Boolean(forumErr) || undefined}
+                    aria-describedby={
+                      forumErr
+                        ? `${idPrefix}-consumer-forum-name-error`
+                        : undefined
+                    }
+                    onChange={(event) =>
+                      onChange({
+                        ...value,
+                        forum_category: "district_commission",
+                        forum_level: "tribunal",
+                        forum_consumer_level: "district",
+                        court_name: event.target.value,
+                        forum_catalog_entry_id: null,
+                        court_id: null,
+                      })
+                    }
+                    placeholder="e.g. Jaipur DCDRC"
+                    data-testid={`${idPrefix}-consumer-forum-name`}
+                  />
+                  {forumErr ? (
+                    <p
+                      id={`${idPrefix}-consumer-forum-name-error`}
+                      role="alert"
+                      className="mt-1 text-xs text-[var(--color-danger-500)]"
+                    >
+                      {forumErr}
+                    </p>
+                  ) : null}
+                </div>
+              </>
+            );
+          })() : null}
         </>
       ) : null}
 
@@ -1036,57 +1146,77 @@ export function ForumSelector({
         </>
       ) : null}
 
-      {category === "legacy" ? (
-        <>
-          <div>
-            <Label htmlFor={`${idPrefix}-legacy-level`}>Forum level</Label>
-            <select
-              id={`${idPrefix}-legacy-level`}
-              className={`${selectClassName()} mt-1.5`}
-              value={value.forum_level}
-              disabled={disabled}
-              onChange={(event) =>
-                onChange({
-                  ...value,
-                  forum_level: event.target.value,
-                  forum_category: "legacy",
-                  forum_catalog_entry_id: null,
-                  court_id: null,
-                })
-              }
-              data-testid={`${idPrefix}-legacy-level`}
-            >
-              {LEGACY_FORUM_LEVELS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <Label htmlFor={`${idPrefix}-legacy-court`}>
-              Court / forum name
-            </Label>
-            <Input
-              id={`${idPrefix}-legacy-court`}
-              className="mt-1.5"
-              value={value.court_name ?? ""}
-              disabled={disabled}
-              onChange={(event) =>
-                onChange({
-                  ...value,
-                  court_name: event.target.value,
-                  forum_category: "legacy",
-                  forum_catalog_entry_id: null,
-                  court_id: null,
-                })
-              }
-              placeholder="SIAC / local tribunal / uncatalogued court"
-              data-testid={`${idPrefix}-legacy-court`}
-            />
-          </div>
-        </>
-      ) : null}
+      {category === "legacy" ? (() => {
+        const legacyCourtErr = meaningfulTextError(
+          value.court_name,
+          "Court / forum name",
+          { minLength: 2, maxLength: 255 },
+        );
+        return (
+          <>
+            <div>
+              <Label htmlFor={`${idPrefix}-legacy-level`}>Forum level</Label>
+              <select
+                id={`${idPrefix}-legacy-level`}
+                className={`${selectClassName()} mt-1.5`}
+                value={value.forum_level}
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange({
+                    ...value,
+                    forum_level: event.target.value,
+                    forum_category: "legacy",
+                    forum_catalog_entry_id: null,
+                    court_id: null,
+                  })
+                }
+                data-testid={`${idPrefix}-legacy-level`}
+              >
+                {LEGACY_FORUM_LEVELS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label htmlFor={`${idPrefix}-legacy-court`}>
+                Court / forum name
+              </Label>
+              <Input
+                id={`${idPrefix}-legacy-court`}
+                className="mt-1.5"
+                value={value.court_name ?? ""}
+                disabled={disabled}
+                aria-invalid={Boolean(legacyCourtErr) || undefined}
+                aria-describedby={
+                  legacyCourtErr ? `${idPrefix}-legacy-court-error` : undefined
+                }
+                onChange={(event) =>
+                  onChange({
+                    ...value,
+                    court_name: event.target.value,
+                    forum_category: "legacy",
+                    forum_catalog_entry_id: null,
+                    court_id: null,
+                  })
+                }
+                placeholder="SIAC / local tribunal / uncatalogued court"
+                data-testid={`${idPrefix}-legacy-court`}
+              />
+              {legacyCourtErr ? (
+                <p
+                  id={`${idPrefix}-legacy-court-error`}
+                  role="alert"
+                  className="mt-1 text-xs text-[var(--color-danger-500)]"
+                >
+                  {legacyCourtErr}
+                </p>
+              ) : null}
+            </div>
+          </>
+        );
+      })() : null}
 
       {selectedEntry ? (
         <div className="md:col-span-full text-xs text-[var(--color-mute)]">

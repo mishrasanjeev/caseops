@@ -3,7 +3,20 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from caseops_api.services.field_validation import (
+    validate_address_text,
+    validate_calendar_date,
+    validate_email_address,
+    validate_gstin,
+    validate_iso_currency_code,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+    validate_phone,
+    validate_place_name,
+    validate_sac_hsn,
+)
 
 # EH-SGR-02: must admit every InvoiceStatus member. `needs_review` is written by
 # the outside-counsel portal on invoice submission; omitting it here made the
@@ -32,6 +45,13 @@ PaymentAttemptStatusLiteral = Literal[
 ]
 
 
+def _blank_to_none(value: object) -> object:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    return value
+
+
 class TimeEntryCreateRequest(BaseModel):
     work_date: date
     description: str = Field(min_length=2, max_length=500)
@@ -39,6 +59,41 @@ class TimeEntryCreateRequest(BaseModel):
     billable: bool = True
     rate_currency: str = Field(default="INR", min_length=3, max_length=8)
     rate_amount_minor: int | None = Field(default=None, ge=0)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _strip_description(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("work_date")
+    @classmethod
+    def _validate_work_date(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Work date")
+        assert result is not None
+        return result
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=True,
+            min_length=2,
+            max_length=500,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("rate_currency")
+    @classmethod
+    def _validate_rate_currency(cls, value: str) -> str:
+        result = validate_iso_currency_code(value, field_label="Rate currency", required=True)
+        assert result is not None
+        return result
 
 
 class TimeEntryRecord(BaseModel):
@@ -65,6 +120,39 @@ class InvoiceManualItemCreateRequest(BaseModel):
     category: str | None = Field(default=None, max_length=80)
     sac_hsn: str | None = Field(default=None, max_length=32)
 
+    @field_validator("category", "sac_hsn", mode="before")
+    @classmethod
+    def _coerce_optional_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _strip_description(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Line item description", required=True, min_length=2, max_length=500
+        )
+        assert result is not None
+        return result
+
+    @field_validator("category")
+    @classmethod
+    def _validate_category(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Category", required=False, min_length=2, max_length=80
+        )
+
+    @field_validator("sac_hsn")
+    @classmethod
+    def _validate_sac_hsn(cls, value: str | None) -> str | None:
+        return validate_sac_hsn(value)
+
 
 class InvoiceCreateRequest(BaseModel):
     invoice_number: str | None = Field(
@@ -89,6 +177,87 @@ class InvoiceCreateRequest(BaseModel):
     include_uninvoiced_time_entries: bool = True
     manual_items: list[InvoiceManualItemCreateRequest] = Field(default_factory=list)
 
+    @field_validator(
+        "invoice_number",
+        "client_name",
+        "client_billing_name",
+        "client_billing_address",
+        "client_gstin",
+        "place_of_supply",
+        "sac_hsn",
+        "notes",
+        mode="before",
+    )
+    @classmethod
+    def _coerce_optional_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("issued_on")
+    @classmethod
+    def _validate_issued_on(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Invoice date")
+        assert result is not None
+        return result
+
+    @field_validator("due_on")
+    @classmethod
+    def _validate_due_on(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Due date")
+
+    @field_validator("client_name")
+    @classmethod
+    def _validate_client_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Client name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("client_billing_name")
+    @classmethod
+    def _validate_client_billing_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Client billing name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("client_billing_address")
+    @classmethod
+    def _validate_client_billing_address(cls, value: str | None) -> str | None:
+        return validate_address_text(
+            value,
+            field_label="Client billing address",
+            required=False,
+            min_length=2,
+            max_length=4000,
+        )
+
+    @field_validator("client_gstin")
+    @classmethod
+    def _validate_client_gstin(cls, value: str | None) -> str | None:
+        return validate_gstin(value, field_label="Client GSTIN", required=False)
+
+    @field_validator("place_of_supply")
+    @classmethod
+    def _validate_place_of_supply(cls, value: str | None) -> str | None:
+        return validate_place_name(
+            value, field_label="Place of supply", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("sac_hsn")
+    @classmethod
+    def _validate_sac_hsn(cls, value: str | None) -> str | None:
+        return validate_sac_hsn(value)
+
+    @field_validator("notes")
+    @classmethod
+    def _validate_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
     @model_validator(mode="after")
     def due_not_before_issue(self) -> InvoiceCreateRequest:
         if self.due_on is not None and self.due_on < self.issued_on:
@@ -112,9 +281,40 @@ class InvoiceLineItemRecord(BaseModel):
 class PaymentLinkCreateRequest(BaseModel):
     customer_name: str | None = Field(default=None, min_length=2, max_length=255)
     customer_email: str | None = Field(default=None, min_length=5, max_length=320)
-    customer_phone: str | None = Field(default=None, min_length=8, max_length=40)
+    customer_phone: str | None = Field(default=None, min_length=7, max_length=40)
     description: str | None = Field(default=None, max_length=500)
     amount_minor: int | None = Field(default=None, ge=1)
+
+    @field_validator(
+        "customer_name", "customer_email", "customer_phone", "description", mode="before"
+    )
+    @classmethod
+    def _coerce_optional_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("customer_name")
+    @classmethod
+    def _validate_customer_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value, field_label="Customer name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("customer_email")
+    @classmethod
+    def _validate_customer_email(cls, value: str | None) -> str | None:
+        return validate_email_address(value, field_label="Customer email", required=False)
+
+    @field_validator("customer_phone")
+    @classmethod
+    def _validate_customer_phone(cls, value: str | None) -> str | None:
+        return validate_phone(value, field_label="Customer phone", required=False)
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Description", required=False, min_length=2, max_length=500
+        )
 
 
 class InvoicePaymentAttemptRecord(BaseModel):

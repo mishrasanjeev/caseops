@@ -61,7 +61,9 @@ import {
 import {
   caseNumberError,
   cnrError,
+  ipIdentifierError,
   meaningfulTextError,
+  personOrOrgNameError,
   validCalendarDateError,
 } from "@/lib/field-validation";
 import {
@@ -308,7 +310,24 @@ function claimDraftError(draft: MatterEditDraft): string | null {
 
 const MATTER_CODE_PATTERN = /^[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])$/;
 
-/** BUG-008: Field-wise validation on Edit Matter for all changed/required fields. */
+function courtForumNumberError(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("##")) {
+    return "Court / forum number contains unsupported special characters; use letters, numbers, spaces, or separators (-, /, ., _, :).";
+  }
+  if (trimmed.length > 120) {
+    return "Court / forum number must be at most 120 characters.";
+  }
+  const probe = trimmed.replace(/#(?=[A-Za-z0-9])/g, "");
+  return ipIdentifierError(probe, "Court / forum number", {
+    required: false,
+    minLength: 1,
+    maxLength: 120,
+  });
+}
+
+/** BUG-008 / BUG-007: Field-wise validation on Edit Matter for all changed/required fields. */
 function validateMatterEditDraft(
   draft: MatterEditDraft,
   base: Matter,
@@ -322,9 +341,11 @@ function validateMatterEditDraft(
   if (titleErr) errors.title = titleErr;
 
   const normalizedCode = normalizeMatterCodeInput(draft.matterCode);
-  if (
+  if (normalizedCode.includes("--")) {
+    errors.matterCode = "Matter code cannot contain consecutive hyphens ('--').";
+  } else if (
     normalizedCode.length < 2 ||
-    normalizedCode.length > 40 ||
+    normalizedCode.length > 80 ||
     !MATTER_CODE_PATTERN.test(normalizedCode)
   ) {
     errors.matterCode = MATTER_CODE_MESSAGE;
@@ -342,14 +363,14 @@ function validateMatterEditDraft(
   }
 
   if (!draft.linkClientId && draft.clientName.trim() !== (base.client_name ?? "").trim()) {
-    const err = meaningfulTextError(draft.clientName, "Client name", {
+    const err = personOrOrgNameError(draft.clientName, "Client name", {
       minLength: 2,
       maxLength: 255,
     });
     if (err) errors.clientName = err;
   }
   if (draft.opposingParty.trim() !== (base.opposing_party ?? "").trim()) {
-    const err = meaningfulTextError(draft.opposingParty, "Opposing party", {
+    const err = personOrOrgNameError(draft.opposingParty, "Opposing party", {
       minLength: 2,
       maxLength: 255,
     });
@@ -374,8 +395,12 @@ function validateMatterEditDraft(
     });
     if (err) errors.courtName = err;
   }
+  if (draft.courtForumNumber.trim() !== (base.court_forum_number ?? "").trim()) {
+    const err = courtForumNumberError(draft.courtForumNumber);
+    if (err) errors.courtForumNumber = err;
+  }
   if (draft.judgeName.trim() !== (base.judge_name ?? "").trim()) {
-    const err = meaningfulTextError(draft.judgeName, "Judge / bench", {
+    const err = personOrOrgNameError(draft.judgeName, "Judge / bench", {
       minLength: 2,
       maxLength: 255,
     });
@@ -385,10 +410,19 @@ function validateMatterEditDraft(
     const err = validCalendarDateError(draft.nextHearingOn, "Next hearing");
     if (err) errors.nextHearingOn = err;
   }
+  if (draft.claimNotes.trim() !== (base.claim_amount_notes ?? "").trim()) {
+    const err = meaningfulTextError(draft.claimNotes, "Claim notes", {
+      minLength: 2,
+      maxLength: 2000,
+      allowMultiline: true,
+    });
+    if (err) errors.claimNotes = err;
+  }
   if (draft.description.trim() !== (base.description ?? "").trim()) {
     const err = meaningfulTextError(draft.description, "Summary", {
       minLength: 2,
       maxLength: 4000,
+      allowMultiline: true,
     });
     if (err) errors.description = err;
   }
@@ -1428,11 +1462,26 @@ export default function MatterOverviewPage() {
                   className="mt-1.5"
                   value={matterDraft.courtForumNumber}
                   maxLength={120}
+                  aria-invalid={Boolean(matterEditErrors.courtForumNumber) || undefined}
+                  aria-describedby={
+                    matterEditErrors.courtForumNumber
+                      ? "matter-edit-court-forum-number-error"
+                      : undefined
+                  }
                   onChange={(event) =>
                     updateMatterDraft({ courtForumNumber: event.target.value })
                   }
                   data-testid="matter-edit-court-forum-number"
                 />
+                {matterEditErrors.courtForumNumber ? (
+                  <p
+                    id="matter-edit-court-forum-number-error"
+                    role="alert"
+                    className="mt-1 text-xs text-[var(--color-danger-500)]"
+                  >
+                    {matterEditErrors.courtForumNumber}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="matter-edit-judge">Judge / bench</Label>
@@ -1548,11 +1597,24 @@ export default function MatterOverviewPage() {
                   value={matterDraft.claimNotes}
                   maxLength={2000}
                   placeholder="Basis of the amount, e.g. principal plus interest to filing"
+                  aria-invalid={Boolean(matterEditErrors.claimNotes) || undefined}
+                  aria-describedby={
+                    matterEditErrors.claimNotes ? "matter-edit-claim-notes-error" : undefined
+                  }
                   onChange={(event) =>
                     updateMatterDraft({ claimNotes: event.target.value })
                   }
                   data-testid="matter-edit-claim-notes"
                 />
+                {matterEditErrors.claimNotes ? (
+                  <p
+                    id="matter-edit-claim-notes-error"
+                    role="alert"
+                    className="mt-1 text-xs text-[var(--color-danger-500)]"
+                  >
+                    {matterEditErrors.claimNotes}
+                  </p>
+                ) : null}
               </div>
               <div className="md:col-span-2">
                 <Label htmlFor="matter-edit-description">Summary</Label>

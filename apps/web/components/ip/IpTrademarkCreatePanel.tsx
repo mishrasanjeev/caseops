@@ -245,7 +245,7 @@ function MatterSelect({
 
   return (
     <div className="flex min-w-0 flex-col gap-1 md:col-span-2">
-      <Label htmlFor={`${FIELD_IDS.matter}-search`}>Find a Matter (optional)</Label>
+      <Label htmlFor={`${FIELD_IDS.matter}-search`}>Find a matter (optional)</Label>
       <Input
         id={`${FIELD_IDS.matter}-search`}
         type="search"

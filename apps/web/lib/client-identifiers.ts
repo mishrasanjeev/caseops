@@ -13,6 +13,11 @@ export const GSTIN_MAX_LENGTH = 15;
 
 const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 const GSTIN_PATTERN = /^[0-9]{2}[0-9A-Z]{13}$/;
+const VALID_GST_STATE_CODES = new Set([
+  ...Array.from({ length: 38 }, (_, i) => String(i + 1).padStart(2, "0")),
+  "97",
+  "99",
+]);
 
 export const PAN_HINT = "10 characters: 5 letters, 4 digits, then 1 letter (for example ABCDE1234F).";
 export const GSTIN_HINT = "15 characters: a 2-digit state code, then 13 letters or digits.";
@@ -31,7 +36,12 @@ export function parsePan(text: string): IdentifierParse {
 }
 
 export function parseGstin(text: string): IdentifierParse {
-  return parse(text, GSTIN_PATTERN, "GSTIN", GSTIN_HINT);
+  const base = parse(text, GSTIN_PATTERN, "GSTIN", GSTIN_HINT);
+  if (!base.ok || base.value === null) return base;
+  if (!VALID_GST_STATE_CODES.has(base.value.slice(0, 2)) || !/[A-Z]/.test(base.value.slice(2))) {
+    return { ok: false, error: `GSTIN must be ${GSTIN_HINT}` };
+  }
+  return base;
 }
 
 /** The server's ClientTypeLiteral, in picker order. */

@@ -415,6 +415,55 @@ describe("MatterDocumentsPage", () => {
     expect(screen.getAllByText("Unclassified").length).toBeGreaterThan(0);
   });
 
+  it("BUG-002: groups direct Outside Counsel work-product uploads under Outside Counsel submissions instead of Unclassified", () => {
+    useCapabilityMock.mockImplementation(() => false);
+    attachments([
+      {
+        id: "oc-direct-1",
+        original_filename: "oc-work-product.pdf",
+        document_type: "outside_counsel_submission",
+        lifecycle_stage: null,
+        submitted_by_portal_user_id: "portal-oc-1",
+        oc_counsel_name: "Adv. Vikram Malhotra",
+        processing_status: "indexed",
+        created_at: "2026-12-14T10:00:00Z",
+        size_bytes: 2048,
+      },
+      {
+        id: "legacy-oc-1",
+        original_filename: "legacy-oc-direct.pdf",
+        document_type: null,
+        lifecycle_stage: null,
+        submitted_by_portal_user_id: "portal-oc-1",
+        oc_counsel_name: "Adv. Vikram Malhotra",
+        processing_status: "indexed",
+        created_at: "2026-12-13T10:00:00Z",
+        size_bytes: 1024,
+      },
+      {
+        id: "internal-unclassified-1",
+        original_filename: "internal-draft.pdf",
+        document_type: null,
+        lifecycle_stage: null,
+        processing_status: "indexed",
+        created_at: "2026-12-12T10:00:00Z",
+        size_bytes: 512,
+      },
+    ]);
+
+    render(withClient(<MatterDocumentsPage />));
+
+    const ocGroup = screen.getByTestId("matter-document-group-outside_counsel");
+    const unclassifiedGroup = screen.getByTestId("matter-document-group-unclassified");
+    expect(within(ocGroup).getByText("Outside Counsel submissions")).toBeInTheDocument();
+    expect(within(ocGroup).getByText("oc-work-product.pdf")).toBeInTheDocument();
+    expect(within(ocGroup).getByText("legacy-oc-direct.pdf")).toBeInTheDocument();
+    expect(within(ocGroup).getAllByText("Outside Counsel – Submission").length).toBe(2);
+    expect(within(unclassifiedGroup).getByText("internal-draft.pdf")).toBeInTheDocument();
+    expect(within(unclassifiedGroup).queryByText("oc-work-product.pdf")).not.toBeInTheDocument();
+    expect(within(unclassifiedGroup).queryByText("legacy-oc-direct.pdf")).not.toBeInTheDocument();
+  });
+
   it("builds a bulk ZIP download link for selected documents", async () => {
     useCapabilityMock.mockImplementation(() => false);
     attachments([

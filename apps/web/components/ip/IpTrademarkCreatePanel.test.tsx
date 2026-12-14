@@ -123,7 +123,7 @@ describe("IpTrademarkCreatePanel", () => {
     renderPanel();
 
     expect(await screen.findByText(/Your role cannot list matters/)).toBeVisible();
-    expect(screen.getByLabelText("Find a Matter (optional)")).toBeDisabled();
+    expect(screen.getByLabelText("Find a matter (optional)")).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Matter" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
@@ -139,7 +139,7 @@ describe("IpTrademarkCreatePanel", () => {
     const matter = screen.getByRole("combobox", { name: "Matter" });
     await waitFor(() => expect(matter).toBeEnabled());
     await user.selectOptions(matter, "matter-aster");
-    await user.type(screen.getByLabelText("Find a Matter (optional)"), "zzz");
+    await user.type(screen.getByLabelText("Find a matter (optional)"), "zzz");
     expect(await screen.findByText("No Matter matches “zzz”.")).toBeVisible();
     await waitFor(() => expect(listMattersMock).toHaveBeenCalledWith({ limit: 50, q: "zzz" }));
     // The chosen Matter stays selected and offered although the search no longer returns it.

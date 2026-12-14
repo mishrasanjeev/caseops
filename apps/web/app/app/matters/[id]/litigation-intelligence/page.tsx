@@ -217,7 +217,7 @@ function ReviewView({
                 </Badge>
               </div>
               <CardTitle as="h1" className="mt-3 text-xl">
-                Litigation Intelligence Review
+                Litigation intelligence review
               </CardTitle>
               <CardDescription className="mt-1 max-w-3xl">
                 Matter-scoped review queue for proceeding extraction,

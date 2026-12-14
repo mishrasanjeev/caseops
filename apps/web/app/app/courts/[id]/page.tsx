@@ -156,7 +156,11 @@ export default function CourtProfilePage() {
             <EmptyState
               icon={LibraryBig}
               title="No indexed court context yet"
-              description="No source records have been indexed for this court yet. Descriptive counts and source-backed decisions will appear here once authorities are indexed."
+              description={
+                profile.judges.length > 0
+                  ? `Public judgments for ${profile.court.name} have not been bulk-ingested into the CaseOps authority corpus yet. Sitting judges (${profile.judges.length}) and your matters here (${profile.portfolio_matter_count}) remain available below; descriptive counts and source-backed decisions will appear automatically once authorities are indexed.`
+                  : "No source records have been indexed for this court yet. Descriptive counts and source-backed decisions will appear here once authorities are indexed."
+              }
             />
           ) : (
             <>

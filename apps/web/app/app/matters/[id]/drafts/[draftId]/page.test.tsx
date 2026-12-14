@@ -922,4 +922,239 @@ describe("MatterDraftDetailPage", () => {
     );
     expect(screen.getByTestId("real-pdf-preview")).toBeInTheDocument();
   });
+
+  it("BUG-001: waits while workspace is pending and never flashes unfiltered profiles before High Court filtering", async () => {
+    let workspaceState: { data?: { matter: Record<string, unknown> }; isPending: boolean } = {
+      data: undefined,
+      isPending: true,
+    };
+    useMatterWorkspaceMock.mockImplementation(() => workspaceState);
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "punjab_haryana_hc",
+        display_name: "High Court of Punjab & Haryana",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "right",
+        page_number_format: "Page {n} of {total}",
+        margin_left_mm: 25.4,
+        margin_right_mm: 25.4,
+        margin_top_mm: 25.4,
+        margin_bottom_mm: 25.4,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+    fetchDraftMock.mockResolvedValue(BASE_DRAFT);
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <DraftDetailPage />
+      </QueryClientProvider>,
+    );
+    const select = await screen.findByTestId("court-profile-select");
+    expect(select).toBeDisabled();
+    expect(listCourtFormatProfilesMock).not.toHaveBeenCalled();
+    expect(listCourtFormatProfilesByCategoryMock).not.toHaveBeenCalled();
+
+    workspaceState = {
+      data: {
+        matter: {
+          id: "m-1",
+          forum_level: null,
+          court_name: "P&H HC",
+        },
+      },
+      isPending: false,
+    };
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <DraftDetailPage />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(listCourtFormatProfilesByCategoryMock).toHaveBeenCalledWith("high_court"),
+    );
+    expect(listCourtFormatProfilesMock).not.toHaveBeenCalled();
+    await waitFor(() => {
+      const optionValues = Array.from(
+        screen.getByTestId("court-profile-select").querySelectorAll("option"),
+      ).map((o) => o.value);
+      expect(optionValues).toEqual(["", "punjab_haryana_hc"]);
+    });
+  });
+
+  it("BUG-001: resolves Supreme Court and High Court template affinities including Article 32 SC writ override", async () => {
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "supreme_court",
+        display_name: "Supreme Court of India",
+        category: "supreme_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "center",
+        page_number_format: "{n}",
+        margin_left_mm: 38.1,
+        margin_right_mm: 38.1,
+        margin_top_mm: 38.1,
+        margin_bottom_mm: 38.1,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+
+    // 1. SLP template always resolves supreme_court even without matter forum/court.
+    fetchDraftMock.mockResolvedValue({ ...BASE_DRAFT, template_type: "special_leave_petition" });
+    const slpView = render(withClient(<DraftDetailPage />));
+    await waitFor(() =>
+      expect(listCourtFormatProfilesByCategoryMock).toHaveBeenCalledWith("supreme_court"),
+    );
+    expect(listCourtFormatProfilesMock).not.toHaveBeenCalled();
+    slpView.unmount();
+
+    // 2. Writ petition on a non-SC matter resolves high_court.
+    listCourtFormatProfilesByCategoryMock.mockClear();
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "delhi_hc",
+        display_name: "High Court of Delhi",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 14,
+        page_number_position: "right",
+        page_number_format: "Page {n} of {total}",
+        margin_left_mm: 40,
+        margin_right_mm: 40,
+        margin_top_mm: 20,
+        margin_bottom_mm: 20,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+    fetchDraftMock.mockResolvedValue({ ...BASE_DRAFT, template_type: "writ_petition" });
+    const hcWritView = render(withClient(<DraftDetailPage />));
+    await waitFor(() =>
+      expect(listCourtFormatProfilesByCategoryMock).toHaveBeenCalledWith("high_court"),
+    );
+    hcWritView.unmount();
+
+    // 3. Article 32 writ petition on a Supreme Court matter preserves supreme_court!
+    listCourtFormatProfilesByCategoryMock.mockClear();
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        matter: {
+          id: "m-1",
+          forum_level: "supreme_court",
+          court_name: "Supreme Court of India",
+        },
+      },
+    });
+    const scWritView = render(withClient(<DraftDetailPage />));
+    await waitFor(() =>
+      expect(listCourtFormatProfilesByCategoryMock).toHaveBeenCalledWith("supreme_court"),
+    );
+    scWritView.unmount();
+  });
+
+  it("BUG-001: falls back to persisted court_profile_key without flashing unfiltered profiles and drops CSS capitalize", async () => {
+    let resolveState!: (value: unknown) => void;
+    fetchDraftCourtProfileStateMock.mockImplementation(
+      () => new Promise((resolve) => { resolveState = resolve; }),
+    );
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "madras_hc",
+        display_name: "High Court of Madras",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "center",
+        page_number_format: "{n}",
+        margin_left_mm: 25.4,
+        margin_right_mm: 25.4,
+        margin_top_mm: 25.4,
+        margin_bottom_mm: 25.4,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+    fetchDraftMock.mockResolvedValue(BASE_DRAFT);
+
+    render(withClient(<DraftDetailPage />));
+    const select = await screen.findByTestId("court-profile-select");
+    expect(select).toBeDisabled();
+    expect(listCourtFormatProfilesMock).not.toHaveBeenCalled();
+
+    // Draft type badge should not carry conflicting CSS capitalize class.
+    expect(screen.getByText("Brief")).not.toHaveClass("capitalize");
+
+    await act(async () => {
+      resolveState({
+        draft_id: "d-1",
+        court_profile_key: "madras_hc",
+        generated_court_profile_key: "madras_hc",
+        needs_profile_regeneration: false,
+        missing_facts: [],
+      });
+    });
+
+    await waitFor(() =>
+      expect(listCourtFormatProfilesByCategoryMock).toHaveBeenCalledWith("high_court"),
+    );
+    expect(listCourtFormatProfilesMock).not.toHaveBeenCalled();
+    expect(Array.from(select.querySelectorAll("option")).map((o) => o.value)).toEqual([
+      "",
+      "madras_hc",
+    ]);
+  });
+
+  it.each([
+    ["lower_court", null, "district_court"],
+    [null, "City Civil Court, Bengaluru", "district_court"],
+    [null, "NCLAT New Delhi", "tribunal"],
+    [null, "CAT Principal Bench", "tribunal"],
+    [null, "SCI", "supreme_court"],
+  ])(
+    "BUG-001: maps forum=%s court=%s to category=%s",
+    async (forumLevel, courtName, expectedCategory) => {
+      useMatterWorkspaceMock.mockReturnValue({
+        data: {
+          matter: {
+            id: "m-1",
+            forum_level: forumLevel,
+            court_name: courtName,
+          },
+        },
+      });
+      listCourtFormatProfilesByCategoryMock.mockResolvedValue([]);
+      fetchDraftMock.mockResolvedValue(BASE_DRAFT);
+
+      render(withClient(<DraftDetailPage />));
+      await waitFor(() =>
+        expect(listCourtFormatProfilesByCategoryMock).toHaveBeenCalledWith(expectedCategory),
+      );
+      expect(listCourtFormatProfilesMock).not.toHaveBeenCalled();
+    },
+  );
 });

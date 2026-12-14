@@ -10,10 +10,17 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date
 
 # Reject ASCII control chars (except \n, \r, \t for multiline fields).
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-_CNR_RE = re.compile(r"^[A-Z]{4}[0-9]{10,14}$|^[A-Z0-9]{8,24}$")
+_REPEATED_GARBAGE_SINGLE_RE = re.compile(r"[@#$%!*?^~]{2,}")
+_REPEATED_GARBAGE_MULTI_RE = re.compile(r"[@$%^~]{2,}|[@#$%!^~]{3,}")
+_DISALLOWED_NAME_SYMBOL_RE = re.compile(r"[@#$%!*?^~<>{}\[\]|\\\"`=+]")
+_REPEATED_NAME_PUNCT_RE = re.compile(r"[.,'\-&/]{3,}")
+_REPEATED_CASE_PUNCT_RE = re.compile(r"[./()\-:,&'#]{3,}")
+_CNR_STANDARD_RE = re.compile(r"^[A-Z]{4}[0-9]{10,14}$")
+_CNR_FALLBACK_RE = re.compile(r"^[A-Z0-9]{8,24}$")
 _CASE_NUMBER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s./()\-:,&'#]{1,119}$")
 _INVOICE_PREFIX_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-_/]{0,23}$")
 _SAC_HSN_RE = re.compile(r"^[0-9]{4,8}$")
@@ -23,9 +30,16 @@ _POSTAL_GENERIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s\-]{2,11}$")
 _TEAM_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _STRATEGY_TITLE_ALLOWED_RE = re.compile(r"^[A-Za-z0-9\s.\-/():&',]+$")
 _EMAIL_BASIC_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$")
+_GSTIN_VALID_STATE_CODES: frozenset[str] = frozenset(
+    {f"{code:02d}" for code in range(1, 39)} | {"97", "99"}
+)
+_GSTIN_SHAPE_RE = re.compile(r"^[0-9]{2}[0-9A-Z]{13}$")
 
 # Ambiguous 2-letter codes that collide between Indian states/courts and ISO countries.
 AMBIGUOUS_JURISDICTION_CODES: frozenset[str] = frozenset({"SC", "MH", "TN", "CH"})
+
+MIN_CALENDAR_YEAR = 1900
+MAX_CALENDAR_YEAR = 2100
 
 
 def has_letter(value: str) -> bool:
@@ -52,7 +66,7 @@ def validate_meaningful_text(
     max_length: int | None = None,
     allow_multiline: bool = False,
 ) -> str | None:
-    """Ensure a text field contains meaningful letters (not numbers/symbols only)."""
+    """Ensure a text field contains meaningful letters (not numbers/symbols/garbage)."""
 
     if value is None:
         if required:
@@ -75,6 +89,9 @@ def validate_meaningful_text(
         raise ValueError(
             f"{field_label} must contain letters and cannot be only numbers or special characters."
         )
+    garbage_re = _REPEATED_GARBAGE_MULTI_RE if allow_multiline else _REPEATED_GARBAGE_SINGLE_RE
+    if garbage_re.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported repeated special characters.")
     return cleaned
 
 
@@ -86,9 +103,14 @@ def validate_person_or_org_name(
     min_length: int = 2,
     max_length: int = 255,
 ) -> str | None:
-    """Validate an individual, firm, or party name."""
+    """Validate an individual, firm, or party name.
 
-    return validate_meaningful_text(
+    Permits Unicode letters, digits (for legal entities such as ``3M India``),
+    spaces, and standard legal punctuation (``. , ' - ( ) & /``) while rejecting
+    numeric-only, symbol-only, and disallowed special characters (``@ # $ % !``).
+    """
+
+    cleaned = validate_meaningful_text(
         value,
         field_label=field_label,
         required=required,
@@ -96,6 +118,41 @@ def validate_person_or_org_name(
         max_length=max_length,
         allow_multiline=False,
     )
+    if cleaned is None:
+        return None
+    if _DISALLOWED_NAME_SYMBOL_RE.search(cleaned) or _REPEATED_NAME_PUNCT_RE.search(cleaned):
+        raise ValueError(
+            f"{field_label} contains unsupported special characters; use letters, spaces, "
+            "and standard name punctuation."
+        )
+    return cleaned
+
+
+def validate_place_name(
+    value: str | None,
+    *,
+    field_label: str,
+    required: bool = False,
+    min_length: int = 2,
+    max_length: int = 120,
+) -> str | None:
+    """Validate a city, state, district, or country name."""
+
+    cleaned = validate_meaningful_text(
+        value,
+        field_label=field_label,
+        required=required,
+        min_length=min_length,
+        max_length=max_length,
+        allow_multiline=False,
+    )
+    if cleaned is None:
+        return None
+    if _DISALLOWED_NAME_SYMBOL_RE.search(cleaned) or _REPEATED_NAME_PUNCT_RE.search(cleaned):
+        raise ValueError(
+            f"{field_label} contains unsupported special characters; enter a valid place name."
+        )
+    return cleaned
 
 
 def validate_address_text(
@@ -103,9 +160,10 @@ def validate_address_text(
     *,
     field_label: str,
     required: bool = False,
+    min_length: int = 2,
     max_length: int = 255,
 ) -> str | None:
-    """Validate street/address text: permits numbers + address punctuation, rejects symbol-only."""
+    """Validate street/address text: permits plot numbers, rejects numeric/symbol-only."""
 
     if value is None:
         if required:
@@ -118,10 +176,16 @@ def validate_address_text(
         return None
     if _CONTROL_CHAR_RE.search(cleaned):
         raise ValueError(f"{field_label} contains unsupported control characters.")
+    if len(cleaned) < min_length:
+        raise ValueError(f"{field_label} must be at least {min_length} characters.")
     if len(cleaned) > max_length:
         raise ValueError(f"{field_label} must be at most {max_length} characters.")
-    if not any(ch.isalnum() for ch in cleaned):
-        raise ValueError(f"{field_label} cannot contain only special characters.")
+    if not has_letter(cleaned):
+        raise ValueError(
+            f"{field_label} must include letters and cannot be only numbers or special characters."
+        )
+    if _REPEATED_GARBAGE_SINGLE_RE.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported repeated special characters.")
     return cleaned
 
 
@@ -131,7 +195,7 @@ def validate_phone(
     field_label: str = "Phone",
     required: bool = False,
 ) -> str | None:
-    """Validate international or Indian phone numbers (7-15 digits, no letters)."""
+    """Validate international or Indian phone numbers (7-15 digits, no letters or all zeros)."""
 
     if value is None:
         if required:
@@ -145,7 +209,12 @@ def validate_phone(
     if any(ch.isalpha() for ch in cleaned):
         raise ValueError(f"{field_label} cannot contain letters.")
     digits = [ch for ch in cleaned if ch.isdigit()]
-    if len(digits) < 7 or len(digits) > 15 or not _PHONE_ALLOWED_RE.match(cleaned):
+    if (
+        len(digits) < 7
+        or len(digits) > 15
+        or set(digits) == {"0"}
+        or not _PHONE_ALLOWED_RE.match(cleaned)
+    ):
         raise ValueError(
             f"Enter a valid {field_label.lower()} with 7 to 15 digits (optional + country code)."
         )
@@ -176,16 +245,22 @@ def validate_postal_code(
 
 
 def validate_cnr_number(value: str | None) -> str | None:
-    """Validate Indian eCourts CNR format (alphanumeric, 8-24 chars)."""
+    """Validate Indian eCourts CNR format (16-char standard or 8-24 char alphanumeric)."""
 
     if value is None:
         return None
     cleaned = re.sub(r"[\s\-_./]", "", value.strip().upper())
     if not cleaned:
         return None
-    if not _CNR_RE.match(cleaned):
+    has_alpha = any(ch.isalpha() for ch in cleaned)
+    has_variety = len(set(cleaned)) >= 2
+    if not (
+        _CNR_STANDARD_RE.match(cleaned)
+        or (_CNR_FALLBACK_RE.match(cleaned) and has_alpha and has_variety)
+    ):
         raise ValueError(
-            "CNR number must be 8 to 24 alphanumeric characters (e.g. DLHC010317282019)."
+            "CNR number must be 8 to 24 alphanumeric characters containing letters "
+            "(e.g. DLHC010317282019)."
         )
     return cleaned
 
@@ -198,10 +273,44 @@ def validate_case_number(value: str | None, *, field_label: str = "Case number")
     cleaned = value.strip()
     if not cleaned:
         return None
-    if not _CASE_NUMBER_RE.match(cleaned) or not any(ch.isalnum() for ch in cleaned):
+    alnum_count = sum(1 for ch in cleaned if ch.isalnum())
+    if (
+        not _CASE_NUMBER_RE.match(cleaned)
+        or alnum_count < 2
+        or _REPEATED_CASE_PUNCT_RE.search(cleaned)
+    ):
         raise ValueError(
             f"{field_label} must contain letters or digits and permitted separators "
             "(/, -, ., (, ))."
+        )
+    return cleaned
+
+
+def validate_gstin(
+    value: str | None,
+    *,
+    field_label: str = "GSTIN",
+    required: bool = False,
+) -> str | None:
+    """Validate 15-character Indian GSTIN with valid state code and alphanumeric structure."""
+
+    if value is None:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    cleaned = value.strip().upper()
+    if not cleaned:
+        if required:
+            raise ValueError(f"{field_label} is required.")
+        return None
+    if (
+        not _GSTIN_SHAPE_RE.match(cleaned)
+        or cleaned[:2] not in _GSTIN_VALID_STATE_CODES
+        or not any(ch.isalpha() for ch in cleaned[2:])
+    ):
+        raise ValueError(
+            f"{field_label} must be 15 characters starting with a valid 2-digit Indian "
+            "state code (01-38, 97, or 99) followed by 13 alphanumeric characters."
         )
     return cleaned
 
@@ -302,9 +411,39 @@ def validate_email_address(
         if required:
             raise ValueError(f"{field_label} is required.")
         return None
-    if not _EMAIL_BASIC_RE.match(cleaned):
+    if len(cleaned) > 254 or not _EMAIL_BASIC_RE.match(cleaned):
+        raise ValueError(f"Enter a valid {field_label.lower()} address.")
+    local, domain = cleaned.split("@", 1)
+    if (
+        not local
+        or not domain
+        or local.startswith(".")
+        or local.endswith(".")
+        or ".." in local
+        or ".." in domain
+        or any(
+            not label or label.startswith("-") or label.endswith("-")
+            for label in domain.split(".")
+        )
+    ):
         raise ValueError(f"Enter a valid {field_label.lower()} address.")
     return cleaned
+
+
+def validate_calendar_date(
+    value: date | None,
+    *,
+    field_label: str = "Date",
+) -> date | None:
+    """Reject absurd out-of-range calendar dates (must be within 1900-2100)."""
+
+    if value is None:
+        return None
+    if value.year < MIN_CALENDAR_YEAR or value.year > MAX_CALENDAR_YEAR:
+        raise ValueError(
+            f"{field_label} must be between {MIN_CALENDAR_YEAR} and {MAX_CALENDAR_YEAR}."
+        )
+    return value
 
 
 def validate_jurisdiction_list(values: list[str] | None) -> list[str]:

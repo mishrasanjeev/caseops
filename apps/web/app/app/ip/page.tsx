@@ -4931,7 +4931,7 @@ function CostCorrectionEditor({
           ) : null}
           {canLinkBilling ? (
             <>
-              <Field label="Corrected Matter billing link type" htmlFor={`${idPrefix}-billing-type`}>
+              <Field label="Corrected matter billing link type" htmlFor={`${idPrefix}-billing-type`}>
                 <select
                   id={`${idPrefix}-billing-type`}
                   className="h-10 min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
@@ -4947,7 +4947,7 @@ function CostCorrectionEditor({
               {billingLinkType && docket.matter_id ? (
                 <IpBillingRecordSelect
                   id={`ip-cost-correction-billing-record-${row.id}`}
-                  label="Corrected Matter billing record"
+                  label="Corrected matter billing record"
                   matterId={docket.matter_id}
                   linkType={billingLinkType}
                   value={billingLinkId}
@@ -5432,7 +5432,7 @@ function Metric({ label, value, icon: Icon }: { label: string; value: string; ic
   return (
     <div className="min-w-0 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
       <div className="flex items-center gap-2 text-xs text-[var(--color-mute)]"><Icon className="h-4 w-4" aria-hidden />{label}</div>
-      <div className="mt-1 truncate font-semibold capitalize">{codeLabel(value)}</div>
+      <div className="mt-1 truncate font-semibold">{codeLabel(value)}</div>
     </div>
   );
 }

@@ -20,6 +20,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import { fetchForumCatalog, updateMatter } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { forumLevelLabel } from "@/lib/display-labels";
+import { meaningfulTextError, placeNameError } from "@/lib/field-validation";
 import type { WorkspaceMatter } from "@/lib/api/workspace-types";
 
 const ForumSelector = dynamic(
@@ -202,12 +203,31 @@ export function MatterForumCard({ matter }: { matter: WorkspaceMatter }) {
     isConsumerDistrictFallbackForumSelection(normalizedSelection) &&
     (!normalizedSelection.forum_district?.trim() ||
       !normalizedSelection.court_name?.trim());
+  const forumFallbackInvalid = Boolean(
+    placeNameError(normalizedSelection.forum_state, "State", {
+      minLength: 2,
+      maxLength: 120,
+    }) ||
+      placeNameError(normalizedSelection.forum_district, "District", {
+        minLength: 2,
+        maxLength: 120,
+      }) ||
+      placeNameError(normalizedSelection.forum_city, "City", {
+        minLength: 2,
+        maxLength: 120,
+      }) ||
+      meaningfulTextError(normalizedSelection.court_name, "Court / forum name", {
+        minLength: 2,
+        maxLength: 255,
+      }),
+  );
   const forumSaveBlocked =
     catalogQuery.isPending ||
     (catalogUnavailable && !legacyFallbackSelected) ||
     legacyFallbackIncomplete ||
     districtFallbackIncomplete ||
-    consumerDistrictFallbackIncomplete;
+    consumerDistrictFallbackIncomplete ||
+    forumFallbackInvalid;
   const catalogStatusMessage = catalogQuery.isPending
     ? "Loading forum catalog before editing."
     : catalogFailed

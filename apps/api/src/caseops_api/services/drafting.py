@@ -359,6 +359,17 @@ def create_draft(
         operation="create a draft",
     )
     facts_json = None
+    if facts:
+        # Defensive cap: the facts dict is user-entered per-field text
+        # (addresses, names, amounts, …). 64 KiB of JSON is ample for
+        # every template we ship today and bounds worst-case row size.
+        serialised = json.dumps(facts, ensure_ascii=False)
+        if len(serialised) > 64 * 1024:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Facts payload exceeds 64 KiB.",
+            )
+        facts_json = serialised
     if template_type == "conveyancing_deed":
         _require_conveyancing_instrument(facts)
         draft_type = DraftType.OTHER
@@ -377,17 +388,6 @@ def create_draft(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=semantic_errors,
         )
-    if facts:
-        # Defensive cap: the facts dict is user-entered per-field text
-        # (addresses, names, amounts, …). 64 KiB of JSON is ample for
-        # every template we ship today and bounds worst-case row size.
-        serialised = json.dumps(facts, ensure_ascii=False)
-        if len(serialised) > 64 * 1024:
-            raise HTTPException(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail="Facts payload exceeds 64 KiB.",
-            )
-        facts_json = serialised
     draft = Draft(
         company_id=context.company.id,
         matter_id=matter.id,

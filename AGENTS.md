@@ -4853,3 +4853,44 @@ requirements when using the fallback.
   crash `GET` with 500. Enforce strict content/ISO validation exclusively on
   write-only `*CreateRequest` / `*CorrectionRequest` models and add a test that
   mutates legacy DB rows and asserts `GET` still returns 200.
+
+- Inspect the actual reported live record before dismissing a seemingly flawed
+  UI rename request as policy-rejected: a request to rename `"Unclassified"` to
+  `"Outside Console"` masked a real defect where direct Outside Counsel portal
+  work-product uploads (`upload_oc_work_product`) left `document_type=None` and
+  `_load_oc_attachment_metadata` ignored `submitted_by_portal_user_id`. Hydrate
+  counsel attribution strictly for `PortalUser.role == "outside_counsel"` so
+  legacy and new OC uploads classify under `"Outside Counsel submissions"`
+  without mislabeling client portal or internal unclassified files.
+- Gate category-filtered dropdown queries (`court-profiles`) on parent
+  workspace/state resolution (`!(workspace?.isPending === true)`) so mixed
+  categories never flash while loading, and resolve draft court category from
+  template affinity (`special_leave_petition` -> `supreme_court`) before matter
+  `forum_level` (`lower_court` -> `district_court`), expanded court names, and
+  persisted `court_profile_key`.
+- In dynamic drafting auto-population (`drafting_prefill.py`), match specific
+  identifier/narrative tokens (`high_court_case_number`,
+  `case_number_in_transferor_court`, `underlying_cause_of_action`) strictly
+  before broad container tokens (`court`, `underlying` + `action`), preserve
+  the exact `visible_clients_filter(` call-count invariant, drive numeric
+  bounds from Pydantic `facts_model_json_schema`, enforce cross-field date
+  order and trimmed required strings on all 46+ templates (FE, BE, and preview),
+  and key `<DraftingStepper>` by `${matterId}:${typeParam}`.
+- Validate cross-field PATCH invariants (`postal_code` vs `country`) in the
+  service layer against merged effective values whenever either field changes
+  instead of defaulting an omitted `country=None` to `"India"` in the Pydantic
+  update schema. Pair `has_letter` with disallowed/repeated-garbage symbol
+  checks across shared `field_validation.py` / `field-validation.ts`, and never
+  stop validation at top-level modals (cover `ForumSelector`, API-only fields,
+  and sibling CRUD forms across Intake, Billing, OC, Teams, and Notices).
+- Keep B-tree-safe finite `IN (...)` court-name variant sets in
+  `courts_analytics.py` and `judge_mapping.py` complete for external corpus
+  spellings (`"Punjab-Haryana High Court"`, `"High Court at Calcutta"`,
+  `"Odisha High Court"`, `"High Court for the State of Telangana"`, seat-city
+  forms, Supreme Court aliases, and `Court.short_name`), and distinguish
+  un-ingested corpus coverage transparently in empty states without inventing
+  counts.
+- Preserve Smart Sentence case (`display-labels.ts:sentenceCase()`) as the
+  app-wide capitalization standard; never apply CSS `capitalize` to already
+  formatted `codeLabel(...)` outputs or reverse to Title Case against the
+  design system and existing test suites.
