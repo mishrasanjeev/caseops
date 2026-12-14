@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -135,7 +136,7 @@ def test_task_and_deadline_manual_crud_is_scoped_audited_and_no_scheduler_side_e
             "title": "Sensitive strategy task",
             "description": "Do not leak the privileged task body.",
             "owner_membership_id": member_id,
-            "due_on": "2026-05-20",
+            "due_on": (date.today() + timedelta(days=14)).isoformat(),
             "priority": "urgent",
         },
     )

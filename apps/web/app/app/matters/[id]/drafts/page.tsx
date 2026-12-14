@@ -18,6 +18,7 @@ import {
   reviewDraftingDataField,
 } from "@/lib/api/endpoints";
 import type { DraftingDataField } from "@/lib/api/schemas";
+import { formatLegalDate } from "@/lib/dates";
 
 const DRAFT_TYPE_LABEL: Record<string, string> = {
   brief: "Brief",
@@ -104,12 +105,7 @@ export default function MatterDraftsPage() {
                     </span>
                     <span>·</span>
                     <span>
-                      Updated{" "}
-                      {new Date(d.updated_at).toLocaleDateString(undefined, {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })}
+                      Updated {formatLegalDate(d.updated_at)}
                     </span>
                   </div>
                 </div>

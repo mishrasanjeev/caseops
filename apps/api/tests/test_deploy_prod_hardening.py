@@ -247,7 +247,7 @@ def test_production_deploy_pins_openai_and_verifies_runtime_readback() -> None:
 
     assert "LLM_PROVIDER=openai" in deploy
     assert "LLM_MODEL=gpt-5.1" in deploy
-    assert "LLM_RECOMMENDATIONS_MODEL=gpt-5-mini" in deploy
+    assert "LLM_RECOMMENDATIONS_MODEL=gpt-5.1" in deploy
     assert "LLM_API_KEY_SECRET=caseops-openai-api-key" in deploy
     assert "CASEOPS_LLM_API_KEY=${LLM_API_KEY_SECRET}:latest" in deploy
     assert "CASEOPS_LLM_PROVIDER=${LLM_PROVIDER}" in deploy
@@ -256,7 +256,7 @@ def test_production_deploy_pins_openai_and_verifies_runtime_readback() -> None:
     assert 'env.get("CASEOPS_LLM_API_KEY")' in deploy
     assert '"CASEOPS_LLM_PROVIDER": "openai"' in deploy
     assert '"CASEOPS_LLM_MODEL": "gpt-5.1"' in deploy
-    assert '"CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5-mini"' in deploy
+    assert '"CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5.1"' in deploy
     assert "CASEOPS_OPENAI_API_KEY" not in deploy
 
 
@@ -3125,7 +3125,7 @@ elif [[ "$*" == *"services describe caseops-api"* && "$*" == *"--format=json"* ]
     "${FAKE_GOVERNANCE_FLAG}" '"},' "${FAKE_GOVERNANCE_EXPIRY_ROW}" \
     '{"name":"CASEOPS_LLM_PROVIDER","value":"' "${FAKE_LLM_PROVIDER}" '"},' \
     '{"name":"CASEOPS_LLM_MODEL","value":"gpt-5.1"},' \
-    '{"name":"CASEOPS_LLM_MODEL_RECOMMENDATIONS","value":"gpt-5-mini"},' \
+    '{"name":"CASEOPS_LLM_MODEL_RECOMMENDATIONS","value":"gpt-5.1"},' \
     '{"name":"CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS",' \
     '"value":"caseops-qa;caseops-ip-qa;test-legal"},' \
     '{"name":"CASEOPS_INDIAN_KANOON_ENABLED","value":"true"},' \
@@ -3749,7 +3749,7 @@ def test_deploy_prod_accepts_clean_head_and_healthy_api(tmp_path: Path) -> None:
         and "CASEOPS_LLM_API_KEY=caseops-openai-api-key:latest" in call
         and "CASEOPS_LLM_PROVIDER=openai" in call
         and "CASEOPS_LLM_MODEL=gpt-5.1" in call
-        and "CASEOPS_LLM_MODEL_RECOMMENDATIONS=gpt-5-mini" in call
+        and "CASEOPS_LLM_MODEL_RECOMMENDATIONS=gpt-5.1" in call
         for call in calls
     )
     assert any(
@@ -5538,3 +5538,38 @@ def test_exact_main_security_guards_preserve_main_refresh_order(tmp_path: Path) 
     assert source.index('assert_current_main "post-build pre-migration gate"') < source.index(
         '--phase post-build'
     )
+
+
+RETIRED_OPENAI_MODELS = frozenset(
+    {"gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-pro", "o3", "o3-pro"}
+)
+
+
+def test_production_deploy_and_scripts_never_pin_retired_openai_models() -> None:
+    import re
+
+    script_paths = (
+        "scripts/deploy-prod.sh",
+        "scripts/extract-authority-metadata-job.sh",
+        "scripts/vm/run_sweep.sh",
+    )
+    assign_re = re.compile(
+        r'''(?:CASEOPS_)?LLM(?:_[A-Z0-9_]+)?_MODEL(?:_[A-Z0-9_]+)?\s*=\s*["']?([A-Za-z0-9._-]+)["']?'''
+        r'''|"(?:CASEOPS_)?LLM_MODEL(?:_[A-Z0-9_]+)?"\s*:\s*"([^"]+)"'''
+    )
+    for rel_path in script_paths:
+        text = _read_repo_text(rel_path)
+        for match in assign_re.finditer(text):
+            model = (match.group(1) or match.group(2) or "").strip()
+            assert model not in RETIRED_OPENAI_MODELS, (
+                f"{rel_path} references retired OpenAI model {model!r}"
+            )
+    inventory = json.loads(_read_repo_text("infra/cloudrun/scheduler-inventory.json"))
+    for job in inventory["jobs"]:
+        env = job.get("bootstrap", {}).get("environment", {})
+        for key, value in env.items():
+            if "LLM_MODEL" in key:
+                assert value not in RETIRED_OPENAI_MODELS, (
+                    f"scheduler-inventory job {job.get('run_job_name')} "
+                    f"sets {key}={value!r} (retired OpenAI model)"
+                )

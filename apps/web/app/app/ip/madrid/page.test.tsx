@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseDateInputToIso } from "@/lib/dates";
 
 const {
   capabilityMock,
@@ -833,7 +834,7 @@ describe("Madrid portfolio", () => {
     expect(page.getByRole("heading", { name: "Record transaction" })).toBeVisible();
     expect(page.getByLabelText("Authority")).toHaveValue("wipo");
     const effectiveDate = (page.getByLabelText("Effective date") as HTMLInputElement).value;
-    expect(effectiveDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(effectiveDate).toMatch(/^\d{2}-\d{2}-\d{4}$/);
     await enterText(user, page.getByLabelText("Source reference"), "wipo:snapshot:1888001:20260826");
     await enterText(user, page.getByLabelText("Source URL"), IR.source_url);
     await enterText(user, page.getByLabelText("WIPO status"), "renewed");
@@ -851,7 +852,7 @@ describe("Madrid portfolio", () => {
       expectedLifecycleVersion: 7,
       actionKind: "source_snapshot",
       authority: "wipo",
-      effectiveAt: `${effectiveDate}T12:00:00.000Z`,
+      effectiveAt: `${parseDateInputToIso(effectiveDate)}T12:00:00.000Z`,
       responsibleMembershipId: "member-1",
       reason: "Reviewed the dated WIPO source record.",
       sourceUrl: IR.source_url,

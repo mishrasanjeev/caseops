@@ -4,7 +4,12 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+from caseops_api.services.field_validation import (
+    validate_person_or_org_name,
+    validate_workspace_slug,
+)
 
 BillingInterval = Literal["month", "year", "one_time", "custom"]
 CheckoutType = Literal["new_subscription", "renewal", "upgrade", "topup", "addon", "manual_invoice"]
@@ -202,7 +207,7 @@ class BillingInvoiceListResponse(BaseModel):
 
 class TrialStartRequest(BaseModel):
     company_name: str = Field(min_length=2, max_length=255)
-    company_slug: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9-]+$")
+    company_slug: str = Field(min_length=2, max_length=80)
     company_type: Literal["law_firm", "corporate_legal", "solo"]
     owner_full_name: str = Field(min_length=2, max_length=255)
     owner_email: EmailStr
@@ -212,6 +217,37 @@ class TrialStartRequest(BaseModel):
     selected_plan: str | None = Field(default=None, max_length=80)
     source: str = Field(default="pricing_page", max_length=40)
     coupon_code: str | None = Field(default=None, max_length=80)
+
+    @field_validator("company_name")
+    @classmethod
+    def check_company_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Firm / organisation name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("company_slug")
+    @classmethod
+    def check_company_slug(cls, value: str) -> str:
+        return validate_workspace_slug(value)
+
+    @field_validator("owner_full_name")
+    @classmethod
+    def check_owner_full_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Full name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
 
 
 class DemoRequest(BaseModel):

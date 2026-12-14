@@ -42,8 +42,8 @@ describe("IP15-018 tracker filters and continuation", () => {
     expect(fetchTracker).toHaveBeenCalledWith(expect.objectContaining({ category: "upcoming",
       query: "Current source", ...dateFilters, limit: 50, cursor: null }),
       expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    expect(screen.getByLabelText("Application Date from", { exact: true })).toHaveValue("2020-01-01");
-    expect(screen.getByLabelText("Renewal Due Date to", { exact: true })).toHaveValue("2028-03-31");
+    expect(screen.getByLabelText("Application Date from", { exact: true })).toHaveValue("01-01-2020");
+    expect(screen.getByLabelText("Renewal Due Date to", { exact: true })).toHaveValue("31-03-2028");
     expect(screen.queryByText("Verified", { exact: true })).not.toBeInTheDocument();
   });
 

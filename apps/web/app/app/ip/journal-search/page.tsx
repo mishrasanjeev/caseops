@@ -30,10 +30,10 @@ import {
   type PatentDesignKind,
 } from "@/lib/api/ip-journal-search";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDate } from "@/lib/dates";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm";
-const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 
 const SOURCE_LABEL: Record<JournalSource, string> = {
   patent_design: "Patent and Design Journal",
@@ -66,7 +66,7 @@ type Submitted = {
 };
 
 function day(value: string | null): string {
-  return value ? DAY.format(new Date(`${value}T00:00:00Z`)) : "Not printed";
+  return value ? formatLegalDate(value) : "Not printed";
 }
 
 function numbers(item: JournalSearchItem): Array<[string, string]> {

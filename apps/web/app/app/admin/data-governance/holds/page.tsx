@@ -18,6 +18,7 @@ import { activateLegalHold, approveHoldRelease, createLegalHold, listHoldRelease
 import { useCapability } from "@/lib/capabilities";
 import { useSession } from "@/lib/use-session";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 const holdsKey = ["admin", "data-governance", "holds"];
 
@@ -132,7 +133,7 @@ export default function LegalHoldsPage() {
         </form>}
         {proposals.isError ? <QueryErrorState title="Could not load release requests" error={proposals.error} onRetry={proposals.refetch} /> : proposals.data?.proposals.map((proposal) => <div key={proposal.id} className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
           <p className="w-full break-words text-sm">{proposal.reason_reference}</p>
-          <span className="text-sm">Expires {new Date(proposal.expires_at).toLocaleString()}</span>
+          <span className="text-sm">Expires {formatLegalDateTime(proposal.expires_at)}</span>
           <Button disabled={busy || !context || proposal.requester_membership_id === context?.membership.id} onClick={() => setReleasing(proposal)}><Check size={16} />Approve release</Button>
         </div>)}
         <nav aria-label="Release request pages" className="mt-3 flex min-w-0 flex-wrap items-center gap-3">

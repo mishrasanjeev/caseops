@@ -239,7 +239,105 @@ describe("NewWorkspaceForm", { timeout: 15_000 }, () => {
         "A workspace with this address already exists. Choose another.",
       ),
     );
+    expect(
+      await screen.findByText("A workspace with this address already exists. Choose another."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Workspace address/i)).toHaveAttribute("aria-invalid", "true");
     expect(storeSessionMock).not.toHaveBeenCalled();
     expect(routerReplace).not.toHaveBeenCalled();
+  });
+
+  it("UDAY-04 rejects numeric/symbol-only firm names, invalid full names, invalid emails, and whitespace passwords", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(withClient(<NewWorkspaceForm />));
+
+    const firmInput = screen.getByLabelText(/Firm \/ organisation name/i);
+    const slugInput = screen.getByLabelText(/Workspace address/i);
+    const nameInput = screen.getByLabelText(/Your full name/i);
+    const emailInput = screen.getByLabelText(/Your work email/i);
+    const passInput = screen.getByLabelText(/^Password$/i);
+
+    await user.type(firmInput, "12345");
+    await user.type(slugInput, "aster-legal");
+    await user.type(nameInput, "12345");
+    await user.type(emailInput, "not-an-email");
+    await user.type(passInput, "StrongPass123 ");
+    await user.click(screen.getByTestId("new-workspace-submit"));
+
+    expect(
+      await screen.findByText(/Firm \/ organisation name must contain letters/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Full name must contain letters/i)).toBeInTheDocument();
+    expect(screen.getByText(/Enter a valid work email/i)).toBeInTheDocument();
+    expect(screen.getByText(/Password must not contain spaces/i)).toBeInTheDocument();
+    expect(sendWorkspaceOtpMock).not.toHaveBeenCalled();
+
+    // Symbol-only firm name and garbage characters/digits in full name are also rejected
+    await user.clear(firmInput);
+    await user.type(firmInput, "@#$%");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Priya@123");
+    await user.click(screen.getByTestId("new-workspace-submit"));
+
+    expect(
+      await screen.findByText(/Firm \/ organisation name must contain letters/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Full name may only contain letters, spaces, periods, hyphens, and apostrophes/i),
+    ).toBeInTheDocument();
+    expect(sendWorkspaceOtpMock).not.toHaveBeenCalled();
+
+    // Correcting fields clears inline errors immediately (mode: onTouched)
+    await user.clear(firmInput);
+    await user.type(firmInput, "Aster Legal LLP");
+    await waitFor(() =>
+      expect(screen.queryByText(/Firm \/ organisation name must contain letters/i)).toBeNull(),
+    );
+  });
+
+  it.each([
+    ["Bad_Slug", /Workspace address must contain lowercase letters, digits, and hyphens only/i],
+    ["-foo", /Workspace address cannot start or end with a hyphen/i],
+    ["foo-", /Workspace address cannot start or end with a hyphen/i],
+    ["foo--bar", /Workspace address cannot start or end with a hyphen/i],
+    ["foo bar", /Workspace address must contain lowercase letters, digits, and hyphens only \(no spaces\)/i],
+  ])("UDAY-04 rejects invalid workspace address %s with Workspace address wording", async (badSlug, expectedPattern) => {
+    const user = userEvent.setup({ delay: null });
+    render(withClient(<NewWorkspaceForm />));
+
+    await user.type(screen.getByLabelText(/Firm \/ organisation name/i), "Aster Legal");
+    await user.type(screen.getByLabelText(/Workspace address/i), badSlug);
+    await user.type(screen.getByLabelText(/Your full name/i), "Priya Sharma");
+    await user.type(screen.getByLabelText(/Your work email/i), "priya@aster.in");
+    await user.type(screen.getByLabelText(/^Password$/i), "StrongPass!234");
+    await user.click(screen.getByTestId("new-workspace-submit"));
+
+    expect(await screen.findByText(expectedPattern)).toBeInTheDocument();
+    expect(screen.queryByText(/Team slug/i)).toBeNull();
+    expect(sendWorkspaceOtpMock).not.toHaveBeenCalled();
+  });
+
+  it("UDAY-04 maps 409 email conflict to an inline ownerEmail error alongside toast", async () => {
+    const user = userEvent.setup({ delay: null });
+    const { ApiError } = await import("@/lib/api/config");
+    sendWorkspaceOtpMock.mockRejectedValue(
+      new ApiError(409, "An account with this work email already exists.", {
+        field: "owner_email",
+      }),
+    );
+
+    render(withClient(<NewWorkspaceForm />));
+    await user.type(screen.getByLabelText(/Firm \/ organisation name/i), "Aster Legal");
+    await user.type(screen.getByLabelText(/Workspace address/i), "aster-legal");
+    await user.type(screen.getByLabelText(/Your full name/i), "Priya Sharma");
+    await user.type(screen.getByLabelText(/Your work email/i), "priya@aster.in");
+    await user.type(screen.getByLabelText(/^Password$/i), "StrongPass!234");
+    await user.click(screen.getByTestId("new-workspace-submit"));
+
+    expect(
+      await screen.findByText("An account with this work email already exists."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Your work email/i)).toHaveAttribute("aria-invalid", "true");
+    expect(toastError).toHaveBeenCalledWith("An account with this work email already exists.");
   });
 });

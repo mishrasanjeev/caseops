@@ -67,7 +67,7 @@ describe("IP15 portfolio date editor and tracker", () => {
     fireEvent.change(screen.getByLabelText("Reason for change"), { target: { value: "Review corrected registration evidence" } });
     fireEvent.click(screen.getByRole("button", { name: "Save dates" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The trademark changed. Refresh before saving.");
-    expect(screen.getByLabelText("Renewal Due Date")).toHaveValue("2028-04-30");
+    expect(screen.getByLabelText("Renewal Due Date")).toHaveValue("30-04-2028");
     expect(close).not.toHaveBeenCalled();
     expect(success).not.toHaveBeenCalled();
     expect(updateDates).toHaveBeenCalledOnce();
@@ -82,7 +82,7 @@ describe("IP15 portfolio date editor and tracker", () => {
 
   it("renders normalized calendar dates without a timezone shift and states provenance", () => {
     render(<PortfolioDateValue value="2028-03-31" state="manual" />);
-    expect(screen.getByText("31 Mar 2028")).toHaveAttribute("datetime", "2028-03-31");
+    expect(screen.getByText("31-03-2028")).toHaveAttribute("datetime", "2028-03-31");
     expect(screen.getByText("Manual, unverified")).toBeInTheDocument();
     expect(screen.queryByText("Verified", { exact: true })).not.toBeInTheDocument();
   });
@@ -109,7 +109,7 @@ describe("IP15 portfolio date editor and tracker", () => {
       limit: 50, next_cursor: null });
     render(wrap(<IpPortfolioRenewalTracker onQueryChange={vi.fn()} onCategoryChange={vi.fn()} onEdit={vi.fn()} />));
     expect(await screen.findByText("Scheduled")).toBeInTheDocument();
-    expect(screen.getByText("29 Feb 2028")).toBeInTheDocument();
+    expect(screen.getByText("29-02-2028")).toBeInTheDocument();
     expect(screen.getByText("31 days remaining")).toBeInTheDocument();
     expect(screen.queryByText(/^Delivered:/)).not.toBeInTheDocument();
   });

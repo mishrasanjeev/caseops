@@ -8,9 +8,9 @@ import { apiErrorMessage } from "@/lib/api/config";
 import type { IpJournalFeedStatus, IpPublicJournalDocument } from "@/lib/api/endpoints";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
-const DAY = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
-const STAMP = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
+const STAMP = { format: (value: Date) => formatLegalDateTime(value) };
 
 const DOCUMENT_STATUS: Record<IpPublicJournalDocument["status"], string> = {
   pending: "Waiting to download",
@@ -129,7 +129,7 @@ export function JournalFeedPanel({
                 <li key={item.id} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">
                   <span className="min-w-0 break-words">
                     <span className="font-medium">Journal {item.journal_number}</span>{" "}
-                    <span className="text-[var(--color-mute)]">{DAY.format(new Date(item.journal_date))} · {fileLabel(item.file_name)}</span>
+                    <span className="text-[var(--color-mute)]">{formatLegalDate(item.journal_date)} · {fileLabel(item.file_name)}</span>
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[var(--color-mute)]">
                     <span>{DOCUMENT_STATUS[item.status]}</span>

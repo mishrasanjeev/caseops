@@ -186,9 +186,7 @@ export default function ResearchPage() {
         mode: searchCriteria.searchMode,
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
-        // endpoints.ts passes language straight through to POST /api/authorities/search
-        // (coordinator note: widen endpoints.ts language union to include all KNOWN_LANGUAGE_TAGS).
-        language: searchCriteria.language as "en" | "any",
+        language: searchCriteria.language,
         includeShort: searchCriteria.includeShort,
         forumLevel:
           searchCriteria.forumLevel === "any"
@@ -730,7 +728,7 @@ export default function ResearchPage() {
           {corpusCoverage.document_count.toLocaleString()} documents; index{" "}
           {codeLabel(corpusCoverage.index_state)}.
           {corpusCoverage.last_ingested_at
-            ? ` Latest ingest ${formatLegalDate(corpusCoverage.last_ingested_at, { day: "2-digit", month: "short", year: "numeric" })}.`
+            ? ` Latest ingest ${formatLegalDate(corpusCoverage.last_ingested_at)}.`
             : " No completed ingest timestamp is available."}
         </div>
       ) : null}
@@ -752,19 +750,7 @@ export default function ResearchPage() {
             ? searchQuery.isPending || searchQuery.isFetching
             : licensedSearchQuery.isFetching
         ) ? (
-        <EmptyState
-          icon={Loader2}
-          title={
-            researchSource === "indian_kanoon"
-              ? "Searching Indian Kanoon…"
-              : "Searching the corpus…"
-          }
-          description={
-            researchSource === "indian_kanoon"
-              ? "Running one bounded licensed-provider query."
-              : "Hybrid retrieval across judgments, statutes, and your tenant overlay."
-          }
-        />
+        <ResearchSearchProgress researchSource={researchSource} />
       ) : (
           researchSource === "indian_kanoon"
             ? licensedSearchQuery.isError
@@ -951,6 +937,62 @@ export default function ResearchPage() {
   );
 }
 
+function ResearchSearchProgress({
+  researchSource,
+}: {
+  researchSource: ResearchSource;
+}) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  useEffect(() => {
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1_000)));
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const title =
+    researchSource === "indian_kanoon"
+      ? "Searching Indian Kanoon…"
+      : "Searching source-backed legal authorities…";
+  const stageMessage =
+    researchSource === "indian_kanoon"
+      ? "Querying the workspace-approved licensed provider and verifying source attribution…"
+      : elapsedSeconds < 4
+        ? "Matching query terms and filters across indexed judgments and statutes…"
+        : elapsedSeconds < 10
+          ? "Ranking candidate passages and checking citation treatment signals…"
+          : "Finalizing ranked authorities and source links…";
+  const elapsedLabel = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:${String(
+    elapsedSeconds % 60,
+  ).padStart(2, "0")}`;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="research-search-progress"
+      className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[var(--color-line)] bg-white px-6 py-10 text-center"
+    >
+      <Loader2
+        className="h-6 w-6 animate-spin text-[var(--color-brand-700)]"
+        aria-hidden
+      />
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <p className="text-sm font-semibold text-[var(--color-ink)]">{title}</p>
+        <span
+          className="font-mono text-xs tabular-nums text-[var(--color-mute)]"
+          data-testid="research-search-elapsed"
+          aria-hidden="true"
+        >
+          {elapsedLabel}
+        </span>
+      </div>
+      <p className="max-w-md text-xs text-[var(--color-mute)]">{stageMessage}</p>
+    </div>
+  );
+}
+
 function IndianKanoonResults({
   results,
   call,
@@ -1034,11 +1076,7 @@ function IndianKanoonResults({
                   <span>{result.document_type.replace(/_/g, " ")}</span>
                   {result.decision_or_publication_date ? (
                     <span>
-                      {formatLegalDate(result.decision_or_publication_date, {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })}
+                      {formatLegalDate(result.decision_or_publication_date)}
                     </span>
                   ) : null}
                   {result.canonical_citation ? (
@@ -1289,18 +1327,22 @@ export function isGarbledSnippet(text: string | null | undefined): boolean {
     const singletons = tokens.filter((t) => t.length === 1).length;
     if (singletons / tokens.length > 0.4) return true;
   }
-  // v2 (BUG-026 reopen + BUG-087 Unicode-safe): count all Unicode letters and
-  // Indic combining marks so clean Hindi, Tamil, Marathi, Bengali, Gujarati,
+  // v2 (BUG-026 reopen + BUG-087/AISH-09 Unicode-safe): count all Unicode
+  // letters and Indic combining marks (excluding ZWJ/ZWNJ format characters
+  // from the denominator) so clean Hindi, Tamil, Marathi, Bengali, Gujarati,
   // Kannada, Telugu, Malayalam, Punjabi, and Urdu judgments are never dropped.
   const letters = (text.match(/[\p{L}\p{M}]/gu) ?? []).length;
-  const letterRatio = letters / text.length;
+  const effectiveLength = text.replace(/[\u200c\u200d]/g, "").length || text.length;
+  const letterRatio = letters / effectiveLength;
   if (letterRatio < 0.45 && text.length >= 60) return true;
   // Tokens containing non-alphanumeric mid-token chars (e.g. `?J`,
   // `$O`, `:J`, `>2>`, `120-?J`). Real legal text has clean tokens.
+  // Admits Indic ZWJ/ZWNJ (\u200c, \u200d), Devanagari abbreviation sign ॰ (\u0970),
+  // brackets [, ], and double quotes ".
   if (tokens.length >= 8) {
     const dirtyTokens = tokens.filter(
       (t) =>
-        /[^\p{L}\p{M}\p{N}.,;:()\-'/&[\]"%—–₹।॥،؛؟’‘“”]/u.test(t) ||
+        /[^\p{L}\p{M}\p{N}\u200c\u200d\u0970.,;:()\-'/&[\]"%—–₹।॥،؛؟’‘“”]/u.test(t) ||
         // Mid-token punctuation that isn't a comma/period at the end.
         /[A-Za-z]\?[A-Za-z]/.test(t) ||
         /[A-Za-z]\$[A-Za-z]/.test(t) ||

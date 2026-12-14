@@ -36,6 +36,11 @@ from caseops_api.db.models import (
     MatterHearing,
     MockHearingQuestion,
     MockHearingSession,
+    OutsideCounselFileReviewStatus,
+    OutsideCounselFileStage,
+    OutsideCounselTask,
+    OutsideCounselTaskFile,
+    OutsideCounselTaskReferenceDoc,
     PortalUser,
 )
 from caseops_api.db.session import get_session_factory
@@ -801,3 +806,130 @@ def test_preview_shows_an_email_subject_only_to_readers_of_communications(
     assert email_label(deleter_only) == "Attachment of an imported email"
     assert "Settlement figures from client" in email_label(deleter_reader)
     assert "Settlement figures from client" in email_label(tenant["owner"])
+
+
+def test_uday10_outside_counsel_dependencies_display_dates_and_file_masking(
+    client: TestClient, tenant: dict
+) -> None:
+    """UDAY-10: deletion preview surfaces Outside Counsel reference/submission links,
+    formats dependency dates as DD-MM-YYYY, and hides removed matter_attachment_id
+    on serialized Outside Counsel task files."""
+    from caseops_api.services.outside_counsel_tasks import serialize_oc_tasks
+
+    matter_id = tenant["matter_id"]
+    company_id = str(tenant["boot"]["company"]["id"])
+    ref_doc_id = _upload(client, tenant["owner"], matter_id, "oc-ref-brief.txt")
+    sub_doc_id = _upload(client, tenant["owner"], matter_id, "oc-submitted-draft.txt")
+
+    with get_session_factory()() as session:
+        portal_user = PortalUser(
+            company_id=company_id,
+            email=f"oc-{uuid4().hex[:6]}@counsel.example",
+            full_name="External Counsel",
+            role="outside_counsel",
+            is_active=True,
+        )
+        session.add(portal_user)
+        session.flush()
+        oc_task = OutsideCounselTask(
+            company_id=company_id,
+            matter_id=matter_id,
+            portal_user_id=portal_user.id,
+            title="Draft written submissions",
+            assigned_on=date(2026, 12, 10),
+            due_on=date(2026, 12, 20),
+        )
+        session.add(oc_task)
+        session.flush()
+        session.add(
+            OutsideCounselTaskReferenceDoc(
+                company_id=company_id,
+                task_id=oc_task.id,
+                matter_attachment_id=ref_doc_id,
+            )
+        )
+        oc_file = OutsideCounselTaskFile(
+            company_id=company_id,
+            task_id=oc_task.id,
+            portal_user_id=portal_user.id,
+            submission_version=1,
+            original_filename="oc-submitted-draft.txt",
+            content_type="text/plain",
+            size_bytes=128,
+            sha256_hex="a" * 64,
+            storage_key=f"oc/{uuid4().hex}",
+            stage_status=OutsideCounselFileStage.SUBMITTED,
+            review_status=OutsideCounselFileReviewStatus.APPROVED,
+            matter_attachment_id=sub_doc_id,
+        )
+        session.add(oc_file)
+
+        # Also seed a hearing & court order citing ref_doc_id to verify DD-MM-YYYY date formatting
+        hearing = MatterHearing(
+            company_id=company_id,
+            matter_id=matter_id,
+            hearing_on=date(2026, 12, 18),
+            forum_name="Delhi High Court",
+            purpose="Final arguments",
+        )
+        session.add(hearing)
+        session.flush()
+        order = MatterCourtOrder(
+            matter_id=matter_id,
+            order_date=date(2026, 12, 15),
+            title="Interim direction order",
+            summary="Directions issued",
+            source="manual",
+            order_attachment_id=ref_doc_id,
+        )
+        session.add(order)
+        session.flush()
+        ref_att = session.get(MatterAttachment, ref_doc_id)
+        assert ref_att is not None
+        ref_att.hearing_id = hearing.id
+        ref_att.linked_court_order_id = order.id
+        session.add(ref_att)
+        session.commit()
+        oc_task_id = oc_task.id
+
+    ref_preview = _preview(client, tenant["owner"], matter_id, ref_doc_id)
+    assert ref_preview.status_code == 200, ref_preview.text
+    ref_info = {row["kind"]: row for row in ref_preview.json()["informational"]}
+    assert "outside_counsel_reference" in ref_info
+    assert ref_info["outside_counsel_reference"]["blocking"] is False
+    assert "18-12-2026" in ref_info["hearing_evidence"]["label"]
+    assert "2026-12-18" not in ref_info["hearing_evidence"]["label"]
+    assert "15-12-2026" in ref_info["linked_court_order"]["label"]
+    assert "15-12-2026" in ref_info["court_order_source"]["label"]
+
+    sub_preview = _preview(client, tenant["owner"], matter_id, sub_doc_id)
+    assert sub_preview.status_code == 200, sub_preview.text
+    sub_info = {row["kind"]: row for row in sub_preview.json()["informational"]}
+    assert "outside_counsel_submission" in sub_info
+    assert sub_info["outside_counsel_submission"]["blocking"] is False
+
+    # Before deletion, serialized task file exposes matter_attachment_id
+    with get_session_factory()() as session:
+        task_row = session.get(OutsideCounselTask, oc_task_id)
+        assert task_row is not None
+        before_records = serialize_oc_tasks(
+            session,
+            tasks=[task_row],
+            today=date(2026, 12, 14),
+            include_staged_files=True,
+        )
+        assert before_records[0].files[0].matter_attachment_id == sub_doc_id
+
+    # Delete the submitted document -> serialized task file masks matter_attachment_id to None
+    deleted = _delete(client, tenant["owner"], matter_id, sub_doc_id)
+    assert deleted.status_code == 200, deleted.text
+    with get_session_factory()() as session:
+        task_row = session.get(OutsideCounselTask, oc_task_id)
+        assert task_row is not None
+        after_records = serialize_oc_tasks(
+            session,
+            tasks=[task_row],
+            today=date(2026, 12, 14),
+            include_staged_files=True,
+        )
+        assert after_records[0].files[0].matter_attachment_id is None

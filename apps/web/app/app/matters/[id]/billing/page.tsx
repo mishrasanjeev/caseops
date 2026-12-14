@@ -863,7 +863,7 @@ export default function MatterBillingPage() {
                   <div>
                     <div className="text-sm text-[var(--color-ink)]">{entry.description}</div>
                     <div className="text-xs text-[var(--color-mute)]">
-                      {entry.work_date} · {entry.author_name ?? "Unknown"}
+                      {formatLegalDate(entry.work_date)} · {entry.author_name ?? "Unknown"}
                     </div>
                   </div>
                   <div className="text-right text-xs text-[var(--color-ink-2)]">

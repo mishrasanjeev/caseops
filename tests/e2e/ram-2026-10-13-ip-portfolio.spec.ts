@@ -430,11 +430,11 @@ for (const width of [1280, 393]) {
     expect(nativePreview.rows[0].normalized.class_numbers).toEqual([9, 36]);
     expect(nativePreview.rows[0].created_docket_id).toBeNull();
     await expect(page.getByRole("heading", { name: `Review ${nativeName}`, exact: true })).toBeVisible();
-    await expect(page.getByText("2035-03-31", { exact: true })).toBeVisible();
+    await expect(page.getByText("31-03-2035", { exact: true })).toBeVisible();
     await page.reload();
     await page.getByRole("button", { name: new RegExp(nativeName.replace(".xlsx", "\\.xlsx")) }).click();
     await expect(page.getByRole("heading", { name: `Review ${nativeName}`, exact: true })).toBeVisible();
-    await expect(page.getByText("2035-03-31", { exact: true })).toBeVisible();
+    await expect(page.getByText("31-03-2035", { exact: true })).toBeVisible();
     const retainedNative = await request.get(`${api.origin}/api/ip/imports/${nativePreview.job.id}`, { headers });
     expect(retainedNative.status()).toBe(200);
     expect((await retainedNative.json()).rows).toEqual(nativePreview.rows);
@@ -476,7 +476,7 @@ for (const width of [1280, 393]) {
     await expect(page.getByRole("link", { name: nativeMark, exact: true })).toBeVisible();
     const nativePortfolioRow = (width >= 768 ? page.getByRole("row") : page.getByRole("article"))
       .filter({ has: page.getByRole("link", { name: nativeMark, exact: true }) });
-    await expect(nativePortfolioRow.getByText("2035-03-31", { exact: true })).toBeVisible();
+    await expect(nativePortfolioRow.getByText("31-03-2035", { exact: true })).toBeVisible();
     await page.goto(`${web.origin}/app/ip/portfolio/imports`);
     await page.getByLabel("CSV or XLSX file").setInputFiles({
       name: `ip13-native-separate-${run}.xlsx`,

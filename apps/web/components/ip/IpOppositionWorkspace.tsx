@@ -23,6 +23,7 @@ import { IpOppositionSpecializedPaths } from "@/components/ip/IpOppositionSpecia
 import { IpPleadingWorkspace } from "@/components/ip/IpPleadingWorkspace";
 import { NiceClassPicker } from "@/components/ip/NiceClassPicker";
 import { ApiError, apiErrorMessage, apiValidationIssues } from "@/lib/api/config";
+import { formatLegalDateTime } from "@/lib/dates";
 import {
   createIpOppositionProceeding,
   fetchIpCoreRecords,
@@ -487,7 +488,7 @@ export function IpOppositionWorkspace({
               <div className="flex items-end"><Button className="w-full" type="submit" disabled={!canReview || !workspace.data.ready_for_stage_progression || transitionReason.trim().length < 5 || (transitionKind !== "normal" && (!transitionSourceRef.trim() || !transitionEvidence.trim() || !authorityRef.trim() || !authorizedConfirmation.trim())) || (toStage === "closed" && (!outcome.trim() || !outcomeDate || !transitionSourceRef.trim() || !transitionEvidence.trim() || !authorizedConfirmation.trim())) || transition.isPending}><ArrowRight className="h-4 w-4" /> Apply stage</Button></div>
             </form>
 
-            {workspace.data.stage_events.length ? <section className="border-t border-[var(--color-line)] pt-4"><h4 className="font-semibold">Stage history</h4><ol className="mt-2 space-y-2">{[...workspace.data.stage_events].reverse().map((event) => <li key={event.id} className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3 text-sm"><strong>{readable(event.before_phase ?? "intake")} → {readable(event.after_phase ?? event.resulting_stage ?? "recorded")}</strong><div className="break-words text-xs text-[var(--color-mute)]">{new Date(event.effective_at).toLocaleString()} · {event.reason}</div></li>)}</ol></section> : null}
+            {workspace.data.stage_events.length ? <section className="border-t border-[var(--color-line)] pt-4"><h4 className="font-semibold">Stage history</h4><ol className="mt-2 space-y-2">{[...workspace.data.stage_events].reverse().map((event) => <li key={event.id} className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-3 text-sm"><strong>{readable(event.before_phase ?? "intake")} → {readable(event.after_phase ?? event.resulting_stage ?? "recorded")}</strong><div className="break-words text-xs text-[var(--color-mute)]">{formatLegalDateTime(event.effective_at)} · {event.reason}</div></li>)}</ol></section> : null}
           </>
         ) : null}
       </CardContent>

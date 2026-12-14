@@ -59,7 +59,10 @@ export type IntelligentReview = {
   source_research_report_id: string;
   state: IntelligentReviewState;
   progress: number;
+  progress_pct?: number | null;
+  progress_message?: string | null;
   error_code: string | null;
+  failure_detail?: string | null;
   issue: string;
   relevant_facts: string[];
   applicable_provisions: IntelligentReviewAssertion[];

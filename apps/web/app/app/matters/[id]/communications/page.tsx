@@ -19,6 +19,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -388,6 +389,7 @@ export default function MatterCommunicationsPage() {
             return (
               <CommunicationTimelineRow
                 key={row.id}
+                matterId={matterId}
                 row={row}
                 canModify={canModifyRow}
                 onEdit={() => void startEditing(row)}
@@ -459,11 +461,13 @@ function TimelineFilterBar({
 }
 
 function CommunicationTimelineRow({
+  matterId,
   row,
   canModify,
   onEdit,
   onDelete,
 }: {
+  matterId: string;
   row: CommunicationTimelineItem;
   canModify: boolean;
   onEdit: () => void;
@@ -562,7 +566,13 @@ function CommunicationTimelineRow({
           {row.attachment ? (
             <div className="mt-3 rounded-md border border-[var(--color-line)] bg-[var(--color-line-1)]/40 px-3 py-2 text-xs text-[var(--color-ink-2)]">
               <Paperclip className="mr-1 inline h-3.5 w-3.5" aria-hidden />
-              <span className="font-medium">{row.attachment.filename}</span>
+              <Link
+                href={`/app/matters/${encodeURIComponent(matterId)}/documents/${encodeURIComponent(row.attachment.id)}/view`}
+                className="font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
+                data-testid={`comm-attachment-link-${row.attachment.id}`}
+              >
+                {row.attachment.filename}
+              </Link>
               {row.attachment.size_bytes !== null ? (
                 <span className="text-[var(--color-mute)]">
                   {" "}

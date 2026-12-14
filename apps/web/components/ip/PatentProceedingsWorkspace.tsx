@@ -20,6 +20,7 @@ import {
   type PatentProceeding, type PatentProceedingPreview, type PatentProceedingTransitionInput,
 } from "@/lib/api/ip-patent-proceedings";
 import { type PatentApplication } from "@/lib/api/ip-patents";
+import { formatLegalDate } from "@/lib/dates";
 
 const label = (value: string) => value.replaceAll("_", " ");
 const key = (id: string) => ["ip", "patent-proceedings", id];
@@ -77,7 +78,7 @@ export function PatentProceedingsWorkspace({ application, canWrite, onOpenDocume
       </div>
       <ol aria-label="Proceeding stage history" className="min-w-0 divide-y divide-line border-y border-line">
         {history.data?.events.map((event) => <li key={event.id} className="min-w-0 space-y-2 py-4">
-          <div className="flex min-w-0 flex-wrap justify-between gap-2"><h4 className="min-w-0 flex-1 basis-48 font-semibold capitalize">{label(event.after_stage)}</h4><time dateTime={event.effective_on} className="text-sm">{event.effective_on}</time></div>
+          <div className="flex min-w-0 flex-wrap justify-between gap-2"><h4 className="min-w-0 flex-1 basis-48 font-semibold capitalize">{label(event.after_stage)}</h4><time dateTime={event.effective_on} className="text-sm">{formatLegalDate(event.effective_on)}</time></div>
           <p className="break-words text-sm">{event.reason}</p>
           {event.outcome && <p className="break-words text-sm">{event.outcome}</p>}
           {event.impact?.required_acknowledgements.length ? <p className="text-sm">Source review acknowledged: {event.impact.required_acknowledgements.map(label).join(", ")}</p> : null}

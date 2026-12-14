@@ -3,16 +3,21 @@
  * with readable content and its pages, never a court profile error.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   fetchAuthorityDocumentView: vi.fn(),
+  saveBlob: vi.fn(),
   from: "/app/courts/delhi-hc" as string | null,
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
   fetchAuthorityDocumentView: mocks.fetchAuthorityDocumentView,
+}));
+vi.mock("@/lib/download", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/download")>()),
+  saveBlob: mocks.saveBlob,
 }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ authority_id: "auth-ashok" }),
@@ -92,6 +97,7 @@ function renderPage() {
 describe("Authority judgment viewer", () => {
   beforeEach(() => {
     mocks.fetchAuthorityDocumentView.mockReset();
+    mocks.saveBlob.mockReset();
     mocks.from = "/app/courts/delhi-hc";
   });
 
@@ -105,8 +111,17 @@ describe("Authority judgment viewer", () => {
     const details = screen.getByRole("complementary", { name: "Case details" });
     expect(within(details).getAllByText("Delhi High Court").length).toBeGreaterThan(0);
     expect(within(details).getByText("Hon'ble Mr. Justice Sachin Datta")).toBeInTheDocument();
-    expect(within(details).getByText("2023-02-14")).toBeInTheDocument();
+    expect(within(details).getByText("14-02-2023")).toBeInTheDocument();
+    expect(screen.getByText(/Decided 14-02-2023/)).toBeInTheDocument();
     expect(within(details).getByText("W.P.(C) 4521/2019")).toBeInTheDocument();
+
+    // AISH-02: downloaded .txt export also formats decision_date as DD-MM-YYYY.
+    fireEvent.click(screen.getByTestId("authority-viewer-download"));
+    expect(mocks.saveBlob).toHaveBeenCalledTimes(1);
+    const downloadedBlob = mocks.saveBlob.mock.calls[0][0] as Blob;
+    const exportedText = await downloadedBlob.text();
+    expect(exportedText).toContain("Decided 14-02-2023");
+    expect(exportedText).not.toContain("Decided 2023-02-14");
 
     const pages = screen.getAllByTestId("authority-viewer-page");
     expect(pages).toHaveLength(3);

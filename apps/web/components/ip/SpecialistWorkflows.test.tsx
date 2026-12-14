@@ -75,7 +75,7 @@ describe("Contract obligations and performance", () => {
     mount();
     const form = await fillPerformance();
     fireEvent.submit(form);
-    expect(await screen.findByText("2026-10-01 / completed")).toBeVisible();
+    expect(await screen.findByText("01-10-2026 / completed")).toBeVisible();
     expect(within(screen.getByRole("list", { name: "Performance evidence" })).getByText(receipt.account)).toBeVisible();
     expect(screen.queryByRole("form", { name: "Record contract performance" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -104,7 +104,7 @@ describe("Contract obligations and performance", () => {
     fireEvent.submit(await fillPerformance());
     expect(await screen.findByRole("alert")).toHaveTextContent("Contract source retired");
     expect(screen.getByLabelText("Performance evidence account")).toHaveValue(receipt.account);
-    expect(screen.getByText("2026-10-01 / open")).toBeVisible();
+    expect(screen.getByText("01-10-2026 / open")).toBeVisible();
     expect(screen.getByText("No performance evidence recorded.")).toBeVisible();
     expect(screen.queryByText("Performance evidence retained.")).not.toBeInTheDocument();
   });

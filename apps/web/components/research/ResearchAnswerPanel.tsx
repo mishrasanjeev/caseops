@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, Download, FileText, Save } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Copy, Download, FileText, Loader2, Save } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -156,12 +156,24 @@ export function ResearchAnswerStatus({
   // coming back shows the true elapsed time, not time since this mount.
   const elapsed = useElapsedSeconds(record.created_at, pending);
   if (pending) {
+    const activeStageIndex =
+      record.status === "queued" ? 0 : elapsed < 25 ? 1 : 2;
+    const stages = [
+      "Queued — starting analysis worker",
+      "Retrieving statutes and judgments",
+      "Drafting and verifying citations",
+    ] as const;
     return (
-      <div role="status" className="flex flex-col gap-1 text-sm text-[var(--color-ink-2)]" data-testid="research-answer-pending">
+      <div
+        role="status"
+        className="flex flex-col gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3.5 py-3 text-sm text-[var(--color-ink-2)]"
+        data-testid="research-answer-pending"
+      >
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="font-semibold text-[var(--color-ink)]" data-testid="research-answer-step">
+          <span className="inline-flex items-center gap-2 font-semibold text-[var(--color-ink)]" data-testid="research-answer-step">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--color-brand-700)]" aria-hidden />
             {record.status === "queued"
-              ? "Queued. Waiting to start the research run."
+              ? "Queued — starting analysis worker."
               : "Retrieving statutes and judgments, then drafting and verifying citations."}
           </span>
           {/* Hidden from assistive technology: inside role=status a per-second
@@ -170,6 +182,37 @@ export function ResearchAnswerStatus({
             {formatElapsed(elapsed)}
           </span>
         </p>
+        <ol
+          className="flex flex-wrap gap-x-4 gap-y-1 text-xs"
+          data-testid="research-answer-stages"
+        >
+          {stages.map((label, index) => {
+            const done = index < activeStageIndex;
+            const active = index === activeStageIndex;
+            return (
+              <li
+                key={label}
+                data-stage-state={done ? "done" : active ? "active" : "pending"}
+                className={`inline-flex items-center gap-1.5 ${
+                  active
+                    ? "font-medium text-[var(--color-ink)]"
+                    : done
+                      ? "text-[var(--color-success-700)]"
+                      : "text-[var(--color-mute-2)]"
+                }`}
+              >
+                {done ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                ) : active ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+                ) : (
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+                )}
+                <span>{label}</span>
+              </li>
+            );
+          })}
+        </ol>
         <p data-testid="research-answer-expectation">
           {elapsed > USUAL_SECONDS
             ? "Research answers usually take one to two minutes. This one is taking longer than usual; it will finish or report a failure here."

@@ -60,6 +60,7 @@ import {
 import { matterCaseIdentityGapMessage } from "@/lib/case-tracking-identity-gap";
 import { apiOrExternalHref } from "@/lib/safe-href";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
 // Bookmark search and paging run on the server (Nov 27 workbook, row 6): a
 // bookmark on a page the browser has not loaded is still found, and the count
@@ -765,7 +766,7 @@ function BookmarkRow({
   const tracking = bookmark.tracked_case;
   const refreshDisabled = busy || !tracking.manual_refresh_allowed;
   const formatTimestamp = (value: string | null) =>
-    value ? new Date(value).toLocaleString() : "Never";
+    value ? formatLegalDateTime(value) : "Never";
   const title = bookmark.name || bookmark.tracked_case.case_title;
   // A bookmark linked from a Matter is named after its code: show it once.
   const matterCode = bookmark.matter_code && bookmark.matter_code !== title ? bookmark.matter_code : null;
@@ -891,7 +892,7 @@ function UpdateRow({ update }: { update: CaseTrackingUpdateRecord }) {
         <p className="text-xs text-[var(--color-ink-2)]">{update.summary}</p>
       ) : null}
       <p className="text-xs text-[var(--color-mute)]">
-        {update.order_date ?? update.hearing_date ?? update.created_at}
+        {formatLegalDateTime(update.order_date ?? update.hearing_date ?? update.created_at)}
       </p>
     </div>
   );
@@ -918,7 +919,7 @@ function CaseSummary({
         {[court, status, stage].filter(Boolean).join(" / ") || "Provider-normalized case"}
       </p>
       {nextHearing ? (
-        <p className="text-xs text-[var(--color-ink-2)]">Next hearing: {nextHearing}</p>
+        <p className="text-xs text-[var(--color-ink-2)]">Next hearing: {formatLegalDate(nextHearing)}</p>
       ) : null}
     </div>
   );

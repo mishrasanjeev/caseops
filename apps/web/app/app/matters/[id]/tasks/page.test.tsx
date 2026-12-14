@@ -1,7 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { todayLocalDateInput } from "@/lib/dates";
+
+function offsetDateIso(daysOffset: number): string {
+  const [y, m, d] = todayLocalDateInput().split("-").map(Number);
+  const dt = new Date(y, m - 1, d + daysOffset);
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
 
 const {
   createMatterDeadlineMock,
@@ -232,7 +242,7 @@ describe("MatterTasksPage", () => {
       target: { value: "Prepare list of dates" },
     });
     fireEvent.change(screen.getAllByLabelText("Due")[0], {
-      target: { value: "2026-05-22" },
+      target: { value: "2028-05-22" },
     });
     fireEvent.change(screen.getByLabelText("Owner"), {
       target: { value: "mem-1" },
@@ -244,7 +254,7 @@ describe("MatterTasksPage", () => {
         "m-1",
         expect.objectContaining({
           title: "Prepare list of dates",
-          due_on: "2026-05-22",
+          due_on: "2028-05-22",
           owner_membership_id: "mem-1",
         }),
       ),
@@ -379,6 +389,179 @@ describe("MatterTasksPage", () => {
     await waitFor(() =>
       expect(deleteMatterTaskMock).toHaveBeenCalledWith("m-1", "task-1"),
     );
+  });
+
+  it("AISH-03 (BUG-003): blocks creating a task with a past due date and allows today or future dates", async () => {
+    const yesterdayIso = offsetDateIso(-1);
+    const todayIso = todayLocalDateInput();
+    const tomorrowIso = offsetDateIso(1);
+
+    render(withClient(<MatterTasksPage />));
+    const titleInput = await screen.findByPlaceholderText("Prepare reply affidavit");
+    const dueInput = screen.getAllByLabelText("Due")[0];
+    expect(dueInput).toHaveAttribute("min", todayIso);
+
+    // Past due date is blocked with inline alert and zero API call.
+    fireEvent.change(titleInput, { target: { value: "File overdue brief" } });
+    fireEvent.change(dueInput, { target: { value: yesterdayIso } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Task due date cannot be in the past. Choose today or a future date.",
+    );
+    expect(createMatterTaskMock).not.toHaveBeenCalled();
+
+    // Today's date is allowed.
+    fireEvent.change(dueInput, { target: { value: todayIso } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
+    await waitFor(() =>
+      expect(createMatterTaskMock).toHaveBeenCalledWith(
+        "m-1",
+        expect.objectContaining({ title: "File overdue brief", due_on: todayIso }),
+      ),
+    );
+
+    // Future date is also allowed.
+    fireEvent.change(titleInput, { target: { value: "Prepare compilation" } });
+    fireEvent.change(dueInput, { target: { value: tomorrowIso } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
+    await waitFor(() =>
+      expect(createMatterTaskMock).toHaveBeenCalledWith(
+        "m-1",
+        expect.objectContaining({ title: "Prepare compilation", due_on: tomorrowIso }),
+      ),
+    );
+  });
+
+  it("AISH-03 (BUG-003): allows editing an existing overdue task when due date is unchanged, but blocks changing to another past date", async () => {
+    const pastIso = offsetDateIso(-5);
+    const otherPastIso = offsetDateIso(-2);
+    listManagedMatterTasksMock.mockResolvedValue({
+      matter_id: "m-1",
+      tasks: [
+        {
+          ...TASKS.tasks[0],
+          due_on: pastIso,
+        },
+      ],
+    });
+
+    render(withClient(<MatterTasksPage />));
+    await screen.findByText("Draft rejoinder");
+
+    fireEvent.click(screen.getByTestId("matter-task-edit-task-1"));
+    const dialog = await screen.findByTestId("edit-task-dialog");
+
+    // Changing due date to another past date is blocked inline.
+    fireEvent.change(within(dialog).getByTestId("edit-task-due"), {
+      target: { value: otherPastIso },
+    });
+    fireEvent.click(within(dialog).getByTestId("edit-task-submit"));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Task due date cannot be in the past. Choose today or a future date.",
+    );
+    expect(manageMatterTaskMock).not.toHaveBeenCalled();
+
+    // Leaving the original overdue date unchanged allows editing title/priority.
+    fireEvent.change(within(dialog).getByTestId("edit-task-due"), {
+      target: { value: pastIso },
+    });
+    fireEvent.change(within(dialog).getByTestId("edit-task-title"), {
+      target: { value: "Draft revised rejoinder" },
+    });
+    fireEvent.click(within(dialog).getByTestId("edit-task-submit"));
+    await waitFor(() =>
+      expect(manageMatterTaskMock).toHaveBeenCalledWith(
+        "m-1",
+        "task-1",
+        expect.objectContaining({ title: "Draft revised rejoinder", due_on: pastIso }),
+      ),
+    );
+  });
+
+  it("AISH-04 (BUG-004): displays automatic Admin reassignment status on overdue incomplete tasks and hides it on completed tasks", async () => {
+    const pastIso = offsetDateIso(-3);
+    listCurrentCompanyUsersMock.mockResolvedValue({
+      company_id: "c-1",
+      company_slug: "firm",
+      users: [
+        {
+          membership_id: "mem-1",
+          role: "member",
+          membership_active: true,
+          user_id: "u-1",
+          email: "aditi@example.com",
+          full_name: "Aditi Associate",
+          user_active: true,
+          created_at: "2026-01-01T00:00:00Z",
+        },
+        {
+          membership_id: "mem-admin",
+          role: "admin",
+          membership_active: true,
+          user_id: "u-admin",
+          email: "admin@example.com",
+          full_name: "Meera Admin",
+          user_active: true,
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    listManagedMatterTasksMock.mockResolvedValue({
+      matter_id: "m-1",
+      tasks: [
+        {
+          ...TASKS.tasks[0],
+          id: "task-overdue-admin",
+          title: "Overdue admin task",
+          due_on: pastIso,
+          status: "todo",
+          owner_membership_id: "mem-admin",
+          owner_name: "Meera Admin",
+        },
+        {
+          ...TASKS.tasks[0],
+          id: "task-overdue-escalated",
+          title: "Overdue escalated task",
+          due_on: pastIso,
+          status: "in_progress",
+          owner_membership_id: "mem-1",
+          owner_name: "Aditi Associate",
+        },
+        {
+          ...TASKS.tasks[0],
+          id: "task-completed-past",
+          title: "Completed past task",
+          due_on: pastIso,
+          status: "completed",
+          owner_membership_id: "mem-admin",
+          owner_name: "Meera Admin",
+          completed_at: "2026-05-16T01:00:00Z",
+        },
+      ],
+    });
+
+    render(withClient(<MatterTasksPage />));
+
+    const adminBanner = await screen.findByTestId("matter-task-due-reassigned-task-overdue-admin");
+    await waitFor(() =>
+      expect(adminBanner).toHaveTextContent(
+        "Overdue — automatically reassigned to Admin (Meera Admin). Extend due date to reassign.",
+      ),
+    );
+    expect(screen.queryByTestId("matter-task-reassign-task-overdue-admin")).toBeNull();
+
+    const escalatedBanner = screen.getByTestId("matter-task-due-reassigned-task-overdue-escalated");
+    expect(escalatedBanner).toHaveTextContent(
+      "Overdue — escalated to Admin. Extend due date to reassign.",
+    );
+    expect(screen.queryByTestId("matter-task-reassign-task-overdue-escalated")).toBeNull();
+
+    // Completed task stays untouched — no auto-reassignment or escalation status.
+    expect(screen.getByTestId("matter-task-task-completed-past")).toBeInTheDocument();
+    expect(screen.queryByTestId("matter-task-due-reassigned-task-completed-past")).toBeNull();
+    expect(screen.queryByTestId("matter-task-reassign-task-completed-past")).toBeNull();
   });
 });
 

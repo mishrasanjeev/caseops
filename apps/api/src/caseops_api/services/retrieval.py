@@ -19,7 +19,7 @@ _LEGAL_ABBREVIATION_RE = re.compile(
     re.IGNORECASE,
 )
 _ABBREV_PLACEHOLDER = "\u0007"
-_CLEAN_PUNCTUATION = frozenset(".,;:()-'/&%—–₹।॥،؛؟’‘“”")
+_CLEAN_PUNCTUATION = frozenset(".,;:()-'/&%—–₹।॥،؛؟’‘“”[]\"§¶\u0970")
 STOPWORDS = {
     "a",
     "an",
@@ -91,6 +91,7 @@ class RetrievalResult:
     snippet: str
     score: int
     matched_terms: list[str]
+    cross_lingual_vector_hit: bool = False
 
 
 # Hybrid scoring weight: alpha is the weight on the lexical score. A value
@@ -99,6 +100,10 @@ class RetrievalResult:
 # authority, keyword hits prove the link).
 HYBRID_LEXICAL_WEIGHT = 0.4
 HYBRID_VECTOR_WEIGHT = 1.0 - HYBRID_LEXICAL_WEIGHT
+# Minimum embedding cosine similarity required for a zero-lexical-overlap
+# cross-lingual hit (e.g. English query against a Hindi/Tamil judgment) to
+# survive candidate ranking.
+CROSS_LINGUAL_VECTOR_MIN_SIMILARITY = 0.35
 
 
 @dataclass(slots=True)
@@ -150,7 +155,24 @@ def rank_candidates(
                 if _stem(term) in candidate.unique_stems or term in candidate.attachment_tokens
             }
         )
-        if not exact_hits and not semantic_hits:
+        raw_vector_similarity: float | None = None
+        if candidate.candidate.vector_similarity is not None:
+            raw_vector_similarity = float(candidate.candidate.vector_similarity)
+        elif query_vector is not None and candidate.candidate.embedding is not None:
+            raw_vector_similarity = _cosine(query_vector, candidate.candidate.embedding)
+
+        vector_component = (
+            max(raw_vector_similarity, 0.0) * 240
+            if raw_vector_similarity is not None
+            else 0.0
+        )
+        cross_lingual_vector_hit = (
+            not exact_hits
+            and not semantic_hits
+            and raw_vector_similarity is not None
+            and raw_vector_similarity >= CROSS_LINGUAL_VECTOR_MIN_SIMILARITY
+        )
+        if not exact_hits and not semantic_hits and not cross_lingual_vector_hit:
             continue
 
         exact_overlap = sum(candidate.raw_token_counts[token] for token in exact_hits)
@@ -185,12 +207,6 @@ def rank_candidates(
 
         # Hybrid blend: cosine similarity is mapped into the same rough scale
         # as the lexical score (max ~250) so the blend is meaningful.
-        vector_component = 0.0
-        if candidate.candidate.vector_similarity is not None:
-            vector_component = max(candidate.candidate.vector_similarity, 0.0) * 240
-        elif query_vector is not None and candidate.candidate.embedding is not None:
-            vector_component = _cosine(query_vector, candidate.candidate.embedding) * 240
-
         if vector_component > 0:
             score = (HYBRID_LEXICAL_WEIGHT * lexical_score) + (
                 HYBRID_VECTOR_WEIGHT * vector_component
@@ -208,18 +224,25 @@ def rank_candidates(
             continue
 
         matched_terms = list(dict.fromkeys([*exact_hits, *semantic_hits]))
+        snippet_source = candidate.candidate.snippet_text or candidate.candidate.content
+        snippet = (
+            _leading_readable_snippet(snippet_source)
+            if cross_lingual_vector_hit
+            else _best_snippet(
+                snippet_source,
+                query_tokens=query_tokens,
+                semantic_terms=semantic_hits,
+            )
+        )
         results.append(
             RetrievalResult(
                 attachment_id=candidate.candidate.attachment_id,
                 attachment_name=candidate.candidate.attachment_name,
                 content=candidate.candidate.content,
-                snippet=_best_snippet(
-                    candidate.candidate.snippet_text or candidate.candidate.content,
-                    query_tokens=query_tokens,
-                    semantic_terms=semantic_hits,
-                ),
+                snippet=snippet,
                 score=max(int(round(score)), 1),
                 matched_terms=matched_terms[:8],
+                cross_lingual_vector_hit=cross_lingual_vector_hit,
             )
         )
 
@@ -250,6 +273,8 @@ def _prepare_candidate(candidate: RetrievalCandidate) -> _PreparedCandidate:
 
 
 def _is_word_char(ch: str) -> bool:
+    if ch in ("\u200c", "\u200d", "\u0970"):
+        return True
     cat = unicodedata.category(ch)
     return cat[0] == "L" or cat in ("Mn", "Mc", "Nd")
 
@@ -298,6 +323,13 @@ def is_low_quality_ocr_text(text: str | None) -> bool:
     compact = " ".join(text.split())
     if len(compact) < 40:
         return False
+
+    # Raw JSON metadata lines (e.g. sections_cited_json arrays) are not readable prose.
+    if (
+        (compact.startswith('["') and compact.endswith('"]'))
+        or (compact.startswith('{"') and compact.endswith('"}'))
+    ):
+        return True
 
     replacement_chars = compact.count("\ufffd")
     if replacement_chars / len(compact) > 0.02:
@@ -523,6 +555,26 @@ def _split_sentences(content: str) -> list[str]:
         if restored:
             sentences.append(restored)
     return sentences
+
+
+def _leading_readable_snippet(content: str, *, max_chars: int = 550) -> str:
+    """Return a clean leading paragraph/summary for cross-lingual vector hits."""
+    segments = _split_sentences(content)
+    clean = [
+        seg
+        for seg in segments
+        if seg and not seg.startswith(("[", "{")) and not is_low_quality_ocr_text(seg)
+    ]
+    if not clean:
+        return _preview(content, limit=max_chars)
+    parts = [clean[0]]
+    total = len(clean[0])
+    for seg in clean[1:3]:
+        if total + 1 + len(seg) > max_chars:
+            break
+        parts.append(seg)
+        total += 1 + len(seg)
+    return _preview(" ".join(parts), limit=max_chars)
 
 
 def _best_snippet(

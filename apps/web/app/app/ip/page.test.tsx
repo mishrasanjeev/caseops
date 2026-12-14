@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IpWorkspaceConfiguration, IpWorkspaceReadiness } from "@/lib/api/endpoints";
 import { providerAdapterContractRecord } from "@/lib/api/schemas";
+import { isoToDisplayDate } from "@/lib/dates";
 
 const routerReplaceMock = vi.hoisted(() => vi.fn());
 
@@ -1453,8 +1454,8 @@ describe("IpDocketPage", () => {
       expect(input).toHaveClass("w-full", "min-w-0", "max-w-full", "sm:w-52", "sm:shrink-0");
       expect(input).not.toHaveClass("sm:w-auto");
     }
-    expect(rescheduleDate).toHaveAttribute("type", "date");
-    expect(rescheduleDate).toHaveValue(hearing.hearing_on);
+    expect(rescheduleDate).toHaveAttribute("data-date-input", "date");
+    expect(rescheduleDate).toHaveValue(isoToDisplayDate(hearing.hearing_on));
     expect(publishedTime).toHaveAttribute("type", "time");
     expect(publishedTime).toHaveValue("");
 
@@ -1463,7 +1464,7 @@ describe("IpDocketPage", () => {
     });
     expect(confirm).toBeDisabled();
     fireEvent.change(rescheduleDate, { target: { value: rescheduledDate } });
-    expect(rescheduleDate).toHaveValue(rescheduledDate);
+    expect(rescheduleDate).toHaveValue(isoToDisplayDate(rescheduledDate));
     fireEvent.click(within(workflow).getByRole("button", { name: "Reschedule" }));
     await waitFor(() => expect(updateIpSharedHearingMock).toHaveBeenNthCalledWith(1, {
       docketId: "ip-1", hearingId: "hearing-1", hearingOn: rescheduledDate,
@@ -1494,7 +1495,7 @@ describe("IpDocketPage", () => {
     expect(savedHearing).toHaveTextContent(`${rescheduledDate} · 14:30:00 · Asia/Kolkata`);
     expect(within(workflow).queryByLabelText("Published time for Opposition hearing")).toBeNull();
     fireEvent.change(rescheduleDate, { target: { value: exactRescheduledDate } });
-    expect(rescheduleDate).toHaveValue(exactRescheduledDate);
+    expect(rescheduleDate).toHaveValue(isoToDisplayDate(exactRescheduledDate));
     fireEvent.click(within(workflow).getByRole("button", { name: "Reschedule" }));
     await waitFor(() => expect(updateIpSharedHearingMock).toHaveBeenNthCalledWith(3, {
       docketId: "ip-1", hearingId: "hearing-1", hearingOn: exactRescheduledDate,

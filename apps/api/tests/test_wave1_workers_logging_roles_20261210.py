@@ -781,6 +781,11 @@ def test_send_hearing_reminders_isolates_stage_failures_and_configures_logging(
     )
     monkeypatch.setattr(
         send_hearing_reminders,
+        "reconcile_all_overdue_tasks",
+        lambda _session, *, limit: calls.append("overdue_tasks") or 0,
+    )
+    monkeypatch.setattr(
+        send_hearing_reminders,
         "drain_notification_delivery_intents",
         lambda _session, *, limit: calls.append("durable_intents") or {"examined": 3},
     )
@@ -800,6 +805,7 @@ def test_send_hearing_reminders_isolates_stage_failures_and_configures_logging(
     assert calls == [
         "configure_logging",
         "reminders",
+        "overdue_tasks",
         "durable_intents",
         "demo_retention",
         "demo_notifications",

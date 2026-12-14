@@ -204,7 +204,7 @@ describe("IpPortfolioImportsPage", () => {
     await user.click(await screen.findByRole("button", { name: /trademarks.csv/i }));
     await user.click(await screen.findByRole("button", { name: "Edit source renewal date" }));
     expect(await screen.findByRole("dialog", { name: "Correct source renewal date" })).toBeVisible();
-    expect(screen.getByLabelText("Renewal due date")).toHaveValue("2029-03-31");
+    expect(screen.getByLabelText("Renewal due date")).toHaveValue("31-03-2029");
     if (newDue) fireEvent.change(screen.getByLabelText("Renewal due date"), { target: { value: newDue } });
     else await user.click(screen.getByRole("button", { name: "Clear date" }));
     expect(screen.getByRole("button", { name: "Save source date" })).toBeDisabled();
@@ -213,7 +213,7 @@ describe("IpPortfolioImportsPage", () => {
     await waitFor(() => expect(updateDateMock).toHaveBeenCalledWith({ docketId: "docket-1",
       expectedCurrentVersion: 7, renewalDueDate: newDue, reason: "Source date corrected" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByText("2029-03-31", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("31-03-2029", { exact: true })).toBeInTheDocument();
   });
 
   it("recovers a retained creator claim without browser storage or exposing its key", async () => {

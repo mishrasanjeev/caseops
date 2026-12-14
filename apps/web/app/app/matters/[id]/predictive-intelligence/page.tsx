@@ -176,12 +176,11 @@ function PredictiveIntelligenceView({
             </div>
             <div className="flex flex-col items-stretch gap-3 sm:items-end">
               <div className="flex flex-wrap items-center justify-end gap-2">
-                <span
-                  className="font-mono text-[11px] text-[var(--color-mute)]"
-                  data-testid="predictive-run-id"
-                >
-                  Run {data.run_id}
-                </span>
+                {data.generated_at ? (
+                  <span className="text-xs text-[var(--color-mute)]">
+                    Updated {formatLegalDateTime(data.generated_at)}
+                  </span>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
@@ -347,7 +346,7 @@ function CalibratedSignalRow({
         <div className="font-semibold text-[var(--color-ink)]">{signal.label}</div>
         <div className="mt-1 text-[var(--color-mute)]">
           {signal.aggregate_snapshot_id
-            ? `Snapshot ${signal.aggregate_snapshot_id}`
+            ? "Aggregate snapshot linked"
             : "No aggregate snapshot"}
         </div>
         {signal.missing_data.length > 0 ? (
@@ -1091,9 +1090,5 @@ function titleCase(value: string): string {
 }
 
 function formatDate(value: string): string {
-  return formatLegalDate(value, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatLegalDate(value);
 }

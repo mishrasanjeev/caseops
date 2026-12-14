@@ -6450,6 +6450,47 @@ class PortalPublicationTarget(Base):
     )
 
 
+class UserMatterRecentView(Base):
+    """Per-membership most recent open/edit timestamp for each matter (AISH-01)."""
+
+    __tablename__ = "user_matter_recent_views"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_user_matter_recent_views_matter_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_user_matter_recent_views_membership_company",
+            ondelete="CASCADE",
+        ),
+        Index(
+            "ix_user_matter_recent_views_lookup",
+            "company_id",
+            "membership_id",
+            "last_opened_at",
+            "matter_id",
+        ),
+        Index(
+            "ix_user_matter_recent_views_matter_company",
+            "matter_id",
+            "company_id",
+        ),
+    )
+
+    company_id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    membership_id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    matter_id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    last_opened_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+
+
 __all__ = [
     "AffidavitIntelligenceRun",
     "AffidavitQuestion",
@@ -6529,4 +6570,5 @@ __all__ = [
     "TrackedCaseProviderOperation",
     "TrackedCaseProviderSnapshot",
     "TrackedCaseUpdate",
+    "UserMatterRecentView",
 ]

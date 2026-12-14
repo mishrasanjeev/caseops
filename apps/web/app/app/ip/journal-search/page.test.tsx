@@ -122,7 +122,7 @@ describe("IP journal search", () => {
     );
     expect(row).toHaveTextContent("matched on application number 202611990001");
     expect(within(row).getByText("Application published")).toBeVisible();
-    expect(row).toHaveTextContent("48/2026, 27 Nov 2026, page 152563");
+    expect(row).toHaveTextContent("48/2026, 27-11-2026, page 152563");
     expect(matchesMock).toHaveBeenCalledWith("patent", 0, expect.anything());
 
     // Switching to designs asks again; an empty answer says what was compared.
@@ -169,15 +169,15 @@ describe("IP journal search", () => {
     });
     // What the archive covers is stated with the results.
     expect(await screen.findByTestId("journal-coverage")).toHaveTextContent(
-      "Searches Patent and Design Journal issues dated 20 Nov 2026 to 27 Nov 2026. 2 journal files are still waiting to be read.",
+      "Searches Patent and Design Journal issues dated 20-11-2026 to 27-11-2026. 2 journal files are still waiting to be read.",
     );
 
     const grant = screen.getByTestId("journal-result-notice-1");
     expect(within(grant).getByText("Patent granted")).toBeVisible();
     expect(grant).toHaveTextContent("Patent 699001");
     expect(grant).toHaveTextContent("Application 201911990021");
-    expect(grant).toHaveTextContent("Grant published27 Nov 2026");
-    expect(grant).toHaveTextContent("48/2026, 27 Nov 2026, page 155237 (PDF page 325)");
+    expect(grant).toHaveTextContent("Grant published27-11-2026");
+    expect(grant).toHaveTextContent("48/2026, 27-11-2026, page 155237 (PDF page 325)");
     const link = within(grant).getByRole("link", { name: "Open the journal file on IP India" });
     expect(link).toHaveAttribute("href", `${SOURCE_URL}#page=325`);
     expect(link).toHaveAttribute("rel", "noopener noreferrer");

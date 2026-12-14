@@ -73,6 +73,8 @@ interface PDFViewerProps {
   file?: Blob;
   /** Optional filename for the download button. */
   filename?: string;
+  /** Whether to show Open original / Download links in the toolbar. Defaults to true. */
+  allowDownload?: boolean;
   className?: string;
   /** Sprint Q10 — annotations to render as overlays on each page. */
   annotations?: PDFAnnotation[];
@@ -88,6 +90,7 @@ export function PDFViewer({
   url,
   file,
   filename,
+  allowDownload = true,
   className,
   annotations = [],
   page: controlledPage,
@@ -269,7 +272,7 @@ export function PDFViewer({
             Next
           </Button>
         </form>
-        {filename ? (
+        {filename && allowDownload ? (
           <>
             <a
               href={url}
@@ -302,7 +305,9 @@ export function PDFViewer({
           loading={<p className="text-sm text-[var(--color-mute)]">Loading PDF…</p>}
           error={
             <p className="text-sm text-red-600">
-              Could not load the PDF. Try the direct download above.
+              {allowDownload
+                ? "Could not load the PDF. Try the direct download above."
+                : "Could not load the PDF preview."}
             </p>
           }
         >

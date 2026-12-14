@@ -314,9 +314,7 @@ function humanize(value: string): string {
 }
 
 function formatDate(value: string | null): string {
-  return value
-    ? formatLegalDate(value, { day: "2-digit", month: "short", year: "numeric" })
-    : "Not set";
+  return value ? formatLegalDate(value) : "Not set";
 }
 
 function noticeDate(notice: NoticeRecord): string | null {
@@ -423,7 +421,12 @@ function NoticeFormDialog({
     const unparsable = new Set(unparsableDates);
     for (const [inputId, keys] of Object.entries(REGISTER_FIELD_KEY_BY_INPUT)) {
       const input = document.getElementById(inputId) as HTMLInputElement | null;
-      if (input?.type === "date" && input.validity?.badInput) keys.forEach((key) => unparsable.add(key));
+      if (
+        (input?.type === "date" || input?.dataset?.dateInput === "date") &&
+        (input.validity?.badInput || input.dataset?.badDate === "true")
+      ) {
+        keys.forEach((key) => unparsable.add(key));
+      }
     }
     const found = validateNoticeDraft(ruleInput(draft, unparsable));
     for (const key of Object.keys(found) as NoticeFieldKey[]) {
@@ -503,7 +506,7 @@ function NoticeFormDialog({
               setUnparsableDates((current) => {
                 const next = new Set(current);
                 for (const fieldKey of keys) {
-                  if (input.validity?.badInput) next.add(fieldKey);
+                  if (input.validity?.badInput || input.dataset?.badDate === "true") next.add(fieldKey);
                   else next.delete(fieldKey);
                 }
                 return next;

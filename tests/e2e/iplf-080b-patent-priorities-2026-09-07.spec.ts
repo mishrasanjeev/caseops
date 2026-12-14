@@ -143,7 +143,7 @@ for (const width of [393, 768, 1280]) {
     await cycle.getByLabel("Relationship change reason", { exact: true }).fill("This reverse relationship must not form a cycle.");
     await cycle.getByRole("button", { name: "Save relationship", exact: true }).click();
     await expect(cycle.getByRole("alert")).toContainText("cycle");
-    await expect(cycle.getByLabel("Recorded priority date", { exact: true })).toHaveValue("2026-09-05");
+    await expect(cycle.getByLabel("Recorded priority date", { exact: true })).toHaveValue("05-09-2026");
     await cycle.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.getByRole("tab", { name: "Lifecycle", exact: true }).click();
     await page.getByLabel("Effective date and time", { exact: true }).fill("2026-09-07T10:00");
@@ -179,7 +179,7 @@ for (const width of [393, 768, 1280]) {
     await page.getByRole("button", { name: "Correct relationship", exact: true }).click();
     const correction = page.getByRole("form", { name: "Correct patent relationship", exact: true });
     await expect(correction.getByLabel("Parent application", { exact: true })).toHaveValue(parent.id);
-    await expect(correction.getByLabel("Recorded priority date", { exact: true })).toHaveValue("2026-09-05");
+    await expect(correction.getByLabel("Recorded priority date", { exact: true })).toHaveValue("05-09-2026");
     await correction.getByLabel("Relationship source version", { exact: true }).selectOption(correctedSource.document_version_id);
     await correction.getByLabel("Relationship change reason", { exact: true }).fill("Correct the evidence explanation without changing the closed parent.");
     await assertPatentControlsFit(page);

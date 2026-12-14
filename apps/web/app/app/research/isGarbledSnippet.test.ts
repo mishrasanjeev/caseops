@@ -94,4 +94,22 @@ describe("isGarbledSnippet", () => {
   test("anchor sample (Ram 2026-04-27 prod) is flagged", () => {
     expect(isGarbledSnippet(GARBLED_REAL[0])).toBe(true);
   });
+
+  test("AISH-09: admits valid Indic legal snippets with ZWJ/ZWNJ, Devanagari abbreviation sign, brackets, and quotes", () => {
+    const indicSamples = [
+      // Hindi with Devanagari abbreviation sign ॰ (\u0970), brackets, and quotes
+      'माननीय उच्च न्यायालय [2024] क्र॰ 125/2024 दि॰ 14-02-2024 में "कर्मचारी की बिना पूर्व नोटिस बर्खास्तगी" को अवैध घोषित किया गया।',
+      // Marathi with eyelash-ra ZWJ (\u200d) and Devanagari abbreviation sign ॰
+      "माननीय उच्च न्यायालय मुंबई क्र\u0970 ४५/२०२४ मध्ये अर्जा\u200dवर सुनावणी करून अंतरिम स्थगिती आदेश कायम ठेवण्यात आला आहे.",
+      // Malayalam with chillu ZWJ (\u200d) sequences
+      "ഹൈക്കോടതി [2025] ഉത്തരവ് പ്രകാരം ഹർജിക്കാരൻ\u200d സമർപ്പിച്ച അപേക്ഷ\u200cയിൽ ഇടക്കാല സ്റ്റേ അനുവദിച്ചു.",
+      // Tamil judgment snippet with quotes and brackets
+      'உயர் நீதிமன்றம் [2024] வழக்கில் "இயற்கை நீதி கோட்பாடுகள்" மீறப்பட்டதாக தீர்ப்பளித்தது.',
+      // Bengali judgment snippet with ZWNJ/ZWJ
+      "মাননীয় উচ্চ আদালত [2024] মামলায় র‍\u200d্যাব এবং পুলিশের প্রতিবেদন পর্যালোচনা করে জামিন মঞ্জুর করেন।",
+    ];
+    for (const sample of indicSamples) {
+      expect(isGarbledSnippet(sample), sample).toBe(false);
+    }
+  });
 });

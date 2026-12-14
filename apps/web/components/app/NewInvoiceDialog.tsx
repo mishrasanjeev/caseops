@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -32,8 +32,8 @@ const schema = z.object({
     .regex(/^[A-Za-z0-9\-_/]+$/, "Letters, digits, hyphen, underscore, slash only.")
     .optional()
     .or(z.literal("")),
-  issued_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD."),
-  due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD.").optional().or(z.literal("")),
+  issued_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "DD-MM-YYYY."),
+  due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "DD-MM-YYYY.").optional().or(z.literal("")),
   client_name: z.string().max(255).optional(),
   client_billing_address: z.string().max(4000).optional(),
   client_gstin: z.string().max(32).optional(),
@@ -198,10 +198,20 @@ export function NewInvoiceDialog({ matterId }: { matterId: string }) {
               label="Invoice date"
               error={form.formState.errors.issued_on?.message}
             >
-              <Input
-                id="issued-on"
-                type="date"
-                {...form.register("issued_on")}
+              <Controller
+                control={form.control}
+                name="issued_on"
+                render={({ field }) => (
+                  <Input
+                    id="issued-on"
+                    type="date"
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                  />
+                )}
               />
             </FormField>
             <FormField
@@ -209,7 +219,21 @@ export function NewInvoiceDialog({ matterId }: { matterId: string }) {
               label="Due on (optional)"
               error={form.formState.errors.due_on?.message}
             >
-              <Input id="due-on" type="date" {...form.register("due_on")} />
+              <Controller
+                control={form.control}
+                name="due_on"
+                render={({ field }) => (
+                  <Input
+                    id="due-on"
+                    type="date"
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                  />
+                )}
+              />
             </FormField>
           </div>
 

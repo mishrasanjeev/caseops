@@ -39,6 +39,7 @@ import type { MarginSimulationRecord, ProviderCostProfileRecord } from "@/lib/ap
 import { formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 const costCategories: ProviderCostProfileInput["category"][] = [
   "case_refresh",
@@ -195,7 +196,7 @@ function SimulationList({ simulations }: { simulations: MarginSimulationRecord[]
                 {simulation.scenario_name ?? "Margin simulation"}
               </div>
               <div className="text-xs text-[var(--color-mute)]">
-                {new Date(simulation.created_at).toLocaleString()}
+                {formatLegalDateTime(simulation.created_at)}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">

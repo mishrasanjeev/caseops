@@ -33,6 +33,7 @@ from caseops_api.services.assignment_memberships import (
     lock_company_memberships_for_assignment,
     require_locked_membership_capability,
 )
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.ip_coverage_read import _TERMINAL_DOCKET_STATUSES
 from caseops_api.services.ip_docket_access import _docket_or_404
 from caseops_api.services.ip_domain_policy import TRADEMARK_RECORD_TYPES
@@ -630,7 +631,8 @@ def occurrence_body(session, *, occurrence, version, docket, now, timezone, _bat
     return (
         f"{label}; application {str(number or 'not recorded')[:65]}; "
         f"classes {classes or 'not recorded'}. "
-        f"{urgency}. Source date {occurrence.due_on.isoformat()} (not a verified legal deadline). "
+        f"{urgency}. Source date {format_display_date(occurrence.due_on)} "
+        "(not a verified legal deadline). "
         f"/app/ip?docket={docket.id}"
     )
 

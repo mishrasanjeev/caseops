@@ -17,6 +17,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDate } from "@/lib/dates";
 import {
   createIpSharedHearing,
   fetchIpDeadlineWorkspace,
@@ -186,7 +187,7 @@ export function IpOppositionSharedWorkflow({
     .filter((event) => event.payload_json.action_kind === "order_recorded")
     .map((event) => ({
       value: event.id,
-      label: `${event.source_reference ?? "Opposition order"} - ${new Date(event.effective_at).toLocaleDateString()}`,
+      label: `${event.source_reference ?? "Opposition order"} - ${formatLegalDate(event.effective_at)}`,
     }));
   const appealProceedings = workflow.data?.appeal_proceedings ?? [];
   const appealProceedingOptions: ExplainedOption[] = appealProceedings.map((row) => ({
@@ -478,7 +479,7 @@ export function IpOppositionSharedWorkflow({
         </Button>
       </form>
 
-      {workflow.data.shared_actions.length ? <section className="border-t border-[var(--color-line)] pt-4"><h5 className="font-semibold">Shared event history</h5><ol className="mt-2 space-y-2">{[...workflow.data.shared_actions].reverse().map((event) => <li key={event.id} className="grid min-w-0 gap-1 rounded-md bg-[var(--color-bg-2)] p-3 text-sm md:grid-cols-[1fr_auto]"><div><strong>{readable(String(event.payload_json.action_kind ?? event.event_kind))}</strong><p className="break-words text-xs text-[var(--color-mute)]">{event.reason}</p></div><time className="text-xs text-[var(--color-mute)]">{new Date(event.effective_at).toLocaleDateString()}</time></li>)}</ol></section> : null}
+      {workflow.data.shared_actions.length ? <section className="border-t border-[var(--color-line)] pt-4"><h5 className="font-semibold">Shared event history</h5><ol className="mt-2 space-y-2">{[...workflow.data.shared_actions].reverse().map((event) => <li key={event.id} className="grid min-w-0 gap-1 rounded-md bg-[var(--color-bg-2)] p-3 text-sm md:grid-cols-[1fr_auto]"><div><strong>{readable(String(event.payload_json.action_kind ?? event.event_kind))}</strong><p className="break-words text-xs text-[var(--color-mute)]">{event.reason}</p></div><time className="text-xs text-[var(--color-mute)]">{formatLegalDate(event.effective_at)}</time></li>)}</ol></section> : null}
     </section>
   );
 }

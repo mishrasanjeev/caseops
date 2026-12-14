@@ -8,6 +8,7 @@ verified Matter and Workspace records while leaving unavailable fields blank.
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -37,6 +38,7 @@ from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.drafting_data_extraction import reviewed_fields_for_prompt
 from caseops_api.services.field_validation import (
     validate_address_text,
+    validate_ip_identifier,
     validate_meaningful_text,
     validate_person_or_org_name,
 )
@@ -664,25 +666,42 @@ def _infer_field_value(
     client_on_defense = _client_plays_respondent_side(ctx, schema)
     template_slug = schema.template_type.lower()
 
-    # Never prefill explicit transaction selector or unrecorded personal attributes.
-    if name in {
-        "instrument_type",
-        "deponent_age",
-        "deponent_occupation",
-        "counsel_enrollment_number",
-        "senior_advocate_name",
-    }:
+    # Never prefill explicit transaction selector under any circumstance.
+    if name == "instrument_type":
         return None
 
-    # 1. Exact confirmed extraction match (highest precision for FIR / PS / extracted parties).
+    # 1. Exact confirmed extraction match (highest precision for FIR / PS / extracted parties,
+    # and allows confirmed extractions for deponent_age, deponent_occupation, and
+    # counsel_enrollment_number without ever fabricating unrecorded attributes).
     if name in ctx.extracted:
         raw_val = ctx.extracted[name]
         if kind == "date":
             iso = _normalise_to_iso_date(raw_val)
             if iso:
                 return iso, f"extraction.{name}"
+        elif kind == "number":
+            cleaned_num = str(raw_val).strip()
+            if cleaned_num:
+                try:
+                    parsed_num = float(cleaned_num)
+                    if math.isfinite(parsed_num):
+                        return (
+                            int(parsed_num) if parsed_num.is_integer() else parsed_num,
+                            f"extraction.{name}",
+                        )
+                except ValueError:
+                    pass
         elif kind in {"string", "text"}:
             return raw_val, f"extraction.{name}"
+
+    # Never fabricate unrecorded personal attributes or bar enrollment numbers.
+    if name in {
+        "deponent_age",
+        "deponent_occupation",
+        "counsel_enrollment_number",
+        "senior_advocate_name",
+    }:
+        return None
 
     # 2. Boolean inference from verified matter metadata.
     if kind == "boolean":
@@ -813,8 +832,11 @@ def _infer_field_value(
             return ctx.client_address, "client.address"
         return None
 
-    # 9. Court / Forum / Bench fields.
-    if "court" in name_tokens or "forum" in name_tokens:
+    # 9. Court / Forum / Bench fields (do not intercept case/filing numbers like
+    # case_number_in_transferor_court or high_court_case_number).
+    if ("court" in name_tokens or "forum" in name_tokens) and not (
+        name_tokens & {"number", "reference"}
+    ):
         if "high" in name_tokens:
             if ctx.court_name and (
                 ctx.forum_level == "high_court" or "high court" in ctx.court_name.lower()
@@ -1065,13 +1087,57 @@ def build_template_prefill(
 # ---------------------------------------------------------------
 
 
+_IDENTIFIER_EXACT_NAMES: frozenset[str] = frozenset(
+    {
+        "case_number",
+        "suit_number",
+        "petition_number",
+        "fir_number",
+        "cheque_number",
+        "counsel_enrollment_number",
+        "case_number_in_transferor_court",
+        "impugned_judgment_citation",
+    }
+)
+_IDENTIFIER_SUFFIXES: tuple[str, ...] = (
+    "_case_number",
+    "_application_number",
+    "_proceeding_number",
+    "_reference",
+)
+_COURT_OR_PLACE_EXACT_NAMES: frozenset[str] = frozenset(
+    {
+        "main_filing_court",
+        "transferee_court_proposed",
+        "police_station",
+    }
+)
+# Exact bounds matching the *Facts schemas in schemas/drafting_templates.py:
+# field_name -> (min_val, max_val, strict_gt_min, require_int)
+_NUMERIC_FIELD_BOUNDS: dict[str, tuple[float | int | None, float | int | None, bool, bool]] = {
+    "suit_valuation_inr": (0, None, True, False),
+    "cheque_amount_inr": (0, None, True, False),
+    "estate_total_value_inr": (0, None, True, False),
+    "prior_bail_applications": (0, 20, False, True),
+    "witness_count": (0, 50, False, True),
+    "children_minor_count": (0, 20, False, True),
+    "delay_condonation_days": (0, 10000, False, True),
+    "delay_days": (0, 20000, False, True),
+    "total_pages_estimate": (1, 10000, False, True),
+    "response_deadline_days": (7, 60, False, True),
+}
+_LEGAL_CITATION_DISALLOWED_RE = re.compile(r"[@#$%!*?^~;<>{}|\\\"'`=+]|^\s*$")
+_COUNSEL_PLACEHOLDER_RE = re.compile(r"^\[[A-Za-z0-9\s.,;:/()\-&']{2,160}\]$")
+
+
 def classify_field_semantic_role(
     name: str,
     *,
     label: str = "",
     kind: str = "string",
+    in_schema: bool = True,
 ) -> str | None:
-    """Return semantic validation category for a drafting field, or None if free-form."""
+    """Return semantic validation category for a drafting field across all 46 templates."""
     lower = name.lower()
     label_lower = label.lower()
     tokens = _tokenize(lower)
@@ -1082,23 +1148,104 @@ def classify_field_semantic_role(
         return "date"
     if "age" in tokens or label_lower.strip() == "age":
         return "age"
+    if kind == "number" or lower in _NUMERIC_FIELD_BOUNDS:
+        return "numeric_bounded"
     if "occupation" in tokens:
         return "occupation"
     if "address" in tokens or "residence" in tokens:
         return "address"
-    if (tokens & {"place", "city", "jurisdiction"}) and not (tokens & {"date"}):
-        return "place"
     if lower == "statement_paragraphs":
         return "statement_paragraphs"
-    if kind == "number":
-        return None
+    if lower in _IDENTIFIER_EXACT_NAMES or lower.endswith(_IDENTIFIER_SUFFIXES):
+        return "identifier"
+    if lower in _COURT_OR_PLACE_EXACT_NAMES or (
+        (tokens & {"court", "forum"}) and not (tokens & {"number", "reference", "citation"})
+    ):
+        return "court_or_place"
+    if (tokens & {"place", "city", "jurisdiction"}) and not (tokens & {"date"}):
+        return "place"
     if (
         (lower.endswith("_name") or any(hint in lower for hint in _NAME_VALIDATION_HINTS))
         and not (tokens & _NAME_VALIDATION_EXCLUDE)
     ):
         return "name"
-    if tokens & {"court", "forum"} and "name" in tokens:
+    if in_schema and kind in {"string", "text"}:
         return "meaningful_text"
+    return None
+
+
+def _validate_numeric_bounded(
+    value: object,
+    *,
+    field_name: str,
+    field_label: str,
+) -> str | None:
+    if isinstance(value, bool):
+        return f"{field_label} must be a valid number."
+    if isinstance(value, (int, float)):
+        num = float(value)
+    elif isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        try:
+            num = float(cleaned)
+        except ValueError:
+            return f"{field_label} must be a valid number."
+    else:
+        return f"{field_label} must be a valid number."
+    if not math.isfinite(num):
+        return f"{field_label} must be a finite number."
+    bounds = _NUMERIC_FIELD_BOUNDS.get(field_name)
+    if bounds is None:
+        return None
+    min_val, max_val, strict_gt_min, require_int = bounds
+    if require_int and not num.is_integer():
+        return f"{field_label} must be a whole number."
+    if min_val is not None:
+        if strict_gt_min and num <= min_val:
+            return f"{field_label} must be greater than {min_val}."
+        if not strict_gt_min and num < min_val:
+            return f"{field_label} must be at least {min_val}."
+    if max_val is not None and num > max_val:
+        return f"{field_label} must be at most {max_val}."
+    return None
+
+
+def _validate_identifier(
+    value: object,
+    *,
+    field_name: str,
+    field_label: str,
+) -> str | None:
+    if not isinstance(value, str):
+        return f"{field_label} must be a valid identifier."
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if _COUNSEL_PLACEHOLDER_RE.match(cleaned):
+        return None
+    if field_name == "impugned_judgment_citation":
+        if (
+            len(cleaned) > 255
+            or _LEGAL_CITATION_DISALLOWED_RE.search(cleaned)
+            or not any(ch.isalnum() for ch in cleaned)
+        ):
+            return (
+                f"{field_label} must contain letters or numbers with standard legal "
+                "citation punctuation."
+            )
+        return None
+    try:
+        validate_ip_identifier(
+            cleaned,
+            field_label=field_label,
+            required=False,
+            min_length=1,
+            max_length=160,
+        )
+    except ValueError as exc:
+        return str(exc)
     return None
 
 
@@ -1133,14 +1280,26 @@ def _validate_calendar_date(
     today: date | None,
 ) -> str | None:
     if not isinstance(value, str):
-        return f"{field_label} must be a valid calendar date (YYYY-MM-DD)."
+        return f"{field_label} must be a valid calendar date (DD-MM-YYYY)."
     cleaned = value.strip()
     if not cleaned:
         return None
-    match = _ISO_DATE_RE.match(cleaned)
-    if not match:
-        return f"{field_label} must be a valid calendar date (YYYY-MM-DD)."
-    year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    iso_match = _ISO_DATE_RE.match(cleaned)
+    dmy_match = _DMY_DATE_RE.match(cleaned) if not iso_match else None
+    if iso_match:
+        year, month, day = (
+            int(iso_match.group(1)),
+            int(iso_match.group(2)),
+            int(iso_match.group(3)),
+        )
+    elif dmy_match:
+        day, month, year = (
+            int(dmy_match.group(1)),
+            int(dmy_match.group(2)),
+            int(dmy_match.group(3)),
+        )
+    else:
+        return f"{field_label} must be a valid calendar date (DD-MM-YYYY)."
     if year < 1900 or year > 2100:
         return f"{field_label} must have a realistic year between 1900 and 2100."
     try:
@@ -1158,18 +1317,62 @@ def _validate_calendar_date(
     return None
 
 
+def _validate_meaningful_text_or_list(
+    raw_value: object,
+    *,
+    label: str,
+    required: bool,
+    allow_multiline: bool,
+    max_length: int,
+) -> str | None:
+    if isinstance(raw_value, list):
+        items = [str(item).strip() for item in raw_value if str(item).strip()]
+        if not items:
+            if required:
+                return f"{label} is required."
+            return None
+        for item in items:
+            try:
+                validate_meaningful_text(
+                    item,
+                    field_label=label,
+                    required=True,
+                    min_length=2,
+                    max_length=max_length,
+                    allow_multiline=allow_multiline,
+                )
+            except ValueError as exc:
+                return str(exc)
+        return None
+    if isinstance(raw_value, str):
+        try:
+            validate_meaningful_text(
+                raw_value,
+                field_label=label,
+                required=required,
+                min_length=2,
+                max_length=max_length,
+                allow_multiline=allow_multiline,
+            )
+        except ValueError as exc:
+            return str(exc)
+        return None
+    return f"{label} must be valid text."
+
+
 def validate_draft_facts_semantics(
     template_type: str | None,
     facts: dict[str, object] | None,
     *,
     today: date | None = None,
 ) -> list[dict[str, object]]:
-    """Validate supplied fact values across all 46 drafting templates (BUG-078, BUG-113).
+    """Validate supplied fact values across all 46 drafting templates (BUG-078, BUG-113, UDAY-03).
 
-    Only validates fields that were actually supplied (non-empty) so legacy
-    partial-fact callers stay compatible while invalid values (numeric-only
-    names, impossible dates, bad ages, symbol-only addresses/occupations/places)
-    are consistently rejected with field-specific errors.
+    Only validates fields that were actually supplied so legacy partial-fact
+    callers stay compatible while invalid values (numeric-only names/text,
+    impossible dates, out-of-range numbers/ages, malformed identifiers,
+    symbol-only values, and whitespace-only required fields) are consistently
+    rejected with field-specific errors.
     """
     if not facts or not isinstance(facts, dict):
         return []
@@ -1185,21 +1388,44 @@ def validate_draft_facts_semantics(
     errors: list[dict[str, object]] = []
     for raw_key, raw_value in facts.items():
         field_name = str(raw_key)
-        if raw_value is None or raw_value == "":
-            continue
         spec = spec_by_name.get(field_name)
         label = spec.label if spec else field_name.replace("_", " ").capitalize()
         kind = spec.kind if spec else "string"
-        role = classify_field_semantic_role(field_name, label=label, kind=kind)
+        if raw_value is None:
+            continue
+        if isinstance(raw_value, str) and not raw_value.strip():
+            if spec is not None and spec.required:
+                errors.append(
+                    {
+                        "loc": ["body", "facts", field_name],
+                        "msg": f"{label} is required.",
+                        "type": "value_error",
+                    }
+                )
+            continue
+        role = classify_field_semantic_role(
+            field_name,
+            label=label,
+            kind=kind,
+            in_schema=(spec is not None),
+        )
         if role is None:
             continue
 
         message: str | None = None
         if role == "age":
             message = _validate_age(raw_value, field_label=label)
+        elif role == "numeric_bounded":
+            message = _validate_numeric_bounded(
+                raw_value, field_name=field_name, field_label=label,
+            )
         elif role == "date":
             message = _validate_calendar_date(
                 raw_value, field_name=field_name, field_label=label, today=today,
+            )
+        elif role == "identifier":
+            message = _validate_identifier(
+                raw_value, field_name=field_name, field_label=label,
             )
         elif role == "name":
             if isinstance(raw_value, str):
@@ -1211,21 +1437,15 @@ def validate_draft_facts_semantics(
                     message = str(exc)
             else:
                 message = f"{label} must be valid text."
-        elif role in {"occupation", "place", "meaningful_text"}:
-            if isinstance(raw_value, str):
-                try:
-                    validate_meaningful_text(
-                        raw_value,
-                        field_label=label,
-                        required=False,
-                        min_length=2,
-                        max_length=1000,
-                        allow_multiline=(kind == "text"),
-                    )
-                except ValueError as exc:
-                    message = str(exc)
-            else:
-                message = f"{label} must be valid text."
+        elif role in {"occupation", "place", "court_or_place", "meaningful_text"}:
+            max_len = 8000 if kind == "text" else 1000
+            message = _validate_meaningful_text_or_list(
+                raw_value,
+                label=label,
+                required=bool(spec and spec.required),
+                allow_multiline=(kind == "text"),
+                max_length=max_len,
+            )
         elif role == "address":
             if isinstance(raw_value, str):
                 try:

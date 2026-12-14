@@ -423,9 +423,9 @@ function CalendarProposalForm({ onSaved }: { onSaved: () => Promise<void> }) {
         id="calendar-holidays"
         label="Holiday dates"
         error={errors["calendar-holidays"]}
-        hint="YYYY-MM-DD or DD/MM/YYYY, separated by commas."
+        hint="DD-MM-YYYY (also accepts YYYY-MM-DD or DD/MM/YYYY), separated by commas."
       >
-        {(describedBy, invalid) => <Input id="calendar-holidays" value={holidays} aria-invalid={invalid || undefined} aria-describedby={describedBy} onChange={(e) => { setHolidays(e.target.value); clear("calendar-holidays"); }} placeholder="26/01/2026, 15/08/2026" />}
+        {(describedBy, invalid) => <Input id="calendar-holidays" value={holidays} aria-invalid={invalid || undefined} aria-describedby={describedBy} onChange={(e) => { setHolidays(e.target.value); clear("calendar-holidays"); }} placeholder="26-01-2026, 15-08-2026" />}
       </Field>
       <Field id="calendar-effective-from" label="Effective from" error={errors["calendar-effective-from"]}>
         {(describedBy, invalid) => <Input id="calendar-effective-from" type="date" value={effectiveFrom} aria-invalid={invalid || undefined} aria-describedby={describedBy} onChange={(e) => { setEffectiveFrom(e.target.value); clear("calendar-effective-from"); }} />}

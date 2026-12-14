@@ -13,6 +13,8 @@ from xml.etree import ElementTree
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import (
     Session,
     joinedload,
@@ -69,6 +71,7 @@ from caseops_api.db.models import (
     NotificationDeliveryStatus,
     Team,
     TeamMembership,
+    UserMatterRecentView,
     utcnow,
 )
 from caseops_api.schemas.billing import (
@@ -2628,6 +2631,12 @@ def create_matter(
         if auto_conflict_check is not None
         else None
     )
+    _upsert_matter_recent_view(
+        session,
+        company_id=context.company.id,
+        membership_id=context.membership.id,
+        matter_id=matter.id,
+    )
     if commit:
         response_matter_id = matter.id
         session.commit()
@@ -2948,11 +2957,24 @@ def get_matter_dashboard_summary(
                 _matter_has_stay_expr().label("has_stay"),
                 _matter_has_interim_expr().label("has_interim_order"),
             )
+            .outerjoin(
+                UserMatterRecentView,
+                and_(
+                    UserMatterRecentView.matter_id == Matter.id,
+                    UserMatterRecentView.company_id == context.company.id,
+                    UserMatterRecentView.membership_id == context.membership.id,
+                ),
+            )
             .options(
                 selectinload(Matter.tag_assignments).joinedload(MatterTagAssignment.tag),
             )
             .where(tenant_filter, visible_filter)
-            .order_by(Matter.created_at.desc(), Matter.id.desc())
+            .order_by(
+                UserMatterRecentView.last_opened_at.desc().nullslast(),
+                Matter.updated_at.desc(),
+                Matter.created_at.desc(),
+                Matter.id.desc(),
+            )
             .limit(recent_page_size)
         ).all()
     )
@@ -2974,6 +2996,62 @@ def get_matter_dashboard_summary(
         ],
         recent_matters_limit=recent_page_size,
     )
+
+
+def _upsert_matter_recent_view(
+    session: Session,
+    *,
+    company_id: str,
+    membership_id: str,
+    matter_id: str,
+    opened_at: datetime | None = None,
+) -> None:
+    """Record or refresh a membership's recent open/edit timestamp for a matter."""
+
+    timestamp = opened_at or utcnow()
+    insert_fn = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
+    session.execute(
+        insert_fn(UserMatterRecentView)
+        .values(
+            company_id=company_id,
+            membership_id=membership_id,
+            matter_id=matter_id,
+            last_opened_at=timestamp,
+        )
+        .on_conflict_do_update(
+            index_elements=["company_id", "membership_id", "matter_id"],
+            set_={"last_opened_at": timestamp},
+        )
+    )
+
+
+def record_matter_opened(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+) -> None:
+    """Record that the acting member opened ``matter_id`` without mutating ``Matter.updated_at``."""
+
+    matter = session.scalar(
+        select(Matter).where(
+            Matter.id == matter_id,
+            Matter.company_id == context.company.id,
+        )
+    )
+    if matter is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Matter not found.",
+        )
+    assert_access(session, context=context, matter=matter)
+    _upsert_matter_recent_view(
+        session,
+        company_id=context.company.id,
+        membership_id=context.membership.id,
+        matter_id=matter.id,
+    )
+    session.commit()
 
 
 def matter_calendar_today(context: SessionContext) -> date:
@@ -4134,6 +4212,12 @@ def update_matter(
         if auto_conflict_check is not None
         else None
     )
+    _upsert_matter_recent_view(
+        session,
+        company_id=context.company.id,
+        membership_id=context.membership.id,
+        matter_id=matter.id,
+    )
     if commit:
         # Reload the response graph without replaying the workspace's eager loaders.
         response_matter_id = matter.id
@@ -4968,6 +5052,11 @@ def create_matter_task(
     _assert_observed_work_lifecycle(
         context=context, matter=matter, expected_version=payload.expected_lifecycle_version,
     )
+    if payload.due_on is not None and payload.due_on < company_today(context.company):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Task due date cannot be in the past. Choose today or a future date.",
+        )
     owner_membership_id: str | None = None
     owner_name: str | None = None
     if payload.owner_membership_id:
@@ -5056,6 +5145,15 @@ def list_matter_tasks(
     include_completed: bool = True,
 ) -> list[MatterTaskRecord]:
     matter = _get_matter_model(session, context=context, matter_id=matter_id)
+    from caseops_api.services.matter_workflows import reconcile_overdue_task_assignments
+
+    if reconcile_overdue_task_assignments(
+        session,
+        company=context.company,
+        matter_id=matter.id,
+        today=company_today(context.company),
+    ):
+        session.commit()
     stmt = (
         select(MatterTask)
         .options(
@@ -5218,6 +5316,16 @@ def update_matter_task(
                     "task after reopening instead."
                 ),
             },
+        )
+    if (
+        "due_on" in requested_updates
+        and payload.due_on is not None
+        and payload.due_on != task.due_on
+        and payload.due_on < company_today(context.company)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Task due date cannot be in the past. Choose today or a future date.",
         )
     resulting_owner = (
         _active_locked_assignment_membership(

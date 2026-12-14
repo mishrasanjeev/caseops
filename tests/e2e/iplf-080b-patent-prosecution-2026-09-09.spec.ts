@@ -132,7 +132,7 @@ for (const width of [393, 768, 1280]) {
     await expect(page.getByRole("region", { name: "Patent prosecution", exact: true })).toContainText("Current phase: filed");
     await page.reload();
     await page.getByRole("tab", { name: "Prosecution", exact: true }).click();
-    await expect(page.getByRole("list", { name: "Patent prosecution history" })).toContainText("2026-09-09");
+    await expect(page.getByRole("list", { name: "Patent prosecution history" })).toContainText("09-09-2026");
     await patentScreenshot(page, testInfo, `patent-prosecution-${width}.png`);
     await page.getByRole("tab", { name: "Work product", exact: true }).click();
     await page.getByRole("button", { name: "New edition", exact: true }).click();

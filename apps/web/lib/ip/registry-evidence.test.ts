@@ -88,8 +88,8 @@ describe("registryTargets", () => {
     ] } as unknown as IpCoreRecords;
     const labels = registryTargets(twins).map((row) => row.label);
     expect(new Set(labels).size).toBe(3);
-    expect(labels[0]).toMatch(/opened 1 Oct 2026$/);
-    expect(labels[2]).toMatch(/opened 2 Oct 2026 \(2\)$/);
+    expect(labels[0]).toMatch(/opened 01-10-2026$/);
+    expect(labels[2]).toMatch(/opened 02-10-2026 \(2\)$/);
   });
 
   it("offers nothing for a docket without an application or proceeding (a Madrid record)", () => {

@@ -379,6 +379,7 @@ def _retrieve_judgments(
     *,
     name_query: str,
     search_mode: str = "contextual",
+    skip_rerank: bool = False,
 ) -> list[AuthoritySearchResult]:
     """Readable, de-duplicated judgment candidates for ``query``, best first.
 
@@ -408,6 +409,7 @@ def _retrieve_judgments(
         search_mode=search_mode,
         suppress_unreadable=False,
         name_query=name_query,
+        skip_rerank=skip_rerank,
     )
     readable, _ = _filter_unreadable_authority_results(
         [row for row in raw if _title_is_predominantly_ascii(row.title)]
@@ -1046,7 +1048,11 @@ def _select_judgments(
             for number in focus.pending:
                 # A section number names no party.
                 for row in _retrieve_judgments(
-                    session, number, name_query="", search_mode="act_section"
+                    session,
+                    number,
+                    name_query="",
+                    search_mode="act_section",
+                    skip_rerank=True,
                 ):
                     if row.authority_document_id not in seen:
                         seen.add(row.authority_document_id)
@@ -1088,7 +1094,11 @@ def _select_judgments(
         citing = []
         for section in dict.fromkeys(ref[1] for ref in focus.refs):
             for row in _retrieve_judgments(
-                session, section, name_query="", search_mode="act_section"
+                session,
+                section,
+                name_query="",
+                search_mode="act_section",
+                skip_rerank=True,
             ):
                 if row.authority_document_id not in seen:
                     seen.add(row.authority_document_id)

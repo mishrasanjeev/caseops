@@ -51,6 +51,7 @@ from caseops_api.services.connector_health import refresh_connector_health_recor
 from caseops_api.services.gmail_sync import (
     complete_gmail_connection,
     create_outlook_mail_candidate,
+    fetch_mailbox_message_attachment_content,
     import_recent_gmail_messages,
     ingest_gmail_webhook,
     list_attachment_candidates,
@@ -292,6 +293,40 @@ def get_mailbox_message_preview(
         session,
         context=context,
         message_id=message_id,
+    )
+
+
+@router.get(
+    "/messages/{message_id}/attachments/{attachment_key}/content",
+    response_model=None,
+    responses={200: {"content": {"application/octet-stream": {}}}},
+    summary="Stream authorized mailbox attachment bytes for read-only preview or download.",
+    tags=["mailbox"],
+)
+def get_mailbox_message_attachment_content(
+    message_id: str,
+    attachment_key: str,
+    context: MailboxViewer,
+    session: DbSession,
+    download: bool = Query(default=False),
+) -> Response:
+    content, media_type, filename = fetch_mailbox_message_attachment_content(
+        session,
+        context=context,
+        message_id=message_id,
+        attachment_key=attachment_key,
+        download=download,
+    )
+    disposition = "attachment" if download else "inline"
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'{disposition}; filename="{filename}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store, max-age=0",
+            "Pragma": "no-cache",
+        },
     )
 
 

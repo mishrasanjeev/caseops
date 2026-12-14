@@ -210,7 +210,7 @@ export function MatterNoticeUploadForm({
   ) => {
     setUnparsableDates((current) => {
       const next = new Set(current);
-      if (input.validity?.badInput) next.add(field);
+      if (input.validity?.badInput || input.dataset?.badDate === "true") next.add(field);
       else next.delete(field);
       return next;
     });
@@ -314,7 +314,7 @@ export function MatterNoticeUploadForm({
     const unparsable = new Set(unparsableDates);
     for (const key of DATE_FIELDS) {
       const input = document.getElementById(FIELD_INPUT_ID[key]) as HTMLInputElement | null;
-      if (input?.validity?.badInput) unparsable.add(key);
+      if (input?.validity?.badInput || input?.dataset?.badDate === "true") unparsable.add(key);
     }
     const found: NoticeFieldErrors = validateNoticeDraft(
       { ...draft, direction, unparsableDates: unparsable },

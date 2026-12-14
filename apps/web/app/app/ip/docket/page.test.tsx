@@ -505,7 +505,7 @@ describe("IpDailyDocketPage", () => {
     // The user saw these deadlines by name a moment ago; a failure report that
     // refers to them by UUID cannot be matched up against that list.
     expect(
-      within(rejected).getByText("BETA DEVICE · Renewal · due 1 Sept 2026"),
+      within(rejected).getByText("BETA DEVICE · Renewal · due 01-09-2026"),
     ).toBeVisible();
     expect(within(rejected).queryByText(/cov-2/)).toBeNull();
     expect(within(rejected).getByText(/Changed since you loaded this page/)).toBeVisible();
@@ -689,7 +689,7 @@ describe("IpDailyDocketPage", () => {
     for (const [index, row] of rows.entries()) {
       expect(
         within(rejected).getByText(
-          `SHARED MARK (${row.docket_identifier}) · Renewal · due ${20 + index} Aug 2026`,
+          `SHARED MARK (${row.docket_identifier}) · Renewal · due ${20 + index}-08-2026`,
         ),
       ).toBeVisible();
     }

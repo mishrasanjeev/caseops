@@ -125,6 +125,7 @@ export type TenantPlaybookSummary = {
   id: string;
   name: string;
   description: string | null;
+  contract_type_key?: string | null;
   is_archived: boolean;
   rule_count: number;
   active_rule_count: number;
@@ -160,13 +161,22 @@ export function fetchTenantPlaybook(playbookId: string) {
   );
 }
 
-export function createTenantPlaybook(body: { name: string; description: string | null }) {
+export function createTenantPlaybook(body: {
+  name: string;
+  description: string | null;
+  contract_type_key?: string | null;
+}) {
   return apiRequest<TenantPlaybookDetail>("/api/contracts/tenant-playbooks", { method: "POST", body });
 }
 
 export function updateTenantPlaybook(
   playbookId: string,
-  body: { name?: string; description?: string | null; is_archived?: boolean },
+  body: {
+    name?: string;
+    description?: string | null;
+    contract_type_key?: string | null;
+    is_archived?: boolean;
+  },
 ) {
   return apiRequest<TenantPlaybookDetail>(
     `/api/contracts/tenant-playbooks/${encodeURIComponent(playbookId)}`, { method: "PATCH", body },

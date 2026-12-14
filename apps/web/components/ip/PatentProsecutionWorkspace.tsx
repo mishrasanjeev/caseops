@@ -20,6 +20,7 @@ import {
   type PatentEvidence, type PatentEvidenceInput, type PatentEventInput, type PatentProsecution, type PatentProsecutionPreview,
 } from "@/lib/api/ip-patent-prosecution";
 import { type PatentApplication } from "@/lib/api/ip-patents";
+import { formatLegalDate } from "@/lib/dates";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const label = (value: string) => value.replaceAll("_", " ");
@@ -90,7 +91,7 @@ export function PatentProsecutionWorkspace({ application, canWrite, area, onOpen
           {prosecution.data?.records.map((row) => <li key={row.id} className="min-w-0 space-y-2 py-4">
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
               <h3 className="min-w-0 flex-1 basis-48 break-words font-semibold capitalize">{label(row.event_kind)}</h3>
-              <time className="text-sm" dateTime={row.effective_on}>{row.effective_on}</time>
+              <time className="text-sm" dateTime={row.effective_on}>{formatLegalDate(row.effective_on)}</time>
             </div>
             <p className="text-sm capitalize">{label(row.before_phase)} to {label(row.after_phase)}</p>
             <p className="break-words text-sm">{row.reason}</p>

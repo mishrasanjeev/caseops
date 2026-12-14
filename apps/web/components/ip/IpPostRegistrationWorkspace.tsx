@@ -33,7 +33,7 @@ import {
   type IpPostRegistrationActionKind,
   type IpPostRegistrationKind,
 } from "@/lib/api/endpoints";
-import { todayLocalDateInput } from "@/lib/dates";
+import { formatLegalDateTime, todayLocalDateInput } from "@/lib/dates";
 import { apiErrorMessage, apiFieldErrors } from "@/lib/api/config";
 
 const SELECT_CLASS =
@@ -952,7 +952,7 @@ export function IpPostRegistrationWorkspace({
                         )}
                       </strong>
                       <div className="break-words text-xs text-[var(--color-mute)]">
-                        {new Date(row.effective_at).toLocaleString()} ·{" "}
+                        {formatLegalDateTime(row.effective_at)} ·{" "}
                         {row.reason}
                       </div>
                     </li>

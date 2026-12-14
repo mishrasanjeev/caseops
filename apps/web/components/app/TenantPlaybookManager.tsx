@@ -29,7 +29,8 @@ import {
   updateTenantPlaybook,
   updateTenantPlaybookRule,
 } from "@/lib/api/contracts";
-import { codeLabel } from "@/lib/display-labels";
+import { CONTRACT_TYPE_OPTIONS } from "@/lib/api/endpoints";
+import { codeLabel, CONTRACT_TYPE_LABELS } from "@/lib/display-labels";
 import { meaningfulTextError } from "@/lib/field-validation";
 
 /**
@@ -66,6 +67,12 @@ const SEVERITY_RANK: Record<TenantPlaybookSeverity, number> = {
 const PLAYBOOKS_KEY = ["contracts", "tenant-playbooks"] as const;
 const SELECT_CLASS =
   "mt-1 h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]";
+
+function contractTypeScopeLabel(key: string | null | undefined): string {
+  if (!key) return "All contract types";
+  const option = CONTRACT_TYPE_OPTIONS.find((item) => item.value === key);
+  return option ? option.label : codeLabel(key, CONTRACT_TYPE_LABELS);
+}
 
 type RuleDraft = {
   rule_name: string;
@@ -194,7 +201,16 @@ function ManagerBody() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: PLAYBOOKS_KEY });
 
   return (
-    <div className="grid min-w-0 gap-4 sm:grid-cols-[13rem_minmax(0,1fr)]">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div
+        role="note"
+        data-testid="tenant-playbook-scope-banner"
+        className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs leading-relaxed text-[var(--color-ink-2)]"
+      >
+        Workspace-wide playbooks are shared across contracts in your firm. Changes here apply
+        workspace-wide; use a contract&apos;s Playbook tab for contract-specific rules.
+      </div>
+      <div className="grid min-w-0 gap-4 sm:grid-cols-[13rem_minmax(0,1fr)]">
       <nav aria-label="Playbooks" className="flex min-w-0 flex-col gap-2">
         <Button size="sm" variant={current === "new" ? "selected" : "outline"} onClick={() => setSelected("new")}>
           <Plus className="h-4 w-4 shrink-0" aria-hidden /> New playbook
@@ -212,7 +228,10 @@ function ManagerBody() {
                   ? "border-[var(--color-ink)] bg-[var(--color-bg-2)]" : "border-[var(--color-line)] bg-white"}`}
               >
                 <span className="block break-words font-medium">{pb.name}</span>
-                <span className="block text-xs text-[var(--color-mute)]">
+                <span className="mt-0.5 inline-block rounded border border-[var(--color-line)] bg-[var(--color-bg)] px-1.5 py-0.5 text-[11px] text-[var(--color-ink-2)]" data-testid={`tenant-playbook-scope-${pb.id}`}>
+                  {contractTypeScopeLabel(pb.contract_type_key)}
+                </span>
+                <span className="mt-0.5 block text-xs text-[var(--color-mute)]">
                   {pb.is_archived ? "Archived · " : ""}{pb.active_rule_count} active rule{pb.active_rule_count === 1 ? "" : "s"}
                 </span>
               </button>
@@ -227,6 +246,7 @@ function ManagerBody() {
           <PlaybookDetail key={current} playbookId={current} onChanged={refresh} />
         ) : null}
       </div>
+      </div>
     </div>
   );
 }
@@ -235,6 +255,7 @@ function CreatePlaybookForm({ onCreated }: { onCreated: (id: string) => Promise<
   const id = useId();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [contractTypeKey, setContractTypeKey] = useState("");
   const [touched, setTouched] = useState<{ name?: boolean; description?: boolean }>({});
   const [submitted, setSubmitted] = useState(false);
 
@@ -246,7 +267,20 @@ function CreatePlaybookForm({ onCreated }: { onCreated: (id: string) => Promise<
   const invalid = Boolean(nameError || descriptionError);
 
   const mutation = useMutation({
-    mutationFn: () => createTenantPlaybook({ name: name.trim(), description: description.trim() || null }),
+    mutationFn: () => {
+      const payload: {
+        name: string;
+        description: string | null;
+        contract_type_key?: string | null;
+      } = {
+        name: name.trim(),
+        description: description.trim() || null,
+      };
+      if (contractTypeKey) {
+        payload.contract_type_key = contractTypeKey;
+      }
+      return createTenantPlaybook(payload);
+    },
     onSuccess: async (created) => {
       toast.success("Playbook created. Add its rules next.");
       await onCreated(created.id);
@@ -276,6 +310,24 @@ function CreatePlaybookForm({ onCreated }: { onCreated: (id: string) => Promise<
               {visibleNameError}
             </p>
           ) : null}
+        </div>
+        <div className="min-w-0">
+          <Label htmlFor={`${id}-contract-type`}>Contract type (optional)</Label>
+          <select
+            id={`${id}-contract-type`}
+            className={SELECT_CLASS}
+            value={contractTypeKey}
+            onChange={(e) => setContractTypeKey(e.target.value)}
+          >
+            <option className="bg-white text-[var(--color-ink)]" value="">
+              All contract types
+            </option>
+            {CONTRACT_TYPE_OPTIONS.map((opt) => (
+              <option className="bg-white text-[var(--color-ink)]" key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="min-w-0">
           <Label htmlFor={`${id}-description`}>Description (optional)</Label>
@@ -429,6 +481,7 @@ function PlaybookHeaderForm({ playbook, onSaved }: { playbook: TenantPlaybookDet
   const id = useId();
   const [name, setName] = useState(playbook.name);
   const [description, setDescription] = useState(playbook.description ?? "");
+  const [contractTypeKey, setContractTypeKey] = useState(playbook.contract_type_key ?? "");
   const [submitted, setSubmitted] = useState(false);
 
   const nameError = validatePlaybookName(name);
@@ -438,10 +491,13 @@ function PlaybookHeaderForm({ playbook, onSaved }: { playbook: TenantPlaybookDet
     (submitted || description !== (playbook.description ?? "")) ? descriptionError : null;
   const invalid = Boolean(nameError || descriptionError);
 
-  const patch: { name?: string; description?: string | null } = {};
+  const patch: { name?: string; description?: string | null; contract_type_key?: string | null } = {};
   if (name.trim() !== playbook.name) patch.name = name.trim();
   if (description.trim() !== (playbook.description ?? "")) {
     patch.description = description.trim() || null;
+  }
+  if (contractTypeKey !== (playbook.contract_type_key ?? "")) {
+    patch.contract_type_key = contractTypeKey || null;
   }
   const mutation = useMutation({
     mutationFn: () => updateTenantPlaybook(playbook.id, patch),
@@ -472,6 +528,24 @@ function PlaybookHeaderForm({ playbook, onSaved }: { playbook: TenantPlaybookDet
               {visibleNameError}
             </p>
           ) : null}
+        </div>
+        <div className="min-w-0">
+          <Label htmlFor={`${id}-contract-type`}>Contract type</Label>
+          <select
+            id={`${id}-contract-type`}
+            className={SELECT_CLASS}
+            value={contractTypeKey}
+            onChange={(e) => setContractTypeKey(e.target.value)}
+          >
+            <option className="bg-white text-[var(--color-ink)]" value="">
+              All contract types
+            </option>
+            {CONTRACT_TYPE_OPTIONS.map((opt) => (
+              <option className="bg-white text-[var(--color-ink)]" key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="min-w-0">
           <Label htmlFor={`${id}-description`}>Description</Label>

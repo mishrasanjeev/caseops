@@ -98,7 +98,7 @@ for (const width of [393, 768, 1280]) {
       await expect(savedRows).toContainText(common.title);
       if (domain === "licensing") {
         await savedRows.getByRole("listitem").filter({ hasText: common.title }).getByRole("button", { name: "Open", exact: true }).click();
-        await expect(page.getByRole("list", { name: "Saved obligations" })).toContainText("2026-10-01 / completed");
+        await expect(page.getByRole("list", { name: "Saved obligations" })).toContainText("01-10-2026 / completed");
         await page.getByRole("button", { name: "Performance history", exact: true }).click();
         await expect(page.getByRole("list", { name: "Performance evidence" })).toContainText(`Notice receipt ${run}`);
       } else await expect(savedRows).toContainText("Version 2 / filed");

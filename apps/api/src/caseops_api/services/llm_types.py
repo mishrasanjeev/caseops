@@ -9,6 +9,10 @@ class LLMProviderError(RuntimeError):
     """Raised when a provider call cannot be completed."""
 
 
+class LLMModelNotFoundError(LLMProviderError):
+    """Raised when the configured model is retired or not found (HTTP 404)."""
+
+
 class LLMTransientProviderError(LLMProviderError):
     """Raised only for a temporary transport or non-quota availability failure."""
 

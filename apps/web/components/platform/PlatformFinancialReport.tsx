@@ -10,8 +10,9 @@ import { usePlatformLoad } from "@/lib/platform/use-load";
 
 import { PlatformPagination } from "./PlatformPagination";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 
-const date = (value: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" }).format(new Date(value));
+const date = (value: string) => formatLegalDate(value, { timeZone: "Asia/Kolkata" });
 const money = (value: number | null) => value === null ? "Not recorded" : formatMoneyMinor(value, "INR", 2);
 
 function AccountCell({ id, name }: { id: string; name: string | null }) {

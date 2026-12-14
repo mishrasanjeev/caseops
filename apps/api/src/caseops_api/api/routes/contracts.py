@@ -147,10 +147,14 @@ def list_current_company_tenant_playbooks(
     context: CurrentContext,
     session: DbSession,
     include_archived: bool = False,
+    contract_type_key: str | None = None,
 ) -> TenantPlaybookListResponse:
     return TenantPlaybookListResponse(
         playbooks=list_tenant_playbooks(
-            session, context=context, include_archived=include_archived,
+            session,
+            context=context,
+            include_archived=include_archived,
+            contract_type_key=contract_type_key,
         ),
     )
 

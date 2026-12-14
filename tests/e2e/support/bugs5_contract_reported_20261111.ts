@@ -159,10 +159,15 @@ export async function verifyReportedContractControls(
     stage = "original-metadata-controls";
     await page.goto(`${rt.web.origin}/app/contracts/${reportedId}`);
     await page.getByRole("button", { name: "Edit contract", exact: true }).click();
+    const isoToDmy = (v: string | null | undefined) => {
+      if (!v) return "";
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+      return m ? `${m[3]}-${m[2]}-${m[1]}` : v;
+    };
     for (const [label, value] of [
       ["Contract title", before.contract.title], ["Counterparty", before.contract.counterparty_name],
-      ["Legacy / other label", before.contract.contract_type_notes], ["Effective date", before.contract.effective_on],
-      ["Expiry date", before.contract.expires_on], ["Renewal date", before.contract.renewal_on],
+      ["Legacy / other label", before.contract.contract_type_notes], ["Effective date", isoToDmy(before.contract.effective_on)],
+      ["Expiry date", isoToDmy(before.contract.expires_on)], ["Renewal date", isoToDmy(before.contract.renewal_on)],
       ["Description", before.contract.summary],
     ] as const) {
       const control = page.getByLabel(label, { exact: true });

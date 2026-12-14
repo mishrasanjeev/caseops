@@ -8,6 +8,7 @@
  * "portfolio_register" to the client (B4-ADJ-02). Only the fields below are
  * shown; anything the server adds later stays hidden until it is listed here.
  */
+import { formatLegalDate, formatLegalDateTimeInZone } from "@/lib/dates";
 import { displayValue, fieldLabel, readableCode } from "@/lib/display-value";
 
 type FieldKind = "text" | "code" | "list" | "count" | "date" | "datetime";
@@ -52,14 +53,15 @@ const REPORT_KIND_LABEL: Record<string, string> = {
 
 const CODE_LABEL: Record<string, string> = { none: "No action needed" };
 
-const DATE = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" });
-const DATE_TIME = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
-
 function formatField(field: PortalField, value: unknown): string {
   if (field.kind === "code" && typeof value === "string") return CODE_LABEL[value] ?? fieldLabel(value);
-  if ((field.kind === "date" || field.kind === "datetime") && typeof value === "string") {
-    const parsed = new Date(field.kind === "date" ? `${value.slice(0, 10)}T00:00:00Z` : value);
-    if (!Number.isNaN(parsed.getTime())) return field.kind === "date" ? DATE.format(parsed) : `${DATE_TIME.format(parsed)} IST`;
+  if (field.kind === "date" && typeof value === "string") {
+    const formatted = formatLegalDate(value.slice(0, 10));
+    if (formatted !== "—") return formatted;
+  }
+  if (field.kind === "datetime" && typeof value === "string") {
+    const formatted = formatLegalDateTimeInZone(value, "Asia/Kolkata");
+    if (formatted !== "—") return `${formatted} IST`;
   }
   return displayValue(value);
 }

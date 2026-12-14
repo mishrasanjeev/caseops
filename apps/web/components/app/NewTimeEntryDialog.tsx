@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Clock, Loader2 } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -25,7 +25,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import { createMatterTimeEntry } from "@/lib/api/endpoints";
 
 const schema = z.object({
-  work_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD."),
+  work_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "DD-MM-YYYY."),
   description: z.string().min(2, "At least 2 characters.").max(500),
   duration_minutes: z
     .number({ error: "Enter a whole number of minutes." })
@@ -125,7 +125,21 @@ export function NewTimeEntryDialog({ matterId }: { matterId: string }) {
               label="Work date"
               error={form.formState.errors.work_date?.message}
             >
-              <Input id="work-date" type="date" {...form.register("work_date")} />
+              <Controller
+                control={form.control}
+                name="work_date"
+                render={({ field }) => (
+                  <Input
+                    id="work-date"
+                    type="date"
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                  />
+                )}
+              />
             </FormField>
             <FormField
               id="duration"

@@ -86,7 +86,13 @@ type EmployeeOption = {
   membership_id: string;
   full_name: string;
   email: string;
+  role?: string;
 };
+
+const PAST_DUE_DATE_ERROR =
+  "Task due date cannot be in the past. Choose today or a future date.";
+
+const ADMIN_ROLES = new Set(["admin", "owner"]);
 
 const EMPTY_TASK: TaskForm = {
   title: "",
@@ -129,6 +135,7 @@ export default function MatterTasksPage() {
   const queryClient = useQueryClient();
   const { data: workspace } = useMatterWorkspace(matterId);
   const [taskForm, setTaskForm] = useState<TaskForm>(EMPTY_TASK);
+  const [taskError, setTaskError] = useState<string | null>(null);
   const [deadlineForm, setDeadlineForm] = useState<DeadlineForm>(EMPTY_DEADLINE);
   const [editingTask, setEditingTask] = useState<MatterTaskRecord | null>(null);
   const [editForm, setEditForm] = useState<TaskEditForm>({
@@ -144,6 +151,7 @@ export default function MatterTasksPage() {
 
   const assignees = workspace?.available_assignees ?? [];
   const isDisposed = workspace?.matter.status === "disposed";
+  const todayIso = todayLocalDateInput();
 
   const companyUsersQuery = useQuery({
     queryKey: ["companies", "current", "users"],
@@ -159,6 +167,7 @@ export default function MatterTasksPage() {
           membership_id: member.membership_id,
           full_name: member.full_name,
           email: member.email,
+          role: member.role,
         });
       }
     }
@@ -168,6 +177,7 @@ export default function MatterTasksPage() {
           membership_id: user.membership_id,
           full_name: user.full_name,
           email: user.email,
+          role: user.role,
         });
       }
     }
@@ -211,6 +221,7 @@ export default function MatterTasksPage() {
     },
     onSuccess: async () => {
       setTaskForm(EMPTY_TASK);
+      setTaskError(null);
       await refresh();
       toast.success("Task created");
     },
@@ -295,9 +306,16 @@ export default function MatterTasksPage() {
       maxLength: 255,
     });
     if (titleError) {
+      setTaskError(titleError);
       toast.error(titleError);
       return;
     }
+    const dueOn = taskForm.due_on.trim();
+    if (dueOn && dueOn < todayIso) {
+      setTaskError(PAST_DUE_DATE_ERROR);
+      return;
+    }
+    setTaskError(null);
     createTaskMutation.mutate(taskForm);
   }
 
@@ -324,6 +342,12 @@ export default function MatterTasksPage() {
         return;
       }
     }
+    const nextDueOn = editForm.due_on.trim();
+    const originalDueOn = (editingTask.due_on ?? "").trim();
+    if (nextDueOn && nextDueOn !== originalDueOn && nextDueOn < todayIso) {
+      setEditError(PAST_DUE_DATE_ERROR);
+      return;
+    }
     setEditError(null);
     editTaskMutation.mutate({ taskId: editingTask.id, form: editForm });
   }
@@ -348,7 +372,6 @@ export default function MatterTasksPage() {
 
   const tasks = tasksQuery.data?.tasks ?? [];
   const deadlines = deadlinesQuery.data?.deadlines ?? [];
-  const todayIso = todayLocalDateInput();
 
   // ?task=<id> / ?deadline=<id> come from Today and the cockpit "Next action"
   // Open link: scroll to the item, focus it and mark it (Nov 24 workbook row 2).
@@ -399,13 +422,14 @@ export default function MatterTasksPage() {
               created, changed, or reopened.
             </p>
           ) : (
-          <form className="grid min-w-0 gap-3 @md:grid-cols-2 @2xl:grid-cols-[minmax(12rem,1fr)_10rem_9rem_auto]" onSubmit={submitTask}>
+          <form className="grid min-w-0 gap-3 @md:grid-cols-2 @2xl:grid-cols-[minmax(12rem,1fr)_10rem_9rem_auto]" noValidate onSubmit={submitTask}>
             <Field label="Task" className="@md:col-span-2 @2xl:col-span-1">
               <Input
                 value={taskForm.title}
-                onChange={(event) =>
-                  setTaskForm((current) => ({ ...current, title: event.target.value }))
-                }
+                onChange={(event) => {
+                  setTaskError(null);
+                  setTaskForm((current) => ({ ...current, title: event.target.value }));
+                }}
                 placeholder="Prepare reply affidavit"
                 required
               />
@@ -413,10 +437,12 @@ export default function MatterTasksPage() {
             <Field label="Due">
               <Input
                 type="date"
+                min={todayIso}
                 value={taskForm.due_on}
-                onChange={(event) =>
-                  setTaskForm((current) => ({ ...current, due_on: event.target.value }))
-                }
+                onChange={(event) => {
+                  setTaskError(null);
+                  setTaskForm((current) => ({ ...current, due_on: event.target.value }));
+                }}
               />
             </Field>
             <Field label="Priority">
@@ -462,6 +488,15 @@ export default function MatterTasksPage() {
                 ))}
               </select>
             </Field>
+            {taskError ? (
+              <p
+                role="alert"
+                data-testid="create-task-error"
+                className="text-xs text-[var(--color-danger-text)] @md:col-span-2 @2xl:col-span-4"
+              >
+                {taskError}
+              </p>
+            ) : null}
           </form>
           )}
 
@@ -639,7 +674,7 @@ export default function MatterTasksPage() {
                 Update task details, due date, priority, status, or assigned employee.
               </DialogDescription>
             </DialogHeader>
-            <form className="flex flex-col gap-3" onSubmit={submitEditTask}>
+            <form className="flex flex-col gap-3" noValidate onSubmit={submitEditTask}>
               <div>
                 <Label htmlFor="edit-task-title">Title</Label>
                 <Input
@@ -673,10 +708,16 @@ export default function MatterTasksPage() {
                   <Input
                     id="edit-task-due"
                     type="date"
-                    value={editForm.due_on}
-                    onChange={(event) =>
-                      setEditForm((current) => ({ ...current, due_on: event.target.value }))
+                    min={
+                      editingTask.due_on && editingTask.due_on.slice(0, 10) < todayIso
+                        ? undefined
+                        : todayIso
                     }
+                    value={editForm.due_on}
+                    onChange={(event) => {
+                      setEditError(null);
+                      setEditForm((current) => ({ ...current, due_on: event.target.value }));
+                    }}
                     data-testid="edit-task-due"
                   />
                 </div>
@@ -844,14 +885,14 @@ function TaskRow({
   const completed = task.status === "completed";
   const cancelled = task.status === "cancelled";
   const isUserCreated = task.source_type !== "proceeding_intelligence";
-  const dueDateReached = Boolean(task.due_on && task.due_on.slice(0, 10) <= todayIso);
-  const returnedToCreator =
-    dueDateReached &&
-    isUserCreated &&
-    !completed &&
-    !cancelled &&
-    Boolean(task.created_by_membership_id) &&
-    task.owner_membership_id === task.created_by_membership_id;
+  const dueDay = task.due_on?.slice(0, 10) ?? "";
+  const isOverdue = Boolean(dueDay && dueDay < todayIso);
+  const ownerOption = task.owner_membership_id
+    ? assigneeOptions.find((member) => member.membership_id === task.owner_membership_id)
+    : undefined;
+  const ownerIsAdmin = Boolean(
+    ownerOption?.role && ADMIN_ROLES.has(ownerOption.role.toLowerCase()),
+  );
 
   return (
     <li
@@ -875,37 +916,41 @@ function TaskRow({
             {sourceLabel(task)}
             {task.source_label ? ` - ${task.source_label.replaceAll("_", " ")}` : ""}
           </p>
-          {!isDisposed && !cancelled && !completed && isUserCreated ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <label className="text-xs font-medium text-[var(--color-mute)]">
-                Reassign:
-                <select
-                  aria-label={`Reassign task ${task.title}`}
-                  data-testid={`matter-task-reassign-${task.id}`}
-                  className="ml-1.5 h-8 rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
-                  value={task.owner_membership_id ?? ""}
-                  disabled={busy || dueDateReached}
-                  onChange={(event) => onReassign(event.target.value || null)}
-                >
-                  <option value="">Unassigned</option>
-                  {assigneeOptions.map((member) => (
-                    <option key={member.membership_id} value={member.membership_id}>
-                      {member.full_name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {dueDateReached ? (
+          {!isDisposed && !cancelled && !completed ? (
+            isOverdue ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span
-                  className="text-xs text-amber-800"
+                  className="text-xs font-medium text-amber-800"
                   data-testid={`matter-task-due-reassigned-${task.id}`}
                 >
-                  {returnedToCreator && task.created_by_name
-                    ? `Due date reached — assigned back to creator (${task.created_by_name}).`
-                    : "Due date reached — update due date to reassign."}
+                  {ownerIsAdmin && task.owner_name
+                    ? `Overdue — automatically reassigned to Admin (${task.owner_name}).`
+                    : "Overdue — escalated to Admin."}{" "}
+                  Extend due date to reassign.
                 </span>
-              ) : null}
-            </div>
+              </div>
+            ) : isUserCreated ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <label className="text-xs font-medium text-[var(--color-mute)]">
+                  Reassign:
+                  <select
+                    aria-label={`Reassign task ${task.title}`}
+                    data-testid={`matter-task-reassign-${task.id}`}
+                    className="ml-1.5 h-8 rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
+                    value={task.owner_membership_id ?? ""}
+                    disabled={busy}
+                    onChange={(event) => onReassign(event.target.value || null)}
+                  >
+                    <option value="">Unassigned</option>
+                    {assigneeOptions.map((member) => (
+                      <option key={member.membership_id} value={member.membership_id}>
+                        {member.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ) : null
           ) : null}
         </div>
         {!cancelled && !isDisposed ? (

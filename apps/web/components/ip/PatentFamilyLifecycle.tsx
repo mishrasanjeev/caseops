@@ -11,6 +11,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDateTime } from "@/lib/dates";
 import { previewIpDocketLifecycle, transitionIpDocketLifecycle, type IpLifecycleInput } from "@/lib/api/endpoints";
 import {
   fetchPatentFamilyLifecycleHistory, fetchPatentApplicationLifecycleHistory,
@@ -250,7 +251,7 @@ export function PatentRecordLifecycle({ record: family, canReview }: {
         <ol className="divide-y divide-line" aria-label="Lifecycle events">
           {history.data.events.map((event) => <li key={event.id} className="min-w-0 space-y-1 py-3 text-sm">
             <p className="font-medium capitalize">{label(event.from_status ?? "unknown")} to {label(event.to_status ?? "unknown")}</p>
-            <p className="text-mute">Effective {new Date(event.effective_at).toLocaleString()} · Recorded {new Date(event.entered_at).toLocaleString()}</p>
+            <p className="text-mute">Effective {formatLegalDateTime(event.effective_at)} · Recorded {formatLegalDateTime(event.entered_at)}</p>
             <p className="whitespace-pre-wrap break-words">{event.reason}</p>
             {event.evidence_refs.map((reference, index) => <p key={index} className="break-words">{reference}</p>)}
           </li>)}

@@ -2431,7 +2431,9 @@ def statement_pdf(session: Session, *, context: SessionContext) -> bytes:
     return _pdf_bytes(
         "CaseOps Billing Statement",
         rows,
-        document_number=f"Statement {company_today(context.company, at=_now()).isoformat()}",
+        document_number=(
+            f"Statement {format_display_date(company_today(context.company, at=_now()))}"
+        ),
         recipient=context.company.name,
     )
 

@@ -148,10 +148,63 @@ type SemanticFieldRole =
   | "occupation"
   | "address"
   | "place"
+  | "court_or_place"
   | "date"
   | "statement_paragraphs"
+  | "identifier"
+  | "numeric_bounded"
   | "meaningful_text"
   | null;
+
+type NumericBoundSpec = {
+  min?: number;
+  max?: number;
+  exclusiveMin?: number;
+  integer: boolean;
+};
+
+const NUMERIC_FIELD_BOUNDS: Record<string, NumericBoundSpec> = {
+  suit_valuation_inr: { exclusiveMin: 0, integer: false },
+  cheque_amount_inr: { exclusiveMin: 0, integer: false },
+  estate_total_value_inr: { exclusiveMin: 0, integer: false },
+  prior_bail_applications: { min: 0, max: 20, integer: true },
+  witness_count: { min: 0, max: 50, integer: true },
+  children_minor_count: { min: 0, max: 20, integer: true },
+  delay_condonation_days: { min: 0, max: 10000, integer: true },
+  delay_days: { min: 0, max: 20000, integer: true },
+  total_pages_estimate: { min: 1, max: 10000, integer: true },
+  response_deadline_days: { min: 7, max: 60, integer: true },
+};
+
+const IDENTIFIER_EXACT_FIELDS = new Set([
+  "case_number",
+  "case_number_in_transferor_court",
+  "suit_number",
+  "petition_number",
+  "fir_number",
+  "cheque_number",
+  "counsel_enrollment_number",
+  "impugned_judgment_citation",
+]);
+
+const IDENTIFIER_SUFFIXES = [
+  "_case_number",
+  "_application_number",
+  "_proceeding_number",
+  "_reference",
+];
+
+const COURT_OR_PLACE_FIELDS = new Set([
+  "main_filing_court",
+  "transferee_court_proposed",
+  "police_station",
+]);
+
+const INT_PATTERN = /^[+-]?\d+$/;
+const DECIMAL_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const ALNUM_RE = /[\p{L}\p{N}]/u;
+const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const IDENTIFIER_DISALLOWED_RE = /[@#$%!*?^~;<>{}|\\]/;
 
 function tokenize(text: string): Set<string> {
   return new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
@@ -165,13 +218,20 @@ export function classifyDraftingFieldRole(field: DraftingFieldSpec): SemanticFie
   if (field.kind === "boolean" || field.kind === "enum") return null;
   if (field.kind === "date" || lower.endsWith("_date") || lower === "custody_since") return "date";
   if (tokens.has("age") || labelLower === "age") return "age";
+  if (field.kind === "number" || lower in NUMERIC_FIELD_BOUNDS) return "numeric_bounded";
+  if (lower === "statement_paragraphs") return "statement_paragraphs";
+  if (
+    IDENTIFIER_EXACT_FIELDS.has(lower) ||
+    IDENTIFIER_SUFFIXES.some((suffix) => lower.endsWith(suffix))
+  ) {
+    return "identifier";
+  }
+  if (COURT_OR_PLACE_FIELDS.has(lower)) return "court_or_place";
   if (tokens.has("occupation")) return "occupation";
   if (tokens.has("address") || tokens.has("residence")) return "address";
   if ((tokens.has("place") || tokens.has("city") || tokens.has("jurisdiction")) && !tokens.has("date")) {
     return "place";
   }
-  if (lower === "statement_paragraphs") return "statement_paragraphs";
-  if (field.kind === "number") return null;
   const hasExcluded = Array.from(tokens).some((t) => NAME_VALIDATION_EXCLUDE.has(t));
   if (
     (lower.endsWith("_name") || NAME_VALIDATION_HINTS.some((hint) => lower.includes(hint))) &&
@@ -179,21 +239,88 @@ export function classifyDraftingFieldRole(field: DraftingFieldSpec): SemanticFie
   ) {
     return "name";
   }
-  if ((tokens.has("court") || tokens.has("forum")) && tokens.has("name")) {
-    return "meaningful_text";
-  }
-  return null;
+  return "meaningful_text";
 }
 
 function validateAgeValue(raw: unknown, label: string, required: boolean): string | null {
   const str = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
   if (!str) return required ? `${label} is required.` : null;
-  if (!/^[+-]?\d+$/.test(str)) {
+  if (!INT_PATTERN.test(str)) {
     return `${label} must be a whole number between 1 and 120.`;
   }
   const parsed = Number.parseInt(str, 10);
   if (Number.isNaN(parsed) || parsed < 1 || parsed > 120) {
     return `${label} must be a positive whole number between 1 and 120.`;
+  }
+  return null;
+}
+
+function validateNumericBoundedValue(
+  raw: unknown,
+  field: DraftingFieldSpec,
+): string | null {
+  const str = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
+  if (!str) {
+    return field.required ? `${field.label} is required.` : null;
+  }
+  const bounds = NUMERIC_FIELD_BOUNDS[field.name.toLowerCase()];
+  if (bounds?.integer) {
+    if (!INT_PATTERN.test(str)) {
+      if (bounds.min !== undefined && bounds.max !== undefined) {
+        return `${field.label} must be a whole number between ${bounds.min} and ${bounds.max}.`;
+      }
+      return `${field.label} must be a whole number.`;
+    }
+    const parsed = Number.parseInt(str, 10);
+    if (!Number.isFinite(parsed)) {
+      return `${field.label} must be a valid whole number.`;
+    }
+    if (
+      (bounds.min !== undefined && parsed < bounds.min) ||
+      (bounds.max !== undefined && parsed > bounds.max)
+    ) {
+      return `${field.label} must be between ${bounds.min} and ${bounds.max}.`;
+    }
+    return null;
+  }
+  if (!DECIMAL_PATTERN.test(str)) {
+    return `${field.label} must be a valid number.`;
+  }
+  const parsed = Number(str);
+  if (!Number.isFinite(parsed)) {
+    return `${field.label} must be a valid number.`;
+  }
+  if (bounds?.exclusiveMin !== undefined && parsed <= bounds.exclusiveMin) {
+    return `${field.label} must be greater than ${bounds.exclusiveMin}.`;
+  }
+  if (bounds?.min !== undefined && parsed < bounds.min) {
+    return `${field.label} must be at least ${bounds.min}.`;
+  }
+  if (bounds?.max !== undefined && parsed > bounds.max) {
+    return `${field.label} must be at most ${bounds.max}.`;
+  }
+  return null;
+}
+
+function validateIdentifierValue(
+  raw: string | null | undefined,
+  field: DraftingFieldSpec,
+): string | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) {
+    return field.required ? `${field.label} is required.` : null;
+  }
+  if (CONTROL_CHAR_RE.test(trimmed)) {
+    return `${field.label} contains unsupported control characters.`;
+  }
+  if (trimmed.length > 255) {
+    return `${field.label} must be at most 255 characters.`;
+  }
+  if (!ALNUM_RE.test(trimmed)) {
+    return `${field.label} cannot contain only special characters.`;
+  }
+  if (IDENTIFIER_DISALLOWED_RE.test(trimmed)) {
+    return `${field.label} contains unsupported special characters.`;
   }
   return null;
 }
@@ -274,20 +401,27 @@ function buildFormSchema(fields: DraftingFieldSpec[]) {
       continue;
     }
 
-    switch (f.kind) {
-      case "number":
-        if (f.required) {
-          leaf = z.preprocess(
-            (v) => (typeof v === "string" ? (v.trim() === "" ? Number.NaN : Number(v)) : v),
-            z.number().finite({ message: `${f.label} must be a valid number.` }),
-          );
-        } else {
-          leaf = z.preprocess(
-            (v) => (v === "" || v == null ? undefined : Number(v)),
-            z.number().finite({ message: `${f.label} must be a valid number.` }).optional(),
-          );
+    if (role === "numeric_bounded") {
+      leaf = z.any().superRefine((val, ctx) => {
+        const err = validateNumericBoundedValue(val, f);
+        if (err) {
+          ctx.addIssue({ code: "custom", message: err });
         }
-        break;
+      });
+      shape[f.name] = leaf;
+      continue;
+    }
+
+    if (role === "date") {
+      leaf = z.string().optional().superRefine((val, ctx) => {
+        const err = validateDraftDateValue(val, f);
+        if (err) ctx.addIssue({ code: "custom", message: err });
+      });
+      shape[f.name] = leaf;
+      continue;
+    }
+
+    switch (f.kind) {
       case "boolean":
         leaf = z.boolean();
         break;
@@ -299,35 +433,40 @@ function buildFormSchema(fields: DraftingFieldSpec[]) {
           leaf = z.string();
         }
         break;
-      case "date":
-        leaf = z.string().optional().superRefine((val, ctx) => {
-          const err = validateDraftDateValue(val, f);
-          if (err) ctx.addIssue({ code: "custom", message: err });
-        });
-        break;
       case "text":
       case "string":
       default: {
-        const base = f.required
-          ? z.string().min(1, `${f.label} is required.`)
-          : z.string().optional();
-        leaf = base.superRefine((val, ctx) => {
+        leaf = z.string().optional().superRefine((val, ctx) => {
           const textVal = val ?? "";
-          if (!textVal.trim()) return;
+          if (!textVal.trim()) {
+            if (f.required) {
+              ctx.addIssue({ code: "custom", message: `${f.label} is required.` });
+            }
+            return;
+          }
+          const maxLen = f.kind === "text" ? 20000 : 1000;
           let err: string | null = null;
-          if (role === "name" || role === "occupation" || role === "place" || role === "meaningful_text") {
-            err = meaningfulTextError(textVal, f.label, {
-              required: f.required,
-              minLength: 2,
-              maxLength: 1000,
-            });
+          if (role === "identifier") {
+            err = validateIdentifierValue(textVal, f);
           } else if (role === "address") {
             err = addressTextError(textVal, f.label, {
               required: f.required,
-              maxLength: 1000,
+              maxLength: maxLen,
             });
           } else if (role === "statement_paragraphs") {
             err = validateStatementParagraphsValue(textVal, f);
+          } else if (
+            role === "name" ||
+            role === "occupation" ||
+            role === "place" ||
+            role === "court_or_place" ||
+            role === "meaningful_text"
+          ) {
+            err = meaningfulTextError(textVal, f.label, {
+              required: f.required,
+              minLength: 2,
+              maxLength: maxLen,
+            });
           }
           if (err) ctx.addIssue({ code: "custom", message: err });
         });
@@ -370,6 +509,7 @@ function pruneFacts(
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(raw)) {
     if (v === "" || v === undefined || v === null) continue;
+    if (typeof v === "string" && v.trim() === "") continue;
     if (kindByName.get(k) === "number" && typeof v === "string") {
       const parsed = Number(v.trim());
       out[k] = Number.isFinite(parsed) ? parsed : v;
@@ -1046,19 +1186,34 @@ function FieldRow({
           )}
         />
       ) : field.kind === "date" ? (
-        <Input
-          id={field.name}
-          type="date"
-          className="min-h-11"
-          placeholder={field.placeholder ?? undefined}
-          aria-invalid={errMessage ? true : undefined}
-          aria-describedby={describedBy}
-          {...form.register(field.name)}
+        <Controller
+          control={form.control}
+          name={field.name}
+          render={({ field: ctrl }) => (
+            <Input
+              id={field.name}
+              type="date"
+              className="min-h-11"
+              placeholder={field.placeholder ?? undefined}
+              aria-invalid={errMessage ? true : undefined}
+              aria-describedby={describedBy}
+              name={ctrl.name}
+              ref={ctrl.ref}
+              value={typeof ctrl.value === "string" ? ctrl.value : ""}
+              onChange={(e) => ctrl.onChange(e.target.value)}
+              onBlur={ctrl.onBlur}
+            />
+          )}
         />
       ) : field.kind === "number" ? (
         <Input
           id={field.name}
-          type="number"
+          type="text"
+          inputMode={
+            NUMERIC_FIELD_BOUNDS[field.name.toLowerCase()]?.integer
+              ? "numeric"
+              : "decimal"
+          }
           className="min-h-11"
           placeholder={field.placeholder ?? undefined}
           aria-invalid={errMessage ? true : undefined}

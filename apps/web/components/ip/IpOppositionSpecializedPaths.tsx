@@ -14,6 +14,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDate } from "@/lib/dates";
 import {
   fetchIpOppositionSharedWorkflow,
   recordIpOppositionSharedAction,
@@ -129,7 +130,7 @@ export function IpOppositionSpecializedPaths({
   const allowedHearingStatuses = new Set(workflow.data?.hearing_statuses_by_action?.[action] ?? []);
   const hearingOptions: ExplainedOption[] = (workflow.data?.shared_hearings ?? []).map((row) => ({
     value: row.id,
-    label: `${row.hearing_on} - ${row.forum_name} - ${row.status}`,
+    label: `${formatLegalDate(row.hearing_on)} - ${row.forum_name} - ${row.status}`,
     reason: !allowedHearingStatuses.has(row.status)
       ? action === "attendance_recorded" ? "mark the hearing completed first" : `not available for a ${row.status} hearing`
       : null,
@@ -139,7 +140,7 @@ export function IpOppositionSpecializedPaths({
     label: [
       event.payload_json.action_kind === "order_recorded" ? "Opposition order" : readable(event.resulting_stage ?? event.event_kind),
       event.source_reference,
-      new Date(event.effective_at).toLocaleDateString(),
+      formatLegalDate(event.effective_at),
     ].filter(Boolean).join(" - "),
   }));
   const relatedApplications = workflow.data?.related_applications ?? [];

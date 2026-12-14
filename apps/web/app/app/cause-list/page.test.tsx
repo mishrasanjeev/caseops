@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isoToDisplayDate } from "@/lib/dates";
 
 const {
   downloadCauseListPdfMock,
@@ -210,8 +211,8 @@ describe("CauseListPage", () => {
       sort: "court",
       overrides: [],
     });
-    expect(screen.getByLabelText("From")).toHaveValue(iso);
-    expect(screen.getByLabelText("To")).toHaveValue(iso);
+    expect(screen.getByLabelText("From")).toHaveValue(isoToDisplayDate(iso));
+    expect(screen.getByLabelText("To")).toHaveValue(isoToDisplayDate(iso));
     // BUG-004: Date column renders DD-MM-YYYY instead of YYYY-MM-DD.
     expect(screen.getByTestId("cause-list-date")).toHaveTextContent("10-06-2026");
     expect(screen.queryByText("2026-06-10")).not.toBeInTheDocument();

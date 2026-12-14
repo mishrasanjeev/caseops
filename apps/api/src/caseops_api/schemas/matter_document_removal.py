@@ -34,6 +34,8 @@ MatterDocumentDependencyKind = Literal[
     "saved_answer",
     "document_qa_answer",
     "portal_submission",
+    "outside_counsel_reference",
+    "outside_counsel_submission",
 ]
 
 

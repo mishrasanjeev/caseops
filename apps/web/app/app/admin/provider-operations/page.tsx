@@ -43,6 +43,7 @@ import type {
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 function toneForStatus(status: string): "success" | "warning" | "neutral" | "brand" {
   if (status === "synced" || status === "delivered" || status === "ready") {
@@ -64,17 +65,8 @@ function toneForStatus(status: string): "success" | "warning" | "neutral" | "bra
 
 function formatWhen(value: string | null): string {
   if (!value) return "None";
-  try {
-    return new Date(value).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return value;
-  }
+  const formatted = formatLegalDateTime(value);
+  return formatted === "—" ? value : formatted;
 }
 
 type PendingAction = {

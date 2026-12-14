@@ -6,7 +6,7 @@ import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useId, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -788,13 +788,23 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
               className="md:col-span-2"
             >
               {({ fieldId, errorId, invalid }) => (
-                <Input
-                  id={fieldId}
-                  type="date"
-                  aria-invalid={invalid || undefined}
-                  aria-describedby={errorId}
-                  data-testid="new-matter-next-hearing-on"
-                  {...form.register("next_hearing_on")}
+                <Controller
+                  control={form.control}
+                  name="next_hearing_on"
+                  render={({ field }) => (
+                    <Input
+                      id={fieldId}
+                      type="date"
+                      name={field.name}
+                      value={field.value ?? ""}
+                      onChange={(e) => field.onChange(e.target.value)}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      aria-invalid={invalid || undefined}
+                      aria-describedby={errorId}
+                      data-testid="new-matter-next-hearing-on"
+                    />
+                  )}
                 />
               )}
             </Field>

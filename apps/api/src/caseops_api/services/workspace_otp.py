@@ -30,7 +30,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.services.field_validation import (
     validate_person_or_org_name,
-    validate_team_slug,
+    validate_workspace_slug,
 )
 from caseops_api.services.saas_billing import FREE_TRIAL_DOMAIN_EXEMPTIONS
 from caseops_api.services.sendgrid_transport import _send_via_sendgrid
@@ -80,7 +80,7 @@ class WorkspaceOtpSendRequest(BaseModel):
     @field_validator("company_slug")
     @classmethod
     def check_company_slug(cls, value: str) -> str:
-        return validate_team_slug(value)
+        return validate_workspace_slug(value)
 
     @field_validator("owner_full_name")
     @classmethod

@@ -938,9 +938,9 @@ describe("ContractDetailPage", () => {
     await user.click(screen.getByTestId("edit-term-suggestion-ts1"));
 
     const editForm = within(screen.getByRole("form", { name: "Edit term suggestion" }));
-    expect(editForm.getByLabelText("Suggested effective date")).toHaveValue("2026-06-01");
-    expect(editForm.getByLabelText("Suggested expiry date")).toHaveValue("2027-05-31");
-    expect(editForm.getByLabelText("Suggested renewal date")).toHaveValue("2027-04-01");
+    expect(editForm.getByLabelText("Suggested effective date")).toHaveValue("01-06-2026");
+    expect(editForm.getByLabelText("Suggested expiry date")).toHaveValue("31-05-2027");
+    expect(editForm.getByLabelText("Suggested renewal date")).toHaveValue("01-04-2027");
     expect(editForm.getByLabelText("Suggested duration (months)")).toHaveValue("12");
     expect(editForm.getByLabelText("Source document")).toHaveValue("a1");
     expect(editForm.getByLabelText("Source evidence")).toHaveValue("Commences on 1 June 2026.");

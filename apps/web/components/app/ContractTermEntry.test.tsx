@@ -35,6 +35,6 @@ it("retains entered values and displays API rejection without fabricating a succ
   await user.type(screen.getByLabelText("Suggested renewal date"), "2027-10-01");
   await user.click(screen.getByRole("button", { name: "Save suggestion" }));
   await screen.findByRole("alert");
-  expect(screen.getByLabelText("Suggested renewal date")).toHaveValue("2027-10-01");
+  expect(screen.getByLabelText("Suggested renewal date")).toHaveValue("01-10-2027");
   expect(onSaved).not.toHaveBeenCalled();
 });

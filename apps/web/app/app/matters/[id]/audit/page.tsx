@@ -26,19 +26,11 @@ import {
 } from "@/lib/api/endpoints";
 import type { MatterAuditEvent } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDateTime } from "@/lib/dates";
 
 function formatDateTime(value: string): string {
-  try {
-    return new Date(value).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return value;
-  }
+  const formatted = formatLegalDateTime(value);
+  return formatted === "—" ? value : formatted;
 }
 
 function metadataPreview(event: MatterAuditEvent): string | null {

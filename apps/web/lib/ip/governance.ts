@@ -287,7 +287,7 @@ function isoDate(year: number, month: number, day: number): string | null {
 }
 
 /**
- * Holiday list typed as YYYY-MM-DD or DD/MM/YYYY (the en-IN date display),
+ * Holiday list typed as DD-MM-YYYY (also accepts YYYY-MM-DD or DD/MM/YYYY),
  * separated by commas, semicolons or new lines. Every token is a date or an
  * error naming it.
  */
@@ -300,7 +300,7 @@ export function parseHolidayDates(input: string): { dates: string[]; errors: str
     const value = iso
       ? isoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]))
       : indian ? isoDate(Number(indian[3]), Number(indian[2]), Number(indian[1])) : null;
-    if (!value) errors.push(`"${token}" is not a date. Use YYYY-MM-DD or DD/MM/YYYY.`);
+    if (!value) errors.push(`"${token}" is not a date. Use DD-MM-YYYY (or YYYY-MM-DD / DD/MM/YYYY).`);
     else if (!dates.includes(value)) dates.push(value);
   }
   return { dates, errors };

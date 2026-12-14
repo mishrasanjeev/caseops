@@ -25,6 +25,7 @@ from caseops_api.db.models._common import (
     jsonb_type,
     mapped_column,
     relationship,
+    text,
     true,
     utcnow,
     uuid4,
@@ -697,6 +698,11 @@ class AuthorityDocument(Base):
             "ix_authority_documents_court_name_decision_date",
             "court_name",
             "decision_date",
+        ),
+        Index(
+            "ix_authority_documents_language",
+            "language",
+            postgresql_where=text("language IS NOT NULL"),
         ),
     )
 

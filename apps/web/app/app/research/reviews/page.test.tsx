@@ -566,6 +566,77 @@ describe("IntelligentReviewsPage", () => {
     mocks.getReview.mockResolvedValue(abstained);
     renderPage();
     expect(await screen.findByText(/No selected authority has both an accessible source/)).toBeInTheDocument();
+    expect(screen.queryByText(/insufficient_accessible_sources/)).not.toBeInTheDocument();
     expect(screen.queryByText("Supporting and contrary authorities")).not.toBeInTheDocument();
+  });
+
+  it("AISH-08 (BUG-008): shows user-safe failure detail without raw error codes and lets the user retry a failed review", async () => {
+    const user = userEvent.setup();
+    const failed = reviewFixture({
+      id: "review-failed",
+      state: "failed",
+      progress: 100,
+      error_code: "provider_unavailable",
+      failure_detail: "The AI provider could not complete the review right now. Please retry in a moment.",
+      abstention_reason: null,
+      supporting_authorities: [],
+      contrary_authorities: [],
+    });
+    const retried = reviewFixture({
+      id: "review-retried",
+      state: "queued",
+      progress: 0,
+      progress_pct: 5,
+      progress_message: "Queued — preparing frozen authorities",
+      supporting_authorities: [],
+      contrary_authorities: [],
+    });
+    mocks.listReviews.mockResolvedValue({ reviews: [failed] });
+    mocks.getReview.mockResolvedValue(failed);
+    mocks.create.mockResolvedValue(retried);
+
+    renderPage();
+
+    const detail = within(await screen.findByTestId("intelligent-review-detail"));
+    expect(detail.getByTestId("intelligent-review-failure-detail")).toHaveTextContent(
+      "The AI provider could not complete the review right now. Please retry in a moment.",
+    );
+    expect(detail.queryByText(/provider_unavailable/)).not.toBeInTheDocument();
+
+    const retryBtn = detail.getByTestId("intelligent-review-retry");
+    await user.click(retryBtn);
+
+    await waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          issue: failed.issue,
+          sourceResearchReportId: "report-1",
+          matterId: "matter-1",
+          includedAuthorityIds: ["authority-support", "authority-contrary"],
+        }),
+      ),
+    );
+  });
+
+  it("AISH-10 (BUG-010): displays granular progress_pct and progress_message while a review is running", async () => {
+    const running = reviewFixture({
+      state: "running",
+      progress: 40,
+      progress_pct: 62,
+      progress_message: "Comparing supporting and contrary authorities against matter facts",
+      supporting_authorities: [],
+      contrary_authorities: [],
+    });
+    mocks.listReviews.mockResolvedValue({ reviews: [running] });
+    mocks.getReview.mockResolvedValue(running);
+
+    renderPage();
+
+    const detail = within(await screen.findByTestId("intelligent-review-detail"));
+    expect(detail.getByTestId("intelligent-review-progress-message")).toHaveTextContent(
+      "Comparing supporting and contrary authorities against matter facts",
+    );
+    expect(detail.getByTestId("intelligent-review-progress-pct")).toHaveTextContent("62%");
+    expect(detail.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "62");
   });
 });

@@ -37,6 +37,7 @@ import {
   apiFieldErrors,
   isApiErrorShape,
 } from "@/lib/api/config";
+import { formatLegalDateTime } from "@/lib/dates";
 import {
   addIpCostItem,
   createIpForeignAssociateInstruction,
@@ -102,13 +103,7 @@ const TRANSITIONS: Record<IpForeignAssociateStatus, IpForeignAssociateTransactio
   cancelled: [],
 };
 
-const DATE = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
+const DATE = { format: (value: Date) => formatLegalDateTime(value) };
 
 function readable(value: string) {
   const words = value.replaceAll("_", " ");

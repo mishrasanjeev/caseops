@@ -19,6 +19,7 @@ import {
   type PatentApplication, type PatentFamily, type PatentParty, type PatentPartyFact, type PatentPartyPage,
 } from "@/lib/api/ip-patents";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 import {
   addressTextError,
   dateOrderError,
@@ -95,7 +96,7 @@ export function PatentParties({ record, canWrite, onOpenDocuments }: {
             </div>
             <address className="min-w-0 break-words text-sm not-italic">{party.fact.address.address_lines.map((line, index) => <div key={index}>{line}</div>)}
               <div>{[party.fact.address.city, party.fact.address.region, party.fact.address.postal_code, party.fact.address.country_code].filter(Boolean).join(", ")}</div></address>
-            <p className="text-sm">Effective {party.fact.effective_from}{party.fact.effective_until ? ` to ${party.fact.effective_until}` : " onwards"}</p>
+            <p className="text-sm">Effective {formatLegalDate(party.fact.effective_from)}{party.fact.effective_until ? ` to ${formatLegalDate(party.fact.effective_until)}` : " onwards"}</p>
             <p className="break-words text-sm text-mute">{party.reason}</p>
             {party.fact.source.kind === "document_version" && <PatentSourceDownload source={party.fact.source} />}
           </li>)}

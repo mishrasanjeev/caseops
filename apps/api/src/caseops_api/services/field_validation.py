@@ -21,6 +21,7 @@ _PHONE_ALLOWED_RE = re.compile(r"^\+?[0-9][0-9\s\-().]{6,22}[0-9]$")
 _POSTAL_INDIA_RE = re.compile(r"^[1-9][0-9]{5}$")
 _POSTAL_GENERIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\s\-]{2,11}$")
 _TEAM_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_DISALLOWED_NAME_SYMBOLS_RE = re.compile(r"[@#$%!*?^~;<>{}\[\]|\\]")
 _STRATEGY_TITLE_ALLOWED_RE = re.compile(r"^[A-Za-z0-9\s.\-/():&',]+$")
 _EMAIL_BASIC_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$")
 
@@ -88,7 +89,7 @@ def validate_person_or_org_name(
 ) -> str | None:
     """Validate an individual, firm, or party name."""
 
-    return validate_meaningful_text(
+    cleaned = validate_meaningful_text(
         value,
         field_label=field_label,
         required=required,
@@ -96,6 +97,9 @@ def validate_person_or_org_name(
         max_length=max_length,
         allow_multiline=False,
     )
+    if cleaned is not None and _DISALLOWED_NAME_SYMBOLS_RE.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported special characters.")
+    return cleaned
 
 
 def validate_address_text(
@@ -268,6 +272,30 @@ def validate_team_slug(value: str) -> str:
             "Team slug must contain only lowercase letters, digits, and single hyphens."
         )
     return cleaned
+
+
+def validate_workspace_slug(value: str) -> str:
+    """Workspace address: no whitespace, 2-80 chars, lowercase letters/digits/single hyphens."""
+
+    if not value:
+        raise ValueError("Workspace address is required.")
+    if any(ch.isspace() for ch in value):
+        raise ValueError("Workspace address cannot contain spaces or whitespace.")
+    if len(value) < 2 or len(value) > 80:
+        raise ValueError("Workspace address must be between 2 and 80 characters.")
+    if value != value.lower():
+        raise ValueError(
+            "Workspace address must contain only lowercase letters, digits, and single hyphens."
+        )
+    if value.startswith("-") or value.endswith("-") or "--" in value:
+        raise ValueError(
+            "Workspace address cannot start or end with a hyphen or contain consecutive hyphens."
+        )
+    if not _TEAM_SLUG_RE.match(value):
+        raise ValueError(
+            "Workspace address must contain only lowercase letters, digits, and single hyphens."
+        )
+    return value
 
 
 def validate_strategy_title(value: str) -> str:

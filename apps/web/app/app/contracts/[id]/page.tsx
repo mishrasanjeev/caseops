@@ -226,6 +226,7 @@ export default function ContractDetailPage() {
     null,
   );
   // ADP-14: tenant playbook compare panel state.
+  const [activeTab, setActiveTab] = useState<string>("overview");
   const [selectedTenantPlaybookId, setSelectedTenantPlaybookId] =
     useState<string>("__none");
   const [tenantPlaybookCompareResult, setTenantPlaybookCompareResult] =
@@ -492,6 +493,35 @@ export default function ContractDetailPage() {
   const sortedObligations = sortObligationsByPriority(obligations);
   const sortedPlaybookRules = sortPlaybookRulesBySeverity(playbook_rules);
   const activeTenantPlaybooks = (tenantPlaybooksQuery.data ?? []).filter((pb) => !pb.is_archived);
+  const matchingTypeTenantPlaybooks = contract.contract_type_key
+    ? activeTenantPlaybooks.filter((pb) => pb.contract_type_key === contract.contract_type_key)
+    : [];
+  const universalTenantPlaybooks = activeTenantPlaybooks.filter((pb) => !pb.contract_type_key);
+  const applicableTenantPlaybooks = [
+    ...matchingTypeTenantPlaybooks,
+    ...universalTenantPlaybooks,
+  ];
+  const otherTypeTenantPlaybooks = contract.contract_type_key
+    ? activeTenantPlaybooks.filter(
+        (pb) => pb.contract_type_key && pb.contract_type_key !== contract.contract_type_key,
+      )
+    : activeTenantPlaybooks.filter((pb) => Boolean(pb.contract_type_key));
+  const formatPlaybookOptionLabel = (
+    pb: TenantPlaybookRecord,
+    opts?: { markOtherType?: boolean },
+  ) => {
+    const rulesPart =
+      pb.active_rule_count === 0
+        ? "no active rules"
+        : `${pb.active_rule_count} active rule${pb.active_rule_count === 1 ? "" : "s"}`;
+    if (!pb.contract_type_key) {
+      return `${pb.name} (${rulesPart})`;
+    }
+    const typeLabel = codeLabel(pb.contract_type_key, CONTRACT_TYPE_LABELS);
+    return opts?.markOtherType
+      ? `${pb.name} · ${typeLabel} (other type, ${rulesPart})`
+      : `${pb.name} · ${typeLabel} (${rulesPart})`;
+  };
   const canEditDetails = canEdit;
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -557,7 +587,7 @@ export default function ContractDetailPage() {
         ) : null}
       </Card>
 
-      <Tabs defaultValue="overview" className="w-full">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="flex h-auto w-full min-w-0 flex-wrap justify-start gap-1">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="attachments">
@@ -1022,6 +1052,24 @@ export default function ContractDetailPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)]"
+                data-testid="tenant-playbook-compare-scope"
+              >
+                <span>
+                  Workspace-wide playbooks apply across contracts. For rules specific to this
+                  contract only, use the Playbook tab.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setActiveTab("playbook")}
+                  data-testid="switch-to-contract-playbook-tab"
+                >
+                  Open contract Playbook tab
+                </Button>
+              </div>
               {tenantPlaybooksQuery.isError ? (
                 <p role="alert" className="text-sm text-[var(--color-danger-500)]">
                   {apiErrorMessage(tenantPlaybooksQuery.error, "Could not load tenant playbooks.")}
@@ -1033,6 +1081,13 @@ export default function ContractDetailPage() {
                   {canManageRules
                     ? "Create one with Create a playbook, then add its rules."
                     : "Ask a team member with playbook-management access to create one."}
+                </p>
+              ) : tenantPlaybooksQuery.isSuccess &&
+                applicableTenantPlaybooks.length === 0 &&
+                otherTypeTenantPlaybooks.length > 0 ? (
+                <p className="text-xs text-[var(--color-mute)]" data-testid="tenant-playbook-type-mismatch-note">
+                  No workspace playbooks are scoped to this contract type yet; playbooks for
+                  other contract types remain available below.
                 </p>
               ) : null}
               <div className="flex flex-wrap items-center gap-3">
@@ -1053,13 +1108,44 @@ export default function ContractDetailPage() {
                         ? "No tenant playbooks yet"
                         : "Select a tenant playbook…"}
                   </option>
-                  {activeTenantPlaybooks.map((pb) => (
-                    <option key={pb.id} value={pb.id} disabled={pb.active_rule_count === 0}>
-                      {`${pb.name} (${pb.active_rule_count === 0
-                        ? "no active rules"
-                        : `${pb.active_rule_count} active rule${pb.active_rule_count === 1 ? "" : "s"}`})`}
-                    </option>
-                  ))}
+                  {otherTypeTenantPlaybooks.length > 0 ? (
+                    <>
+                      {applicableTenantPlaybooks.length > 0 ? (
+                        <optgroup label="Applicable to this contract">
+                          {applicableTenantPlaybooks.map((pb) => (
+                            <option
+                              key={pb.id}
+                              value={pb.id}
+                              disabled={pb.active_rule_count === 0}
+                            >
+                              {formatPlaybookOptionLabel(pb)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null}
+                      <optgroup label="Other contract types">
+                        {otherTypeTenantPlaybooks.map((pb) => (
+                          <option
+                            key={pb.id}
+                            value={pb.id}
+                            disabled={pb.active_rule_count === 0}
+                          >
+                            {formatPlaybookOptionLabel(pb, { markOtherType: true })}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </>
+                  ) : (
+                    applicableTenantPlaybooks.map((pb) => (
+                      <option
+                        key={pb.id}
+                        value={pb.id}
+                        disabled={pb.active_rule_count === 0}
+                      >
+                        {formatPlaybookOptionLabel(pb)}
+                      </option>
+                    ))
+                  )}
                 </select>
                 {canManageRules ? (
                   <TenantPlaybookManager

@@ -313,4 +313,33 @@ describe("DashboardPage", () => {
       expect(tile("ip")).toHaveTextContent("IP deadlines needing you1To decide or acknowledge"),
     );
   });
+
+  it("AISH-02 formats upcoming hearing dates on Home in DD-MM-YYYY format", async () => {
+    fetchMatterDashboardSummaryMock.mockResolvedValue({
+      ...EMPTY_SUMMARY,
+      total_visible_count: 1,
+      active_matters_count: 1,
+      hearings_next_7_days_count: 1,
+      upcoming_hearings_total_count: 1,
+      upcoming_hearings: [
+        {
+          id: "m-date",
+          matter_code: "MAT-2026-09",
+          title: "Sharma v. State",
+          status: "active",
+          practice_area: "Litigation",
+          forum_level: "high_court",
+          court_name: "High Court of Delhi",
+          next_hearing_on: "2026-12-20",
+          created_at: "2026-05-01T00:00:00Z",
+          updated_at: "2026-05-01T00:00:00Z",
+        },
+      ],
+    });
+
+    render(withClient(<DashboardPage />));
+
+    expect(await screen.findByText("20-12-2026")).toBeInTheDocument();
+    expect(screen.queryByText(/20 Dec 2026/i)).toBeNull();
+  });
 });

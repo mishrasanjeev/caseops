@@ -61,6 +61,7 @@ from caseops_api.schemas.ip_renewals import (
     IpRenewalWorkflowRecord,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.ip_cost_lineage import active_ip_cost_predicate
 from caseops_api.services.ip_coverage_read import _TERMINAL_DOCKET_STATUSES
 from caseops_api.services.ip_docket_access import _docket_or_404
@@ -391,7 +392,7 @@ def schedule_imported_renewal_reminder(
             f"application {application_number or 'not recorded'}; "
             f"classes {classes or 'not recorded'}; "
             f"applicant {applicants or 'not recorded'}. "
-            f"Source renewal date {due_on.isoformat()} (not a verified legal deadline). "
+            f"Source renewal date {format_display_date(due_on)} (not a verified legal deadline). "
             f"{days_remaining} days remaining on the alert date. "
             f"/app/ip?docket={docket.id}"
         ),
@@ -1344,7 +1345,7 @@ def schedule_renewal_instruction_reminders(
             ip_docket=docket,
             title="Trademark renewal instruction required",
             body=(
-                f"{docket.title} renewal is due {renewal_on.isoformat()}. "
+                f"{docket.title} renewal is due {format_display_date(renewal_on)}. "
                 "Record and verify the client's instruction in CaseOps."
             ),
             scheduled_for=scheduled_for,

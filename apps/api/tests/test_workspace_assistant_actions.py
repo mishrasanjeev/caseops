@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -97,6 +97,7 @@ def test_matter_task_preview_confirm_is_exact_atomic_and_idempotent(
 
     with get_session_factory()() as session:
         before = int(session.scalar(select(func.count(MatterTask.id))) or 0)
+    future_due = (date.today() + timedelta(days=14)).isoformat()
     preview_response = _preview(
         client,
         token,
@@ -106,7 +107,7 @@ def test_matter_task_preview_confirm_is_exact_atomic_and_idempotent(
         action_input={
             "title": "Review registry evidence",
             "description": "Check the source record before the deadline.",
-            "due_on": "2026-09-02",
+            "due_on": future_due,
             "priority": "high",
         },
     )
@@ -148,7 +149,7 @@ def test_matter_task_preview_confirm_is_exact_atomic_and_idempotent(
         assert tasks[-1].matter_id == matter["id"]
         assert tasks[-1].title == "Review registry evidence"
         assert tasks[-1].priority == "high"
-        assert tasks[-1].due_on.isoformat() == "2026-09-02"
+        assert tasks[-1].due_on.isoformat() == future_due
         action = session.get(AssistantActionPreview, preview["preview_id"])
         assert action is not None and action.status == AssistantActionStatus.CONFIRMED
         assert action.result_id == tasks[-1].id

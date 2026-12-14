@@ -4,6 +4,8 @@ import csv
 import hashlib
 import logging
 import re
+import unicodedata
+from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -17,6 +19,7 @@ from sqlalchemy import column as core_column
 from sqlalchemy.orm import Session, defer, load_only, raiseload
 from sqlalchemy.types import UserDefinedType
 
+from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
 from caseops_api.core.redaction import redact_provider_error
 
 # NOTE for reviewers: the task spec asked for this wiring to land in
@@ -55,6 +58,7 @@ from caseops_api.schemas.authorities import (
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.authority_search_defaults import (
+    KNOWN_LANGUAGE_TAGS,
     LANGUAGE_LABELS,
     default_search_clauses,
 )
@@ -115,6 +119,14 @@ _AUTHORITY_DOCUMENT_CANDIDATE_MULTIPLIER = 3
 _AUTHORITY_FALLBACK_CHUNKS_PER_DOCUMENT = 2
 _AUTHORITY_COVERAGE_CACHE_TTL_SECONDS = 300.0
 _AUTHORITY_PGVECTOR_DIMENSIONS = 1024
+_RERANK_MAX_CANDIDATES = 30
+_RERANK_MAX_TEXT_CHARS = 400
+_QUERY_EMBED_CACHE_TTL_SECONDS = 300.0
+_QUERY_EMBED_CACHE_MAX_ENTRIES = 512
+_QUERY_BRIDGE_CACHE_TTL_SECONDS = 600.0
+_QUERY_BRIDGE_CACHE_MAX_ENTRIES = 512
+_SEARCH_RESULTS_CACHE_TTL_SECONDS = 60.0
+_SEARCH_RESULTS_CACHE_MAX_ENTRIES = 128
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +180,452 @@ class _PostgresCorpusEstimates:
 _CORPUS_METRICS_CACHE_LOCK = Lock()
 # Mutated in place under the lock; holds at most one (cached_at, metrics) entry.
 _CORPUS_METRICS_CACHE: dict[str, tuple[float, _CorpusMetrics]] = {}
+
+_QUERY_EMBED_CACHE_LOCK = Lock()
+_QUERY_EMBED_CACHE: OrderedDict[
+    tuple[str, str, str], tuple[float, list[float]]
+] = OrderedDict()
+
+_QUERY_BRIDGE_CACHE_LOCK = Lock()
+_QUERY_BRIDGE_CACHE: OrderedDict[
+    tuple[str, str], tuple[float, tuple[str, ...]]
+] = OrderedDict()
+
+_SEARCH_RESULTS_CACHE_LOCK = Lock()
+_SEARCH_RESULTS_CACHE: OrderedDict[
+    tuple[object, ...],
+    tuple[float, int, list[AuthoritySearchResult], int, int],
+] = OrderedDict()
+
+
+def clear_query_embedding_cache() -> None:
+    with _QUERY_EMBED_CACHE_LOCK:
+        _QUERY_EMBED_CACHE.clear()
+
+
+def clear_query_translation_cache() -> None:
+    with _QUERY_BRIDGE_CACHE_LOCK:
+        _QUERY_BRIDGE_CACHE.clear()
+
+
+def clear_authority_search_cache() -> None:
+    with _SEARCH_RESULTS_CACHE_LOCK:
+        _SEARCH_RESULTS_CACHE.clear()
+
+
+def _cacheable_embedding_provider_identity(provider: object) -> tuple[str, str] | None:
+    name = getattr(provider, "name", None)
+    model = getattr(provider, "model", None)
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or not isinstance(model, str)
+        or not model.strip()
+    ):
+        return None
+    normalized_name = name.strip().lower()
+    if normalized_name in {"mock", "noop", "off"}:
+        return None
+    return (normalized_name, model.strip())
+
+
+def embed_queries_cached(
+    provider: object,
+    queries: list[str],
+    *,
+    input_type: str = "query",
+) -> list[list[float]]:
+    """Embed query strings using a bounded 5-min TTL+LRU cache keyed by provider+model+query."""
+    cleaned = [" ".join(q.strip().split()) for q in queries if q and q.strip()]
+    if not cleaned:
+        return []
+    identity = _cacheable_embedding_provider_identity(provider)
+    if identity is None:
+        result = provider.embed(cleaned, input_type=input_type)  # type: ignore[attr-defined]
+        vectors = getattr(result, "vectors", None) or []
+        return list(vectors) if len(vectors) == len(cleaned) else []
+
+    provider_name, provider_model = identity
+    now = perf_counter()
+    resolved: dict[str, list[float]] = {}
+    missing: list[str] = []
+    missing_seen: set[str] = set()
+    with _QUERY_EMBED_CACHE_LOCK:
+        for text_item in cleaned:
+            key = (provider_name, provider_model, text_item)
+            entry = _QUERY_EMBED_CACHE.get(key)
+            if entry is not None and (now - entry[0]) <= _QUERY_EMBED_CACHE_TTL_SECONDS:
+                _QUERY_EMBED_CACHE.move_to_end(key)
+                resolved[text_item] = list(entry[1])
+            else:
+                if entry is not None:
+                    _QUERY_EMBED_CACHE.pop(key, None)
+                if text_item not in missing_seen:
+                    missing_seen.add(text_item)
+                    missing.append(text_item)
+
+    if missing:
+        result = provider.embed(missing, input_type=input_type)  # type: ignore[attr-defined]
+        vectors = getattr(result, "vectors", None) or []
+        if len(vectors) != len(missing):
+            return []
+        store_at = perf_counter()
+        with _QUERY_EMBED_CACHE_LOCK:
+            for text_item, vec in zip(missing, vectors, strict=True):
+                key = (provider_name, provider_model, text_item)
+                vec_copy = list(vec)
+                _QUERY_EMBED_CACHE[key] = (store_at, vec_copy)
+                _QUERY_EMBED_CACHE.move_to_end(key)
+                resolved[text_item] = list(vec_copy)
+            while len(_QUERY_EMBED_CACHE) > _QUERY_EMBED_CACHE_MAX_ENTRIES:
+                _QUERY_EMBED_CACHE.popitem(last=False)
+
+    return [resolved[text_item] for text_item in cleaned if text_item in resolved]
+
+
+def _normalize_indic_digits(value: str) -> str:
+    """Convert Indic / non-ASCII decimal digits (e.g. देवनागरी ०-९) to ASCII 0-9."""
+    if not value:
+        return value
+    changed = False
+    out: list[str] = []
+    for ch in value:
+        if ord(ch) >= 128 and unicodedata.category(ch) == "Nd":
+            try:
+                out.append(str(unicodedata.digit(ch)))
+                changed = True
+                continue
+            except (TypeError, ValueError):
+                pass
+        out.append(ch)
+    return "".join(out) if changed else value
+
+
+_INDIC_GLOSSARY_PAIRS: tuple[tuple[str, str, str], ...] = (
+    # Hindi (Devanagari)
+    ("hin", "परक्राम्य लिखत अधिनियम", "Negotiable Instruments Act"),
+    ("hin", "दंड प्रक्रिया संहिता", "Criminal Procedure Code"),
+    ("hin", "भारतीय दंड संहिता", "Indian Penal Code"),
+    ("hin", "दिल्ली उच्च न्यायालय", "Delhi High Court"),
+    ("hin", "बॉम्बे उच्च न्यायालय", "Bombay High Court"),
+    ("hin", "बंबई उच्च न्यायालय", "Bombay High Court"),
+    ("hin", "इलाहाबाद उच्च न्यायालय", "Allahabad High Court"),
+    ("hin", "मद्रास उच्च न्यायालय", "Madras High Court"),
+    ("hin", "कलकत्ता उच्च न्यायालय", "Calcutta High Court"),
+    ("hin", "कर्नाटक उच्च न्यायालय", "Karnataka High Court"),
+    ("hin", "उच्चतम न्यायालय", "Supreme Court"),
+    ("hin", "सर्वोच्च न्यायालय", "Supreme Court"),
+    ("hin", "सुप्रीम कोर्ट", "Supreme Court"),
+    ("hin", "उच्च न्यायालय", "High Court"),
+    ("hin", "हाई कोर्ट", "High Court"),
+    ("hin", "जिला न्यायालय", "District Court"),
+    ("hin", "अग्रिम जमानत", "Anticipatory Bail"),
+    ("hin", "चेक बाउंस", "Cheque Bounce"),
+    ("hin", "चेक अनादर", "Cheque Bounce"),
+    ("hin", "रिट याचिका", "Writ Petition"),
+    ("hin", "विशिष्ट अनुतोष", "Specific Relief"),
+    ("hin", "प्रथम सूचना रिपोर्ट", "FIR"),
+    ("hin", "भरण-पोषण", "Maintenance"),
+    ("hin", "भरण पोषण", "Maintenance"),
+    ("hin", "अनुच्छेद", "Article"),
+    ("hin", "धारा", "Section"),
+    ("hin", "जमानत", "Bail"),
+    ("hin", "संविधान", "Constitution"),
+    ("hin", "तलाक", "Divorce"),
+    ("hin", "संपत्ति", "Property"),
+    ("hin", "मध्यस्थता", "Arbitration"),
+    ("hin", "संविदा", "Contract"),
+    ("hin", "निषेधाज्ञा", "Injunction"),
+    ("hin", "परिसीमा", "Limitation"),
+    ("hin", "उत्तराधिकार", "Succession"),
+    ("hin", "अपील", "Appeal"),
+    # Marathi (Devanagari)
+    ("mar", "पराक्राम्य संलेख अधिनियम", "Negotiable Instruments Act"),
+    ("mar", "मुंबई उच्च न्यायालय", "Bombay High Court"),
+    ("mar", "उच्चतम न्यायालय", "Supreme Court"),
+    ("mar", "उच्च न्यायालय", "High Court"),
+    ("mar", "अटकपूर्व जामीन", "Anticipatory Bail"),
+    ("mar", "कलम", "Section"),
+    ("mar", "अनुच्छेद", "Article"),
+    ("mar", "जामीन", "Bail"),
+    ("mar", "राज्यघटना", "Constitution"),
+    ("mar", "घटस्फोट", "Divorce"),
+    ("mar", "मालमत्ता", "Property"),
+    ("mar", "लवाद", "Arbitration"),
+    ("mar", "करार", "Contract"),
+    ("mar", "पोटगी", "Maintenance"),
+    # Tamil
+    ("tam", "உச்ச நீதிமன்றம்", "Supreme Court"),
+    ("tam", "உயர் நீதிமன்றம்", "High Court"),
+    ("tam", "சட்டப்பிரிவு", "Article"),
+    ("tam", "பிரிவு", "Section"),
+    ("tam", "ஜாமீன்", "Bail"),
+    ("tam", "பிணை", "Bail"),
+    ("tam", "காசோலை", "Cheque Bounce"),
+    ("tam", "அரசியலமைப்பு", "Constitution"),
+    ("tam", "விவாகரத்து", "Divorce"),
+    ("tam", "சொத்து", "Property"),
+    ("tam", "நடுவர்", "Arbitration"),
+    ("tam", "ஒப்பந்தம்", "Contract"),
+    # Bengali
+    ("ben", "সর্বোচ্চ আদালত", "Supreme Court"),
+    ("ben", "সুপ্রিম কোর্ট", "Supreme Court"),
+    ("ben", "উচ্চ আদালত", "High Court"),
+    ("ben", "হাইকোর্ট", "High Court"),
+    ("ben", "ধারা", "Section"),
+    ("ben", "অনুচ্ছেদ", "Article"),
+    ("ben", "জামিন", "Bail"),
+    ("ben", "চেক বাউন্স", "Cheque Bounce"),
+    ("ben", "সংবিধান", "Constitution"),
+    ("ben", "বিবাহবিচ্ছেদ", "Divorce"),
+    ("ben", "সম্পত্তি", "Property"),
+    ("ben", "সালিসি", "Arbitration"),
+    ("ben", "চুক্তি", "Contract"),
+    # Gujarati
+    ("guj", "સર્વોચ્ચ અદાલત", "Supreme Court"),
+    ("guj", "સુપ્રીમ કોર્ટ", "Supreme Court"),
+    ("guj", "ઉચ્ચ અદાલત", "High Court"),
+    ("guj", "હાઇકોર્ટ", "High Court"),
+    ("guj", "કલમ", "Section"),
+    ("guj", "અનુચ્છેદ", "Article"),
+    ("guj", "જામીન", "Bail"),
+    ("guj", "ચેક બાઉન્સ", "Cheque Bounce"),
+    ("guj", "બંધારણ", "Constitution"),
+    ("guj", "છૂટાછેડા", "Divorce"),
+    ("guj", "મિલકત", "Property"),
+    ("guj", "લવાદ", "Arbitration"),
+    ("guj", "કરાર", "Contract"),
+    # Punjabi (Gurmukhi)
+    ("pun", "ਸੁਪਰੀਮ ਕੋਰਟ", "Supreme Court"),
+    ("pun", "ਹਾਈ ਕੋਰਟ", "High Court"),
+    ("pun", "ਧਾਰਾ", "Section"),
+    ("pun", "ਅਨੁਛੇਦ", "Article"),
+    ("pun", "ਜ਼ਮਾਨਤ", "Bail"),
+    ("pun", "ਜਮਾਨਤ", "Bail"),
+    ("pun", "ਚੈੱਕ ਬਾਊਂਸ", "Cheque Bounce"),
+    ("pun", "ਸੰਵਿਧਾਨ", "Constitution"),
+    ("pun", "ਤਲਾਕ", "Divorce"),
+    ("pun", "ਜਾਇਦਾਦ", "Property"),
+    ("pun", "ਸਾਲਸੀ", "Arbitration"),
+    ("pun", "ਇਕਰਾਰਨਾਮਾ", "Contract"),
+    # Telugu
+    ("tel", "సుప్రీం కోర్టు", "Supreme Court"),
+    ("tel", "సుప్రీంకోర్టు", "Supreme Court"),
+    ("tel", "ఉన్నత న్యాయస్థానం", "High Court"),
+    ("tel", "హైకోర్టు", "High Court"),
+    ("tel", "సెక్షన్", "Section"),
+    ("tel", "ఆర్టికల్", "Article"),
+    ("tel", "బెయిల్", "Bail"),
+    ("tel", "చెక్ బౌన్స్", "Cheque Bounce"),
+    ("tel", "రాజ్యాంగం", "Constitution"),
+    ("tel", "విడాకులు", "Divorce"),
+    ("tel", "ఆస్తి", "Property"),
+    ("tel", "మధ్యవర్తిత్వం", "Arbitration"),
+    ("tel", "ఒప్పందం", "Contract"),
+    # Kannada
+    ("kan", "ಸರ್ವೋಚ್ಚ ನ್ಯಾಯಾಲಯ", "Supreme Court"),
+    ("kan", "ಸುಪ್ರೀಂ ಕೋರ್ಟ್", "Supreme Court"),
+    ("kan", "ಉಚ್ಚ ನ್ಯಾಯಾಲಯ", "High Court"),
+    ("kan", "ಹೈಕೋರ್ಟ್", "High Court"),
+    ("kan", "ಕಲಂ", "Section"),
+    ("kan", "ವಿಭಾಗ", "Section"),
+    ("kan", "ವಿಧಿ", "Article"),
+    ("kan", "ಜಾಮೀನು", "Bail"),
+    ("kan", "ಚೆಕ್ ಬೌನ್ಸ್", "Cheque Bounce"),
+    ("kan", "ಸಂವಿಧಾನ", "Constitution"),
+    ("kan", "ವಿಚ್ಛೇದನ", "Divorce"),
+    ("kan", "ಆಸ್ತಿ", "Property"),
+    ("kan", "ಮಧ್ಯಸ್ಥಿಕೆ", "Arbitration"),
+    ("kan", "ಒಪ್ಪಂದ", "Contract"),
+    # Malayalam
+    ("mal", "സുപ്രീം കോടതി", "Supreme Court"),
+    ("mal", "ഹൈക്കോടതി", "High Court"),
+    ("mal", "വകുപ്പ്", "Section"),
+    ("mal", "അനുച്ഛേദം", "Article"),
+    ("mal", "ജാമ്യം", "Bail"),
+    ("mal", "ചെക്ക് ബൗൺസ്", "Cheque Bounce"),
+    ("mal", "ഭരണഘടന", "Constitution"),
+    ("mal", "വിവാഹമോചനം", "Divorce"),
+    ("mal", "സ്വത്ത്", "Property"),
+    ("mal", "മധ്യസ്ഥത", "Arbitration"),
+    ("mal", "കരാർ", "Contract"),
+)
+
+_INDIC_TO_ENGLISH_TERMS: tuple[tuple[str, str], ...] = tuple(
+    sorted(
+        {(indic, english) for _lang, indic, english in _INDIC_GLOSSARY_PAIRS},
+        key=lambda item: len(item[0]),
+        reverse=True,
+    )
+)
+
+_ENGLISH_TO_INDIC_BY_LANG: dict[str, tuple[tuple[re.Pattern[str], str], ...]] = {}
+for _lang_tag in sorted({lang for lang, _i, _e in _INDIC_GLOSSARY_PAIRS}):
+    _by_eng: dict[str, str] = {}
+    for _l, _indic, _eng in _INDIC_GLOSSARY_PAIRS:
+        if _l == _lang_tag and _eng.casefold() not in _by_eng:
+            _by_eng[_eng.casefold()] = _indic
+    _ENGLISH_TO_INDIC_BY_LANG[_lang_tag] = tuple(
+        (
+            re.compile(rf"\b{re.escape(eng)}\b", re.IGNORECASE),
+            indic,
+        )
+        for eng, indic in sorted(_by_eng.items(), key=lambda item: len(item[0]), reverse=True)
+    )
+
+_CASEOPS_TO_GOOGLE_LANG: dict[str, str] = {
+    "hin": "hi",
+    "mar": "mr",
+    "tam": "ta",
+    "ben": "bn",
+    "guj": "gu",
+    "pun": "pa",
+    "tel": "te",
+    "kan": "kn",
+    "mal": "ml",
+    "ori": "or",
+    "asm": "as",
+    "urd": "ur",
+    "nep": "ne",
+    "san": "sa",
+    "kok": "kok",
+}
+
+
+def _has_non_latin_script(value: str) -> bool:
+    for ch in value:
+        if ch.isalpha() and ord(ch) >= 0x0600:
+            return True
+    return False
+
+
+def _has_latin_letters(value: str) -> bool:
+    return any("A" <= ch <= "Z" or "a" <= ch <= "z" for ch in value)
+
+
+def _translate_query_google(
+    text_value: str,
+    *,
+    source_lang: str,
+    target_lang: str,
+) -> str | None:
+    """Optional best-effort Google Cloud Translation bridge with tight 1.5s timeout."""
+    settings = get_settings()
+    if not getattr(settings, "google_translation_enabled", False):
+        return None
+    if paid_providers_blocked_for_request():
+        return None
+    project_id = (
+        getattr(settings, "google_translation_project_id", None)
+        or getattr(settings, "gcp_project_id", None)
+    )
+    if not project_id:
+        return None
+    from caseops_api.services.google_translation import GoogleTranslationClient
+
+    location = str(
+        getattr(settings, "google_translation_location", "us-central1") or "us-central1"
+    )
+    client = GoogleTranslationClient(
+        project_id=str(project_id),
+        location=location,
+        base_url=str(
+            getattr(
+                settings,
+                "google_translation_base_url",
+                "https://translation.googleapis.com",
+            )
+            or "https://translation.googleapis.com"
+        ),
+        timeout_seconds=1.5,
+    )
+    try:
+        batch = client.translate([text_value], source=source_lang, target=target_lang)
+        translated = (batch.texts[0] if batch.texts else "").strip()
+        if translated and translated.casefold() != text_value.casefold():
+            return translated
+        return None
+    except Exception:  # noqa: BLE001 - search must never fail on translation errors
+        return None
+    finally:
+        client.close()
+
+
+def _query_language_variants(
+    query: str,
+    language_filter: str | None = None,
+) -> list[str]:
+    """Build deterministic + cached cross-script query variants across all search modes."""
+    cleaned = " ".join((query or "").split()).strip()
+    if not cleaned:
+        return []
+    ascii_digits = _normalize_indic_digits(cleaned)
+    normalized_lang = (language_filter or "").strip().lower() or ""
+    cache_key = (ascii_digits, normalized_lang)
+    now = perf_counter()
+    with _QUERY_BRIDGE_CACHE_LOCK:
+        cached = _QUERY_BRIDGE_CACHE.get(cache_key)
+        if cached is not None and (now - cached[0]) <= _QUERY_BRIDGE_CACHE_TTL_SECONDS:
+            _QUERY_BRIDGE_CACHE.move_to_end(cache_key)
+            variants_out = [cleaned]
+            for item in cached[1]:
+                if item not in variants_out:
+                    variants_out.append(item)
+            return variants_out
+
+    variants: list[str] = [cleaned]
+    if ascii_digits not in variants:
+        variants.append(ascii_digits)
+
+    bridged_by_glossary = False
+    if _has_non_latin_script(ascii_digits):
+        translated = ascii_digits
+        for indic_term, english_term in _INDIC_TO_ENGLISH_TERMS:
+            if indic_term in translated:
+                translated = translated.replace(indic_term, english_term)
+        translated = " ".join(translated.split()).strip()
+        if translated and translated != ascii_digits:
+            bridged_by_glossary = True
+            if translated not in variants:
+                variants.append(translated)
+
+    if normalized_lang in _ENGLISH_TO_INDIC_BY_LANG and _has_latin_letters(ascii_digits):
+        indic_form = ascii_digits
+        for pattern, replacement in _ENGLISH_TO_INDIC_BY_LANG[normalized_lang]:
+            indic_form = pattern.sub(replacement, indic_form)
+        indic_form = " ".join(indic_form.split()).strip()
+        if indic_form and indic_form.casefold() != ascii_digits.casefold():
+            bridged_by_glossary = True
+            if indic_form not in variants:
+                variants.append(indic_form)
+
+    if not bridged_by_glossary:
+        google_lang = _CASEOPS_TO_GOOGLE_LANG.get(normalized_lang)
+        if _has_non_latin_script(ascii_digits):
+            src = google_lang or "hi"
+            translated_google = _translate_query_google(
+                ascii_digits,
+                source_lang=src,
+                target_lang="en",
+            )
+            if translated_google and translated_google not in variants:
+                variants.append(translated_google)
+        elif google_lang and _has_latin_letters(ascii_digits):
+            translated_google = _translate_query_google(
+                ascii_digits,
+                source_lang="en",
+                target_lang=google_lang,
+            )
+            if translated_google and translated_google not in variants:
+                variants.append(translated_google)
+
+    stored_tail = tuple(v for v in variants if v != cleaned)
+    with _QUERY_BRIDGE_CACHE_LOCK:
+        _QUERY_BRIDGE_CACHE[cache_key] = (perf_counter(), (ascii_digits, *stored_tail))
+        _QUERY_BRIDGE_CACHE.move_to_end(cache_key)
+        while len(_QUERY_BRIDGE_CACHE) > _QUERY_BRIDGE_CACHE_MAX_ENTRIES:
+            _QUERY_BRIDGE_CACHE.popitem(last=False)
+    return variants
 
 # P4 (Sprint P, 2026-04-25). Forum-aware precedent boost. Indian
 # court hierarchy (highest precedential weight first):
@@ -296,9 +754,15 @@ def _court_name_matches_filter(
     return needle.casefold() in haystack.casefold()
 
 
-def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
-    normalized_query = _compact_text(query, max_chars=600)
-    lower = normalized_query.casefold()
+def _build_contextual_query_plan(
+    query: str,
+    *,
+    language_filter: str | None = None,
+) -> AuthorityContextualQueryPlan:
+    normalized_query = _compact_text(_normalize_indic_digits(query), max_chars=600)
+    language_variants = _query_language_variants(normalized_query, language_filter)
+    analysis_query = _compact_text(" ".join(language_variants), max_chars=900)
+    lower = analysis_query.casefold()
     key_facts: list[str] = []
     likely_issues: list[str] = []
     statutes_or_sections: list[str] = []
@@ -306,7 +770,7 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
     jurisdiction_hints: list[str] = []
     timing_signals: list[str] = []
 
-    for match in _SECTION_PATTERN.finditer(normalized_query):
+    for match in _SECTION_PATTERN.finditer(analysis_query):
         _append_unique(
             statutes_or_sections,
             f"Section {match.group(1).upper()}",
@@ -463,7 +927,7 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
             limit=6,
         )
 
-    for match in _TIMING_PATTERN.finditer(normalized_query):
+    for match in _TIMING_PATTERN.finditer(analysis_query):
         _append_unique(timing_signals, match.group(0), limit=4)
     if _contains_any(lower, ("limitation", "time barred", "time-barred")):
         _append_unique(likely_issues, "limitation", limit=6)
@@ -497,8 +961,14 @@ def _build_contextual_query_plan(query: str) -> AuthorityContextualQueryPlan:
         if needle in lower:
             _append_unique(jurisdiction_hints, label, limit=4)
 
+    bridged_extras = [
+        variant
+        for variant in language_variants[1:]
+        if variant.casefold() != normalized_query.casefold()
+    ]
     planned_parts = [
         normalized_query,
+        *bridged_extras,
         *statutes_or_sections,
         *likely_issues,
         *key_facts,
@@ -546,6 +1016,8 @@ def _contextual_relevance_reason(
             _append_unique(reasons, timing, limit=3)
 
     if not reasons:
+        if getattr(result, "_cross_lingual_vector_match", False):
+            return "Cross-lingual semantic match; verify source record."
         return (
             "Source-backed match from indexed title, summary, and snippet overlap "
             "with the contextual query."
@@ -562,6 +1034,7 @@ def _contextual_coverage_notice(
     total_after_filter: int,
     raw_count: int,
     unreadable_omitted_count: int = 0,
+    language: str | None = None,
 ) -> str | None:
     if total_after_filter > 0:
         return None
@@ -575,6 +1048,13 @@ def _contextual_coverage_notice(
         return (
             "Indexed authorities matched before the current filters were applied; "
             "broaden filters or language selection to review them."
+        )
+    normalized_lang = (language or "").strip().lower()
+    if normalized_lang and normalized_lang not in {"en", "any"}:
+        lang_label = LANGUAGE_LABELS.get(normalized_lang, normalized_lang)
+        return (
+            f"No indexed documents matched this query in {lang_label}. "
+            "Select All languages or refine your query."
         )
     return (
         "No indexed authority matched the planned contextual query. Results are "
@@ -1078,6 +1558,7 @@ def list_recent_authority_documents(
 def _invalidate_corpus_metrics_cache() -> None:
     with _CORPUS_METRICS_CACHE_LOCK:
         _CORPUS_METRICS_CACHE.clear()
+    clear_authority_search_cache()
 
 
 def _parse_postgres_array_literal(raw: object) -> list[str]:
@@ -1288,6 +1769,8 @@ def search_authority_catalog(
     include_short: bool = False,
     include_other_languages: bool = False,
     language_filter: str | None = None,
+    skip_rerank: bool = False,
+    precomputed_query_vector: list[float] | None = None,
 ) -> list[AuthoritySearchResult]:
     # Owner decision D3 (2026-12-08): short judgments and copies in another
     # language are kept and are left out here unless the caller asks. The
@@ -1300,6 +1783,13 @@ def search_authority_catalog(
         "include_other_languages": include_other_languages,
         "language_filter": language_filter,
     }
+    normalized_lang = (language_filter or "").strip().lower() or None
+    specific_non_en_lang = (
+        normalized_lang is not None
+        and normalized_lang in KNOWN_LANGUAGE_TAGS
+        and normalized_lang != "en"
+    )
+    language_variants = _query_language_variants(query, language_filter)
     # Parties / title exact-match boost: case-name queries ("Wahid State
     # Govt of NCT of Delhi") carry a distinctive proper noun that
     # almost certainly appears verbatim in the target doc's parties_json
@@ -1357,13 +1847,15 @@ def search_authority_catalog(
         query_variants = build_query_variants(query)
     else:
         query_variants = [query]
+    for variant in language_variants:
+        if variant not in query_variants and len(query_variants) < 6:
+            query_variants.append(variant)
 
     pg_document_ids: list[str] | None = None
     preferred_chunk_ids: list[str] = []
     pg_chunk_similarities: dict[str, float] = {}
     pg_any_attempted = False
-    query_embedding_attempted = False
-    precomputed_query_vector: list[float] | None = None
+    query_embedding_attempted = precomputed_query_vector is not None
     query_vectors: list[list[float]] = []
     if not structured_mode and _pg_embedding_scope_available(
         session,
@@ -1371,15 +1863,18 @@ def search_authority_catalog(
         court_name=court_name,
         document_type=document_type,
     ):
-        # One bounded provider call embeds every normalised query variant. The
-        # previous loop made one external call per variant and then made the
-        # original call again in ``_embed_query`` during reranking.
-        # Release a clean, unlocked read-only transaction before external I/O.
-        _release_read_only_authority_session_before_io(session)
-        query_embedding_attempted = True
-        query_vectors = _embed_query_variants(query_variants)
-        if query_vectors:
-            precomputed_query_vector = query_vectors[0]
+        if precomputed_query_vector is not None:
+            query_vectors = [precomputed_query_vector]
+        else:
+            # One bounded provider call embeds every normalised query variant. The
+            # previous loop made one external call per variant and then made the
+            # original call again in ``_embed_query`` during reranking.
+            # Release a clean, unlocked read-only transaction before external I/O.
+            _release_read_only_authority_session_before_io(session)
+            query_embedding_attempted = True
+            query_vectors = _embed_query_variants(query_variants)
+            if query_vectors:
+                precomputed_query_vector = query_vectors[0]
 
     for query_vector in query_vectors:
         variant_hits = _pg_prefilter_document_hits(
@@ -1438,8 +1933,14 @@ def search_authority_catalog(
     )
     if merged_ids is not None:
         if not merged_ids:
-            return []
-        stmt = stmt.where(AuthorityDocument.id.in_(merged_ids))
+            if not specific_non_en_lang and not structured_mode:
+                return []
+            stmt = stmt.order_by(
+                AuthorityDocument.decision_date.desc(),
+                AuthorityDocument.updated_at.desc(),
+            )
+        else:
+            stmt = stmt.where(AuthorityDocument.id.in_(merged_ids))
     elif not structured_mode:
         stmt = stmt.order_by(
             AuthorityDocument.decision_date.desc(),
@@ -1457,7 +1958,11 @@ def search_authority_catalog(
         stmt = stmt.where(court_clause)
     if document_type:
         stmt = stmt.where(AuthorityDocument.document_type == document_type)
-    mode_clause = _authority_mode_filter_clause(search_mode, query)
+    mode_clause = _authority_mode_filter_clause(
+        search_mode,
+        query,
+        language_filter=language_filter,
+    )
     if mode_clause is not None:
         stmt = stmt.where(mode_clause)
     # Applied here even when the ids came from the two reads above, which
@@ -1503,7 +2008,12 @@ def search_authority_catalog(
                 )
             )
     legacy_json_by_chunk: dict[str, list[float]] = {}
-    if is_pg and not structured_mode:
+    pg_covers_candidate_chunks = bool(pg_chunk_similarities) and all(
+        any(chunk.id in pg_chunk_similarities for chunk in chunks)
+        for chunks in chunks_by_document.values()
+        if chunks
+    )
+    if is_pg and not structured_mode and not pg_covers_candidate_chunks:
         legacy_chunk_ids = [
             chunk.id
             for chunks in chunks_by_document.values()
@@ -1638,8 +2148,13 @@ def search_authority_catalog(
             else _embed_query(query, candidates=candidates)
         )
     )
+    ranking_query = (
+        " ".join(language_variants)
+        if len(language_variants) > 1
+        else _normalize_indic_digits(query)
+    )
     ranked = rank_candidates(
-        query=query,
+        query=ranking_query,
         candidates=candidates,
         limit=max(limit * 5, limit),
         query_vector=query_vector,
@@ -1720,55 +2235,61 @@ def search_authority_catalog(
             document.updated_at,
         )
         frozen._grounding_chunks = document.grounding_chunks
+        frozen._cross_lingual_vector_match = result.cross_lingual_vector_hit
 
     results = sorted(best_by_document.values(), key=lambda item: item.score, reverse=True)
-    # Optional rerank pass (CASEOPS_RERANK_ENABLED=true). Over-fetch the
-    # top 3*limit from first-stage retrieval, then let the cross-encoder
-    # reorder on (query, title + snippet). build_reranker() returns a
-    # MockReranker when the flag is off, so disabling the feature keeps
-    # behaviour and cost identical to pre-rerank. Any reranker failure
-    # (model load, runtime exception) falls back to first-stage order —
-    # retrieval never breaks on reranker trouble.
-    top_n = results[: max(limit * 3, limit)]
-    if len(top_n) > limit:
-        try:
-            from caseops_api.services.reranker import (
-                RerankerCandidate,
-                build_reranker,
-            )
+    # Optional rerank pass (CASEOPS_RERANK_ENABLED=true). Bound the CPU
+    # cross-encoder budget to at most 30 candidates and 400 chars per passage
+    # so interactive search latency stays bounded while preserving any tail
+    # results for pagination.
+    if not skip_rerank and len(results) > limit:
+        rerank_budget = min(len(results), max(limit + 15, 25), _RERANK_MAX_CANDIDATES)
+        rerank_slice = results[:rerank_budget]
+        rerank_tail = results[rerank_budget:]
+        if len(rerank_slice) > 1:
+            try:
+                from caseops_api.services.reranker import (
+                    RerankerCandidate,
+                    build_reranker,
+                )
 
-            _release_read_only_authority_session_before_io(session)
-            reranker = build_reranker()
-            cands = [
-                RerankerCandidate(
-                    identifier=r.authority_document_id,
-                    title=r.title or "",
-                    text=(r.snippet or r.summary or "")[:500],
+                _release_read_only_authority_session_before_io(session)
+                reranker = build_reranker()
+                cands = [
+                    RerankerCandidate(
+                        identifier=r.authority_document_id,
+                        title=r.title or "",
+                        text=(r.snippet or r.summary or "")[:_RERANK_MAX_TEXT_CHARS],
+                    )
+                    for r in rerank_slice
+                ]
+                ranked = reranker.rerank(
+                    query,
+                    cands,
+                    top_k=(
+                        len(cands)
+                        if (suppress_unreadable or limit >= len(cands))
+                        else limit
+                    ),
                 )
-                for r in top_n
-            ]
-            ranked = reranker.rerank(
-                query,
-                cands,
-                top_k=len(cands) if suppress_unreadable else limit,
-            )
-            by_id = {r.authority_document_id: r for r in top_n}
-            reranked = [
-                by_id[c.identifier] for c in ranked if c.identifier in by_id
-            ]
-            if reranked:
-                return (
-                    _readable_authority_results_only(reranked)[:limit]
-                    if suppress_unreadable
-                    else reranked[:limit]
-                )
-        except Exception:  # noqa: BLE001
-            # Never let a reranker hiccup break search.
-            pass
+                by_id = {r.authority_document_id: r for r in rerank_slice}
+                reranked = [
+                    by_id[c.identifier] for c in ranked if c.identifier in by_id
+                ]
+                if reranked:
+                    merged_reranked = [*reranked, *rerank_tail]
+                    return (
+                        _readable_authority_results_only(merged_reranked)[:limit]
+                        if suppress_unreadable
+                        else merged_reranked[:limit]
+                    )
+            except Exception:  # noqa: BLE001
+                # Never let a reranker hiccup break search.
+                pass
     return (
-        _readable_authority_results_only(top_n)[:limit]
+        _readable_authority_results_only(results)[:limit]
         if suppress_unreadable
-        else top_n[:limit]
+        else results[:limit]
     )
 
 
@@ -1807,6 +2328,23 @@ def _readable_authority_results_only(
     return readable
 
 
+def _session_bind_cache_key(session: Session) -> str | None:
+    if not _is_postgresql_session(session):
+        return None
+    try:
+        bind = (
+            session.get_bind()
+            if hasattr(session, "get_bind")
+            else getattr(session, "bind", None)
+        )
+        url = str(getattr(bind, "url", "") or "")
+        if not url:
+            return None
+        return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    except Exception:
+        return None
+
+
 def search_authorities(
     session: Session,
     *,
@@ -1822,7 +2360,7 @@ def search_authorities(
     # not coming" complaints. Filter at the route layer so the catalog
     # call stays a single source of truth for retrieval + rerank.
     contextual_plan = (
-        _build_contextual_query_plan(payload.query)
+        _build_contextual_query_plan(payload.query, language_filter=payload.language)
         if payload.mode == "contextual"
         else None
     )
@@ -1838,32 +2376,79 @@ def search_authorities(
     coverage_ms = max(0, round((perf_counter() - coverage_started_at) * 1000))
     provider_unavailable = False
     retrieval_started_at = perf_counter()
-    try:
-        raw = search_authority_catalog(
-            session,
-            query=search_query,
-            limit=overfetch,
-            forum_level=payload.forum_level,
-            court_name=payload.court_name,
-            document_type=payload.document_type,
-            search_mode=payload.mode,
-            suppress_unreadable=False,
-            # The contextual plan adds Act and jurisdiction words; party names
-            # are read from what the person typed.
-            name_query=payload.query,
-            include_short=payload.include_short,
-            include_other_languages=payload.language != "en",
-            language_filter=payload.language,
+    bind_key = _session_bind_cache_key(session)
+    search_cache_key = (
+        (
+            bind_key,
+            search_query,
+            payload.mode,
+            payload.forum_level,
+            payload.court_name,
+            payload.document_type,
+            payload.language,
+            payload.include_short,
         )
-    except EmbeddingProviderError:
-        raw = []
-        provider_unavailable = True
-    retrieval_ms = max(0, round((perf_counter() - retrieval_started_at) * 1000))
-    if payload.language == "en":
-        filtered = [r for r in raw if _title_is_predominantly_ascii(r.title)]
+        if bind_key is not None
+        else None
+    )
+    cached_hit: tuple[list[AuthoritySearchResult], int, int] | None = None
+    if search_cache_key is not None:
+        now = perf_counter()
+        with _SEARCH_RESULTS_CACHE_LOCK:
+            entry = _SEARCH_RESULTS_CACHE.get(search_cache_key)
+            if (
+                entry is not None
+                and (now - entry[0]) <= _SEARCH_RESULTS_CACHE_TTL_SECONDS
+                and entry[1] >= (payload.offset + payload.limit)
+            ):
+                _SEARCH_RESULTS_CACHE.move_to_end(search_cache_key)
+                cached_hit = (list(entry[2]), entry[3], entry[4])
+            elif entry is not None and (now - entry[0]) > _SEARCH_RESULTS_CACHE_TTL_SECONDS:
+                _SEARCH_RESULTS_CACHE.pop(search_cache_key, None)
+
+    if cached_hit is not None:
+        filtered, raw_count, unreadable_omitted_count = cached_hit
+        retrieval_ms = max(0, round((perf_counter() - retrieval_started_at) * 1000))
     else:
-        filtered = list(raw)
-    filtered, unreadable_omitted_count = _filter_unreadable_authority_results(filtered)
+        try:
+            raw = search_authority_catalog(
+                session,
+                query=search_query,
+                limit=overfetch,
+                forum_level=payload.forum_level,
+                court_name=payload.court_name,
+                document_type=payload.document_type,
+                search_mode=payload.mode,
+                suppress_unreadable=False,
+                # The contextual plan adds Act and jurisdiction words; party names
+                # are read from what the person typed.
+                name_query=payload.query,
+                include_short=payload.include_short,
+                include_other_languages=payload.language != "en",
+                language_filter=payload.language,
+            )
+        except EmbeddingProviderError:
+            raw = []
+            provider_unavailable = True
+        retrieval_ms = max(0, round((perf_counter() - retrieval_started_at) * 1000))
+        raw_count = len(raw)
+        if payload.language == "en":
+            filtered = [r for r in raw if _title_is_predominantly_ascii(r.title)]
+        else:
+            filtered = list(raw)
+        filtered, unreadable_omitted_count = _filter_unreadable_authority_results(filtered)
+        if search_cache_key is not None and not provider_unavailable:
+            with _SEARCH_RESULTS_CACHE_LOCK:
+                _SEARCH_RESULTS_CACHE[search_cache_key] = (
+                    perf_counter(),
+                    overfetch,
+                    list(filtered),
+                    raw_count,
+                    unreadable_omitted_count,
+                )
+                _SEARCH_RESULTS_CACHE.move_to_end(search_cache_key)
+                while len(_SEARCH_RESULTS_CACHE) > _SEARCH_RESULTS_CACHE_MAX_ENTRIES:
+                    _SEARCH_RESULTS_CACHE.popitem(last=False)
     total = len(filtered)
     page = filtered[payload.offset : payload.offset + payload.limit]
 
@@ -1951,7 +2536,7 @@ def search_authorities(
             mode=payload.mode,
             outcome=outcome,
             result_count=len(enriched_page),
-            raw_candidate_count=len(raw),
+            raw_candidate_count=raw_count,
             unreadable_omitted_count=unreadable_omitted_count,
             latency_ms=max(0, round((perf_counter() - started_at) * 1000)),
             filters_json={
@@ -1974,7 +2559,7 @@ def search_authorities(
         coverage_ms,
         retrieval_ms,
         max(0, round((perf_counter() - started_at) * 1000)),
-        len(raw),
+        raw_count,
         len(enriched_page),
         outcome,
     )
@@ -1997,8 +2582,9 @@ def search_authorities(
                 contextual_notice=(
                     _contextual_coverage_notice(
                         total_after_filter=total,
-                        raw_count=len(raw),
+                        raw_count=raw_count,
                         unreadable_omitted_count=unreadable_omitted_count,
+                        language=payload.language,
                     )
                     if contextual_plan is not None
                     else (
@@ -2016,7 +2602,7 @@ def search_authorities(
         offset=payload.offset,
         outcome=outcome,
         diagnostics={
-            "raw_candidate_count": len(raw),
+            "raw_candidate_count": raw_count,
             "unreadable_omitted_count": unreadable_omitted_count,
             "returned_count": len(enriched_page),
             "has_more": payload.offset + payload.limit < total,
@@ -2028,45 +2614,64 @@ def search_authorities(
     )
 
 
-def _authority_mode_filter_clause(search_mode: str, query: str):
+def _authority_mode_filter_clause(
+    search_mode: str,
+    query: str,
+    *,
+    language_filter: str | None = None,
+):
     """Apply explicit PRD search modes without changing the shared ranker.
 
     Keyword/contextual search keep hybrid retrieval.  The structured modes
-    narrow the candidate set on canonical extracted metadata, after which the
-    same source-backed ranking and treatment enrichment still apply.
+    narrow the candidate set on canonical extracted metadata (expanding
+    Indic numerals and cross-script legal terms across all structured modes),
+    after which the same source-backed ranking and treatment enrichment apply.
     """
     cleaned = " ".join(query.split()).strip()
     if search_mode in {"keyword", "contextual"} or not cleaned:
         return None
-    pattern = f"%{cleaned}%"
+    variants = _query_language_variants(cleaned, language_filter) or [cleaned]
     if search_mode == "exact_citation":
-        normalized = _normalize_case_reference(cleaned)
-        normalized_pattern = f"%{normalized}%" if normalized else pattern
         citation_text = _indexed_search_text(
             AuthorityDocument.case_reference,
             AuthorityDocument.neutral_citation,
         )
-        return or_(
-            citation_text.ilike(pattern),
-            citation_text.ilike(normalized_pattern),
-        )
+        patterns: list[str] = []
+        for variant in variants:
+            pat = f"%{variant}%"
+            if pat not in patterns:
+                patterns.append(pat)
+            normalized = _normalize_case_reference(variant)
+            if normalized:
+                norm_pat = f"%{normalized}%"
+                if norm_pat not in patterns:
+                    patterns.append(norm_pat)
+        clauses = [citation_text.ilike(pat) for pat in patterns]
+        return clauses[0] if len(clauses) == 1 else or_(*clauses)
     if search_mode == "party":
-        return _indexed_search_text(
+        target = _indexed_search_text(
             AuthorityDocument.parties_json,
             AuthorityDocument.title,
-        ).ilike(pattern)
+        )
+        clauses = [target.ilike(f"%{variant}%") for variant in variants]
+        return clauses[0] if len(clauses) == 1 else or_(*clauses)
     if search_mode == "court":
-        return AuthorityDocument.court_name.ilike(pattern)
+        clauses = [AuthorityDocument.court_name.ilike(f"%{variant}%") for variant in variants]
+        return clauses[0] if len(clauses) == 1 else or_(*clauses)
     if search_mode == "judge":
-        return _indexed_search_text(
+        target = _indexed_search_text(
             AuthorityDocument.bench_name,
             AuthorityDocument.judges_json,
-        ).ilike(pattern)
+        )
+        clauses = [target.ilike(f"%{variant}%") for variant in variants]
+        return clauses[0] if len(clauses) == 1 else or_(*clauses)
     if search_mode == "act_section":
-        return _indexed_search_text(
+        target = _indexed_search_text(
             AuthorityDocument.sections_cited_json,
             AuthorityDocument.title,
-        ).ilike(pattern)
+        )
+        clauses = [target.ilike(f"%{variant}%") for variant in variants]
+        return clauses[0] if len(clauses) == 1 else or_(*clauses)
     return None
 
 
@@ -2087,6 +2692,12 @@ def _explain_authority_match(
     *,
     payload: AuthoritySearchRequest,
 ) -> str:
+    if (
+        getattr(result, "_cross_lingual_vector_match", False)
+        and not result.matched_terms
+        and payload.mode in {"keyword", "contextual"}
+    ):
+        return "Cross-lingual semantic match; verify source record."
     signals: list[str] = []
     if result.matched_terms:
         signals.append(
@@ -2423,7 +3034,7 @@ def _pg_embedding_scope_available(
 
 
 def _embed_query_variants(queries: list[str]) -> list[list[float]]:
-    """Embed all query variants in one provider round-trip.
+    """Embed all query variants in one provider round-trip (with bounded TTL+LRU cache).
 
     A provider failure is a bounded degradation to lexical retrieval, not a
     reason to repeat the same external call later in the request.
@@ -2433,10 +3044,9 @@ def _embed_query_variants(queries: list[str]) -> list[list[float]]:
         return []
     try:
         provider = build_provider()
-        result = provider.embed(cleaned, input_type="query")
+        return embed_queries_cached(provider, cleaned, input_type="query")
     except Exception:
         return []
-    return result.vectors if len(result.vectors) == len(cleaned) else []
 
 
 _PGVECTOR_HNSW_EF_SEARCH = 200
@@ -2564,7 +3174,7 @@ def _pg_prefilter_document_hits(
             raise
         session.rollback()
         return None
-    return [
+    hits = [
         _VectorDocumentHit(
             document_id=str(row.id),
             chunk_id=str(row.chunk_id),
@@ -2576,6 +3186,75 @@ def _pg_prefilter_document_hits(
         )
         for row in rows
     ]
+    normalized_lang = (language_filter or "").strip().lower() or None
+    if (
+        normalized_lang is not None
+        and normalized_lang in KNOWN_LANGUAGE_TAGS
+        and normalized_lang != "en"
+        and len(hits) < limit
+    ):
+        # Global HNSW top-K is dominated by English judgments. When a specific
+        # non-English language is requested and global HNSW starved it, run a
+        # language-scoped vector query directly against documents.language = :lang
+        # (backed by ix_authority_documents_language).
+        lang_chunk_limit = max(limit * 4, 120)
+        lang_statement = (
+            select(
+                chunks.c.authority_document_id.label("id"),
+                chunks.c.id.label("chunk_id"),
+                distance.label("distance"),
+            )
+            .join(documents, documents.c.id == chunks.c.authority_document_id)
+            .where(
+                chunks.c.embedding_vector.is_not(None),
+                or_(forum_value.is_(None), documents.c.forum_level == forum_value),
+                or_(
+                    court_value.is_(None),
+                    func.lower(
+                        func.coalesce(documents.c.court_name, literal("", literal_execute=True))
+                    ).like(literal(court_pattern, Text), escape="\\"),
+                ),
+                or_(
+                    document_type_value.is_(None),
+                    documents.c.document_type == document_type_value,
+                ),
+                *default_search_clauses(
+                    documents.c,
+                    include_short=include_short,
+                    include_other_languages=include_other_languages,
+                    language_filter=language_filter,
+                ),
+            )
+            .order_by(distance)
+            .limit(lang_chunk_limit)
+        )
+        try:
+            lang_rows = session.execute(lang_statement).all()
+        except Exception:
+            if not read_only_before or not _authority_read_can_release(session):
+                raise
+            session.rollback()
+            lang_rows = []
+        seen_doc_ids = {hit.document_id for hit in hits}
+        for row in lang_rows:
+            doc_id = str(row.id)
+            if doc_id in seen_doc_ids:
+                continue
+            seen_doc_ids.add(doc_id)
+            hits.append(
+                _VectorDocumentHit(
+                    document_id=doc_id,
+                    chunk_id=str(row.chunk_id),
+                    similarity=(
+                        1.0 - float(row.distance)
+                        if getattr(row, "distance", None) is not None
+                        else None
+                    ),
+                )
+            )
+            if len(hits) >= limit:
+                break
+    return hits
 
 
 def _pg_chunk_similarities_batch(
@@ -2720,9 +3399,9 @@ def _embed_query(
     except EmbeddingProviderError:
         return None
     try:
-        result = provider.embed([query], input_type="query")
+        vectors = embed_queries_cached(provider, [query], input_type="query")
     except Exception:
         return None
-    if not result.vectors:
+    if not vectors:
         return None
-    return result.vectors[0]
+    return vectors[0]

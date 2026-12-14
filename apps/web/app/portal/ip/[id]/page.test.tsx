@@ -69,7 +69,7 @@ describe("PortalIpRecordPage", () => {
     // The mark repeats the record title, so it is not shown twice; no id field.
     expect(rows).not.toHaveTextContent(/Docket id|MarkASTER/);
     expect(renewalRows).toHaveTextContent("Renewal statusFiling in progress");
-    expect(renewalRows).toHaveTextContent("Renewal due14 Mar 2027");
+    expect(renewalRows).toHaveTextContent("Renewal due14-03-2027");
     expect(renewalRows).toHaveTextContent("Next stepRecord filing initiation");
     for (const list of [rows, renewalRows]) {
       expect(list.textContent).not.toMatch(UUID);

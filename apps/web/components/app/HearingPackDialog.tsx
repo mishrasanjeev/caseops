@@ -25,6 +25,7 @@ import {
   reviewHearingPack,
 } from "@/lib/api/endpoints";
 import type { HearingPack, HearingPackItemKind } from "@/lib/api/schemas";
+import { formatLegalDateTime } from "@/lib/dates";
 
 const KIND_LABEL: Record<HearingPackItemKind, string> = {
   chronology: "Chronology",
@@ -208,7 +209,7 @@ function PackView({
           </span>
         )}
         <span className="text-[var(--color-mute)]">
-          Generated {new Date(pack.generated_at).toLocaleString()}
+          Generated {formatLegalDateTime(pack.generated_at)}
         </span>
       </div>
 

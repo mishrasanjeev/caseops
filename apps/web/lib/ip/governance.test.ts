@@ -15,8 +15,8 @@ describe("governance helpers", () => {
       errors: [],
     });
     expect(parseHolidayDates("31/02/2026, Diwali").errors).toEqual([
-      "\"31/02/2026\" is not a date. Use YYYY-MM-DD or DD/MM/YYYY.",
-      "\"Diwali\" is not a date. Use YYYY-MM-DD or DD/MM/YYYY.",
+      "\"31/02/2026\" is not a date. Use DD-MM-YYYY (or YYYY-MM-DD / DD/MM/YYYY).",
+      "\"Diwali\" is not a date. Use DD-MM-YYYY (or YYYY-MM-DD / DD/MM/YYYY).",
     ]);
     expect(parseHolidayDates("  ")).toEqual({ dates: [], errors: [] });
   });

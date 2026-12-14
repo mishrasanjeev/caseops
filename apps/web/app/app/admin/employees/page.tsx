@@ -93,6 +93,7 @@ import {
 } from "@/lib/api/teams-workflow";
 import { useCapability, useRole } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 import { saveBlob } from "@/lib/download";
 
 const ROLE_OPTIONS: Array<{ value: AssignableEmployeeRole; label: string }> = [
@@ -129,11 +130,7 @@ function clean(value: string): string | null {
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return "Not recorded";
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value));
+  return formatLegalDate(value);
 }
 
 function roleLabel(role: string): string {

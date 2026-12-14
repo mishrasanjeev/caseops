@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 896, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 879, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 902, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 885, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -469,6 +469,23 @@ BUGS7_DEC13_DESKTOP_CASES = (
     (BUGS7_DEC13_TRADEMARK_FILE,
      "Portfolio renewal date ordering validation, automatic export download, and separate XLSX and CSV portfolio imports"),
 )
+# Bugs (8) Uday & Aishwarya workbooks: core workflows, global DD-MM-YYYY dates, drafting, multilingual research, and legacy parity (14 Dec 2026).
+BUGS8_DEC14_CORE_FILE = "bugs8-2026-12-14-core-and-dates.spec.ts"
+BUGS8_DEC14_DRAFTING_FILE = "bugs8-2026-12-14-drafting-research-and-legacy.spec.ts"
+BUGS8_DEC14_DESKTOP_CASES = (
+    (BUGS8_DEC14_CORE_FILE,
+     "Recently opened matters reorder on open and global DD-MM-YYYY dates validate and round-trip without reversal"),
+    (BUGS8_DEC14_CORE_FILE,
+     "Task past due date rejection, automated overdue Admin escalation, and read-only completed hearings"),
+    (BUGS8_DEC14_CORE_FILE,
+     "Mailbox attachment controls, Drive read-only preview, New workspace validation, tenant playbook scope, predictive signals, and team creation and deletion"),
+    (BUGS8_DEC14_DRAFTING_FILE,
+     "Drafting prefill and semantic validation for Affidavit and Civil Suit in Solo Mode and Start Drafting"),
+    (BUGS8_DEC14_DRAFTING_FILE,
+     "Multilingual authority search across modes with DD-MM-YYYY dates, latency bounds, and Intelligent Review completion"),
+    (BUGS8_DEC14_DRAFTING_FILE,
+     "Ask Workspace sticky composer, single Past listing date section, India Code links, court authority links, and document deletion RBAC"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -862,6 +879,8 @@ APP_REQUIRED_CASES = (
     *(("app-mobile", file, (file, title)) for file, title in BUGS6_DEC10_MOBILE_CASES),
     # Bugs (7) IP validation, UX, filing corrections, access edits, and patents Dec13.
     *(("app-chromium", file, (file, title)) for file, title in BUGS7_DEC13_DESKTOP_CASES),
+    # Bugs (8) Uday & Aishwarya workbooks Dec14.
+    *(("app-chromium", file, (file, title)) for file, title in BUGS8_DEC14_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

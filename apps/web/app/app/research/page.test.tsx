@@ -977,4 +977,65 @@ describe("ResearchPage", () => {
       "/app/research/authorities/hin-doc-1?from=%2Fapp%2Fresearch",
     );
   });
+
+  it("AISH-10 & AISH-02: shows active-stage search progress while fetching and formats ingest/decision dates as DD-MM-YYYY", async () => {
+    let resolveSearch!: (value: unknown) => void;
+    searchMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSearch = resolve;
+        }),
+    );
+
+    render(withClient(<ResearchPage />));
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "arbitration limitation" },
+    });
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+
+    const progress = await screen.findByTestId("research-search-progress");
+    expect(progress).toHaveTextContent("Searching source-backed legal authorities…");
+    expect(screen.getByTestId("research-search-elapsed")).toHaveAttribute("aria-hidden", "true");
+
+    resolveSearch({
+      query: "arbitration limitation",
+      mode: "keyword",
+      provider: "caseops-authority-search-v2",
+      generated_at: "2026-08-20T00:00:00Z",
+      results: [],
+      contextual_plan: null,
+      coverage_notice: null,
+      total_after_filter: 0,
+      offset: 0,
+      outcome: "no_matching_documents",
+      diagnostics: {},
+      corpus_coverage: {
+        document_count: 1200,
+        chunk_count: 5000,
+        embedded_chunk_count: 5000,
+        forum_counts: {},
+        last_ingested_at: "2026-08-20T10:00:00Z",
+        last_indexed_at: "2026-08-20T10:00:00Z",
+        index_state: "current",
+        scope_summary: "indexed authority corpus; en language scope",
+      },
+    });
+
+    expect(await screen.findByTestId("research-corpus-coverage")).toHaveTextContent(
+      "Latest ingest 20-08-2026.",
+    );
+
+    // Also verify Indian Kanoon decision date uses DD-MM-YYYY rather than "20 Aug 2026".
+    fireEvent.click(screen.getByTestId("research-source-indian-kanoon"));
+    await screen.findByText(
+      "Powered by Indian Kanoon. Licensed access is active for this workspace.",
+    );
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "constitutional proportionality" },
+    });
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    const ikCard = await screen.findByTestId("research-indian-kanoon-result-12345");
+    expect(ikCard).toHaveTextContent("20-08-2026");
+    expect(ikCard).not.toHaveTextContent(/Aug 2026|2026-08-20/);
+  });
 });

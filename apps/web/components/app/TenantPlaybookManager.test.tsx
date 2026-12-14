@@ -232,4 +232,46 @@ describe("TenantPlaybookManager (BUG-052, BUG-053, BUG-054, BUG-056, BUG-061)", 
       expect.stringContaining("Low rule B"),
     ]);
   });
+
+  it("AISH-06 (BUG-006): explains workspace-wide scope, shows contract-type badges, and supports scoping playbooks by contract type", async () => {
+    const user = userEvent.setup();
+    const generalPb = { ...makeDetail([]), id: "pb-all", name: "Firm General Playbook", contract_type_key: null };
+    const ndaPb = { ...makeDetail([]), id: "pb-nda", name: "Mutual NDA Standard", contract_type_key: "nda" };
+    mocks.listAll.mockResolvedValue([generalPb, ndaPb]);
+    mocks.fetchPlaybook.mockResolvedValue(generalPb);
+    mocks.createPlaybook.mockResolvedValue({ ...ndaPb, id: "pb-created", name: "Employment Playbook", contract_type_key: "employment" });
+    mocks.updatePlaybook.mockResolvedValue({ ...generalPb, contract_type_key: "lease", updated_at: "2026-12-02T00:00:00Z" });
+
+    renderManager();
+    await user.click(screen.getByTestId("tenant-playbook-manage"));
+    const dialog = within(await screen.findByRole("dialog", { name: "Tenant contract playbooks" }));
+
+    expect(dialog.getByTestId("tenant-playbook-scope-banner")).toHaveTextContent(
+      /Workspace-wide playbooks are shared across contracts in your firm/i,
+    );
+    expect(await dialog.findByTestId("tenant-playbook-scope-pb-all")).toHaveTextContent("All contract types");
+    expect(dialog.getByTestId("tenant-playbook-scope-pb-nda")).toHaveTextContent("NDA");
+
+    // Edit existing playbook's contract_type_key
+    const editForm = within(await dialog.findByRole("form", { name: "Playbook details" }));
+    await user.selectOptions(editForm.getByLabelText("Contract type"), "lease");
+    await user.click(editForm.getByRole("button", { name: "Save playbook" }));
+    await waitFor(() =>
+      expect(mocks.updatePlaybook).toHaveBeenCalledWith("pb-all", { contract_type_key: "lease" }),
+    );
+
+    // Create a new playbook scoped to a specific contract type
+    await user.click(dialog.getByRole("button", { name: /New playbook/i }));
+    const createForm = within(await dialog.findByRole("form", { name: "New playbook" }));
+    fireEvent.change(createForm.getByLabelText("Playbook name"), { target: { value: "Employment Playbook" } });
+    await user.selectOptions(createForm.getByLabelText("Contract type (optional)"), "employment");
+    await user.click(createForm.getByRole("button", { name: "Create playbook" }));
+    await waitFor(() =>
+      expect(mocks.createPlaybook).toHaveBeenCalledWith({
+        name: "Employment Playbook",
+        description: null,
+        contract_type_key: "employment",
+      }),
+    );
+  });
 });

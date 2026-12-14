@@ -24,6 +24,7 @@ import {
 import { apiErrorMessage } from "@/lib/api/config";
 import type { Matter } from "@/lib/api/schemas";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 // The accept validator (services/calendar_event_candidates.py) files an event
 // only on a Matter the reviewer can open and that can still take work.
@@ -143,7 +144,7 @@ export default function CalendarConflictsPage() {
                     <Badge tone="neutral">{row.provider.replaceAll("_", " ")}</Badge>
                   </div>
                   <div className="mt-1 text-xs text-[var(--color-mute)]">
-                    {new Date(row.starts_at).toLocaleString()}
+                    {formatLegalDateTime(row.starts_at)}
                     {row.location ? ` - ${row.location}` : ""}
                   </div>
                 </div>

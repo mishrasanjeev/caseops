@@ -1,6 +1,7 @@
 import catalogProjection from "@/lib/product-guide.generated.json";
 
 import type { Capability } from "@/lib/capabilities";
+import { formatLegalDate } from "@/lib/dates";
 
 // "primary" is the short list every user sees in the sidebar; the other
 // groups open on request (UX rework rule R1).
@@ -43,11 +44,5 @@ export type ProductGuideCatalog = {
 export const PRODUCT_GUIDE_CATALOG = catalogProjection as ProductGuideCatalog;
 
 export function formatGuideDate(value: string): string {
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(parsed);
+  return formatLegalDate(value);
 }

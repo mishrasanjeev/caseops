@@ -18,17 +18,59 @@ import {
   startTrialWorkspace,
   verifyWorkspaceOtp,
 } from "@/lib/api/auth";
-import { apiErrorMessage } from "@/lib/api/config";
+import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import { meaningfulTextError, teamSlugError } from "@/lib/field-validation";
 import { storeSession } from "@/lib/session";
+
+const ASCII_PUNCTUATION_RE = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
+const PERSON_NAME_ALLOWED_RE = /^[\p{L}\s.'’-]+$/u;
+const PERSON_NAME_DISALLOWED_RE = /[\d@#$%!*?^~;<>{}[\]|\\]/;
+
+function extractWorkspaceConflictField(err: unknown): "companySlug" | "ownerEmail" | null {
+  if (!isApiErrorShape(err) || err.status !== 409) return null;
+  if (err.data && typeof err.data === "object") {
+    const record = err.data as Record<string, unknown>;
+    const field = typeof record.field === "string" ? record.field.toLowerCase() : "";
+    const code = typeof record.code === "string" ? record.code.toLowerCase() : "";
+    if (
+      field === "company_slug" ||
+      field === "companyslug" ||
+      field === "slug" ||
+      code.includes("slug") ||
+      code.includes("workspace_address")
+    ) {
+      return "companySlug";
+    }
+    if (
+      field === "owner_email" ||
+      field === "owneremail" ||
+      field === "email" ||
+      code.includes("email")
+    ) {
+      return "ownerEmail";
+    }
+  }
+  const lowered = err.detail.toLowerCase();
+  if (lowered.includes("email") || lowered.includes("account")) {
+    return "ownerEmail";
+  }
+  if (lowered.includes("slug") || lowered.includes("address") || lowered.includes("workspace")) {
+    return "companySlug";
+  }
+  return null;
+}
 
 const schema = z.object({
   companyName: z
     .string()
-    .min(2, "Enter your firm's name.")
     .max(255)
     .superRefine((val, ctx) => {
-      const err = meaningfulTextError(val, "Firm / organisation name", {
+      const trimmed = val.trim();
+      if (!trimmed) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter your firm's name." });
+        return;
+      }
+      const err = meaningfulTextError(trimmed, "Firm / organisation name", {
         required: true,
         minLength: 2,
         maxLength: 255,
@@ -37,10 +79,29 @@ const schema = z.object({
     }),
   companySlug: z
     .string()
-    .min(2, "Choose a workspace address of 2 to 80 characters.")
-    .max(80)
-    .regex(/^[a-z0-9-]+$/, "Lowercase letters, digits, and hyphens only.")
     .superRefine((val, ctx) => {
+      if (/\s/.test(val)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "Workspace address must contain lowercase letters, digits, and hyphens only (no spaces).",
+        });
+        return;
+      }
+      if (val.length < 2 || val.length > 80) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Workspace address must be between 2 and 80 characters.",
+        });
+        return;
+      }
+      if (!/^[a-z0-9-]+$/.test(val)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Workspace address must contain lowercase letters, digits, and hyphens only.",
+        });
+        return;
+      }
       const err = teamSlugError(val);
       if (err) {
         ctx.addIssue({
@@ -52,25 +113,40 @@ const schema = z.object({
   companyType: z.enum(["law_firm", "corporate_legal", "solo"]),
   ownerFullName: z
     .string()
-    .min(2, "Enter your full name.")
     .max(255)
     .superRefine((val, ctx) => {
-      const err = meaningfulTextError(val, "Full name", {
+      const trimmed = val.trim();
+      if (!trimmed) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Enter your full name." });
+        return;
+      }
+      const err = meaningfulTextError(trimmed, "Full name", {
         required: true,
         minLength: 2,
         maxLength: 255,
       });
-      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      if (err) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+        return;
+      }
+      if (PERSON_NAME_DISALLOWED_RE.test(trimmed) || !PERSON_NAME_ALLOWED_RE.test(trimmed)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "Full name may only contain letters, spaces, periods, hyphens, and apostrophes.",
+        });
+      }
     }),
   ownerEmail: z.string().email("Enter a valid work email."),
   ownerPassword: z
     .string()
     .min(12, "At least 12 characters.")
     .max(128, "Max 128 characters.")
+    .refine((v) => !/\s/.test(v), "Password must not contain spaces.")
     .regex(/[A-Z]/, "At least one uppercase letter.")
     .regex(/[a-z]/, "At least one lowercase letter.")
     .regex(/[0-9]/, "At least one digit.")
-    .regex(/[^A-Za-z0-9]/, "At least one symbol."),
+    .regex(ASCII_PUNCTUATION_RE, "At least one symbol."),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -97,6 +173,7 @@ export function NewWorkspaceForm() {
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
+    mode: "onTouched",
     defaultValues: {
       companyName: "",
       companySlug: "",
@@ -141,6 +218,10 @@ export function NewWorkspaceForm() {
         err,
         "Could not send verification code. Please check your details and try again.",
       );
+      const conflictField = extractWorkspaceConflictField(err);
+      if (conflictField) {
+        form.setError(conflictField, { type: "server", message });
+      }
       toast.error(message);
     },
   });
@@ -436,7 +517,7 @@ export function NewWorkspaceForm() {
       <FieldGroup
         id="owner-password"
         label="Password"
-        hint="12+ chars, with upper, lower, digit, and symbol."
+        hint="12+ chars, with upper, lower, digit, and symbol (no spaces)."
         error={form.formState.errors.ownerPassword?.message}
       >
         {({ invalid, describedBy }) => (

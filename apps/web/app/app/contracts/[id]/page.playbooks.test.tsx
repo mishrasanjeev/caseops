@@ -206,4 +206,49 @@ describe("contract detail: tenant playbooks and commercial terms", { timeout: 20
     expect(screen.getByLabelText("Status")).toHaveValue("negotiation");
     expect(screen.getByLabelText("Contract value")).toHaveValue("1250000");
   });
+
+  it("AISH-06 (BUG-006): clarifies workspace-wide scope, switches to the contract Playbook tab, and prioritizes matching contract_type_key playbooks", async () => {
+    const user = userEvent.setup();
+    m.listTenantPlaybooks.mockResolvedValue([
+      playbook({ id: "pb-nda", name: "NDA Only Playbook", contract_type_key: "nda", rule_count: 2, active_rule_count: 2 }),
+      playbook({ id: "pb-all", name: "Universal Firm Playbook", contract_type_key: null, rule_count: 1, active_rule_count: 1 }),
+      playbook({ id: "pb-match", name: "Agreement Standard", contract_type_key: "agreement", rule_count: 3, active_rule_count: 3 }),
+    ]);
+
+    renderPage();
+    await openClausesTab();
+
+    expect(screen.getByTestId("tenant-playbook-compare-scope")).toHaveTextContent(
+      /Workspace-wide playbooks apply across contracts.*use the Playbook tab/i,
+    );
+
+    const select = screen.getByTestId("tenant-playbook-select") as HTMLSelectElement;
+    // Mismatched contract-type playbooks are never auto-selected.
+    expect(select.value).toBe("__none");
+
+    const optgroups = Array.from(select.querySelectorAll("optgroup"));
+    expect(optgroups.map((g) => g.label)).toEqual([
+      "Applicable to this contract",
+      "Other contract types",
+    ]);
+    // Matching contract type comes first, then universal "All contract types".
+    expect(
+      Array.from(optgroups[0].querySelectorAll("option")).map((o) => o.textContent),
+    ).toEqual([
+      "Agreement Standard · Agreement (3 active rules)",
+      "Universal Firm Playbook (1 active rule)",
+    ]);
+    expect(
+      Array.from(optgroups[1].querySelectorAll("option")).map((o) => o.textContent),
+    ).toEqual([
+      "NDA Only Playbook · NDA (other type, 2 active rules)",
+    ]);
+
+    // Button switches directly to the contract's own Playbook tab.
+    await user.click(screen.getByTestId("switch-to-contract-playbook-tab"));
+    expect(screen.getByRole("tab", { name: /Playbook/i })).toHaveAttribute(
+      "data-state",
+      "active",
+    );
+  });
 });

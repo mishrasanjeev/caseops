@@ -82,15 +82,8 @@ import { type ConfirmedWatchRows, mergeWatchPages, nextWatchOffset, watchCountTe
 import { useSession } from "@/lib/use-session";
 import { externalHref } from "@/lib/safe-href";
 import { codeLabel, IP_HANDOFF_TARGET_LABELS } from "@/lib/display-labels";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
-const DATE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
-const STAMP = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 const SELECT_CLASS =
   "mt-1 h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm aria-[invalid=true]:border-[var(--color-danger-500)]";
 
@@ -115,7 +108,7 @@ function tone(value: string) {
 }
 
 function localDate(value: string | null) {
-  return value ? STAMP.format(new Date(value)) : "Not scheduled";
+  return value ? formatLegalDateTime(value) : "Not scheduled";
 }
 
 function randomKey() {
@@ -174,7 +167,7 @@ function applicationLabel(
 function publicationLabel(item: IpJournalPublication) {
   return [
     `Journal ${item.journal_number}`,
-    DATE.format(new Date(item.journal_date)),
+    formatLegalDate(item.journal_date),
     `Application ${item.application_number}`,
     item.mark_text || "Device mark",
   ].join(" · ");
@@ -1279,7 +1272,7 @@ function RecordedEntries({ publications, total, more }: { publications: IpJourna
             {publications.map((item) => (
               <li key={item.id} className="min-w-0 px-5 py-3 text-sm" data-testid={`journal-entry-${item.id}`}>
                 <div className="flex flex-wrap items-center gap-2"><strong className="break-words">{item.mark_text || "Device mark"}</strong><Badge tone={tone(item.source_status)}>{codeLabel(item.source_status)}</Badge>{item.publication_kind !== "advertisement" ? <Badge tone="warning">{codeLabel(item.publication_kind)}</Badge> : null}</div>
-                <p className="mt-1 break-words text-[var(--color-mute)]">Journal {item.journal_number} · {DATE.format(new Date(item.journal_date))} · Application {item.application_number} · Classes {item.class_numbers_json.join(", ")} · {evidenceSummary(item.raw_evidence_json ?? {})}</p>
+                <p className="mt-1 break-words text-[var(--color-mute)]">Journal {item.journal_number} · {formatLegalDate(item.journal_date)} · Application {item.application_number} · Classes {item.class_numbers_json.join(", ")} · {evidenceSummary(item.raw_evidence_json ?? {})}</p>
               </li>
             ))}
           </ul>
@@ -1334,7 +1327,7 @@ function HitsView({ hits, hitTotal, more, profiles, publication, selectedHit, se
         <CardHeader className="gap-2"><CardTitle as="h2">Review queue</CardTitle><ListCount loaded={hits.length} total={hitTotal} noun={["hit", "hits"]} more={more} /></CardHeader>
         <CardContent className="p-0"><div className="divide-y divide-[var(--color-line)]">{hits.map((hit) => {
           const mark = String(hit.candidate_mark_json.mark_text ?? "Device mark");
-          return <button type="button" key={hit.id} data-testid={`watch-hit-${hit.id}`} className={hit.id === selectedHitId ? "w-full bg-[var(--color-brand-50)] px-5 py-4 text-left" : "w-full px-5 py-4 text-left hover:bg-[var(--color-bg-2)]"} onClick={() => setSelectedHitId(hit.id)}><strong className="block break-words text-sm">{mark}</strong><span className="mt-2 flex flex-wrap gap-2"><Badge tone={tone(hit.disposition)}>{hit.disposition.replaceAll("_", " ")}</Badge><Badge tone={tone(hit.source_status)}>{codeLabel(hit.source_status)}</Badge>{hit.stale_source_alert ? <Badge tone="warning">stale alert</Badge> : null}</span><span className="mt-2 block text-xs text-[var(--color-mute)]">{DATE.format(new Date(hit.hit_date))}</span></button>;
+          return <button type="button" key={hit.id} data-testid={`watch-hit-${hit.id}`} className={hit.id === selectedHitId ? "w-full bg-[var(--color-brand-50)] px-5 py-4 text-left" : "w-full px-5 py-4 text-left hover:bg-[var(--color-bg-2)]"} onClick={() => setSelectedHitId(hit.id)}><strong className="block break-words text-sm">{mark}</strong><span className="mt-2 flex flex-wrap gap-2"><Badge tone={tone(hit.disposition)}>{hit.disposition.replaceAll("_", " ")}</Badge><Badge tone={tone(hit.source_status)}>{codeLabel(hit.source_status)}</Badge>{hit.stale_source_alert ? <Badge tone="warning">stale alert</Badge> : null}</span><span className="mt-2 block text-xs text-[var(--color-mute)]">{formatLegalDate(hit.hit_date)}</span></button>;
         })}</div></CardContent>
       </Card>
       {selectedHit && publication ? <div className="flex min-w-0 flex-col gap-4">
@@ -1365,7 +1358,7 @@ function PriorHit({ priorId, hits, onOpen }: { priorId: string; hits: IpWatchHit
       <Badge tone="warning">Linked successor / duplicate</Badge>
       {prior ? (
         <>
-          <span className="min-w-0 break-words text-[var(--color-mute)]">Earlier hit: {mark}{application ? ` · Application ${String(application)}` : ""} · {DATE.format(new Date(prior.hit_date))}</span>
+          <span className="min-w-0 break-words text-[var(--color-mute)]">Earlier hit: {mark}{application ? ` · Application ${String(application)}` : ""} · {formatLegalDate(prior.hit_date)}</span>
           <Button type="button" size="sm" variant="outline" onClick={() => onOpen(prior.id)}>Open the earlier hit</Button>
         </>
       ) : (

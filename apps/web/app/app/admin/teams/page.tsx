@@ -775,7 +775,11 @@ const teamFormSchema = z
   .object({
     name: z.string(),
     slug: z.string(),
-    description: z.string().max(2000).optional().or(z.literal("")),
+    description: z
+      .string()
+      .max(2000, "Description must be at most 2000 characters.")
+      .optional()
+      .or(z.literal("")),
     kind: z.enum(["team", "department", "practice_area"]),
     department: z.string().max(120).optional().or(z.literal("")),
     practice_area: z.string().max(120).optional().or(z.literal("")),
@@ -924,8 +928,17 @@ function NewTeamDialog() {
     );
   };
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      form.reset();
+      setLeaderId("");
+      setInitialMemberIds([]);
+    }
+    setOpen(next);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button size="sm" data-testid="new-team-trigger">
           <Plus className="h-4 w-4" aria-hidden /> New team
@@ -1043,8 +1056,17 @@ function NewTeamDialog() {
             <Textarea
               id="team-description"
               rows={2}
+              aria-invalid={form.formState.errors.description ? true : undefined}
               {...form.register("description")}
             />
+            {form.formState.errors.description ? (
+              <p
+                className="text-xs text-[var(--color-danger-500,#c53030)]"
+                role="alert"
+              >
+                {form.formState.errors.description.message}
+              </p>
+            ) : null}
           </div>
 
           {activeUsers.length > 0 ? (
@@ -1115,7 +1137,7 @@ function NewTeamDialog() {
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={mutation.isPending}
             >
               Cancel
@@ -1294,8 +1316,17 @@ function EditTeamDialog({
             <Textarea
               id="edit-team-description"
               rows={2}
+              aria-invalid={form.formState.errors.description ? true : undefined}
               {...form.register("description")}
             />
+            {form.formState.errors.description ? (
+              <p
+                className="text-xs text-[var(--color-danger-500,#c53030)]"
+                role="alert"
+              >
+                {form.formState.errors.description.message}
+              </p>
+            ) : null}
           </div>
           <label className="inline-flex items-center gap-2 text-sm">
             <input

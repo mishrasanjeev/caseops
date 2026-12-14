@@ -321,6 +321,7 @@ from caseops_api.services.matters import (
     list_matters,
     list_responsible_lawyer_candidates,
     matter_code_available,
+    record_matter_opened,
     request_matter_attachment_processing,
     transition_matter_lifecycle_status,
     update_matter,
@@ -949,6 +950,20 @@ def get_current_company_matter(
     session: DbSession,
 ) -> MatterRecord:
     return get_matter(session, context=context, matter_id=matter_id)
+
+
+@router.post(
+    "/{matter_id}/recent-view",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Record that the current member opened a matter for Recently Opened ordering",
+)
+def post_current_company_matter_recent_view(
+    matter_id: str,
+    context: CurrentContext,
+    session: DbSession,
+) -> Response:
+    record_matter_opened(session, context=context, matter_id=matter_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

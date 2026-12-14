@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { formatMoneyMinor } from "@/lib/billing-format";
+import { formatLegalDateTimeInZone } from "@/lib/dates";
 import type { ActivityAccount, ActivityPeriod, ActivityReport } from "@/lib/platform/activity-schema";
 import { platformApi } from "@/lib/platform/client";
 import { usePlatformLoad } from "@/lib/platform/use-load";
@@ -21,7 +22,7 @@ const metricLabels = {
   payments_received: "Payments received", collections_minor: "Collections", audit_events: "Audited actions", failed_or_denied_events: "Failed / denied actions",
 };
 const snapshotLabels = { active_users: "Active users", active_matters: "Active matters", open_tasks: "Open tasks", overdue_tasks: "Overdue tasks", upcoming_hearings_30d: "Hearings in next 30 days", documents_total: "Documents", storage_bytes: "Document storage (bytes)", open_notices: "Open notices", overdue_notice_replies: "Overdue notice replies", open_invoices: "Open invoices", outstanding_amount_minor: "Outstanding value" };
-const timestamp = (value: string) => new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+const timestamp = (value: string) => formatLegalDateTimeInZone(value, "Asia/Kolkata");
 const metric = (key: string, value: number) => key.endsWith("_minor") ? formatMoneyMinor(value, "INR", 2) : value.toLocaleString("en-IN", { maximumFractionDigits: 1 });
 
 function AccountGroup({ accounts, period, label }: { accounts: (ActivityAccount & { categoryLabel: string })[]; period: ActivityPeriod; label: string }) {

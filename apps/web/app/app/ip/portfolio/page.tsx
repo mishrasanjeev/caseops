@@ -57,6 +57,7 @@ import {
 import { Skeleton } from "@/components/ui/Skeleton";
 import { IconButton } from "@/components/ui/IconButton";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDate } from "@/lib/dates";
 import {
   createIpPortfolioExport,
   createIpPortfolioSavedView,
@@ -1212,11 +1213,9 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
         </Badge>
       );
     case "created_at":
-      return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(
-        new Date(row.application_created_at),
-      );
+      return formatLegalDate(row.application_created_at);
     case "updated_at":
-      return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(row.updated_at));
+      return formatLegalDate(row.updated_at);
   }
 }
 

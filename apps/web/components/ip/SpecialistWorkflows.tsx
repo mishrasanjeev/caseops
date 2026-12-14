@@ -19,6 +19,7 @@ import { fetchWorkflow, fetchWorkflows, fetchContractObligations, fetchContractP
   type ContractObligation, type ContractPerformance, type WorkflowFacts, type WorkflowIssue, type WorkflowRecord, type WorkflowSource } from "@/lib/api/ip-specialist-workflows";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const human = (value: string) => value.replaceAll("_", " ");
@@ -262,7 +263,7 @@ export function ContractWork({ record, workflow, options, canWrite }: { record: 
     {list.isError && <QueryErrorState title="Could not load obligations" error={list.error} onRetry={list.refetch} />}
     {list.isPending && <p role="status">Loading obligations...</p>}
     <ul aria-label="Saved obligations" className="divide-y divide-line">{list.data?.records.map((row) => <li key={row.id} className="flex min-w-0 flex-wrap items-center gap-3 py-3">
-      <div className="min-w-0 flex-1 basis-64"><p className="break-words font-medium">{row.title}</p><p className="text-sm">{row.due_on} / {human(row.status)}</p></div>
+      <div className="min-w-0 flex-1 basis-64"><p className="break-words font-medium">{row.title}</p><p className="text-sm">{formatLegalDate(row.due_on)} / {human(row.status)}</p></div>
       <Button variant="ghost" onClick={() => setSelected(row)}><Eye size={16} />Performance history</Button></li>)}</ul>
     {list.data?.records.length === 0 && <p className="text-sm text-mute">{layout ? "No layout application work recorded." : "No contractual obligations recorded."}</p>}
     <div className="flex flex-wrap justify-between gap-3"><Button variant="ghost" disabled={!cursor} onClick={() => { setCursor(undefined); setSelected(undefined); }}><ArrowLeft size={16} />First obligations</Button>
@@ -302,7 +303,7 @@ function PerformancePanel({ record, workflow, obligation, options, canWrite, onS
     <h4 className="break-words text-base font-semibold">{obligation.title}</h4>
     {history.isError && <QueryErrorState title="Could not load performance history" error={history.error} onRetry={history.refetch} />}
     <ol aria-label="Performance evidence" className="space-y-3">{history.data?.records.map((row) => <li key={row.id} className="min-w-0 break-words text-sm">
-      <p>{human(row.action)} / {row.occurred_on}</p><p>{row.account}</p><p>{row.source.locator}</p></li>)}</ol>
+      <p>{human(row.action)} / {formatLegalDate(row.occurred_on)}</p><p>{row.account}</p><p>{row.source.locator}</p></li>)}</ol>
     {history.data?.records.length === 0 && <p className="text-sm text-mute">No performance evidence recorded.</p>}
     <div className="flex flex-wrap justify-between gap-3"><Button variant="ghost" disabled={!cursor} onClick={() => setCursor(undefined)}><ArrowLeft size={16} />First evidence</Button>
       <Button variant="ghost" disabled={!history.data?.next_cursor} onClick={() => setCursor(history.data!.next_cursor!)}>Next evidence<ArrowRight size={16} /></Button></div>
@@ -343,7 +344,7 @@ function ObligationForm({ record: currentRecord, workflow: currentWorkflow, opti
       <FieldInput prefix="obligation" field={{ key: "due", title: layout ? "Layout work due date as supplied" : "Contractual due date as supplied", kind: "date" }} value={due} set={(v) => setDue(String(v ?? ""))} />
       <SourcePicker prefix="obligation" options={options} value={source} onChange={setSource} />
       <CostPicker record={record} workflow={workflow} prefix="obligation" value={cost} set={setCost} /><Button type="submit" disabled={!source}><Plus size={16} />Create obligation</Button></fieldset>
-    {save.isError && <p role="alert">{errorMessage(save.error)}</p>}{save.data && <p role="status">{layout ? "Layout task and calendar obligation" : "Contractual task and calendar obligation"} saved for {save.data.due_on}.</p>}
+    {save.isError && <p role="alert">{errorMessage(save.error)}</p>}{save.data && <p role="status">{layout ? "Layout task and calendar obligation" : "Contractual task and calendar obligation"} saved for {formatLegalDate(save.data.due_on)}.</p>}
   </form>;
 }
 

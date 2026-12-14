@@ -53,6 +53,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 
 type Decision = {
   decision: "create_separate" | "link_existing" | "skip";
@@ -624,7 +625,11 @@ function ImportRow({ row, decision, disabled, canEditDate, onDecision }: { row: 
       <td data-label="Class" className="px-3 py-3">{textValue(row, "class_numbers") === "Not recorded" ? textValue(row, "class_number") : textValue(row, "class_numbers")}</td>
       <td data-label="Applicant" className="px-3 py-3">{textValue(row, "applicant_name")}</td>
       <td data-label="Renewal due date" className="px-3 py-3">
-        <span className="block">{textValue(row, "renewal_due_date")}</span>
+        <span className="block">
+          {row.normalized.renewal_due_date
+            ? formatLegalDate(String(row.normalized.renewal_due_date))
+            : "Not recorded"}
+        </span>
         {row.normalized.renewal_due_date ? <span className="text-xs text-[var(--color-mute)]">Source date, unverified</span> : null}
         {row.normalized._renewal_reminder ? <span className="block text-xs text-[var(--color-mute)]">Alert: {String((row.normalized._renewal_reminder as { status: string }).status).replaceAll("_", " ")}</span> : null}
       </td>

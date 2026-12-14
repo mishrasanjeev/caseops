@@ -45,6 +45,7 @@ import type {
 import { formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 function toneForStatus(status: string | boolean): "neutral" | "brand" | "success" | "warning" {
   if (status === true || ["pass", "complete", "ready", "go"].includes(String(status))) {
@@ -69,7 +70,8 @@ function valueToString(value: unknown): string {
 
 function formatTimestamp(value: string | null | undefined): string {
   if (!value) return "-";
-  return value.replace("T", " ").replace("Z", " UTC");
+  const formatted = formatLegalDateTime(value);
+  return formatted === "—" ? value : formatted;
 }
 
 function UnifiedProductionGates({

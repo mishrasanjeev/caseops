@@ -1,10 +1,19 @@
+"use client";
+
 import { forwardRef } from "react";
 import type { InputHTMLAttributes } from "react";
 
+import { DateInput, DateTimeInput } from "@/components/ui/DateInput";
 import { cn } from "@/lib/cn";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   function Input({ className, type = "text", ...props }, ref) {
+    if (type === "date") {
+      return <DateInput ref={ref} className={className} {...props} />;
+    }
+    if (type === "datetime-local") {
+      return <DateTimeInput ref={ref} className={className} {...props} />;
+    }
     return (
       <input
         ref={ref}

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from binascii import Error as BinasciiError
-from collections import Counter
+from collections import Counter, OrderedDict
 from datetime import date, datetime
+from threading import Lock
+from time import perf_counter
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -48,6 +51,35 @@ _ANALYTICS_CASE_LIST_LIMIT = 25
 _ANALYTICS_WORKING_SET_LIMIT = 500
 _MAX_SUMMARY_PREVIEW_CHARS = 280
 _MAX_SECTION_LABEL_CHARS = 100
+_COURT_PROFILE_CACHE_TTL_SECONDS = 300.0
+_COURT_PROFILE_CACHE_MAX_ENTRIES = 256
+_COURT_PROFILE_CACHE_LOCK = Lock()
+_COURT_PROFILE_CACHE: OrderedDict[
+    tuple[str, str],
+    tuple[float, int, Any, list[Any]],
+] = OrderedDict()
+
+
+def clear_court_profile_cache() -> None:
+    with _COURT_PROFILE_CACHE_LOCK:
+        _COURT_PROFILE_CACHE.clear()
+
+
+def _court_profile_bind_key(session: Any) -> str | None:
+    try:
+        bind = (
+            session.get_bind()
+            if hasattr(session, "get_bind")
+            else getattr(session, "bind", None)
+        )
+        if bind is None or getattr(getattr(bind, "dialect", None), "name", None) != "postgresql":
+            return None
+        url = str(getattr(bind, "url", "") or "")
+        if not url:
+            return None
+        return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    except Exception:
+        return None
 _ANALYTICS_DISCLAIMER = (
     "Descriptive historical context from indexed source records only; not legal "
     "advice, not a forecast, and not a forum-selection recommendation."
@@ -1388,37 +1420,54 @@ def build_court_profile(
         or 0
     )
 
-    # Exact equality / IN list preserves B-tree index usage on
-    # ix_authority_documents_court_name_decision_date (BUG-074, BUG-075).
-    court_authority_filter = (
-        AuthorityDocument.court_name == court_names[0]
-        if len(court_names) == 1
-        else AuthorityDocument.court_name.in_(court_names)
-    )
-    authority_count = (
-        session.scalar(
-            select(func.count())
-            .select_from(AuthorityDocument)
-            .where(court_authority_filter)
+    # Global corpus authority counts, analytics, and recent authorities are
+    # shared across tenants and expensive to aggregate on PostgreSQL. Cache
+    # them per (bind_url_hash, court_id) for 5 minutes while keeping
+    # tenant-scoped portfolio_matter_count live on every request.
+    bind_key = _court_profile_bind_key(session)
+    cache_key = (bind_key, court.id) if bind_key is not None else None
+    cached_corpus: tuple[int, DescriptiveAnalytics, list[AuthorityStub]] | None = None
+    if cache_key is not None:
+        now = perf_counter()
+        with _COURT_PROFILE_CACHE_LOCK:
+            entry = _COURT_PROFILE_CACHE.get(cache_key)
+            if entry is not None and (now - entry[0]) <= _COURT_PROFILE_CACHE_TTL_SECONDS:
+                _COURT_PROFILE_CACHE.move_to_end(cache_key)
+                cached_corpus = (
+                    entry[1],
+                    entry[2].model_copy(deep=True),
+                    [stub.model_copy() for stub in entry[3]],
+                )
+            elif entry is not None:
+                _COURT_PROFILE_CACHE.pop(cache_key, None)
+
+    if cached_corpus is not None:
+        authority_count, analytics, recent_authority_stubs = cached_corpus
+    else:
+        # Exact equality / IN list preserves B-tree index usage on
+        # ix_authority_documents_court_name_decision_date (BUG-074, BUG-075).
+        court_authority_filter = (
+            AuthorityDocument.court_name == court_names[0]
+            if len(court_names) == 1
+            else AuthorityDocument.court_name.in_(court_names)
         )
-        or 0
-    )
-    analytics_rows = _authority_rows_for_filter(session, court_authority_filter)
-    analytics = _build_descriptive_analytics(
-        rows=analytics_rows,
-        sample_size=int(authority_count),
-        include_court_counts=False,
-    )
-    # BUG-074: reuse the already-sorted latest working set instead of executing
-    # a duplicate ORDER BY decision_date DESC LIMIT 10 query.
-    recent_authorities = analytics_rows[:10]
-    return CourtProfileResponse(
-        court=CourtRecord.model_validate(court),
-        judges=judges,
-        portfolio_matter_count=int(portfolio_count),
-        authority_document_count=int(authority_count),
-        analytics=analytics,
-        recent_authorities=[
+        authority_count = int(
+            session.scalar(
+                select(func.count())
+                .select_from(AuthorityDocument)
+                .where(court_authority_filter)
+            )
+            or 0
+        )
+        analytics_rows = _authority_rows_for_filter(session, court_authority_filter)
+        analytics = _build_descriptive_analytics(
+            rows=analytics_rows,
+            sample_size=authority_count,
+            include_court_counts=False,
+        )
+        # BUG-074: reuse the already-sorted latest working set instead of executing
+        # a duplicate ORDER BY decision_date DESC LIMIT 10 query.
+        recent_authority_stubs = [
             AuthorityStub(
                 id=row.id,
                 title=row.title,
@@ -1426,8 +1475,27 @@ def build_court_profile(
                 case_reference=row.case_reference,
                 neutral_citation=row.neutral_citation,
             )
-            for row in recent_authorities
-        ],
+            for row in analytics_rows[:10]
+        ]
+        if cache_key is not None:
+            with _COURT_PROFILE_CACHE_LOCK:
+                _COURT_PROFILE_CACHE[cache_key] = (
+                    perf_counter(),
+                    authority_count,
+                    analytics.model_copy(deep=True),
+                    [stub.model_copy() for stub in recent_authority_stubs],
+                )
+                _COURT_PROFILE_CACHE.move_to_end(cache_key)
+                while len(_COURT_PROFILE_CACHE) > _COURT_PROFILE_CACHE_MAX_ENTRIES:
+                    _COURT_PROFILE_CACHE.popitem(last=False)
+
+    return CourtProfileResponse(
+        court=CourtRecord.model_validate(court),
+        judges=judges,
+        portfolio_matter_count=int(portfolio_count),
+        authority_document_count=int(authority_count),
+        analytics=analytics,
+        recent_authorities=recent_authority_stubs,
     )
 
 
@@ -1461,6 +1529,7 @@ __all__ = [
     "_practice_area_histogram",
     "build_court_profile",
     "build_judge_profile",
+    "clear_court_profile_cache",
     "list_active_courts",
     "list_catalog_judge_aliases",
     "list_judges_for_court",
