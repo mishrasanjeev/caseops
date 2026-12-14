@@ -388,7 +388,7 @@ describe("post-registration workspace", () => {
 
   it.each([
     { until: "2026-07-14", gap: null },
-    { until: "2026-07-10", gap: "Title gap from 2026-07-11 to 2026-07-15." },
+    { until: "2026-07-10", gap: "Title gap from 11-07-2026 to 15-07-2026." },
   ])("counts a title gap on calendar days in India (owner until $until)", async ({ until, gap }) => {
     // Parsing a date as local midnight and stepping it in UTC lost a day east of
     // UTC: contiguous ownership was reported as a gap, and a real gap started a
@@ -639,7 +639,7 @@ describe("BUG-008 new recordal form", () => {
     await pasteField(user, within(screen.getByRole("group", { name: "Party 2" })).getByLabelText("Party name"), "Nova Holdings LLP");
     await user.selectOptions(instrumentPicker(1), "document-1");
     await user.selectOptions(instrumentPicker(2), "document-event");
-    expect(instrumentPicker(1)).toHaveAccessibleDescription(/Executed assignment deed · Assignment deed · uploaded 1 Jul 2026 · confidential/);
+    expect(instrumentPicker(1)).toHaveAccessibleDescription(/Executed assignment deed · Assignment deed · uploaded 01-07-2026 · confidential/);
     await pasteField(user, within(form).getByLabelText("Affected classes"), "Class 9, 42");
     await pasteField(user, within(form).getByLabelText("Creation reason"), "Record the executed assignment.");
     expect(create).toBeEnabled();

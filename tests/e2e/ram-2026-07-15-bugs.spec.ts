@@ -366,7 +366,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
       `${apiBaseUrl}/api/matters/${firstMatter.id}/tasks`,
       {
         headers: authHeaders(),
-        data: { title: "Must disappear after disposal", due_on: today },
+        data: { title: "Must disappear after disposal", due_on: tomorrow },
       },
     );
     await expectStatus(taskResponse, 200, "create pre-disposal task");
@@ -465,7 +465,7 @@ test.describe.serial("Ram 2026-07-15 workbook and case-reopening regressions", (
       `${apiBaseUrl}/api/matters/${firstMatter.id}/tasks`,
       {
         headers: authHeaders(),
-        data: { title: "Post-disposal work must fail", due_on: today },
+        data: { title: "Post-disposal work must fail", due_on: tomorrow },
       },
     );
     await expectStatus(rejectedTask, 409, "reject task on disposed matter");

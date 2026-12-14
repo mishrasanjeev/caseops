@@ -86,6 +86,8 @@ NON_EXHAUSTIVE_DISCLAIMER = (
 )
 MAX_REVIEW_AUTHORITIES = 25
 MAX_SOURCE_CHARS = 3_000
+MAX_TOTAL_SOURCE_CHARS = 28_000
+MIN_SOURCE_CHARS_PER_AUTHORITY = 600
 STALE_AFTER = timedelta(days=90)
 
 _PROHIBITED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -484,9 +486,43 @@ def _source_url(document: AuthorityDocument) -> str | None:
     return None
 
 
-def _source_text(document: AuthorityDocument) -> str:
+def _source_text(document: AuthorityDocument, *, max_chars: int = MAX_SOURCE_CHARS) -> str:
     text = (document.document_text or document.summary or "").strip()
-    return text[:MAX_SOURCE_CHARS]
+    return text[:max_chars]
+
+
+def _allocate_source_budgets(documents: list[AuthorityDocument]) -> dict[str, int]:
+    """Distribute MAX_TOTAL_SOURCE_CHARS across authorities, preserving >= 600 chars each."""
+    if not documents:
+        return {}
+    lengths = {
+        document.id: min(len(_source_text(document)), MAX_SOURCE_CHARS)
+        for document in documents
+    }
+    if sum(lengths.values()) <= MAX_TOTAL_SOURCE_CHARS:
+        return lengths
+    budgets = {
+        doc_id: min(length, MIN_SOURCE_CHARS_PER_AUTHORITY)
+        for doc_id, length in lengths.items()
+    }
+    remaining = MAX_TOTAL_SOURCE_CHARS - sum(budgets.values())
+    while remaining > 0:
+        growable = [doc_id for doc_id, length in lengths.items() if budgets[doc_id] < length]
+        if not growable:
+            break
+        share = max(1, remaining // len(growable))
+        distributed = 0
+        for doc_id in growable:
+            if remaining <= 0:
+                break
+            room = lengths[doc_id] - budgets[doc_id]
+            add = min(room, share, remaining)
+            budgets[doc_id] += add
+            remaining -= add
+            distributed += add
+        if distributed == 0:
+            break
+    return budgets
 
 
 _INDEXED_CORPUS_SOURCES = frozenset({"ecourts-hc", "ecourts-sc"})
@@ -575,6 +611,7 @@ def _build_messages(
     context_manifest: dict[str, Any],
     documents: list[AuthorityDocument],
 ) -> list[LLMMessage]:
+    budgets = _allocate_source_budgets(documents)
     sources = [
         {
             "authority_document_id": document.id,
@@ -582,7 +619,10 @@ def _build_messages(
             "citation": document.neutral_citation or document.case_reference or document.title,
             "court": document.court_name,
             "decision_date": document.decision_date.isoformat() if document.decision_date else None,
-            "untrusted_source_excerpt": _source_text(document),
+            "untrusted_source_excerpt": _source_text(
+                document,
+                max_chars=budgets.get(document.id, MIN_SOURCE_CHARS_PER_AUTHORITY),
+            ),
         }
         for document in documents
     ]
@@ -678,6 +718,23 @@ def _make_model_run(
     return run
 
 
+def _update_review_progress(
+    session: Session,
+    review: Recommendation,
+    *,
+    progress: int,
+    message: str,
+) -> None:
+    payload = _json_load(review.review_payload_json, {})
+    if not isinstance(payload, dict):
+        payload = {}
+    payload["progress_message"] = message
+    review.review_progress = progress
+    review.review_payload_json = _canonical_json(payload)
+    review.updated_at = datetime.now(UTC)
+    session.commit()
+
+
 def _mark_terminal_failure(
     session: Session,
     *,
@@ -704,6 +761,8 @@ def _mark_terminal_failure(
             "lawyer_checks": [],
             "unresolved_contradictions": [],
             "abstention_reason": detail if state == "abstained" else None,
+            "failure_detail": detail if state == "failed" else None,
+            "progress_message": "Abstained" if state == "abstained" else "Failed",
             "stale_warning": None,
             "source_freshness_at": None,
             "non_exhaustive_disclaimer": NON_EXHAUSTIVE_DISCLAIMER,
@@ -853,9 +912,12 @@ def _run_claimed_intelligent_review(
                 report_id=review.source_research_report_id or "",
             )
             review.review_state = "running"
-            review.review_progress = 15
-            review.updated_at = datetime.now(UTC)
-            session.commit()
+            _update_review_progress(
+                session,
+                review,
+                progress=20,
+                message="Loading selected report and matter sources",
+            )
 
             context_manifest = _json_load(review.review_context_json, {})
             private_manifest = [
@@ -890,7 +952,6 @@ def _run_claimed_intelligent_review(
                 if entry["included_for_generation"]
             ]
             review.source_manifest_json = _canonical_json(private_manifest + manifest)
-            review.review_progress = 35
             session.commit()
             if not available_documents:
                 ineligible_details = [
@@ -915,6 +976,13 @@ def _run_claimed_intelligent_review(
                     ),
                 )
                 return
+
+            _update_review_progress(
+                session,
+                review,
+                progress=55,
+                message="Analyzing authorities against matter context",
+            )
 
             messages = _build_messages(
                 context_manifest=dict(context_manifest),
@@ -1057,6 +1125,12 @@ def _run_claimed_intelligent_review(
                     ),
                 ]
 
+            _update_review_progress(
+                session,
+                review,
+                progress=85,
+                message="Verifying citations and grounding",
+            )
             by_id = {document.id: document for document in current_documents}
             valid_ids = {
                 item["authority_document_id"]
@@ -1180,6 +1254,8 @@ def _run_claimed_intelligent_review(
                 "lawyer_checks": list(dict.fromkeys(checks)),
                 "unresolved_contradictions": list(dict.fromkeys(contradictions)),
                 "abstention_reason": None,
+                "failure_detail": None,
+                "progress_message": "Completed",
                 "stale_warning": stale_warning,
                 "source_freshness_at": source_freshness.isoformat() if source_freshness else None,
                 "non_exhaustive_disclaimer": NON_EXHAUSTIVE_DISCLAIMER,
@@ -1388,7 +1464,14 @@ def serialize_intelligent_review(
         source_research_report_id=review.source_research_report_id or "",
         state=review.review_state,
         progress=review.review_progress,
+        progress_message=payload.get("progress_message"),
         error_code=review.review_error_code,
+        failure_detail=(
+            payload.get("failure_detail")
+            or (review.rationale if review.rationale else None)
+            if review.review_state == "failed"
+            else None
+        ),
         issue=str(context.get("issue", "")) if isinstance(context, dict) else "",
         relevant_facts=payload.get("relevant_facts", []),
         applicable_provisions=payload.get("applicable_provisions", []),

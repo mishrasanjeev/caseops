@@ -29,6 +29,7 @@ import {
   type IpPortfolioFilters,
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDate, formatLegalDateTimeInZone } from "@/lib/dates";
 import { dateOrderError, meaningfulTextError, validCalendarDateError } from "@/lib/field-validation";
 
 export type EditablePortfolioDates = IpPortfolioDatesRecord & { docket_title: string };
@@ -56,7 +57,7 @@ export function PortfolioDateValue({ value, state }: { value?: string | null; st
   return (
     <span className="flex min-w-0 flex-col gap-1">
       <time dateTime={value} className="tabular-nums">
-        {new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(parsed)}
+        {formatLegalDate(value)}
       </time>
       {state ? <span className="text-xs text-[var(--color-mute)]">{DATE_STATES[state]}</span> : null}
     </span>
@@ -193,9 +194,13 @@ export function PortfolioDateEditor({ row, onClose }: { row: EditablePortfolioDa
 }
 
 function Timestamp({ value, timezone }: { value: string | null; timezone: string }) {
-  return value ? <time dateTime={value} className="tabular-nums">{new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: timezone,
-  }).format(new Date(value))}</time> : <span className="text-[var(--color-mute)]">Not recorded</span>;
+  return value ? (
+    <time dateTime={value} className="tabular-nums">
+      {formatLegalDateTimeInZone(value, timezone)}
+    </time>
+  ) : (
+    <span className="text-[var(--color-mute)]">Not recorded</span>
+  );
 }
 
 function ReminderState({ row }: { row: IpRenewalTrackerRow }) {

@@ -618,6 +618,15 @@ export default function MatterHearingsPage() {
   });
 
   const openEditHearing = (hearing: WorkspaceHearing) => {
+    const today = todayLocalDateInput();
+    const day = hearingDate(hearing)?.slice(0, 10) ?? "";
+    if (
+      hearing.status === "completed" ||
+      hearing.status === "cancelled" ||
+      Boolean(day && day < today)
+    ) {
+      return;
+    }
     setEditingHearing(hearing);
     setEditHearingError(null);
     const statusValue = (hearing.status ?? "scheduled") as
@@ -626,7 +635,7 @@ export default function MatterHearingsPage() {
       | "adjourned"
       | "cancelled";
     setEditHearingForm({
-      hearing_on: (hearingDate(hearing) ?? "").slice(0, 10),
+      hearing_on: day,
       forum_name: hearing.forum_name ?? "",
       judge_name: hearing.judge_name ?? "",
       purpose: hearing.purpose ?? hearing.hearing_type ?? "",
@@ -871,20 +880,6 @@ export default function MatterHearingsPage() {
                         }
                         onSync={() => outlookSyncMutation.mutate(h.id)}
                       />
-                    ) : null}
-                    {canManageHearings && !isDisposedMatter ? (
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openEditHearing(h)}
-                          aria-label={`Edit hearing ${hearingTitle(h)}`}
-                          data-testid={`hearing-edit-${h.id}`}
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
-                        </Button>
-                      </div>
                     ) : null}
                   </div>
                   <StatusBadge status="completed" />

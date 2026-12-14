@@ -163,7 +163,7 @@ for (const mobile of [false, true]) {
       await expect(editSuggestion).toBeVisible();
       await editSuggestion[press]();
       const termEdit = page.getByRole("form", { name: "Edit term suggestion" });
-      await expect(termEdit.getByLabel("Suggested effective date", { exact: true })).toHaveValue("2026-11-15");
+      await expect(termEdit.getByLabel("Suggested effective date", { exact: true })).toHaveValue("15-11-2026");
       await expect(termEdit.getByLabel("Suggested duration (months)", { exact: true })).toHaveValue("11");
       await termEdit.getByLabel("Suggested duration (months)", { exact: true }).fill("12");
       const [edited] = await Promise.all([

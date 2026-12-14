@@ -1365,14 +1365,24 @@ function FieldRow({
           )}
         />
       ) : field.kind === "date" ? (
-        <Input
-          id={field.name}
-          type="date"
-          className="min-h-11"
-          placeholder={field.placeholder ?? undefined}
-          aria-invalid={errMessage ? true : undefined}
-          aria-describedby={describedBy}
-          {...form.register(field.name)}
+        <Controller
+          control={form.control}
+          name={field.name}
+          render={({ field: ctrl }) => (
+            <Input
+              id={field.name}
+              type="date"
+              className="min-h-11"
+              placeholder={field.placeholder ?? undefined}
+              aria-invalid={errMessage ? true : undefined}
+              aria-describedby={describedBy}
+              name={ctrl.name}
+              value={typeof ctrl.value === "string" ? ctrl.value : ""}
+              onChange={(e) => ctrl.onChange(e.target.value)}
+              onBlur={ctrl.onBlur}
+              ref={ctrl.ref}
+            />
+          )}
         />
       ) : field.kind === "number" ? (
         <Input

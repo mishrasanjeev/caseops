@@ -57,6 +57,7 @@ import {
 import { Skeleton } from "@/components/ui/Skeleton";
 import { IconButton } from "@/components/ui/IconButton";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDate } from "@/lib/dates";
 import {
   createIpPortfolioExport,
   createIpPortfolioSavedView,
@@ -1182,7 +1183,7 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
           {row.open_deadline_count} open · {row.unconfirmed_deadline_count} unconfirmed · {row.overdue_deadline_count} overdue
           {row.source_renewal_due_on ? (
             <span className="mt-1 block text-xs text-[var(--color-warning-700)]">
-              Renewal (unverified source): <time dateTime={row.source_renewal_due_on}>{row.source_renewal_due_on}</time>
+              Renewal (unverified source): <time dateTime={row.source_renewal_due_on}>{formatLegalDate(row.source_renewal_due_on)}</time>
               <span className="block">Alert: {codeLabel(row.source_renewal_alert_status) || "not scheduled"}</span>
               {row.source_renewal_alert_status === "delivered" && row.source_renewal_alert_body ? (
                 <details className="mt-2 min-w-0 text-[var(--color-ink)]">
@@ -1212,11 +1213,9 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
         </Badge>
       );
     case "created_at":
-      return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(
-        new Date(row.application_created_at),
-      );
+      return formatLegalDate(row.application_created_at);
     case "updated_at":
-      return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(row.updated_at));
+      return formatLegalDate(row.updated_at);
   }
 }
 

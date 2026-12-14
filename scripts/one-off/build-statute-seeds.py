@@ -87,7 +87,7 @@ def main() -> int:
             "short_name": "IEA",
             "long_name": "The Indian Evidence Act, 1872",
             "enacted_year": 1872,
-            "source_url": "https://www.indiacode.nic.in/handle/123456789/2188",
+            "source_url": "https://www.indiacode.gov.in/handle/123456789/2188",
             "sections": [section_entry(n) for n in range(1, IEA_MAX + 1)],
         }
         statutes.append(iea)

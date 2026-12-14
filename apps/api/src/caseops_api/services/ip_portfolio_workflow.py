@@ -51,6 +51,10 @@ from caseops_api.schemas.ip_portfolio import (
 from caseops_api.services.audit import record_audit, record_from_context
 from caseops_api.services.capabilities import membership_has_capability
 from caseops_api.services.csv_security import csv_safe_mapping
+from caseops_api.services.display_dates import (
+    format_display_date,
+    format_display_datetime,
+)
 from caseops_api.services.document_storage import (
     persist_workspace_attachment,
     resolve_storage_path,
@@ -98,11 +102,11 @@ DEFAULT_EXPORT_COLUMNS = [
 EXPORT_COLUMNS = {
     "application_date": (
         "Application Date",
-        lambda row: row.source_application_on.isoformat() if row.source_application_on else "",
+        lambda row: format_display_date(row.source_application_on, fallback=""),
     ),
     "renewal_due_date": (
         "Renewal Due Date",
-        lambda row: row.source_renewal_due_on.isoformat() if row.source_renewal_due_on else "",
+        lambda row: format_display_date(row.source_renewal_due_on, fallback=""),
     ),
     "mark": ("Mark", lambda row: row.asset_title or row.docket_title),
     "representation": ("Representation types", lambda row: " | ".join(row.representation_kinds)),
@@ -137,8 +141,14 @@ EXPORT_COLUMNS = {
         else "Incomplete: " + ", ".join(row.incomplete_reasons),
     ),
     "registry_sync": ("Registry sync", lambda row: row.registry_sync_state),
-    "created_at": ("Application created at", lambda row: row.application_created_at.isoformat()),
-    "updated_at": ("Updated at", lambda row: row.updated_at.isoformat()),
+    "created_at": (
+        "Application created at",
+        lambda row: format_display_datetime(row.application_created_at, fallback=""),
+    ),
+    "updated_at": (
+        "Updated at",
+        lambda row: format_display_datetime(row.updated_at, fallback=""),
+    ),
     "provenance": ("Provenance", lambda row: " | ".join(row.provenance)),
 }
 

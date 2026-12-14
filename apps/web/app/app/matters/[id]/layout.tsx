@@ -1,20 +1,59 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { MatterCockpitNav } from "@/components/app/MatterCockpitNav";
 import { MatterHeader } from "@/components/app/MatterHeader";
 import { Button } from "@/components/ui/Button";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { isApiErrorShape } from "@/lib/api/config";
+import { recordMatterOpened } from "@/lib/api/endpoints-matters";
+import type { Matter, MatterDashboardSummary } from "@/lib/api/schemas";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 export default function MatterCockpitLayout({ children }: { children: ReactNode }) {
   const params = useParams<{ id: string }>();
   const matterId = params.id;
+  const queryClient = useQueryClient();
+  const recordedMatterIdRef = useRef<string | null>(null);
   const { data, isPending, isError, error, refetch } = useMatterWorkspace(matterId);
+  const loadedMatter = data?.matter;
+
+  useEffect(() => {
+    if (!loadedMatter?.id) return;
+    if (recordedMatterIdRef.current === loadedMatter.id) return;
+    recordedMatterIdRef.current = loadedMatter.id;
+
+    queryClient.setQueryData<MatterDashboardSummary>(
+      ["matters", "dashboard-summary"],
+      (prev) => {
+        if (!prev) return prev;
+        const existing =
+          prev.recent_matters.find((m) => m.id === loadedMatter.id) ??
+          prev.upcoming_hearings.find((m) => m.id === loadedMatter.id);
+        const promoted = {
+          ...(existing ?? {}),
+          created_at: existing?.created_at ?? loadedMatter.updated_at,
+          ...loadedMatter,
+        } as Matter;
+        const limit = prev.recent_matters_limit || 5;
+        const nextRecent = [
+          promoted,
+          ...prev.recent_matters.filter((m) => m.id !== loadedMatter.id),
+        ].slice(0, limit);
+        return { ...prev, recent_matters: nextRecent };
+      },
+    );
+
+    void recordMatterOpened(loadedMatter.id).finally(() => {
+      void queryClient.invalidateQueries({
+        queryKey: ["matters", "dashboard-summary"],
+      });
+    });
+  }, [loadedMatter, queryClient]);
 
   if (isPending) {
     return (

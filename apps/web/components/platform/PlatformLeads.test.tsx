@@ -43,9 +43,7 @@ describe("platform leads renderer through the real console client", () => {
     const table = await screen.findByRole("table");
     const time = table.querySelector("time")!;
     expect(time).toHaveAttribute("dateTime", lead.submitted_at);
-    expect(time).toHaveTextContent(new Intl.DateTimeFormat("en-IN", {
-      dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
-    }).format(new Date(lead.submitted_at)));
+    expect(time).toHaveTextContent("22-10-2026, 01:30");
     expect(within(table).getByText("Provider accepted")).toBeVisible();
     expect(within(table).queryByText(/inbox|delivered/i)).not.toBeInTheDocument();
     fireEvent.click(within(table).getByText("View submission", { exact: true }));

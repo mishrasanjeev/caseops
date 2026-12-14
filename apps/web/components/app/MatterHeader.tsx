@@ -18,11 +18,7 @@ import { formatClaimAmount } from "@/lib/matter-claim";
 function formatDate(value: string | null | undefined): string {
   // next_hearing_on is a SQL Date — parse local to avoid the off-by-
   // one that new Date("YYYY-MM-DD") triggers in UTC-negative zones.
-  return formatLegalDate(value, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatLegalDate(value);
 }
 
 export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {

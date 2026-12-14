@@ -100,12 +100,12 @@ def test_recipient_reads_exact_delivered_current_body(source_client, version):
     intent_id, note_id, body = _deliver(actor, docket_id)
     expected = (
         "Original mark; application OLD/2026; classes 9; applicant Original Applicant. "
-        "Source renewal date 2028-03-31 (not a verified legal deadline). "
+        "Source renewal date 31-03-2028 (not a verified legal deadline). "
         "11 days remaining on the alert date. "
         if version == 1
         else "Current mark v3; application CURRENT/2028; classes 42, 45; "
         "applicant Current Applicant v3, Current Joint Applicant. "
-        "Source renewal date 2028-03-30 (not a verified legal deadline). "
+        "Source renewal date 30-03-2028 (not a verified legal deadline). "
         "10 days remaining on the alert date. "
     ) + f"/app/ip?docket={docket_id}"
     assert body == expected

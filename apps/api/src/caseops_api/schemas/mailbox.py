@@ -200,10 +200,14 @@ class OutlookMailCandidateCreateRequest(BaseModel):
 
 class MailboxMessagePreviewAttachment(BaseModel):
     id: str | None = None
+    attachment_key: str
     filename: str
     content_type: str | None = None
     size_bytes: int | None = None
     status: MailboxAttachmentCandidateStatusLiteral | None = None
+    downloadable: bool = False
+    preview_kind: Literal["pdf", "docx", "image", "text", "unsupported"] = "unsupported"
+    preview_supported: bool = False
 
 
 class MailboxMessagePreviewResponse(BaseModel):

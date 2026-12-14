@@ -24,6 +24,7 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 function providerTone(status: string | undefined): "neutral" | "brand" | "success" | "warning" {
   if (status === "processed") return "success";
@@ -134,7 +135,7 @@ export default function PlatformProviderEventsPage() {
                     <tr key={event.id} className="border-b border-[var(--color-line-2)]">
                       <td className="py-3 pr-4">
                         {event.received_at
-                          ? new Date(event.received_at).toLocaleString()
+                          ? formatLegalDateTime(event.received_at)
                           : "-"}
                       </td>
                       <td className="py-3 pr-4 font-medium">{event.event_type ?? "-"}</td>

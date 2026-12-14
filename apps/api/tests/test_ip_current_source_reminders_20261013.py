@@ -479,7 +479,7 @@ def test_actual_dispatch_uses_exact_current_version_facts(
         assert body.startswith(f"Current mark v{version};")
         assert "application CURRENT/2028; classes 42, 45;" in body
         assert f"applicant Current Applicant v{version}, Current Joint Applicant." in body
-        assert "Source renewal date 2028-03-30 (not a verified legal deadline)." in body
+        assert "Source renewal date 30-03-2028 (not a verified legal deadline)." in body
         assert "10 days remaining on the alert date." in body
         assert f"/app/ip?docket={docket_id}" in body
         assert all(

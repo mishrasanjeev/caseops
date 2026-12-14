@@ -39,7 +39,7 @@ def _zone(name: str | None) -> ZoneInfo:
 
 def _when(value: datetime, zone: ZoneInfo) -> str:
     local = value.astimezone(zone)
-    return local.strftime("%d %b %Y, %H:%M ") + (local.tzname() or "")
+    return local.strftime("%d-%m-%Y, %H:%M ") + (local.tzname() or "")
 
 
 def transcript_file_name(export: AssistantSessionExportResponse, extension: str) -> str:

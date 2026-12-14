@@ -42,6 +42,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
 function SourceBadge({ source }: { source: string | null | undefined }) {
   if (!source) return null;
@@ -377,12 +378,12 @@ export default function StatuteSectionDetailPage() {
             <Metadata label="Issuing body" value={section.issuing_body} />
             <Metadata label="Legal status" value={section.legal_status} />
             <Metadata label="Exact source version" value={section.exact_source_version} />
-            <Metadata label="Effective from" value={section.effective_from} />
-            <Metadata label="Effective to" value={section.effective_to ?? "Not recorded"} />
+            <Metadata label="Effective from" value={section.effective_from ? formatLegalDate(section.effective_from) : null} />
+            <Metadata label="Effective to" value={section.effective_to ? formatLegalDate(section.effective_to) : "Not recorded"} />
             <Metadata label="History coverage" value={section.history_status} />
             <Metadata label="Source locator" value={section.source_locator_type} />
             <Metadata label="Link health" value={section.link_health_status} />
-            <Metadata label="Last checked" value={section.link_last_checked_at} />
+            <Metadata label="Last checked" value={section.link_last_checked_at ? formatLegalDateTime(section.link_last_checked_at) : null} />
           </dl>
           {statute.source_url ? (
             <ExternalSourceLink

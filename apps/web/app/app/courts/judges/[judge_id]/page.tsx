@@ -34,6 +34,7 @@ import { OpenJudgmentLink } from "@/components/app/OpenJudgmentLink";
 import { SourceAction } from "@/components/app/SourceAction";
 import { Button } from "@/components/ui/Button";
 import { CappedList } from "@/components/ui/CappedList";
+import { formatLegalDate } from "@/lib/dates";
 import {
   fetchJudgeAuthorities,
   fetchJudgeProfile,
@@ -545,7 +546,7 @@ export default function JudgeProfilePage() {
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                     {authority.decision_date ? (
-                      <span>{authority.decision_date}</span>
+                      <span>{formatLegalDate(authority.decision_date)}</span>
                     ) : null}
                     {authority.case_reference ? (
                       <span className="font-mono">· {authority.case_reference}</span>
@@ -801,7 +802,7 @@ function AuthorityCaseList({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                 {authority.decision_date ? (
-                  <span>{authority.decision_date}</span>
+                  <span>{formatLegalDate(authority.decision_date)}</span>
                 ) : null}
                 <span>{authority.practice_area}</span>
                 {authority.case_reference ? (

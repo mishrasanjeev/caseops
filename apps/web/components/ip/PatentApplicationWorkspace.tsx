@@ -32,6 +32,7 @@ import {
 } from "@/lib/api/ip-patents";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 import {
   dateOrderError,
   ipIdentifierError,
@@ -164,8 +165,8 @@ export function PatentApplicationDetail({ applicationId }: { applicationId: stri
                 <dl className="grid min-w-0 gap-4 text-sm sm:grid-cols-2">
                   {[ ["Version", shown.version], ["Application kind", label(shown.facts.application_kind)],
                     ["Jurisdiction", shown.facts.jurisdiction], ["Office", shown.facts.office],
-                    ["Recorded filing date", shown.facts.filing_date ?? "Not recorded"],
-                    ["Recorded publication date", shown.facts.publication_date ?? "Not recorded"],
+                    ["Recorded filing date", shown.facts.filing_date ? formatLegalDate(shown.facts.filing_date) : "Not recorded"],
+                    ["Recorded publication date", shown.facts.publication_date ? formatLegalDate(shown.facts.publication_date) : "Not recorded"],
                   ].map(([name, value]) => <div key={String(name)} className="min-w-0"><dt className="text-mute">{name}</dt><dd className="break-words capitalize">{value}</dd></div>)}
                 </dl>
                 {shown.facts.source_pending_identifier_allocation && <p className="text-sm">Application number pending allocation</p>}

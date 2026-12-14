@@ -393,7 +393,7 @@ test("IPLF-023B legal deadline remains explicit, immutable, and usable at 360px"
     await expect(deadlineWorkspace).toContainText("Calculations are proposals");
     await expect(deadlineWorkspace.getByText("Exception queue")).toBeVisible();
     await expect(deadlineWorkspace.getByText(/No responsible lawyer/)).toBeVisible();
-    await expect(deadlineWorkspace.getByText("2026-08-18 · candidate · v1")).toBeVisible();
+    await expect(deadlineWorkspace.getByText("18-08-2026 · candidate · v1")).toBeVisible();
     await expect(
       deadlineWorkspace.getByRole("link", { name: /Open verified rule source/ }),
     ).toHaveAttribute("href", "https://official.example/ip-india/tm-rules");

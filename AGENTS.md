@@ -4853,7 +4853,40 @@ requirements when using the fallback.
   crash `GET` with 500. Enforce strict content/ISO validation exclusively on
   write-only `*CreateRequest` / `*CorrectionRequest` models and add a test that
   mutates legacy DB rows and asserts `GET` still returns 200.
-
+- Never keep retired LLM model IDs (such as `gpt-5-mini`, retired Dec 11, 2026)
+  in deploy scripts, scheduler inventories, or worker jobs, and verify every
+  production model ID exists in `ai_provider_spend_months.pricing_json` before
+  deploying. Log content-free `model`, `status_code`, and `error_code` on every
+  OpenAI failure, fall back from a 404 per-purpose override model to reconciled
+  `settings.llm_model`, and enforce `RETIRED_OPENAI_MODELS` in deploy/scheduler
+  tests so mock-only `prod-verify` tenants never mask live provider 404s.
+- Never ship a user-facing language filter over a nullable column without a
+  partial index, an executed production backfill, language-scoped vector
+  fallback (avoiding global HNSW `ef_search` post-filter starvation and
+  premature empty short-circuits), cross-lingual vector survival in
+  `rank_candidates` (compute `vector_component` before the lexical gate),
+  cross-script numeral/query bridging across all 6 search modes, and Indic
+  ZWJ/ZWNJ (`\u200c`/`\u200d`) allowlisting in OCR readability filters.
+- Enforce `DD-MM-YYYY` globally at the `<Input>` choke point via `<DateInput>`
+  and `<DateTimeInput>` (visible `DD-MM-YYYY` with accessible calendar popover,
+  dual-format `DD-MM-YYYY` + `YYYY-MM-DD` parsing preserving canonical ISO
+  values, and `<Controller>` on react-hook-form date fields), standardize
+  `formatTimestamp()` and backend exports to `DD-MM-YYYY`, and keep
+  `apps/web/lib/date-format-audit.test.ts` green in CI.
+- Enforce default-deny semantic and bounded-numeric validation across all 46
+  drafting templates (rejecting whitespace-only required values, symbol-only
+  inputs, and out-of-range numbers in both Solo Mode and Start Drafting), keep
+  Step 1 and Step 2 workspace registration validators and JS/Python password
+  policies byte-for-byte identical, reject past task due dates using
+  `company_today(company)`, automatically escalate overdue incomplete tasks to
+  an active Admin/Owner via both the scheduled worker and read paths, hide and
+  409-lock `Edit` on completed hearings, never render raw internal run/snapshot
+  UUIDs in UI, back `"Recently opened"` with per-membership visit tracking
+  (not `created_at DESC`), query every `CITING_FOREIGN_KEYS` table in
+  `matter_document_removal._dependencies()`, and bound CPU cross-encoder
+  rerank budgets (`<= 30` candidates) with batched embeddings and TTL caching
+  for global query embeddings and court analytics. See
+  `docs/BUG_REOPEN_LEARNINGS_2026-12-14_UDAY_AISHWARYA.md`.
 - Inspect the actual reported live record before dismissing a seemingly flawed
   UI rename request as policy-rejected: a request to rename `"Unclassified"` to
   `"Outside Console"` masked a real defect where direct Outside Counsel portal

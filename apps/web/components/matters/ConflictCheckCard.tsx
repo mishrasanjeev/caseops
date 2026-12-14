@@ -31,6 +31,7 @@ import {
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDateTime } from "@/lib/dates";
 import {
   type ConflictCheckListResponse,
   type ConflictCheckRecord,
@@ -177,7 +178,7 @@ export function ConflictCheckCard({
               <StatusBadge status={tone} />
             )}
             <p className="text-xs text-[var(--color-mute)]">
-              Last scan: {new Date(latest.ran_at).toLocaleString()}
+              Last scan: {formatLegalDateTime(latest.ran_at)}
             </p>
             {isHistorical ? (
               <div

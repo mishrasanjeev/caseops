@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { IconButton } from "@/components/ui/IconButton";
+import { formatLegalDateTimeInZone } from "@/lib/dates";
 import { platformApi } from "@/lib/platform/client";
 import { usePlatformLoad } from "@/lib/platform/use-load";
 
@@ -30,9 +31,7 @@ const deliveryErrors: Record<string, string> = {
   smtp_failure: "A historical mail transport reported a failure.",
   transport_failure: "A historical transport reported a failure.",
 };
-const date = (value: string) => new Intl.DateTimeFormat("en-IN", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata",
-}).format(new Date(value));
+const date = (value: string) => formatLegalDateTimeInZone(value, "Asia/Kolkata");
 
 function LeadDirectory() {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);

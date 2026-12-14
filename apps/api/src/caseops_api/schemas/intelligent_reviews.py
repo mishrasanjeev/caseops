@@ -107,7 +107,9 @@ class IntelligentReviewRecord(BaseModel):
     source_research_report_id: str
     state: ReviewStateLiteral
     progress: int
+    progress_message: str | None = None
     error_code: str | None
+    failure_detail: str | None = None
     issue: str
     relevant_facts: list[str] = Field(default_factory=list)
     applicable_provisions: list[IntelligentReviewAssertionRecord] = Field(default_factory=list)

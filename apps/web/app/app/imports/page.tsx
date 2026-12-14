@@ -30,6 +30,7 @@ import {
 } from "@/lib/api/endpoints";
 import { cn } from "@/lib/cn";
 import { saveBlob } from "@/lib/download";
+import { formatLegalDateTime } from "@/lib/dates";
 
 const DOMAIN_LABELS: Record<BulkImportDomain, string> = {
   ip_trademark: "Trademarks",
@@ -46,10 +47,7 @@ const WORKFLOW_LINKS: Record<BulkImportDomain, string> = {
 type DomainFilter = "all" | BulkImportDomain;
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return formatLegalDateTime(value);
 }
 
 function rowSummary(job: BulkImportJobSummary): string {

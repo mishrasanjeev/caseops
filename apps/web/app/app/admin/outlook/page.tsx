@@ -31,6 +31,7 @@ import {
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
 import { enumLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 const APPROVED_SCOPES = ["offline_access", "User.Read", "Calendars.ReadWrite"];
 
@@ -44,17 +45,8 @@ function statusTone(
 
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return "Not run";
-  try {
-    return new Date(value).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return value;
-  }
+  const formatted = formatLegalDateTime(value);
+  return formatted === "—" ? value : formatted;
 }
 
 export default function AdminOutlookConfigurationPage() {

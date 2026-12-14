@@ -10,6 +10,7 @@
  * unchanged field never shows up as a change.
  */
 import type { IpCoreRecords, IpFeatureReadiness, IpIdentifier } from "@/lib/api/endpoints";
+import { formatLegalDate } from "@/lib/dates";
 
 export type RegistryIdentifierKind = IpIdentifier["identifier_kind"];
 
@@ -51,8 +52,6 @@ function humanize(value: string): string {
   const text = value.replaceAll("_", " ").trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
-
-const OPENED = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 /** Every legal record of one docket that a registry identity can attach to. */
 export function registryTargets(records: IpCoreRecords): RegistryTarget[] {
@@ -119,7 +118,7 @@ export function registryTargets(records: IpCoreRecords): RegistryTarget[] {
   for (const target of targets) counts.set(target.label, (counts.get(target.label) ?? 0) + 1);
   return targets.map(({ opened, ...target }) => {
     if ((counts.get(target.label) ?? 0) < 2) return target;
-    const dated = `${target.label} · opened ${OPENED.format(new Date(opened))}`;
+    const dated = `${target.label} · opened ${formatLegalDate(opened)}`;
     const index = (seen.get(dated) ?? 0) + 1;
     seen.set(dated, index);
     return { ...target, label: index > 1 ? `${dated} (${index})` : dated };

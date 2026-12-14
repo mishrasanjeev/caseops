@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/Label";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import {
   fetchBillingDocumentVerification,
   isVerificationToken,
@@ -25,7 +26,7 @@ function formatAmount(minor: number, currency: string): string {
 }
 
 function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  return formatLegalDate(value);
 }
 
 type FileCheck = { name: string; matches: boolean } | null;
@@ -44,7 +45,7 @@ function Facts({ result }: { result: BillingDocumentVerification }) {
     ["Amount", formatAmount(result.amount_minor, result.currency), "amount"],
     ["Status on this copy", result.status_at_generation, "status-on-this-copy"],
     ["Status now", result.current_status, "status-now"],
-    ["Copy generated", new Date(result.generated_at).toLocaleString("en-IN"), "copy-generated"],
+    ["Copy generated", formatLegalDateTime(result.generated_at), "copy-generated"],
   ];
   return (
     <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2 text-sm" data-testid="verify-facts">

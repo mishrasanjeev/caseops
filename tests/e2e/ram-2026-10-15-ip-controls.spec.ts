@@ -535,7 +535,7 @@ async function runHearingCreateAndReschedule(
     timezone: fixture.timezone, time_status: "exact", purpose });
   await page.reload();
   const persistedHearing = page.getByTestId(`ip-hearing-${savedHearing.id}`);
-  await expect(persistedHearing).toContainText(`2099-12-20 · 10:30:00 · ${fixture.timezone}`);
+  await expect(persistedHearing).toContainText(`20-12-2099 · 10:30:00 · ${fixture.timezone}`);
   const listed = await json(await request.get(`${fixture.api.origin}/api/ip/hearings?docket_id=${fixture.docketId}`, {
     headers: fixture.headers,
   }));
@@ -544,17 +544,17 @@ async function runHearingCreateAndReschedule(
   });
   await captureGeometry("hearing-reloaded", hearing);
   const rescheduleDate = persistedHearing.getByLabel(`Reschedule ${purpose}`, { exact: true });
-  await expect(rescheduleDate).toHaveValue("2099-12-20");
+  await expect(rescheduleDate).toHaveValue("20-12-2099");
   await rescheduleDate.fill("2099-12-21");
   const rescheduleResponse = page.waitForResponse(response =>
     new URL(response.url()).pathname === `/api/ip/hearings/${savedHearing.id}` && response.request().method() === "PATCH");
   await persistedHearing.getByRole("button", { name: "Reschedule", exact: true }).click();
   expect(await json(await rescheduleResponse)).toMatchObject({ id: savedHearing.id, hearing_on: "2099-12-21",
     hearing_time: "10:30:00", time_status: "exact", timezone: fixture.timezone, purpose, status: "scheduled" });
-  await expect(persistedHearing).toContainText(`2099-12-21 · 10:30:00 · ${fixture.timezone}`);
+  await expect(persistedHearing).toContainText(`21-12-2099 · 10:30:00 · ${fixture.timezone}`);
   await page.reload();
-  await expect(persistedHearing).toContainText(`2099-12-21 · 10:30:00 · ${fixture.timezone}`);
-  await expect(persistedHearing.getByLabel(`Reschedule ${purpose}`, { exact: true })).toHaveValue("2099-12-21");
+  await expect(persistedHearing).toContainText(`21-12-2099 · 10:30:00 · ${fixture.timezone}`);
+  await expect(persistedHearing.getByLabel(`Reschedule ${purpose}`, { exact: true })).toHaveValue("21-12-2099");
   const rescheduled = await json(await request.get(`${fixture.api.origin}/api/ip/hearings?docket_id=${fixture.docketId}`, {
     headers: fixture.headers,
   }));
@@ -705,7 +705,7 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
           await workspace.getByRole("button", { name: "Calculate deadline proposal" }).click();
           const saved = await json(await proposal, 201);
           expect(saved).toMatchObject({ rule_version_id: rule.id, calendar_version_id: calendar.id, result_on: "2026-10-16", state: "candidate" });
-          await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("2026-10-16");
+          await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("16-10-2026");
           await captureGeometry("deadline-created-long-values", workspace, [rule.id, calendar.id, fixture.actor.membership.id]);
           // Activating calendar v2 superseded guardCalendar v1, making v1 of
           // ip15-reviewer-guard non-activatable. Propose v2 on the active
@@ -724,7 +724,7 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
           });
           expect(persisted.rules.filter(row => row.status === "candidate" && row.can_activate).map(row => row.id))
             .toEqual([reviewerCandidateForShared.id]);
-          await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("2026-10-16");
+          await expect(workspace.getByTestId(`ip-legal-deadline-${saved.id}`)).toContainText("16-10-2026");
           latestWorkspace = persisted;
           savedDeadlineId = saved.id;
           activeRuleId = rule.id;
@@ -791,7 +791,7 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
       const desktopPurpose = `Synthetic IP15 hearing 1280 ${fixture.run}`;
       await runHearingCreateAndReschedule(page, request, fixture, desktopPurpose, captureGeometry);
       if (session.savedDeadlineId && session.activeRuleId && session.activeCalendarId) {
-        await expect(workspace.getByTestId(`ip-legal-deadline-${session.savedDeadlineId}`)).toContainText("2026-10-16");
+        await expect(workspace.getByTestId(`ip-legal-deadline-${session.savedDeadlineId}`)).toContainText("16-10-2026");
         await captureGeometry("deadline-created-long-values", workspace,
           [session.activeRuleId, session.activeCalendarId, fixture.actor.membership.id]);
       }
@@ -810,13 +810,13 @@ for (const width of [393, 639, 640, 641, 767, 768, 769, 1023, 1024, 1025, 1279, 
       await assertHearingLabelsVisible(hearingFields);
       await captureGeometry("hearing-initial", hearingFields);
       const persistedHearing = page.getByTestId(`ip-hearing-${session.savedHearingId}`);
-      await expect(persistedHearing).toContainText(`2099-12-21 · 10:30:00 · ${fixture.timezone}`);
-      await expect(persistedHearing.getByLabel(`Reschedule ${session.hearingPurpose}`, { exact: true })).toHaveValue("2099-12-21");
+      await expect(persistedHearing).toContainText(`21-12-2099 · 10:30:00 · ${fixture.timezone}`);
+      await expect(persistedHearing.getByLabel(`Reschedule ${session.hearingPurpose}`, { exact: true })).toHaveValue("21-12-2099");
       await captureGeometry("hearing-rescheduled-reloaded", hearingFields);
       await captureGeometry("governance-initial", governance);
       await assertGovernanceReviewers(governance, currentWorkspace, session.reviewerCandidateId, fixture.reviewerId, captureGeometry);
       if (session.savedDeadlineId && session.activeRuleId && session.activeCalendarId) {
-        await expect(workspace.getByTestId(`ip-legal-deadline-${session.savedDeadlineId}`)).toContainText("2026-10-16");
+        await expect(workspace.getByTestId(`ip-legal-deadline-${session.savedDeadlineId}`)).toContainText("16-10-2026");
         await captureGeometry("deadline-created-long-values", workspace,
           [session.activeRuleId, session.activeCalendarId, fixture.actor.membership.id]);
       }

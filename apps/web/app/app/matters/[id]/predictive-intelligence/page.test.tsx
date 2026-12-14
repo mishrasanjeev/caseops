@@ -456,7 +456,7 @@ describe("PredictiveIntelligencePage", () => {
       /evidence-backed factors only/i,
     );
     expect(
-      screen.getAllByText(/(03 Jan 2026|Jan 03, 2026)/i).length,
+      screen.getAllByText(/03-01-2026/).length,
     ).toBeGreaterThan(0);
   });
 
@@ -487,7 +487,8 @@ describe("PredictiveIntelligencePage", () => {
     expect(panel).toHaveTextContent("17-64%");
     expect(panel).toHaveTextContent("4/2/1");
     expect(panel).toHaveTextContent("Judge aggregate");
-    expect(panel).toHaveTextContent("Snapshot snap-1");
+    expect(panel).toHaveTextContent("Aggregate snapshot linked");
+    expect(panel).not.toHaveTextContent("snap-1");
     expect(panel).toHaveTextContent(/not legal advice/i);
   });
 
@@ -591,9 +592,13 @@ describe("PredictiveIntelligencePage", () => {
       .mockReturnValueOnce(regenPromise);
 
     const user = userEvent.setup();
-    render(withClient(<PredictiveIntelligencePage />));
+    const { container } = render(withClient(<PredictiveIntelligencePage />));
 
-    expect(await screen.findByTestId("predictive-run-id")).toHaveTextContent("Run run-1");
+    const page = await screen.findByTestId("predictive-page");
+    expect(page).toHaveAttribute("data-run-id", "run-1");
+    expect(screen.queryByTestId("predictive-run-id")).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain("run-1");
+    expect(container.textContent).not.toContain("snap-1");
     const regenButton = screen.getByTestId("predictive-regenerate-button");
     expect(regenButton).toHaveTextContent("Regenerate");
 
@@ -608,9 +613,10 @@ describe("PredictiveIntelligencePage", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByTestId("predictive-run-id")).toHaveTextContent("Run run-2-fresh");
+      expect(screen.getByTestId("predictive-page")).toHaveAttribute("data-run-id", "run-2-fresh");
     });
-    expect(screen.getByTestId("predictive-page")).toHaveAttribute("data-run-id", "run-2-fresh");
+    expect(screen.queryByTestId("predictive-run-id")).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain("run-2-fresh");
     expect(toastSuccessMock).toHaveBeenCalledWith("Predictive intelligence regenerated.");
     expect(fetchPredictiveIntelligenceMock).toHaveBeenCalledTimes(2);
   });

@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Clock, Loader2 } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -137,12 +137,22 @@ export function NewTimeEntryDialog({ matterId }: { matterId: string }) {
               label="Work date"
               error={form.formState.errors.work_date?.message}
             >
-              <Input
-                id="work-date"
-                type="date"
-                aria-invalid={Boolean(form.formState.errors.work_date) || undefined}
-                aria-describedby={form.formState.errors.work_date ? "work-date-error" : undefined}
-                {...form.register("work_date")}
+              <Controller
+                control={form.control}
+                name="work_date"
+                render={({ field }) => (
+                  <Input
+                    id="work-date"
+                    type="date"
+                    aria-invalid={Boolean(form.formState.errors.work_date) || undefined}
+                    aria-describedby={form.formState.errors.work_date ? "work-date-error" : undefined}
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                  />
+                )}
               />
             </FormField>
             <FormField

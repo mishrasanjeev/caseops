@@ -182,7 +182,7 @@ for (const width of [1280, 393]) {
     expect(originalGeneration.every((row: { status: string; replacement_generation: number }) => row.status === "cancelled" && row.replacement_generation === 2)).toBe(true);
     await expect(card).toContainText("14:30:00");
     await page.reload();
-    await expect(card).toContainText("2099-12-20 · 14:30:00");
+    await expect(card).toContainText("20-12-2099 · 14:30:00");
     expect(await readHearing(request, workspace, docket.id, created.id)).toMatchObject({ hearing_time: "14:30:00", time_status: "exact", reminder_policy: policy, current_schedule_generation: 2 });
     await card.getByLabel(`Reschedule ${purpose}`, { exact: true }).fill("2099-12-21");
     const rescheduling = page.waitForResponse(response => new URL(response.url()).pathname === `/api/ip/hearings/${created.id}` && response.request().method() === "PATCH");
@@ -191,7 +191,7 @@ for (const width of [1280, 393]) {
     expect(rescheduled).toMatchObject({ hearing_on: "2099-12-21", hearing_time: "14:30:00", reminder_policy: policy, source: "manual", current_schedule_generation: 3 });
     expect(rescheduled.reminders).toHaveLength(6);
     expect(rescheduled.reminders.filter((row: { schedule_generation: number }) => row.schedule_generation === 3)).toHaveLength(2);
-    await expect(card).toContainText("2099-12-21 · 14:30:00");
+    await expect(card).toContainText("21-12-2099 · 14:30:00");
     await page.reload();
     await assertSavedPolicy(card, policy, "manual", recipientLabel);
     expect(await readHearing(request, workspace, docket.id, created.id)).toMatchObject({ hearing_on: "2099-12-21", hearing_time: "14:30:00", timezone: workspace.timezone, source: "manual", reminder_policy: policy });
@@ -228,7 +228,7 @@ for (const width of [1280, 393]) {
     const notes = (await list()).items;
     const receipt = notes.find((row: { body: string | null }) => row.body?.includes(mark));
     expect(receipt, "The exact fresh imported mark must have its actual delivered receipt.").toBeTruthy();
-    expect(receipt.body).toContain(due);
+    expect(receipt.body).toContain(due.split("-").reverse().join("-"));
     expect(receipt.body).toContain(`/app/ip?docket=${alertDocketId}`);
     expect(receipt.body).not.toContain("private import remark");
     await openSchedule(page, workspace, alertDocketId);

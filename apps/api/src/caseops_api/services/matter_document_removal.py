@@ -70,6 +70,8 @@ from caseops_api.db.models import (
     MatterFileQAEntry,
     MatterHearing,
     MockHearingQuestion,
+    OutsideCounselTaskFile,
+    OutsideCounselTaskReferenceDoc,
     PrivateSavedOutputAccess,
 )
 from caseops_api.schemas.matter_document_removal import (
@@ -84,6 +86,7 @@ from caseops_api.services.assignment_memberships import (
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.capabilities import membership_has_capability
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matter_operational_guard import matter_is_operational
 from caseops_api.services.matter_write_fence import lock_matter_private_authority
@@ -261,7 +264,7 @@ def _dependencies(
             MatterDocumentDependency(
                 kind="notice_reply_deadline",
                 blocking=True,
-                label=f"{title} (due {due_on.isoformat()}, {deadline_status})",
+                label=f"{title} (due {format_display_date(due_on)}, {deadline_status})",
                 detail=(
                     "Mark the reply as sent or not required on the notice first, so no "
                     "deadline stays on the calendar for a document nobody can open."
@@ -387,7 +390,7 @@ def _dependencies(
                 MatterDocumentDependency(
                     kind="hearing_evidence",
                     blocking=False,
-                    label=f"Evidence for the hearing on {hearing.hearing_on.isoformat()}",
+                    label=f"Evidence for the hearing on {format_display_date(hearing.hearing_on)}",
                     detail=(
                         "No longer listed as evidence for that hearing; the hearing is "
                         "unchanged."
@@ -403,7 +406,10 @@ def _dependencies(
                 MatterDocumentDependency(
                     kind="linked_court_order",
                     blocking=False,
-                    label=f"Linked to the order of {order.order_date.isoformat()}: {order.title}",
+                    label=(
+                        f"Linked to the order of {format_display_date(order.order_date)}: "
+                        f"{order.title}"
+                    ),
                     detail="The order is unchanged.",
                     record_id=order.id,
                     href=_matter_href(matter_id, "hearings"),
@@ -418,7 +424,9 @@ def _dependencies(
             MatterDocumentDependency(
                 kind="court_order_source",
                 blocking=False,
-                label=f"Source document of the order of {order_date.isoformat()}: {title}",
+                label=(
+                    f"Source document of the order of {format_display_date(order_date)}: {title}"
+                ),
                 detail="The order record stays; its document shows as removed.",
                 record_id=order_id,
                 href=_matter_href(matter_id, "hearings"),
@@ -637,6 +645,46 @@ def _dependencies(
                 label="Submitted by outside counsel through the portal",
                 detail="It also disappears from their portal work-product list.",
                 record_id=attachment.submitted_by_portal_user_id,
+            )
+        )
+    oc_ref_count = _count(
+        session,
+        select(func.count(OutsideCounselTaskReferenceDoc.id)).where(
+            OutsideCounselTaskReferenceDoc.matter_attachment_id == document_id
+        ),
+    )
+    if oc_ref_count:
+        found.append(
+            MatterDocumentDependency(
+                kind="outside_counsel_reference",
+                blocking=False,
+                label=f"Outside counsel task reference ({_plural(oc_ref_count, 'task')})",
+                detail=(
+                    "The outside counsel task stays; this reference document is no longer "
+                    "available to outside counsel."
+                ),
+                count=oc_ref_count,
+                href=_matter_href(matter_id, "outside-counsel"),
+            )
+        )
+    oc_file_count = _count(
+        session,
+        select(func.count(OutsideCounselTaskFile.id)).where(
+            OutsideCounselTaskFile.matter_attachment_id == document_id
+        ),
+    )
+    if oc_file_count:
+        found.append(
+            MatterDocumentDependency(
+                kind="outside_counsel_submission",
+                blocking=False,
+                label=f"Outside counsel task submission ({_plural(oc_file_count, 'file')})",
+                detail=(
+                    "The outside counsel submission record stays; its linked matter document "
+                    "shows as removed."
+                ),
+                count=oc_file_count,
+                href=_matter_href(matter_id, "outside-counsel"),
             )
         )
     return found

@@ -396,9 +396,9 @@ async function contractsPlaybookObligationsTermsAndClauses({ page, request }) {
     await expect(editTermBtn).toBeVisible();
     await editTermBtn.click();
     const termEditForm = page.getByRole("form", { name: "Edit term suggestion" });
-    await expect(termEditForm.getByLabel("Suggested effective date")).toHaveValue("2026-06-01");
-    await expect(termEditForm.getByLabel("Suggested expiry date")).toHaveValue("2027-05-31");
-    await expect(termEditForm.getByLabel("Suggested renewal date")).toHaveValue("2027-04-01");
+    await expect(termEditForm.getByLabel("Suggested effective date")).toHaveValue("01-06-2026");
+    await expect(termEditForm.getByLabel("Suggested expiry date")).toHaveValue("31-05-2027");
+    await expect(termEditForm.getByLabel("Suggested renewal date")).toHaveValue("01-04-2027");
     await expect(termEditForm.getByLabel("Suggested duration (months)")).toHaveValue("12");
     await expect(termEditForm.getByLabel("Source document")).toBeVisible();
     await expect(termEditForm.getByLabel("Source evidence")).toHaveValue("Commences on 1 June 2026.");

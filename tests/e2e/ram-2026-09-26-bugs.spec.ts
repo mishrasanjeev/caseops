@@ -176,7 +176,7 @@ test.describe("Ram 2026-09-26 workbook (IV)", () => {
     await page.getByRole("button", { name: "Add" }).first().click();
     await expect(page.getByText(taskTitle, { exact: true })).toBeVisible();
     await page.getByLabel("Deadline", { exact: true }).fill(deadlineTitle);
-    await page.locator('form:has(input[placeholder="File rejoinder"]) input[type="date"]').fill(plusDays(9));
+    await page.locator('form:has(input[placeholder="File rejoinder"]) input[data-date-input="date"]').fill(plusDays(9));
     await page.getByRole("button", { name: "Add" }).last().click();
     await expect(page.getByText(deadlineTitle, { exact: true })).toBeVisible();
     await page.reload();

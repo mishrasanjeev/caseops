@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
@@ -81,7 +81,7 @@ def create_payload(kind):
         return {
             "title": "Retained task",
             "description": "Original description",
-            "due_on": "2026-10-30",
+            "due_on": (date.today() + timedelta(days=14)).isoformat(),
             "priority": "medium",
         }
     return {

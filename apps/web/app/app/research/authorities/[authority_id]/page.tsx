@@ -29,6 +29,7 @@ import {
   fetchAuthorityDocumentView,
   type AuthorityDocumentView,
 } from "@/lib/api/endpoints";
+import { formatLegalDate } from "@/lib/dates";
 import { safeDownloadName, saveBlob } from "@/lib/download";
 import { viewerBackHref } from "@/lib/safe-href";
 
@@ -97,14 +98,23 @@ export default function AuthorityViewerPage() {
   const doc = query.data;
   if (!doc) return null;
 
-  const description = [doc.court_name, doc.decision_date ? `Decided ${doc.decision_date}` : null]
+  const formattedDecisionDate = doc.decision_date
+    ? formatLegalDate(doc.decision_date)
+    : null;
+  const description = [
+    doc.court_name,
+    formattedDecisionDate ? `Decided ${formattedDecisionDate}` : null,
+  ]
     .filter(Boolean)
     .join(" · ");
 
   const handleDownloadText = () => {
     const headerLines = [
       doc.title,
-      [doc.court_name, doc.decision_date ? `Decided ${doc.decision_date}` : null]
+      [
+        doc.court_name,
+        formattedDecisionDate ? `Decided ${formattedDecisionDate}` : null,
+      ]
         .filter(Boolean)
         .join(" | "),
       [doc.neutral_citation, doc.case_number ?? doc.case_reference]
@@ -204,7 +214,9 @@ function CaseDetails({ doc }: { doc: AuthorityDocumentView }) {
           <Detail label="Court">{doc.court_name}</Detail>
           {bench ? <Detail label="Bench">{bench}</Detail> : null}
           <Detail label="Decided">
-            <span className="tabular">{doc.decision_date ?? "Date not recorded"}</span>
+            <span className="tabular">
+              {doc.decision_date ? formatLegalDate(doc.decision_date) : "Date not recorded"}
+            </span>
           </Detail>
           {caseNumber ? (
             <Detail label="Case number">

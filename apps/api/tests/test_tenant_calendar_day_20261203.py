@@ -566,7 +566,7 @@ def test_billing_statement_is_dated_on_the_workspace_day(
     monkeypatch.setattr(saas_billing, "_pdf_bytes", capture)
     response = client.get("/api/billing/statement?format=pdf", headers=headers)
     assert response.status_code == 200, response.text
-    assert numbers == [f"Statement {TENANT_TODAY.isoformat()}"]
+    assert numbers == [f"Statement {TENANT_TODAY.strftime('%d-%m-%Y')}"]
 
 
 def test_daily_manual_refresh_count_restarts_at_the_workspace_midnight(

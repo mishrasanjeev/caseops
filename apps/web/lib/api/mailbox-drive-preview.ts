@@ -1,11 +1,23 @@
 import { apiBlobDataRequest, apiRequest } from "./client";
 
+export type DrivePreviewKind = "pdf" | "docx" | "image" | "text" | "unsupported";
+
+export type BlobDataResult = {
+  blob: Blob;
+  headers: Headers;
+  contentType: string;
+};
+
 export type MailboxMessagePreviewAttachment = {
   id: string | null;
   filename: string;
   content_type: string | null;
   size_bytes: number | null;
   status: "needs_review" | "approved_imported" | "rejected" | "duplicate_skipped" | null;
+  attachment_key?: string | null;
+  downloadable?: boolean;
+  preview_kind?: DrivePreviewKind;
+  preview_supported?: boolean;
 };
 
 export type MailboxMessagePreviewResponse = {
@@ -26,8 +38,6 @@ export type MailboxMessagePreviewResponse = {
   live_content_loaded: boolean;
   fallback_reason: string | null;
 };
-
-export type DrivePreviewKind = "pdf" | "docx" | "image" | "text" | "unsupported";
 
 export type DriveCandidatePreviewResponse = {
   id: string;
@@ -55,6 +65,27 @@ export async function fetchMailboxMessagePreview(
   );
 }
 
+export async function fetchMailboxAttachmentContent(
+  messageId: string,
+  attachmentKey: string,
+  signal?: AbortSignal,
+  options?: { download?: boolean },
+): Promise<BlobDataResult> {
+  const query = options?.download ? "?download=1" : "";
+  const response = await apiBlobDataRequest(
+    `/api/mailbox/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentKey)}/content${query}`,
+    {
+      signal,
+      timeoutMs: 60_000,
+      maxBytes: 32 * 1024 * 1024,
+    },
+  );
+  const contentType =
+    response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ??
+    "application/octet-stream";
+  return { blob: response.blob, headers: response.headers, contentType };
+}
+
 export async function fetchDriveCandidatePreview(
   candidateId: string,
 ): Promise<DriveCandidatePreviewResponse> {
@@ -66,7 +97,7 @@ export async function fetchDriveCandidatePreview(
 export async function fetchDriveCandidateContent(
   candidateId: string,
   signal?: AbortSignal,
-): Promise<{ blob: Blob; headers: Headers; contentType: string }> {
+): Promise<BlobDataResult> {
   const response = await apiBlobDataRequest(
     `/api/drive/candidates/${encodeURIComponent(candidateId)}/content`,
     {

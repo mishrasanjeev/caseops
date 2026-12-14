@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDate } from "@/lib/dates";
 import {
   cancelBillingSubscription,
   createBillingAddOnCheckout,
@@ -703,7 +704,7 @@ export default function TenantBillingPage() {
                     <td data-label="Total" className="py-3 pr-4">
                       {formatMoneyMinor(invoice.total_amount_minor, invoice.currency)}
                     </td>
-                    <td data-label="Issued" className="py-3 pr-4">{invoice.issued_on ?? "-"}</td>
+                    <td data-label="Issued" className="py-3 pr-4">{invoice.issued_on ? formatLegalDate(invoice.issued_on) : "-"}</td>
                     <td data-label="Actions" className="py-3 pr-4">
                       <div className="flex flex-wrap gap-2">
                       <Button
@@ -814,7 +815,7 @@ export default function TenantBillingPage() {
               <tbody>
                 {visibleRows.map((row) => (
                   <tr key={row.id} className="border-b border-[var(--color-line-2)]">
-                    <td className="py-3 pr-4">{new Date(row.created_at).toLocaleDateString()}</td>
+                    <td className="py-3 pr-4">{formatLegalDate(row.created_at)}</td>
                     <td className="py-3 pr-4">{row.credit_bucket}</td>
                     <td className="py-3 pr-4">{enumLabel(row.event_type)}</td>
                     <td className="py-3 pr-4">{row.delta}</td>

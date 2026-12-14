@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `4af8cc9036abeb75d5ea3739e299ad928dbec62792b8d70d63fbfa5c0c389288`
-- SQL tables: `383`
-- SQL columns: `6167`
-- ORM indexes: `1609`
-- Alembic/raw index declarations: `1891`
+- Canonical map SHA-256: `c516dbc588644ed529248f3edfc743899d22ce32a8a73f152fa22e3f0962edff`
+- SQL tables: `384`
+- SQL columns: `6171`
+- ORM indexes: `1612`
+- Alembic/raw index declarations: `1894`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -395,6 +395,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `user_calendar_connections` | `tenant_operational_record` | 13 | `registry_fail_closed` |
 | `user_drive_connections` | `tenant_operational_record` | 13 | `registry_fail_closed` |
 | `user_mailbox_connections` | `tenant_operational_record` | 16 | `registry_fail_closed` |
+| `user_matter_recent_views` | `tenant_restricted_legal_content` | 4 | `registry_fail_closed` |
 | `user_mfa_recovery_codes` | `security_identity_control` | 6 | `registry_fail_closed` |
 | `user_mfa_settings` | `security_identity_control` | 12 | `registry_fail_closed` |
 | `user_mfa_step_ups` | `security_identity_control` | 9 | `registry_fail_closed` |

@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -36,6 +36,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { enumLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import {
@@ -349,7 +350,7 @@ function IntakeRow({
           <div className="text-xs text-[var(--color-mute)]">
             {request.requester_name}
             {request.business_unit ? ` · ${request.business_unit}` : ""}
-            {request.desired_by ? ` · wants it by ${request.desired_by}` : ""}
+            {request.desired_by ? ` · wants it by ${formatLegalDate(request.desired_by)}` : ""}
           </div>
         </div>
         <ArrowUpRight
@@ -849,11 +850,21 @@ function NewIntakeDialog() {
             label="Desired by (optional)"
             error={form.formState.errors.desired_by?.message}
           >
-            <Input
-              id="intake-desired-by"
-              type="date"
-              aria-invalid={Boolean(form.formState.errors.desired_by) || undefined}
-              {...form.register("desired_by")}
+            <Controller
+              control={form.control}
+              name="desired_by"
+              render={({ field }) => (
+                <Input
+                  id="intake-desired-by"
+                  type="date"
+                  aria-invalid={Boolean(form.formState.errors.desired_by) || undefined}
+                  name={field.name}
+                  value={field.value ?? ""}
+                  onChange={(e) => field.onChange(e.target.value)}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
             />
           </Field>
           <Field

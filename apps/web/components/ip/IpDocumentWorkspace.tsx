@@ -38,7 +38,7 @@ import {
   type IpDocumentRetirementBlocker,
   type IpDocumentState,
 } from "@/lib/api/endpoints";
-import { todayLocalDateInput } from "@/lib/dates";
+import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { apiErrorMessage, apiValidationIssues, isApiErrorShape } from "@/lib/api/config";
 import {
   addressTextError,
@@ -1236,7 +1236,7 @@ export function IpDocumentWorkspace({
                         </div>
                         {retired ? (
                           <p className="mt-2 break-words text-xs text-[var(--color-mute)]">
-                            Retired {new Date(retired.retired_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}{" "}
+                            Retired {formatLegalDate(retired.retired_at)}{" "}
                             by {retired.retired_by_name}: {retired.reason}. Kept for history; it is
                             no longer offered as evidence.
                           </p>

@@ -7,10 +7,11 @@ from typing import Literal
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from caseops_api.db.models import (
+    Company,
     CompanyMembership,
     Matter,
     MatterActivity,
@@ -28,6 +29,7 @@ from caseops_api.db.models import (
     MatterStayStatus,
     MatterTask,
     MatterTaskStatus,
+    MembershipRole,
     TrackedCaseBookmark,
     User,
     utcnow,
@@ -487,6 +489,13 @@ def update_hearing_details(
             status_code=status.HTTP_409_CONFLICT,
             detail="Lifecycle-neutralized hearing history cannot be edited.",
         )
+    if hearing.status in (MatterHearingStatus.COMPLETED, MatterHearingStatus.CANCELLED) or (
+        hearing.hearing_on is not None and hearing.hearing_on < company_today(context.company)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Completed hearings are closed records and cannot be edited.",
+        )
 
     fields_set = payload.model_fields_set
     before = {
@@ -855,29 +864,30 @@ def create_validated_court_order_and_extract(
 def reconcile_overdue_task_assignments(
     session: Session,
     *,
-    company_id: str,
+    company: Company,
     matter_id: str,
-    today: date,
+    today: date | None = None,
 ) -> list[str]:
-    """Reassign incomplete overdue/due-today user-created tasks back to creator (BUG-018)."""
+    """Reassign incomplete overdue/due-today tasks to an active Admin/Owner (AISH-04)."""
+
+    effective_today = today or company_today(company)
     matter = session.scalar(
         select(Matter).where(
             Matter.id == matter_id,
-            Matter.company_id == company_id,
+            Matter.company_id == company.id,
         )
     )
-    if matter is None or matter.status == MatterStatus.DISPOSED:
+    if matter is None or matter.status == MatterStatus.DISPOSED or not matter.is_active:
         return []
 
     candidates = list(
         session.scalars(
             select(MatterTask)
             .where(
-                MatterTask.company_id == company_id,
+                MatterTask.company_id == company.id,
                 MatterTask.matter_id == matter_id,
                 MatterTask.due_on.is_not(None),
-                MatterTask.due_on <= today,
-                MatterTask.created_by_membership_id.is_not(None),
+                MatterTask.due_on <= effective_today,
                 MatterTask.status.notin_(
                     (MatterTaskStatus.COMPLETED, MatterTaskStatus.CANCELLED)
                 ),
@@ -890,60 +900,66 @@ def reconcile_overdue_task_assignments(
     if not candidates:
         return []
 
-    candidate_ids = [task.id for task in candidates]
-    generated_signal_task_ids = set(
+    admin_memberships = list(
         session.scalars(
-            select(MatterProceedingSignal.generated_task_id).where(
-                MatterProceedingSignal.matter_id == matter_id,
-                MatterProceedingSignal.generated_task_id.in_(candidate_ids),
-            )
-        )
-    )
-    generated_compliance_task_ids = set(
-        session.scalars(
-            select(MatterComplianceItem.generated_task_id).where(
-                MatterComplianceItem.matter_id == matter_id,
-                MatterComplianceItem.generated_task_id.in_(candidate_ids),
-            )
-        )
-    )
-    source_backed_ids = generated_signal_task_ids | generated_compliance_task_ids
-
-    reassigned_ids: list[str] = []
-    for task in candidates:
-        if task.id in source_backed_ids:
-            continue
-        creator_id = task.created_by_membership_id
-        if not creator_id or task.owner_membership_id == creator_id:
-            continue
-        creator = session.scalar(
             select(CompanyMembership)
             .join(User, User.id == CompanyMembership.user_id)
             .options(joinedload(CompanyMembership.user))
             .where(
-                CompanyMembership.id == creator_id,
-                CompanyMembership.company_id == company_id,
+                CompanyMembership.company_id == company.id,
                 CompanyMembership.is_active.is_(True),
                 User.is_active.is_(True),
+                CompanyMembership.role.in_((MembershipRole.ADMIN, MembershipRole.OWNER)),
             )
+            .order_by(CompanyMembership.created_at.asc(), CompanyMembership.id.asc())
         )
-        if creator is None or creator.user is None:
-            continue
-        creator_context = SessionContext(
-            company=matter.company,
-            membership=creator,
-            user=creator.user,
+    )
+    eligible_admins = [
+        member
+        for member in admin_memberships
+        if member.user is not None
+        and can_access(
+            session,
+            context=SessionContext(
+                company=company,
+                membership=member,
+                user=member.user,
+            ),
+            matter=matter,
         )
-        if not can_access(session, context=creator_context, matter=matter):
-            continue
+    ]
+    if not eligible_admins:
+        return []
 
+    eligible_by_id = {member.id: member for member in eligible_admins}
+    earliest_admin = next(
+        (member for member in eligible_admins if member.role == MembershipRole.ADMIN),
+        None,
+    )
+    earliest_owner = next(
+        (member for member in eligible_admins if member.role == MembershipRole.OWNER),
+        None,
+    )
+    fallback_target = earliest_admin or earliest_owner
+    if fallback_target is None:
+        return []
+
+    reassigned_ids: list[str] = []
+    for task in candidates:
+        if task.owner_membership_id in eligible_by_id:
+            continue
+        target = (
+            eligible_by_id[task.created_by_membership_id]
+            if task.created_by_membership_id in eligible_by_id
+            else fallback_target
+        )
         previous_owner_id = task.owner_membership_id
-        task.owner_membership_id = creator_id
+        task.owner_membership_id = target.id
         task.updated_at = utcnow()
         session.add(task)
         record_audit(
             session,
-            company_id=company_id,
+            company_id=company.id,
             actor_membership_id=None,
             action="matter_task.auto_reassigned_on_due_date",
             target_type="matter_task",
@@ -951,16 +967,104 @@ def reconcile_overdue_task_assignments(
             matter_id=matter_id,
             metadata={
                 "before_owner_membership_id": previous_owner_id,
-                "after_owner_membership_id": creator_id,
+                "after_owner_membership_id": target.id,
+                "target_role": str(target.role),
                 "due_on": task.due_on.isoformat() if task.due_on else None,
-                "reconciled_on": today.isoformat(),
+                "reconciled_on": effective_today.isoformat(),
             },
+        )
+        session.add(
+            MatterActivity(
+                matter_id=matter.id,
+                actor_membership_id=None,
+                event_type="task_auto_reassigned",
+                title="Overdue task reassigned to Admin",
+                detail=(
+                    f"{task.title} was automatically reassigned to "
+                    f"{target.user.full_name} because it reached its due date."
+                ),
+            )
         )
         reassigned_ids.append(task.id)
 
     if reassigned_ids:
         session.flush()
     return reassigned_ids
+
+
+def reconcile_all_overdue_tasks(
+    session: Session,
+    *,
+    limit: int = 200,
+) -> int:
+    """Bounded batch reconciliation of overdue incomplete tasks across active companies."""
+
+    budget = max(1, limit)
+    total_reassigned = 0
+    companies = list(
+        session.scalars(
+            select(Company)
+            .where(Company.is_active.is_(True))
+            .order_by(Company.id.asc())
+        )
+    )
+    for company in companies:
+        if total_reassigned >= budget:
+            break
+        effective_today = company_today(company)
+        remaining = budget - total_reassigned
+        matter_ids = list(
+            session.scalars(
+                select(MatterTask.matter_id)
+                .join(Matter, Matter.id == MatterTask.matter_id)
+                .outerjoin(
+                    CompanyMembership,
+                    CompanyMembership.id == MatterTask.owner_membership_id,
+                )
+                .outerjoin(User, User.id == CompanyMembership.user_id)
+                .where(
+                    MatterTask.company_id == company.id,
+                    Matter.company_id == company.id,
+                    Matter.status != MatterStatus.DISPOSED,
+                    Matter.is_active.is_(True),
+                    MatterTask.due_on.is_not(None),
+                    MatterTask.due_on <= effective_today,
+                    MatterTask.status.notin_(
+                        (MatterTaskStatus.COMPLETED, MatterTaskStatus.CANCELLED)
+                    ),
+                    MatterTask.cancelled_by_matter_disposal.is_(False),
+                    MatterTask.neutralized_at.is_(None),
+                    or_(
+                        MatterTask.owner_membership_id.is_(None),
+                        CompanyMembership.is_active.is_(False),
+                        User.is_active.is_(False),
+                        CompanyMembership.role.notin_(
+                            (MembershipRole.ADMIN, MembershipRole.OWNER)
+                        ),
+                    ),
+                )
+                .distinct()
+                .order_by(MatterTask.matter_id.asc())
+                .limit(remaining)
+            )
+        )
+        company_reassigned = 0
+        for matter_id in matter_ids:
+            if total_reassigned >= budget:
+                break
+            if not matter_id:
+                continue
+            reassigned = reconcile_overdue_task_assignments(
+                session,
+                company=company,
+                matter_id=matter_id,
+                today=effective_today,
+            )
+            company_reassigned += len(reassigned)
+            total_reassigned += len(reassigned)
+        if company_reassigned:
+            session.commit()
+    return total_reassigned
 
 
 def list_managed_matter_tasks(
@@ -973,7 +1077,7 @@ def list_managed_matter_tasks(
     matter = _load_accessible_matter(session, context=context, matter_id=matter_id)
     reassigned = reconcile_overdue_task_assignments(
         session,
-        company_id=context.company.id,
+        company=context.company,
         matter_id=matter.id,
         today=company_today(context.company),
     )
@@ -1096,6 +1200,16 @@ def manage_matter_task(
         else task.status
     )
     today = company_today(context.company)
+    if (
+        "due_on" in fields_set
+        and payload.due_on is not None
+        and payload.due_on != task.due_on
+        and payload.due_on < today
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Task due date cannot be in the past. Choose today or a future date.",
+        )
 
     if owner_requested and requested_owner_id != task.owner_membership_id:
         if (

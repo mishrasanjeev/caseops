@@ -17,7 +17,7 @@ import hashlib
 from collections.abc import Iterable
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.db.models import (
@@ -201,6 +201,7 @@ def list_tenant_playbooks(
     *,
     context: SessionContext,
     include_archived: bool = False,
+    contract_type_key: str | None = None,
 ) -> list[TenantPlaybookRecord]:
     stmt = (
         select(TenantContractPlaybook)
@@ -209,6 +210,14 @@ def list_tenant_playbooks(
     )
     if not include_archived:
         stmt = stmt.where(TenantContractPlaybook.is_archived.is_(False))
+    cleaned_type = (contract_type_key or "").strip()
+    if cleaned_type:
+        stmt = stmt.where(
+            or_(
+                TenantContractPlaybook.contract_type_key == cleaned_type,
+                TenantContractPlaybook.contract_type_key.is_(None),
+            )
+        )
     return [_playbook_record(row) for row in session.scalars(stmt)]
 
 

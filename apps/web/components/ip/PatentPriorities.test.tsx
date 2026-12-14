@@ -71,7 +71,7 @@ describe("Patent priorities and family graph", () => {
     await act(async () => resolve(page));
     const form = await edit();
     expect(within(form).getByLabelText("Parent application")).toHaveValue(parent.id);
-    expect(within(form).getByLabelText("Recorded priority date")).toHaveValue(priority.priority_date);
+    expect(within(form).getByLabelText("Recorded priority date")).toHaveValue("05-09-2026");
     expect(within(form).getByLabelText("Relationship source version")).toHaveValue(source.document_version_id);
     expect(screen.queryByRole("option", { name: /Child application/ })).not.toBeInTheDocument();
   });
@@ -81,7 +81,7 @@ describe("Patent priorities and family graph", () => {
     const form = await edit();
     fireEvent.change(within(form).getByLabelText("Recorded priority date"), { target: { value: "2026-09-04" } });
     act(() => { client.setQueryData(key, { ...page, collection_sequence: 4 }); });
-    expect(within(form).getByLabelText("Recorded priority date")).toHaveValue("2026-09-04");
+    expect(within(form).getByLabelText("Recorded priority date")).toHaveValue("04-09-2026");
     fireEvent.change(within(form).getByLabelText("Relationship change reason"), { target: { value: corrected.reason } });
     fireEvent.click(within(form).getByRole("button", { name: "Save relationship" }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(child.id, {

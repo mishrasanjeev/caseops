@@ -1798,6 +1798,8 @@ describe("MatterHearingsPage", () => {
 
     expect(screen.getByTestId("upcoming-hearing-h-future")).toBeInTheDocument();
     expect(screen.getByTestId("completed-hearing-h-past-scheduled")).toBeInTheDocument();
+    // AISH-05 (BUG-005): past-dated hearings in Completed hearings must be read-only (no Edit button).
+    expect(screen.queryByTestId("hearing-edit-h-past-scheduled")).not.toBeInTheDocument();
 
     // BUG-032: 2 same-timestamp channels collapse to 1 pill with both channels labeled
     const pills = await screen.findAllByTestId("hearing-reminder-pill");
@@ -1964,5 +1966,54 @@ describe("MatterHearingsPage", () => {
         }),
       ),
     );
+  });
+
+  it("AISH-05 (BUG-005): omits Edit button on completed and past-dated hearings while keeping upcoming hearings editable", () => {
+    useCapabilityMock.mockImplementation((cap: string) => cap === "matters:write");
+    workspaceData.current = {
+      ...(workspaceData.current as object),
+      hearings: [
+        {
+          id: "h-upcoming-edit",
+          hearing_on: "2028-09-10",
+          forum_name: "Delhi High Court",
+          purpose: "Admission arguments",
+          status: "scheduled",
+        },
+        {
+          id: "h-completed-status",
+          hearing_on: "2028-09-15",
+          forum_name: "Delhi High Court",
+          purpose: "Completed interim motion",
+          status: "completed",
+          outcome_note: "Interim relief granted and recorded.",
+        },
+        {
+          id: "h-completed-past",
+          hearing_on: "2024-02-01",
+          forum_name: "Delhi High Court",
+          purpose: "Past hearing listing",
+          status: "scheduled",
+          outcome_note: "Matter adjourned.",
+        },
+      ],
+      court_orders: [],
+      cause_list_entries: [],
+    };
+
+    render(withClient(<MatterHearingsPage />));
+
+    const upcoming = screen.getByTestId("upcoming-hearing-h-upcoming-edit");
+    expect(within(upcoming).getByTestId("hearing-edit-h-upcoming-edit")).toBeInTheDocument();
+
+    const completedStatus = screen.getByTestId("completed-hearing-h-completed-status");
+    expect(completedStatus).toHaveTextContent("Interim relief granted and recorded.");
+    expect(within(completedStatus).queryByTestId("hearing-edit-h-completed-status")).toBeNull();
+    expect(within(completedStatus).queryByRole("button", { name: /Edit/i })).toBeNull();
+
+    const completedPast = screen.getByTestId("completed-hearing-h-completed-past");
+    expect(completedPast).toHaveTextContent("Matter adjourned.");
+    expect(within(completedPast).queryByTestId("hearing-edit-h-completed-past")).toBeNull();
+    expect(within(completedPast).queryByRole("button", { name: /Edit/i })).toBeNull();
   });
 });

@@ -75,6 +75,7 @@ from caseops_api.services.field_validation import validate_meaningful_text
 from caseops_api.services.file_security import verify_upload
 from caseops_api.services.matter_access import assert_access
 from caseops_api.services.matter_billing import linked_outside_counsel
+from caseops_api.services.matter_document_removal import matter_document_was_removed
 from caseops_api.services.matter_operational_guard import require_operational_matter
 from caseops_api.services.matter_write_fence import (
     lock_matter_private_authority,
@@ -243,7 +244,11 @@ def _serialize_task_files(
                 replaced_from_file_id=item.replaced_from_file_id,
                 replaced_at=item.replaced_at,
                 submitted_at=item.submitted_at,
-                matter_attachment_id=item.matter_attachment_id,
+                matter_attachment_id=(
+                    None
+                    if matter_document_was_removed(item, item.matter_attachment_id)
+                    else item.matter_attachment_id
+                ),
                 review_status=item.review_status,  # type: ignore[arg-type]
                 review_comment=item.review_comment,
                 reviewed_by_membership_id=item.reviewed_by_membership_id,

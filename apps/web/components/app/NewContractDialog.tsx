@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -368,11 +368,21 @@ export function NewContractDialog() {
               label="Effective on"
               error={form.formState.errors.effective_on?.message}
             >
-              <Input
-                id="effective-on"
-                type="date"
-                aria-invalid={Boolean(form.formState.errors.effective_on)}
-                {...form.register("effective_on")}
+              <Controller
+                control={form.control}
+                name="effective_on"
+                render={({ field }) => (
+                  <Input
+                    id="effective-on"
+                    type="date"
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                    aria-invalid={Boolean(form.formState.errors.effective_on)}
+                  />
+                )}
               />
             </Field>
             <Field
@@ -380,11 +390,21 @@ export function NewContractDialog() {
               label="Expires on"
               error={form.formState.errors.expires_on?.message}
             >
-              <Input
-                id="expires-on"
-                type="date"
-                aria-invalid={Boolean(form.formState.errors.expires_on)}
-                {...form.register("expires_on")}
+              <Controller
+                control={form.control}
+                name="expires_on"
+                render={({ field }) => (
+                  <Input
+                    id="expires-on"
+                    type="date"
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                    aria-invalid={Boolean(form.formState.errors.expires_on)}
+                  />
+                )}
               />
             </Field>
           </div>

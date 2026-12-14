@@ -807,7 +807,7 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
       `${PROD_API_BASE_URL}/api/matters/${lifecycleMatter.id}/tasks`,
       {
         headers: await authHeaders(),
-        data: { title: `RAM715 task ${RUN_ID}`, due_on: today },
+        data: { title: `RAM715 task ${RUN_ID}`, due_on: future },
       },
     );
     await expectStatus(preTask, 200, "create pre-disposal task");
@@ -895,7 +895,7 @@ test.describe.serial("Ram 2026-07-15 deployed workbook fixes", () => {
       [
         "task",
         "tasks",
-        { title: `Rejected task ${RUN_ID}`, due_on: today },
+        { title: `Rejected task ${RUN_ID}`, due_on: future },
       ],
       [
         "deadline",

@@ -44,7 +44,7 @@ import {
   submitPortalMatterKyc,
   uploadPortalKycDocument,
 } from "@/lib/api/portal";
-import { formatLegalDate } from "@/lib/dates";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { codeLabel, MATTER_STATUS_LABELS } from "@/lib/display-labels";
 
 export default function PortalMatterDetailPage() {
@@ -293,7 +293,7 @@ function CommsCard({
                           ? "From the firm"
                           : "Inbound"}
                     </span>
-                    <span>{new Date(c.occurred_at).toLocaleString()}</span>
+                    <span>{formatLegalDateTime(c.occurred_at)}</span>
                   </div>
                   {c.subject ? (
                     <div className="text-sm font-medium text-[var(--color-ink)]">
@@ -530,7 +530,7 @@ function KycCard({ matterId }: { matterId: string }) {
         </div>
         {submittedAt ? (
           <p className="text-xs text-[var(--color-mute)]">
-            Submitted {new Date(submittedAt).toLocaleString()}. The firm
+            Submitted {formatLegalDateTime(submittedAt)}. The firm
             will reach out if anything is missing.
           </p>
         ) : null}

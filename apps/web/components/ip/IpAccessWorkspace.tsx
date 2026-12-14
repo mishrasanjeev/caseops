@@ -23,6 +23,7 @@ import {
   type IpDocket,
 } from "@/lib/api/endpoints";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDateTime } from "@/lib/dates";
 import { datetimeLocalError, meaningfulTextError } from "@/lib/field-validation";
 
 function toIso(value: string): string | null {
@@ -585,8 +586,8 @@ function AccessHistory({
                   <div className="break-words text-sm font-semibold">{row.label}</div>
                   <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
                     {row.detail}
-                    {row.effectiveFrom ? ` · effective ${new Date(row.effectiveFrom).toLocaleString()}` : ""}
-                    {row.expiresAt ? ` · expires ${new Date(row.expiresAt).toLocaleString()}` : ""}
+                    {row.effectiveFrom ? ` · effective ${formatLegalDateTime(row.effectiveFrom)}` : ""}
+                    {row.expiresAt ? ` · expires ${formatLegalDateTime(row.expiresAt)}` : ""}
                   </div>
                 </div>
                 {row.revokedAt ? (

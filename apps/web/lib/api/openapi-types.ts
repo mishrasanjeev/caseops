@@ -10136,6 +10136,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mailbox/messages/{message_id}/attachments/{attachment_key}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream authorized mailbox attachment bytes for read-only preview or download. */
+        get: operations["get_mailbox_message_attachment_content_api_mailbox_messages__message_id__attachments__attachment_key__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mailbox/messages/{message_id}/preview": {
         parameters: {
             query?: never;
@@ -12289,6 +12306,23 @@ export interface paths {
         get: operations["get_current_company_matter_proceeding_intelligence_api_matters__matter_id__proceeding_intelligence_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/{matter_id}/recent-view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the current member opened a matter for Recently Opened ordering */
+        post: operations["post_current_company_matter_recent_view_api_matters__matter_id__recent_view_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -29035,6 +29069,8 @@ export interface components {
             error_code: string | null;
             /** Factual Analogies */
             factual_analogies?: components["schemas"]["IntelligentReviewAssertionRecord"][];
+            /** Failure Detail */
+            failure_detail?: string | null;
             /** Finalized At */
             finalized_at: string | null;
             /** Finalized By Membership Id */
@@ -29063,6 +29099,8 @@ export interface components {
             output_hash: string | null;
             /** Progress */
             progress: number;
+            /** Progress Message */
+            progress_message?: string | null;
             /** Prompt Policy Version */
             prompt_policy_version: string | null;
             /** Published Draft Id */
@@ -41789,12 +41827,30 @@ export interface components {
         };
         /** MailboxMessagePreviewAttachment */
         MailboxMessagePreviewAttachment: {
+            /** Attachment Key */
+            attachment_key: string;
             /** Content Type */
             content_type?: string | null;
+            /**
+             * Downloadable
+             * @default false
+             */
+            downloadable: boolean;
             /** Filename */
             filename: string;
             /** Id */
             id?: string | null;
+            /**
+             * Preview Kind
+             * @default unsupported
+             * @enum {string}
+             */
+            preview_kind: "pdf" | "docx" | "image" | "text" | "unsupported";
+            /**
+             * Preview Supported
+             * @default false
+             */
+            preview_supported: boolean;
             /** Size Bytes */
             size_bytes?: number | null;
             /** Status */
@@ -43962,7 +44018,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "matter_closed" | "notice_reply" | "notice_reply_deadline" | "ocr_translation" | "annotation" | "affidavit_analysis" | "processing" | "notice_register" | "notice_chain" | "hearing_evidence" | "linked_court_order" | "court_order_source" | "compliance_item" | "compliance_run" | "mock_hearing_question" | "drafting_field" | "email_import" | "imported_email" | "drive_import" | "ip_evidence_candidate" | "saved_answer" | "document_qa_answer" | "portal_submission";
+            kind: "matter_closed" | "notice_reply" | "notice_reply_deadline" | "ocr_translation" | "annotation" | "affidavit_analysis" | "processing" | "notice_register" | "notice_chain" | "hearing_evidence" | "linked_court_order" | "court_order_source" | "compliance_item" | "compliance_run" | "mock_hearing_question" | "drafting_field" | "email_import" | "imported_email" | "drive_import" | "ip_evidence_candidate" | "saved_answer" | "document_qa_answer" | "portal_submission" | "outside_counsel_reference" | "outside_counsel_submission";
             /** Label */
             label: string;
             /** Record Id */
@@ -66110,6 +66166,7 @@ export interface operations {
     list_current_company_tenant_playbooks_api_contracts_tenant_playbooks_get: {
         parameters: {
             query?: {
+                contract_type_key?: string | null;
                 include_archived?: boolean;
             };
             header?: never;
@@ -78484,6 +78541,41 @@ export interface operations {
             };
         };
     };
+    get_mailbox_message_attachment_content_api_mailbox_messages__message_id__attachments__attachment_key__content_get: {
+        parameters: {
+            query?: {
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                attachment_key: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_mailbox_message_preview_api_mailbox_messages__message_id__preview_get: {
         parameters: {
             query?: never;
@@ -83145,6 +83237,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProceedingIntelligenceResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_current_company_matter_recent_view_api_matters__matter_id__recent_view_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                matter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

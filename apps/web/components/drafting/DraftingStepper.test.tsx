@@ -39,7 +39,10 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-import { DraftingStepper } from "@/components/drafting/DraftingStepper";
+import {
+  classifyDraftingFieldRole,
+  DraftingStepper,
+} from "@/components/drafting/DraftingStepper";
 
 const AFFIDAVIT_SCHEMA = {
   template_type: "affidavit",
@@ -182,7 +185,7 @@ describe("DraftingStepper (BUG-078 & BUG-113)", () => {
       "Plot 42, Okhla Industrial Estate, New Delhi 110020",
     );
     expect(screen.getByLabelText(/Place of swearing/)).toHaveValue("New Delhi");
-    expect(screen.getByLabelText(/Date of swearing/)).toHaveValue("2026-05-01");
+    expect(screen.getByLabelText(/Date of swearing/)).toHaveValue("01-05-2026");
     // Never fabricates unavailable personal attributes.
     expect(screen.getByLabelText(/Age/)).toHaveValue("");
     expect(screen.getByLabelText(/Occupation/)).toHaveValue("");
@@ -465,5 +468,362 @@ describe("DraftingStepper (BUG-078 & BUG-113)", () => {
 
     expect(await screen.findByText("Occupation must be verified.")).toBeInTheDocument();
     expect(screen.getByLabelText(/Occupation/)).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("UDAY-03 classifies identifier, court_or_place, numeric_bounded, and default meaningful_text roles across templates", () => {
+    const spec = (name: string, kind: "string" | "text" | "number" | "date" | "enum" | "boolean" = "string") => ({
+      name,
+      label: name,
+      kind,
+      required: true,
+      placeholder: null,
+      help_text: null,
+      example: null,
+      enum_options: null,
+      step_group: "general",
+    });
+
+    expect(classifyDraftingFieldRole(spec("case_number"))).toBe("identifier");
+    expect(classifyDraftingFieldRole(spec("fir_number"))).toBe("identifier");
+    expect(classifyDraftingFieldRole(spec("cheque_number"))).toBe("identifier");
+    expect(classifyDraftingFieldRole(spec("high_court_case_number"))).toBe("identifier");
+    expect(classifyDraftingFieldRole(spec("pwdva_application_number"))).toBe("identifier");
+    expect(classifyDraftingFieldRole(spec("main_proceeding_number"))).toBe("identifier");
+    expect(classifyDraftingFieldRole(spec("related_matter_reference"))).toBe("meaningful_text");
+    expect(classifyDraftingFieldRole(spec("impugned_judgment_citation"))).toBe("meaningful_text");
+    expect(classifyDraftingFieldRole(spec("main_filing_court"))).toBe("court_or_forum");
+    expect(classifyDraftingFieldRole(spec("transferee_court_proposed"))).toBe("court_or_forum");
+    expect(classifyDraftingFieldRole(spec("police_station"))).toBe("meaningful_text");
+    expect(classifyDraftingFieldRole(spec("suit_valuation_inr", "number"))).toBe("number");
+    expect(classifyDraftingFieldRole(spec("prior_bail_applications", "number"))).toBe("number");
+    expect(classifyDraftingFieldRole(spec("cheque_amount_inr", "number"))).toBe("number");
+    expect(classifyDraftingFieldRole(spec("response_deadline_days", "number"))).toBe("number");
+    expect(classifyDraftingFieldRole(spec("material_facts", "text"))).toBe("meaningful_text");
+    expect(classifyDraftingFieldRole(spec("governing_law", "string"))).toBe("meaningful_text");
+    expect(classifyDraftingFieldRole(spec("deponent_age", "number"))).toBe("age");
+  });
+
+  it("UDAY-03 closes whitespace-only bypass on required fields in affidavit Solo Mode", async () => {
+    const user = userEvent.setup({ delay: null });
+    render(withClient(<DraftingStepper matterId="m-1" templateType="affidavit" solo />));
+    await screen.findByTestId("drafting-prefill-banner");
+
+    await user.type(screen.getByLabelText(/Age/), "40");
+    await user.type(screen.getByLabelText(/Occupation/), "   ");
+    await user.type(screen.getByTestId("statement-paragraph-input-0"), "Valid sworn fact.");
+    await user.click(screen.getByTestId("drafting-solo-generate"));
+
+    expect(await screen.findByText(/Occupation is required\./)).toBeInTheDocument();
+    expect(createDraftMock).not.toHaveBeenCalled();
+  });
+
+  it("UDAY-03 validates civil_suit numeric valuation, meaningful prose, and [...] placeholders in Solo Mode", async () => {
+    const user = userEvent.setup({ delay: null });
+    fetchDraftingPrefillMock.mockResolvedValue({
+      matter_id: "m-1",
+      template_type: "civil_suit",
+      values: {},
+      sources: {},
+      populated_count: 0,
+      total_fields: 4,
+    });
+    fetchDraftingTemplateMock.mockResolvedValue({
+      template_type: "civil_suit",
+      display_name: "Civil Suit Plaint",
+      summary: "Plaint for civil recovery.",
+      statutory_basis: ["CPC Order VII"],
+      step_groups: ["case"],
+      fields: [
+        {
+          name: "plaintiff_name",
+          label: "Plaintiff",
+          kind: "string",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "case",
+        },
+        {
+          name: "suit_valuation_inr",
+          label: "Suit valuation (INR)",
+          kind: "number",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "case",
+        },
+        {
+          name: "material_facts",
+          label: "Material facts",
+          kind: "text",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "case",
+        },
+        {
+          name: "governing_law",
+          label: "Governing law",
+          kind: "string",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "case",
+        },
+      ],
+      facts_model_json_schema: {
+        properties: {
+          suit_valuation_inr: { type: "number", exclusiveMinimum: 0 },
+        },
+      },
+    });
+
+    render(withClient(<DraftingStepper matterId="m-1" templateType="civil_suit" solo />));
+    const valuationInput = await screen.findByLabelText(/Suit valuation \(INR\)/);
+    const factsInput = screen.getByLabelText(/Material facts/);
+    const lawInput = screen.getByLabelText(/Governing law/);
+    await user.type(screen.getByLabelText(/Plaintiff/), "Aster Logistics Pvt Ltd");
+
+    // Rejects zero, negative, alphabets, special chars, numeric-only text, and symbol-only text
+    await user.type(valuationInput, "0");
+    await user.type(factsInput, "123456");
+    await user.type(lawInput, "@@@###");
+    await user.click(screen.getByTestId("drafting-solo-generate"));
+
+    expect(
+      await screen.findByText(/Suit valuation \(INR\) must be greater than 0\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Material facts must contain letters/)).toBeInTheDocument();
+    expect(screen.getByText(/Governing law must contain letters/)).toBeInTheDocument();
+    expect(createDraftMock).not.toHaveBeenCalled();
+
+    // Rejects alphabets in numeric field
+    await user.clear(valuationInput);
+    await user.type(valuationInput, "abc");
+    await user.click(screen.getByTestId("drafting-solo-generate"));
+    expect(
+      await screen.findByText(/Suit valuation \(INR\) (?:must be a valid number|is required)\./),
+    ).toBeInTheDocument();
+
+    // Accepts valid valuation, legal prose, and [...] placeholder
+    await user.clear(valuationInput);
+    await user.type(valuationInput, "250000.50");
+    await user.clear(factsInput);
+    await user.type(factsInput, "Defendant defaulted on invoice dated 01-04-2026.");
+    await user.clear(lawInput);
+    await user.click(lawInput);
+    await user.paste("[Law confirmed by reviewing counsel]");
+    await user.click(screen.getByTestId("drafting-solo-generate"));
+
+    await waitFor(() => expect(createDraftMock).toHaveBeenCalledTimes(1));
+    expect(createDraftMock.mock.calls[0][0].facts.suit_valuation_inr).toBe(250000.5);
+    expect(createDraftMock.mock.calls[0][0].facts.governing_law).toBe(
+      "[Law confirmed by reviewing counsel]",
+    );
+  });
+
+  it("UDAY-03 validates bail identifiers, police_station, and prior_bail_applications bounds in Start Drafting flow", async () => {
+    const user = userEvent.setup({ delay: null });
+    fetchDraftingPrefillMock.mockResolvedValue({
+      matter_id: "m-1",
+      template_type: "bail",
+      values: {},
+      sources: {},
+      populated_count: 0,
+      total_fields: 4,
+    });
+    fetchDraftingTemplateMock.mockResolvedValue({
+      template_type: "bail",
+      display_name: "Regular Bail Application",
+      summary: "Bail under BNSS s.483.",
+      statutory_basis: ["BNSS s.483"],
+      step_groups: ["fir", "grounds"],
+      fields: [
+        {
+          name: "fir_number",
+          label: "FIR number",
+          kind: "string",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "fir",
+        },
+        {
+          name: "police_station",
+          label: "Police station",
+          kind: "string",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "fir",
+        },
+        {
+          name: "prior_bail_applications",
+          label: "Prior bail applications filed",
+          kind: "number",
+          required: false,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "fir",
+        },
+        {
+          name: "grounds_brief",
+          label: "Grounds",
+          kind: "text",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "grounds",
+        },
+      ],
+      facts_model_json_schema: {
+        properties: {
+          prior_bail_applications: { type: "integer", minimum: 0, maximum: 20 },
+        },
+      },
+    });
+
+    render(withClient(<DraftingStepper matterId="m-1" templateType="bail" />));
+    const firInput = await screen.findByLabelText(/FIR number/);
+    const psInput = screen.getByLabelText(/Police station/);
+    const priorInput = screen.getByLabelText(/Prior bail applications filed/);
+
+    await user.type(firInput, "@@@###");
+    await user.type(psInput, "12345");
+    await user.type(priorInput, "25");
+    await user.click(screen.getByRole("button", { name: /Next/ }));
+
+    expect(
+      await screen.findByText(/FIR number/i, { selector: '[role="alert"]' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Police station must contain letters/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Prior bail applications filed must be at most 20\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Grounds/)).not.toBeInTheDocument();
+
+    // Fix inputs — accepts 145/2026 identifier, valid police station, valid integer count
+    await user.clear(firInput);
+    await user.type(firInput, "145/2026");
+    await user.clear(psInput);
+    await user.type(psInput, "Connaught Place PS");
+    await user.clear(priorInput);
+    await user.type(priorInput, "1");
+    await user.click(screen.getByRole("button", { name: /Next/ }));
+
+    expect(await screen.findByLabelText(/Grounds/)).toBeInTheDocument();
+  });
+
+  it("UDAY-03 validates cheque_bounce_notice numeric amount, cheque identifier, and response deadline bounds", async () => {
+    const user = userEvent.setup({ delay: null });
+    fetchDraftingPrefillMock.mockResolvedValue({
+      matter_id: "m-1",
+      template_type: "cheque_bounce_notice",
+      values: {},
+      sources: {},
+      populated_count: 0,
+      total_fields: 3,
+    });
+    fetchDraftingTemplateMock.mockResolvedValue({
+      template_type: "cheque_bounce_notice",
+      display_name: "Cheque Bounce Statutory Notice",
+      summary: "Notice under NI Act s.138.",
+      statutory_basis: ["NI Act s.138"],
+      step_groups: ["cheque"],
+      fields: [
+        {
+          name: "cheque_number",
+          label: "Cheque number",
+          kind: "string",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "cheque",
+        },
+        {
+          name: "cheque_amount_inr",
+          label: "Cheque amount (INR)",
+          kind: "number",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "cheque",
+        },
+        {
+          name: "response_deadline_days",
+          label: "Response deadline (days)",
+          kind: "number",
+          required: true,
+          placeholder: null,
+          help_text: null,
+          example: null,
+          enum_options: null,
+          step_group: "cheque",
+        },
+      ],
+      facts_model_json_schema: {
+        properties: {
+          cheque_amount_inr: { type: "number", exclusiveMinimum: 0 },
+          response_deadline_days: { type: "integer", minimum: 7, maximum: 60 },
+        },
+      },
+    });
+
+    render(withClient(<DraftingStepper matterId="m-1" templateType="cheque_bounce_notice" solo />));
+    const chequeInput = await screen.findByLabelText(/Cheque number/);
+    const amountInput = screen.getByLabelText(/Cheque amount \(INR\)/);
+    const deadlineInput = screen.getByLabelText(/Response deadline \(days\)/);
+
+    await user.type(chequeInput, "123@@@");
+    await user.type(amountInput, "-500");
+    await user.type(deadlineInput, "3");
+    await user.click(screen.getByTestId("drafting-solo-generate"));
+
+    expect(
+      await screen.findByText(/Cheque number contains unsupported special characters/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Cheque amount \(INR\) must be greater than 0\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Response deadline \(days\) must be at least 7\./),
+    ).toBeInTheDocument();
+    expect(createDraftMock).not.toHaveBeenCalled();
+
+    // Accepts numeric cheque number "001234", positive amount, and 15-day deadline
+    await user.clear(chequeInput);
+    await user.type(chequeInput, "001234");
+    await user.clear(amountInput);
+    await user.type(amountInput, "75000");
+    await user.clear(deadlineInput);
+    await user.type(deadlineInput, "15");
+    await user.click(screen.getByTestId("drafting-solo-generate"));
+
+    await waitFor(() => expect(createDraftMock).toHaveBeenCalledTimes(1));
+    expect(createDraftMock.mock.calls[0][0].facts).toEqual({
+      cheque_number: "001234",
+      cheque_amount_inr: 75000,
+      response_deadline_days: 15,
+    });
   });
 });

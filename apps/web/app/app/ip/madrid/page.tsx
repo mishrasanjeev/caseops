@@ -55,6 +55,7 @@ import { useSession } from "@/lib/use-session";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { externalHref } from "@/lib/safe-href";
 import { codeLabel, IP_COST_STATUS_LABELS, MADRID_AUTHORITY_LABELS } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-[var(--color-danger-500)]";
@@ -82,14 +83,8 @@ const ACTIONS: Array<{ value: MadridActionKind; label: string }> = [
   { value: "renewal_transaction", label: "Renewal transaction" },
 ];
 
-const DATE = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
 function displayDate(value: string | null) {
-  return value ? DATE.format(new Date(value)) : "Not recorded";
+  return value ? formatLegalDate(value) : "Not recorded";
 }
 
 function readable(value: string) {

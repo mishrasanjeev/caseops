@@ -114,6 +114,8 @@ export default defineConfig({
     /bugs7-2026-12-13-[a-z0-9-]+\.spec\.ts$/,
     // BugsRam workbook: Draft court profiles & auto-fill, OC docs, Courts, Client & Matter validation, Sentence case (2026-12-14).
     /bugsram-2026-12-14\.spec\.ts$/,
+    // Bugs (8) workbooks (Uday & Aishwarya 2026-12-14): core workflows, global DD-MM-YYYY dates, drafting, multilingual research, and legacy parity.
+    /bugs8-2026-12-14-[a-z0-9-]+\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

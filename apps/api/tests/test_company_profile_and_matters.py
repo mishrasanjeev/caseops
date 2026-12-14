@@ -5,6 +5,7 @@ import hmac
 import io
 import json
 import zipfile
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -300,7 +301,7 @@ def test_matter_tasks_can_be_created_and_updated(client: TestClient) -> None:
             "title": "Prepare injunction authorities",
             "description": "Pull Delhi and Supreme Court authorities on bank guarantee restraint.",
             "owner_membership_id": assignee_membership_id,
-            "due_on": "2026-05-10",
+            "due_on": (date.today() + timedelta(days=14)).isoformat(),
             "priority": "urgent",
         },
     )

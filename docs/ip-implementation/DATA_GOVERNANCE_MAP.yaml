@@ -34850,6 +34850,35 @@
       }
     },
     {
+      "id": "user_matter_recent_views",
+      "table_name": "user_matter_recent_views",
+      "purpose": "Repository SQL persistence class `user_matter_recent_views`; its exact column inventory is intentionally versioned below.",
+      "policy_profile_id": "tenant_restricted_legal_content",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "company_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "last_opened_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "matter_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "membership_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        }
+      }
+    },
+    {
       "id": "user_mfa_recovery_codes",
       "table_name": "user_mfa_recovery_codes",
       "purpose": "Repository SQL persistence class `user_mfa_recovery_codes`; its exact column inventory is intentionally versioned below.",
@@ -35356,12 +35385,12 @@
       }
     }
   ],
-  "schema_fingerprint": "320043b75b48f70b8527779443339d0b8d881a5bb1c92b4ced54ef03acc13597",
+  "schema_fingerprint": "6016a22698aed2dc56b64f9543981570664e79b8879cfe5d5da46548df2aacce",
   "index_inventory": {
-    "orm_index_count": 1609,
-    "orm_index_fingerprint": "5598d805b6830328be18087afbbfdec9b8738ae49fa44b0a765b331767b3b583",
-    "migration_index_count": 1891,
-    "migration_index_fingerprint": "506880f84dd2ef4759e7d35b11b3720828a71607136691d67bc67aaa4bc4652b",
+    "orm_index_count": 1612,
+    "orm_index_fingerprint": "c42ede5a850e63e32c1fdb541af86e027e67e48512d1630096e1cd47132e1b33",
+    "migration_index_count": 1894,
+    "migration_index_fingerprint": "08ca72e2e6a3db9da69caaa20b9b1162f02f4991bf35810d0b40c795fb1c046a",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/Label";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { formatLegalDateTime } from "@/lib/dates";
 import {
   correctIpFilingTransaction,
   fetchIpDocumentsForDocket,
@@ -91,13 +92,7 @@ const STAGE_SUMMARY: Record<FilingStage["kind"], string> = {
   accepted: "Filed",
 };
 
-const DATE_TIME = new Intl.DateTimeFormat("en-IN", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const DATE_TIME = { format: (value: Date) => formatLegalDateTime(value) };
 const SELECT_CLASS =
   "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
 const ERROR_CLASS = "break-words text-xs text-[var(--color-danger-text)]";

@@ -429,11 +429,7 @@ const HEARING_HEAD =
 const HEARING_CELL = "px-2 py-2 align-top text-[var(--color-ink-2)] first:pl-0 last:pr-0";
 
 function MatterRow({ matter }: { matter: Matter }) {
-  const hearingDate = formatLegalDate(matter.next_hearing_on, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const hearingDate = formatLegalDate(matter.next_hearing_on);
   const court = matter.court_name ?? (codeLabel(matter.forum_level, FORUM_LEVEL_LABELS) || matter.matter_code);
   return (
     <tr className="border-b border-[var(--color-line-2)] last:border-0 hover:bg-[var(--color-bg-2)]">

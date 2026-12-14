@@ -1587,9 +1587,9 @@ export default function MatterDocumentsPage() {
                 ))}
               </select>
             ) : null}
-            <input
+            <Input
               type="date"
-              className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm text-[var(--color-ink)]"
+              className="h-9 w-40 px-2 text-sm"
               value={ocDateFilter}
               onChange={(event) => setOcDateFilter(event.target.value)}
               data-testid="matter-document-oc-date-filter"

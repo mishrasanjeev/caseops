@@ -711,15 +711,16 @@ def _embed_matter_qa_query_with_provider(
     if session is not None:
         _release_read_only_session_before_io(session)
     try:
+        from caseops_api.services.authorities import embed_queries_cached
         from caseops_api.services.embeddings import build_provider as build_embedding_provider
 
         provider = build_embedding_provider()
-        result = provider.embed([cleaned], input_type="query")
+        vectors = embed_queries_cached(provider, [cleaned], input_type="query")
     except Exception:  # noqa: BLE001
         return None, None
-    if not result.vectors:
+    if not vectors:
         return None, None
-    return result.vectors[0], getattr(provider, "name", None)
+    return vectors[0], getattr(provider, "name", None)
 
 
 def _embed_matter_qa_query(session: Session, question: str) -> list[float] | None:
@@ -779,12 +780,14 @@ def _embed_query_for_qa(
     except EmbeddingProviderError:
         return None, None
     try:
-        result = provider.embed([query], input_type="query")
+        from caseops_api.services.authorities import embed_queries_cached
+
+        vectors = embed_queries_cached(provider, [query], input_type="query")
     except Exception:  # noqa: BLE001
         return None, None
-    if not result.vectors:
+    if not vectors:
         return None, None
-    return result.vectors[0], getattr(provider, "name", None)
+    return vectors[0], getattr(provider, "name", None)
 
 
 def _cosine_similarity(left: list[float], right: list[float]) -> float:

@@ -464,8 +464,11 @@ export default function IntelligentReviewsPage() {
           reviewId={selectedReviewId}
           reviewHistory={reviewsQuery.data?.reviews ?? null}
           reviewHistoryReady={reviewsQuery.isFetched}
+          reports={reports}
+          canGenerate={hasCapability("recommendations:generate")}
           canDecide={hasCapability("recommendations:decide")}
           canPublish={hasCapability("drafts:review")}
+          onSelectReview={setSelectedReviewId}
         />
       </section>
     </div>
@@ -586,18 +589,36 @@ function SourceSelection({
   );
 }
 
+function reviewProgressLabel(review: IntelligentReview, progressPct: number): string {
+  const custom = review.progress_message?.trim();
+  if (custom) return custom;
+  if (review.state === "queued") {
+    return "Queued — waiting to verify frozen sources…";
+  }
+  if (progressPct < 50) {
+    return "Verifying frozen sources and generating the review…";
+  }
+  return "Verifying frozen sources and synthesizing cited authorities…";
+}
+
 function ReviewDetail({
   reviewId,
   reviewHistory,
   reviewHistoryReady,
+  reports,
+  canGenerate,
   canDecide,
   canPublish,
+  onSelectReview,
 }: {
   reviewId: string | null;
   reviewHistory: IntelligentReview[] | null;
   reviewHistoryReady: boolean;
+  reports: AuthorityResearchReport[];
+  canGenerate: boolean;
   canDecide: boolean;
   canPublish: boolean;
+  onSelectReview: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
   const historyReview = reviewHistory?.find((item) => item.id === reviewId);
@@ -658,6 +679,40 @@ function ReviewDetail({
     onSuccess: async (result) => { await sync(result.review); toast.success("Approved review published into the Draft lifecycle."); },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not publish this review to Drafts.")),
   });
+  const retryMutation = useMutation({
+    mutationFn: () => {
+      if (!review) throw new Error("No review selected to retry.");
+      const reviewAuthorityIds = [
+        ...review.supporting_authorities,
+        ...review.contrary_authorities,
+      ]
+        .filter((authority) => authority.selected)
+        .map((authority) => authority.authority_document_id);
+      const reportAuthorityIds =
+        reports
+          .find((report) => report.id === review.source_research_report_id)
+          ?.results.map((result) => result.authority_document_id) ?? [];
+      return createIntelligentReview({
+        issue: review.issue,
+        sourceResearchReportId: review.source_research_report_id,
+        matterId: review.matter_id,
+        ipDocketId: review.ip_docket_id,
+        ipProceedingId: review.ip_proceeding_id,
+        facts: [],
+        documentRefs: [],
+        includedAuthorityIds:
+          reviewAuthorityIds.length > 0 ? reviewAuthorityIds : reportAuthorityIds,
+      });
+    },
+    onSuccess: async (created) => {
+      queryClient.setQueryData(["research", "intelligent-review", created.id], created);
+      onSelectReview(created.id);
+      await queryClient.invalidateQueries({ queryKey: ["research", "intelligent-reviews"] });
+      toast.success("Intelligent review re-queued against the frozen sources.");
+    },
+    onError: (error) =>
+      toast.error(apiErrorMessage(error, "Could not retry this intelligent review.")),
+  });
 
   if (!reviewId) {
     return <EmptyState icon={ScanSearch} title="Select a review" description="Open a generated review from the history to inspect its source record." />;
@@ -670,6 +725,7 @@ function ReviewDetail({
   }
 
   const authorities = [...review.supporting_authorities, ...review.contrary_authorities];
+  const progressPct = Math.max(0, Math.min(100, review.progress_pct ?? review.progress ?? 0));
   const mutable = review.state === "ready";
   const draftHandoffAvailable = Boolean(review.matter_id || review.ip_proceeding_id);
   const publishedDraftHref = review.published_draft_id
@@ -679,6 +735,10 @@ function ReviewDetail({
         ? `/app/ip?docket=${encodeURIComponent(review.ip_docket_id)}&view=proceedings&proceeding=${encodeURIComponent(review.ip_proceeding_id)}&draft=${encodeURIComponent(review.published_draft_id)}`
         : null
     : null;
+  const failureMessage =
+    review.failure_detail?.trim() ||
+    review.abstention_reason?.trim() ||
+    "The review could not be completed. Please try again.";
   return (
     <Card data-testid="intelligent-review-detail" className="min-w-0">
       <CardHeader className="min-w-0">
@@ -689,21 +749,62 @@ function ReviewDetail({
           </div>
           <StatusBadge status={review.state} />
         </div>
-        <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--color-bg-2)]" role="progressbar" aria-valuenow={review.progress} aria-valuemin={0} aria-valuemax={100} aria-label="Review generation progress">
-          <div className="h-full bg-[var(--color-brand-700)] transition-[width]" style={{ width: `${review.progress}%` }} />
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--color-bg-2)]" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="Review generation progress">
+          <div className="h-full bg-[var(--color-brand-700)] transition-[width]" style={{ width: `${progressPct}%` }} />
         </div>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-5">
-        {review.state === "abstained" || review.state === "failed" ? (
+        {review.state === "failed" ? (
           <Notice tone="warning">
-            {review.abstention_reason ?? "The review could not be completed."}{review.error_code ? ` (${review.error_code})` : ""}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span data-testid="intelligent-review-failure-detail">{failureMessage}</span>
+              {canGenerate ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={retryMutation.isPending}
+                  onClick={() => retryMutation.mutate()}
+                  data-testid="intelligent-review-retry"
+                >
+                  {retryMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" aria-hidden />
+                  )}
+                  {retryMutation.isPending ? "Retrying…" : "Retry review"}
+                </Button>
+              ) : null}
+            </div>
+          </Notice>
+        ) : review.state === "abstained" ? (
+          <Notice tone="warning">
+            {review.abstention_reason ?? "The review could not be completed."}
           </Notice>
         ) : null}
         {review.stale_warning ? <Notice tone="warning">{review.stale_warning}</Notice> : null}
         <Notice tone="neutral">{review.non_exhaustive_disclaimer}</Notice>
 
         {review.state === "queued" || review.state === "running" ? (
-          <div className="flex items-center gap-2 py-8 text-sm text-[var(--color-mute)]"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Verifying frozen sources and generating the review…</div>
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-5 text-sm text-[var(--color-ink-2)]"
+            data-testid="intelligent-review-progress"
+          >
+            <div className="flex items-center gap-2">
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[var(--color-brand-700)]" aria-hidden />
+              <span data-testid="intelligent-review-progress-message">
+                {reviewProgressLabel(review, progressPct)}
+              </span>
+            </div>
+            <span
+              className="font-mono text-xs font-medium tabular-nums text-[var(--color-mute)]"
+              data-testid="intelligent-review-progress-pct"
+            >
+              {progressPct}%
+            </span>
+          </div>
         ) : authorities.length > 0 ? (
           <>
             <ReviewList title="Relevant facts" items={review.relevant_facts} />

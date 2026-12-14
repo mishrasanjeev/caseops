@@ -1040,25 +1040,42 @@ def _infer_field_value(
     client_on_defense = _client_plays_respondent_side(ctx, schema)
     template_slug = schema.template_type.lower()
 
-    # Never prefill explicit transaction selector or unrecorded personal attributes.
-    if name in {
-        "instrument_type",
-        "deponent_age",
-        "deponent_occupation",
-        "counsel_enrollment_number",
-        "senior_advocate_name",
-    }:
+    # Never prefill explicit transaction selector.
+    if name == "instrument_type":
         return None
 
-    # 1. Exact confirmed extraction match (highest precision for FIR / PS / extracted parties).
+    # 1. Exact confirmed extraction match (highest precision for FIR / PS / extracted parties,
+    # and allows confirmed extractions for deponent_age, deponent_occupation, and
+    # counsel_enrollment_number without ever fabricating unrecorded attributes).
     if name in ctx.extracted:
         raw_val = ctx.extracted[name]
         if kind == "date":
             iso = _normalise_to_iso_date(raw_val)
             if iso:
                 return iso, f"extraction.{name}"
+        elif kind == "number":
+            cleaned_num = str(raw_val).strip()
+            if cleaned_num:
+                try:
+                    parsed_num = float(cleaned_num)
+                    if math.isfinite(parsed_num):
+                        return (
+                            int(parsed_num) if parsed_num.is_integer() else parsed_num,
+                            f"extraction.{name}",
+                        )
+                except ValueError:
+                    pass
         elif kind in {"string", "text"}:
             return raw_val, f"extraction.{name}"
+
+    # Never fabricate unrecorded personal attributes from unrelated matter fields.
+    if name in {
+        "deponent_age",
+        "deponent_occupation",
+        "counsel_enrollment_number",
+        "senior_advocate_name",
+    }:
+        return None
 
     # 2. Boolean inference from verified matter metadata.
     if kind == "boolean":
@@ -1704,14 +1721,26 @@ def _validate_calendar_date(
     today: date | None,
 ) -> tuple[str | None, date | None]:
     if not isinstance(value, str):
-        return f"{field_label} must be a valid calendar date (YYYY-MM-DD).", None
+        return f"{field_label} must be a valid calendar date (DD-MM-YYYY).", None
     cleaned = value.strip()
     if not cleaned:
         return f"{field_label} cannot be blank or spaces only.", None
-    match = _ISO_DATE_RE.match(cleaned)
-    if not match:
-        return f"{field_label} must be a valid calendar date (YYYY-MM-DD).", None
-    year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    iso_match = _ISO_DATE_RE.match(cleaned)
+    dmy_match = re.match(r"^(\d{2})-(\d{2})-(\d{4})$", cleaned) if not iso_match else None
+    if iso_match:
+        year, month, day = (
+            int(iso_match.group(1)),
+            int(iso_match.group(2)),
+            int(iso_match.group(3)),
+        )
+    elif dmy_match:
+        day, month, year = (
+            int(dmy_match.group(1)),
+            int(dmy_match.group(2)),
+            int(dmy_match.group(3)),
+        )
+    else:
+        return f"{field_label} must be a valid calendar date (DD-MM-YYYY).", None
     try:
         parsed = date(year, month, day)
     except ValueError:

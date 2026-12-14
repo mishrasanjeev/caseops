@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -162,7 +162,7 @@ describe("DrivePage", () => {
     );
   });
 
-  it("BUG-049 opens Drive file preview modal with full text, metadata, and download without mutating state", async () => {
+  it("BUG-049 & UDAY-02 opens Drive file preview modal with full text, metadata, and Open in Drive without any Download button", async () => {
     const user = userEvent.setup();
     const textBlob = new Blob(["Complete evidence statement line 1"], { type: "text/plain" });
     // jsdom Blob.text polyfill safeguard
@@ -206,22 +206,30 @@ describe("DrivePage", () => {
     const viewBtn = await screen.findByTestId("drive-view-candidate");
     await user.click(viewBtn);
 
-    expect(await screen.findByTestId("drive-preview-dialog")).toBeInTheDocument();
+    const dialog = await screen.findByTestId("drive-preview-dialog");
+    expect(dialog).toBeInTheDocument();
     expect(await screen.findByTestId("drive-preview-text")).toHaveTextContent(
       "Complete evidence statement line 1",
     );
     expect(screen.getByTestId("drive-preview-owner")).toHaveTextContent("Priya Sharma");
     expect(screen.getByTestId("drive-preview-type")).toHaveTextContent("text/plain");
 
-    // Download button saves file cleanly
-    await user.click(screen.getByTestId("drive-preview-download"));
-    await waitFor(() => expect(mocks.saveBlob).toHaveBeenCalledWith(textBlob, "reviewed.txt"));
+    // Open in Drive remains present with expected href; Download button is absent
+    const openInDrive = within(dialog).getByRole("link", { name: /Open in Drive/i });
+    expect(openInDrive).toHaveAttribute(
+      "href",
+      "https://drive.google.com/file/d/reviewed-file/view",
+    );
+    expect(within(dialog).queryByTestId("drive-preview-download")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /download/i })).toBeNull();
+    expect(within(dialog).queryByRole("link", { name: /download/i })).toBeNull();
+    expect(mocks.saveBlob).not.toHaveBeenCalled();
 
-    // Viewing/downloading never calls reviewDriveCandidate
+    // Viewing never calls reviewDriveCandidate
     expect(mocks.review).not.toHaveBeenCalled();
   });
 
-  it("BUG-049 displays informative fallback with download option for unsupported formats", async () => {
+  it("BUG-049 & UDAY-02 displays informative fallback without any Download button for unsupported formats", async () => {
     const user = userEvent.setup();
     mocks.previewMeta.mockResolvedValue({
       id: "candidate",
@@ -232,7 +240,7 @@ describe("DrivePage", () => {
       owner_display: "Priya Sharma",
       modified_time: "2026-10-08T00:00:00Z",
       folder_path: "reviewed-evidence",
-      web_url: null,
+      web_url: "https://drive.google.com/file/d/archive-zip/view",
       status: "new",
       imported_attachment_id: null,
       preview_kind: "unsupported",
@@ -251,8 +259,16 @@ describe("DrivePage", () => {
     );
 
     await user.click(await screen.findByTestId("drive-view-candidate"));
+    const dialog = await screen.findByTestId("drive-preview-dialog");
     expect(await screen.findByTestId("drive-preview-unsupported")).toBeInTheDocument();
     expect(screen.getByText(/Inline preview is not supported/i)).toBeInTheDocument();
+    expect(screen.getByText(/import this file into a matter/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: /Open in Drive/i })).toHaveAttribute(
+      "href",
+      "https://drive.google.com/file/d/archive-zip/view",
+    );
+    expect(within(dialog).queryByTestId("drive-preview-download")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /download/i })).toBeNull();
     expect(mocks.previewContent).not.toHaveBeenCalled();
     expect(mocks.review).not.toHaveBeenCalled();
   });

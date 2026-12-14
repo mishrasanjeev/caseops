@@ -68,7 +68,7 @@ import {
   type IpRegistryWorkspace,
   type IpTitleInterest,
 } from "@/lib/api/endpoints";
-import { todayLocalDateInput } from "@/lib/dates";
+import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
@@ -143,18 +143,12 @@ const TRANSITIONS: Record<IpRecordal["status"], IpRecordalTransactionKind[]> = {
   withdrawn: [],
 };
 
-const DATE = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
 function readable(value: string) {
   return value.replaceAll("_", " ");
 }
 
 function displayDate(value: string | null) {
-  return value ? DATE.format(new Date(`${value.slice(0, 10)}T00:00:00`)) : "Not recorded";
+  return value ? formatLegalDate(value.slice(0, 10)) : "Not recorded";
 }
 
 function todayInput() {
@@ -1107,7 +1101,8 @@ function assessTitle(docket: IpDocket, allDockets: IpDocket[], documents: IpDocu
     const previous = ownership[index - 1]; const current = ownership[index];
     if (previous.effective_until) {
       const nextDay = new Date(`${previous.effective_until}T00:00:00Z`); nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-      if (nextDay.toISOString().slice(0, 10) < current.effective_from) issues.push(`Title gap from ${nextDay.toISOString().slice(0, 10)} to ${current.effective_from}.`);
+      const nextDayIso = nextDay.toISOString().slice(0, 10);
+      if (nextDayIso < current.effective_from) issues.push(`Title gap from ${formatLegalDate(nextDayIso)} to ${formatLegalDate(current.effective_from)}.`);
     }
   }
   if (relationshipCycle(docket.id, allDockets)) issues.push("Related-right relationship cycle detected; legal interpretation remains unresolved.");

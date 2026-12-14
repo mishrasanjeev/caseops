@@ -146,7 +146,7 @@ describe("IpOppositionApplicantWorkflow", () => {
     expect(await screen.findByRole("option", { name: /^TM Rules r\.44 \(v3\) · Opposition, applicant · counterstatement due/ })).toBeVisible();
     expect(screen.queryByRole("option", { name: /^Opponent rule/ })).not.toBeInTheDocument();
     // The counterstatement period runs from service of the notice the profile records.
-    expect(screen.getByLabelText("Notice of opposition service date")).toHaveValue("2026-08-23");
+    expect(screen.getByLabelText("Notice of opposition service date")).toHaveValue("23-08-2026");
     fireEvent.click(screen.getByRole("button", { name: "Propose deadline" }));
     await waitFor(() => expect(proposeMock).toHaveBeenCalledOnce());
     expect(proposeMock).toHaveBeenCalledWith(expect.objectContaining({

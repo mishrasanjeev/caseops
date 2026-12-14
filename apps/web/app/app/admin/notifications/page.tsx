@@ -65,6 +65,7 @@ import {
   NOTIFICATION_CHANNEL_LABELS,
   NOTIFICATION_STATUS_LABELS,
 } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 type StatusFilter = "all" | HearingReminderStatus;
 
@@ -103,17 +104,8 @@ function deliveryTone(status: string): "neutral" | "success" | "warning" | "bran
 
 function formatWhen(value: string | null | undefined): string {
   if (!value) return "—";
-  try {
-    return new Date(value).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return value;
-  }
+  const formatted = formatLegalDateTime(value);
+  return formatted === "—" ? value : formatted;
 }
 
 

@@ -405,6 +405,10 @@ describe("ResearchAnswerStatus pending state", () => {
     render(<ResearchAnswerStatus record={answered({ status: "queued", answer: null, sources: [], created_at: "2026-11-24T10:00:00.123456" })} />);
     expect(screen.getByTestId("research-answer-elapsed")).toHaveTextContent("00:41");
     expect(screen.getByTestId("research-answer-step")).toHaveTextContent("Queued");
+    const stages = screen.getByTestId("research-answer-stages");
+    expect(stages).toHaveTextContent("Queued — starting analysis worker");
+    expect(stages).toHaveTextContent("Retrieving statutes and judgments");
+    expect(stages).toHaveTextContent("Drafting and verifying citations");
   });
 });
 

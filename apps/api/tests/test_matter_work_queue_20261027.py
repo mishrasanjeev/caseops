@@ -405,9 +405,20 @@ def date_views(client):
     case = setup(client)
     values = ["0001-01-01", "2028-02-29", "9999-12-31", None]
     records = [
-        task(client, case["owner"], case["matter"], case["actor"]["membership"]["id"], due=d)
+        task(
+            client,
+            case["owner"],
+            case["matter"],
+            case["actor"]["membership"]["id"],
+            due="2028-02-29" if d == "0001-01-01" else d,
+        )
         for d in values
     ]
+    # Historical past due date seeded directly because task creation rejects past dates (AISH-03).
+    with get_session_factory()() as session:
+        row = session.get(MatterTask, records[0]["id"])
+        row.due_on = date(1, 1, 1)
+        session.commit()
     for params, indexes in (
         ({}, [0, 1, 2, 3]),
         ({"dates": "dated"}, [0, 1, 2]),

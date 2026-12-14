@@ -105,7 +105,7 @@ import {
   updateIpSharedHearing,
   updateTrademarkApplicationPhase,
 } from "@/lib/api/endpoints";
-import { todayLocalDateInput } from "@/lib/dates";
+import { formatLegalDate, formatLegalDateTime, todayLocalDateInput } from "@/lib/dates";
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
 import { deadlineExceptionLabel, normalJurisdiction, sameJurisdiction } from "@/lib/ip/governance";
@@ -708,15 +708,9 @@ function IpAccessWorkspaceLoading() {
   );
 }
 
-const DUE_FORMAT = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
 function duePhrase(dueOn: string | null, daysUntilDue: number | null) {
   if (!dueOn) return "No due date recorded";
-  const on = DUE_FORMAT.format(new Date(`${dueOn}T00:00:00`));
+  const on = formatLegalDate(dueOn);
   if (daysUntilDue === null) return `Due ${on}`;
   if (daysUntilDue < 0) return `Due ${on} · ${Math.abs(daysUntilDue)} days overdue`;
   if (daysUntilDue === 0) return `Due ${on} · today`;
@@ -2028,7 +2022,7 @@ function HearingWorkflowCard({
                 <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <h4 className="break-words font-semibold">{hearing.purpose}</h4>
-                    <p className="break-words text-xs text-[var(--color-mute)]">{hearing.hearing_on} · {hearing.time_status === "exact" ? hearing.hearing_time : hearing.session_label ?? "Time not published"} · {hearing.timezone} · {hearing.forum_name} · {hearing.hearing_mode}</p>
+                    <p className="break-words text-xs text-[var(--color-mute)]">{formatLegalDate(hearing.hearing_on)} · {hearing.time_status === "exact" ? hearing.hearing_time : hearing.session_label ?? "Time not published"} · {hearing.timezone} · {hearing.forum_name} · {hearing.hearing_mode}</p>
                     <p className="mt-1 break-words text-xs">Source: {hearing.source}</p>
                     {hearing.reminder_policy ? <div className="mt-1 space-y-1 break-words text-xs" data-testid="ip-hearing-saved-policy">
                       <p>Reminder offsets: {(hearing.reminder_policy.offsets_hours ?? []).join(", ")} hours</p>
@@ -2076,7 +2070,7 @@ function HearingWorkflowCard({
                           {generationRows.map((reminder) => (
                             <div key={reminder.id} className="min-w-0 rounded-md bg-[var(--color-bg-2)] p-2 text-xs">
                               <strong>{enumLabel(reminder.channel, NOTIFICATION_CHANNEL_LABELS)}</strong> · {enumLabel(reminder.status)}
-                              <div className="break-words text-[var(--color-mute)]">{new Date(reminder.scheduled_for).toLocaleString()} · attempts {reminder.attempts}{reminder.last_error ? ` · ${reminder.last_error}` : ""}</div>
+                              <div className="break-words text-[var(--color-mute)]">{formatLegalDateTime(reminder.scheduled_for)} · attempts {reminder.attempts}{reminder.last_error ? ` · ${reminder.last_error}` : ""}</div>
                             </div>
                           ))}
                         </div>
@@ -2129,7 +2123,7 @@ function HearingWorkflowCard({
             onOpenChange={(open) => {
               if (!open) setCancellingHearing(null);
             }}
-            title={`Cancel the hearing "${cancellingHearing.purpose}" on ${cancellingHearing.hearing_on}?`}
+            title={`Cancel the hearing "${cancellingHearing.purpose}" on ${formatLegalDate(cancellingHearing.hearing_on)}?`}
             description="It is marked cancelled and its pending reminders are cancelled with it. Record a new hearing if the matter is listed again."
             confirmLabel="Cancel hearing"
             cancelLabel="Keep hearing"
@@ -2472,7 +2466,7 @@ function DeadlineWorkspaceCard({
                 >
                   <strong className="break-words">{item.exception_kinds.map(deadlineExceptionLabel).join(" · ")}</strong>
                   <div className="mt-1 break-words text-xs text-[var(--color-mute)]">
-                    {affected ? `${affected.title} · ` : ""}{item.result_on ?? "No reliable legal date"}
+                    {affected ? `${affected.title} · ` : ""}{item.result_on ? formatLegalDate(item.result_on) : "No reliable legal date"}
                   </div>
                 </div>
               );
@@ -2670,7 +2664,7 @@ function DeadlineWorkspaceCard({
                 <div className="min-w-0 flex-1">
                   <div className="break-words font-semibold">{deadline.title}</div>
                   <div className="mt-1 break-words text-sm">
-                    {deadline.result_on ?? "Provisional — source date unresolved"} · {deadline.state} · v{deadline.version}
+                    {deadline.result_on ? formatLegalDate(deadline.result_on) : "Provisional — source date unresolved"} · {deadline.state} · v{deadline.version}
                   </div>
                   <div className="mt-2 break-words text-xs text-[var(--color-mute)]">
                     {deadline.explanation}
@@ -3132,15 +3126,15 @@ function ProsecutionCard({
                       {codeLabel(event.candidate_status)}
                     </Badge>
                   </div>
-                  <div className="mt-1 break-words">{codeLabel(event.source)} · {new Date(event.effective_at).toLocaleString()} · {codeLabel(event.before_phase) || "—"} → {codeLabel(event.after_phase) || "—"}</div>
+                  <div className="mt-1 break-words">{codeLabel(event.source)} · {formatLegalDateTime(event.effective_at)} · {codeLabel(event.before_phase) || "—"} → {codeLabel(event.after_phase) || "—"}</div>
                   {event.reason ? <div className="mt-1 break-words">{event.reason}</div> : null}
                   {event.supersedes_event_id ? <div className="mt-1 break-words text-amber-800">Supersedes {event.supersedes_event_id}</div> : null}
                   {event.reconciles_event_id ? <div className="mt-1 break-words text-blue-800">{codeLabel(event.reconciliation_decision)} · reconciles {event.reconciles_event_id}</div> : null}
                   {eventCorrespondence?.direction ? (
                     <div className="mt-1 break-words text-[var(--color-mute)]">
                       {codeLabel(eventCorrespondence.direction)} correspondence
-                      {eventCorrespondence.received_at ? ` · received ${new Date(eventCorrespondence.received_at).toLocaleString()}` : ""}
-                      {eventCorrespondence.filed_at ? ` · filed ${new Date(eventCorrespondence.filed_at).toLocaleString()}` : ""}
+                      {eventCorrespondence.received_at ? ` · received ${formatLegalDateTime(eventCorrespondence.received_at)}` : ""}
+                      {eventCorrespondence.filed_at ? ` · filed ${formatLegalDateTime(eventCorrespondence.filed_at)}` : ""}
                     </div>
                   ) : null}
                   {event.document_refs_json.length || event.resulting_deadline_refs_json.length ? (
@@ -3875,7 +3869,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--color-mute)]">
-                        <span>Created {new Date(row.created_at).toLocaleDateString()}</span>
+                        <span>Created {formatLegalDate(row.created_at)}</span>
                         <span>{row.actions.length} {row.actions.length === 1 ? "action" : "actions"}</span>
                         <span>{codeLabel(row.defect_scope)}</span>
                       </div>
@@ -3894,7 +3888,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                 <div className="min-w-0 flex-1">
                   <h4 className="break-words font-semibold">{selected.summary}</h4>
                   <p className="mt-1 text-xs text-[var(--color-mute)]">
-                    Scope: {codeLabel(selected.defect_scope)} · Opened {new Date(selected.created_at).toLocaleString()}
+                    Scope: {codeLabel(selected.defect_scope)} · Opened {formatLegalDateTime(selected.created_at)}
                     {selected.containment ? ` · Containment: ${selected.containment}` : ""}
                   </p>
                 </div>
@@ -3913,8 +3907,8 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                   {selected.corrective_action ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Recorded corrective action</dt><dd className="break-words">{selected.corrective_action}</dd></div> : null}
                   {selected.preventive_action ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Recorded preventive action</dt><dd className="break-words">{selected.preventive_action}</dd></div> : null}
                   {selected.resolution_evidence_reference ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Recorded resolution evidence</dt><dd className="break-all">{selected.resolution_evidence_reference}</dd></div> : null}
-                  {selected.resolved_at ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Resolved at</dt><dd>{new Date(selected.resolved_at).toLocaleString()}</dd></div> : null}
-                  {selected.verified_at ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Verified at</dt><dd>{new Date(selected.verified_at).toLocaleString()}</dd></div> : null}
+                  {selected.resolved_at ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Resolved at</dt><dd>{formatLegalDateTime(selected.resolved_at)}</dd></div> : null}
+                  {selected.verified_at ? <div className="min-w-0"><dt className="font-semibold text-[var(--color-mute)]">Verified at</dt><dd>{formatLegalDateTime(selected.verified_at)}</dd></div> : null}
                 </dl>
               ) : null}
             </div>
@@ -3934,7 +3928,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                     <li key={item.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold">{enumLabel(item.action_type)} · {enumLabel(item.action_status)}</span>
-                        <span className="text-[var(--color-mute)]">{new Date(item.recorded_at).toLocaleString()}</span>
+                        <span className="text-[var(--color-mute)]">{formatLegalDateTime(item.recorded_at)}</span>
                       </div>
                       <p className="mt-1 break-words text-sm">{item.details}</p>
                       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[var(--color-mute)]">
@@ -3957,7 +3951,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                     <li key={item.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold">{enumLabel(item.record_type)} · {enumLabel(item.assessment)}</span>
-                        <span className="text-[var(--color-mute)]">{new Date(item.assessed_at).toLocaleString()}</span>
+                        <span className="text-[var(--color-mute)]">{formatLegalDateTime(item.assessed_at)}</span>
                       </div>
                       <p className="mt-1 break-words">Relationship: {item.relationship} · Scan: {item.scan_method}</p>
                       <p className="mt-1 break-all text-[var(--color-mute)]">Evidence: {item.evidence_reference}</p>
@@ -3977,7 +3971,7 @@ function IncidentCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                     <li key={item.id} className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold">{enumLabel(item.recipient_type)} · {enumLabel(item.decision)} (v{item.decision_version})</span>
-                        <span className="text-[var(--color-mute)]">{new Date(item.decided_at).toLocaleString()}</span>
+                        <span className="text-[var(--color-mute)]">{formatLegalDateTime(item.decided_at)}</span>
                       </div>
                       <p className="mt-1 break-words">{item.rationale}</p>
                       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[var(--color-mute)]">
@@ -4367,7 +4361,7 @@ function ObligationCard({ docket, enabled, onChanged }: { docket: IpDocket; enab
           return (
             <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
               <div className="break-words font-semibold">{row.title}</div>
-              <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.obligation_type)} · {codeLabel(row.status)}{row.due_on ? ` · due ${row.due_on}` : ""}</div>
+              <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.obligation_type)} · {codeLabel(row.status)}{row.due_on ? ` · due ${formatLegalDate(row.due_on)}` : ""}</div>
               {enabled && row.status === "open" ? (
                 <div className="mt-3 flex min-w-0 flex-col gap-1">
                   <div className="flex min-w-0 w-full flex-col gap-2 sm:flex-row sm:flex-wrap">

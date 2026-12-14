@@ -516,11 +516,7 @@ function SkeletonGrid() {
 }
 
 function formatDate(iso: string): string {
-  return formatLegalDate(iso, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatLegalDate(iso);
 }
 
 function formatAmount(amountMinor: number, currency: string): string {

@@ -78,29 +78,21 @@ import { useSession } from "@/lib/use-session";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { externalHref } from "@/lib/safe-href";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
-const STAMP = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-const STAMP_SECONDS = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
+function formatStampWithSeconds(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const base = formatLegalDateTime(date);
+  const seconds = String(date.getSeconds()).padStart(2, "0");
+  return `${base}:${seconds}`;
+}
 
 const FIELD_CLASS =
   "mt-1 h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-[var(--color-danger-500)]";
 
 function stamp(value: string | null) {
-  return value ? STAMP.format(new Date(value)) : "Never";
+  return value ? formatLegalDateTime(value) : "Never";
 }
 
 /** A register value as a reader sees it: text as written, empty as "Not shown", lists joined. */
@@ -876,12 +868,12 @@ const SNAPSHOT_FIELD_MAP = {
 } as const;
 
 function snapshotLabel(snapshot: IpRegistrySnapshotSummary) {
-  return `Recorded ${STAMP_SECONDS.format(new Date(snapshot.source_retrieved_at))} from ${sourceHost(snapshot.source_url)}${snapshot.supersedes_snapshot_id ? " (a correction)" : ""}`;
+  return `Recorded ${formatStampWithSeconds(snapshot.source_retrieved_at)} from ${sourceHost(snapshot.source_url)}${snapshot.supersedes_snapshot_id ? " (a correction)" : ""}`;
 }
 
 function correctedEntryLabel(snapshots: IpRegistrySnapshotSummary[], snapshotId: string) {
   const predecessor = snapshots.find((row) => row.id === snapshotId);
-  return predecessor ? `recorded ${STAMP_SECONDS.format(new Date(predecessor.source_retrieved_at))}` : "recorded earlier";
+  return predecessor ? `recorded ${formatStampWithSeconds(predecessor.source_retrieved_at)}` : "recorded earlier";
 }
 
 function registerFieldId(path: string) {

@@ -25,6 +25,7 @@ from caseops_api.core.observability import configure_logging
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.billing_demo import drain_demo_notifications, purge_expired_demo_leads
 from caseops_api.services.hearing_reminders import run_reminder_worker
+from caseops_api.services.matter_workflows import reconcile_all_overdue_tasks
 from caseops_api.services.notification_delivery import drain_notification_delivery_intents
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,24 @@ def run(
         report = {"mode": mode, "status": "failed", "error_class": type(exc).__name__}
 
     report["portfolio_renewal_series"] = renewals
+
+    overdue_tasks: dict[str, object]
+    try:
+        if mode == "dry_run":
+            overdue_tasks = {"mode": "dry_run", "reassigned": 0}
+        else:
+            with SessionFactory() as task_session:
+                overdue_tasks = {
+                    "reassigned": reconcile_all_overdue_tasks(
+                        task_session,
+                        limit=max(limit, 200),
+                    )
+                }
+    except Exception as exc:
+        logger.exception("hearing_reminders_stage_failed stage=overdue_task_reassignment")
+        stage_errors.append("overdue_task_reassignment")
+        overdue_tasks = {"status": "failed", "error_class": type(exc).__name__}
+    report["overdue_task_reassignment"] = overdue_tasks
 
     try:
         if mode == "dry_run":

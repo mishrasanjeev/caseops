@@ -195,7 +195,7 @@ describe("IpOppositionOpponentWorkflow", () => {
       }],
     });
 
-    await waitFor(() => expect(screen.getByLabelText("Counterstatement service date")).toHaveValue("2026-09-03"));
+    await waitFor(() => expect(screen.getByLabelText("Counterstatement service date")).toHaveValue("03-09-2026"));
     fireEvent.click(screen.getByRole("button", { name: "Propose deadline" }));
     await waitFor(() => expect(proposeMock).toHaveBeenCalledOnce());
     expect(proposeMock).toHaveBeenCalledWith(expect.objectContaining({

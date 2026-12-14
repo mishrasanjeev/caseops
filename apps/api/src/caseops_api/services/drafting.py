@@ -36,6 +36,7 @@ import io
 import json
 import logging
 import re
+import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal
@@ -66,7 +67,11 @@ from caseops_api.db.models import (
 )
 from caseops_api.services.ai_money_budget import AiMoneyBudgetError
 from caseops_api.services.audit import record_from_context
-from caseops_api.services.authorities import search_authority_catalog
+from caseops_api.services.authorities import (
+    _pg_embedding_scope_available,
+    embed_queries_cached,
+    search_authority_catalog,
+)
 from caseops_api.services.citations import (
     Claim,
     SourceDoc,
@@ -377,6 +382,16 @@ def create_draft(
         draft_type = DraftType.NOTICE
     elif template_type == "legal_notice_reply":
         draft_type = DraftType.REPLY
+    if facts:
+        # Defensive cap: check payload size BEFORE semantic validation so
+        # oversized requests consistently return 413 Payload Too Large.
+        serialised = json.dumps(facts, ensure_ascii=False)
+        if len(serialised) > 64 * 1024:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Facts payload exceeds 64 KiB.",
+            )
+        facts_json = serialised
     _validate_reference_facts(template_type, facts, matter_id=matter.id)
     semantic_errors = validate_draft_facts_semantics(
         template_type,
@@ -1496,7 +1511,7 @@ def _recorded_matter_fact_lines(matter: Matter, *, lawyer_name: str | None) -> l
         ("Case number", getattr(matter, "case_number", None)),
         ("CNR", getattr(matter, "cnr_number", None)),
         ("Filing number", getattr(matter, "filing_number", None)),
-        ("Filing date", filing_date.isoformat() if filing_date else None),
+        ("Filing date", format_display_date(filing_date, fallback="") if filing_date else None),
         ("Court/forum number", getattr(matter, "court_forum_number", None)),
         ("Responsible lawyer", lawyer_name),
     )
@@ -1820,17 +1835,53 @@ def _retrieve_for_draft(
 
     queries = _retrieval_queries(matter, focus_note, template_type=template_type)
     base_query = queries[0] if queries else ""
+    unique_queries = list(dict.fromkeys(q for q in queries if q and q.strip()))
+
+    # Batch-embed all retrieval queries in ONE provider call when supported
+    # so multi-pack draft generation avoids N sequential embedding round-trips.
+    precomputed_vectors: dict[str, list[float]] = {}
+    if unique_queries:
+        try:
+            from caseops_api.services.embeddings import (
+                build_provider as build_embedding_provider,
+            )
+
+            embedding_provider = build_embedding_provider()
+            embed_fn = getattr(embedding_provider, "embed", None)
+            if callable(embed_fn) and (
+                getattr(embedding_provider, "name", "mock") != "mock"
+                or _pg_embedding_scope_available(
+                    session,
+                    forum_level=None,
+                    court_name=None,
+                    document_type=None,
+                )
+            ):
+                checker = getattr(session, "has_read_only_unlocked_transaction", None)
+                if callable(checker) and checker():
+                    session.rollback()
+                vectors = embed_queries_cached(
+                    embedding_provider,
+                    unique_queries,
+                    input_type="query",
+                )
+                if len(vectors) == len(unique_queries):
+                    precomputed_vectors = dict(zip(unique_queries, vectors, strict=True))
+        except Exception:  # noqa: BLE001
+            precomputed_vectors = {}
 
     seen_ids: list[str] = []
     seen_id_set: set[str] = set()
-    for query in queries:
-        if not query or len(seen_ids) >= overfetch_limit:
-            continue
+    for query in unique_queries:
+        if len(seen_ids) >= overfetch_limit:
+            break
         hits = search_authority_catalog(
             session,
             query=query,
             limit=per_query_limit,
             name_query="" if query in _SEED_PACK_QUERIES else None,
+            skip_rerank=True,
+            precomputed_query_vector=precomputed_vectors.get(query),
         )
         for hit in hits:
             if hit.authority_document_id in seen_id_set:
@@ -1856,13 +1907,14 @@ def _retrieve_for_draft(
         return docs
 
     reranker = build_reranker()
+    rerank_pool = docs[:25]
     cands = [
         RerankerCandidate(
             identifier=doc.id,
             title=doc.title or "",
-            text=(doc.summary or "")[:500],
+            text=(doc.summary or "")[:400],
         )
-        for doc in docs
+        for doc in rerank_pool
     ]
     checker = getattr(session, "has_read_only_unlocked_transaction", None)
     released_for_rerank = False
@@ -1997,6 +2049,10 @@ def _verify_version_citations(
     return surviving, report.verified_count
 
 
+_DRAFT_LLM_TOTAL_BUDGET_SECONDS = 95.0
+_DRAFT_LLM_MIN_RETRY_SECONDS = 20.0
+
+
 def _run_drafting_llm(
     session: Session,
     *,
@@ -2004,7 +2060,20 @@ def _run_drafting_llm(
     messages: list[LLMMessage],
     llm_context: LLMCallContext,
     release_session_before_provider: bool = False,
+    time_budget_seconds: float | None = None,
 ) -> tuple[_LLMDraftResponse, LLMCompletion]:
+    started = time.perf_counter()
+    default_budget = (
+        getattr(llm, "timeout_seconds", _DRAFT_LLM_TOTAL_BUDGET_SECONDS)
+        or _DRAFT_LLM_TOTAL_BUDGET_SECONDS
+    )
+    raw_budget = (
+        time_budget_seconds
+        if time_budget_seconds is not None
+        else float(default_budget)
+    )
+    budget_seconds = min(raw_budget, _DRAFT_LLM_TOTAL_BUDGET_SECONDS)
+
     def invoke() -> tuple[_LLMDraftResponse, LLMCompletion]:
         return generate_structured(
             llm,
@@ -2020,15 +2089,26 @@ def _run_drafting_llm(
     try:
         return invoke()
     except LLMResponseFormatError as exc:
-        logger.warning(
-            "Draft LLM %s returned malformed JSON; retrying once. detail=%s",
-            getattr(llm, "model", "<unknown>"),
-            str(exc)[:300],
-        )
-        try:
-            return invoke()
-        except (LLMProviderError, ValidationError) as retry_exc:
-            failure = retry_exc
+        remaining = budget_seconds - (time.perf_counter() - started)
+        if remaining < _DRAFT_LLM_MIN_RETRY_SECONDS:
+            logger.warning(
+                "Draft LLM %s returned malformed JSON with %.1fs remaining in budget; "
+                "skipping retry to stay within request timeout.",
+                getattr(llm, "model", "<unknown>"),
+                max(0.0, remaining),
+            )
+            failure = exc
+        else:
+            logger.warning(
+                "Draft LLM %s returned malformed JSON; retrying once (%.1fs remaining). detail=%s",
+                getattr(llm, "model", "<unknown>"),
+                remaining,
+                str(exc)[:300],
+            )
+            try:
+                return invoke()
+            except (LLMProviderError, ValidationError) as retry_exc:
+                failure = retry_exc
     except (LLMProviderError, ValidationError) as exc:
         failure = exc
     assert failure is not None
@@ -2462,6 +2542,43 @@ def _apply_court_profile_to_mock_body(
     return "\n".join(header_lines) + body + ("\n" + "\n".join(footer_lines) if footer_lines else "")
 
 
+def _reusable_manifest_authorities(
+    session: Session,
+    draft: Draft,
+) -> list[AuthorityDocument]:
+    """Load previously retrieved authority documents from the draft's latest version manifest."""
+    versions = list(getattr(draft, "versions", None) or [])
+    if not versions:
+        return []
+    current = next(
+        (v for v in versions if v.id == getattr(draft, "current_version_id", None)),
+        None,
+    ) or max(versions, key=lambda v: v.revision)
+    manifest = _load_manifest(getattr(current, "source_manifest_json", None), [])
+    if not isinstance(manifest, list) or not manifest:
+        return []
+    ordered_ids: list[str] = []
+    seen: set[str] = set()
+    for entry in manifest:
+        if not isinstance(entry, dict):
+            continue
+        doc_id = str(entry.get("authority_document_id") or "").strip()
+        if doc_id and doc_id not in seen:
+            seen.add(doc_id)
+            ordered_ids.append(doc_id)
+    if not ordered_ids:
+        return []
+    loaded = list(
+        session.scalars(
+            select(AuthorityDocument)
+            .options(defer(AuthorityDocument.document_text))
+            .where(AuthorityDocument.id.in_(ordered_ids))
+        )
+    )
+    by_id = {doc.id: doc for doc in loaded}
+    return [by_id[doc_id] for doc_id in ordered_ids if doc_id in by_id]
+
+
 def generate_draft_version(
     session: Session,
     *,
@@ -2472,6 +2589,7 @@ def generate_draft_version(
     template_key: str | None = None,
     court_profile_key: str | None = None,
     provider: LLMProvider | None = None,
+    reuse_source_manifest: bool = False,
 ) -> Draft:
     del template_key  # reserved for future template selection
     matter = _load_matter(session, context, matter_id)
@@ -2511,12 +2629,18 @@ def generate_draft_version(
     _validate_reference_facts(
         draft.template_type, _load_manifest(draft.facts_json, {}), matter_id=matter.id,
     )
-    retrieved_docs = _retrieve_for_draft(
-        session,
-        matter,
-        focus_note,
-        template_type=draft.template_type,
+    retrieved_docs = (
+        _reusable_manifest_authorities(session, draft)
+        if reuse_source_manifest
+        else []
     )
+    if not retrieved_docs:
+        retrieved_docs = _retrieve_for_draft(
+            session,
+            matter,
+            focus_note,
+            template_type=draft.template_type,
+        )
 
     # BAAD-001 slice 3 (Sprint P5): build bench strategy context for
     # appeal drafts. Pure-read service; tenancy enforced via
@@ -2848,6 +2972,7 @@ def update_draft_court_profile(
             focus_note=focus_note,
             court_profile_key=cleaned_key or "",
             provider=provider,
+            reuse_source_manifest=True,
         )
     return draft
 

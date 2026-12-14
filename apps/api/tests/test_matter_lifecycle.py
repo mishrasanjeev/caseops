@@ -41,6 +41,7 @@ from caseops_api.services.matters import (
     _matter_lock_statement,
     _matter_record,
 )
+from caseops_api.services.tenant_time import company_today
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 
@@ -444,7 +445,7 @@ def test_dispose_atomically_clears_operational_state_and_blocks_new_work(
     company_id = str(boot["company"]["id"])
     matter = _create_matter(client, token, code="LIFE-SIDE")
     future = "2099-01-15"
-    today = date.today().isoformat()
+    today = company_today(None).isoformat()
 
     task_response = client.post(
         f"/api/matters/{matter['id']}/tasks",

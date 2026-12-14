@@ -57,6 +57,7 @@ from caseops_api.schemas.phone_channels import (
     PhoneVerificationStartRequest,
 )
 from caseops_api.services.audit import record_audit, record_from_context
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.durable_workflows import redact_identifier
 from caseops_api.services.paid_provider_safety import (
     assert_paid_provider_call_allowed,
@@ -735,7 +736,7 @@ def template_for_intent(
                 when = hearing.session_label or "time not fixed"
             return "hearing_reminder", (
                 _short(reference, "CaseOps"),
-                hearing.hearing_on.strftime("%d %b %Y"),
+                format_display_date(hearing.hearing_on),
                 _short(when, "time not fixed"),
                 _short(hearing.forum_name, "court"),
             )

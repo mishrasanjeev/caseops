@@ -46,8 +46,8 @@ import {
   type OfficialSearchQuery,
 } from "@/lib/ip/official-search";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
+import { formatLegalDateTime } from "@/lib/dates";
 
-const STAMP = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" });
 const IMPORTS_KEY = ["ip-official-search-imports"];
 
 const PARSE_STATUS: Record<IpOfficialSearchImport["parse_status"], { label: string; tone: "success" | "warning" | "neutral" }> = {
@@ -326,7 +326,7 @@ function ImportItem({ record, canLink, canWrite }: { record: IpOfficialSearchImp
             </ExternalSourceLink>
           </dd>
           <dt>Uploaded</dt>
-          <dd>{STAMP.format(new Date(record.uploaded_at))}{record.uploaded_by_label ? ` by ${record.uploaded_by_label}` : ""}</dd>
+          <dd>{formatLegalDateTime(record.uploaded_at)}{record.uploaded_by_label ? ` by ${record.uploaded_by_label}` : ""}</dd>
           <dt>File</dt>
           <dd className="min-w-0 break-all">{record.original_filename} ({record.content_kind.toUpperCase()}, {Math.ceil(record.byte_size / 1024)} KB)</dd>
           <dt>SHA-256</dt>

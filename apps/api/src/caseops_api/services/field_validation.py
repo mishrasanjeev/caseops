@@ -379,6 +379,30 @@ def validate_team_slug(value: str) -> str:
     return cleaned
 
 
+def validate_workspace_slug(value: str) -> str:
+    """Workspace address: no whitespace, 2-80 chars, lowercase letters/digits/single hyphens."""
+
+    if not value:
+        raise ValueError("Workspace address is required.")
+    if any(ch.isspace() for ch in value):
+        raise ValueError("Workspace address cannot contain spaces or whitespace.")
+    if len(value) < 2 or len(value) > 80:
+        raise ValueError("Workspace address must be between 2 and 80 characters.")
+    if value != value.lower():
+        raise ValueError(
+            "Workspace address must contain only lowercase letters, digits, and single hyphens."
+        )
+    if value.startswith("-") or value.endswith("-") or "--" in value:
+        raise ValueError(
+            "Workspace address cannot start or end with a hyphen or contain consecutive hyphens."
+        )
+    if not _TEAM_SLUG_RE.match(value):
+        raise ValueError(
+            "Workspace address must contain only lowercase letters, digits, and single hyphens."
+        )
+    return value
+
+
 def validate_strategy_title(value: str) -> str:
     """Strategy Plan title (BUG-041): >=8 chars, meaningful text, permitted punctuation."""
 

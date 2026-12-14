@@ -70,7 +70,7 @@ describe("Sourced patent party workspace", () => {
     expect(within(form).getByLabelText("Party name")).toHaveValue(party.fact.name);
     expect(within(form).getByLabelText("Address lines")).toHaveValue("Original street\nUnit 2");
     expect(within(form).getByLabelText("Country code")).toHaveValue("IN");
-    expect(within(form).getByLabelText("Effective from")).toHaveValue("2026-09-01");
+    expect(within(form).getByLabelText("Effective from")).toHaveValue("01-09-2026");
     expect(within(form).getByLabelText("Party source version")).toHaveValue(source.document_version_id);
     expect(mocks.create).not.toHaveBeenCalled();
   });

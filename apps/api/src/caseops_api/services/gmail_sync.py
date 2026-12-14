@@ -12,14 +12,17 @@ import hashlib
 import html
 import json
 import logging
+import os
 import re
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from io import BytesIO
-from typing import Any, Protocol
+from pathlib import Path
+from typing import Any, Literal, Protocol
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -91,6 +94,7 @@ from caseops_api.services.calendar_sync import (
     _encrypt_secret,
     _encrypt_token_payload,
 )
+from caseops_api.services.display_dates import format_display_datetime
 from caseops_api.services.durable_workflows import redact_identifier
 from caseops_api.services.google_workspace import (
     GoogleWorkspaceTokenRefreshError,
@@ -1727,6 +1731,92 @@ def _extract_gmail_bodies(part: dict[str, Any]) -> tuple[str | None, str | None]
     return plain_text, sanitized_html
 
 
+_MAILBOX_SAFE_INLINE_MEDIA_TYPES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".txt": "text/plain; charset=utf-8",
+    ".csv": "text/plain; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+}
+
+
+def _classify_mailbox_preview_kind(
+    name: str,
+    mime_type: str | None,
+) -> tuple[Literal["pdf", "docx", "image", "text", "unsupported"], bool]:
+    mime = (mime_type or "").split(";", 1)[0].strip().lower()
+    suffix = Path(name or "").suffix.lower()
+    if mime == "application/pdf" or suffix == ".pdf":
+        return "pdf", True
+    if (
+        mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        or suffix == ".docx"
+    ):
+        return "docx", True
+    if mime in {"image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"} or suffix in {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".bmp",
+    }:
+        return "image", True
+    if mime in {"text/plain", "text/csv", "text/markdown"} or suffix in {".txt", ".csv", ".md"}:
+        return "text", True
+    return "unsupported", False
+
+
+def _safe_mailbox_media_type(name: str, mime_type: str | None) -> str:
+    mime = (mime_type or "").split(";", 1)[0].strip().lower()
+    suffix = Path(name or "").suffix.lower()
+    if mime in {
+        "application/pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "image/bmp",
+    }:
+        return mime
+    if mime in {"text/plain", "text/csv", "text/markdown"}:
+        return "text/plain; charset=utf-8"
+    return _MAILBOX_SAFE_INLINE_MEDIA_TYPES.get(suffix, "application/octet-stream")
+
+
+def _safe_mailbox_download_filename(name: str | None) -> str:
+    cleaned = re.sub(r'[\x00-\x1f\x7f\r\n"/\\]+', "_", (name or "").strip())
+    return cleaned[:200] or "attachment"
+
+
+def _scan_ephemeral_mailbox_bytes(content: bytes, *, filename: str) -> None:
+    from caseops_api.services.virus_scan import reject_if_infected
+
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix="caseops-mailbox-preview-",
+            delete=False,
+        ) as handle:
+            tmp_path = handle.name
+            handle.write(content)
+            handle.flush()
+        reject_if_infected(tmp_path, filename=filename)
+    finally:
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 def preview_message_import(
     session: Session,
     *,
@@ -1751,14 +1841,63 @@ def preview_message_import(
             .order_by(MailboxAttachmentCandidate.created_at.asc())
         )
     )
-    attachments: list[MailboxMessagePreviewAttachment] = [
-        MailboxMessagePreviewAttachment(
+    imported_ids = [
+        candidate.imported_attachment_id
+        for candidate in stored_candidates
+        if candidate.imported_attachment_id
+    ]
+    available_imported_ids: set[str] = (
+        set(
+            session.scalars(
+                select(MatterAttachment.id)
+                .join(Matter, Matter.id == MatterAttachment.matter_id)
+                .where(
+                    Matter.company_id == context.company.id,
+                    MatterAttachment.id.in_(imported_ids),
+                )
+            )
+        )
+        if imported_ids
+        else set()
+    )
+    provider = _gmail_provider(session, context=context)
+    can_fetch_live = (
+        connection.provider == MailboxProvider.GMAIL
+        and connection.status == MailboxConnectionStatus.CONNECTED
+        and bool(connection.encrypted_token_ref)
+        and hasattr(provider, "fetch_message_full")
+        and (_gmail_provider_override is not None or provider.configured)
+    )
+
+    def _build_stored_attachment(
+        candidate: MailboxAttachmentCandidate,
+    ) -> MailboxMessagePreviewAttachment:
+        filename = candidate.filename or "attachment"
+        preview_kind, preview_supported = _classify_mailbox_preview_kind(
+            filename,
+            candidate.content_type,
+        )
+        has_imported = bool(
+            candidate.imported_attachment_id
+            and candidate.imported_attachment_id in available_imported_ids
+        )
+        downloadable = has_imported or bool(
+            can_fetch_live and candidate.encrypted_provider_attachment_ref
+        )
+        return MailboxMessagePreviewAttachment(
             id=candidate.id,
-            filename=candidate.filename or "attachment",
+            attachment_key=candidate.provider_attachment_ref_hash,
+            filename=filename,
             content_type=candidate.content_type,
             size_bytes=candidate.size_bytes,
             status=candidate.status,  # type: ignore[arg-type]
+            downloadable=downloadable,
+            preview_kind=preview_kind,
+            preview_supported=preview_supported,
         )
+
+    attachments: list[MailboxMessagePreviewAttachment] = [
+        _build_stored_attachment(candidate)
         for candidate in stored_candidates
         if (candidate.filename or "").strip()
     ]
@@ -1773,14 +1912,6 @@ def preview_message_import(
     live_content_loaded = False
     fallback_reason: str | None = None
 
-    provider = _gmail_provider(session, context=context)
-    can_fetch_live = (
-        connection.provider == MailboxProvider.GMAIL
-        and connection.status == MailboxConnectionStatus.CONNECTED
-        and bool(connection.encrypted_token_ref)
-        and hasattr(provider, "fetch_message_full")
-        and (_gmail_provider_override is not None or provider.configured)
-    )
     if can_fetch_live:
         try:
             _, full_payload = _gmail_call_with_refresh(
@@ -1809,27 +1940,37 @@ def preview_message_import(
                     body_html = live_html
                     live_content_loaded = True
                 live_attachments = _iter_attachment_metadata(payload_root)
-                candidate_by_provider_id = {
-                    c.provider_attachment_id: c for c in stored_candidates
+                candidate_by_hash = {
+                    c.provider_attachment_ref_hash: c for c in stored_candidates
                 }
-                attachments = [
-                    MailboxMessagePreviewAttachment(
-                        id=(
-                            candidate_by_provider_id[item.attachment_id].id
-                            if item.attachment_id in candidate_by_provider_id
-                            else None
-                        ),
-                        filename=item.filename or "attachment",
-                        content_type=item.content_type,
-                        size_bytes=item.size_bytes,
-                        status=(
-                            candidate_by_provider_id[item.attachment_id].status  # type: ignore[arg-type]
-                            if item.attachment_id in candidate_by_provider_id
-                            else None
-                        ),
-                    )
-                    for item in live_attachments
-                ]
+                if live_attachments:
+                    live_rows: list[MailboxMessagePreviewAttachment] = []
+                    for item in live_attachments:
+                        att_hash = _hash(item.attachment_id) or ""
+                        matched_candidate = candidate_by_hash.get(att_hash)
+                        filename = item.filename or "attachment"
+                        preview_kind, preview_supported = _classify_mailbox_preview_kind(
+                            filename,
+                            item.content_type,
+                        )
+                        live_rows.append(
+                            MailboxMessagePreviewAttachment(
+                                id=matched_candidate.id if matched_candidate is not None else None,
+                                attachment_key=att_hash,
+                                filename=filename,
+                                content_type=item.content_type,
+                                size_bytes=item.size_bytes,
+                                status=(
+                                    matched_candidate.status  # type: ignore[arg-type]
+                                    if matched_candidate is not None
+                                    else None
+                                ),
+                                downloadable=bool(att_hash),
+                                preview_kind=preview_kind,
+                                preview_supported=preview_supported,
+                            )
+                        )
+                    attachments = live_rows
         except (GmailProviderError, GoogleWorkspaceTokenRefreshError, Exception) as exc:
             logger.info(
                 "mailbox.preview.live_fallback message_id=%s err=%s",
@@ -1885,6 +2026,285 @@ def preview_message_import(
         live_content_loaded=live_content_loaded,
         fallback_reason=fallback_reason,
     )
+
+
+def fetch_mailbox_message_attachment_content(
+    session: Session,
+    *,
+    context: SessionContext,
+    message_id: str,
+    attachment_key: str,
+    download: bool = False,
+) -> tuple[bytes, str, str]:
+    """Stream authorized mailbox attachment bytes ephemerally without importing (UDAY-01).
+
+    Never persists raw attachment bytes and never mutates the message import or
+    attachment candidate's status or matter linkage.
+    """
+
+    from caseops_api.services.document_storage import resolve_storage_path
+    from caseops_api.services.file_security import DEFAULT_MAX_BYTES
+
+    normalized_key = (attachment_key or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", normalized_key):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Mailbox attachment not found.",
+        )
+
+    row = _load_message_import_for_review(session, context=context, import_id=message_id)
+    connection = row.connection
+    max_size = min(get_settings().max_attachment_size_bytes, DEFAULT_MAX_BYTES)
+    if max_size <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Attachment size limit is not configured.",
+        )
+
+    candidate = session.scalar(
+        select(MailboxAttachmentCandidate).where(
+            MailboxAttachmentCandidate.company_id == context.company.id,
+            MailboxAttachmentCandidate.message_import_id == row.id,
+            MailboxAttachmentCandidate.provider_attachment_ref_hash == normalized_key,
+        )
+    )
+    audit_action = (
+        "mailbox.attachment_downloaded" if download else "mailbox.attachment_previewed"
+    )
+
+    # (1) Already imported into a MatterAttachment: serve from governed storage
+    # after re-checking tenant + matter access.
+    if candidate is not None and candidate.imported_attachment_id:
+        attachment = session.scalar(
+            select(MatterAttachment)
+            .join(Matter, Matter.id == MatterAttachment.matter_id)
+            .where(
+                MatterAttachment.id == candidate.imported_attachment_id,
+                Matter.company_id == context.company.id,
+            )
+        )
+        if attachment is not None:
+            matter = session.get(Matter, attachment.matter_id)
+            if matter is None or matter.company_id != context.company.id:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Mailbox attachment not found.",
+                )
+            assert_access(session, context=context, matter=matter)
+            storage_key = attachment.storage_key
+            att_filename = _safe_mailbox_download_filename(
+                attachment.original_filename or candidate.filename
+            )
+            att_media_type = _safe_mailbox_media_type(
+                att_filename,
+                attachment.content_type or candidate.content_type,
+            )
+            matter_id_value = matter.id
+            row_id = row.id
+            session.rollback()
+            storage_path = resolve_storage_path(storage_key)
+            if not storage_path.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Imported attachment file is no longer available on disk.",
+                )
+            if storage_path.stat().st_size > max_size:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail="Attachment exceeds maximum preview/download size.",
+                )
+            content = storage_path.read_bytes()
+            if len(content) > max_size:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail="Attachment exceeds maximum preview/download size.",
+                )
+            _scan_ephemeral_mailbox_bytes(content, filename=att_filename)
+            record_from_context(
+                session,
+                context,
+                action=audit_action,
+                target_type="mailbox_message_import",
+                target_id=row_id,
+                matter_id=matter_id_value,
+                metadata={
+                    "source": "imported_attachment",
+                    "attachment_key": normalized_key,
+                    "size_bytes": len(content),
+                    "download": bool(download),
+                },
+            )
+            session.commit()
+            return content, att_media_type, att_filename
+
+    # (4) Disconnected Gmail or non-Gmail provider without an imported attachment.
+    if connection.provider != MailboxProvider.GMAIL:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Direct attachment preview is unavailable for this provider "
+                "until the attachment is imported."
+            ),
+        )
+    if (
+        connection.status != MailboxConnectionStatus.CONNECTED
+        or not connection.encrypted_token_ref
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Reconnect Gmail to preview or download attachments that are not yet imported.",
+        )
+
+    runtime = _gmail_runtime_config(session, context=context)
+    provider = _gmail_provider_override or GoogleGmailProvider(runtime)
+    if _gmail_provider_override is None and (not runtime.configured or not provider.configured):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Gmail OAuth is not configured for live attachment preview.",
+        )
+
+    row_id = row.id
+    linked_matter_id = row.matter_id
+    provider_message_id = row.provider_message_id
+    connection_id = connection.id
+    token_payload = _decrypt_token_payload(connection.encrypted_token_ref)
+    original_token = dict(token_payload)
+    candidate_provider_attachment_id = (
+        _decrypt_secret_safe(candidate.encrypted_provider_attachment_ref)
+        if (candidate is not None and candidate.encrypted_provider_attachment_ref)
+        else None
+    )
+    candidate_filename = candidate.filename if candidate is not None else None
+    candidate_content_type = candidate.content_type if candidate is not None else None
+    candidate_size_bytes = candidate.size_bytes if candidate is not None else None
+    if candidate_size_bytes is not None and candidate_size_bytes > max_size:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Attachment exceeds maximum preview/download size.",
+        )
+
+    # Release the read-only DB transaction before calling Gmail HTTP.
+    session.rollback()
+
+    def _call_provider(op_fn: Callable[[dict[str, Any]], Any]) -> Any:
+        try:
+            return op_fn(token_payload)
+        except GmailProviderError as exc:
+            if exc.status_code != 401:
+                raise
+            refreshed = _refresh_attachment_access_token(
+                runtime=runtime,
+                token_payload=token_payload,
+            )
+            token_payload.update(refreshed)
+            try:
+                return op_fn(token_payload)
+            except GmailProviderError as retry_exc:
+                if retry_exc.status_code == 401:
+                    raise GoogleWorkspaceTokenRefreshError(
+                        "Gmail authorization could not be renewed. Reconnect this account.",
+                        reauthorization_required=True,
+                    ) from retry_exc
+                raise
+
+    try:
+        if candidate_provider_attachment_id:
+            # (2) Connected Gmail with candidate encrypted_provider_attachment_ref.
+            source = "ephemeral_candidate"
+            raw_filename = candidate_filename or "attachment"
+            raw_content_type = candidate_content_type
+            content = _call_provider(
+                lambda tok: provider.fetch_attachment(
+                    token_payload=tok,
+                    message_id=provider_message_id,
+                    attachment_id=candidate_provider_attachment_id,
+                )
+            )
+        else:
+            # (3) Connected Gmail unmatched message: resolve attachment by hash via full fetch.
+            if not hasattr(provider, "fetch_message_full"):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Live Gmail attachment fetch is unavailable for this provider.",
+                )
+            source = "ephemeral_live_message"
+            full_payload = _call_provider(
+                lambda tok: provider.fetch_message_full(  # type: ignore[attr-defined]
+                    token_payload=tok,
+                    message_id=provider_message_id,
+                )
+            )
+            payload_root = (
+                full_payload.get("payload") if isinstance(full_payload, dict) else None
+            ) or {}
+            live_attachments = _iter_attachment_metadata(payload_root)
+            matched_item = next(
+                (
+                    item
+                    for item in live_attachments
+                    if _hash(item.attachment_id) == normalized_key
+                ),
+                None,
+            )
+            if matched_item is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Mailbox attachment not found.",
+                )
+            if matched_item.size_bytes is not None and matched_item.size_bytes > max_size:
+                raise HTTPException(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail="Attachment exceeds maximum preview/download size.",
+                )
+            raw_filename = matched_item.filename or "attachment"
+            raw_content_type = matched_item.content_type
+            content = _call_provider(
+                lambda tok: provider.fetch_attachment(
+                    token_payload=tok,
+                    message_id=provider_message_id,
+                    attachment_id=matched_item.attachment_id,
+                )
+            )
+    except GoogleWorkspaceTokenRefreshError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except GmailProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_safe_error(exc),
+        ) from exc
+
+    if len(content) > max_size:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Attachment exceeds maximum preview/download size.",
+        )
+
+    filename = _safe_mailbox_download_filename(raw_filename)
+    media_type = _safe_mailbox_media_type(filename, raw_content_type)
+    _scan_ephemeral_mailbox_bytes(content, filename=filename)
+
+    if token_payload != original_token:
+        conn_to_update = session.get(UserMailboxConnection, connection_id)
+        if conn_to_update is not None and conn_to_update.company_id == context.company.id:
+            conn_to_update.encrypted_token_ref = _encrypt_token_payload(token_payload)
+            session.add(conn_to_update)
+
+    record_from_context(
+        session,
+        context,
+        action=audit_action,
+        target_type="mailbox_message_import",
+        target_id=row_id,
+        matter_id=linked_matter_id,
+        metadata={
+            "source": source,
+            "attachment_key": normalized_key,
+            "size_bytes": len(content),
+            "download": bool(download),
+        },
+    )
+    session.commit()
+    return content, media_type, filename
 
 
 def _matter_for_review(
@@ -2083,7 +2503,7 @@ def _default_note_body(row: MailboxMessageImport) -> str:
     if row.sender_name:
         lines.append(f"Sender: {row.sender_name}")
     if row.occurred_at:
-        lines.append(f"Date: {row.occurred_at.isoformat()}")
+        lines.append(f"Date: {format_display_datetime(row.occurred_at)}")
     snippet = _snippet_text(row)
     if snippet:
         lines.append("")
@@ -2974,6 +3394,7 @@ __all__ = [
     "GmailAttachmentMetadata",
     "GmailMessageMetadata",
     "complete_gmail_connection",
+    "fetch_mailbox_message_attachment_content",
     "import_recent_gmail_messages",
     "ingest_gmail_webhook",
     "list_attachment_candidates",

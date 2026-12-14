@@ -48,6 +48,7 @@ from caseops_api.schemas.shared_work import (
     IpSharedTaskCreateRequest,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.domain_outbox import enqueue_domain_event
 from caseops_api.services.ip_lifecycle import (
     TERMINAL_APPLICATION_PHASES,
@@ -1485,7 +1486,7 @@ def create_watch_handoff(
         return _evidence_responses(session, context=locked, handoffs=[existing])[2][0]
     evidence_note = (
         f"Watch hit {hit.id}; journal {publication.journal_number} dated "
-        f"{publication.journal_date.isoformat()}; source {publication.source_url}; "
+        f"{format_display_date(publication.journal_date)}; source {publication.source_url}; "
         f"review decision: {hit.disposition} - {hit.disposition_reason}."
     )
     target_type: str

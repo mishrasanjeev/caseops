@@ -3,7 +3,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator
+
+from caseops_api.services.field_validation import (
+    validate_person_or_org_name,
+    validate_workspace_slug,
+)
 
 CompanyTypeLiteral = Literal["law_firm", "corporate_legal", "solo"]
 MembershipRoleLiteral = Literal[
@@ -17,11 +22,42 @@ AssignableRoleLiteral = Literal["admin", "partner", "member", "paralegal", "view
 
 class BootstrapCompanyRequest(BaseModel):
     company_name: str = Field(min_length=2, max_length=255)
-    company_slug: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9-]+$")
+    company_slug: str = Field(min_length=2, max_length=80)
     company_type: CompanyTypeLiteral
     owner_full_name: str = Field(min_length=2, max_length=255)
     owner_email: EmailStr
     owner_password: str = Field(min_length=12, max_length=128)
+
+    @field_validator("company_name")
+    @classmethod
+    def check_company_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Firm / organisation name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("company_slug")
+    @classmethod
+    def check_company_slug(cls, value: str) -> str:
+        return validate_workspace_slug(value)
+
+    @field_validator("owner_full_name")
+    @classmethod
+    def check_owner_full_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Full name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
 
 
 class CompanyUserCreateRequest(BaseModel):
@@ -29,6 +65,19 @@ class CompanyUserCreateRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)
     role: AssignableRoleLiteral = "member"
+
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Full name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
 
 
 class CompanyUserUpdateRequest(BaseModel):
@@ -83,3 +132,29 @@ class CompanyProfileUpdateRequest(BaseModel):
     timezone: str | None = Field(default=None, min_length=2, max_length=64)
     website_url: HttpUrl | None = None
     practice_summary: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_person_or_org_name(
+            value,
+            field_label="Firm / organisation name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("billing_contact_name")
+    @classmethod
+    def check_billing_contact_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_person_or_org_name(
+            value,
+            field_label="Billing contact name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )

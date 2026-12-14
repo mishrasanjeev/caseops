@@ -430,11 +430,11 @@ for (const width of [1280, 393]) {
     expect(nativePreview.rows[0].normalized.class_numbers).toEqual([9, 36]);
     expect(nativePreview.rows[0].created_docket_id).toBeNull();
     await expect(page.getByRole("heading", { name: `Review ${nativeName}`, exact: true })).toBeVisible();
-    await expect(page.getByText("2035-03-31", { exact: true })).toBeVisible();
+    await expect(page.getByText("31-03-2035", { exact: true })).toBeVisible();
     await page.reload();
     await page.getByRole("button", { name: new RegExp(nativeName.replace(".xlsx", "\\.xlsx")) }).click();
     await expect(page.getByRole("heading", { name: `Review ${nativeName}`, exact: true })).toBeVisible();
-    await expect(page.getByText("2035-03-31", { exact: true })).toBeVisible();
+    await expect(page.getByText("31-03-2035", { exact: true })).toBeVisible();
     const retainedNative = await request.get(`${api.origin}/api/ip/imports/${nativePreview.job.id}`, { headers });
     expect(retainedNative.status()).toBe(200);
     expect((await retainedNative.json()).rows).toEqual(nativePreview.rows);
@@ -476,7 +476,7 @@ for (const width of [1280, 393]) {
     await expect(page.getByRole("link", { name: nativeMark, exact: true })).toBeVisible();
     const nativePortfolioRow = (width >= 768 ? page.getByRole("row") : page.getByRole("article"))
       .filter({ has: page.getByRole("link", { name: nativeMark, exact: true }) });
-    await expect(nativePortfolioRow.getByText("2035-03-31", { exact: true })).toBeVisible();
+    await expect(nativePortfolioRow.getByText("31-03-2035", { exact: true }).first()).toBeVisible();
     await page.goto(`${web.origin}/app/ip/portfolio/imports`);
     await page.getByLabel("CSV or XLSX file").setInputFiles({
       name: `ip13-native-separate-${run}.xlsx`,
@@ -688,9 +688,10 @@ for (const width of [1280, 393]) {
       await expect(row.getByRole("link", { name: mark, exact: true }))
         .toHaveAttribute("href", `/app/ip?docket=${saved.rows[index].created_docket_id}`);
     }
+    const toDmy = (iso: string) => iso.split("-").reverse().join("-");
     const sourceRow = (width >= 768 ? page.getByRole("row") : page.getByRole("article"))
       .filter({ has: page.getByText(number, { exact: true }) });
-    await expect(sourceRow.getByText(due, { exact: true })).toBeVisible();
+    await expect(sourceRow.getByText(toDmy(due), { exact: true }).first()).toBeVisible();
     await expect(sourceRow.getByText("Alert: queued", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await sourceRow.getByRole("link", { name: mark, exact: true }).click();
@@ -708,7 +709,7 @@ for (const width of [1280, 393]) {
       await importedRow.getByRole("button", { name: "Edit source renewal date", exact: true }).click();
       const editor = page.getByRole("dialog", { name: "Correct source renewal date" });
       await expect(editor).toBeVisible();
-      await expect(editor.getByLabel("Renewal due date")).toHaveValue(nextDue ? due : correctedDue);
+      await expect(editor.getByLabel("Renewal due date")).toHaveValue(toDmy(nextDue ? due : correctedDue));
       if (nextDue) await editor.getByLabel("Renewal due date").fill(nextDue);
       else await editor.getByRole("button", { name: "Clear date", exact: true }).click();
       await editor.getByLabel("Correction reason").fill(nextDue ? "Synthetic source date correction" : "Synthetic source date withdrawn");
@@ -731,15 +732,15 @@ for (const width of [1280, 393]) {
       await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
       await expect(sourceRow).toBeVisible();
       if (nextDue) {
-        await expect(sourceRow.getByText(nextDue, { exact: true })).toBeVisible();
-        await expect(sourceRow.getByText(due, { exact: true })).toHaveCount(0);
+        await expect(sourceRow.getByText(toDmy(nextDue), { exact: true }).first()).toBeVisible();
+        await expect(sourceRow.getByText(toDmy(due), { exact: true })).toHaveCount(0);
         await expect(sourceRow.getByText("Alert: queued", { exact: true })).toBeVisible();
         await page.reload();
         await page.getByPlaceholder("Mark, application number, opposition number").fill(number);
         await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
-        await expect(sourceRow.getByText(nextDue, { exact: true })).toBeVisible();
+        await expect(sourceRow.getByText(toDmy(nextDue), { exact: true }).first()).toBeVisible();
       } else {
-        await expect(sourceRow.getByText(correctedDue, { exact: true })).toHaveCount(0);
+        await expect(sourceRow.getByText(toDmy(correctedDue), { exact: true })).toHaveCount(0);
         await expect(sourceRow.getByText("Alert: queued", { exact: true })).toHaveCount(0);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -789,7 +790,7 @@ for (const width of [1280, 393]) {
     expect(deliveredBody).toContain(`${mark}; application ${number}; classes 9, 36, 42;`);
     expect(deliveredBody).toContain("Source Owner One");
     expect(deliveredBody).toContain("Source Owner Two");
-    expect(deliveredBody).toContain(`Source renewal date ${tomorrow} (not a verified legal deadline).`);
+    expect(deliveredBody).toContain(`Source renewal date ${toDmy(tomorrow)} (not a verified legal deadline).`);
     expect(typeof deliveryIntent.scheduled_for).toBe("string");
     const scheduledAt = new Date(deliveryIntent.scheduled_for!);
     expect(Number.isFinite(scheduledAt.getTime())).toBe(true);
@@ -805,7 +806,7 @@ for (const width of [1280, 393]) {
     await page.goto(`${web.origin}/app/ip/portfolio`);
     await page.getByPlaceholder("Mark, application number, opposition number").fill(number);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
-    await expect(sourceRow.getByText(tomorrow, { exact: true })).toBeVisible();
+    await expect(sourceRow.getByText(toDmy(tomorrow), { exact: true }).first()).toBeVisible();
     await expect(sourceRow.getByText("Alert: delivered", { exact: true })).toBeVisible();
     await sourceRow.locator("summary").filter({ hasText: /^Renewal alert$/ }).click();
     await expect(sourceRow.getByTestId(`ip-source-renewal-alert-${docketId}`)).toHaveText(deliveredBody);
@@ -841,7 +842,7 @@ for (const width of [1280, 393]) {
     await page.goto(`${web.origin}/app/ip/portfolio`);
     await page.getByPlaceholder("Mark, application number, opposition number").fill(number);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
-    await expect(sourceRow.getByText(due, { exact: true })).toHaveCount(0);
+    await expect(sourceRow.getByText(toDmy(due), { exact: true })).toHaveCount(0);
     await expect(sourceRow.getByText("Alert: queued", { exact: true })).toHaveCount(0);
     await expect(sourceRow.getByTestId(`ip-source-renewal-alert-${docketId}`)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);

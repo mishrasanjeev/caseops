@@ -45,6 +45,7 @@ from caseops_api.services.llm_types import (
     LLMCompletion,
     LLMDailyCapReachedError,
     LLMMessage,
+    LLMModelNotFoundError,
     LLMProvider,
     LLMProviderError,
     LLMQuotaExhaustedError,
@@ -1212,13 +1213,57 @@ class OpenAIProvider:
                 ) from exc
         return wire_bytes
 
+    def _with_model(self, model: str) -> OpenAIProvider:
+        clone = object.__new__(OpenAIProvider)
+        clone._deadline = getattr(self, "_deadline", None)
+        clone._client = self._client
+        clone._openai = self._openai
+        clone.model = model
+        clone.timeout_seconds = getattr(self, "timeout_seconds", 60.0)
+        clone._budget_retry_count = getattr(self, "_budget_retry_count", 2)
+        return clone
+
+    def _fallback_default_model(self) -> str | None:
+        settings = get_settings()
+        default_model = (getattr(settings, "llm_model", "") or "").strip()
+        model_name = getattr(self, "model", None)
+        if (
+            not default_model
+            or default_model == model_name
+            or default_model.startswith("caseops-mock")
+        ):
+            return None
+        return default_model
+
     def _raise_call_error(self, exc: Exception) -> NoReturn:
+        model_name = getattr(self, "model", None)
+        status_code = getattr(exc, "status_code", None)
         body = getattr(exc, "body", None)
         error = body.get("error", body) if isinstance(body, dict) else None
         error_code = error.get("code") if isinstance(error, dict) else None
+        error_type = (
+            error.get("type")
+            if isinstance(error, dict) and error.get("type")
+            else type(exc).__name__
+        )
+        logger.warning(
+            "openai call failed: model=%s status_code=%s error_code=%s error_type=%s",
+            model_name,
+            status_code,
+            error_code,
+            error_type,
+        )
         if _is_quota_exhausted(exc) or error_code in _QUOTA_EXHAUSTED_MARKERS:
             raise LLMQuotaExhaustedError(
                 "OpenAI quota exhausted. Check the provider billing account.",
+            ) from None
+        if status_code == 404 or error_code in {"model_not_found", "deprecated_endpoint"}:
+            raise _categorized(
+                LLMModelNotFoundError(
+                    f"OpenAI model {model_name!r} is unavailable or has been retired."
+                ),
+                "model_not_found",
+                status_code,
             ) from None
         import httpx
 
@@ -1232,7 +1277,7 @@ class OpenAIProvider:
                 exc, (TimeoutError, ConnectionError, httpx.TimeoutException, httpx.NetworkError)
             )
             or isinstance(exc, network_types)
-            or getattr(exc, "status_code", None) in {408, 429, 500, 502, 503, 504}
+            or status_code in {408, 429, 500, 502, 503, 504}
         ):
             raise LLMTransientProviderError(
                 "OpenAI is temporarily unavailable or the request timed out."
@@ -1240,6 +1285,35 @@ class OpenAIProvider:
         raise LLMProviderError("OpenAI call failed. Check provider configuration.") from None
 
     def generate(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float = 0.2,
+        max_tokens: int = 1024,
+    ) -> LLMCompletion:
+        try:
+            return self._generate_once(
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        except LLMModelNotFoundError:
+            fallback_model = self._fallback_default_model()
+            if not fallback_model:
+                raise
+            provider_time_remaining(getattr(self, "_deadline", None))
+            logger.warning(
+                "openai model %s returned not found; retrying once with default model %s",
+                self.model,
+                fallback_model,
+            )
+            return self._with_model(fallback_model)._generate_once(
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+
+    def _generate_once(
         self,
         messages: list[LLMMessage],
         *,
@@ -1321,6 +1395,38 @@ class OpenAIProvider:
         audit path below, so prose or truncated JSON can never masquerade as a
         provider outage.
         """
+        try:
+            return self._generate_structured_once(
+                messages,
+                schema=schema,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        except LLMModelNotFoundError:
+            fallback_model = self._fallback_default_model()
+            if not fallback_model:
+                raise
+            provider_time_remaining(getattr(self, "_deadline", None))
+            logger.warning(
+                "openai model %s returned not found; retrying once with default model %s",
+                self.model,
+                fallback_model,
+            )
+            return self._with_model(fallback_model)._generate_structured_once(
+                messages,
+                schema=schema,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+
+    def _generate_structured_once[T: BaseModel](
+        self,
+        messages: list[LLMMessage],
+        *,
+        schema: type[T],
+        temperature: float = 0.2,
+        max_tokens: int = 1024,
+    ) -> LLMCompletion:
 
         provider_time_remaining(getattr(self, "_deadline", None))
         kwargs = self._request_kwargs(
@@ -2649,6 +2755,7 @@ __all__ = [
     "LLMCallContext",
     "LLMCompletion",
     "LLMMessage",
+    "LLMModelNotFoundError",
     "LLMProvider",
     "LLMDailyCapReachedError",
     "LLMProviderError",

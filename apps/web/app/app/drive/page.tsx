@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Download,
   ExternalLink,
   Eye,
   FileCheck2,
@@ -58,7 +57,6 @@ import { formatLegalDateTime } from "@/lib/dates";
 import {
   fileNameFromDisposition,
   nameWithExtension,
-  saveBlob,
 } from "@/lib/download";
 import { externalHref } from "@/lib/safe-href";
 
@@ -221,7 +219,6 @@ function DrivePreviewDialog({
   const [loaded, setLoaded] = useState<LoadedDriveContent | null>(null);
   const [contentLoading, setContentLoading] = useState(false);
   const [contentError, setContentError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageZoom, setImageZoom] = useState(1);
 
@@ -286,26 +283,6 @@ function DrivePreviewDialog({
   const activeContent = loaded && candidate && loaded.candidateId === candidate.id ? loaded : null;
   const safeExternalUrl = externalHref(meta?.web_url ?? candidate?.web_url);
 
-  const handleDownload = async () => {
-    if (!candidate) return;
-    setDownloading(true);
-    try {
-      const { blob, headers, contentType } = await fetchDriveCandidateContent(candidate.id);
-      const fallback = nameWithExtension(
-        meta?.name ?? candidate.name,
-        contentType || meta?.mime_type || candidate.mime_type,
-        "drive-file.bin",
-      );
-      const fileName = fileNameFromDisposition(headers.get("content-disposition"), fallback);
-      saveBlob(blob, fileName);
-      toast.success(`Downloaded ${fileName}`);
-    } catch (error) {
-      toast.error(apiErrorMessage(error, "Could not download file."));
-    } finally {
-      setDownloading(false);
-    }
-  };
-
   return (
     <Dialog
       open={Boolean(candidate)}
@@ -365,8 +342,8 @@ function DrivePreviewDialog({
                   </span>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {safeExternalUrl ? (
+              {safeExternalUrl ? (
+                <div className="flex flex-wrap items-center gap-2">
                   <a
                     href={safeExternalUrl}
                     target="_blank"
@@ -376,22 +353,8 @@ function DrivePreviewDialog({
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden />
                     Open in Drive
                   </a>
-                ) : null}
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={!meta.content_available || downloading}
-                  data-testid="drive-preview-download"
-                  onClick={() => void handleDownload()}
-                >
-                  {downloading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                  ) : (
-                    <Download className="h-3.5 w-3.5" aria-hidden />
-                  )}
-                  Download
-                </Button>
-              </div>
+                </div>
+              ) : null}
             </div>
 
             {!meta.content_available ? (
@@ -416,18 +379,10 @@ function DrivePreviewDialog({
                     Inline preview is not supported for this file format
                   </p>
                   <p className="max-w-md text-xs text-[var(--color-mute)]">
-                    Download the original file to view it in its native application.
+                    Use &ldquo;Open in Drive&rdquo; above or import this file into a matter to work
+                    with it.
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={downloading}
-                  onClick={() => void handleDownload()}
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden />
-                  Download original file
-                </Button>
               </div>
             ) : contentLoading ? (
               <div
@@ -451,6 +406,7 @@ function DrivePreviewDialog({
                     url={`/api/drive/candidates/${encodeURIComponent(meta.id)}/content`}
                     file={activeContent.blob}
                     filename={activeContent.fileName}
+                    allowDownload={false}
                   />
                 </div>
               ) : meta.preview_kind === "docx" ? (

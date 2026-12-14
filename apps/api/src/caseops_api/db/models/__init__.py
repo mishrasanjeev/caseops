@@ -502,6 +502,7 @@ from caseops_api.db.models.matters_litigation import (
     TrackedCaseProviderOperation,
     TrackedCaseProviderSnapshot,
     TrackedCaseUpdate,
+    UserMatterRecentView,
 )
 from caseops_api.db.models.platform_admin import (
     AuditEvent,
@@ -1082,6 +1083,7 @@ __all__ = [
     "UserMFASetting",
     "UserMFAStepUp",
     "UserMailboxConnection",
+    "UserMatterRecentView",
     "UserNotificationPreference",
     "VoyageUsage",
     "WorkspaceConductAcceptance",

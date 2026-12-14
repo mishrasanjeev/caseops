@@ -41,6 +41,7 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { apiBlobDataRequest } from "@/lib/api/client";
+import { formatLegalDate } from "@/lib/dates";
 import {
   archiveAssistantSession,
   askWorkspaceAssistant,
@@ -151,11 +152,7 @@ const TRANSCRIPT_TYPES: Record<AssistantTranscriptFormat, string> = {
 };
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value));
+  return formatLegalDate(value);
 }
 
 type SessionListState = {

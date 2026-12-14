@@ -160,8 +160,8 @@ for (const width of [1280, 393]) {
         await expect(families.getByRole("button", { name: "Load more families", exact: true })).toHaveCount(0);
         await page.getByRole("button", { name: "Deadline tracker view", exact: true }).click();
         await expect(tracker.getByRole("textbox", { name: "Search renewal tracker", exact: true })).toHaveValue(fixture.prefix);
-        await expect(tracker.getByLabel("Application Date from", { exact: true })).toHaveValue("2020-01-01");
-        await expect(tracker.getByLabel("Application Date to", { exact: true })).toHaveValue("2020-12-31");
+        await expect(tracker.getByLabel("Application Date from", { exact: true })).toHaveValue("01-01-2020");
+        await expect(tracker.getByLabel("Application Date to", { exact: true })).toHaveValue("31-12-2020");
         const viewName = `IP18 dates ${workspace.run}`;
         await page.getByRole("button", { name: "Save view", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Save current view", exact: true });
@@ -188,7 +188,7 @@ for (const width of [1280, 393]) {
         await page.getByRole("button", { name: "Deadline tracker view", exact: true }).click();
         await select(page, "Saved view", viewName);
         await expect(tracker.getByRole("textbox", { name: "Search renewal tracker", exact: true })).toHaveValue(fixture.prefix);
-        await expect(tracker.getByLabel("Application Date from", { exact: true })).toHaveValue("2020-01-01");
+        await expect(tracker.getByLabel("Application Date from", { exact: true })).toHaveValue("01-01-2020");
         await expect(tracker.locator("tbody tr")).toHaveCount(50);
         await tracker.getByRole("button", { name: "Load more renewal records", exact: true }).click();
         await expect(tracker.locator("tbody tr")).toHaveCount(51);
@@ -227,7 +227,7 @@ for (const width of [1280, 393]) {
         const lines = (await csv.text()).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
         expect(lines[0]).toBe("Mark,Application Date,Renewal Due Date");
         // All controlled fixture cells exclude commas/newlines, so compare exact CSV records.
-        expect(lines.slice(1).sort()).toEqual(fixture.names.map(name => `${name},2020-01-15,`).sort());
+        expect(lines.slice(1).sort()).toEqual(fixture.names.map(name => `${name},15-01-2020,`).sort());
         await expect(exportDialog).toHaveCount(0);
         await select(page, "Renewal tracker category", "Upcoming Renewals");
         await tracker.getByLabel("Renewal Due Date from", { exact: true }).fill(fixture.due);

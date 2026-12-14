@@ -27,7 +27,7 @@ import {
   type IpLegalDeadline,
   type IpOppositionWorkspace,
 } from "@/lib/api/endpoints";
-import { todayLocalDateInput } from "@/lib/dates";
+import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 
 const TODAY = todayLocalDateInput();
 const SELECT_CLASS =
@@ -254,7 +254,7 @@ export function IpOppositionApplicantWorkflow({
       </form> : null}
 
       {workflow.data.deadlines.length ? <div className="space-y-2">{workflow.data.deadlines.map(({ workflow_stage, deadline }) => <div key={deadline.id} className="grid min-w-0 gap-3 rounded-md border border-[var(--color-line)] p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
-        <div><strong>{readable(workflow_stage)}</strong><p className="text-sm text-[var(--color-mute)]">{deadline.result_on ?? "Date unresolved"} · {deadline.state} · {deadline.rule_citation}</p></div>
+        <div><strong>{readable(workflow_stage)}</strong><p className="text-sm text-[var(--color-mute)]">{deadline.result_on ? formatLegalDate(deadline.result_on) : "Date unresolved"} · {deadline.state} · {deadline.rule_citation}</p></div>
         {deadline.state === "provisional" || deadline.state === "candidate" ? <><div className="flex min-w-0 flex-col gap-1"><Label htmlFor={`applicant-primary-${deadline.id}`}>Responsible lawyer</Label><PersonPicker id={`applicant-primary-${deadline.id}`} value={primaryId} onChange={setPrimaryId} onlyMembershipIds={responsibleIds ?? []} disabled={!responsibleIds} emptyText={responsibleEmpty} /></div><div className="flex min-w-0 flex-col gap-1"><Label htmlFor={`applicant-backup-${deadline.id}`}>Backup lawyer</Label><PersonPicker id={`applicant-backup-${deadline.id}`} value={backupId} onChange={setBackupId} excludeMembershipIds={[primaryId]} onlyMembershipIds={responsibleIds ?? []} disabled={!responsibleIds} emptyText={responsibleEmpty} placeholder="Select a backup…" /></div><Button type="button" onClick={() => confirm.mutate(deadline)} disabled={!canReview || !docket.matter_id || !primaryId.trim() || !backupId.trim() || primaryId.trim() === backupId.trim() || confirm.isPending} aria-describedby={docket.matter_id ? undefined : `applicant-matter-required-${deadline.id}`}><Check className="h-4 w-4" /> Confirm</Button>{docket.matter_id ? null : <IpMatterLinkRequired id={`applicant-matter-required-${deadline.id}`} docketId={docket.id} />}{!primaryId.trim() || !backupId.trim() || primaryId.trim() === backupId.trim() ? <p className="text-xs text-[var(--color-mute)] md:col-span-4">Choose a responsible lawyer and a different backup to confirm this deadline.</p> : null}{deadlineWorkspace.isError ? <p className="text-xs text-[var(--color-danger)] md:col-span-4" role="alert">Colleagues who can own this deadline could not be loaded. <button type="button" className="underline" onClick={() => deadlineWorkspace.refetch()}>Retry</button></p> : null}</> : <Badge tone="success">Confirmed</Badge>}
       </div>)}</div> : null}
 

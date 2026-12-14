@@ -38,6 +38,7 @@ import {
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { fetchBenchStrategyContext } from "@/lib/api/endpoints";
+import { formatLegalDate } from "@/lib/dates";
 
 export function BenchContextCard({ matterId }: { matterId: string }) {
   const ctxQuery = useQuery({
@@ -278,7 +279,7 @@ export function BenchContextCard({ matterId }: { matterId: string }) {
                       {a.title}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
-                      {a.decision_date ? <span>{a.decision_date}</span> : null}
+                      {a.decision_date ? <span>{formatLegalDate(a.decision_date)}</span> : null}
                       {a.case_reference ? (
                         <span className="font-mono">· {a.case_reference}</span>
                       ) : null}

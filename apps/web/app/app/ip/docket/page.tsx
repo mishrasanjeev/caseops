@@ -42,16 +42,10 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { downloadControlReviewManifest } from "@/lib/ip/control-review-manifest";
 import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
-const STAMP = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-const DUE = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const STAMP = { format: (value: Date) => formatLegalDateTime(value) };
+const DUE = { format: (value: Date) => formatLegalDate(value) };
 
 const ESCALATION_REASON: Record<string, string> = {
   owner_inactive: "Responsible member is inactive",

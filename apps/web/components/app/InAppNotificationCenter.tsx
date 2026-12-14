@@ -10,6 +10,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { apiErrorMessage } from "@/lib/api/config";
 import { listRecipientNotifications, updateRecipientNotification, type RecipientNotification } from "@/lib/api/in-app-notifications";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 export function InAppNotificationCenter({ docketId, membershipId }: { docketId: string; membershipId: string | null }) {
   const client = useQueryClient();
@@ -51,7 +52,7 @@ export function InAppNotificationCenter({ docketId, membershipId }: { docketId: 
           </div>
           {note.body ? <p className="mt-1 whitespace-pre-wrap break-words text-sm" data-testid={`in-app-notification-body-${note.id}`}>{note.body}</p> : null}
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <time className="text-xs text-[var(--color-mute)]" dateTime={note.created_at}>{new Date(note.created_at).toLocaleString()}</time>
+            <time className="text-xs text-[var(--color-mute)]" dateTime={note.created_at}>{formatLegalDateTime(note.created_at)}</time>
             {note.status === "unread" ? <Button type="button" size="sm" variant="ghost" disabled={change.isPending} onClick={() => change.mutate({ note, status: "read" })}><Check className="h-4 w-4" aria-hidden />Mark read</Button> : null}
             <Button type="button" size="sm" variant="secondary" disabled={change.isPending} onClick={() => change.mutate({ note, status: dismissed ? "unread" : "dismissed" })}>
               {dismissed ? <RotateCcw className="h-4 w-4" aria-hidden /> : <X className="h-4 w-4" aria-hidden />}{dismissed ? "Restore alert" : "Dismiss alert"}

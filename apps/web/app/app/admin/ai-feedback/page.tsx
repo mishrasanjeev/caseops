@@ -15,17 +15,12 @@ import {
 import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { formatLegalDateTime } from "@/lib/dates";
 
 type AIFeedbackListResponse = Awaited<ReturnType<typeof listAIFeedback>>;
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return formatLegalDateTime(value);
 }
 
 function label(value: string | null) {

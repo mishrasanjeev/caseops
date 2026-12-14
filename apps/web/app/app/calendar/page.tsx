@@ -68,7 +68,7 @@ import {
   yearQuarters,
 } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
-import { hearingTimeLabel } from "@/lib/dates";
+import { formatLegalDateTime, hearingTimeLabel } from "@/lib/dates";
 
 import { YearView } from "./YearView";
 
@@ -98,16 +98,8 @@ function startOfWeekMonday(d: Date): Date {
 
 function formatDateTime(value: string | null): string {
   if (!value) return "—";
-  try {
-    return new Date(value).toLocaleString(undefined, {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return value;
-  }
+  const formatted = formatLegalDateTime(value);
+  return formatted === "—" ? value : formatted;
 }
 
 function candidateStatusLabel(status: EmailInvitationCandidateRecord["status"]): string {

@@ -32,6 +32,7 @@ import {
 } from "@/lib/api/ip-patents";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 import { meaningfulTextError, validCalendarDateError } from "@/lib/field-validation";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
@@ -81,7 +82,7 @@ export function PatentFamilyIndex() {
         <ul className="divide-y divide-line border-y border-line" aria-label="Patent families">
           {families.data.families.map((family) => <li key={family.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
             <div className="min-w-0 flex-1 basis-48"><Link href={`/app/ip/patents/${family.id}`} className="break-words font-medium text-brand-700 hover:underline">{family.facts.title}</Link>
-              <p className="text-sm text-mute">{family.facts.disclosure_date} · Version {family.version} · {codeLabel(family.lifecycle_status)}</p></div>
+              <p className="text-sm text-mute">{formatLegalDate(family.facts.disclosure_date)} · Version {family.version} · {codeLabel(family.lifecycle_status)}</p></div>
             <Badge tone="neutral"><LockKeyhole size={12} />Restricted</Badge>
           </li>)}
         </ul>
@@ -156,7 +157,7 @@ export function PatentFamilyDetail({ familyId }: { familyId: string }) {
         {isHistory && historical.isPending ? <Skeleton className="h-32 w-full" /> : isHistory && historical.isError
           ? <QueryErrorState title="Could not load disclosure history" error={historical.error} onRetry={historical.refetch} />
           : shown && <section className="min-w-0 border-t border-line pt-4" aria-label="Disclosure facts">
-            <div className="mb-4 flex flex-wrap gap-4 text-sm text-mute"><span>Version {shown.version}</span><span>Disclosed {shown.facts.disclosure_date}</span></div>
+            <div className="mb-4 flex flex-wrap gap-4 text-sm text-mute"><span>Version {shown.version}</span><span>Disclosed {formatLegalDate(shown.facts.disclosure_date)}</span></div>
             <h2 className="mb-3 break-words text-lg font-semibold">{shown.facts.title}</h2>
             <p className="max-w-prose whitespace-pre-wrap break-words">{shown.facts.disclosure_narrative}</p>
             {shown.facts.source?.kind === "document_version" && <PatentSourceDownload source={shown.facts.source} />}

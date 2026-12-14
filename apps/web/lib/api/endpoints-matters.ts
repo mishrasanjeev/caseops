@@ -256,6 +256,19 @@ export async function fetchMatterDashboardSummary(params?: {
   return matterDashboardSummary.parse(data);
 }
 
+/** Record that the current user opened a matter so Home "Recently opened" stays current (BUG-001). */
+export async function recordMatterOpened(matterId: string): Promise<void> {
+  if (!matterId) return;
+  try {
+    await apiRequest<unknown>(
+      `/api/matters/${encodeURIComponent(matterId)}/recent-view`,
+      { method: "POST" },
+    );
+  } catch {
+    // Best-effort tracking — never block matter navigation.
+  }
+}
+
 export async function fetchMatterPortfolioHealth(options?: EndpointRequestOptions): Promise<MatterPortfolioHealth> {
   const data = await apiGetRequest<unknown>("/api/matters/portfolio-health", options);
   return matterPortfolioHealth.parse(data);

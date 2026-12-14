@@ -29,13 +29,14 @@ from caseops_api.api.dependencies import (
     DbSession,
     get_current_context,
     require_capability,
+    require_role,
 )
 from caseops_api.core.rate_limit import (
     ai_route_rate_limit,
     limiter,
     tenant_aware_key,
 )
-from caseops_api.db.models import MatterAttachment
+from caseops_api.db.models import MatterAttachment, MembershipRole
 from caseops_api.schemas.affidavit_intelligence import AffidavitIntelligenceResponse
 from caseops_api.schemas.audit import MatterAuditListResponse
 from caseops_api.schemas.billing import (
@@ -321,6 +322,7 @@ from caseops_api.services.matters import (
     list_matters,
     list_responsible_lawyer_candidates,
     matter_code_available,
+    record_matter_opened,
     request_matter_attachment_processing,
     transition_matter_lifecycle_status,
     update_matter,
@@ -341,6 +343,7 @@ from caseops_api.services.today_view import build_matter_next_action
 logger = logging.getLogger(__name__)
 router = APIRouter()
 CurrentContext = Annotated[SessionContext, Depends(get_current_context)]
+AnyRoleContext = Annotated[SessionContext, Depends(require_role(*MembershipRole))]
 
 # Capability-gated aliases used below. MatterWrite is the
 # authenticated-tenant-with-any-role bar; the per-matter ACL in
@@ -949,6 +952,20 @@ def get_current_company_matter(
     session: DbSession,
 ) -> MatterRecord:
     return get_matter(session, context=context, matter_id=matter_id)
+
+
+@router.post(
+    "/{matter_id}/recent-view",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Record that the current member opened a matter for Recently Opened ordering",
+)
+def post_current_company_matter_recent_view(
+    matter_id: str,
+    context: AnyRoleContext,
+    session: DbSession,
+) -> Response:
+    record_matter_opened(session, context=context, matter_id=matter_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

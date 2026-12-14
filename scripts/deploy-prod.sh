@@ -39,7 +39,7 @@ RATE_IDENTITY_EDGE_SECRET=caseops-rate-identity-edge-token
 LLM_API_KEY_SECRET=caseops-openai-api-key
 LLM_PROVIDER=openai
 LLM_MODEL=gpt-5.1
-LLM_RECOMMENDATIONS_MODEL=gpt-5-mini
+LLM_RECOMMENDATIONS_MODEL=gpt-5.1
 INDIAN_KANOON_API_TOKEN_SECRET=caseops-indian-kanoon-api-token
 INDIAN_KANOON_TERMS_OWNER="Orchestrum Technologies LLP"
 INDIAN_KANOON_TERMS_APPROVED_AT="2026-09-03T00:00:00Z"
@@ -1250,7 +1250,7 @@ expected_llm_secret = "caseops-openai-api-key"
 expected_llm_env = {
     "CASEOPS_LLM_PROVIDER": "openai",
     "CASEOPS_LLM_MODEL": "gpt-5.1",
-    "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5-mini",
+    "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5.1",
 }
 expected_paid_provider_blocked_slugs = sys.argv[4]
 expected_indian_kanoon_secret = sys.argv[5]

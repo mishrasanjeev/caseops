@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -287,12 +287,22 @@ export function NewInvoiceDialog({ matterId }: { matterId: string }) {
               label="Invoice date"
               error={errors.issued_on?.message}
             >
-              <Input
-                id="issued-on"
-                type="date"
-                aria-invalid={Boolean(errors.issued_on) || undefined}
-                aria-describedby={errors.issued_on ? "issued-on-error" : undefined}
-                {...form.register("issued_on")}
+              <Controller
+                control={form.control}
+                name="issued_on"
+                render={({ field }) => (
+                  <Input
+                    id="issued-on"
+                    type="date"
+                    aria-invalid={Boolean(errors.issued_on) || undefined}
+                    aria-describedby={errors.issued_on ? "issued-on-error" : undefined}
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                  />
+                )}
               />
             </FormField>
             <FormField
@@ -300,12 +310,22 @@ export function NewInvoiceDialog({ matterId }: { matterId: string }) {
               label="Due on (optional)"
               error={errors.due_on?.message}
             >
-              <Input
-                id="due-on"
-                type="date"
-                aria-invalid={Boolean(errors.due_on) || undefined}
-                aria-describedby={errors.due_on ? "due-on-error" : undefined}
-                {...form.register("due_on")}
+              <Controller
+                control={form.control}
+                name="due_on"
+                render={({ field }) => (
+                  <Input
+                    id="due-on"
+                    type="date"
+                    aria-invalid={Boolean(errors.due_on) || undefined}
+                    aria-describedby={errors.due_on ? "due-on-error" : undefined}
+                    name={field.name}
+                    value={field.value ?? ""}
+                    onChange={(e) => field.onChange(e.target.value)}
+                    onBlur={field.onBlur}
+                    ref={field.ref}
+                  />
+                )}
               />
             </FormField>
           </div>

@@ -28,11 +28,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 function formatDate(value: string | null | undefined): string {
   // Contract effective_on / expires_on are SQL Date values —
   // render in local calendar to prevent off-by-one in US timezones.
-  return formatLegalDate(value, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return formatLegalDate(value);
 }
 
 export default function ContractsPage() {

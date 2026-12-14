@@ -41,19 +41,9 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
-const DATE = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-const STAMP = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const STAMP = { format: (value: Date) => formatLegalDateTime(value) };
 
 const STATE_LABEL: Record<IpRenewalState, string> = {
   due: "Due",
@@ -94,7 +84,7 @@ const TRANSITIONS: Record<IpRenewalState, IpRenewalState[]> = {
 
 function displayDate(value: string | null) {
   if (!value) return "Not recorded";
-  return DATE.format(new Date(`${value}T00:00:00`));
+  return formatLegalDate(value);
 }
 
 function stateTone(state: IpRenewalState) {
@@ -632,7 +622,7 @@ function TransitionPanel({ row, canWrite, onChanged }: { row: IpRenewalWorkflow;
               empty={<>No accepted certificate is linked to this docket. <Link className={LINK} href={`${docketHref}&tab=documents`}>Upload and accept it in the IP workspace Documents tab</Link>.</>} /> : null}
             {requiresCompletion ? <ReferenceSelect id={`renewal-next-term-${row.term.id}`} label="Next-term renewal deadline" value={nextDeadlineId} onChange={setNextDeadlineId} recorded={row.term.next_term_deadline_id}
               query={references} waitingFor={acceptanceEventId ? null : "Choose the registry acceptance event first"}
-              options={(references.data?.next_term_deadlines ?? []).filter((deadline) => deadline.trigger_event_id === acceptanceEventId).map((deadline) => ({ value: deadline.id, label: `${deadline.title} · ${deadline.result_on ? DATE.format(new Date(deadline.result_on)) : "date not set"} · ${deadline.state}` }))}
+              options={(references.data?.next_term_deadlines ?? []).filter((deadline) => deadline.trigger_event_id === acceptanceEventId).map((deadline) => ({ value: deadline.id, label: `${deadline.title} · ${deadline.result_on ? formatLegalDate(deadline.result_on) : "date not set"} · ${deadline.state}` }))}
               empty={<>No confirmed renewal deadline is calculated from this acceptance event. <Link className={LINK} href={`${docketHref}&view=schedule`}>Calculate it in the docket schedule</Link>, then choose it here.</>} /> : null}
             <div className="sm:col-span-2"><Button size="sm" type="submit" disabled={!ready || transition.isPending}>{transition.isPending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}Record transition</Button></div>
           </form>
@@ -649,7 +639,7 @@ const REFERENCE_SELECT =
 function eventOption(event: IpRenewalReferenceEvent) {
   const kind = event.event_kind.replaceAll("_", " ");
   const detail = event.source_reference ?? event.reason ?? "no source reference";
-  return { value: event.id, label: `${kind} · ${DATE.format(new Date(event.effective_at))} · ${detail}` };
+  return { value: event.id, label: `${kind} · ${formatLegalDate(event.effective_at)} · ${detail}` };
 }
 
 /**

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IpWorkspaceConfiguration, IpWorkspaceReadiness } from "@/lib/api/endpoints";
 import { providerAdapterContractRecord } from "@/lib/api/schemas";
+import { isoToDisplayDate } from "@/lib/dates";
 
 const routerReplaceMock = vi.hoisted(() => vi.fn());
 
@@ -1453,8 +1454,8 @@ describe("IpDocketPage", () => {
       expect(input).toHaveClass("w-full", "min-w-0", "max-w-full", "sm:w-52", "sm:shrink-0");
       expect(input).not.toHaveClass("sm:w-auto");
     }
-    expect(rescheduleDate).toHaveAttribute("type", "date");
-    expect(rescheduleDate).toHaveValue(hearing.hearing_on);
+    expect(rescheduleDate).toHaveAttribute("data-date-input", "date");
+    expect(rescheduleDate).toHaveValue(isoToDisplayDate(hearing.hearing_on));
     expect(publishedTime).toHaveAttribute("type", "time");
     expect(publishedTime).toHaveValue("");
 
@@ -1463,13 +1464,13 @@ describe("IpDocketPage", () => {
     });
     expect(confirm).toBeDisabled();
     fireEvent.change(rescheduleDate, { target: { value: rescheduledDate } });
-    expect(rescheduleDate).toHaveValue(rescheduledDate);
+    expect(rescheduleDate).toHaveValue(isoToDisplayDate(rescheduledDate));
     fireEvent.click(within(workflow).getByRole("button", { name: "Reschedule" }));
     await waitFor(() => expect(updateIpSharedHearingMock).toHaveBeenNthCalledWith(1, {
       docketId: "ip-1", hearingId: "hearing-1", hearingOn: rescheduledDate,
     }));
     const savedHearing = within(workflow).getByTestId("ip-hearing-hearing-1");
-    await waitFor(() => expect(savedHearing).toHaveTextContent(`${rescheduledDate} · Time not published · Asia/Kolkata`));
+    await waitFor(() => expect(savedHearing).toHaveTextContent(`${isoToDisplayDate(rescheduledDate)} · Time not published · Asia/Kolkata`));
     expect(within(workflow).getByText(/Time confirmation pending/)).toBeVisible();
     expect(confirm).toBeDisabled();
     expect(publishedTime).toHaveValue("");
@@ -1491,15 +1492,15 @@ describe("IpDocketPage", () => {
     await waitFor(() =>
       expect(within(workflow).queryByText(/Time confirmation pending/)).not.toBeInTheDocument(),
     );
-    expect(savedHearing).toHaveTextContent(`${rescheduledDate} · 14:30:00 · Asia/Kolkata`);
+    expect(savedHearing).toHaveTextContent(`${isoToDisplayDate(rescheduledDate)} · 14:30:00 · Asia/Kolkata`);
     expect(within(workflow).queryByLabelText("Published time for Opposition hearing")).toBeNull();
     fireEvent.change(rescheduleDate, { target: { value: exactRescheduledDate } });
-    expect(rescheduleDate).toHaveValue(exactRescheduledDate);
+    expect(rescheduleDate).toHaveValue(isoToDisplayDate(exactRescheduledDate));
     fireEvent.click(within(workflow).getByRole("button", { name: "Reschedule" }));
     await waitFor(() => expect(updateIpSharedHearingMock).toHaveBeenNthCalledWith(3, {
       docketId: "ip-1", hearingId: "hearing-1", hearingOn: exactRescheduledDate,
     }));
-    await waitFor(() => expect(savedHearing).toHaveTextContent(`${exactRescheduledDate} · 14:30:00 · Asia/Kolkata`));
+    await waitFor(() => expect(savedHearing).toHaveTextContent(`${isoToDisplayDate(exactRescheduledDate)} · 14:30:00 · Asia/Kolkata`));
     expect(updateIpSharedHearingMock).toHaveBeenCalledTimes(3);
     expect(fetchIpSharedHearingsMock).toHaveBeenCalledTimes(1);
   });
@@ -2506,7 +2507,7 @@ describe("IpDocketPage", () => {
     expect(await within(deadlineWorkspace).findByText("Exception queue")).toBeVisible();
     // Readable labels and the deadline's title, never raw codes or ids.
     expect(within(deadlineWorkspace).getByText("No responsible lawyer · Owner has not accepted")).toBeVisible();
-    expect(within(deadlineWorkspace).getByText(/Respond to examination report · 2026-08-18/)).toBeVisible();
+    expect(within(deadlineWorkspace).getByText(/Respond to examination report · 18-08-2026/)).toBeVisible();
     expect(within(deadlineWorkspace).queryByText(/deadline legal-deadline-1/)).not.toBeInTheDocument();
     // 2026-08-16: these were free-text boxes demanding a membership UUID. They
     // are now pickers, so the assertion is that a lawyer can name a colleague.

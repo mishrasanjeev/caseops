@@ -1,8 +1,21 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Eye, Inbox, Loader2, Mail, Paperclip, RefreshCw } from "lucide-react";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import {
+  Download,
+  Eye,
+  FileWarning,
+  Inbox,
+  Loader2,
+  Mail,
+  Paperclip,
+  RefreshCw,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import dynamic from "next/dynamic";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -10,6 +23,7 @@ import {
   MatterPicker,
   OPERATIONAL_MATTER_STATUSES,
 } from "@/components/app/MatterPicker";
+import { DocxViewer } from "@/components/document/DocxViewer";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -21,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IconButton } from "@/components/ui/IconButton";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
@@ -33,11 +48,22 @@ import {
   reviewMailboxImport,
   startGmailMailboxConnection,
 } from "@/lib/api/endpoints";
-import { fetchMailboxMessagePreview } from "@/lib/api/mailbox-drive-preview";
+import {
+  fetchMailboxAttachmentContent,
+  fetchMailboxMessagePreview,
+  type DrivePreviewKind,
+  type MailboxMessagePreviewAttachment,
+} from "@/lib/api/mailbox-drive-preview";
 import type { MailboxMessageImportRecord, Matter } from "@/lib/api/schemas";
 import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+import { fileNameFromDisposition, nameWithExtension, saveBlob } from "@/lib/download";
 import { externalHref } from "@/lib/safe-href";
+
+const PDFViewer = dynamic(
+  () => import("@/components/document/PDFViewer").then((mod) => mod.PDFViewer),
+  { ssr: false },
+);
 
 // The review validator (services/gmail_sync.py) links only to a Matter the
 // reviewer can open and that can still take operational work.
@@ -85,6 +111,268 @@ function formatBytes(value: number | null | undefined): string {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
   return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function resolveAttachmentPreviewKind(att: MailboxMessagePreviewAttachment): DrivePreviewKind {
+  if (att.preview_kind) return att.preview_kind;
+  const ct = (att.content_type ?? "").toLowerCase();
+  const lower = att.filename.toLowerCase();
+  if (ct === "application/pdf" || lower.endsWith(".pdf")) return "pdf";
+  if (
+    ct === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    lower.endsWith(".docx")
+  ) {
+    return "docx";
+  }
+  if (ct.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(lower)) {
+    return "image";
+  }
+  if (ct.startsWith("text/") || /\.(txt|csv|tsv|md|json|xml|log)$/i.test(lower)) {
+    return "text";
+  }
+  return "unsupported";
+}
+
+type LoadedMailboxAttachment = {
+  messageId: string;
+  attachmentKey: string;
+  blob: Blob;
+  contentType: string;
+  fileName: string;
+  textContent: string | null;
+};
+
+function MailboxAttachmentPreviewPanel({
+  messageId,
+  attachment,
+  downloading,
+  onDownload,
+  onClose,
+}: {
+  messageId: string;
+  attachment: MailboxMessagePreviewAttachment;
+  downloading: boolean;
+  onDownload: () => void;
+  onClose: () => void;
+}) {
+  const attachmentKey = attachment.attachment_key ?? "";
+  const previewKind = resolveAttachmentPreviewKind(attachment);
+  const [loaded, setLoaded] = useState<LoadedMailboxAttachment | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imageZoom, setImageZoom] = useState(1);
+
+  useEffect(() => {
+    setLoaded(null);
+    setError(null);
+    setImageZoom(1);
+    if (!attachmentKey || previewKind === "unsupported") {
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    void fetchMailboxAttachmentContent(messageId, attachmentKey, controller.signal)
+      .then(async ({ blob, headers, contentType }) => {
+        if (controller.signal.aborted) return;
+        const fallback = nameWithExtension(
+          attachment.filename,
+          contentType || attachment.content_type,
+          "attachment.bin",
+        );
+        const fileName = fileNameFromDisposition(
+          headers.get("content-disposition"),
+          fallback,
+        );
+        const textContent = previewKind === "text" ? await blob.text() : null;
+        if (controller.signal.aborted) return;
+        setLoaded({
+          messageId,
+          attachmentKey,
+          blob,
+          contentType,
+          fileName,
+          textContent,
+        });
+      })
+      .catch((caught: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(apiErrorMessage(caught, "Could not load attachment preview."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [attachment.content_type, attachment.filename, attachmentKey, messageId, previewKind, reloadToken]);
+
+  useEffect(() => {
+    if (!loaded || previewKind !== "image") {
+      setImageUrl(null);
+      return;
+    }
+    const nextUrl = URL.createObjectURL(loaded.blob);
+    setImageUrl(nextUrl);
+    return () => {
+      URL.revokeObjectURL(nextUrl);
+    };
+  }, [loaded, previewKind]);
+
+  const activeContent =
+    loaded && loaded.messageId === messageId && loaded.attachmentKey === attachmentKey
+      ? loaded
+      : null;
+
+  return (
+    <div
+      className="flex flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3.5"
+      data-testid="mailbox-attachment-preview-panel"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-line)] pb-2.5">
+        <div className="min-w-0">
+          <div className="truncate text-sm font-semibold text-[var(--color-ink)]">
+            {attachment.filename}
+          </div>
+          <div className="text-xs text-[var(--color-mute)]">
+            Read-only attachment preview
+            {[attachment.content_type, formatBytes(attachment.size_bytes)].filter(Boolean).length >
+            0
+              ? ` · ${[attachment.content_type, formatBytes(attachment.size_bytes)]
+                  .filter(Boolean)
+                  .join(" · ")}`
+              : ""}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={downloading}
+            data-testid="mailbox-attachment-preview-download"
+            onClick={onDownload}
+          >
+            {downloading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : (
+              <Download className="h-3.5 w-3.5" aria-hidden />
+            )}
+            Download
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="mailbox-attachment-preview-close"
+            onClick={onClose}
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+            Close
+          </Button>
+        </div>
+      </div>
+
+      {previewKind === "unsupported" ? (
+        <div
+          className="flex flex-col items-center justify-center gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-6 py-8 text-center"
+          data-testid="mailbox-attachment-preview-unsupported"
+        >
+          <FileWarning className="h-7 w-7 text-[var(--color-mute)]" aria-hidden />
+          <p className="text-sm font-medium text-[var(--color-ink)]">
+            Inline preview is not supported for this file format
+          </p>
+          <p className="text-xs text-[var(--color-mute)]">
+            Use Download above to open the attachment in its native application.
+          </p>
+        </div>
+      ) : loading ? (
+        <div
+          className="flex items-center justify-center gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] py-10 text-sm text-[var(--color-mute)]"
+          role="status"
+        >
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          Loading attachment preview…
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900"
+        >
+          <span>{error}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setReloadToken((n) => n + 1)}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : activeContent ? (
+        previewKind === "pdf" ? (
+          <div className="min-h-[55vh]" data-testid="mailbox-attachment-preview-pdf">
+            <PDFViewer
+              url={`/api/mailbox/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentKey)}/content`}
+              file={activeContent.blob}
+              filename={activeContent.fileName}
+            />
+          </div>
+        ) : previewKind === "docx" ? (
+          <div className="flex h-[55vh] flex-col" data-testid="mailbox-attachment-preview-docx">
+            <DocxViewer blob={activeContent.blob} filename={activeContent.fileName} />
+          </div>
+        ) : previewKind === "image" && imageUrl ? (
+          <div
+            className="flex flex-col gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-3"
+            data-testid="mailbox-attachment-preview-image"
+          >
+            <div className="flex items-center justify-end gap-1">
+              <IconButton
+                type="button"
+                size="sm"
+                variant="ghost"
+                label="Zoom out"
+                disabled={imageZoom <= 0.5}
+                onClick={() => setImageZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
+              >
+                <ZoomOut className="h-4 w-4" aria-hidden />
+              </IconButton>
+              <span className="w-12 text-center text-xs tabular-nums">
+                {Math.round(imageZoom * 100)}%
+              </span>
+              <IconButton
+                type="button"
+                size="sm"
+                variant="ghost"
+                label="Zoom in"
+                disabled={imageZoom >= 2.5}
+                onClick={() => setImageZoom((z) => Math.min(2.5, +(z + 0.25).toFixed(2)))}
+              >
+                <ZoomIn className="h-4 w-4" aria-hidden />
+              </IconButton>
+            </div>
+            <div className="flex max-h-[55vh] items-center justify-center overflow-auto rounded bg-white p-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={imageUrl}
+                alt={attachment.filename}
+                style={{ transform: `scale(${imageZoom})`, transformOrigin: "top center" }}
+                className="max-h-[50vh] max-w-full object-contain transition-transform"
+              />
+            </div>
+          </div>
+        ) : previewKind === "text" ? (
+          <pre
+            className="max-h-[55vh] overflow-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4 font-mono text-xs leading-relaxed text-[var(--color-ink)] whitespace-pre-wrap break-words"
+            data-testid="mailbox-attachment-preview-text"
+          >
+            {activeContent.textContent ?? ""}
+          </pre>
+        ) : null
+      ) : null}
+    </div>
+  );
 }
 
 const URL_SPLIT_RE = /(https?:\/\/[^\s<>"')]+)/gi;
@@ -395,6 +683,14 @@ export default function MailboxPage() {
   const actionMatterId = matterBlocked ? "" : matterId;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [viewingRow, setViewingRow] = useState<MailboxMessageImportRecord | null>(null);
+  const [previewingAttachment, setPreviewingAttachment] =
+    useState<MailboxMessagePreviewAttachment | null>(null);
+  const [downloadingAttachmentKey, setDownloadingAttachmentKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPreviewingAttachment(null);
+    setDownloadingAttachmentKey(null);
+  }, [viewingRow?.id]);
 
   const query = useQuery({
     queryKey: ["mailbox-imports", status, provider],
@@ -472,6 +768,33 @@ export default function MailboxPage() {
   };
 
   const preview = previewQuery.data;
+
+  const handleDownloadAttachment = async (att: MailboxMessagePreviewAttachment) => {
+    if (!preview || !att.attachment_key) return;
+    setDownloadingAttachmentKey(att.attachment_key);
+    try {
+      const { blob, headers, contentType } = await fetchMailboxAttachmentContent(
+        preview.id,
+        att.attachment_key,
+        undefined,
+        { download: true },
+      );
+      const fallback = nameWithExtension(
+        att.filename,
+        contentType || att.content_type,
+        "attachment.bin",
+      );
+      const fileName = fileNameFromDisposition(headers.get("content-disposition"), fallback);
+      saveBlob(blob, fileName);
+      toast.success(`Downloaded ${fileName}`);
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "Could not download attachment."));
+    } finally {
+      setDownloadingAttachmentKey((current) =>
+        current === att.attachment_key ? null : current,
+      );
+    }
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -623,11 +946,18 @@ export default function MailboxPage() {
       <Dialog
         open={Boolean(viewingRow)}
         onOpenChange={(open) => {
-          if (!open) setViewingRow(null);
+          if (!open) {
+            setViewingRow(null);
+            setPreviewingAttachment(null);
+          }
         }}
       >
         <DialogContent
-          className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+          className={
+            previewingAttachment
+              ? "max-h-[92vh] overflow-y-auto sm:max-w-5xl"
+              : "max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+          }
           data-testid="mailbox-preview-dialog"
         >
           <DialogHeader>
@@ -713,29 +1043,107 @@ export default function MailboxPage() {
                   </p>
                 ) : (
                   <ul className="mt-2 divide-y divide-[var(--color-line)] rounded border border-[var(--color-line)] bg-white">
-                    {preview.attachments.map((att, idx) => (
-                      <li
-                        key={att.id ?? `${att.filename}-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <span className="font-medium text-[var(--color-ink)]">
-                            {att.filename}
-                          </span>
-                          <span className="ml-2 text-[var(--color-mute)]">
-                            {[att.content_type, formatBytes(att.size_bytes)]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                        </div>
-                        {att.status ? (
-                          <Badge tone="neutral">{codeLabel(att.status)}</Badge>
-                        ) : null}
-                      </li>
-                    ))}
+                    {preview.attachments.map((att, idx) => {
+                      const canDownload = Boolean(att.downloadable && att.attachment_key);
+                      const canPreview = Boolean(canDownload && att.preview_supported);
+                      const isDownloading =
+                        Boolean(att.attachment_key) &&
+                        downloadingAttachmentKey === att.attachment_key;
+                      const isActivePreview =
+                        Boolean(att.attachment_key) &&
+                        previewingAttachment?.attachment_key === att.attachment_key;
+                      const keyId = att.attachment_key ?? att.id ?? String(idx);
+                      return (
+                        <li
+                          key={att.id ?? att.attachment_key ?? `${att.filename}-${idx}`}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            {canDownload ? (
+                              <button
+                                type="button"
+                                className="text-left font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline disabled:opacity-60"
+                                disabled={isDownloading}
+                                data-testid={`mailbox-attachment-open-${keyId}`}
+                                onClick={() => {
+                                  if (canPreview) {
+                                    setPreviewingAttachment(att);
+                                  } else {
+                                    void handleDownloadAttachment(att);
+                                  }
+                                }}
+                              >
+                                {att.filename}
+                              </button>
+                            ) : (
+                              <span className="font-medium text-[var(--color-ink)]">
+                                {att.filename}
+                              </span>
+                            )}
+                            <span className="ml-2 text-[var(--color-mute)]">
+                              {[att.content_type, formatBytes(att.size_bytes)]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                            {!canDownload ? (
+                              <p
+                                className="mt-0.5 text-[11px] text-[var(--color-mute)]"
+                                data-testid={`mailbox-attachment-unavailable-${idx}`}
+                              >
+                                Reconnect mailbox or import to matter to download
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {att.status ? (
+                              <Badge tone="neutral">{codeLabel(att.status)}</Badge>
+                            ) : null}
+                            {canPreview ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isActivePreview ? "secondary" : "outline"}
+                                data-testid={`mailbox-attachment-preview-btn-${keyId}`}
+                                onClick={() => setPreviewingAttachment(att)}
+                              >
+                                <Eye className="h-3.5 w-3.5" aria-hidden />
+                                Preview
+                              </Button>
+                            ) : null}
+                            {canDownload ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={isDownloading}
+                                data-testid={`mailbox-attachment-download-btn-${keyId}`}
+                                onClick={() => void handleDownloadAttachment(att)}
+                              >
+                                {isDownloading ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                                ) : (
+                                  <Download className="h-3.5 w-3.5" aria-hidden />
+                                )}
+                                Download
+                              </Button>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
+
+              {previewingAttachment && previewingAttachment.attachment_key ? (
+                <MailboxAttachmentPreviewPanel
+                  messageId={preview.id}
+                  attachment={previewingAttachment}
+                  downloading={downloadingAttachmentKey === previewingAttachment.attachment_key}
+                  onDownload={() => void handleDownloadAttachment(previewingAttachment)}
+                  onClose={() => setPreviewingAttachment(null)}
+                />
+              ) : null}
             </div>
           ) : null}
         </DialogContent>

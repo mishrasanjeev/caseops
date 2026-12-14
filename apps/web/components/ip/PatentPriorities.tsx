@@ -22,6 +22,7 @@ import {
   type PatentApplication, type PatentPriority, type PatentPriorityCommand, type PatentPriorityPage,
 } from "@/lib/api/ip-patents";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const rootKey = (id: string) => ["ip", "patent-priorities", id];
@@ -38,7 +39,7 @@ const reviewLabels = {
 
 function PriorityEvidence({ priority }: { priority: PatentPriority }) {
   return <div className="min-w-0 space-y-2">
-    <p className="text-sm">{kindLabels[priority.relation_kind]} - {priority.priority_date}</p>
+    <p className="text-sm">{kindLabels[priority.relation_kind]} - {formatLegalDate(priority.priority_date)}</p>
     <p className="break-words text-sm text-mute">{priority.reason}</p>
     {!!priority.review_flags.length && <ul className="space-y-1 text-sm" aria-label="Recorded review notes">
       {priority.review_flags.map((flag) => <li key={flag}>{reviewLabels[flag]}</li>)}

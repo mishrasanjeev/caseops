@@ -327,7 +327,7 @@ def test_ai_worker_contract_is_bounded_and_mirrors_the_api_ai_configuration() ->
     # Research answers retrieve with production Voyage embeddings and rerank;
     # reviews use the recommendations model; exports write the document bucket.
     for name, value in {
-        "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5-mini",
+        "CASEOPS_LLM_MODEL_RECOMMENDATIONS": "gpt-5.1",
         "CASEOPS_EMBEDDING_PROVIDER": "voyage",
         "CASEOPS_EMBEDDING_MODEL": "voyage-4-large",
         "CASEOPS_EMBEDDING_DIMENSIONS": "1024",
@@ -1765,3 +1765,19 @@ def test_extract_run_job_contract_rejects_cross_project_secret_and_unmounted_sql
         == "projects/other-project/secrets/caseops-database-url:latest"
     )
     assert contract["cloud_sql_instances"] == ""
+
+
+RETIRED_OPENAI_MODELS = frozenset(
+    {"gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-5-pro", "o3", "o3-pro"}
+)
+
+
+def test_scheduler_inventory_never_configures_retired_openai_models() -> None:
+    inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
+    for job in inventory["jobs"]:
+        env = job.get("bootstrap", {}).get("environment", {})
+        for key, value in env.items():
+            if "LLM_MODEL" in key:
+                assert value not in RETIRED_OPENAI_MODELS, (
+                    f"{job['run_job_name']} sets {key}={value!r} (retired OpenAI model)"
+                )
