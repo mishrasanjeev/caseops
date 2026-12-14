@@ -11,6 +11,11 @@ from caseops_api.schemas.matters import (
     MATTER_CODE_PATTERN,
     normalize_matter_code,
 )
+from caseops_api.services.field_validation import (
+    validate_calendar_date,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+)
 
 IntakeStatusLiteral = Literal[
     "new", "triaging", "in_progress", "completed", "rejected"
@@ -33,6 +38,13 @@ IntakeCategoryLiteral = Literal[
 ]
 
 
+def _blank_to_none(value: object) -> object:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    return value
+
+
 class IntakeRequestCreateRequest(BaseModel):
     title: str = Field(min_length=3, max_length=255)
     category: IntakeCategoryLiteral = "other"
@@ -43,12 +55,85 @@ class IntakeRequestCreateRequest(BaseModel):
     description: str = Field(min_length=10, max_length=8000)
     desired_by: date | None = None
 
+    @field_validator("business_unit", mode="before")
+    @classmethod
+    def _coerce_optional_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("title", "requester_name", "description", mode="before")
+    @classmethod
+    def _strip_required(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Title", required=True, min_length=3, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("requester_name")
+    @classmethod
+    def _validate_requester_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value, field_label="Requester name", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("business_unit")
+    @classmethod
+    def _validate_business_unit(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Business unit", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=True,
+            min_length=10,
+            max_length=8000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("desired_by")
+    @classmethod
+    def _validate_desired_by(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Desired by date")
+
 
 class IntakeRequestUpdateRequest(BaseModel):
     status: IntakeStatusLiteral | None = None
     priority: IntakePriorityLiteral | None = None
     assigned_to_membership_id: str | None = Field(default=None, min_length=0)
     triage_notes: str | None = Field(default=None, max_length=8000)
+
+    @field_validator("triage_notes", mode="before")
+    @classmethod
+    def _coerce_triage_notes(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("triage_notes")
+    @classmethod
+    def _validate_triage_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Triage notes",
+            required=False,
+            min_length=2,
+            max_length=8000,
+            allow_multiline=True,
+        )
 
 
 class IntakeRequestPromoteRequest(BaseModel):
@@ -66,6 +151,25 @@ class IntakeRequestPromoteRequest(BaseModel):
     forum_level: Literal["lower_court", "high_court", "supreme_court", "tribunal"] = (
         "high_court"
     )
+
+    @field_validator("matter_title", "practice_area", mode="before")
+    @classmethod
+    def _coerce_optional_promote_text(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("matter_title")
+    @classmethod
+    def _validate_matter_title(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Matter title", required=False, min_length=3, max_length=255
+        )
+
+    @field_validator("practice_area")
+    @classmethod
+    def _validate_practice_area(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Practice area", required=False, min_length=2, max_length=120
+        )
 
     @field_validator("matter_code", mode="before")
     @classmethod

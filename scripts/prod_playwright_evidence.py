@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 896, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 879, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 899, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 882, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -469,6 +469,16 @@ BUGS7_DEC13_DESKTOP_CASES = (
     (BUGS7_DEC13_TRADEMARK_FILE,
      "Portfolio renewal date ordering validation, automatic export download, and separate XLSX and CSV portfolio imports"),
 )
+# BugsRam (14 Dec 2026): Draft court profiles & auto-fill, OC docs, Courts, Client/Matter validation, Sentence case.
+BUGSRAM_DEC14_FILE = "bugsram-2026-12-14.spec.ts"
+BUGSRAM_DEC14_DESKTOP_CASES = (
+    (BUGSRAM_DEC14_FILE,
+     "Draft court profile High Court and Supreme Court filtering and dynamic drafting auto-population across templates"),
+    (BUGSRAM_DEC14_FILE,
+     "Client Add and Edit field validation and Create Matter field validation including international postal codes"),
+    (BUGSRAM_DEC14_FILE,
+     "Direct Outside Counsel work-product document classification, Court details and Context Explorer consistency, and Smart Sentence case UI labels"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -862,6 +872,8 @@ APP_REQUIRED_CASES = (
     *(("app-mobile", file, (file, title)) for file, title in BUGS6_DEC10_MOBILE_CASES),
     # Bugs (7) IP validation, UX, filing corrections, access edits, and patents Dec13.
     *(("app-chromium", file, (file, title)) for file, title in BUGS7_DEC13_DESKTOP_CASES),
+    # BugsRam Dec14.
+    *(("app-chromium", file, (file, title)) for file, title in BUGSRAM_DEC14_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

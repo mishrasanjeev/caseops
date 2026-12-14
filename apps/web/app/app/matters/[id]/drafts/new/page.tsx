@@ -63,6 +63,7 @@ export default function NewDraftPage() {
           </Button>
         </div>
         <DraftingStepper
+          key={`${matterId}:${typeParam}`}
           matterId={matterId}
           templateType={typeParam}
           solo={solo}

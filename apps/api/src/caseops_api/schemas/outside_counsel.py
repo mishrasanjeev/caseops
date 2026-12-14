@@ -6,11 +6,15 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from caseops_api.services.field_validation import (
+    validate_calendar_date,
     validate_email_address,
+    validate_ip_identifier,
+    validate_iso_currency_code,
     validate_jurisdiction_list,
     validate_meaningful_text,
     validate_person_or_org_name,
     validate_phone,
+    validate_place_name,
     validate_practice_area_list,
 )
 
@@ -107,8 +111,20 @@ class OutsideCounselCreateRequest(BaseModel):
     @field_validator("firm_city")
     @classmethod
     def _validate_firm_city(cls, value: str | None) -> str | None:
-        return validate_meaningful_text(
+        return validate_place_name(
             value, field_label="City", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("internal_notes")
+    @classmethod
+    def _validate_internal_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Internal notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
         )
 
     @field_validator("jurisdictions")
@@ -174,8 +190,20 @@ class OutsideCounselUpdateRequest(BaseModel):
     @field_validator("firm_city")
     @classmethod
     def _validate_firm_city(cls, value: str | None) -> str | None:
-        return validate_meaningful_text(
+        return validate_place_name(
             value, field_label="City", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("internal_notes")
+    @classmethod
+    def _validate_internal_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Internal notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
         )
 
     @field_validator("jurisdictions")
@@ -202,6 +230,37 @@ class OutsideCounselAssignmentCreateRequest(BaseModel):
     status: OutsideCounselAssignmentStatusLiteral = "approved"
     internal_notes: str | None = Field(default=None, max_length=4000)
 
+    @field_validator("role_summary", "internal_notes", mode="before")
+    @classmethod
+    def _coerce_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("role_summary")
+    @classmethod
+    def _validate_role_summary(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Role summary", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str) -> str:
+        result = validate_iso_currency_code(value, field_label="Currency", required=True)
+        assert result is not None
+        return result
+
+    @field_validator("internal_notes")
+    @classmethod
+    def _validate_internal_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Internal notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
 
 class OutsideCounselSpendRecordCreateRequest(BaseModel):
     matter_id: str
@@ -218,6 +277,69 @@ class OutsideCounselSpendRecordCreateRequest(BaseModel):
     due_on: date | None = None
     paid_on: date | None = None
     notes: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("invoice_reference", "stage_label", "notes", mode="before")
+    @classmethod
+    def _coerce_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _strip_description(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("invoice_reference")
+    @classmethod
+    def _validate_invoice_reference(cls, value: str | None) -> str | None:
+        return validate_ip_identifier(
+            value,
+            field_label="Invoice reference",
+            required=False,
+            min_length=2,
+            max_length=120,
+        )
+
+    @field_validator("stage_label")
+    @classmethod
+    def _validate_stage_label(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Stage label", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Description", required=True, min_length=2, max_length=500
+        )
+        assert result is not None
+        return result
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str) -> str:
+        result = validate_iso_currency_code(value, field_label="Currency", required=True)
+        assert result is not None
+        return result
+
+    @field_validator("notes")
+    @classmethod
+    def _validate_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("billed_on", "due_on", "paid_on")
+    @classmethod
+    def _validate_dates(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Date")
 
     @model_validator(mode="after")
     def due_not_before_billed(self) -> OutsideCounselSpendRecordCreateRequest:
@@ -241,6 +363,69 @@ class OutsideCounselSpendRecordUpdateRequest(BaseModel):
     due_on: date | None = None
     paid_on: date | None = None
     notes: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("invoice_reference", "stage_label", "notes", mode="before")
+    @classmethod
+    def _coerce_blank(cls, value: object) -> object:
+        return _blank_to_none(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def _strip_description(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("invoice_reference")
+    @classmethod
+    def _validate_invoice_reference(cls, value: str | None) -> str | None:
+        return validate_ip_identifier(
+            value,
+            field_label="Invoice reference",
+            required=False,
+            min_length=2,
+            max_length=120,
+        )
+
+    @field_validator("stage_label")
+    @classmethod
+    def _validate_stage_label(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Stage label", required=False, min_length=2, max_length=120
+        )
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_meaningful_text(
+            value, field_label="Description", required=True, min_length=2, max_length=500
+        )
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_iso_currency_code(value, field_label="Currency", required=True)
+
+    @field_validator("notes")
+    @classmethod
+    def _validate_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Notes",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("billed_on", "due_on", "paid_on")
+    @classmethod
+    def _validate_dates(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Date")
 
 
 class OutsideCounselRecord(BaseModel):

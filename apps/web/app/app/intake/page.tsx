@@ -62,6 +62,12 @@ import {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import {
+  emailError,
+  meaningfulTextError,
+  personOrOrgNameError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
+import {
   isValidMatterCode,
   MATTER_CODE_MESSAGE,
   normalizeMatterCodeInput,
@@ -263,6 +269,12 @@ function IntakeRow({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [triageNotes, setTriageNotes] = useState(request.triage_notes ?? "");
+  const triageNotesError = meaningfulTextError(triageNotes, "Triage notes", {
+    required: false,
+    minLength: 2,
+    maxLength: 8000,
+    allowMultiline: true,
+  });
 
   const updateMutation = useMutation({
     mutationFn: (partial: {
@@ -318,12 +330,12 @@ function IntakeRow({
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <StatusBadge status={request.status} />
             <span
-              className={`inline-flex items-center rounded-full border px-2 py-0.5 font-medium capitalize ${priorityColor[request.priority]}`}
+              className={`inline-flex items-center rounded-full border px-2 py-0.5 font-medium ${priorityColor[request.priority]}`}
             >
               {enumLabel(request.priority)}
             </span>
-            <span className="text-[var(--color-mute)] capitalize">
-              {request.category.replace(/_/g, " ")}
+            <span className="text-[var(--color-mute)]">
+              {enumLabel(request.category)}
             </span>
             {request.linked_matter_code ? (
               <span className="font-mono text-[var(--color-brand-700)]">
@@ -412,14 +424,28 @@ function IntakeRow({
                 id={`triage-${request.id}`}
                 rows={2}
                 value={triageNotes}
+                aria-invalid={Boolean(triageNotesError) || undefined}
+                aria-describedby={
+                  triageNotesError ? `triage-${request.id}-error` : undefined
+                }
                 onChange={(event) => setTriageNotes(event.target.value)}
                 onBlur={() => {
+                  if (triageNotesError) return;
                   if (triageNotes !== (request.triage_notes ?? "")) {
                     updateMutation.mutate({ triageNotes });
                   }
                 }}
                 data-testid={`intake-triage-notes-${request.id}`}
               />
+              {triageNotesError ? (
+                <p
+                  id={`triage-${request.id}-error`}
+                  role="alert"
+                  className="text-xs text-[var(--color-danger-500,#c53030)]"
+                >
+                  {triageNotesError}
+                </p>
+              ) : null}
             </div>
           ) : request.triage_notes ? (
             <div className="text-xs text-[var(--color-mute)]">
@@ -458,9 +484,11 @@ function PromoteButton({
   const trimmedCode = code.trim();
   const normalisedCode = normalizeMatterCodeInput(code);
   const codeFormatError =
-    trimmedCode.length >= 2 && !isValidMatterCode(trimmedCode)
-      ? MATTER_CODE_MESSAGE
-      : null;
+    trimmedCode.length >= 2 && normalisedCode.includes("--")
+      ? "Matter code cannot contain consecutive hyphens ('--')."
+      : trimmedCode.length >= 2 && !isValidMatterCode(trimmedCode)
+        ? MATTER_CODE_MESSAGE
+        : null;
   useEffect(() => {
     if (!open || trimmedCode.length < 2 || codeFormatError) {
       setAvailability(null);
@@ -600,7 +628,14 @@ export function suggestNextMatterCode(current: string): string | null {
 }
 
 const newIntakeSchema = z.object({
-  title: z.string().min(3).max(255),
+  title: z.string().superRefine((value, ctx) => {
+    const err = meaningfulTextError(value, "Title", {
+      required: true,
+      minLength: 3,
+      maxLength: 255,
+    });
+    if (err) ctx.addIssue({ code: "custom", message: err });
+  }),
   category: z.enum([
     "contract_review",
     "policy_question",
@@ -613,11 +648,51 @@ const newIntakeSchema = z.object({
     "other",
   ]),
   priority: z.enum(["low", "medium", "high", "urgent"]),
-  requester_name: z.string().min(2).max(255),
-  requester_email: z.string().email().optional().or(z.literal("")),
-  business_unit: z.string().max(120).optional().or(z.literal("")),
-  description: z.string().min(10).max(8000),
-  desired_by: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal("")),
+  requester_name: z.string().superRefine((value, ctx) => {
+    const err = personOrOrgNameError(value, "Requester name", {
+      required: true,
+      minLength: 2,
+      maxLength: 255,
+    });
+    if (err) ctx.addIssue({ code: "custom", message: err });
+  }),
+  requester_email: z
+    .string()
+    .optional()
+    .or(z.literal(""))
+    .superRefine((value, ctx) => {
+      const err = emailError(value, "Email", false);
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  business_unit: z
+    .string()
+    .optional()
+    .or(z.literal(""))
+    .superRefine((value, ctx) => {
+      const err = meaningfulTextError(value, "Business unit", {
+        required: false,
+        minLength: 2,
+        maxLength: 120,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
+  description: z.string().superRefine((value, ctx) => {
+    const err = meaningfulTextError(value, "Description", {
+      required: true,
+      minLength: 10,
+      maxLength: 8000,
+      allowMultiline: true,
+    });
+    if (err) ctx.addIssue({ code: "custom", message: err });
+  }),
+  desired_by: z
+    .string()
+    .optional()
+    .or(z.literal(""))
+    .superRefine((value, ctx) => {
+      const err = validCalendarDateError(value, "Desired by");
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
 });
 type NewIntakeValues = z.infer<typeof newIntakeSchema>;
 
@@ -683,7 +758,12 @@ function NewIntakeDialog() {
           aria-label="New intake request"
         >
           <Field id="intake-title" label="Title" error={form.formState.errors.title?.message}>
-            <Input id="intake-title" placeholder="Review vendor MSA" {...form.register("title")} />
+            <Input
+              id="intake-title"
+              placeholder="Review vendor MSA"
+              aria-invalid={Boolean(form.formState.errors.title) || undefined}
+              {...form.register("title")}
+            />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field id="intake-category" label="Category">
@@ -734,10 +814,22 @@ function NewIntakeDialog() {
               label="Your name"
               error={form.formState.errors.requester_name?.message}
             >
-              <Input id="intake-requester-name" {...form.register("requester_name")} />
+              <Input
+                id="intake-requester-name"
+                aria-invalid={Boolean(form.formState.errors.requester_name) || undefined}
+                {...form.register("requester_name")}
+              />
             </Field>
-            <Field id="intake-business-unit" label="Business unit (optional)">
-              <Input id="intake-business-unit" {...form.register("business_unit")} />
+            <Field
+              id="intake-business-unit"
+              label="Business unit (optional)"
+              error={form.formState.errors.business_unit?.message}
+            >
+              <Input
+                id="intake-business-unit"
+                aria-invalid={Boolean(form.formState.errors.business_unit) || undefined}
+                {...form.register("business_unit")}
+              />
             </Field>
           </div>
           <Field
@@ -748,11 +840,21 @@ function NewIntakeDialog() {
             <Input
               id="intake-email"
               type="email"
+              aria-invalid={Boolean(form.formState.errors.requester_email) || undefined}
               {...form.register("requester_email")}
             />
           </Field>
-          <Field id="intake-desired-by" label="Desired by (optional)">
-            <Input id="intake-desired-by" type="date" {...form.register("desired_by")} />
+          <Field
+            id="intake-desired-by"
+            label="Desired by (optional)"
+            error={form.formState.errors.desired_by?.message}
+          >
+            <Input
+              id="intake-desired-by"
+              type="date"
+              aria-invalid={Boolean(form.formState.errors.desired_by) || undefined}
+              {...form.register("desired_by")}
+            />
           </Field>
           <Field
             id="intake-description"
@@ -763,6 +865,7 @@ function NewIntakeDialog() {
               id="intake-description"
               rows={4}
               placeholder="Attach as much context as possible — vendor name, business goal, risk concerns…"
+              aria-invalid={Boolean(form.formState.errors.description) || undefined}
               {...form.register("description")}
             />
           </Field>

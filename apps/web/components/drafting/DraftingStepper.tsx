@@ -29,7 +29,12 @@ import {
 } from "@/components/ui/Select";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
-import { apiErrorMessage } from "@/lib/api/config";
+import {
+  apiErrorMessage,
+  apiValidationIssues,
+  isApiErrorShape,
+  type ApiValidationIssue,
+} from "@/lib/api/config";
 import {
   fetchDraftingPrefill,
   type TemplatePrefillResponse,
@@ -48,12 +53,20 @@ import { cn } from "@/lib/cn";
 import { todayLocalDateInput } from "@/lib/dates";
 import {
   addressTextError,
+  caseNumberError,
+  cnrError,
+  dateOrderError,
+  ipIdentifierError,
   meaningfulTextError,
+  personOrOrgNameError,
+  placeNameError,
   validCalendarDateError,
 } from "@/lib/field-validation";
 
 const PREVIEW_STEP = "preview";
 const PREVIEW_DEBOUNCE_MS = 800;
+
+const ALNUM_UNICODE_RE = /[\p{L}\p{N}]/u;
 
 const NAME_VALIDATION_EXCLUDE = new Set([
   "address",
@@ -125,6 +138,20 @@ const NAME_VALIDATION_HINTS = [
   "aggrieved_person",
 ];
 
+const IDENTIFIER_EXACT_NAMES = new Set([
+  "cnr_number",
+  "cheque_number",
+  "fir_number",
+  "case_number",
+  "suit_number",
+  "petition_number",
+  "high_court_case_number",
+  "case_number_in_transferor_court",
+  "main_proceeding_number",
+  "pwdva_application_number",
+  "counsel_enrollment_number",
+]);
+
 const HISTORICAL_DATE_FIELDS = new Set([
   "incident_date",
   "custody_since",
@@ -142,16 +169,45 @@ const HISTORICAL_DATE_FIELDS = new Set([
   "bank_memo_date",
 ]);
 
-type SemanticFieldRole =
+const CROSS_FIELD_DATE_PAIRS: ReadonlyArray<{
+  earlier: string;
+  later: string;
+  attachTo: string;
+}> = [
+  { earlier: "marriage_date", later: "separation_date", attachTo: "separation_date" },
+  { earlier: "cheque_date", later: "bank_memo_date", attachTo: "bank_memo_date" },
+  { earlier: "will_date", later: "deceased_date_of_death", attachTo: "will_date" },
+  {
+    earlier: "impugned_order_date",
+    later: "review_dismissed_date",
+    attachTo: "review_dismissed_date",
+  },
+];
+
+export type SemanticFieldRole =
   | "age"
   | "name"
+  | "court_or_forum"
+  | "identifier"
   | "occupation"
   | "address"
   | "place"
   | "date"
   | "statement_paragraphs"
-  | "meaningful_text"
-  | null;
+  | "number"
+  | "enum"
+  | "boolean"
+  | "meaningful_text";
+
+type SchemaPropertyConstraints = {
+  isInteger: boolean;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+  minLength?: number;
+  maxLength?: number;
+};
 
 function tokenize(text: string): Set<string> {
   return new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
@@ -162,27 +218,75 @@ export function classifyDraftingFieldRole(field: DraftingFieldSpec): SemanticFie
   const labelLower = (field.label || "").toLowerCase().trim();
   const tokens = tokenize(lower);
 
-  if (field.kind === "boolean" || field.kind === "enum") return null;
+  if (field.kind === "boolean") return "boolean";
+  if (field.kind === "enum") return "enum";
   if (field.kind === "date" || lower.endsWith("_date") || lower === "custody_since") return "date";
   if (tokens.has("age") || labelLower === "age") return "age";
+  if (field.kind === "number") return "number";
+  if (lower === "statement_paragraphs") return "statement_paragraphs";
   if (tokens.has("occupation")) return "occupation";
   if (tokens.has("address") || tokens.has("residence")) return "address";
   if ((tokens.has("place") || tokens.has("city") || tokens.has("jurisdiction")) && !tokens.has("date")) {
     return "place";
   }
-  if (lower === "statement_paragraphs") return "statement_paragraphs";
-  if (field.kind === "number") return null;
+  if (
+    field.kind === "string" &&
+    (IDENTIFIER_EXACT_NAMES.has(lower) ||
+      (tokens.has("number") &&
+        !tokens.has("pages") &&
+        !tokens.has("children") &&
+        !tokens.has("witness") &&
+        !tokens.has("days")))
+  ) {
+    return "identifier";
+  }
+  if (field.kind === "string" && (tokens.has("court") || tokens.has("forum"))) {
+    return "court_or_forum";
+  }
   const hasExcluded = Array.from(tokens).some((t) => NAME_VALIDATION_EXCLUDE.has(t));
   if (
+    field.kind === "string" &&
     (lower.endsWith("_name") || NAME_VALIDATION_HINTS.some((hint) => lower.includes(hint))) &&
     !hasExcluded
   ) {
     return "name";
   }
-  if ((tokens.has("court") || tokens.has("forum")) && tokens.has("name")) {
-    return "meaningful_text";
+  return "meaningful_text";
+}
+
+function extractPropertyConstraints(
+  jsonSchema: Record<string, unknown> | undefined,
+  fieldName: string,
+): SchemaPropertyConstraints {
+  const props = jsonSchema?.properties;
+  if (!props || typeof props !== "object") {
+    return { isInteger: false };
   }
-  return null;
+  const rawProp = (props as Record<string, unknown>)[fieldName];
+  if (!rawProp || typeof rawProp !== "object") {
+    return { isInteger: false };
+  }
+  let effective = rawProp as Record<string, unknown>;
+  if (Array.isArray(effective.anyOf)) {
+    const nonNull = effective.anyOf.find(
+      (branch): branch is Record<string, unknown> =>
+        Boolean(branch && typeof branch === "object" && (branch as Record<string, unknown>).type !== "null"),
+    );
+    if (nonNull) {
+      effective = { ...effective, ...nonNull };
+    }
+  }
+  return {
+    isInteger: effective.type === "integer",
+    minimum: typeof effective.minimum === "number" ? effective.minimum : undefined,
+    maximum: typeof effective.maximum === "number" ? effective.maximum : undefined,
+    exclusiveMinimum:
+      typeof effective.exclusiveMinimum === "number" ? effective.exclusiveMinimum : undefined,
+    exclusiveMaximum:
+      typeof effective.exclusiveMaximum === "number" ? effective.exclusiveMaximum : undefined,
+    minLength: typeof effective.minLength === "number" ? effective.minLength : undefined,
+    maxLength: typeof effective.maxLength === "number" ? effective.maxLength : undefined,
+  };
 }
 
 function validateAgeValue(raw: unknown, label: string, required: boolean): string | null {
@@ -194,6 +298,85 @@ function validateAgeValue(raw: unknown, label: string, required: boolean): strin
   const parsed = Number.parseInt(str, 10);
   if (Number.isNaN(parsed) || parsed < 1 || parsed > 120) {
     return `${label} must be a positive whole number between 1 and 120.`;
+  }
+  return null;
+}
+
+function validateNumericValue(
+  raw: unknown,
+  field: DraftingFieldSpec,
+  constraints: SchemaPropertyConstraints,
+): string | null {
+  if (raw === undefined || raw === null || raw === "") {
+    return field.required ? `${field.label} is required.` : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return field.required ? `${field.label} is required.` : `${field.label} must be a valid number.`;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      return `${field.label} must be a valid number.`;
+    }
+    return checkNumericBounds(parsed, field.label, constraints);
+  }
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw)) {
+      return `${field.label} must be a valid number.`;
+    }
+    return checkNumericBounds(raw, field.label, constraints);
+  }
+  return `${field.label} must be a valid number.`;
+}
+
+function checkNumericBounds(
+  num: number,
+  label: string,
+  constraints: SchemaPropertyConstraints,
+): string | null {
+  if (constraints.isInteger && !Number.isInteger(num)) {
+    return `${label} must be a whole number.`;
+  }
+  if (constraints.exclusiveMinimum !== undefined && num <= constraints.exclusiveMinimum) {
+    return `${label} must be greater than ${constraints.exclusiveMinimum}.`;
+  }
+  if (constraints.minimum !== undefined && num < constraints.minimum) {
+    return `${label} must be at least ${constraints.minimum}.`;
+  }
+  if (constraints.exclusiveMaximum !== undefined && num >= constraints.exclusiveMaximum) {
+    return `${label} must be less than ${constraints.exclusiveMaximum}.`;
+  }
+  if (constraints.maximum !== undefined && num > constraints.maximum) {
+    return `${label} must be at most ${constraints.maximum}.`;
+  }
+  return null;
+}
+
+function validateIdentifierValue(
+  raw: string,
+  field: DraftingFieldSpec,
+  maxLength: number,
+): string | null {
+  const lower = field.name.toLowerCase();
+  if (lower === "cnr_number") {
+    return cnrError(raw);
+  }
+  if (lower === "cheque_number") {
+    return ipIdentifierError(raw, field.label, {
+      required: field.required,
+      minLength: 2,
+      maxLength: Math.min(maxLength, 64),
+    });
+  }
+  const segments = raw.includes("+") ? raw.split("+") : [raw];
+  for (const seg of segments) {
+    const segClean = seg.trim();
+    if (!segClean) {
+      return `${field.label} must contain letters or digits and permitted separators (/, -, ., (, )).`;
+    }
+    const err = caseNumberError(segClean, field.label);
+    if (err) return err;
   }
   return null;
 }
@@ -248,21 +431,63 @@ function validateStatementParagraphsValue(
       required: true,
       minLength: 2,
       maxLength: 4000,
+      allowMultiline: true,
     });
     if (err) return err;
   }
   return null;
 }
 
+function extractFactsServerIssues(err: unknown): Array<{ fieldName: string; message: string }> {
+  if (!isApiErrorShape(err) || err.status !== 422) return [];
+  const fromErrors = apiValidationIssues(err.data);
+  const fromDetail =
+    err.data &&
+    typeof err.data === "object" &&
+    Array.isArray((err.data as Record<string, unknown>).detail)
+      ? ((err.data as Record<string, unknown>).detail as unknown[]).filter(
+          (item): item is ApiValidationIssue =>
+            Boolean(
+              item &&
+                typeof item === "object" &&
+                Array.isArray((item as Record<string, unknown>).loc) &&
+                typeof (item as Record<string, unknown>).msg === "string",
+            ),
+        )
+      : [];
+  const issues = fromErrors.length > 0 ? fromErrors : fromDetail;
+  const mapped: Array<{ fieldName: string; message: string }> = [];
+  for (const issue of issues) {
+    const factsIdx = issue.loc.indexOf("facts");
+    const candidate =
+      factsIdx >= 0 && typeof issue.loc[factsIdx + 1] === "string"
+        ? String(issue.loc[factsIdx + 1])
+        : null;
+    if (!candidate) continue;
+    const message = issue.msg.replace(/^(Value error|Assertion failed),\s*/i, "").trim();
+    if (message) {
+      mapped.push({ fieldName: candidate, message });
+    }
+  }
+  return mapped;
+}
+
 // ---------------------------------------------------------------
-// Runtime Zod schema builder with field-wise semantic validation
-// across all 46 drafting templates (BUG-078 & BUG-113).
+// Runtime Zod schema builder with universal field-wise validation
+// across all 46 drafting templates (BUG-078, BUG-113, BUG-004).
 // ---------------------------------------------------------------
-function buildFormSchema(fields: DraftingFieldSpec[]) {
+function buildFormSchema(
+  fields: DraftingFieldSpec[],
+  jsonSchema?: Record<string, unknown>,
+) {
   const shape: Record<string, z.ZodTypeAny> = {};
+  const fieldByName = new Map(fields.map((f) => [f.name, f]));
+
   for (const f of fields) {
     const role = classifyDraftingFieldRole(f);
+    const constraints = extractPropertyConstraints(jsonSchema, f.name);
     let leaf: z.ZodTypeAny;
+
     if (role === "age") {
       leaf = z.any().superRefine((val, ctx) => {
         const err = validateAgeValue(val, f.label, f.required);
@@ -276,31 +501,50 @@ function buildFormSchema(fields: DraftingFieldSpec[]) {
 
     switch (f.kind) {
       case "number":
-        if (f.required) {
-          leaf = z.preprocess(
-            (v) => (typeof v === "string" ? (v.trim() === "" ? Number.NaN : Number(v)) : v),
-            z.number().finite({ message: `${f.label} must be a valid number.` }),
-          );
-        } else {
-          leaf = z.preprocess(
-            (v) => (v === "" || v == null ? undefined : Number(v)),
-            z.number().finite({ message: `${f.label} must be a valid number.` }).optional(),
-          );
-        }
+        leaf = z.any().superRefine((val, ctx) => {
+          const err = validateNumericValue(val, f, constraints);
+          if (err) {
+            ctx.addIssue({ code: "custom", message: err });
+          }
+        });
         break;
       case "boolean":
         leaf = z.boolean();
         break;
       case "enum":
         if (f.enum_options && f.enum_options.length > 0) {
-          const [first, ...rest] = f.enum_options;
-          leaf = z.enum([first, ...rest] as [string, ...string[]]);
+          const allowed = new Set(f.enum_options);
+          leaf = z.string().optional().superRefine((val, ctx) => {
+            const trimmed = (val ?? "").trim();
+            if (!trimmed) {
+              if (f.required) {
+                ctx.addIssue({ code: "custom", message: `${f.label} is required.` });
+              }
+              return;
+            }
+            if (!allowed.has(trimmed)) {
+              ctx.addIssue({
+                code: "custom",
+                message: `Choose a supported option for ${f.label.toLowerCase()}.`,
+              });
+            }
+          });
         } else {
-          leaf = z.string();
+          leaf = z.string().optional();
         }
         break;
       case "date":
         leaf = z.string().optional().superRefine((val, ctx) => {
+          const rawVal = val ?? "";
+          if (rawVal.length > 0 && !rawVal.trim()) {
+            ctx.addIssue({
+              code: "custom",
+              message: f.required
+                ? `${f.label} is required.`
+                : `${f.label} cannot be blank or spaces only.`,
+            });
+            return;
+          }
           const err = validateDraftDateValue(val, f);
           if (err) ctx.addIssue({ code: "custom", message: err });
         });
@@ -308,26 +552,61 @@ function buildFormSchema(fields: DraftingFieldSpec[]) {
       case "text":
       case "string":
       default: {
-        const base = f.required
-          ? z.string().min(1, `${f.label} is required.`)
-          : z.string().optional();
-        leaf = base.superRefine((val, ctx) => {
-          const textVal = val ?? "";
-          if (!textVal.trim()) return;
+        leaf = z.string().optional().superRefine((val, ctx) => {
+          const rawVal = val ?? "";
+          const trimmed = rawVal.trim();
+          if (!trimmed) {
+            if (f.required) {
+              ctx.addIssue({ code: "custom", message: `${f.label} is required.` });
+            } else if (rawVal.length > 0) {
+              ctx.addIssue({
+                code: "custom",
+                message: `${f.label} cannot be blank or spaces only.`,
+              });
+            }
+            return;
+          }
           let err: string | null = null;
-          if (role === "name" || role === "occupation" || role === "place" || role === "meaningful_text") {
-            err = meaningfulTextError(textVal, f.label, {
+          if (role === "name") {
+            err = personOrOrgNameError(trimmed, f.label, {
               required: f.required,
               minLength: 2,
-              maxLength: 1000,
+              maxLength: constraints.maxLength ?? 500,
+            });
+          } else if (role === "place") {
+            err = placeNameError(trimmed, f.label, {
+              required: f.required,
+              minLength: 2,
+              maxLength: constraints.maxLength ?? 500,
             });
           } else if (role === "address") {
-            err = addressTextError(textVal, f.label, {
-              required: f.required,
-              maxLength: 1000,
-            });
+            if (!ALNUM_UNICODE_RE.test(trimmed)) {
+              err = `${f.label} cannot contain only special characters.`;
+            } else {
+              err = addressTextError(trimmed, f.label, {
+                required: f.required,
+                minLength: 2,
+                maxLength: constraints.maxLength ?? 2000,
+              });
+            }
+          } else if (role === "identifier") {
+            err = validateIdentifierValue(trimmed, f, constraints.maxLength ?? 120);
           } else if (role === "statement_paragraphs") {
-            err = validateStatementParagraphsValue(textVal, f);
+            err = validateStatementParagraphsValue(trimmed, f);
+          } else if (role === "occupation" || role === "court_or_forum") {
+            err = meaningfulTextError(trimmed, f.label, {
+              required: f.required,
+              minLength: 2,
+              maxLength: constraints.maxLength ?? 500,
+              allowMultiline: false,
+            });
+          } else {
+            err = meaningfulTextError(trimmed, f.label, {
+              required: f.required,
+              minLength: 2,
+              maxLength: constraints.maxLength ?? (f.kind === "text" ? 12000 : 4000),
+              allowMultiline: f.kind === "text" || trimmed.includes("\n"),
+            });
           }
           if (err) ctx.addIssue({ code: "custom", message: err });
         });
@@ -336,7 +615,26 @@ function buildFormSchema(fields: DraftingFieldSpec[]) {
     }
     shape[f.name] = leaf;
   }
-  return z.object(shape);
+
+  return z.object(shape).superRefine((values, ctx) => {
+    for (const pair of CROSS_FIELD_DATE_PAIRS) {
+      const earlierSpec = fieldByName.get(pair.earlier);
+      const laterSpec = fieldByName.get(pair.later);
+      if (!earlierSpec || !laterSpec) continue;
+      const rawEarlier = values[pair.earlier];
+      const rawLater = values[pair.later];
+      const earlierVal = typeof rawEarlier === "string" ? rawEarlier : null;
+      const laterVal = typeof rawLater === "string" ? rawLater : null;
+      const err = dateOrderError(earlierVal, laterVal, earlierSpec.label, laterSpec.label);
+      if (err) {
+        ctx.addIssue({
+          code: "custom",
+          path: [pair.attachTo],
+          message: err,
+        });
+      }
+    }
+  });
 }
 
 function buildDefaults(fields: DraftingFieldSpec[]): Record<string, unknown> {
@@ -463,7 +761,10 @@ function StepperInner({
   solo = false,
   onSubmitted,
 }: InnerProps) {
-  const schema = useMemo(() => buildFormSchema(template.fields), [template.fields]);
+  const schema = useMemo(
+    () => buildFormSchema(template.fields, template.facts_model_json_schema),
+    [template.fields, template.facts_model_json_schema],
+  );
   const defaults = useMemo(() => buildDefaults(template.fields), [template.fields]);
   const steps = useMemo(
     () => [...template.step_groups, PREVIEW_STEP],
@@ -574,6 +875,24 @@ function StepperInner({
       onSubmitted(draft.id);
     },
     onError: (err) => {
+      const fieldIssues = extractFactsServerIssues(err);
+      const fieldByName = new Map(template.fields.map((f) => [f.name, f]));
+      let firstErroredStep: number | null = null;
+      for (const issue of fieldIssues) {
+        const spec = fieldByName.get(issue.fieldName);
+        if (!spec) continue;
+        form.setError(issue.fieldName, {
+          type: "server",
+          message: issue.message,
+        });
+        if (!solo && firstErroredStep === null) {
+          const idx = steps.indexOf(spec.step_group);
+          if (idx >= 0) firstErroredStep = idx;
+        }
+      }
+      if (!solo && firstErroredStep !== null) {
+        setStepIndex(firstErroredStep);
+      }
       toast.error(apiErrorMessage(err, "Could not create draft."));
     },
   });
@@ -783,7 +1102,7 @@ function StepperBreadcrumbs({
               type="button"
               onClick={() => onSelect(i)}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-medium capitalize transition-colors",
+                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
                 state === "active" &&
                   "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]",
                 state === "done" &&

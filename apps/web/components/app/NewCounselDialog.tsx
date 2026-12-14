@@ -39,7 +39,9 @@ import {
   csvPracticeAreasError,
   emailError,
   meaningfulTextError,
+  personOrOrgNameError,
   phoneError,
+  placeNameError,
 } from "@/lib/field-validation";
 
 // The API accepts at most 12 of each; extra entries are refused, never dropped.
@@ -82,7 +84,7 @@ const schema = z.object({
     .string()
     .max(255)
     .superRefine((value, ctx) => {
-      const err = meaningfulTextError(value, "Firm or individual name", {
+      const err = personOrOrgNameError(value, "Firm or individual name", {
         required: true,
         minLength: 2,
         maxLength: 255,
@@ -94,7 +96,7 @@ const schema = z.object({
     .max(255)
     .optional()
     .superRefine((value, ctx) => {
-      const err = meaningfulTextError(value, "Primary contact", {
+      const err = personOrOrgNameError(value, "Primary contact", {
         required: false,
         minLength: 2,
         maxLength: 255,
@@ -122,7 +124,7 @@ const schema = z.object({
     .max(255)
     .optional()
     .superRefine((value, ctx) => {
-      const err = meaningfulTextError(value, "City", {
+      const err = placeNameError(value, "City", {
         required: false,
         minLength: 2,
         maxLength: 255,
@@ -133,7 +135,19 @@ const schema = z.object({
   practice_areas: z.string().max(400).optional().superRefine(validatePracticeAreasCsv),
   // Hari-BUG-018/023 (2026-04-22): values MUST match db.models.OutsideCounselPanelStatus.
   panel_status: z.enum(["active", "preferred", "inactive"]),
-  internal_notes: z.string().max(4000).optional(),
+  internal_notes: z
+    .string()
+    .max(4000)
+    .optional()
+    .superRefine((value, ctx) => {
+      const err = meaningfulTextError(value, "Internal notes", {
+        required: false,
+        minLength: 2,
+        maxLength: 4000,
+        allowMultiline: true,
+      });
+      if (err) ctx.addIssue({ code: "custom", message: err });
+    }),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -294,10 +308,16 @@ function CounselFormBody({
         </Select>
       </FormField>
 
-      <FormField id={fid("internal-notes")} label="Internal notes (optional)">
+      <FormField
+        id={fid("internal-notes")}
+        label="Internal notes (optional)"
+        error={err.internal_notes?.message}
+      >
         <Textarea
           id={fid("internal-notes")}
           rows={3}
+          aria-invalid={err.internal_notes ? true : undefined}
+          aria-describedby={err.internal_notes ? `${fid("internal-notes")}-error` : undefined}
           {...form.register("internal_notes")}
         />
       </FormField>

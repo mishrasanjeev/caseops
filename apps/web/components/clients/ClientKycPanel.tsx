@@ -41,6 +41,7 @@ import {
 import { kycStatusLabel } from "@/lib/api/matters-ext";
 import { formatLegalDateTime } from "@/lib/dates";
 import { nameWithExtension, saveBlob } from "@/lib/download";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 // BUG-003 (Nov 27 2026): a KYC pack is the client's uploaded files. The
 // submitter uploads PAN / masked Aadhaar / passport / address proof files; the
@@ -398,51 +399,72 @@ export function ClientKycPanel({
           </div>
         ) : null}
 
-        {showReject ? (
-          <form
-            className="flex flex-col gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-line-1)]/40 p-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (rejectReason.trim().length < 4) return;
-              rejectMutation.mutate(rejectReason.trim());
-            }}
-          >
-            <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-ink)]">
-              Rejection reason (visible to the lawyer who submitted)
-              <textarea
-                value={rejectReason}
-                onChange={(e) => setRejectReason(e.target.value)}
-                rows={3}
-                required
-                placeholder="e.g. Address proof missing — please attach a recent utility bill."
-                className="rounded-md border border-[var(--color-line)] px-2 py-1 text-sm"
-                data-testid="kyc-reject-reason"
-              />
-            </label>
-            <p className="text-xs text-[var(--color-mute)]">
-              {reviewedCurrent.length} of {documents.length} documents marked reviewed will be
-              recorded with this rejection.
-            </p>
-            {rejectMutation.isError ? (
-              <p className="text-xs text-[var(--color-danger-600)]" role="alert" data-testid="kyc-reject-error">
-                {apiErrorMessage(rejectMutation.error, "Could not reject KYC.")}
+        {showReject ? (() => {
+          const rejectReasonErr = meaningfulTextError(rejectReason, "Rejection reason", {
+            required: true,
+            minLength: 4,
+            maxLength: 1000,
+          });
+          const visibleRejectErr = rejectReason.length > 0 ? rejectReasonErr : null;
+          return (
+            <form
+              className="flex flex-col gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-line-1)]/40 p-3"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (rejectReasonErr) return;
+                rejectMutation.mutate(rejectReason.trim());
+              }}
+            >
+              <label className="flex flex-col gap-1 text-xs font-medium text-[var(--color-ink)]">
+                Rejection reason (visible to the lawyer who submitted)
+                <textarea
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  rows={3}
+                  maxLength={1000}
+                  required
+                  aria-invalid={Boolean(visibleRejectErr) || undefined}
+                  aria-describedby={visibleRejectErr ? "kyc-reject-reason-error" : undefined}
+                  placeholder="e.g. Address proof missing — please attach a recent utility bill."
+                  className="rounded-md border border-[var(--color-line)] px-2 py-1 text-sm"
+                  data-testid="kyc-reject-reason"
+                />
+              </label>
+              {visibleRejectErr ? (
+                <p
+                  id="kyc-reject-reason-error"
+                  role="alert"
+                  className="text-xs text-[var(--color-danger-600)]"
+                >
+                  {visibleRejectErr}
+                </p>
+              ) : null}
+              <p className="text-xs text-[var(--color-mute)]">
+                {reviewedCurrent.length} of {documents.length} documents marked reviewed will be
+                recorded with this rejection.
               </p>
-            ) : null}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setShowReject(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={rejectMutation.isPending || rejectReason.trim().length < 4}
-                data-testid="kyc-reject"
-              >
-                Send rejection
-              </Button>
-            </div>
-          </form>
-        ) : null}
+              {rejectMutation.isError ? (
+                <p className="text-xs text-[var(--color-danger-600)]" role="alert" data-testid="kyc-reject-error">
+                  {apiErrorMessage(rejectMutation.error, "Could not reject KYC.")}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setShowReject(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={rejectMutation.isPending || Boolean(rejectReasonErr)}
+                  data-testid="kyc-reject"
+                >
+                  Send rejection
+                </Button>
+              </div>
+            </form>
+          );
+        })() : null}
         {list && removingDoc ? (
           <ConfirmDialog
             open
@@ -752,6 +774,14 @@ export function KycUploadForm({
     file !== null &&
     !list.accepted_extensions.some((ext) => file.name.toLowerCase().endsWith(ext));
   const needsLabel = Boolean(option?.requires_label) && !label.trim();
+  const labelErr =
+    option?.requires_label && label.trim()
+      ? meaningfulTextError(label, "Document name", {
+          required: true,
+          minLength: 2,
+          maxLength: 120,
+        })
+      : null;
   const blocked = !file
     ? "Choose a file."
     : wrongType
@@ -760,12 +790,12 @@ export function KycUploadForm({
         ? `The file is larger than ${formatBytes(list.max_upload_bytes)}.`
         : needsLabel
           ? "Name the document."
-          : null;
+          : labelErr;
   const upload = useMutation({
     mutationFn: () =>
       uploadFile({
         documentType,
-        label: option?.requires_label ? label : null,
+        label: option?.requires_label ? label.trim() : null,
         file: file as File,
       }),
     onSuccess: async () => {
@@ -780,6 +810,7 @@ export function KycUploadForm({
   return (
     <form
       className="grid gap-3 md:grid-cols-2"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         if (!blocked) upload.mutate();
@@ -821,10 +852,21 @@ export function KycUploadForm({
             id={`${formId}-label`}
             value={label}
             maxLength={120}
+            aria-invalid={Boolean(labelErr) || undefined}
+            aria-describedby={labelErr ? `${formId}-label-error` : undefined}
             placeholder="Board resolution, authorisation letter…"
             onChange={(e) => setLabel(e.target.value)}
             data-testid="kyc-upload-label"
           />
+          {labelErr ? (
+            <p
+              id={`${formId}-label-error`}
+              role="alert"
+              className="text-xs text-[var(--color-danger-500)]"
+            >
+              {labelErr}
+            </p>
+          ) : null}
         </div>
       ) : null}
       <div className="flex flex-col gap-1 text-xs md:col-span-2">

@@ -42499,6 +42499,8 @@ export interface components {
             sha256_hex: string;
             /** Size Bytes */
             size_bytes: number;
+            /** Submitted By Portal User Id */
+            submitted_by_portal_user_id?: string | null;
             /** Uploaded By Membership Id */
             uploaded_by_membership_id: string | null;
             /** Uploaded By Name */

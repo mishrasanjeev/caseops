@@ -251,7 +251,7 @@ export default function CaseTrackingPage() {
       {matterId || initialCourtName ? (
         <Card data-testid="matter-case-resolution">
           <CardHeader>
-            <CardTitle as="h2" className="text-base">Find this Matter on eCourts</CardTitle>
+            <CardTitle as="h2" className="text-base">Find this matter on eCourts</CardTitle>
             <CardDescription>
               {initialCourtName
                 ? `${initialCourtName}. CaseOps checks the saved Matter identifiers before showing a match.`
@@ -318,7 +318,7 @@ export default function CaseTrackingPage() {
                       data-testid="matter-case-link-submit"
                     >
                       <Link2 className="h-4 w-4" aria-hidden />
-                      Link to Matter
+                      Link to matter
                     </Button>
                   )}
                 </div>
@@ -731,7 +731,7 @@ function SearchResultRow({
       ) : onLink ? (
         <Button type="button" variant="secondary" onClick={onLink} disabled={busy} data-testid="matter-search-link-submit">
           <Link2 className="h-4 w-4" aria-hidden />
-          Link to Matter
+          Link to matter
         </Button>
       ) : matterContext ? (
         <p className="text-xs text-[var(--color-mute)]" data-testid="matter-search-unmatched">Does not match this Matter</p>

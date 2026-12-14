@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 from caseops_api.db.models import ModelRun
 from caseops_api.schemas.drafting_templates import DraftTemplateType
 from caseops_api.services.drafting_formats import DOCUMENT_VARIANTS
+from caseops_api.services.drafting_prefill import validate_draft_facts_semantics
 from caseops_api.services.drafting_prompts import get_prompt_parts
 from caseops_api.services.llm import (
     AvailabilityFallbackProvider,
@@ -55,6 +56,7 @@ from caseops_api.services.llm import (
     build_provider,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +117,18 @@ def generate_step_preview(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=[{"loc": ["body", "facts", field], "msg": str(exc), "type": "value_error"}],
             ) from None
+    today = company_today(context.company) if context is not None else None
+    semantic_errors = validate_draft_facts_semantics(
+        template_type.value,
+        facts,
+        today=today,
+        for_preview=True,
+    )
+    if semantic_errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=semantic_errors,
+        )
     parts = get_prompt_parts(template_type)
     llm = provider or _default_preview_provider()
 

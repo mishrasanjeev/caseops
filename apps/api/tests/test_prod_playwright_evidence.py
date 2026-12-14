@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 896, "app-mobile": 98}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 899, "app-mobile": 98}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 879, "app-mobile": 88}
+APP_COUNTS = {"app-chromium": 882, "app-mobile": 88}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3795,6 +3795,7 @@ BUGS6_DEC10_MODULES_FILE = "bugs6-2026-12-10-research-drafting-contracts-admin.s
 BUGS6_DEC10_OC_TEAMS_FILE = "bugs6-2026-12-10-oc-and-teams.spec.ts"
 BUGS7_DEC13_TRADEMARK_FILE = "bugs7-2026-12-13-trademark-and-portfolio.spec.ts"
 BUGS7_DEC13_PATENTS_FILE = "bugs7-2026-12-13-patents.spec.ts"
+BUGSRAM_DEC14_FILE = "bugsram-2026-12-14.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4603,6 +4604,21 @@ APP_REQUIRED_NATIVE_CASES = (
         BUGS7_DEC13_TRADEMARK_FILE,
         "Portfolio renewal date ordering validation, automatic export download, and separate "
         "XLSX and CSV portfolio imports",
+    )),
+    ("app-chromium", BUGSRAM_DEC14_FILE, (
+        BUGSRAM_DEC14_FILE,
+        "Draft court profile High Court and Supreme Court filtering and dynamic drafting "
+        "auto-population across templates",
+    )),
+    ("app-chromium", BUGSRAM_DEC14_FILE, (
+        BUGSRAM_DEC14_FILE,
+        "Client Add and Edit field validation and Create Matter field validation including "
+        "international postal codes",
+    )),
+    ("app-chromium", BUGSRAM_DEC14_FILE, (
+        BUGSRAM_DEC14_FILE,
+        "Direct Outside Counsel work-product document classification, Court details and "
+        "Context Explorer consistency, and Smart Sentence case UI labels",
     )),
 )
 

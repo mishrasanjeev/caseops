@@ -70,6 +70,12 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+import {
+  ipIdentifierError,
+  isoCurrencyCodeError,
+  meaningfulTextError,
+  validCalendarDateError,
+} from "@/lib/field-validation";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 /**
@@ -626,107 +632,199 @@ function FirmMatterOcTasksCard({
               in version history.
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="firm-oc-changes-comment">Review comments</Label>
-            <Textarea
-              id="firm-oc-changes-comment"
-              rows={3}
-              value={changesComment}
-              onChange={(e) => setChangesComment(e.target.value)}
-              placeholder="Specify required changes…"
-              data-testid="firm-oc-changes-comment-input"
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => setChangesTask(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={changesComment.trim().length < 3 || reviewMutation.isPending}
-              onClick={() =>
-                changesTask &&
-                reviewMutation.mutate({
-                  taskId: changesTask.id,
-                  decision: "request_changes",
-                  comment: changesComment.trim(),
+          {(() => {
+            const changesError = changesComment.trim()
+              ? meaningfulTextError(changesComment, "Review comments", {
+                  required: true,
+                  minLength: 3,
+                  maxLength: 2000,
+                  allowMultiline: true,
                 })
-              }
-              data-testid="firm-oc-changes-submit"
-            >
-              Send change request
-            </Button>
-          </DialogFooter>
+              : null;
+            const changesInvalid = Boolean(
+              meaningfulTextError(changesComment, "Review comments", {
+                required: true,
+                minLength: 3,
+                maxLength: 2000,
+                allowMultiline: true,
+              }),
+            );
+            return (
+              <>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="firm-oc-changes-comment">Review comments</Label>
+                  <Textarea
+                    id="firm-oc-changes-comment"
+                    rows={3}
+                    value={changesComment}
+                    aria-invalid={Boolean(changesError) || undefined}
+                    aria-describedby={changesError ? "firm-oc-changes-comment-error" : undefined}
+                    onChange={(e) => setChangesComment(e.target.value)}
+                    placeholder="Specify required changes…"
+                    data-testid="firm-oc-changes-comment-input"
+                  />
+                  {changesError ? (
+                    <p
+                      id="firm-oc-changes-comment-error"
+                      role="alert"
+                      className="text-xs text-[var(--color-danger-500)]"
+                    >
+                      {changesError}
+                    </p>
+                  ) : null}
+                </div>
+                <DialogFooter>
+                  <Button type="button" variant="ghost" onClick={() => setChangesTask(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={changesInvalid || reviewMutation.isPending}
+                    onClick={() =>
+                      changesTask &&
+                      !changesInvalid &&
+                      reviewMutation.mutate({
+                        taskId: changesTask.id,
+                        decision: "request_changes",
+                        comment: changesComment.trim(),
+                      })
+                    }
+                    data-testid="firm-oc-changes-submit"
+                  >
+                    Send change request
+                  </Button>
+                </DialogFooter>
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
-      {rejectingTask ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setRejectingTask(null);
-          }}
-          title={`Reject submission for "${rejectingTask.title}"?`}
-          description="The decision and reason are recorded for audit; submitted files remain preserved and are never silently deleted."
-          confirmLabel="Reject submission"
-          pendingLabel="Rejecting…"
-          confirmDisabled={rejectComment.trim().length < 3}
-          onConfirm={() =>
-            reviewMutation.mutateAsync({
-              taskId: rejectingTask.id,
-              decision: "reject",
-              comment: rejectComment.trim(),
+      {rejectingTask ? (() => {
+        const rejectVisibleError = rejectComment.trim()
+          ? meaningfulTextError(rejectComment, "Rejection reason", {
+              required: true,
+              minLength: 3,
+              maxLength: 2000,
+              allowMultiline: true,
             })
-          }
-          errorFallback="Could not reject submission."
-          testId="firm-oc-reject-dialog"
-        >
-          <div className="mt-2 flex flex-col gap-1">
-            <Label htmlFor="firm-oc-reject-reason">Rejection reason</Label>
-            <Textarea
-              id="firm-oc-reject-reason"
-              rows={2}
-              value={rejectComment}
-              onChange={(e) => setRejectComment(e.target.value)}
-              placeholder="Enter mandatory reason…"
-              data-testid="firm-oc-reject-reason-input"
-            />
-          </div>
-        </ConfirmDialog>
-      ) : null}
+          : null;
+        const rejectInvalid = Boolean(
+          meaningfulTextError(rejectComment, "Rejection reason", {
+            required: true,
+            minLength: 3,
+            maxLength: 2000,
+            allowMultiline: true,
+          }),
+        );
+        return (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setRejectingTask(null);
+            }}
+            title={`Reject submission for "${rejectingTask.title}"?`}
+            description="The decision and reason are recorded for audit; submitted files remain preserved and are never silently deleted."
+            confirmLabel="Reject submission"
+            pendingLabel="Rejecting…"
+            confirmDisabled={rejectInvalid}
+            onConfirm={() =>
+              reviewMutation.mutateAsync({
+                taskId: rejectingTask.id,
+                decision: "reject",
+                comment: rejectComment.trim(),
+              })
+            }
+            errorFallback="Could not reject submission."
+            testId="firm-oc-reject-dialog"
+          >
+            <div className="mt-2 flex flex-col gap-1">
+              <Label htmlFor="firm-oc-reject-reason">Rejection reason</Label>
+              <Textarea
+                id="firm-oc-reject-reason"
+                rows={2}
+                value={rejectComment}
+                aria-invalid={Boolean(rejectVisibleError) || undefined}
+                aria-describedby={rejectVisibleError ? "firm-oc-reject-reason-error" : undefined}
+                onChange={(e) => setRejectComment(e.target.value)}
+                placeholder="Enter mandatory reason…"
+                data-testid="firm-oc-reject-reason-input"
+              />
+              {rejectVisibleError ? (
+                <p
+                  id="firm-oc-reject-reason-error"
+                  role="alert"
+                  className="text-xs text-[var(--color-danger-500)]"
+                >
+                  {rejectVisibleError}
+                </p>
+              ) : null}
+            </div>
+          </ConfirmDialog>
+        );
+      })() : null}
 
-      {cancellingTask ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setCancellingTask(null);
-          }}
-          title={`Cancel task "${cancellingTask.title}"?`}
-          description="Cancelling closes this task while keeping all previously submitted files and history intact."
-          confirmLabel="Cancel task"
-          pendingLabel="Cancelling…"
-          confirmDisabled={cancelReason.trim().length < 3}
-          onConfirm={() =>
-            cancelMutation.mutateAsync({
-              taskId: cancellingTask.id,
-              reason: cancelReason.trim(),
+      {cancellingTask ? (() => {
+        const cancelVisibleError = cancelReason.trim()
+          ? meaningfulTextError(cancelReason, "Cancellation reason", {
+              required: true,
+              minLength: 3,
+              maxLength: 2000,
+              allowMultiline: true,
             })
-          }
-          errorFallback="Could not cancel task."
-          testId="firm-oc-cancel-dialog"
-        >
-          <div className="mt-2 flex flex-col gap-1">
-            <Label htmlFor="firm-oc-cancel-reason">Cancellation reason</Label>
-            <Textarea
-              id="firm-oc-cancel-reason"
-              rows={2}
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="Reason for cancelling this task…"
-            />
-          </div>
-        </ConfirmDialog>
-      ) : null}
+          : null;
+        const cancelInvalid = Boolean(
+          meaningfulTextError(cancelReason, "Cancellation reason", {
+            required: true,
+            minLength: 3,
+            maxLength: 2000,
+            allowMultiline: true,
+          }),
+        );
+        return (
+          <ConfirmDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setCancellingTask(null);
+            }}
+            title={`Cancel task "${cancellingTask.title}"?`}
+            description="Cancelling closes this task while keeping all previously submitted files and history intact."
+            confirmLabel="Cancel task"
+            pendingLabel="Cancelling…"
+            confirmDisabled={cancelInvalid}
+            onConfirm={() =>
+              cancelMutation.mutateAsync({
+                taskId: cancellingTask.id,
+                reason: cancelReason.trim(),
+              })
+            }
+            errorFallback="Could not cancel task."
+            testId="firm-oc-cancel-dialog"
+          >
+            <div className="mt-2 flex flex-col gap-1">
+              <Label htmlFor="firm-oc-cancel-reason">Cancellation reason</Label>
+              <Textarea
+                id="firm-oc-cancel-reason"
+                rows={2}
+                value={cancelReason}
+                aria-invalid={Boolean(cancelVisibleError) || undefined}
+                aria-describedby={cancelVisibleError ? "firm-oc-cancel-reason-error" : undefined}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Reason for cancelling this task…"
+              />
+              {cancelVisibleError ? (
+                <p
+                  id="firm-oc-cancel-reason-error"
+                  role="alert"
+                  className="text-xs text-[var(--color-danger-500)]"
+                >
+                  {cancelVisibleError}
+                </p>
+              ) : null}
+            </div>
+          </ConfirmDialog>
+        );
+      })() : null}
     </Card>
   );
 }
@@ -869,7 +967,13 @@ function AssignCounselDialog({
   // A foreign associate's quote must be in the assignment's currency for the
   // budget check (BUG-010/013), so the currency is chosen, not fixed to INR.
   const [currency, setCurrency] = useState("INR");
-  const currencyValid = /^[A-Z]{3}$/.test(currency);
+  const currencyError = isoCurrencyCodeError(currency, "Currency", true);
+  const currencyValid = currencyError === null;
+  const roleError = meaningfulTextError(role, "Role / summary", {
+    required: false,
+    minLength: 2,
+    maxLength: 255,
+  });
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -899,7 +1003,10 @@ function AssignCounselDialog({
   });
 
   const canSubmit =
-    counselId.trim().length > 0 && currencyValid && !mutation.isPending;
+    counselId.trim().length > 0 &&
+    currencyValid &&
+    roleError === null &&
+    !mutation.isPending;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -918,6 +1025,7 @@ function AssignCounselDialog({
         </DialogHeader>
         <form
           className="flex flex-col gap-3"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             if (canSubmit) mutation.mutate();
@@ -959,7 +1067,14 @@ function AssignCounselDialog({
               onChange={(e) => setRole(e.target.value)}
               placeholder="Lead counsel on the bail petition"
               maxLength={255}
+              aria-invalid={Boolean(roleError) || undefined}
+              aria-describedby={roleError ? "oc-role-error" : undefined}
             />
+            {roleError ? (
+              <p id="oc-role-error" role="alert" className="mt-1 text-xs font-medium text-[var(--color-danger-text)]">
+                {roleError}
+              </p>
+            ) : null}
           </div>
           <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
             <div className="min-w-0">
@@ -1045,6 +1160,21 @@ function LogSpendDialog({
   const amountMinor = amount ? Math.round(Number(amount) * 100) : 0;
   const approvedAmountMinor =
     status === "approved" || status === "paid" ? amountMinor : null;
+  const invoiceRefError = invoiceReference.trim()
+    ? ipIdentifierError(invoiceReference.trim(), "Invoice reference", {
+        required: false,
+        minLength: 2,
+        maxLength: 120,
+      })
+    : null;
+  const descriptionError = meaningfulTextError(description, "Description", {
+    required: true,
+    minLength: 2,
+    maxLength: 500,
+    allowMultiline: true,
+  });
+  const descriptionVisibleError = description.trim() ? descriptionError : null;
+  const dueOnError = validCalendarDateError(dueOn, "Due date");
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -1079,7 +1209,9 @@ function LogSpendDialog({
 
   const canSubmit =
     Boolean(selected) &&
-    description.trim().length >= 2 &&
+    descriptionError === null &&
+    invoiceRefError === null &&
+    dueOnError === null &&
     Number.isFinite(Number(amount)) &&
     amountMinor >= 0 &&
     !mutation.isPending;
@@ -1100,6 +1232,7 @@ function LogSpendDialog({
         </DialogHeader>
         <form
           className="flex flex-col gap-3"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             if (canSubmit) mutation.mutate();
@@ -1133,7 +1266,14 @@ function LogSpendDialog({
               onChange={(e) => setInvoiceReference(e.target.value)}
               maxLength={120}
               placeholder="optional"
+              aria-invalid={Boolean(invoiceRefError) || undefined}
+              aria-describedby={invoiceRefError ? "oc-spend-invoice-error" : undefined}
             />
+            {invoiceRefError ? (
+              <p id="oc-spend-invoice-error" role="alert" className="mt-1 text-xs font-medium text-[var(--color-danger-text)]">
+                {invoiceRefError}
+              </p>
+            ) : null}
           </div>
           <div>
             <Label htmlFor="oc-spend-description">Description</Label>
@@ -1143,7 +1283,14 @@ function LogSpendDialog({
               onChange={(e) => setDescription(e.target.value)}
               maxLength={500}
               placeholder="Invoice or stage description"
+              aria-invalid={Boolean(descriptionVisibleError) || undefined}
+              aria-describedby={descriptionVisibleError ? "oc-spend-description-error" : undefined}
             />
+            {descriptionVisibleError ? (
+              <p id="oc-spend-description-error" role="alert" className="mt-1 text-xs font-medium text-[var(--color-danger-text)]">
+                {descriptionVisibleError}
+              </p>
+            ) : null}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -1164,7 +1311,14 @@ function LogSpendDialog({
                 type="date"
                 value={dueOn}
                 onChange={(e) => setDueOn(e.target.value)}
+                aria-invalid={Boolean(dueOnError) || undefined}
+                aria-describedby={dueOnError ? "oc-spend-due-error" : undefined}
               />
+              {dueOnError ? (
+                <p id="oc-spend-due-error" role="alert" className="mt-1 text-xs font-medium text-[var(--color-danger-text)]">
+                  {dueOnError}
+                </p>
+              ) : null}
             </div>
           </div>
           <div>

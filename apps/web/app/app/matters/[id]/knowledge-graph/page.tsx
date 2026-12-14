@@ -140,7 +140,7 @@ function KnowledgeGraphView({
                 </Badge>
               </div>
               <CardTitle as="h1" className="mt-3 text-xl">
-                Legal Knowledge Graph
+                Legal knowledge graph
               </CardTitle>
               <CardDescription className="mt-1 max-w-3xl">
                 Matter-scoped relationships materialized from proceeding,

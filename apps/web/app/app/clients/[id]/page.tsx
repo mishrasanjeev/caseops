@@ -41,6 +41,8 @@ import {
   kycStatusLabel,
 } from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
+import { codeLabel } from "@/lib/display-labels";
+import { meaningfulTextError } from "@/lib/field-validation";
 
 
 export default function ClientProfilePage() {
@@ -127,7 +129,7 @@ export default function ClientProfilePage() {
       </div>
       <PageHeader
         className="[&>div]:min-w-0"
-        eyebrow={c.client_type}
+        eyebrow={codeLabel(c.client_type)}
         title={c.name}
         description={
           c.city || c.state || c.country
@@ -333,6 +335,10 @@ function ClientMattersCard({
   const [role, setRole] = useState("");
   const [makePrimary, setMakePrimary] = useState(false);
   const [confirmUnlink, setConfirmUnlink] = useState<string | null>(null);
+  const roleErr = meaningfulTextError(role, "Role on the matter", {
+    minLength: 2,
+    maxLength: 60,
+  });
   const linkedIds = new Set(matters.map((m) => m.matter_id));
   const blockedReason = !canEdit
     ? "Your role can view these matters but cannot link or unlink them."
@@ -411,9 +417,10 @@ function ClientMattersCard({
         {linking && !blockedReason ? (
           <form
             className="grid gap-3 rounded-md border border-[var(--color-line)] p-3 md:grid-cols-2"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (matterId) linkMutation.mutate();
+              if (matterId && !roleErr) linkMutation.mutate();
             }}
             data-testid="client-link-matter-form"
           >
@@ -438,9 +445,20 @@ function ClientMattersCard({
                 id="client-link-matter-role"
                 value={role}
                 maxLength={60}
+                aria-invalid={Boolean(roleErr) || undefined}
+                aria-describedby={roleErr ? "client-link-matter-role-error" : undefined}
                 placeholder="Petitioner, respondent, guarantor…"
                 onChange={(event) => setRole(event.target.value)}
               />
+              {roleErr ? (
+                <p
+                  id="client-link-matter-role-error"
+                  role="alert"
+                  className="text-xs text-[var(--color-danger-500)]"
+                >
+                  {roleErr}
+                </p>
+              ) : null}
             </div>
             <div className="flex min-w-0 flex-col gap-1 self-end pb-2">
               <label className="flex items-center gap-2 text-sm text-[var(--color-ink)]">
@@ -470,7 +488,7 @@ function ClientMattersCard({
               <Button
                 type="submit"
                 size="sm"
-                disabled={!matterId || linkMutation.isPending}
+                disabled={!matterId || Boolean(roleErr) || linkMutation.isPending}
                 data-testid="client-link-matter-submit"
               >
                 {linkMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
@@ -520,7 +538,7 @@ function ClientMattersCard({
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                       {m.role ? <Badge tone="neutral">{m.role}</Badge> : null}
                       {m.is_primary ? <Badge tone="brand">primary</Badge> : null}
-                      <span className="capitalize">{m.status.replace(/_/g, " ")}</span>
+                      <span>{codeLabel(m.status)}</span>
                       {confirmUnlink === m.matter_id ? null : (
                         <Button
                           type="button"

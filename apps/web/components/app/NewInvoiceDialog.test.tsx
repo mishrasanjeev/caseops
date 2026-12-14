@@ -130,4 +130,24 @@ describe("NewInvoiceDialog", () => {
     expect(call.status).toBeUndefined();
     expect(toastSuccess).toHaveBeenCalledWith("Draft invoice created");
   });
+
+  it("BUG-007: blocks invalid GSTIN, numeric client billing name, and symbol manual item inline", async () => {
+    const user = userEvent.setup();
+    render(withClient(<NewInvoiceDialog matterId="m1" />));
+    await user.click(screen.getByTestId("new-invoice-trigger"));
+    await user.type(screen.getByLabelText(/Client billing name/i), "123456");
+    await user.type(screen.getByLabelText(/Client GSTIN/i), "90ABCDE1234F1Z5");
+    await user.type(screen.getByLabelText(/Place of supply/i), "Delhi@@");
+    await user.click(screen.getByTestId("new-invoice-add-item"));
+    await user.type(screen.getByLabelText(/Line 1 description/i), "@@@@");
+    await user.type(screen.getByLabelText(/Line 1 amount/i), "500");
+
+    await user.click(screen.getByTestId("new-invoice-submit"));
+
+    expect(await screen.findByText(/Client billing name must contain letters/i)).toBeInTheDocument();
+    expect(screen.getByText(/GSTIN must be 15 characters/i)).toBeInTheDocument();
+    expect(screen.getByText(/Place of supply contains unsupported/i)).toBeInTheDocument();
+    expect(screen.getByText(/Line item description must contain letters/i)).toBeInTheDocument();
+    expect(createInvoiceMock).not.toHaveBeenCalled();
+  });
 });

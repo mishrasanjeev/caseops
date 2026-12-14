@@ -1271,8 +1271,26 @@ def build_judge_profile(
     )
 
 
-def _expand_high_court_name_variants(name: str) -> set[str]:
-    """Generate canonical High Court name forms used across corpus & matters.
+_HC_SYNONYM_STEMS: dict[str, tuple[str, ...]] = {
+    "orissa": ("Odisha",),
+    "odisha": ("Orissa",),
+    "calcutta": ("Kolkata",),
+    "kolkata": ("Calcutta",),
+    "bombay": ("Mumbai",),
+    "mumbai": ("Bombay",),
+    "madras": ("Chennai",),
+    "chennai": ("Madras",),
+    "gauhati": ("Guwahati",),
+    "guwahati": ("Gauhati",),
+}
+
+
+def _expand_high_court_name_variants(
+    name: str,
+    *,
+    seat_city: str | None = None,
+) -> set[str]:
+    """Generate canonical High Court & Supreme Court name forms used across corpus & matters.
 
     Keeps the candidate set finite and exact so AuthorityDocument queries use
     the B-tree composite index ``(court_name, decision_date)``.
@@ -1282,41 +1300,73 @@ def _expand_high_court_name_variants(name: str) -> set[str]:
     if not cleaned:
         return set()
     variants: set[str] = {cleaned}
-    stems: set[str] = set()
     lower = cleaned.casefold()
+    if lower in {"supreme court of india", "supreme court", "hon'ble supreme court of india"}:
+        variants.update(
+            {
+                "Supreme Court of India",
+                "Supreme Court",
+                "Hon'ble Supreme Court of India",
+                "SCI",
+                "SC",
+            }
+        )
+        return variants
+
+    stems: set[str] = set()
     if lower.endswith(" high court"):
         stems.add(cleaned[: -len(" High Court")].strip())
     for prefix in (
         "high court of judicature at ",
         "high court of judicature for ",
+        "high court for the state of ",
+        "high court for state of ",
+        "high court at ",
         "high court of ",
     ):
         if lower.startswith(prefix):
             stems.add(cleaned[len(prefix) :].strip())
 
     expanded_stems: set[str] = set()
+
+    def _add_stem_variants(raw_stem: str) -> None:
+        s = _collapse_space(raw_stem)
+        if not s:
+            return
+        expanded_stems.add(s)
+        if " & " in s:
+            expanded_stems.add(s.replace(" & ", " and "))
+            expanded_stems.add(s.replace(" & ", "-"))
+        if " and " in s:
+            expanded_stems.add(s.replace(" and ", " & "))
+            expanded_stems.add(s.replace(" and ", "-"))
+        if "-" in s and " - " not in s:
+            expanded_stems.add(s.replace("-", " and "))
+            expanded_stems.add(s.replace("-", " & "))
+        for alt in _HC_SYNONYM_STEMS.get(s.casefold(), ()):
+            expanded_stems.add(alt)
+
     for stem in stems:
         if not stem:
             continue
-        expanded_stems.add(stem)
-        if " & " in stem:
-            expanded_stems.add(stem.replace(" & ", " and "))
-        if " and " in stem:
-            expanded_stems.add(stem.replace(" and ", " & "))
+        _add_stem_variants(stem)
         if stem.casefold().endswith(" and ladakh"):
             short = stem[: -len(" and ladakh")].strip()
             if short:
-                expanded_stems.add(short)
-                if " & " in short:
-                    expanded_stems.add(short.replace(" & ", " and "))
-                if " and " in short:
-                    expanded_stems.add(short.replace(" and ", " & "))
+                _add_stem_variants(short)
 
+    clean_city = _collapse_space(seat_city) if seat_city else ""
     for stem in expanded_stems:
         variants.add(f"{stem} High Court")
         variants.add(f"High Court of {stem}")
+        variants.add(f"High Court at {stem}")
         variants.add(f"High Court of Judicature at {stem}")
         variants.add(f"High Court of Judicature for {stem}")
+        variants.add(f"High Court for the State of {stem}")
+        if clean_city:
+            variants.add(f"High Court of {stem} at {clean_city}")
+            variants.add(f"{stem} High Court at {clean_city}")
+            variants.add(f"{stem} High Court, {clean_city}")
     return variants
 
 
@@ -1324,11 +1374,21 @@ def _court_name_variants(session: Any, court: Court) -> tuple[list[str], list[st
     """Return concrete exact court name strings and linked ForumCatalogEntry IDs."""
 
     names: set[str] = set()
-    names.update(_expand_high_court_name_variants(court.name))
+    names.update(_expand_high_court_name_variants(court.name, seat_city=court.seat_city))
+    if court.short_name:
+        clean_short = _collapse_space(court.short_name)
+        if clean_short:
+            names.add(clean_short)
+            names.update(_expand_high_court_name_variants(clean_short, seat_city=court.seat_city))
     if court.hc_catalog_key:
         catalog_meta = HC_COURT_CATALOG.get(court.hc_catalog_key.strip().lower())
         if catalog_meta and catalog_meta.get("display"):
-            names.update(_expand_high_court_name_variants(catalog_meta["display"]))
+            names.update(
+                _expand_high_court_name_variants(
+                    catalog_meta["display"],
+                    seat_city=court.seat_city,
+                )
+            )
 
     catalog_entries = list(
         session.scalars(
@@ -1343,12 +1403,14 @@ def _court_name_variants(session: Any, court: Court) -> tuple[list[str], list[st
     catalog_entry_ids: list[str] = []
     for entry in catalog_entries:
         catalog_entry_ids.append(entry.id)
-        names.update(_expand_high_court_name_variants(entry.name))
+        names.update(_expand_high_court_name_variants(entry.name, seat_city=court.seat_city))
         for alias in active_verified_aliases(entry):
             cleaned_alias = _collapse_space(alias)
             if cleaned_alias:
                 names.add(cleaned_alias)
-                names.update(_expand_high_court_name_variants(cleaned_alias))
+                names.update(
+                    _expand_high_court_name_variants(cleaned_alias, seat_city=court.seat_city)
+                )
 
     return sorted(names), catalog_entry_ids
 

@@ -11,16 +11,24 @@
 const LETTER_RE = /\p{L}/u;
 const ALNUM_RE = /[\p{L}\p{N}]/u;
 const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const REPEATED_GARBAGE_SINGLE_RE = /[@#$%!*?^~]{2,}/;
+const REPEATED_GARBAGE_MULTI_RE = /[@$%^~]{2,}|[@#$%!^~]{3,}/;
+const DISALLOWED_NAME_SYMBOL_RE = /[@#$%!*?^~;<>{}\[\]|\\\"`=+]/;
+const REPEATED_NAME_PUNCT_RE = /[.,'\-&/]{3,}/;
+const REPEATED_CASE_PUNCT_RE = /[./()\-:,&'#]{3,}/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
 const PHONE_ALLOWED_RE = /^\+?[0-9][0-9\s\-().]{6,22}[0-9]$/;
 const POSTAL_INDIA_RE = /^[1-9][0-9]{5}$/;
 const POSTAL_GENERIC_RE = /^[A-Za-z0-9][A-Za-z0-9\s\-]{2,11}$/;
-const CNR_RE = /^[A-Z]{4}[0-9]{10,14}$|^[A-Z0-9]{8,24}$/;
-const CASE_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9\s./()\-:,&']{1,119}$/;
+const CNR_STANDARD_RE = /^[A-Z]{4}[0-9]{10,14}$/;
+const CNR_FALLBACK_RE = /^[A-Z0-9]{8,24}$/;
+const CASE_NUMBER_RE = /^[A-Za-z0-9][A-Za-z0-9\s./()\-:,&'#]{1,119}$/;
 const INVOICE_PREFIX_RE = /^[A-Za-z0-9][A-Za-z0-9\-_/]{0,23}$/;
 const SAC_HSN_RE = /^[0-9]{4,8}$/;
 const TEAM_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STRATEGY_TITLE_RE = /^[A-Za-z0-9\s.\-/():&',]+$/;
+const MIN_CALENDAR_YEAR = 1900;
+const MAX_CALENDAR_YEAR = 2100;
 
 export const AMBIGUOUS_JURISDICTION_CODES = new Set(["SC", "MH", "TN", "CH"]);
 
@@ -36,9 +44,9 @@ export function isNumericOrSymbolOnly(value: string): boolean {
 export function meaningfulTextError(
   value: string | null | undefined,
   label: string,
-  opts: { required?: boolean; minLength?: number; maxLength?: number } = {},
+  opts: { required?: boolean; minLength?: number; maxLength?: number; allowMultiline?: boolean } = {},
 ): string | null {
-  const { required = false, minLength = 2, maxLength } = opts;
+  const { required = false, minLength = 2, maxLength, allowMultiline = false } = opts;
   const trimmed = (value ?? "").trim();
   if (!trimmed) {
     return required ? `${label} is required.` : null;
@@ -55,20 +63,70 @@ export function meaningfulTextError(
   if (!LETTER_RE.test(trimmed)) {
     return `${label} must contain letters and cannot be only numbers or special characters.`;
   }
+  const garbageRe = allowMultiline ? REPEATED_GARBAGE_MULTI_RE : REPEATED_GARBAGE_SINGLE_RE;
+  if (garbageRe.test(trimmed)) {
+    return `${label} contains unsupported repeated special characters.`;
+  }
+  return null;
+}
+
+export function personOrOrgNameError(
+  value: string | null | undefined,
+  label: string,
+  opts: { required?: boolean; minLength?: number; maxLength?: number } = {},
+): string | null {
+  const baseErr = meaningfulTextError(value, label, {
+    required: opts.required ?? false,
+    minLength: opts.minLength ?? 2,
+    maxLength: opts.maxLength ?? 255,
+    allowMultiline: false,
+  });
+  if (baseErr) return baseErr;
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return null;
+  if (DISALLOWED_NAME_SYMBOL_RE.test(trimmed) || REPEATED_NAME_PUNCT_RE.test(trimmed)) {
+    return `${label} contains unsupported special characters; use letters, spaces, and standard name punctuation.`;
+  }
+  return null;
+}
+
+export function placeNameError(
+  value: string | null | undefined,
+  label: string,
+  opts: { required?: boolean; minLength?: number; maxLength?: number } = {},
+): string | null {
+  const baseErr = meaningfulTextError(value, label, {
+    required: opts.required ?? false,
+    minLength: opts.minLength ?? 2,
+    maxLength: opts.maxLength ?? 120,
+    allowMultiline: false,
+  });
+  if (baseErr) return baseErr;
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return null;
+  if (DISALLOWED_NAME_SYMBOL_RE.test(trimmed) || REPEATED_NAME_PUNCT_RE.test(trimmed)) {
+    return `${label} contains unsupported special characters; enter a valid place name.`;
+  }
   return null;
 }
 
 export function addressTextError(
   value: string | null | undefined,
   label: string,
-  opts: { required?: boolean; maxLength?: number } = {},
+  opts: { required?: boolean; minLength?: number; maxLength?: number } = {},
 ): string | null {
-  const { required = false, maxLength = 255 } = opts;
+  const { required = false, minLength = 2, maxLength = 255 } = opts;
   const trimmed = (value ?? "").trim();
   if (!trimmed) return required ? `${label} is required.` : null;
   if (CONTROL_CHAR_RE.test(trimmed)) return `${label} contains unsupported control characters.`;
+  if (trimmed.length < minLength) return `${label} must be at least ${minLength} characters.`;
   if (trimmed.length > maxLength) return `${label} must be at most ${maxLength} characters.`;
-  if (!ALNUM_RE.test(trimmed)) return `${label} cannot contain only special characters.`;
+  if (!LETTER_RE.test(trimmed)) {
+    return `${label} must include letters and cannot be only numbers or special characters.`;
+  }
+  if (REPEATED_GARBAGE_SINGLE_RE.test(trimmed)) {
+    return `${label} contains unsupported repeated special characters.`;
+  }
   return null;
 }
 
@@ -79,7 +137,23 @@ export function emailError(
 ): string | null {
   const trimmed = (value ?? "").trim();
   if (!trimmed) return required ? `${label} is required.` : null;
-  if (!EMAIL_RE.test(trimmed)) return `Enter a valid ${label.toLowerCase()} address.`;
+  if (trimmed.length > 254 || !EMAIL_RE.test(trimmed)) {
+    return `Enter a valid ${label.toLowerCase()} address.`;
+  }
+  const atIndex = trimmed.indexOf("@");
+  const local = trimmed.slice(0, atIndex);
+  const domain = trimmed.slice(atIndex + 1);
+  if (
+    !local ||
+    !domain ||
+    local.startsWith(".") ||
+    local.endsWith(".") ||
+    local.includes("..") ||
+    domain.includes("..") ||
+    domain.split(".").some((part) => !part || part.startsWith("-") || part.endsWith("-"))
+  ) {
+    return `Enter a valid ${label.toLowerCase()} address.`;
+  }
   return null;
 }
 
@@ -92,7 +166,12 @@ export function phoneError(
   if (!trimmed) return required ? `${label} is required.` : null;
   if (/[A-Za-z]/.test(trimmed)) return `${label} cannot contain letters.`;
   const digits = trimmed.replace(/\D/g, "");
-  if (digits.length < 7 || digits.length > 15 || !PHONE_ALLOWED_RE.test(trimmed)) {
+  if (
+    digits.length < 7 ||
+    digits.length > 15 ||
+    /^0+$/.test(digits) ||
+    !PHONE_ALLOWED_RE.test(trimmed)
+  ) {
     return `Enter a valid ${label.toLowerCase()} with 7 to 15 digits (optional + country code).`;
   }
   return null;
@@ -113,10 +192,14 @@ export function postalCodeError(
 }
 
 export function cnrError(value: string | null | undefined): string | null {
-  const cleaned = (value ?? "").trim().replace(/[\s-]/g, "").toUpperCase();
+  const cleaned = (value ?? "").trim().replace(/[\s\-_./]/g, "").toUpperCase();
   if (!cleaned) return null;
-  if (!CNR_RE.test(cleaned)) {
-    return "CNR number must be 8 to 24 alphanumeric characters (e.g. DLHC010317282019).";
+  const hasAlpha = /[A-Z]/.test(cleaned);
+  const hasDigit = /[0-9]/.test(cleaned);
+  if (
+    !(CNR_STANDARD_RE.test(cleaned) || (CNR_FALLBACK_RE.test(cleaned) && hasAlpha && hasDigit))
+  ) {
+    return "CNR number must be 8 to 24 alphanumeric characters containing both letters and digits (e.g. DLHC010317282019).";
   }
   return null;
 }
@@ -124,7 +207,12 @@ export function cnrError(value: string | null | undefined): string | null {
 export function caseNumberError(value: string | null | undefined, label = "Case number"): string | null {
   const trimmed = (value ?? "").trim();
   if (!trimmed) return null;
-  if (!CASE_NUMBER_RE.test(trimmed) || !ALNUM_RE.test(trimmed)) {
+  const alnumCount = (trimmed.match(/[A-Za-z0-9]/g) ?? []).length;
+  if (
+    !CASE_NUMBER_RE.test(trimmed) ||
+    alnumCount < 2 ||
+    REPEATED_CASE_PUNCT_RE.test(trimmed)
+  ) {
     return `${label} must contain letters or digits and permitted separators (/, -, ., (, )).`;
   }
   return null;
@@ -217,6 +305,9 @@ export function validCalendarDateError(
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
+  if (year < MIN_CALENDAR_YEAR || year > MAX_CALENDAR_YEAR) {
+    return `${label} must be between ${MIN_CALENDAR_YEAR} and ${MAX_CALENDAR_YEAR}.`;
+  }
   const dt = new Date(year, month - 1, day);
   if (
     Number.isNaN(dt.getTime()) ||

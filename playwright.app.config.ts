@@ -112,6 +112,8 @@ export default defineConfig({
     /bugs6-2026-12-10-[a-z0-9-]+\.spec\.ts$/,
     // Bugs (7) workbook: IP trademark, portfolio, and patent validation & UX regression suites (2026-12-13).
     /bugs7-2026-12-13-[a-z0-9-]+\.spec\.ts$/,
+    // BugsRam workbook: Draft court profiles & auto-fill, OC docs, Courts, Client & Matter validation, Sentence case (2026-12-14).
+    /bugsram-2026-12-14\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.
