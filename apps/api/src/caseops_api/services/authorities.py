@@ -2387,6 +2387,7 @@ def search_authorities(
             payload.document_type,
             payload.language,
             payload.include_short,
+            paid_providers_blocked_for_request(),
         )
         if bind_key is not None
         else None
@@ -3194,19 +3195,16 @@ def _pg_prefilter_document_hits(
         and len(hits) < limit
     ):
         # Global HNSW top-K is dominated by English judgments. When a specific
-        # non-English language is requested and global HNSW starved it, run a
-        # language-scoped vector query directly against documents.language = :lang
-        # (backed by ix_authority_documents_language).
+        # non-English language is requested and global HNSW starved it, bind a
+        # language-scoped document CTE first (backed by
+        # ix_authority_documents_language_decision_date) and disable the global
+        # HNSW ORDER BY plan with ``distance + 0.0`` so PostgreSQL joins via
+        # authority_document_chunks(authority_document_id) instead of scanning
+        # the global 2M-chunk HNSW index for a rare language (~20s -> <0.5s).
         lang_chunk_limit = max(limit * 4, 120)
-        lang_statement = (
-            select(
-                chunks.c.authority_document_id.label("id"),
-                chunks.c.id.label("chunk_id"),
-                distance.label("distance"),
-            )
-            .join(documents, documents.c.id == chunks.c.authority_document_id)
+        lang_docs = (
+            select(documents.c.id)
             .where(
-                chunks.c.embedding_vector.is_not(None),
                 or_(forum_value.is_(None), documents.c.forum_level == forum_value),
                 or_(
                     court_value.is_(None),
@@ -3225,7 +3223,19 @@ def _pg_prefilter_document_hits(
                     language_filter=language_filter,
                 ),
             )
-            .order_by(distance)
+            .order_by(documents.c.decision_date.desc().nullslast())
+            .limit(1500)
+            .cte("lang_docs")
+        )
+        lang_statement = (
+            select(
+                chunks.c.authority_document_id.label("id"),
+                chunks.c.id.label("chunk_id"),
+                distance.label("distance"),
+            )
+            .join(lang_docs, lang_docs.c.id == chunks.c.authority_document_id)
+            .where(chunks.c.embedding_vector.is_not(None))
+            .order_by(distance + literal(0.0))
             .limit(lang_chunk_limit)
         )
         try:

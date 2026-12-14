@@ -1001,3 +1001,86 @@ def test_display_dates_standardized_across_exports_transcripts_and_phone_reminde
         tpl, variables = phone_notifications.template_for_intent(session, intent=intent)  # type: ignore[arg-type]
         assert tpl == "hearing_reminder"
         assert variables[1] == "04-07-2026"
+
+
+def test_authority_search_cache_isolates_no_paid_providers_and_bounds_regional_cte(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caseops_api.core.automated_test_context import (
+        NO_PAID_PROVIDERS_VALUE,
+        reset_automated_test_request,
+        set_automated_test_request,
+    )
+    from caseops_api.services import authorities as authorities_service
+
+    # 1. Verify non-English fallback CTE uses bounded lang_docs + HNSW-bypass order.
+    captured_sql: list[str] = []
+
+    class _FakeSession:
+        def get_bind(self):
+            return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def execute(self, stmt, *args, **kwargs):
+            sql = str(stmt)
+            captured_sql.append(sql)
+            return SimpleNamespace(all=lambda: [])
+
+        def in_transaction(self):
+            return False
+
+        def rollback(self):
+            return None
+
+    authorities_service._pg_prefilter_document_hits(
+        _FakeSession(),  # type: ignore[arg-type]
+        query_vector=[0.1, 0.2, 0.3],
+        forum_level=None,
+        court_name=None,
+        document_type=None,
+        limit=10,
+        include_other_languages=True,
+        language_filter="tam",
+    )
+    assert any("lang_docs" in sql and "+ " in sql for sql in captured_sql), captured_sql
+
+    # 2. Verify search cache key separates paid-blocked vs normal requests.
+    boot = bootstrap_company(client)
+    token = str(boot["access_token"])
+    call_flags: list[bool] = []
+
+    def _fake_catalog(*args, **kwargs):
+        blocked = authorities_service.paid_providers_blocked_for_request()
+        call_flags.append(blocked)
+        return []
+
+    authorities_service._SEARCH_RESULTS_CACHE.clear()
+    monkeypatch.setattr(authorities_service, "search_authority_catalog", _fake_catalog)
+
+    tok = set_automated_test_request(NO_PAID_PROVIDERS_VALUE)
+    try:
+        r1 = client.post(
+            "/api/authorities/search",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "x-caseops-automated-test": NO_PAID_PROVIDERS_VALUE,
+            },
+            json={
+                "query": "cache isolation probe",
+                "mode": "keyword",
+                "language": "hin",
+                "limit": 5,
+            },
+        )
+        assert r1.status_code == 200
+    finally:
+        reset_automated_test_request(tok)
+
+    r2 = client.post(
+        "/api/authorities/search",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"query": "cache isolation probe", "mode": "keyword", "language": "hin", "limit": 5},
+    )
+    assert r2.status_code == 200
+    assert call_flags == [True, False]
+
