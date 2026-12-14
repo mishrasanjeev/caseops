@@ -620,7 +620,7 @@ test.describe.serial("Ram 2026-08-11 local and deployed regressions", () => {
       `${API_BASE_URL}/api/matters/${matter.id}/tasks`,
       {
         headers: authHeaders(token),
-        data: { title: `August 11 task ${RUN_ID}`, due_on: today },
+        data: { title: `August 11 task ${RUN_ID}`, due_on: future },
       },
     );
     await expectStatus(taskResponse, 200, "create pre-disposal task");
@@ -700,7 +700,7 @@ test.describe.serial("Ram 2026-08-11 local and deployed regressions", () => {
     );
 
     for (const [label, path, data] of [
-      ["task", "tasks", { title: `Rejected task ${RUN_ID}`, due_on: today }],
+      ["task", "tasks", { title: `Rejected task ${RUN_ID}`, due_on: future }],
       [
         "deadline",
         "deadlines",
