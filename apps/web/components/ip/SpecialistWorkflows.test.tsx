@@ -75,7 +75,7 @@ describe("Contract obligations and performance", () => {
     mount();
     const form = await fillPerformance();
     fireEvent.submit(form);
-    expect(await screen.findByText("01-10-2026 / completed")).toBeVisible();
+    expect(await screen.findByText("01-10-2026 / Completed")).toBeVisible();
     expect(within(screen.getByRole("list", { name: "Performance evidence" })).getByText(receipt.account)).toBeVisible();
     expect(screen.queryByRole("form", { name: "Record contract performance" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -104,7 +104,7 @@ describe("Contract obligations and performance", () => {
     fireEvent.submit(await fillPerformance());
     expect(await screen.findByRole("alert")).toHaveTextContent("Contract source retired");
     expect(screen.getByLabelText("Performance evidence account")).toHaveValue(receipt.account);
-    expect(screen.getByText("01-10-2026 / open")).toBeVisible();
+    expect(screen.getByText("01-10-2026 / Open")).toBeVisible();
     expect(screen.getByText("No performance evidence recorded.")).toBeVisible();
     expect(screen.queryByText("Performance evidence retained.")).not.toBeInTheDocument();
   });
@@ -156,7 +156,7 @@ describe("Contract obligations and performance", () => {
     const version = screen.getByLabelText("Source document version");
     expect(version).toBeDisabled();
     expect(version).toHaveAccessibleDescription(/Upload it on the Evidence tab first/);
-    fireEvent.change(screen.getByLabelText("title"), { target: { value: "Retained instrument" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Retained instrument" } });
     expect(screen.getByRole("button", { name: "Create workflow" })).toBeDisabled();
   });
 
@@ -177,17 +177,17 @@ describe("Contract obligations and performance", () => {
     render(<QueryClientProvider client={query}><WorkflowForm record={record} kind="licence" initial={workflow} options={[]}
       onSaved={onSaved} onCancel={vi.fn()} /></QueryClientProvider>);
     expect(mocks.api).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("title"), { target: { value: "Unsaved revised licence" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Unsaved revised licence" } });
     fireEvent.change(screen.getByLabelText("Revision reason"), { target: { value: "Replace with retained amendment" } });
     fireEvent.click(screen.getByRole("button", { name: "Next reference page" }));
     expect(await screen.findByRole("option", { name: "Older retained instrument / Version 2" })).toBeInTheDocument();
-    expect(screen.getByLabelText("title")).toHaveValue("Unsaved revised licence");
+    expect(screen.getByLabelText("Title")).toHaveValue("Unsaved revised licence");
     expect(screen.getByLabelText("Source set")).toHaveValue(`${id(9)}:1`);
     expect(screen.getByRole("option", { name: "Retained source set / Version 1" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Source set"), { target: { value: `${id(9)}:2` } });
     fireEvent.click(screen.getByRole("button", { name: "First reference page" }));
     expect(screen.getByLabelText("Source set")).toHaveValue(`${id(9)}:2`);
-    expect(screen.getByLabelText("title")).toHaveValue("Unsaved revised licence");
+    expect(screen.getByLabelText("Title")).toHaveValue("Unsaved revised licence");
     fireEvent.submit(screen.getByRole("form", { name: "Revise domain workflow" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(onSaved.mock.calls[0][0]).toEqual(expect.objectContaining({ version: 3,
@@ -204,10 +204,10 @@ describe("Contract obligations and performance", () => {
     mocks.api.mockRejectedValue(new Error("Reference access was revoked"));
     render(<QueryClientProvider client={query}><WorkflowForm record={record} kind="licence" initial={workflow} options={[]}
       onSaved={vi.fn()} onCancel={cancel} /></QueryClientProvider>);
-    fireEvent.change(screen.getByLabelText("title"), { target: { value: "Retained local edit" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Retained local edit" } });
     fireEvent.click(screen.getByRole("button", { name: "Next reference page" }));
     expect(await screen.findByText("Could not load reference choices")).toBeVisible();
-    expect(screen.getByLabelText("title")).toHaveValue("Retained local edit");
+    expect(screen.getByLabelText("Title")).toHaveValue("Retained local edit");
     expect(screen.getByRole("button", { name: "Save revision" })).toBeDisabled();
     fireEvent.submit(screen.getByRole("form", { name: "Revise domain workflow" }));
     expect(mocks.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);

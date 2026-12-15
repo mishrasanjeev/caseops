@@ -16,6 +16,11 @@ import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import { formatLegalDate } from "@/lib/dates";
 import {
+  datetimeLocalError,
+  evidenceReferenceError,
+  meaningfulTextError,
+} from "@/lib/field-validation";
+import {
   fetchIpOppositionSharedWorkflow,
   recordIpOppositionSharedAction,
   type IpDocket,
@@ -54,12 +59,55 @@ function readable(value: string): string {
   return value.replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <Label className="block min-w-0 space-y-1.5"><span className="block">{label}</span>{children}</Label>;
+function Field({
+  label,
+  error,
+  children,
+}: {
+  label: string;
+  error?: string | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <Label className="block min-w-0 space-y-1.5">
+      <span className="block">{label}</span>
+      {children}
+      {error ? (
+        <span role="alert" className="block min-w-0 break-words text-xs font-normal text-[var(--color-danger-500)]">
+          {error}
+        </span>
+      ) : null}
+    </Label>
+  );
 }
 
 function refs(value: string): string[] {
   return value.split(",").map((row) => row.trim()).filter(Boolean);
+}
+
+function csvRefsError(raw: string, label: string, required: boolean): string | null {
+  const items = refs(raw);
+  if (items.length === 0) {
+    if (raw.trim().length > 0) return `${label} must contain valid comma-separated references.`;
+    return required ? `${label} is required.` : null;
+  }
+  for (const item of items) {
+    const err = evidenceReferenceError(item, label, {
+      required: true,
+      minLength: 2,
+      maxLength: 500,
+      requireLetter: true,
+    });
+    if (err) return err;
+  }
+  return null;
+}
+
+function safeDateTimeIso(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
 }
 
 function localDateTime(): string {
@@ -251,8 +299,42 @@ export function IpOppositionSpecializedPaths({
     },
   };
 
-  const commonReady = Boolean(canReview && currentMembershipId && sourceReference.trim().length >= 2
-    && effectiveAt && reason.trim().length >= 5 && confirmation.trim().length >= 2 && refs(evidenceRefs).length);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const markTouched = (key: string) =>
+    setTouched((current) => (current[key] ? current : { ...current, [key]: true }));
+  const effectiveAtIso = safeDateTimeIso(effectiveAt);
+  const effectiveAtError = datetimeLocalError(effectiveAt, "Effective at", { required: true });
+  const sourceRefError = evidenceReferenceError(sourceReference, "Source reference", {
+    required: true,
+    minLength: 2,
+    maxLength: 255,
+    requireLetter: true,
+  });
+  const confirmationError = meaningfulTextError(confirmation, "Lawyer confirmation", {
+    required: true,
+    minLength: 2,
+    maxLength: 500,
+  });
+  const evidenceRefsError = csvRefsError(evidenceRefs, "Evidence references", true);
+  const documentRefsError = csvRefsError(documentRefs, "Document references", false);
+  const reasonError = meaningfulTextError(reason, "Reason", {
+    required: true,
+    minLength: 5,
+    maxLength: 2000,
+    allowMultiline: true,
+  });
+
+  const commonReady = Boolean(
+    canReview &&
+      currentMembershipId &&
+      effectiveAtIso &&
+      !effectiveAtError &&
+      !sourceRefError &&
+      !confirmationError &&
+      !evidenceRefsError &&
+      !documentRefsError &&
+      !reasonError,
+  );
   const serviceReady = Boolean(fields.serviceMethod && fields.serviceDestination && fields.servedOn && refs(fields.serviceEvidence ?? "").length);
   const hearingReady = Boolean(selectedHearingId);
   const detailReady = action === "scope_review_recorded" ? scopeDecisions.length > 0
@@ -277,7 +359,7 @@ export function IpOppositionSpecializedPaths({
 
   const record = useMutation({
     mutationFn: () => {
-      if (!currentMembershipId) throw new Error("A responsible member is required.");
+      if (!currentMembershipId || !effectiveAtIso) throw new Error("A responsible member and valid date are required.");
       return recordIpOppositionSharedAction({
         docketId: docket.id,
         proceedingId: proceeding.id,
@@ -285,10 +367,10 @@ export function IpOppositionSpecializedPaths({
         proceedingVersion: proceeding.version,
         responsibleMembershipId: currentMembershipId,
         actionKind: action,
-        sourceReference,
-        effectiveAt: new Date(effectiveAt).toISOString(),
-        reason,
-        authorizedConfirmation: confirmation,
+        sourceReference: sourceReference.trim(),
+        effectiveAt: effectiveAtIso,
+        reason: reason.trim(),
+        authorizedConfirmation: confirmation.trim(),
         evidenceRefs: refs(evidenceRefs),
         documentRefs: refs(documentRefs),
         acknowledgeBackdated,
@@ -322,12 +404,18 @@ export function IpOppositionSpecializedPaths({
 
   return <section data-testid="ip-opposition-specialized-paths" className="min-w-0 space-y-4 border-t border-[var(--color-line)] pt-4">
     <div><h4 className="font-semibold">Specialized opposition paths</h4><p className="text-sm text-[var(--color-mute)]">Class-level scope and procedural records remain linked to the canonical opposition timeline.</p></div>
-    <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); record.mutate(); }}>
+    <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!commonReady || !detailReady) return; record.mutate(); }}>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Field label="Record type"><select data-testid="ip-opposition-specialized-action" className={SELECT_CLASS} value={action} onChange={(event) => setAction(event.target.value as SpecializedAction)}>{ACTIONS.map((row) => <option key={row.value} value={row.value}>{row.label}</option>)}</select></Field>
-        <Field label="Effective at"><Input type="datetime-local" value={effectiveAt} onChange={(event) => setEffectiveAt(event.target.value)} /></Field>
-        <Field label="Source reference"><Input value={sourceReference} onChange={(event) => setSourceReference(event.target.value)} /></Field>
-        <Field label="Lawyer confirmation"><Input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></Field>
+        <Field label="Effective at" error={touched.effectiveAt ? effectiveAtError : null}>
+          <Input type="datetime-local" value={effectiveAt} aria-invalid={touched.effectiveAt && effectiveAtError ? true : undefined} onBlur={() => markTouched("effectiveAt")} onChange={(event) => { setEffectiveAt(event.target.value); markTouched("effectiveAt"); }} />
+        </Field>
+        <Field label="Source reference" error={touched.sourceReference ? sourceRefError : null}>
+          <Input value={sourceReference} aria-invalid={touched.sourceReference && sourceRefError ? true : undefined} onBlur={() => markTouched("sourceReference")} onChange={(event) => { setSourceReference(event.target.value); markTouched("sourceReference"); }} />
+        </Field>
+        <Field label="Lawyer confirmation" error={touched.confirmation ? confirmationError : null}>
+          <Input value={confirmation} aria-invalid={touched.confirmation && confirmationError ? true : undefined} onBlur={() => markTouched("confirmation")} onChange={(event) => { setConfirmation(event.target.value); markTouched("confirmation"); }} />
+        </Field>
       </div>
 
       {action === "scope_review_recorded" ? <div className="space-y-3">
@@ -351,7 +439,18 @@ export function IpOppositionSpecializedPaths({
 
       {action === "madrid_designation_link_recorded" ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><Field label="International registration number"><Input value={fields.irNumber ?? ""} onChange={(event) => set("irNumber", event.target.value)} /></Field><Field label="WIPO reference"><Input value={fields.wipoReference ?? ""} onChange={(event) => set("wipoReference", event.target.value)} /></Field><Field label="India designation identifier"><Input value={fields.indiaDesignation ?? ""} onChange={(event) => set("indiaDesignation", event.target.value)} /></Field><Field label="Designation status"><Input value={fields.designationStatus ?? ""} onChange={(event) => set("designationStatus", event.target.value)} /></Field><Field label="Lifecycle source"><Input value={fields.lifecycleSource ?? ""} onChange={(event) => set("lifecycleSource", event.target.value)} /></Field></div> : null}
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><Field label="Evidence references"><Input value={evidenceRefs} onChange={(event) => setEvidenceRefs(event.target.value)} placeholder="Comma separated" /></Field><Field label="Document references"><Input value={documentRefs} onChange={(event) => setDocumentRefs(event.target.value)} placeholder="Comma separated" /></Field><Field label="Reason"><Textarea value={reason} onChange={(event) => setReason(event.target.value)} /></Field><label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={acknowledgeBackdated} onChange={(event) => setAcknowledgeBackdated(event.target.checked)} /> Recalculation preview reviewed</label></div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <Field label="Evidence references" error={touched.evidenceRefs ? evidenceRefsError : null}>
+          <Input value={evidenceRefs} aria-invalid={touched.evidenceRefs && evidenceRefsError ? true : undefined} onBlur={() => markTouched("evidenceRefs")} onChange={(event) => { setEvidenceRefs(event.target.value); markTouched("evidenceRefs"); }} placeholder="Comma separated" />
+        </Field>
+        <Field label="Document references" error={touched.documentRefs ? documentRefsError : null}>
+          <Input value={documentRefs} aria-invalid={touched.documentRefs && documentRefsError ? true : undefined} onBlur={() => markTouched("documentRefs")} onChange={(event) => { setDocumentRefs(event.target.value); markTouched("documentRefs"); }} placeholder="Comma separated" />
+        </Field>
+        <Field label="Reason" error={touched.reason ? reasonError : null}>
+          <Textarea value={reason} aria-invalid={touched.reason && reasonError ? true : undefined} onBlur={() => markTouched("reason")} onChange={(event) => { setReason(event.target.value); markTouched("reason"); }} />
+        </Field>
+        <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={acknowledgeBackdated} onChange={(event) => setAcknowledgeBackdated(event.target.checked)} /> Recalculation preview reviewed</label>
+      </div>
       <Button data-testid="ip-opposition-specialized-submit" type="submit" disabled={!commonReady || !detailReady || record.isPending}>{action === "translation_recorded" ? <Languages className="h-4 w-4" /> : action === "security_for_costs_recorded" ? <Scale className="h-4 w-4" /> : <ClipboardCheck className="h-4 w-4" />}Record specialized action</Button>
     </form>
   </section>;

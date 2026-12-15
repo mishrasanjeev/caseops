@@ -335,22 +335,24 @@ function MatterSharedTeamsDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-4">
             <form
-              className="grid gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 sm:grid-cols-[1fr_130px_auto] sm:items-end"
+              className="grid w-full min-w-0 gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 sm:grid-cols-[minmax(0,1fr)_130px_auto] sm:items-end"
+              data-testid="shared-teams-grant-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!selectedTeamId || grantMutation.isPending) return;
                 grantMutation.mutate();
               }}
             >
-              <div className="flex flex-col gap-1">
+              <div className="flex min-w-0 flex-col gap-1">
                 <Label htmlFor="shared-team-select">Team</Label>
                 <select
                   id="shared-team-select"
                   value={selectedTeamId}
                   onChange={(event) => setSelectedTeamId(event.target.value)}
-                  className="rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-sm"
+                  disabled={availableTeams.length === 0 || grantMutation.isPending}
+                  className="w-full min-w-0 max-w-full truncate rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                   data-testid="shared-team-select"
                 >
                   <option value="">
@@ -365,7 +367,7 @@ function MatterSharedTeamsDialog({
                   ))}
                 </select>
               </div>
-              <div className="flex flex-col gap-1">
+              <div className="flex min-w-0 flex-col gap-1">
                 <Label htmlFor="shared-team-level">Access level</Label>
                 <select
                   id="shared-team-level"
@@ -373,7 +375,8 @@ function MatterSharedTeamsDialog({
                   onChange={(event) =>
                     setSelectedLevel(event.target.value as TeamAccessLevel)
                   }
-                  className="rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-sm"
+                  disabled={availableTeams.length === 0 || grantMutation.isPending}
+                  className="w-full min-w-0 rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
                   data-testid="shared-team-level"
                 >
                   {ACCESS_LEVEL_OPTIONS.map((option) => (
@@ -386,7 +389,12 @@ function MatterSharedTeamsDialog({
               <Button
                 type="submit"
                 size="sm"
-                disabled={!selectedTeamId || grantMutation.isPending}
+                className="shrink-0 whitespace-nowrap"
+                disabled={
+                  !selectedTeamId ||
+                  availableTeams.length === 0 ||
+                  grantMutation.isPending
+                }
                 data-testid="shared-team-grant-submit"
               >
                 {grantMutation.isPending ? (
@@ -422,12 +430,12 @@ function MatterSharedTeamsDialog({
                 {grants.map((grant) => (
                   <li
                     key={grant.grant_id}
-                    className="flex flex-wrap items-center justify-between gap-2 p-3"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-2 p-3"
                     data-testid={`shared-team-row-${grant.team_id}`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-[var(--color-ink)]">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="min-w-0 break-words text-sm font-medium text-[var(--color-ink)]">
                           {grant.team_name}
                         </span>
                         <Badge tone="brand">

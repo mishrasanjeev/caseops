@@ -1,11 +1,24 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { IpPortfolioExportJob } from "@/lib/api/endpoints";
 
-const { listExportsMock } = vi.hoisted(() => ({ listExportsMock: vi.fn() }));
+const {
+  createExportMock,
+  downloadExportMock,
+  listExportsMock,
+  previewExportMock,
+  retryExportMock,
+  saveBlobMock,
+} = vi.hoisted(() => ({
+  createExportMock: vi.fn(),
+  downloadExportMock: vi.fn(),
+  listExportsMock: vi.fn(),
+  previewExportMock: vi.fn(),
+  retryExportMock: vi.fn(),
+  saveBlobMock: vi.fn(),
+}));
 
 vi.mock("@/lib/api/endpoints", () => ({
   fetchIpPortfolio: vi.fn().mockResolvedValue({
@@ -33,24 +46,22 @@ vi.mock("@/lib/api/endpoints", () => ({
   }),
   listIpPortfolioSavedViews: vi.fn().mockResolvedValue({ views: [] }),
   listIpPortfolioExports: listExportsMock,
-  createIpPortfolioExport: vi.fn(),
-  previewIpPortfolioExport: vi.fn(),
-  retryIpPortfolioExport: vi.fn(),
+  createIpPortfolioExport: createExportMock,
+  previewIpPortfolioExport: previewExportMock,
+  retryIpPortfolioExport: retryExportMock,
   createIpPortfolioSavedView: vi.fn(),
   updateIpPortfolioSavedView: vi.fn(),
   deleteIpPortfolioSavedView: vi.fn(),
-  downloadIpPortfolioExport: vi.fn(),
+  downloadIpPortfolioExport: downloadExportMock,
 }));
 
 vi.mock("@/lib/capabilities", () => ({ useCapability: () => true }));
-
+vi.mock("@/lib/download", () => ({ saveBlob: saveBlobMock }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import IpPortfolioPage from "@/app/app/ip/portfolio/page";
 
-// Cap (5) + 5: the queue used to show the first 5 exports and say nothing, so
-// older completed exports could not be downloaded.
-const JOBS: IpPortfolioExportJob[] = Array.from({ length: 10 }, (_, index) => ({
+const HISTORICAL_JOBS: IpPortfolioExportJob[] = Array.from({ length: 10 }, (_, index) => ({
   id: `exp-${String(index + 1).padStart(4, "0")}-job`,
   status: "completed",
   format: "csv",
@@ -65,10 +76,35 @@ const JOBS: IpPortfolioExportJob[] = Array.from({ length: 10 }, (_, index) => ({
   completed_at: "2026-08-21T10:00:01Z",
 }));
 
-describe("IpPortfolioPage recent exports", () => {
-  it("states the export count and reaches every export the API returned", async () => {
-    listExportsMock.mockResolvedValue({ jobs: JOBS });
-    const user = userEvent.setup();
+describe("IpPortfolioPage export workflow (BUG-16)", () => {
+  beforeEach(() => {
+    listExportsMock.mockReset();
+    createExportMock.mockReset();
+    previewExportMock.mockReset();
+    retryExportMock.mockReset();
+    downloadExportMock.mockReset();
+    saveBlobMock.mockReset();
+    previewExportMock.mockResolvedValue({
+      format: "csv",
+      columns: ["mark"],
+      row_limit: 50000,
+      row_count: 1,
+      truncated: false,
+      omitted_restricted_count: null,
+      preview_token: "preview-token-bug16",
+    });
+    downloadExportMock.mockResolvedValue(new Blob(["mark\nASTER"], { type: "text/csv" }));
+  });
+
+  it("never displays a Recent exports section even when historical export jobs exist and auto-downloads new exports", async () => {
+    const freshJob: IpPortfolioExportJob = {
+      ...HISTORICAL_JOBS[0],
+      id: "exp-fresh-1",
+      row_count: 1,
+    };
+    listExportsMock.mockResolvedValue({ jobs: [freshJob, ...HISTORICAL_JOBS] });
+    createExportMock.mockResolvedValue({ id: "exp-fresh-1", status: "pending" });
+
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
@@ -76,22 +112,61 @@ describe("IpPortfolioPage recent exports", () => {
       </QueryClientProvider>,
     );
 
-    const heading = await screen.findByRole("heading", { name: "Recent exports" });
-    const queue = within(heading.closest("section") as HTMLElement);
-    expect(queue.getByText("exp-0001")).toBeInTheDocument();
-    expect(queue.getByTestId("ip-portfolio-exports-cap-count")).toHaveTextContent(
-      "Showing 5 of 10 exports.",
-    );
-    expect(queue.queryByText("exp-0006")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Trademark portfolio" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Recent exports" })).not.toBeInTheDocument();
+    expect(screen.queryByText("exp-0001")).not.toBeInTheDocument();
+    expect(listExportsMock).not.toHaveBeenCalled();
 
-    await user.click(queue.getByRole("button", { name: "Show all 10" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await screen.findByRole("heading", { name: "Confirm portfolio export" });
+    fireEvent.click(screen.getByRole("button", { name: "Queue export" }));
 
-    for (let index = 1; index <= 10; index += 1) {
-      expect(queue.getByText(`exp-${String(index).padStart(4, "0")}`)).toBeInTheDocument();
-    }
-    expect(queue.getAllByRole("button", { name: "Download export" })).toHaveLength(10);
-    expect(queue.getByTestId("ip-portfolio-exports-cap-count")).toHaveTextContent(
-      "Showing 10 of 10 exports.",
+    await waitFor(() => expect(downloadExportMock).toHaveBeenCalledWith("exp-fresh-1"));
+    await waitFor(() =>
+      expect(saveBlobMock).toHaveBeenCalledWith(expect.any(Blob), "trademark-portfolio-exp-fresh-1.csv"),
     );
+    expect(screen.queryByRole("heading", { name: "Recent exports" })).not.toBeInTheDocument();
+    expect(screen.queryByText("exp-0001")).not.toBeInTheDocument();
+  });
+
+  it("surfaces a dismissible inline retry banner when a session-queued export fails", async () => {
+    const failedJob: IpPortfolioExportJob = {
+      ...HISTORICAL_JOBS[0],
+      id: "exp-failed-1",
+      status: "failed",
+      download_ready: false,
+      error: "Export worker timed out.",
+    };
+    const retriedCompleted: IpPortfolioExportJob = {
+      ...failedJob,
+      status: "completed",
+      download_ready: true,
+      error: null,
+    };
+    listExportsMock
+      .mockResolvedValueOnce({ jobs: [failedJob] })
+      .mockResolvedValue({ jobs: [retriedCompleted] });
+    createExportMock.mockResolvedValue({ id: "exp-failed-1", status: "pending" });
+    retryExportMock.mockResolvedValue({ id: "exp-failed-1", status: "pending" });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <IpPortfolioPage />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+    await screen.findByRole("heading", { name: "Confirm portfolio export" });
+    fireEvent.click(screen.getByRole("button", { name: "Queue export" }));
+
+    const alert = await screen.findByTestId("ip-portfolio-export-failed");
+    expect(alert).toHaveTextContent("Export worker timed out.");
+    expect(screen.queryByRole("heading", { name: "Recent exports" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry export" }));
+    await waitFor(() => expect(retryExportMock).toHaveBeenCalledWith("exp-failed-1", expect.anything()));
+    await waitFor(() => expect(downloadExportMock).toHaveBeenCalledWith("exp-failed-1"));
+    expect(screen.queryByTestId("ip-portfolio-export-failed")).not.toBeInTheDocument();
   });
 });

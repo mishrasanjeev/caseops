@@ -67,8 +67,53 @@ REGISTRY_FRESHNESS_WINDOW = timedelta(hours=24)
 
 PROPRIETOR_ROLES = {"applicant", "owner", "proprietor"}
 AGENT_ROLES = {"agent", "attorney", "counsel", "representative"}
+TERMINAL_DOCKET_STATUSES: frozenset[str] = frozenset(
+    {"archived", "abandoned", "transferred", "retired", "closed"}
+)
+_SEARCHABLE_DOCKET_STATUSES: tuple[str, ...] = (
+    "draft",
+    "ready",
+    "on_hold",
+    "closed",
+    "abandoned",
+    "retired",
+    "transferred",
+    "archived",
+)
 
 PortfolioCandidate = tuple[TrademarkApplication, IpAsset | None, IpDocketRecord]
+
+
+def _effective_include_inactive(filters: IpPortfolioFilters) -> bool:
+    """Include terminal dockets whenever explicitly requested via flag or status filter."""
+
+    if filters.include_inactive:
+        return True
+    requested_statuses = {
+        value.strip().lower() for value in filters.docket_status if value and value.strip()
+    }
+    return bool(requested_statuses & TERMINAL_DOCKET_STATUSES)
+
+
+def _docket_id_or_status_search_clauses(query: str) -> list:
+    cleaned = query.strip()
+    lowered = cleaned.lower()
+    clauses = [func.lower(IpDocketRecord.id) == lowered]
+    if len(lowered) >= 8 and all(ch in "0123456789abcdef-" for ch in lowered):
+        clauses.append(func.lower(IpDocketRecord.id).like(f"{lowered}%"))
+    matched_statuses = [
+        status_name
+        for status_name in _SEARCHABLE_DOCKET_STATUSES
+        if lowered == status_name
+        or lowered == status_name.replace("_", " ")
+        or (
+            len(lowered) >= 4
+            and (lowered in status_name or lowered in status_name.replace("_", " "))
+        )
+    ]
+    if matched_statuses:
+        clauses.append(IpDocketRecord.status.in_(matched_statuses))
+    return clauses
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,7 +479,7 @@ def _scoped_query(
     # responsible lawyer and team), built once so the whole statement judges
     # the Matter at one instant.
     matter_readable = _linked_matter_readable(session, context=context)
-    if not filters.include_inactive:
+    if not _effective_include_inactive(filters):
         statement = statement.where(
             TrademarkApplication.is_active.is_(True),
             IpDocketRecord.is_active.is_(True),
@@ -614,8 +659,10 @@ def _scoped_query(
         statement = statement.where(
             or_(
                 portfolio_target_search_predicate(
-                    company_id=context.company.id, query=filters.query
+                    company_id=context.company.id,
+                    query=filters.query,
                 ),
+                *_docket_id_or_status_search_clauses(filters.query),
                 party_match,
                 scope_match,
                 matter_match,
@@ -1222,7 +1269,7 @@ def _portfolio_rows(
                 office=application.office,
                 jurisdiction=application.jurisdiction,
                 filing_phase=application.filing_phase,
-                is_active=application.is_active,
+                is_active=bool(application.is_active and docket.is_active),
                 lifecycle_version=application.lifecycle_version,
                 pending_identifier_allocation=(application.source_pending_identifier_allocation),
                 record_complete=not reasons,

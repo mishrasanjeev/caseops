@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
@@ -717,7 +718,7 @@ def test_daily_briefing_availability_and_external_sync_preview(
     company_id = str(bootstrap["company"]["id"])
     membership_id = str(bootstrap["membership"]["id"])
     matter_id = _create_matter(client, headers, "BRF-001", "Briefing & Sync Matter")
-    today = date.today()
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
 
     h_resp = client.post(
         f"/api/matters/{matter_id}/hearings",

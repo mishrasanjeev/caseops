@@ -6,7 +6,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from caseops_api.services.field_validation import (
+    validate_calendar_date,
     validate_evidence_reference,
+    validate_evidence_reference_list,
     validate_meaningful_text,
 )
 
@@ -62,6 +64,9 @@ class IpCorrespondenceMilestones(BaseModel):
             raise ValueError("Correspondence requires at least one milestone timestamp.")
         if any(value is not None and value.utcoffset() is None for value in milestones):
             raise ValueError("Correspondence milestone timestamps must include a timezone.")
+        for value in milestones:
+            if value is not None:
+                validate_calendar_date(value.date(), field_label="Correspondence milestone date")
         if self.received_at and self.due_at and self.due_at < self.received_at:
             raise ValueError("Correspondence due time cannot precede receipt.")
         outward = [
@@ -99,6 +104,89 @@ class IpDocketEventCreateRequest(BaseModel):
     acknowledged_exception_codes: list[str] = Field(default_factory=list, max_length=100)
     correspondence: IpCorrespondenceMilestones | None = None
     payload: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator("source_reference", "reason", "correction_reason", mode="before")
+    @classmethod
+    def strip_optional_text_fields(cls, value: object) -> object:
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
+
+    @field_validator("effective_at")
+    @classmethod
+    def validate_effective_at_range(cls, value: datetime) -> datetime:
+        validate_calendar_date(value.date(), field_label="Effective date")
+        return value
+
+    @field_validator("source_reference")
+    @classmethod
+    def validate_source_reference_field(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Source reference",
+            required=False,
+            min_length=2,
+            max_length=255,
+            require_letter=True,
+        )
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason_field(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @field_validator("correction_reason")
+    @classmethod
+    def validate_correction_reason_field(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Correction reason",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs_field(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Evidence reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("document_refs")
+    @classmethod
+    def validate_document_refs_field(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Document reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("resulting_deadline_refs")
+    @classmethod
+    def validate_deadline_refs_field(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Deadline reference",
+            min_length=2,
+            max_length=500,
+            require_letter=False,
+        )
 
     @model_validator(mode="after")
     def validate_event_contract(self) -> IpDocketEventCreateRequest:
@@ -255,6 +343,7 @@ class IpLifecycleTransitionRequest(BaseModel):
     def validate_transition_contract(self) -> IpLifecycleTransitionRequest:
         if self.effective_at.utcoffset() is None:
             raise ValueError("Lifecycle transition time must include a timezone.")
+        validate_calendar_date(self.effective_at.date(), field_label="Lifecycle effective date")
         if self.to_status == "transferred" and self.successor_docket_id is None:
             raise ValueError("A transferred docket requires a successor docket.")
         if self.to_status != "transferred" and self.successor_docket_id is not None:

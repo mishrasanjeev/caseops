@@ -1708,7 +1708,7 @@ function EmployeeMatterAccessRow({
   );
   return (
     <div
-      className="grid gap-2 px-3 py-2 sm:grid-cols-[1fr_auto] sm:items-center"
+      className="grid min-w-0 gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
       data-testid={`employee-matter-access-row-${row.matter_id}`}
     >
       <div className="min-w-0">
@@ -1865,8 +1865,8 @@ function EmployeeHistoryPanel({
           {(visibleEvents) => (
         <div className="max-h-56 overflow-auto divide-y divide-[var(--color-line)]">
           {visibleEvents.map((event) => (
-            <div key={event.id} className="grid gap-1 px-3 py-2 sm:grid-cols-[1fr_150px]">
-              <div>
+            <div key={event.id} className="grid min-w-0 gap-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_150px]">
+              <div className="min-w-0">
                 <div className="text-sm font-medium text-[var(--color-ink)]">
                   {actionLabel(event.action)}
                 </div>

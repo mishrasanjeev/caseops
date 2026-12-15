@@ -1442,9 +1442,9 @@ function AssignMattersDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4">
-          <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
-            <div className="relative">
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_160px]">
+            <div className="relative min-w-0">
               <Search
                 className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[var(--color-mute)]"
                 aria-hidden
@@ -1463,7 +1463,7 @@ function AssignMattersDialog({
                 setAccessLevel(event.target.value as TeamAccessLevel)
               }
               aria-label="Access level"
-              className="rounded-md border border-[var(--color-border)] bg-white px-3 py-2 text-sm"
+              className="w-full min-w-0 rounded-md border border-[var(--color-border)] bg-white px-3 py-2 text-sm"
               data-testid="assign-matters-level"
             >
               {ACCESS_LEVEL_OPTIONS.map((option) => (

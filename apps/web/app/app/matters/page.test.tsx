@@ -547,4 +547,80 @@ describe("MattersPage — Uday 2026-11-29 tag and claim filters", () => {
     );
     expect(screen.getByRole("button", { name: "Tag filter" })).toHaveTextContent("All tags");
   });
+
+  it("BUG-11: renders huge claim amounts compactly with full-value tooltip and constrains lengthy matter columns", async () => {
+    listMatterTagsMock.mockResolvedValue({ tags: [] });
+    listMattersMock.mockResolvedValue({
+      matters: [
+        {
+          id: "m-trident",
+          matter_code: "TRIDENT-CONSUMER-2026-000200",
+          title: "Consumer matter - Trident 200 with an unusually long descriptive dispute caption",
+          status: "active",
+          practice_area: "Consumer",
+          forum_level: "tribunal",
+          court_name: "National Consumer Disputes Redressal Commission, New Delhi",
+          client_name: "Trident Consumer Holdings Pvt. Ltd.",
+          opposing_party: "Apex Retail Corporation",
+          claim_amount_minor: 2_500_000_000_000_000,
+          claim_currency: "INR",
+          tags: [],
+          has_stay: false,
+          has_interim_order: false,
+          next_hearing_on: null,
+          created_at: "2026-04-01T00:00:00Z",
+          updated_at: "2026-04-15T00:00:00Z",
+        },
+        {
+          id: "m-normal",
+          matter_code: "NORM-1",
+          title: "Ordinary civil recovery",
+          status: "active",
+          practice_area: "Civil",
+          forum_level: "lower_court",
+          court_name: "Saket District Court",
+          client_name: "Normal Client",
+          opposing_party: "Other Party",
+          claim_amount_minor: 25_000_000,
+          claim_currency: "INR",
+          tags: [],
+          has_stay: false,
+          has_interim_order: false,
+          next_hearing_on: null,
+          created_at: "2026-04-01T00:00:00Z",
+          updated_at: "2026-04-15T00:00:00Z",
+        },
+      ],
+      total_count: 2,
+      next_cursor: null,
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MattersPage /></QueryClientProvider>);
+
+    const bigClaim = await screen.findByTestId("matter-claim-m-trident");
+    expect(bigClaim).toHaveTextContent("₹25L Cr");
+    expect(bigClaim).toHaveAttribute("data-full-claim", "₹2,50,00,00,00,00,000");
+    expect(bigClaim).toHaveAttribute("title", "₹2,50,00,00,00,00,000");
+    expect(bigClaim).toHaveClass("whitespace-nowrap", "tabular-nums");
+
+    const normalClaim = screen.getByTestId("matter-claim-m-normal");
+    expect(normalClaim).toHaveTextContent("₹2,50,000");
+    expect(normalClaim).toHaveAttribute("data-full-claim", "₹2,50,000");
+    expect(normalClaim).not.toHaveAttribute("title");
+
+    const titleSpan = screen.getByText(
+      "Consumer matter - Trident 200 with an unusually long descriptive dispute caption",
+    );
+    expect(titleSpan).toHaveClass("truncate");
+    expect(titleSpan).toHaveAttribute(
+      "title",
+      "Consumer matter - Trident 200 with an unusually long descriptive dispute caption",
+    );
+    expect(titleSpan.parentElement).toHaveClass("max-w-[220px]");
+
+    const codeSpan = screen.getByText("TRIDENT-CONSUMER-2026-000200");
+    expect(codeSpan).toHaveClass("max-w-[120px]", "truncate");
+    expect(codeSpan).toHaveAttribute("title", "TRIDENT-CONSUMER-2026-000200");
+  });
 });

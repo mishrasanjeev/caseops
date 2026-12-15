@@ -237,7 +237,7 @@ export function TeamMembersDialog({
                   value={membershipId}
                   onChange={(event) => setMembershipId(event.target.value)}
                   disabled={writesDisabled || eligibleDirectory.isPending}
-                  className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+                  className="w-full min-w-0 max-w-full truncate rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
                   data-testid="team-leader-member-select"
                 >
                   <option value="">

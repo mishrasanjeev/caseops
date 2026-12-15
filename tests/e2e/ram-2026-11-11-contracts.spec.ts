@@ -237,8 +237,8 @@ for (const mobile of [false, true]) {
       const obligationRow = page.getByRole("tabpanel").getByRole("listitem").filter({
         has: page.getByRole("heading", { name: obligation.title, exact: true }),
       });
-      for (const value of [obligation.description, formatDisplayDate(obligation.due_on), obligation.priority,
-        obligation.status, savedObligation.owner_name]) {
+      for (const value of [obligation.description, formatDisplayDate(obligation.due_on), "High",
+        "Pending", savedObligation.owner_name]) {
         await expect(obligationRow.getByText(value, { exact: true })).toBeVisible();
       }
       const savedWorkspace = await json(await request.get(`${apiPath}/workspace`, { headers: rt.headers }), "Read persisted obligation");

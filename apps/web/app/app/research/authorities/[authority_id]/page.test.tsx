@@ -207,4 +207,19 @@ describe("Authority judgment viewer", () => {
     expect(await screen.findByText("Could not load this judgment")).toBeInTheDocument();
     expect(screen.queryByText(/Court not found/i)).toBeNull();
   });
+
+  it("BUG-03: displays an honest OCR/CID encoding warning banner without altering judgment text", async () => {
+    const rawPageText = "न्यायनि(cid:21)र्ण(cid:23)य और अलिKकार पर विचार किया गया।";
+    mocks.fetchAuthorityDocumentView.mockResolvedValue({
+      ...VIEW,
+      has_ocr_encoding_artifacts: true,
+      text_quality_warning:
+        "The extracted text layer contains PDF font-encoding (CID) or OCR artifacts. Verify key passages against the official court copy.",
+      pages: [{ page_number: 1, text: rawPageText }],
+    });
+    renderPage();
+    const warning = await screen.findByTestId("authority-viewer-ocr-warning");
+    expect(warning).toHaveTextContent(/font-encoding \(CID\) or OCR artifacts/i);
+    expect(screen.getByTestId("authority-viewer-page")).toHaveTextContent(rawPageText);
+  });
 });

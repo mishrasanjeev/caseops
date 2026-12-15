@@ -471,7 +471,7 @@ for (const width of [1280, 393]) {
     await expect(page.getByRole("region", { name: `Review ${nativeName}`, exact: true })
       .getByText(/1 created; 0 linked; 0 skipped/)).toBeVisible();
     await page.goto(`${web.origin}/app/ip/portfolio`);
-    await page.getByPlaceholder("Mark, application number, opposition number").fill(nativeMark);
+    await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(nativeMark);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
     await expect(page.getByRole("link", { name: nativeMark, exact: true })).toBeVisible();
     const nativePortfolioRow = (width >= 768 ? page.getByRole("row") : page.getByRole("article"))
@@ -679,7 +679,7 @@ for (const width of [1280, 393]) {
     expect(sourceAfterRepeat.status()).toBe(200);
     expect((await sourceAfterRepeat.json()).rows).toEqual(saved.rows);
     await page.goto(`${web.origin}/app/ip/portfolio`);
-    await page.getByPlaceholder("Mark, application number, opposition number").fill(mark);
+    await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(mark);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
     await expect(page.getByRole("link", { name: mark, exact: true })).toHaveCount(2);
     for (const index of [0, 2]) {
@@ -728,7 +728,7 @@ for (const width of [1280, 393]) {
       expect(currentRow.source_renewal_due_on).toBe(nextDue);
       expect(currentRow.source_renewal_alert_status).toBe(nextDue ? "queued" : null);
       await page.goto(`${web.origin}/app/ip/portfolio`);
-      await page.getByPlaceholder("Mark, application number, opposition number").fill(number);
+      await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
       await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
       await expect(sourceRow).toBeVisible();
       if (nextDue) {
@@ -736,7 +736,7 @@ for (const width of [1280, 393]) {
         await expect(sourceRow.getByText(toDmy(due), { exact: true })).toHaveCount(0);
         await expect(sourceRow.getByText("Alert: queued", { exact: true })).toBeVisible();
         await page.reload();
-        await page.getByPlaceholder("Mark, application number, opposition number").fill(number);
+        await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
         await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
         await expect(sourceRow.getByText(toDmy(nextDue), { exact: true }).first()).toBeVisible();
       } else {
@@ -804,7 +804,7 @@ for (const width of [1280, 393]) {
     expect(deliveredBody).toContain(`/app/ip?docket=${docketId}`);
     expect(deliveredBody).not.toContain("private import remark");
     await page.goto(`${web.origin}/app/ip/portfolio`);
-    await page.getByPlaceholder("Mark, application number, opposition number").fill(number);
+    await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
     await expect(sourceRow.getByText(toDmy(tomorrow), { exact: true }).first()).toBeVisible();
     await expect(sourceRow.getByText("Alert: delivered", { exact: true })).toBeVisible();
@@ -813,7 +813,7 @@ for (const width of [1280, 393]) {
     await expect(sourceRow.getByTestId(`ip-source-renewal-alert-${docketId}`)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
     await page.reload();
-    await page.getByPlaceholder("Mark, application number, opposition number").fill(number);
+    await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
     await expect(sourceRow.getByText("Alert: delivered", { exact: true })).toBeVisible();
     await sourceRow.locator("summary").filter({ hasText: /^Renewal alert$/ }).click();
@@ -840,7 +840,7 @@ for (const width of [1280, 393]) {
     const immutableSource = await request.get(`${api.origin}/api/ip/imports/${preview.job.id}`, { headers });
     expect((await immutableSource.json()).rows).toEqual(saved.rows);
     await page.goto(`${web.origin}/app/ip/portfolio`);
-    await page.getByPlaceholder("Mark, application number, opposition number").fill(number);
+    await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(number);
     await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
     await expect(sourceRow.getByText(toDmy(due), { exact: true })).toHaveCount(0);
     await expect(sourceRow.getByText("Alert: queued", { exact: true })).toHaveCount(0);
@@ -969,11 +969,11 @@ for (const width of [1280, 393]) {
       expect(persisted.map(row => row.docket_id).sort()).toEqual(saved.rows.map(row => row.created_docket_id).sort());
       expect(persisted.flatMap(row => row.application_numbers).sort()).toEqual([...numbers].sort());
       await page.goto(`${web.origin}/app/ip/portfolio`);
-      await page.getByPlaceholder("Mark, application number, opposition number").fill(numbers[100]);
+      await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(numbers[100]);
       await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
       await expect(page.getByRole("link", { name: `${prefix} 101`, exact: true })).toBeVisible();
       await page.reload();
-      await page.getByPlaceholder("Mark, application number, opposition number").fill(numbers[100]);
+      await page.getByPlaceholder("Mark, title, docket ID, application no., client").fill(numbers[100]);
       await page.getByRole("button", { name: "Search portfolio", exact: true }).click();
       await expect(page.getByRole("link", { name: `${prefix} 101`, exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);

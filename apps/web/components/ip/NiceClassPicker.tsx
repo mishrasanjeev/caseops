@@ -144,9 +144,12 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const pointerInsideRef = useRef(false);
   const [query, setQuery] = useState("");
+  const [queryError, setQueryError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [preferred, setPreferred] = useState<number | null>(null);
 
+  const INVALID_CLASS_QUERY_ERROR =
+    "Enter a valid trademark class number from 1 to 45 or choose a class from the list.";
   const matches = useMemo(() => searchNiceClasses(classes, query), [classes, query]);
   const selectable = (row: IpNiceClass) =>
     !blocked.has(row.number) || selected.includes(row.number);
@@ -164,6 +167,7 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
   const labelId = `${id}-label`;
   const statusId = `${id}-status`;
   const selectedId = `${id}-selected-description`;
+  const validationErrorId = `${id}-validation-error`;
   const optionId = (number: number) => `${id}-option-${number}`;
 
   useEffect(() => {
@@ -190,6 +194,9 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
       if (!containerRef.current?.contains(event.target as Node)) {
         pointerInsideRef.current = false;
         setOpen(false);
+        if (ready && query.trim().length > 0 && matches.length === 0) {
+          setQueryError(INVALID_CLASS_QUERY_ERROR);
+        }
       }
     }
     function handlePointerEnd() {
@@ -203,10 +210,11 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
       window.removeEventListener("pointerup", handlePointerEnd);
       window.removeEventListener("pointercancel", handlePointerEnd);
     };
-  }, [open]);
+  }, [matches.length, open, query, ready]);
 
   function choose(row: IpNiceClass) {
     if (!selectable(row)) return;
+    setQueryError(null);
     if (props.mode === "multiple") {
       const next = props.value.includes(row.number)
         ? props.value.filter((number) => number !== row.number)
@@ -245,8 +253,13 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
       // Never let Enter in the search box submit the surrounding form.
       event.preventDefault();
       const row = active === null ? undefined : byNumber.get(active);
-      if (open && row) choose(row);
-      else if (!open) setOpen(true);
+      if (open && row) {
+        choose(row);
+      } else if (ready && query.trim().length > 0 && matches.length === 0) {
+        setQueryError(INVALID_CLASS_QUERY_ERROR);
+      } else if (!open) {
+        setOpen(true);
+      }
     } else if (event.key === "Escape") {
       if (open) {
         event.preventDefault();
@@ -255,19 +268,29 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
       } else if (query) {
         event.preventDefault();
         setQuery("");
+        setQueryError(null);
       }
     } else if (event.key === "Tab") {
       setOpen(false);
+      if (ready && query.trim().length > 0 && matches.length === 0) {
+        setQueryError(INVALID_CLASS_QUERY_ERROR);
+      }
     }
   }
 
   function onBlur(event: FocusEvent<HTMLDivElement>) {
     if (pointerInsideRef.current) return;
+    const blurredOutside =
+      event.relatedTarget === null ||
+      !event.currentTarget.contains(event.relatedTarget as Node);
     if (
       event.relatedTarget !== null &&
       !event.currentTarget.contains(event.relatedTarget as Node)
     ) {
       setOpen(false);
+    }
+    if (blurredOutside && ready && query.trim().length > 0 && matches.length === 0) {
+      setQueryError(INVALID_CLASS_QUERY_ERROR);
     }
   }
 
@@ -280,7 +303,11 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
           ? `Class ${selected[0]} is not a Nice class in ${catalogue.data?.edition}. Choose a class from 1 to 45.`
           : `Class ${selected[0]}`
       : null;
-  const describedBy = [singleCaption ? selectedId : null, errorId ?? null]
+  const describedBy = [
+    singleCaption ? selectedId : null,
+    errorId ?? null,
+    queryError ? validationErrorId : null,
+  ]
     .filter(Boolean)
     .join(" ");
 
@@ -305,9 +332,13 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
       ref={containerRef}
       className={cn("flex min-w-0 flex-col gap-2", className)}
       onPointerDownCapture={() => {
-        pointerInsideRef.current = true;
+        if (open) pointerInsideRef.current = true;
+      }}
+      onPointerUpCapture={() => {
+        pointerInsideRef.current = false;
       }}
       onKeyDown={(event) => {
+        pointerInsideRef.current = false;
         if (event.key === "Escape" && open) {
           event.preventDefault();
           event.stopPropagation();
@@ -362,11 +393,15 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
           aria-controls={listboxId}
           aria-autocomplete="list"
           aria-activedescendant={open && active !== null ? optionId(active) : undefined}
-          aria-invalid={invalid || undefined}
+          aria-invalid={invalid || Boolean(queryError) || undefined}
           aria-describedby={describedBy || undefined}
           onChange={(event) => {
-            setQuery(event.target.value);
+            const nextQuery = event.target.value;
+            setQuery(nextQuery);
             setOpen(true);
+            if (!nextQuery.trim() || searchNiceClasses(classes, nextQuery).length > 0) {
+              setQueryError(null);
+            }
           }}
           onClick={() => {
             if (!controlDisabled) setOpen(true);
@@ -374,7 +409,7 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
           onKeyDown={onKeyDown}
           className={cn(
             "h-10 w-full min-w-0 rounded-md border bg-white px-3 text-sm text-[var(--color-ink)] placeholder:text-[var(--color-mute-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
-            invalid ? "border-[var(--color-danger-500)]" : "border-[var(--color-line)]",
+            invalid || queryError ? "border-[var(--color-danger-500)]" : "border-[var(--color-line)]",
           )}
         />
         <Tooltip label={open ? "Hide Nice classes" : "Show Nice classes"}>
@@ -395,6 +430,12 @@ export function NiceClassPicker(props: NiceClassPickerProps) {
           </button>
         </Tooltip>
       </div>
+
+      {queryError ? (
+        <p role="alert" id={validationErrorId} className="text-xs text-[var(--color-danger-600)]">
+          {queryError}
+        </p>
+      ) : null}
 
       <p id={statusId} aria-live="polite" className="sr-only">
         {statusText}

@@ -61,6 +61,7 @@ import type { Draft, DraftStatus } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel, DRAFT_TYPE_LABELS } from "@/lib/display-labels";
+import { syncEditedClientNameInDraftBody } from "@/lib/draft-client-name-sync";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 const ACTION_LABEL: Record<string, string> = {
@@ -225,8 +226,16 @@ export default function MatterDraftDetailPage() {
     onError: makeError("Could not finalize draft."),
   });
   const saveEdit = useMutation({
-    mutationFn: (body: string) => saveDraftEdits({ matterId, draftId, body }),
-    onSuccess: makeSuccess("Draft edits saved as a new revision"),
+    mutationFn: (input: { body: string; syncNotice?: string | null }) =>
+      saveDraftEdits({ matterId, draftId, body: input.body }),
+    onSuccess: async (_saved, variables) => {
+      await refreshCaches();
+      toast.success(
+        variables.syncNotice
+          ? `Draft edits saved. ${variables.syncNotice}`
+          : "Draft edits saved as a new revision",
+      );
+    },
     onError: makeError("Could not save draft edits."),
   });
 
@@ -255,6 +264,7 @@ export default function MatterDraftDetailPage() {
         <DraftBody
           draft={query.data}
           matterId={matterId}
+          matterClientName={matter?.client_name}
           matterForumLevel={matter?.forum_level}
           matterCourtName={matter?.court_name}
           workspacePending={workspacePending}
@@ -264,7 +274,9 @@ export default function MatterDraftDetailPage() {
           onRequestChanges={() => requestChanges.mutate()}
           onApprove={() => approve.mutate()}
           onFinalize={() => finalize.mutate()}
-          onSaveEdit={(body) => saveEdit.mutateAsync(body)}
+          onSaveEdit={(body, syncNotice) =>
+            saveEdit.mutateAsync({ body, syncNotice })
+          }
           generating={generate.isPending}
           savingEdit={saveEdit.isPending}
           transitioning={
@@ -349,6 +361,7 @@ const CATEGORY_LABEL: Record<string, string> = {
 function DraftBody({
   draft,
   matterId,
+  matterClientName,
   matterForumLevel,
   matterCourtName,
   workspacePending,
@@ -365,6 +378,7 @@ function DraftBody({
 }: {
   draft: Draft;
   matterId: string;
+  matterClientName?: string | null;
   matterForumLevel?: string | null;
   matterCourtName?: string | null;
   workspacePending: boolean;
@@ -374,7 +388,7 @@ function DraftBody({
   onRequestChanges: () => void;
   onApprove: () => void;
   onFinalize: () => void;
-  onSaveEdit: (body: string) => Promise<Draft>;
+  onSaveEdit: (body: string, syncNotice?: string | null) => Promise<Draft>;
   generating: boolean;
   savingEdit: boolean;
   transitioning: boolean;
@@ -382,12 +396,20 @@ function DraftBody({
   const currentVersion = draft.versions.find(
     (v) => v.id === draft.current_version_id,
   );
+  const manifestClientName =
+    typeof currentVersion?.context_manifest?.client_name === "string"
+      ? currentVersion.context_manifest.client_name
+      : null;
+  const effectiveClientName = matterClientName ?? manifestClientName;
   const canEditDraft = useCapability("drafts:edit");
   const canGenerateDraft = useCapability("drafts:generate");
   const canReviewDraft = useCapability("drafts:review");
   const canFinalizeDraft = useCapability("drafts:finalize");
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState(currentVersion?.body ?? "");
+  const [clientNameSyncNotice, setClientNameSyncNotice] = useState<string | null>(
+    null,
+  );
   const [focusNote, setFocusNote] = useState("");
   const [bodyView, setBodyView] = useState<"text" | "pdf">("text");
   const pdfIdentity = JSON.stringify([currentVersion?.id, draft.status, draft.review_required, draft.title]);
@@ -403,6 +425,9 @@ function DraftBody({
     setEditing(false);
     setFocusNote("");
   }, [currentVersion?.id, currentVersion?.body]);
+  useEffect(() => {
+    setClientNameSyncNotice(null);
+  }, [draft.id]);
   useEffect(() => {
     pdfCompletionEpoch.current++;
     setBodyView("text");
@@ -834,14 +859,47 @@ function DraftBody({
             </div> : null}
           </CardHeader>
           <CardContent>
+            {clientNameSyncNotice && !editing ? (
+              <div
+                className="mb-3 flex items-start justify-between gap-3 rounded-md border border-[var(--color-brand-500)]/40 bg-[var(--color-brand-50)] px-3 py-2 text-xs text-[var(--color-brand-700)]"
+                role="status"
+                data-testid="draft-client-name-sync-notice"
+              >
+                <span>{clientNameSyncNotice}</span>
+                <button
+                  type="button"
+                  className="shrink-0 font-medium underline underline-offset-2"
+                  onClick={() => setClientNameSyncNotice(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : null}
             {currentVersion ? (
               editing ? (
                 <form
                   className="flex flex-col gap-3"
                   onSubmit={async (event) => {
                     event.preventDefault();
-                    await onSaveEdit(editBody);
-                    setEditing(false);
+                    const synced = syncEditedClientNameInDraftBody(
+                      currentVersion.body,
+                      editBody,
+                      effectiveClientName,
+                    );
+                    const syncNotice =
+                      synced.replacementsApplied > 0
+                        ? `Updated ${synced.replacementsApplied + 1} occurrences of client name in draft body (matter and client records unchanged).`
+                        : null;
+                    try {
+                      await onSaveEdit(synced.body, syncNotice);
+                      if (synced.replacementsApplied > 0) {
+                        setEditBody(synced.body);
+                      }
+                      setClientNameSyncNotice(syncNotice);
+                      setEditing(false);
+                    } catch {
+                      // Mutation onError already notifies the user; keep editor open.
+                    }
                   }}
                 >
                   <textarea

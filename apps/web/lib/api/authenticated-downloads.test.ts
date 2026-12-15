@@ -12,6 +12,7 @@ import {
   downloadIpPleadingFilingBundle,
   downloadIpPortfolioExport,
   downloadIpPortfolioImportErrors,
+  downloadIpPortfolioImportTemplate,
   downloadMatterBulkUpdateTemplate,
   downloadMatterImportErrors,
   downloadMatterImportTemplate,
@@ -82,6 +83,12 @@ const callers: Caller[] = [
     path: "/api/ip/imports/import-1/errors",
     type: "text/csv",
     run: () => downloadIpPortfolioImportErrors("import-1"),
+  },
+  {
+    name: "downloadIpPortfolioImportTemplate",
+    path: "/api/ip/imports/template?format=xlsx",
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    run: () => downloadIpPortfolioImportTemplate("xlsx"),
   },
   {
     name: "downloadBulkImportErrors",

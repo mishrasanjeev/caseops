@@ -18,7 +18,7 @@ import {
   createPatentParty, fetchPatentParties, patentPartyRoles,
   type PatentApplication, type PatentFamily, type PatentParty, type PatentPartyFact, type PatentPartyPage,
 } from "@/lib/api/ip-patents";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 import {
   addressTextError,
@@ -89,7 +89,7 @@ export function PatentParties({ record, canWrite, onOpenDocuments }: {
           {parties.data.parties.map((party) => <li key={party.id} className="min-w-0 space-y-2 py-4">
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 basis-64 grow"><h3 className="break-words font-semibold">{party.fact.name}</h3>
-                <p className="text-sm capitalize">{codeLabel(party.fact.role)}</p></div>
+                <p className="text-sm">{enumLabel(party.fact.role)}</p></div>
               {!party.is_current && <Badge tone="neutral">Superseded</Badge>}
               {editable && party.is_current && <Button variant="ghost" disabled={busy} onClick={() =>
                 setEditor({ party, sequence: parties.data.collection_sequence, record })}><Pencil size={16} />Replace facts</Button>}

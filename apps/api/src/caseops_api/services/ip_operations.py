@@ -1274,18 +1274,63 @@ def _decode_docket_cursor(cursor: str) -> tuple[datetime, str]:
     return position, docket_id
 
 
-def _visible_docket_scope(
-    session: Session, *, context: SessionContext
-) -> list[ColumnElement[bool]]:
-    """The one predicate for "active trademark dockets this reader may see"."""
+_SEARCHABLE_DOCKET_STATUSES: tuple[str, ...] = (
+    "draft",
+    "ready",
+    "on_hold",
+    "closed",
+    "abandoned",
+    "retired",
+    "transferred",
+    "archived",
+)
 
+
+def _matching_docket_statuses(query: str) -> list[str]:
+    lowered = query.strip().lower()
+    if not lowered:
+        return []
     return [
+        status_name
+        for status_name in _SEARCHABLE_DOCKET_STATUSES
+        if lowered == status_name
+        or lowered == status_name.replace("_", " ")
+        or (
+            len(lowered) >= 4
+            and (lowered in status_name or lowered in status_name.replace("_", " "))
+        )
+    ]
+
+
+def _docket_id_or_status_search_clauses(query: str) -> list[ColumnElement[bool]]:
+    cleaned = query.strip()
+    lowered = cleaned.lower()
+    clauses: list[ColumnElement[bool]] = [func.lower(IpDocketRecord.id) == lowered]
+    if len(lowered) >= 8 and all(ch in "0123456789abcdef-" for ch in lowered):
+        clauses.append(func.lower(IpDocketRecord.id).like(f"{lowered}%"))
+    matched_statuses = _matching_docket_statuses(cleaned)
+    if matched_statuses:
+        clauses.append(IpDocketRecord.status.in_(matched_statuses))
+    return clauses
+
+
+def _visible_docket_scope(
+    session: Session,
+    *,
+    context: SessionContext,
+    include_inactive: bool = False,
+) -> list[ColumnElement[bool]]:
+    """The one predicate for visible trademark dockets this reader may see."""
+
+    clauses: list[ColumnElement[bool]] = [
         IpDocketRecord.company_id == context.company.id,
         IpDocketRecord.record_type.in_(TRADEMARK_RECORD_TYPES),
-        IpDocketRecord.is_active.is_(True),
         IpDocketRecord.archived_by_matter_disposal.is_(False),
         visible_ip_dockets_filter(session, context=context),
     ]
+    if not include_inactive:
+        clauses.append(IpDocketRecord.is_active.is_(True))
+    return clauses
 
 
 def _visible_ip_docket_ids(session: Session, *, context: SessionContext) -> set[str]:
@@ -1353,32 +1398,53 @@ def list_ip_dockets(
     query: str | None = None,
     cursor: str | None = None,
     record_types: Iterable[str] | None = None,
+    include_inactive: bool = False,
+    docket_statuses: Iterable[str] | None = None,
 ) -> IpDocketListResponse:
-    """One page of visible active trademark dockets, newest change first.
+    """One page of visible trademark dockets, newest change first.
 
     ``query`` uses the shared portfolio target search (docket title, mark,
     exact normalized identifier) plus the docket's own displayed primary
-    identifier, so a picker finds a docket by what it shows. ``cursor`` is
-    the keyset position (updated_at, id) returned as ``next_cursor``.
-    ``record_types`` narrows the trademark types listed (never widens them),
-    inside the scope, so ``total_count`` and the pages count only those.
+    identifier, docket ID, and lifecycle status, so a picker or archived view
+    finds a docket by what it shows. ``cursor`` is the keyset position
+    (updated_at, id) returned as ``next_cursor``. ``record_types`` narrows the
+    trademark types listed (never widens them), inside the scope, so
+    ``total_count`` and the pages count only those. By default only active
+    dockets are returned; set ``include_inactive=True`` or filter explicitly
+    for a terminal ``docket_statuses`` entry to read transitioned dockets in
+    read-only mode.
     """
 
     search = (query or "").strip()
-    scope = _visible_docket_scope(session, context=context)
+    normalized_statuses = [
+        value.strip().lower() for value in (docket_statuses or ()) if value and value.strip()
+    ]
+    effective_include_inactive = include_inactive or any(
+        status in _TERMINAL_DOCKET_STATUSES for status in normalized_statuses
+    )
+    scope = _visible_docket_scope(
+        session,
+        context=context,
+        include_inactive=effective_include_inactive,
+    )
     requested = set(record_types or ())
     if requested:
         listed_types = tuple(
             record_type for record_type in TRADEMARK_RECORD_TYPES if record_type in requested
         )
         scope.append(IpDocketRecord.record_type.in_(listed_types))
+    if normalized_statuses:
+        scope.append(IpDocketRecord.status.in_(normalized_statuses))
     if search:
         scope.append(
-            portfolio_target_search_predicate(
-                company_id=context.company.id,
-                query=search,
-                include_party_search=True,
-                substring_identifier_search=True,
+            or_(
+                portfolio_target_search_predicate(
+                    company_id=context.company.id,
+                    query=search,
+                    include_party_search=True,
+                    substring_identifier_search=True,
+                ),
+                *_docket_id_or_status_search_clauses(search),
             )
         )
     page = select(IpDocketRecord).where(*scope)
@@ -1435,11 +1501,21 @@ def list_ip_dockets(
 
 
 def get_ip_docket_summary(
-    session: Session, *, context: SessionContext, docket_id: str
+    session: Session,
+    *,
+    context: SessionContext,
+    docket_id: str,
+    include_inactive: bool = False,
 ) -> IpDocketSummaryResponse:
-    # The canonical lookup enforces tenant, active lifecycle and current
-    # wall/team/grant policy. Do not use the trademark-only child serializer.
-    docket = _docket_or_404(session, context=context, docket_id=docket_id)
+    # The canonical lookup enforces tenant, active lifecycle (unless opt-in
+    # read-only include_inactive is requested) and current wall/team/grant
+    # policy. Do not use the trademark-only child serializer.
+    docket = _docket_or_404(
+        session,
+        context=context,
+        docket_id=docket_id,
+        include_inactive=include_inactive,
+    )
     return IpDocketSummaryResponse(
         id=docket.id,
         company_id=docket.company_id,
@@ -1462,11 +1538,20 @@ def get_ip_docket_summary(
 
 
 def get_ip_docket(
-    session: Session, *, context: SessionContext, docket_id: str
+    session: Session,
+    *,
+    context: SessionContext,
+    docket_id: str,
+    include_inactive: bool = False,
 ) -> IpDocketRecordResponse:
     return _serialize_docket(
         session,
-        _docket_or_404(session, context=context, docket_id=docket_id),
+        _docket_or_404(
+            session,
+            context=context,
+            docket_id=docket_id,
+            include_inactive=include_inactive,
+        ),
         context=context,
     )
 

@@ -21,9 +21,10 @@ import {
 } from "@/lib/api/ip-patent-prosecution";
 import { type PatentApplication } from "@/lib/api/ip-patents";
 import { formatLegalDate } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
-const label = (value: string) => value.replaceAll("_", " ");
+const label = (value: string) => enumLabel(value);
 const workKey = (id: string) => ["ip", "patent-work", id];
 
 export function PatentProsecutionWorkspace({ application, canWrite, area, onOpenDocuments }: {
@@ -64,7 +65,7 @@ export function PatentProsecutionWorkspace({ application, canWrite, area, onOpen
       {editable && !creating && <Button onClick={() => { setCreating(true); setSuccess(""); }}><Plus size={16} />{area === "evidence" ? "Prepare edition" : "Record event"}</Button>}
     </div>
     {success && <p role="status" className="text-sm">{success}</p>}
-    {area === "prosecution" && <p className="text-sm capitalize">Current phase: {label(application.prosecution_phase)}</p>}
+    {area === "prosecution" && <p className="text-sm">Current phase: {label(application.prosecution_phase)}</p>}
     {creating && canWrite && application.is_active && sequence !== undefined && <PatentWorkForm application={application} area={area} sequence={sequence} predecessor={predecessor}
       onSaved={saved} onCancel={() => { setCreating(false); setPredecessor(undefined); }} onOpenDocuments={onOpenDocuments} />}
     {query.isPending ? <Skeleton className="h-32 w-full" /> : query.isError
@@ -74,14 +75,14 @@ export function PatentProsecutionWorkspace({ application, canWrite, area, onOpen
           {evidence.data?.records.map((row) => <li key={row.id} className="min-w-0 space-y-3 py-4">
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 basis-60"><h3 className="break-words font-semibold">{row.title}</h3>
-                <p className="text-sm capitalize text-mute">{label(row.document_kind)} · Edition {row.edition} · Application version {row.anchor_version}</p></div>
+                <p className="text-sm text-mute">{label(row.document_kind)} · Edition {row.edition} · Application version {row.anchor_version}</p></div>
               {editable && !creating && row.is_current && row.lifecycle_version === application.lifecycle_version && <Button variant="ghost" onClick={() => {
                 setPredecessor(row); setCreating(true); setSuccess("");
               }}><FilePlus2 size={16} />New edition</Button>}
             </div>
             <ul className="min-w-0 space-y-2" aria-label={`${row.title} manifest`}>
               {row.documents.map((item) => <li key={item.source.document_version_id} className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                <span className="text-sm capitalize">{label(item.document_kind)}</span><PatentSourceDownload source={item.source} />
+                <span className="text-sm">{label(item.document_kind)}</span><PatentSourceDownload source={item.source} />
               </li>)}
             </ul>
             <p className="break-words text-sm">{row.reason}</p>
@@ -90,10 +91,10 @@ export function PatentProsecutionWorkspace({ application, canWrite, area, onOpen
         {area === "prosecution" && <ol className="divide-y divide-line border-y border-line" aria-label="Patent prosecution history">
           {prosecution.data?.records.map((row) => <li key={row.id} className="min-w-0 space-y-2 py-4">
             <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
-              <h3 className="min-w-0 flex-1 basis-48 break-words font-semibold capitalize">{label(row.event_kind)}</h3>
+              <h3 className="min-w-0 flex-1 basis-48 break-words font-semibold">{label(row.event_kind)}</h3>
               <time className="text-sm" dateTime={row.effective_on}>{formatLegalDate(row.effective_on)}</time>
             </div>
-            <p className="text-sm capitalize">{label(row.before_phase)} to {label(row.after_phase)}</p>
+            <p className="text-sm">{label(row.before_phase)} to {label(row.after_phase)}</p>
             <p className="break-words text-sm">{row.reason}</p>
             {row.impact.backdated && <p className="text-sm">Backdated impact acknowledged. Existing deadlines retained.</p>}
             <PatentSourceDownload source={row.source} />
@@ -224,7 +225,7 @@ function PatentWorkForm({ application, area, sequence, predecessor, onSaved, onC
     </fieldset>
     {error && <p role="alert" className="break-words text-sm text-danger-700">{error}</p>}
     {review && <section aria-label="Prosecution impact" className="min-w-0 space-y-3 border-y border-line py-3">
-      <h3 className="font-semibold">Prosecution impact</h3><p className="text-sm capitalize">{label(review.impact.current_phase)} to {label(review.impact.proposed_phase)}</p>
+      <h3 className="font-semibold">Prosecution impact</h3><p className="text-sm">{label(review.impact.current_phase)} to {label(review.impact.proposed_phase)}</p>
       {review.impact.required_acknowledgements.length > 0 && <label className="flex min-w-0 items-start gap-3 py-2 text-sm">
         <input type="checkbox" className="mt-1 size-4 shrink-0" checked={acknowledged} onChange={(event) => { event.stopPropagation(); setAcknowledged(event.target.checked); }} />
         <span className="min-w-0 break-words">I reviewed {review.impact.required_acknowledgements.map((code) => code === "backdated_recalculation_review_required" ? "the backdated event" : "the exceptional transition").join(" and ")} and {review.impact.affected_deadline_ids.length} affected deadlines. No deadline will change automatically.</span>

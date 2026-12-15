@@ -225,6 +225,61 @@ _INSTALLED_TESSERACT_LANGS: frozenset[str] = frozenset(
 )
 
 
+_MARATHI_DISTINGUISHING_WORDS: tuple[str, ...] = (
+    "आहे",
+    "आहेत",
+    "असून",
+    "केलेल्या",
+    "मराठीत",
+    "न्यायनिर्णय",
+    "अनुवाद",
+    "करण्यात",
+    "महाराष्ट्र",
+    "कलम",
+    "अर्जदार",
+    "प्रतिवादी",
+    "याचिकाकर्ता",
+    "न्यायालयात",
+    "आदेशाविरुद्ध",
+)
+
+
+def _looks_like_marathi(sample_text: str) -> bool:
+    """True when Devanagari text exhibits Marathi-specific script/vocabulary."""
+    if "\u0933" in sample_text:  # 'ळ' is standard in Marathi and rare in Hindi
+        return True
+    hits = sum(1 for word in _MARATHI_DISTINGUISHING_WORDS if word in sample_text)
+    return hits >= 2
+
+
+def _tesseract_lang_fallback_chain(lang: str) -> list[str]:
+    """Build ordered Tesseract ``--lang`` candidates with safe pack fallback."""
+    cleaned = (lang or "").strip() or "eng"
+    candidates: list[str] = []
+
+    def _add(code: str) -> None:
+        if code and code not in candidates:
+            candidates.append(code)
+
+    if cleaned == "mar":
+        _add("mar+hin+eng")
+        _add("mar")
+        _add("hin+eng")
+        _add("hin")
+        _add("eng")
+    elif "+" in cleaned:
+        _add(cleaned)
+        parts = [part.strip() for part in cleaned.split("+") if part.strip()]
+        for part in parts:
+            _add(part)
+        _add("eng")
+    else:
+        _add(cleaned)
+        if cleaned != "eng":
+            _add("eng")
+    return candidates
+
+
 def _detect_tesseract_lang(sample_text: str, fallback: str) -> str:
     """Pick a tesseract ``--lang`` code from a sample of recognised text.
 
@@ -260,6 +315,8 @@ def _detect_tesseract_lang(sample_text: str, fallback: str) -> str:
     for _, _, lang in _SCRIPT_BLOCKS:
         count = block_counts.get(lang, 0)
         if count / alpha_total >= _SCRIPT_DOMINANCE_THRESHOLD:
+            if lang == "hin" and _looks_like_marathi(sample_text):
+                lang = "mar"
             if lang not in _INSTALLED_TESSERACT_LANGS:
                 logger.warning(
                     "OCR auto-detect chose %r but that tesseract language "
@@ -292,9 +349,30 @@ class _TesseractBackend:
     def _ocr_one(self, image: object, lang: str) -> OcrPageResult:
         from pytesseract import Output  # type: ignore[import-not-found]
 
-        data = self._pytesseract.image_to_data(
-            image, lang=lang, output_type=Output.DICT
-        )
+        last_exc: Exception | None = None
+        data: dict[str, object] | None = None
+        candidates = _tesseract_lang_fallback_chain(lang)
+        for index, candidate_lang in enumerate(candidates):
+            try:
+                data = self._pytesseract.image_to_data(
+                    image, lang=candidate_lang, output_type=Output.DICT
+                )
+                break
+            except Exception as exc:  # noqa: BLE001 - fall back when pack missing
+                last_exc = exc
+                if index + 1 < len(candidates):
+                    logger.warning(
+                        "Tesseract lang=%r unavailable (%s); falling back to %r.",
+                        candidate_lang,
+                        exc,
+                        candidates[index + 1],
+                    )
+                    continue
+                raise
+        if data is None:  # pragma: no cover - defensive
+            if last_exc is not None:
+                raise last_exc
+            return OcrPageResult(text="", confidence=0.0)
         tokens = data.get("text", []) or []
         confs = data.get("conf", []) or []
         word_confs: list[float] = []
@@ -321,10 +399,8 @@ class _TesseractBackend:
         # Sprint Q2 — when the operator opted in with
         # CASEOPS_OCR_LANGUAGES=auto, probe the first page with a cheap
         # eng pass, detect the dominant script, then use that lang for
-        # every page. Mixed-script judgments stay single-lang per
-        # document — tesseract's multi-lang mode ("eng+hin") is slower
-        # and routinely misclassifies Latin tokens as Devanagari, so
-        # one lang per doc is the pragmatic win.
+        # every page. For Marathi judgments, fall back safely across
+        # mar+hin+eng -> mar -> hin -> eng so missing packs never abort OCR.
         effective_lang = languages
         if languages.strip().lower() == _AUTO_DETECT_SENTINEL:
             if images:
@@ -469,11 +545,20 @@ def _apply_page_quality_gate(
 
 
 def should_fallback_to_ocr(extracted_text: str) -> bool:
-    """True when the pdfminer output is too sparse to trust for retrieval."""
+    """True when the pdfminer output is too sparse or CID-corrupted to trust."""
+    from caseops_api.services.retrieval import (
+        has_cid_encoding_artifacts,
+        is_low_quality_ocr_text,
+    )
+
     settings = get_settings()
     threshold = settings.ocr_min_chars_before_fallback
     stripped = (extracted_text or "").strip()
-    return len(stripped) < threshold
+    if len(stripped) < threshold:
+        return True
+    if has_cid_encoding_artifacts(stripped) or is_low_quality_ocr_text(stripped):
+        return True
+    return False
 
 
 __all__ = [
@@ -481,6 +566,7 @@ __all__ = [
     "OcrResult",
     "_apply_page_quality_gate",
     "_detect_tesseract_lang",
+    "_tesseract_lang_fallback_chain",
     "ocr_pdf",
     "should_fallback_to_ocr",
 ]

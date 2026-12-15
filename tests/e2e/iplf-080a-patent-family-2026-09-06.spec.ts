@@ -193,7 +193,7 @@ for (const width of [393, 768, 1280]) {
     await page.getByRole("button", { name: "Preview lifecycle change" }).click();
     await page.getByLabel("I confirm this lifecycle change and its recorded impacts.").check();
     await expect(page.getByRole("button", { name: "Confirm lifecycle change" })).toBeDisabled();
-    await page.getByLabel("Reviewed exception: backdated recalculation review required", { exact: true }).check();
+    await page.getByLabel("Reviewed exception: Backdated recalculation review required", { exact: true }).check();
     await page.getByLabel("I confirm this lifecycle change and its recorded impacts.").check();
     await assertControlsFit(page);
     await patentScreenshot(page, testInfo, `patent-backdated-review-${width}.png`);

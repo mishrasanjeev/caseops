@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Blob as NodeBlob } from "node:buffer";
@@ -1157,4 +1157,94 @@ describe("MatterDraftDetailPage", () => {
       expect(listCourtFormatProfilesMock).not.toHaveBeenCalled();
     },
   );
+
+  it("BUG-10: auto-replaces remaining occurrences of the matter client name across draft body on save", async () => {
+    const originalBody = [
+      "IN THE MATTER OF:",
+      "ZENITH HEALTHCARE PVT. LTD.",
+      "1. That Zenith Healthcare Pvt. Ltd. is a company.",
+      "Verified on behalf of ZENITH HEALTHCARE PVT. LTD.",
+      "For Zenith Healthcare Pvt. Ltd.",
+    ].join("\n");
+    const editedOneLocation = originalBody.replace(
+      "1. That Zenith Healthcare Pvt. Ltd. is a company.",
+      "1. That Zenith Healthcare Pvt. is a company.",
+    );
+    const expectedSyncedBody = [
+      "IN THE MATTER OF:",
+      "Zenith Healthcare Pvt.",
+      "1. That Zenith Healthcare Pvt. is a company.",
+      "Verified on behalf of Zenith Healthcare Pvt.",
+      "For Zenith Healthcare Pvt.",
+    ].join("\n");
+
+    const draftWithClient = {
+      ...BASE_DRAFT,
+      versions: [
+        {
+          ...BASE_DRAFT.versions[0],
+          body: originalBody,
+        },
+      ],
+    };
+    const savedDraft = {
+      ...draftWithClient,
+      current_version_id: "v-2",
+      versions: [
+        draftWithClient.versions[0],
+        {
+          ...draftWithClient.versions[0],
+          id: "v-2",
+          revision: 2,
+          body: expectedSyncedBody,
+        },
+      ],
+    };
+
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        matter: {
+          id: "m-1",
+          client_name: "Zenith Healthcare Pvt. Ltd.",
+          forum_level: "high_court",
+          court_name: "Delhi High Court",
+        },
+      },
+    });
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([]);
+    fetchDraftMock.mockResolvedValue(savedDraft);
+    fetchDraftMock.mockResolvedValueOnce(draftWithClient);
+    saveDraftEditsMock.mockResolvedValue(savedDraft);
+
+    render(withClient(<DraftDetailPage />));
+
+    await userEvent.click(await screen.findByTestId("draft-edit-toggle"));
+    const editor = screen.getByTestId("draft-body-editor");
+    expect(editor).toHaveValue(originalBody);
+
+    fireEvent.change(editor, { target: { value: editedOneLocation } });
+    await userEvent.click(screen.getByTestId("draft-save-edit"));
+
+    await waitFor(() =>
+      expect(saveDraftEditsMock).toHaveBeenCalledWith({
+        matterId: "m-1",
+        draftId: "d-1",
+        body: expectedSyncedBody,
+      }),
+    );
+
+    const notice = await screen.findByTestId("draft-client-name-sync-notice");
+    expect(notice).toHaveTextContent(
+      "Updated 4 occurrences of client name in draft body (matter and client records unchanged).",
+    );
+    expect(toast.success).toHaveBeenCalledWith(
+      "Draft edits saved. Updated 4 occurrences of client name in draft body (matter and client records unchanged).",
+    );
+    expect(screen.getByTestId("draft-body-readonly")).toHaveTextContent(
+      /Zenith Healthcare Pvt\./,
+    );
+    expect(screen.getByTestId("draft-body-readonly").textContent).not.toMatch(
+      /Zenith Healthcare Pvt\. Ltd\./i,
+    );
+  });
 });

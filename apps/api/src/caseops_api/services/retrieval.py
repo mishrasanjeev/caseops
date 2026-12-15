@@ -20,35 +20,154 @@ _LEGAL_ABBREVIATION_RE = re.compile(
 )
 _ABBREV_PLACEHOLDER = "\u0007"
 _CLEAN_PUNCTUATION = frozenset(".,;:()-'/&%—–₹।॥،؛؟’‘“”[]\"§¶\u0970")
+CID_ARTIFACT_RE = re.compile(r"\(cid:\s*\d+\)", re.IGNORECASE)
+_INDIC_EMBEDDED_ASCII_ARTIFACT_RE = re.compile(r"[\u0900-\u097F][A-Za-z][\u0900-\u097F]")
+OCR_ENCODING_ARTIFACT_WARNING = (
+    "The extracted text layer for this judgment contains OCR or CID "
+    "font-encoding artifacts from the source PDF. Verify critical passages, "
+    "citations, and party names against the official court copy."
+)
 STOPWORDS = {
     "a",
+    "about",
+    "all",
+    "also",
+    "am",
     "an",
     "and",
+    "any",
     "are",
+    "around",
     "as",
     "at",
     "be",
+    "because",
+    "been",
+    "being",
+    "blue",
+    "bought",
+    "but",
     "by",
+    "can",
+    "could",
+    "did",
+    "do",
+    "does",
+    "doing",
+    "done",
+    "each",
+    "even",
+    "every",
     "for",
     "from",
+    "get",
+    "getting",
+    "give",
+    "given",
+    "giving",
+    "good",
+    "got",
+    "had",
     "has",
     "have",
+    "having",
+    "he",
+    "her",
+    "here",
+    "him",
+    "his",
+    "how",
     "in",
+    "into",
     "is",
     "it",
+    "its",
+    "just",
+    "like",
+    "made",
+    "make",
+    "many",
+    "may",
+    "me",
+    "more",
+    "most",
+    "much",
+    "my",
+    "new",
+    "nice",
+    "nothing",
+    "now",
     "of",
     "on",
+    "one",
+    "online",
+    "only",
     "or",
+    "other",
+    "our",
+    "out",
+    "over",
+    "own",
+    "person",
+    "pleasant",
+    "purchased",
+    "really",
+    "said",
+    "same",
+    "she",
+    "should",
+    "sky",
+    "so",
+    "some",
+    "someone",
+    "something",
+    "such",
+    "take",
+    "than",
     "that",
     "the",
+    "their",
+    "them",
+    "then",
+    "there",
+    "these",
+    "they",
+    "thing",
+    "things",
+    "this",
+    "those",
+    "through",
     "to",
+    "today",
+    "too",
+    "up",
+    "us",
+    "very",
+    "want",
+    "wants",
     "was",
+    "way",
+    "we",
+    "weather",
+    "website",
+    "well",
+    "went",
     "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "who",
+    "will",
     "with",
+    "would",
+    "you",
+    "your",
 }
 SEMANTIC_GROUPS = [
     {"appeal", "challenge", "petition", "revision", "writ"},
-    {"case", "claim", "lawsuit", "litigation", "matter", "suit"},
+    {"claim", "lawsuit", "litigation", "suit"},
     {"adjournment", "appearance", "hearing", "listing", "mention", "oral"},
     {"breach", "confidentiality", "nda", "non-disclosure", "privacy", "security"},
     {"agreement", "arrangement", "contract", "msa"},
@@ -104,6 +223,54 @@ HYBRID_VECTOR_WEIGHT = 1.0 - HYBRID_LEXICAL_WEIGHT
 # cross-lingual hit (e.g. English query against a Hindi/Tamil judgment) to
 # survive candidate ranking.
 CROSS_LINGUAL_VECTOR_MIN_SIMILARITY = 0.35
+# Same-language zero-lexical-overlap vector hits require a substantially
+# stricter semantic cosine floor so unrelated English sentences cannot leak
+# through the cross-lingual rescue path (BUG-05, 2026-12-15).
+SAME_LANGUAGE_VECTOR_MIN_SIMILARITY = 0.72
+
+
+def _dominant_script(value: str | None) -> str:
+    """Classify text into its dominant writing script for cross-lingual checks."""
+    if not value:
+        return "empty"
+    counts: Counter[str] = Counter()
+    for ch in value:
+        if not ch.isalpha():
+            continue
+        cp = ord(ch)
+        if cp < 0x0250:
+            counts["latin"] += 1
+        elif 0x0900 <= cp <= 0x097F:
+            counts["devanagari"] += 1
+        elif 0x0980 <= cp <= 0x09FF:
+            counts["bengali"] += 1
+        elif 0x0A00 <= cp <= 0x0A7F:
+            counts["gurmukhi"] += 1
+        elif 0x0A80 <= cp <= 0x0AFF:
+            counts["gujarati"] += 1
+        elif 0x0B00 <= cp <= 0x0B7F:
+            counts["oriya"] += 1
+        elif 0x0B80 <= cp <= 0x0BFF:
+            counts["tamil"] += 1
+        elif 0x0C00 <= cp <= 0x0C7F:
+            counts["telugu"] += 1
+        elif 0x0C80 <= cp <= 0x0CFF:
+            counts["kannada"] += 1
+        elif 0x0D00 <= cp <= 0x0D7F:
+            counts["malayalam"] += 1
+        elif (
+            (0x0600 <= cp <= 0x06FF)
+            or (0x0750 <= cp <= 0x077F)
+            or (0x0870 <= cp <= 0x08FF)
+            or (0xFB50 <= cp <= 0xFDFF)
+            or (0xFE70 <= cp <= 0xFEFC)
+        ):
+            counts["arabic"] += 1
+        else:
+            counts["other"] += 1
+    if not counts:
+        return "empty"
+    return counts.most_common(1)[0][0]
 
 
 @dataclass(slots=True)
@@ -131,6 +298,7 @@ def rank_candidates(
     if not query_tokens or not candidates:
         return []
 
+    query_script = _dominant_script(query)
     expanded_terms = _expand_terms(query_tokens)
     query_stems = {_stem(token) for token in query_tokens}
     expanded_stems = {_stem(token) for token in expanded_terms}
@@ -166,13 +334,34 @@ def rank_candidates(
             if raw_vector_similarity is not None
             else 0.0
         )
+        candidate_script = _dominant_script(
+            candidate.candidate.snippet_text or candidate.candidate.content
+        )
+        is_cross_script = (
+            query_script != "empty"
+            and candidate_script != "empty"
+            and query_script != candidate_script
+        )
         cross_lingual_vector_hit = (
             not exact_hits
             and not semantic_hits
+            and is_cross_script
             and raw_vector_similarity is not None
             and raw_vector_similarity >= CROSS_LINGUAL_VECTOR_MIN_SIMILARITY
         )
-        if not exact_hits and not semantic_hits and not cross_lingual_vector_hit:
+        same_language_vector_hit = (
+            not exact_hits
+            and not semantic_hits
+            and not is_cross_script
+            and raw_vector_similarity is not None
+            and raw_vector_similarity >= SAME_LANGUAGE_VECTOR_MIN_SIMILARITY
+        )
+        if (
+            not exact_hits
+            and not semantic_hits
+            and not cross_lingual_vector_hit
+            and not same_language_vector_hit
+        ):
             continue
 
         exact_overlap = sum(candidate.raw_token_counts[token] for token in exact_hits)
@@ -227,7 +416,7 @@ def rank_candidates(
         snippet_source = candidate.candidate.snippet_text or candidate.candidate.content
         snippet = (
             _leading_readable_snippet(snippet_source)
-            if cross_lingual_vector_hit
+            if (cross_lingual_vector_hit or same_language_vector_hit)
             else _best_snippet(
                 snippet_source,
                 query_tokens=query_tokens,
@@ -317,9 +506,28 @@ def _token_has_dirty_char(token: str) -> bool:
     return False
 
 
+def has_cid_encoding_artifacts(text: str | None) -> bool:
+    """True when extracted PDF text contains unresolved ``(cid:N)`` glyph tokens."""
+    return bool(text and CID_ARTIFACT_RE.search(text))
+
+
+def has_ocr_encoding_artifacts(text: str | None) -> bool:
+    """True when text exhibits CID font-encoding or low-quality OCR corruption."""
+    if not text:
+        return False
+    if CID_ARTIFACT_RE.search(text) or _INDIC_EMBEDDED_ASCII_ARTIFACT_RE.search(text):
+        return True
+    return is_low_quality_ocr_text(text)
+
+
 def is_low_quality_ocr_text(text: str | None) -> bool:
     if not text:
         return False
+    # BUG-03 (2026-12-15): PDF font-encoding (cid:N) artifacts and mid-word
+    # Devanagari+ASCII glyph corruptions (e.g. "अलिKकार", "निद(cid:12)ीप")
+    # must be detected even in short titles or snippets (< 40 chars).
+    if CID_ARTIFACT_RE.search(text) or _INDIC_EMBEDDED_ASCII_ARTIFACT_RE.search(text):
+        return True
     compact = " ".join(text.split())
     if len(compact) < 40:
         return False

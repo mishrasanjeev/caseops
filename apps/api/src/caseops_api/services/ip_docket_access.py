@@ -20,7 +20,12 @@ def _docket_or_404(
     docket_id: str,
     for_update: bool = False,
     required_capability: str = "ip:write",
+    include_inactive: bool = False,
 ) -> IpDocketRecord:
+    if for_update and include_inactive:
+        raise ValueError(
+            "Terminal or inactive IP dockets are read-only and cannot be locked for mutation."
+        )
     if for_update:
         # Every docket mutation eventually persists an actor-backed audit or
         # evidence row.  Fence that FK participant before Matter/docket locks;
@@ -76,7 +81,7 @@ def _docket_or_404(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="The IP docket parent changed; retry the operation.",
             )
-    if docket.archived_by_matter_disposal or not docket.is_active:
+    if docket.archived_by_matter_disposal or (not include_inactive and not docket.is_active):
         raise HTTPException(status_code=404, detail="IP docket record not found.")
     assert_ip_docket_access(session, context=context, docket=docket)
     return docket

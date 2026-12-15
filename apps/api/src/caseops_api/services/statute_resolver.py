@@ -33,6 +33,7 @@ import json
 import logging
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -58,24 +59,79 @@ logger = logging.getLogger(__name__)
 # Income Tax / GST / Arbitration / Contract / etc. all returned
 # statute_id=None and were dropped from authority_statute_references,
 # starving L-C aggregates in the bench-strategy panel.
+#
+# 2026-12-15 expansion (BUG-09): recognise full Act names alongside
+# abbreviations (e.g. Indian Penal Code / IPC, Code of Criminal Procedure /
+# CrPC, Hindu Marriage Act / HMA, IBC, IP Acts, DV Act, SC/ST Act, POCSO,
+# Information Technology Act) so Act/Section search parses Act-first and
+# Section-first queries identically.
 _ACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    # Original 5 (priority order: longest needle first).
-    (re.compile(r"\bBNSS\b", re.IGNORECASE), "bnss-2023"),
-    (re.compile(r"\bBSA\b", re.IGNORECASE), "bsa-2023"),
-    (re.compile(r"\bBNS\b", re.IGNORECASE), "bns-2023"),
-    (re.compile(r"\bCr\.?\s*P\.?\s*C\.?\b", re.IGNORECASE), "crpc-1973"),
-    (re.compile(r"\bI\.?\s*P\.?\s*C\.?\b", re.IGNORECASE), "ipc-1860"),
+    # Original criminal/evidence codes — full names + abbreviations (longest first).
+    (
+        re.compile(
+            r"\b(?:Bharatiya\s+Nagarik\s+Suraksha\s+Sanhita(?:,?\s*2023)?|BNSS)\b",
+            re.IGNORECASE,
+        ),
+        "bnss-2023",
+    ),
+    (
+        re.compile(
+            r"\b(?:Bharatiya\s+Sakshya\s+Adhiniyam(?:,?\s*2023)?|BSA)\b",
+            re.IGNORECASE,
+        ),
+        "bsa-2023",
+    ),
+    (
+        re.compile(
+            r"\b(?:Bharatiya\s+Nyaya\s+Sanhita(?:,?\s*2023)?|BNS)\b",
+            re.IGNORECASE,
+        ),
+        "bns-2023",
+    ),
+    (
+        re.compile(
+            r"\b(?:Code\s+of\s+Criminal\s+Procedure(?:,?\s*1973)?"
+            r"|Criminal\s+Procedure\s+Code(?:,?\s*1973)?"
+            r"|Cr\.?\s*P\.?\s*C\.?)\b",
+            re.IGNORECASE,
+        ),
+        "crpc-1973",
+    ),
+    (
+        re.compile(
+            r"\b(?:Indian\s+Penal\s+Code(?:,?\s*1860)?|I\.?\s*P\.?\s*C\.?)\b",
+            re.IGNORECASE,
+        ),
+        "ipc-1860",
+    ),
     # NDPS — multiple variants (NDPS / N.D.P.S. / "Narcotic Drugs").
     (
         re.compile(
-            r"\b(?:N\.?D\.?P\.?S\.?(?:\s*Act)?|Narcotic\s+Drugs(?:\s+and\s+Psychotropic\s+Substances)?(?:\s+Act)?)\b",
+            r"\b(?:N\.?\s*D\.?\s*P\.?\s*S\.?(?:\s*Act)?"
+            r"|Narcotic\s+Drugs(?:\s+and\s+Psychotropic\s+Substances)?(?:\s+Act)?(?:,?\s*1985)?)\b",
             re.IGNORECASE,
         ),
         "ndps-1985",
     ),
     # CGST / SGST / IGST — pick CGST as the canonical (sections align
     # across the 3 GST Acts; matter detail typically clarifies).
-    (re.compile(r"\bC?GST(?:\s+Act)?\b", re.IGNORECASE), "gst-cgst-2017"),
+    (
+        re.compile(
+            r"\b(?:(?:Central\s+)?Goods\s+and\s+Services\s+Tax\s+Act(?:,?\s*2017)?"
+            r"|[CSI]?GST(?:\s+Act)?)\b",
+            re.IGNORECASE,
+        ),
+        "gst-cgst-2017",
+    ),
+    # Information Technology Act, 2000 (full name so bare "IT Act" continues
+    # to obey the Income-tax Act 1961 vs 2025 disambiguation rule below).
+    (
+        re.compile(
+            r"\bInformation\s+Technology\s+Act(?:,?\s*2000)?\b",
+            re.IGNORECASE,
+        ),
+        "information-technology-2000",
+    ),
     # Income Tax Act 1961 (IT Act / IT-1961 / Income-tax Act). The Income-tax
     # Act, 2025 is a different Act with its own numbering and is not
     # catalogued yet, so a 2025 reference resolves to nothing, never to 1961.
@@ -89,8 +145,16 @@ _ACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     ),
     # Companies Act 2013 (Companies Act / Cos Act).
     (
-        re.compile(r"\bCompanies\s+Act(?:,?\s*2013)?\b", re.IGNORECASE),
+        re.compile(r"\bCompanies\s+Act(?:,?\s*(?:2013|1956))?\b", re.IGNORECASE),
         "companies-2013",
+    ),
+    # Insolvency and Bankruptcy Code, 2016 (IBC).
+    (
+        re.compile(
+            r"\b(?:Insolvency\s+and\s+Bankruptcy\s+Code(?:,?\s*2016)?|I\.?\s*B\.?\s*C\.?)\b",
+            re.IGNORECASE,
+        ),
+        "ibc-2016",
     ),
     # Arbitration & Conciliation Act 1996.
     (
@@ -110,16 +174,23 @@ _ACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     ),
     # Specific Relief Act 1963.
     (
-        re.compile(r"\bSpecific\s+Relief\s+Act\b", re.IGNORECASE),
+        re.compile(
+            r"\b(?:Specific\s+Relief\s+Act(?:,?\s*1963)?|S\.?\s*R\.?\s*A\.?)\b",
+            re.IGNORECASE,
+        ),
         "specific-relief-1963",
     ),
     # Limitation Act 1963.
-    (re.compile(r"\bLimitation\s+Act\b", re.IGNORECASE), "limitation-1963"),
+    (
+        re.compile(r"\bLimitation\s+Act(?:,?\s*1963)?\b", re.IGNORECASE),
+        "limitation-1963",
+    ),
     # Code of Civil Procedure 1908 (CPC) — order before "CPC" alone is
     # less ambiguous than IPC because CPC is the established short form.
     (
         re.compile(
-            r"\bC\.?P\.?C\.?\b|\bCode\s+of\s+Civil\s+Procedure\b",
+            r"\bC\.?\s*P\.?\s*C\.?\b"
+            r"|\b(?:Code\s+of\s+Civil\s+Procedure|Civil\s+Procedure\s+Code)(?:,?\s*1908)?\b",
             re.IGNORECASE,
         ),
         "cpc-1908",
@@ -127,25 +198,33 @@ _ACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Transfer of Property Act 1882 (TPA).
     (
         re.compile(
-            r"\bT\.?P\.?\s*Act\b|\bTransfer\s+of\s+Property\s+Act\b",
+            r"\bT\.?\s*P\.?\s*A\.?(?:\s+Act)?\b"
+            r"|\bT\.?\s*P\.?\s*Act\b"
+            r"|\bTransfer\s+of\s+Property\s+Act(?:,?\s*1882)?\b",
             re.IGNORECASE,
         ),
         "transfer-of-property-1882",
     ),
-    # Hindu Marriage Act 1955.
+    # Hindu Marriage Act 1955 (HMA).
     (
-        re.compile(r"\bHindu\s+Marriage\s+Act\b", re.IGNORECASE),
+        re.compile(
+            r"\b(?:Hindu\s+Marriage\s+Act(?:,?\s*1955)?|H\.?\s*M\.?\s*A\.?)\b",
+            re.IGNORECASE,
+        ),
         "hindu-marriage-1955",
     ),
-    # Consumer Protection Act 2019.
+    # Consumer Protection Act 2019 / 1986.
     (
-        re.compile(r"\bConsumer\s+Protection\s+Act\b", re.IGNORECASE),
+        re.compile(
+            r"\b(?:Consumer\s+Protection\s+Act(?:,?\s*(?:2019|1986))?|COPRA)\b",
+            re.IGNORECASE,
+        ),
         "consumer-protection-2019",
     ),
     # RTI Act 2005.
     (
         re.compile(
-            r"\bR\.?T\.?I\.?\s*Act\b|\bRight\s+to\s+Information\s+Act\b",
+            r"\bR\.?\s*T\.?\s*I\.?\s*Act\b|\bRight\s+to\s+Information\s+Act(?:,?\s*2005)?\b",
             re.IGNORECASE,
         ),
         "rti-2005",
@@ -153,14 +232,15 @@ _ACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Motor Vehicles Act 1988.
     (
         re.compile(
-            r"\bM\.?V\.?\s*Act\b|\bMotor\s+Vehicles\s+Act\b", re.IGNORECASE,
+            r"\bM\.?\s*V\.?\s*Act\b|\bMotor\s+Vehicles\s+Act(?:,?\s*1988)?\b",
+            re.IGNORECASE,
         ),
         "motor-vehicles-1988",
     ),
     # Prevention of Corruption Act 1988 (PC Act).
     (
         re.compile(
-            r"\bP\.?C\.?\s*Act\b|\bPrevention\s+of\s+Corruption\s+Act\b",
+            r"\bP\.?\s*C\.?\s*Act\b|\bPrevention\s+of\s+Corruption\s+Act(?:,?\s*1988)?\b",
             re.IGNORECASE,
         ),
         "prevention-of-corruption-1988",
@@ -168,16 +248,62 @@ _ACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Industrial Disputes Act, 1947 (ID Act).
     (
         re.compile(
-            r"\b(?:Industrial\s+Disputes\s+Act|I\.?D\.?\s*Act)(?:,?\s*1947)?\b",
+            r"\b(?:Industrial\s+Disputes\s+Act|I\.?\s*D\.?\s*Act)(?:,?\s*1947)?\b",
             re.IGNORECASE,
         ),
         "industrial-disputes-1947",
+    ),
+    # IP statutes — Trade Marks, Patents, Copyright.
+    (
+        re.compile(
+            r"\b(?:Trade\s*Marks?\s+Act(?:,?\s*1999)?|T\.?\s*M\.?\s*Act)\b",
+            re.IGNORECASE,
+        ),
+        "trademarks-1999",
+    ),
+    (
+        re.compile(r"\b(?:Indian\s+)?Patents?\s+Act(?:,?\s*1970)?\b", re.IGNORECASE),
+        "patents-1970",
+    ),
+    (
+        re.compile(r"\b(?:Indian\s+)?Copyright\s+Act(?:,?\s*1957)?\b", re.IGNORECASE),
+        "copyright-1957",
+    ),
+    # Protection of Women from Domestic Violence Act, 2005.
+    (
+        re.compile(
+            r"\b(?:Protection\s+of\s+Women\s+from\s+Domestic\s+Violence\s+Act(?:,?\s*2005)?"
+            r"|Domestic\s+Violence\s+Act(?:,?\s*2005)?"
+            r"|P\.?\s*W\.?\s*D\.?\s*V\.?\s*A\.?"
+            r"|D\.?\s*V\.?\s*Act)\b",
+            re.IGNORECASE,
+        ),
+        "dv-act-2005",
+    ),
+    # SC/ST (Prevention of Atrocities) Act, 1989.
+    (
+        re.compile(
+            r"\b(?:Scheduled\s+Castes\s+and\s+(?:the\s+)?Scheduled\s+Tribes"
+            r"(?:\s*\(Prevention\s+of\s+Atrocities\))?\s+Act(?:,?\s*1989)?"
+            r"|SC\s*/\s*ST(?:\s*\(PoA\))?\s+Act)\b",
+            re.IGNORECASE,
+        ),
+        "sc-st-act-1989",
+    ),
+    # POCSO Act, 2012.
+    (
+        re.compile(
+            r"\b(?:Protection\s+of\s+Children\s+from\s+Sexual\s+Offences\s+Act(?:,?\s*2012)?"
+            r"|P\.?\s*O\.?\s*C\.?\s*S\.?\s*O\.?(?:\s+Act)?)\b",
+            re.IGNORECASE,
+        ),
+        "pocso-2012",
     ),
     # NI Act + Constitution (kept at end — common but no priority over
     # the more specific patterns above).
     (
         re.compile(
-            r"\b(?:N\.?I\.?\s*Act|Negotiable\s+Instruments\s+Act)\b",
+            r"\b(?:N\.?\s*I\.?\s*Act|Negotiable\s+Instruments\s+Act(?:,?\s*1881)?)\b",
             re.IGNORECASE,
         ),
         "ni-act-1881",
@@ -193,22 +319,94 @@ _ACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # at the end after specific-act patterns.
     (
         re.compile(
-            r"\b(?:I\.?E\.?A\.?|Indian\s+Evidence\s+Act|Evidence\s+Act)\b",
+            r"\b(?:I\.?\s*E\.?\s*A\.?|Indian\s+Evidence\s+Act(?:,?\s*1872)?|Evidence\s+Act)\b",
             re.IGNORECASE,
         ),
         "iea-1872",
     ),
 ]
 
+# Canonical search aliases per statute_id used by Act/Section retrieval so
+# queries written with full names ("Indian Penal Code Section 302") or
+# abbreviations ("IPC s. 302") find corpus rows stored under any alias.
+STATUTE_SEARCH_ALIASES: dict[str, tuple[str, ...]] = {
+    "bnss-2023": ("BNSS", "Bharatiya Nagarik Suraksha Sanhita"),
+    "bsa-2023": ("BSA", "Bharatiya Sakshya Adhiniyam"),
+    "bns-2023": ("BNS", "Bharatiya Nyaya Sanhita"),
+    "crpc-1973": (
+        "CrPC",
+        "Cr.P.C.",
+        "Cr. P.C.",
+        "Code of Criminal Procedure",
+        "Criminal Procedure Code",
+    ),
+    "ipc-1860": ("IPC", "I.P.C.", "Indian Penal Code"),
+    "constitution-india": ("Constitution of India", "Constitution"),
+    "hindu-marriage-1955": ("Hindu Marriage Act", "HMA", "H.M.A."),
+    "ni-act-1881": ("Negotiable Instruments Act", "NI Act", "N.I. Act", "N.I.Act"),
+    "cpc-1908": (
+        "CPC",
+        "C.P.C.",
+        "Code of Civil Procedure",
+        "Civil Procedure Code",
+    ),
+    "iea-1872": ("Indian Evidence Act", "Evidence Act", "IEA", "I.E.A."),
+    "contract-1872": ("Indian Contract Act", "Contract Act"),
+    "arbitration-1996": ("Arbitration and Conciliation Act", "Arbitration Act"),
+    "consumer-protection-2019": ("Consumer Protection Act", "COPRA"),
+    "ibc-2016": ("Insolvency and Bankruptcy Code", "IBC", "I.B.C."),
+    "companies-2013": ("Companies Act",),
+    "trademarks-1999": ("Trade Marks Act", "Trademark Act", "TM Act"),
+    "patents-1970": ("Patents Act",),
+    "copyright-1957": ("Copyright Act",),
+    "motor-vehicles-1988": ("Motor Vehicles Act", "MV Act", "M.V. Act"),
+    "limitation-1963": ("Limitation Act",),
+    "specific-relief-1963": ("Specific Relief Act", "SRA"),
+    "transfer-of-property-1882": ("Transfer of Property Act", "TP Act", "TPA"),
+    "dv-act-2005": (
+        "Protection of Women from Domestic Violence Act",
+        "Domestic Violence Act",
+        "DV Act",
+        "PWDVA",
+    ),
+    "sc-st-act-1989": (
+        "Scheduled Castes and Scheduled Tribes",
+        "Prevention of Atrocities",
+        "SC/ST Act",
+    ),
+    "ndps-1985": (
+        "NDPS",
+        "N.D.P.S.",
+        "Narcotic Drugs and Psychotropic Substances",
+    ),
+    "pocso-2012": (
+        "POCSO",
+        "Protection of Children from Sexual Offences",
+    ),
+    "information-technology-2000": ("Information Technology Act",),
+    "gst-cgst-2017": ("CGST", "GST Act", "Goods and Services Tax Act"),
+    "income-tax-1961": ("Income-tax Act", "Income Tax Act", "IT Act"),
+    "rti-2005": ("Right to Information Act", "RTI Act"),
+    "prevention-of-corruption-1988": ("Prevention of Corruption Act", "PC Act"),
+    "industrial-disputes-1947": ("Industrial Disputes Act", "ID Act"),
+}
+
+_ACT_PATTERNS_BY_STATUTE_ID: dict[str, tuple[re.Pattern[str], ...]] = {}
+for _pat, _sid in _ACT_PATTERNS:
+    _ACT_PATTERNS_BY_STATUTE_ID[_sid] = (
+        *_ACT_PATTERNS_BY_STATUTE_ID.get(_sid, ()),
+        _pat,
+    )
+
 # The marker must start a word: "Acts 1955" or "cases 12" is not "s 1955".
 _SECTION_RE = re.compile(
-    r"\b(?:Sections?|Secs?\.?|Ss?\.?)\s*([0-9]+[A-Za-z]*(?:\([0-9a-z]+\))?)",
+    r"\b(?:Sections?|Secs?\.?|u/s\.?|Ss?\.?)\s*([0-9]+[A-Za-z]*(?:\([0-9a-z]+\))?)",
     re.IGNORECASE,
 )
 # An enactment year ("Hindu Marriage Act, 1955", "Act of 1955") is part of the
 # Act's name and never a section number.
 _ACT_YEAR_RE = re.compile(
-    r"\b(Act|Code|Sanhita|Adhiniyam)\b\s*,?\s*(?:of\s+)?(?:1[6-9][0-9]{2}|20[0-9]{2})\b",
+    r"\b(Act|Code|Sanhita|Adhiniyam)\b(?:,\s*|\s+(?:,\s*)?)(?:of\s+)?(?:1[6-9][0-9]{2}|20[0-9]{2})\b",
     re.IGNORECASE,
 )
 _YEAR_LIKE_RE = re.compile(r"^(?:1[6-9][0-9]{2}|20[0-9]{2})$")
@@ -225,9 +423,125 @@ _MONEY_RE = re.compile(
 )
 _SECTION_SYMBOL_RE = re.compile(r"§\s*([0-9]+[A-Za-z]*(?:\([0-9a-z]+\))?)")
 _ARTICLE_RE = re.compile(
-    r"(?:Articles?|Art\.?)\s*([0-9]+[A-Za-z]*)", re.IGNORECASE,
+    r"\b(?:Articles?|Arts?\.?)\s*([0-9]+[A-Za-z]*)", re.IGNORECASE,
 )
+_ORDER_RE = re.compile(r"\b(?:Order|O\.)\s*([0-9]+[A-Za-z]*|[IVXLCDM]+)\b", re.IGNORECASE)
+_RULE_RE = re.compile(r"\b(?:Rule|R\.)\s*([0-9]+[A-Za-z]*)\b", re.IGNORECASE)
 _BARE_NUMBER_RE = re.compile(r"\b([0-9]{1,4}[A-Za-z]?)\b")
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedActSectionQuery:
+    """Structured parse of an Act / Section search query (BUG-09)."""
+
+    raw_query: str
+    statute_id: str | None
+    act_aliases: tuple[str, ...]
+    provision_kind: str | None  # "section" | "article" | "order" | "rule" | None
+    provision_number: str | None  # base number e.g. "302", "21", "138", "13B"
+    canonical_provision: str | None  # e.g. "Section 302", "Article 21"
+
+
+def act_matches_statute_id(text: str | None, statute_id: str) -> bool:
+    """True when ``text`` explicitly names the Act identified by ``statute_id``."""
+    if not text or not statute_id:
+        return False
+    patterns = _ACT_PATTERNS_BY_STATUTE_ID.get(statute_id, ())
+    return any(pattern.search(text) is not None for pattern in patterns)
+
+
+def parse_act_section_query(query: str) -> ParsedActSectionQuery:
+    """Parse Act-first, Section-first, Act-only, or Section-only search inputs.
+
+    Examples:
+      - ``"Indian Penal Code Section 302"`` -> ``ipc-1860`` + ``Section 302``
+      - ``"Constitution of India Article 21"`` -> ``constitution-india`` + ``Article 21``
+      - ``"Hindu Marriage Act Section 13"`` -> ``hindu-marriage-1955`` + ``Section 13``
+      - ``"Negotiable Instruments Act, 1881"`` -> ``ni-act-1881`` (no section)
+      - ``"Section 138"`` -> no Act + ``Section 138``
+    """
+    raw = " ".join((query or "").split()).strip()
+    if not raw:
+        return ParsedActSectionQuery(
+            raw_query="",
+            statute_id=None,
+            act_aliases=(),
+            provision_kind=None,
+            provision_number=None,
+            canonical_provision=None,
+        )
+
+    cleaned = _MONEY_RE.sub(" ", raw).strip()
+    statute_id = _detect_act(cleaned)
+    without_year = _ACT_YEAR_RE.sub(r"\1", cleaned)
+
+    provision_kind: str | None = None
+    provision_number: str | None = None
+    canonical_provision: str | None = None
+
+    article_match = _ARTICLE_RE.search(without_year)
+    if article_match and statute_id in (None, "constitution-india"):
+        statute_id = "constitution-india"
+        provision_kind = "article"
+        provision_number = article_match.group(1).upper()
+        canonical_provision = f"Article {provision_number}"
+    else:
+        for pattern in (_SECTION_RE, _SECTION_SYMBOL_RE):
+            sec_match = pattern.search(without_year)
+            if sec_match:
+                base_match = _BASE_SECTION_RE.match(sec_match.group(1).strip())
+                provision_kind = "section"
+                provision_number = (
+                    base_match.group(0).upper()
+                    if base_match
+                    else sec_match.group(1).strip().upper()
+                )
+                canonical_provision = f"Section {provision_number}"
+                break
+
+        if provision_number is None:
+            order_match = _ORDER_RE.search(without_year)
+            if order_match:
+                provision_kind = "order"
+                provision_number = order_match.group(1).upper()
+                canonical_provision = f"Order {provision_number}"
+            else:
+                rule_match = _RULE_RE.search(without_year)
+                if rule_match:
+                    provision_kind = "rule"
+                    provision_number = rule_match.group(1).upper()
+                    canonical_provision = f"Rule {provision_number}"
+
+        if (
+            provision_number is None
+            and statute_id is not None
+            and statute_id != "constitution-india"
+        ):
+            for bare_match in _BARE_NUMBER_RE.finditer(without_year):
+                num = bare_match.group(1)
+                if not _YEAR_LIKE_RE.match(num):
+                    provision_kind = "section"
+                    provision_number = num.upper()
+                    canonical_provision = f"Section {provision_number}"
+                    break
+
+    aliases: list[str] = []
+    if statute_id is not None:
+        for alias in STATUTE_SEARCH_ALIASES.get(statute_id, ()):
+            if alias not in aliases:
+                aliases.append(alias)
+        token = _act_token(cleaned)
+        if token and token not in aliases:
+            aliases.append(token)
+
+    return ParsedActSectionQuery(
+        raw_query=raw,
+        statute_id=statute_id,
+        act_aliases=tuple(aliases),
+        provision_kind=provision_kind,
+        provision_number=provision_number,
+        canonical_provision=canonical_provision,
+    )
 
 
 def _detect_act(text: str) -> str | None:

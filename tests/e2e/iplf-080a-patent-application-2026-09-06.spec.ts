@@ -21,7 +21,7 @@ async function lifecycle(page: Page, evidence: string, effectiveAt: string, back
   await page.getByLabel("Instruction or evidence reference", { exact: true }).fill(evidence);
   await page.getByRole("button", { name: "Preview lifecycle change" }).click();
   await expect(page.getByRole("button", { name: "Confirm lifecycle change" })).toBeDisabled();
-  if (backdated) await page.getByLabel("Reviewed exception: backdated recalculation review required", { exact: true }).check();
+  if (backdated) await page.getByLabel("Reviewed exception: Backdated recalculation review required", { exact: true }).check();
   await page.getByLabel("I confirm this lifecycle change and its recorded impacts.").check();
   await assertControlsFit(page);
   await page.getByRole("button", { name: "Confirm lifecycle change" }).click();

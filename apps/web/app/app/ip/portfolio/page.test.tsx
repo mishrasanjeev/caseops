@@ -440,7 +440,7 @@ describe("IpPortfolioPage", () => {
     expect(screen.getByText("Registry sync unavailable")).toBeInTheDocument();
   });
 
-  it("BUG-018 auto-downloads newly queued exports once when completed without auto-downloading pre-existing completed exports", async () => {
+  it("BUG-018 / BUG-16 auto-downloads newly queued exports once when completed without rendering Recent exports", async () => {
     const priorCompleted = {
       id: "export-prior-1",
       status: "completed" as const,
@@ -460,18 +460,18 @@ describe("IpPortfolioPage", () => {
       id: "export-new-1",
       row_count: 1,
     };
-    listExportsMock
-      .mockResolvedValueOnce({ jobs: [priorCompleted] })
-      .mockResolvedValue({ jobs: [newCompleted, priorCompleted] });
+    listExportsMock.mockResolvedValue({ jobs: [newCompleted, priorCompleted] });
     createExportMock.mockResolvedValue({ id: "export-new-1", status: "pending" });
 
     render(withClient(<IpPortfolioPage />));
-    await screen.findByRole("heading", { name: "Recent exports" });
+    await waitFor(() => expect(fetchPortfolioMock).toHaveBeenCalledTimes(1));
 
-    // Pre-existing completed export does NOT auto-download.
+    // Pre-existing completed exports are neither listed nor auto-downloaded.
+    expect(screen.queryByRole("heading", { name: "Recent exports" })).not.toBeInTheDocument();
+    expect(listExportsMock).not.toHaveBeenCalled();
     expect(downloadExportMock).not.toHaveBeenCalled();
 
-    // Queue a new export; when exports refetch shows it completed, it auto-downloads once.
+    // Queue a new export; when exports poll shows it completed, it auto-downloads once.
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await screen.findByRole("heading", { name: "Confirm portfolio export" });
     fireEvent.click(screen.getByRole("button", { name: "Queue export" }));
@@ -481,5 +481,80 @@ describe("IpPortfolioPage", () => {
     await waitFor(() => expect(saveBlobMock).toHaveBeenCalledWith(expect.any(Blob), "trademark-portfolio-export-new-1.csv"));
     expect(toastSuccessMock).toHaveBeenCalledWith("Portfolio export downloaded.");
     expect(screen.queryByTestId("ip-portfolio-export-pending")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Recent exports" })).not.toBeInTheDocument();
+  });
+
+  it("BUG-01 provides Lifecycle / archived tab, terminal status filters, include_inactive toggle, and read-only links", async () => {
+    const closedRow = {
+      ...RESPONSE.rows[0],
+      application_id: "application-closed",
+      docket_id: "docket-closed",
+      asset_title: "Closed Legacy Mark",
+      docket_title: "Closed Legacy Mark",
+      docket_status: "closed",
+      is_active: false,
+    };
+    fetchPortfolioMock.mockImplementation(async (filters: { include_inactive?: boolean; docket_status?: string[] }) => {
+      if (filters.include_inactive || (filters.docket_status ?? []).includes("closed")) {
+        return { ...RESPONSE, rows: [closedRow] };
+      }
+      return RESPONSE;
+    });
+
+    const user = userEvent.setup();
+    render(withClient(<IpPortfolioPage />));
+    await waitFor(() => expect(fetchPortfolioMock).toHaveBeenCalledTimes(1));
+
+    // Switch to Lifecycle / archived view tab
+    await user.click(screen.getByTestId("ip-portfolio-archived-tab"));
+    await waitFor(() =>
+      expect(fetchPortfolioMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          include_inactive: true,
+          docket_status: ["closed", "abandoned", "retired", "transferred"],
+        }),
+        expect.anything(),
+      ),
+    );
+    expect((await screen.findAllByText("Closed Legacy Mark")).length).toBeGreaterThan(0);
+    const badges = screen.getAllByTestId("ip-portfolio-lifecycle-badge-docket-closed");
+    expect(badges[0]).toHaveTextContent("Closed");
+    const links = screen.getAllByRole("link", { name: "Closed Legacy Mark" });
+    expect(links[0]).toHaveAttribute("href", "/app/ip?docket=docket-closed&include_inactive=1");
+
+    // Narrow with archived sub-filter chips
+    await user.click(screen.getByRole("button", { name: "Retired" }));
+    await waitFor(() =>
+      expect(fetchPortfolioMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          include_inactive: true,
+          docket_status: ["retired"],
+        }),
+        expect.anything(),
+      ),
+    );
+
+    // Return to Active portfolio and verify Include closed & archived checkbox
+    await user.click(screen.getByTestId("ip-portfolio-active-tab"));
+    await waitFor(() =>
+      expect(fetchPortfolioMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          include_inactive: false,
+          docket_status: [],
+        }),
+        expect.anything(),
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "More portfolio filters" }));
+    const includeArchivedCheckbox = await screen.findByRole("checkbox", {
+      name: /Include closed & archived records/i,
+    });
+    await user.click(includeArchivedCheckbox);
+    await waitFor(() =>
+      expect(fetchPortfolioMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ include_inactive: true }),
+        expect.anything(),
+      ),
+    );
   });
 });

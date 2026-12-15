@@ -369,9 +369,18 @@ describe("IpPostRegistrationWorkspace", () => {
     render(withClient(<IpPostRegistrationWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />));
 
     expect(await screen.findByText("RECT-100")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("Record source"), { target: { value: "registry:rectification:100" } });
-    fireEvent.change(screen.getAllByLabelText("Source documents")[0], { target: { value: "document:petition" } });
-    const confirm = screen.getByRole("button", { name: "Confirm profile" });
+    const profileForm = screen.getByTestId("ip-post-registration-profile-form");
+    fireEvent.change(within(profileForm).getByLabelText("Legal basis"), { target: { value: "Section 57 rectification basis." } });
+    fireEvent.change(within(profileForm).getByLabelText("Target right"), { target: { value: "registration:100" } });
+    fireEvent.change(within(profileForm).getByLabelText("Applicant"), { target: { value: "Claimant Brands Private Limited" } });
+    fireEvent.change(within(profileForm).getByLabelText("Respondent"), { target: { value: "Registered Proprietor Limited" } });
+    fireEvent.change(within(profileForm).getByLabelText("Challenged scope"), { target: { value: "Computer software" } });
+    fireEvent.change(within(profileForm).getByLabelText("Grounds"), { target: { value: "Entry remained without sufficient cause." } });
+    fireEvent.change(within(profileForm).getByLabelText("Legal authority"), { target: { value: "Trade Marks Act 1999 s. 57" } });
+    fireEvent.change(within(profileForm).getByLabelText("Legal source"), { target: { value: "legal-source:100" } });
+    fireEvent.change(within(profileForm).getByLabelText("Record source"), { target: { value: "registry:rectification:100" } });
+    fireEvent.change(within(profileForm).getByLabelText("Source documents"), { target: { value: "document:petition" } });
+    const confirm = within(profileForm).getByRole("button", { name: "Confirm profile" });
     // No class is preselected, and an empty class is never sent as 0.
     expect(screen.getByRole("combobox", { name: "Class" })).toHaveValue("");
     expect(confirm).toBeDisabled();
@@ -400,5 +409,59 @@ describe("IpPostRegistrationWorkspace", () => {
     await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
     const described = (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
     expect(described).toContain("Class 9 is not registered.");
+  });
+
+  it("BUG-14 validates rectification/cancellation creation, profile fields, and procedural actions inline", async () => {
+    render(withClient(<IpPostRegistrationWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />));
+    expect(await screen.findByText("RECT-100")).toBeVisible();
+
+    // Create proceeding validation
+    const createForm = screen.getByTestId("ip-post-registration-create-form");
+    const proceedingNumber = within(createForm).getByLabelText("Proceeding number");
+    const createBtn = within(createForm).getByRole("button", { name: "Create proceeding" });
+    fireEvent.change(proceedingNumber, { target: { value: "$%%$$#$$@!#$%5" } });
+    expect(proceedingNumber).toHaveAttribute("aria-invalid", "true");
+    expect(createBtn).toBeDisabled();
+    fireEvent.change(proceedingNumber, { target: { value: "RECT-2026-99" } });
+    expect(proceedingNumber).not.toHaveAttribute("aria-invalid");
+    expect(createBtn).toBeEnabled();
+
+    // Profile validation: party gibberish & conditional fee reference
+    const profileForm = screen.getByTestId("ip-post-registration-profile-form");
+    fireEvent.change(within(profileForm).getByLabelText("Record source"), { target: { value: "registry:rectification:100" } });
+    fireEvent.change(within(profileForm).getByLabelText("Source documents"), { target: { value: "document:petition" } });
+    const applicant = within(profileForm).getByLabelText("Applicant");
+    const confirmBtn = within(profileForm).getByRole("button", { name: "Confirm profile" });
+    fireEvent.change(applicant, { target: { value: "$%%$$#$$@!#$%5" } });
+    expect(applicant).toHaveAttribute("aria-invalid", "true");
+    expect(confirmBtn).toBeDisabled();
+    fireEvent.change(applicant, { target: { value: "Claimant Brands Private Limited" } });
+    expect(applicant).not.toHaveAttribute("aria-invalid");
+    expect(confirmBtn).toBeEnabled();
+
+    const feeRef = within(profileForm).getByLabelText("Fee reference");
+    fireEvent.change(feeRef, { target: { value: "" } });
+    expect(feeRef).toHaveAttribute("aria-invalid", "true");
+    expect(confirmBtn).toBeDisabled();
+    fireEvent.change(feeRef, { target: { value: "fee:200" } });
+    expect(feeRef).not.toHaveAttribute("aria-invalid");
+    expect(confirmBtn).toBeEnabled();
+
+    // Action validation: interim_stay requires authority + source documents
+    const actionForm = screen.getByTestId("ip-post-registration-action-form");
+    const recordBtn = within(actionForm).getByRole("button", { name: "Record action" });
+    fireEvent.change(within(actionForm).getByLabelText("Action"), { target: { value: "interim_stay" } });
+    const actionSource = within(actionForm).getByLabelText("Source reference");
+    fireEvent.change(actionSource, { target: { value: "12345" } });
+    expect(actionSource).toHaveAttribute("aria-invalid", "true");
+    expect(recordBtn).toBeDisabled();
+    fireEvent.change(actionSource, { target: { value: "court-order:stay:200" } });
+    expect(actionSource).not.toHaveAttribute("aria-invalid");
+    expect(recordBtn).toBeDisabled();
+    fireEvent.change(within(actionForm).getByLabelText("Source documents"), { target: { value: "document:stay-order" } });
+    fireEvent.change(within(actionForm).getByLabelText("Authority reference"), { target: { value: "Delhi High Court stay order" } });
+    expect(recordBtn).toBeEnabled();
+    expect(saveMock).not.toHaveBeenCalled();
+    expect(actionMock).not.toHaveBeenCalled();
   });
 });

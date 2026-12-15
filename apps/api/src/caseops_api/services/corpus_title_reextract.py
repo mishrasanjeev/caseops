@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
@@ -69,6 +70,39 @@ _BENCH_PLACEHOLDER_CITIES = (
     "INDORE|GWALIOR|RANCHI|JABALPUR|GUWAHATI|SHILLONG|IMPHAL|AIZAWL|"
     "KOHIMA|GANGTOK|ITANAGAR"
 )
+_URL_TITLE_PATTERN = r"(https?://|\bwww\.|ecourts\.gov\.in)"
+_DATE_HEADER_TITLE_PATTERN = (
+    r"^\s*(DATED|Date\s+of\s+(decision|order|judgment|judgement)"
+    r"|Reserved\s+on|Pronounced\s+on)\s*[:\-]"
+)
+_CITATION_SENTENCE_PATTERN = (
+    r"(\(\s*(19|20)[0-9]{2}\s*[\]\)]\s*(Supp\.?\s*)?[0-9]*\s*(SCC|AIR|SCR|CrLJ)\b"
+    r"|^\s*(Supreme\s+Court|High\s+Court|following|relying\s+on|as\s+held)\s+in\b)"
+)
+_EXTRA_BAD_TITLE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(_URL_TITLE_PATTERN, re.IGNORECASE), "url_header"),
+    (re.compile(_DATE_HEADER_TITLE_PATTERN, re.IGNORECASE), "date_header"),
+    (re.compile(_CITATION_SENTENCE_PATTERN, re.IGNORECASE), "citation_sentence"),
+)
+
+
+def _extra_bad_title_reason(title: str) -> str | None:
+    for pattern, reason in _EXTRA_BAD_TITLE_PATTERNS:
+        if pattern.search(title):
+            return reason
+    return None
+
+
+def _reextract_title_check(title: str | None) -> tuple[bool, str]:
+    ok, reason = title_is_case_name(title)
+    if not ok:
+        return False, reason
+    extra = _extra_bad_title_reason(title or "")
+    if extra is not None:
+        return False, extra
+    return True, reason
+
+
 # The non-Latin scripts come from the predicate's own definition
 # (``NON_LATIN_CHARACTER_CLASS``), so this SQL and the Python predicate
 # flag the same titles.
@@ -83,6 +117,9 @@ _DETECTOR_SQL = text("""
           OR char_length(title) < 12
           OR title ~ :cid_placeholder_pattern
           OR title ~ :non_latin_pattern
+          OR title ~* :url_title_pattern
+          OR title ~* :date_header_title_pattern
+          OR title ~* :citation_sentence_pattern
       )
     ORDER BY id
     LIMIT :lim
@@ -91,6 +128,9 @@ _DETECTOR_SQL_PARAMS = {
     "bench_placeholder_pattern": rf"^({_BENCH_PLACEHOLDER_CITIES})\s*BEN\s?CH$",
     "cid_placeholder_pattern": r"\(cid:[0-9]+\)",
     "non_latin_pattern": NON_LATIN_CHARACTER_CLASS,
+    "url_title_pattern": _URL_TITLE_PATTERN,
+    "date_header_title_pattern": _DATE_HEADER_TITLE_PATTERN,
+    "citation_sentence_pattern": _CITATION_SENTENCE_PATTERN,
 }
 
 
@@ -187,7 +227,7 @@ def find_placeholder_title_docs(
         rows = []
         for r in raw_rows:
             title = r.title or ""
-            ok, _reason = title_is_case_name(title)
+            ok, _reason = _reextract_title_check(title)
             if ok:
                 continue
             rows.append(type("R", (), {
@@ -203,7 +243,7 @@ def find_placeholder_title_docs(
         # positives, predicate-added-new-rule) agree before we spend
         # tokens.
         title = row.title or ""
-        ok, _reason = title_is_case_name(title)
+        ok, _reason = _reextract_title_check(title)
         if ok:
             continue
         out.append((row.id, title, row.document_text or ""))
@@ -284,7 +324,7 @@ def reextract_title(
         )
 
     new_title = payload.title.strip()
-    ok, reason = title_is_case_name(new_title)
+    ok, reason = _reextract_title_check(new_title)
     if not ok:
         logger.info(
             "reextract %s rejected by predicate (%s): %r", doc_id, reason, new_title,
@@ -341,7 +381,7 @@ def run_reextract_sweep(
     if dry_run:
         report.attempted = len(docs)
         for _doc_id, title, _ in docs:
-            ok_now, reason = title_is_case_name(title)
+            ok_now, reason = _reextract_title_check(title)
             if not ok_now:
                 report.bump_skip(reason)
         logger.info(

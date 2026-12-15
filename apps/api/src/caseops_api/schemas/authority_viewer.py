@@ -58,6 +58,8 @@ class AuthorityDocumentViewResponse(BaseModel):
     pages: list[AuthorityDocumentPage] = Field(default_factory=list)
     text_char_count: int
     text_truncated: bool
+    has_ocr_encoding_artifacts: bool = False
+    text_quality_warning: str | None = None
     ingested_at: datetime
     retrieved_at: datetime | None = None
 

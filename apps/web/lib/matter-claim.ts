@@ -93,6 +93,124 @@ export function formatClaimAmount(
   }
 }
 
+export type CompactClaimAmount = {
+  display: string;
+  full: string;
+  isCompact: boolean;
+};
+
+const INR_CRORE = 10_000_000;
+const INR_LAKH_CRORE = 1_000_000_000_000;
+const MILLION = 1_000_000;
+const BILLION = 1_000_000_000;
+const TRILLION = 1_000_000_000_000;
+
+function formatCompactScaled(value: number, locale: "en-IN" | "en-US"): string {
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function compactCurrencyPrefix(code: string): string {
+  if (code === "INR") return "₹";
+  try {
+    const parts = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    }).formatToParts(0);
+    const symbol = parts.find((part) => part.type === "currency")?.value;
+    if (symbol) return symbol;
+  } catch {
+    // Fall back to the ISO code prefix.
+  }
+  return `${code} `;
+}
+
+/**
+ * Compact table display for large claim amounts (BUG-11), keeping the exact
+ * stored Indian-grouped value from `formatClaimAmount` in `full` for hover
+ * tooltips and detail views.
+ *
+ * Amounts travel in minor units (paise for INR). Values below ₹1 Cr (INR) or
+ * 1M (other currencies) are returned verbatim with `isCompact: false`.
+ */
+export function formatCompactClaimAmount(
+  amount: number | string | null | undefined,
+  currency?: string | null,
+): CompactClaimAmount | null {
+  if (amount == null) return null;
+  let minor: number;
+  if (typeof amount === "string") {
+    const trimmed = amount.trim();
+    if (!trimmed) return null;
+    minor = Number(trimmed);
+  } else {
+    minor = amount;
+  }
+  if (!Number.isFinite(minor)) return null;
+
+  const full = formatClaimAmount(minor, currency);
+  const code = currency && CURRENCY_PATTERN.test(currency) ? currency : "INR";
+  const sign = minor < 0 ? "-" : "";
+  const absMinor = Math.abs(minor);
+  const whole = Math.floor(absMinor / 100);
+  const remainder = absMinor - whole * 100;
+  const absMajor = whole + remainder / 100;
+
+  if (code === "INR") {
+    if (absMajor < INR_CRORE) {
+      return { display: full, full, isCompact: false };
+    }
+    const crores = absMajor / INR_CRORE;
+    if (Math.round(crores * 100) / 100 >= 100_000) {
+      const lakhCrores = absMajor / INR_LAKH_CRORE;
+      return {
+        display: `${sign}₹${formatCompactScaled(lakhCrores, "en-IN")}L Cr`,
+        full,
+        isCompact: true,
+      };
+    }
+    return {
+      display: `${sign}₹${formatCompactScaled(crores, "en-IN")} Cr`,
+      full,
+      isCompact: true,
+    };
+  }
+
+  if (absMajor < MILLION) {
+    return { display: full, full, isCompact: false };
+  }
+  const prefix = compactCurrencyPrefix(code);
+  if (
+    absMajor >= TRILLION ||
+    Math.round((absMajor / BILLION) * 100) / 100 >= 1_000
+  ) {
+    return {
+      display: `${sign}${prefix}${formatCompactScaled(absMajor / TRILLION, "en-US")}T`,
+      full,
+      isCompact: true,
+    };
+  }
+  if (
+    absMajor >= BILLION ||
+    Math.round((absMajor / MILLION) * 100) / 100 >= 1_000
+  ) {
+    return {
+      display: `${sign}${prefix}${formatCompactScaled(absMajor / BILLION, "en-US")}B`,
+      full,
+      isCompact: true,
+    };
+  }
+  return {
+    display: `${sign}${prefix}${formatCompactScaled(absMajor / MILLION, "en-US")}M`,
+    full,
+    isCompact: true,
+  };
+}
+
 /** Why the typed claim bounds cannot be applied, or null when they can. */
 export function claimFilterError(min: string, max: string): string | null {
   const low = parseClaimAmountInput(min);

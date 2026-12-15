@@ -1,4 +1,5 @@
 import type { IpPortfolioRow } from "@/lib/api/endpoints";
+import { enumLabel } from "@/lib/display-labels";
 
 /**
  * The portfolio Status a lawyer reads (B4-ADJ-11), mirroring the API's
@@ -15,6 +16,36 @@ type StatusRow = Pick<IpPortfolioRow, "filing_phase" | "docket_status" | "source
 
 const IMPORT_PHASE_RANK: Record<string, number> = { draft: 0, pre_filing: 1, filed: 2 };
 const PHASE_LABELS: Record<string, string> = { draft: "Draft", pre_filing: "Pre-filing", filed: "Filed" };
+
+export const TERMINAL_DOCKET_STATUSES = [
+  "closed",
+  "abandoned",
+  "retired",
+  "transferred",
+] as const;
+
+export type TerminalDocketStatus = (typeof TERMINAL_DOCKET_STATUSES)[number];
+
+export function isTerminalDocketStatus(status: string | null | undefined): boolean {
+  const normalized = (status ?? "").trim().toLowerCase();
+  return (TERMINAL_DOCKET_STATUSES as readonly string[]).includes(normalized);
+}
+
+const LIFECYCLE_STATUS_BADGE_LABELS: Record<string, string> = {
+  draft: "Draft",
+  ready: "Active",
+  active: "Active",
+  on_hold: "On hold",
+  closed: "Closed",
+  abandoned: "Abandoned",
+  retired: "Retired",
+  transferred: "Transferred",
+};
+
+export function lifecycleStatusBadgeLabel(status: string): string {
+  const key = status.trim().toLowerCase();
+  return LIFECYCLE_STATUS_BADGE_LABELS[key] ?? enumLabel(status);
+}
 
 export function phaseLabel(phase: string): string {
   const words = phase.replaceAll("_", " ");
@@ -38,6 +69,9 @@ const RECORD_STATUS_LABELS: Record<string, string> = {
   ready: "Record: particulars ready",
   on_hold: "Record: on hold",
   closed: "Record: closed",
+  abandoned: "Record: abandoned",
+  retired: "Record: retired",
+  transferred: "Record: transferred",
 };
 
 /** The docket's own state, always labelled so it never reads as the mark's status. */

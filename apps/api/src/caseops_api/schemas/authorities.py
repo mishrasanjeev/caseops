@@ -148,7 +148,7 @@ AuthorityLanguageLiteral = Literal[
 
 
 class AuthoritySearchRequest(BaseModel):
-    query: str = Field(min_length=2, max_length=600)
+    query: str = Field(default="", max_length=600)
     mode: AuthoritySearchModeLiteral = "keyword"
     # PG-110 (2026-05-01): bump ceiling 10→50 so pagination is useful;
     # 50 is still small enough to keep retrieval+rerank under 10s.
@@ -169,6 +169,24 @@ class AuthoritySearchRequest(BaseModel):
     forum_level: AuthorityForumLevelLiteral | None = None
     court_name: str | None = Field(default=None, min_length=2, max_length=255)
     document_type: AuthorityDocumentTypeLiteral | None = None
+    # BUG-05 (2026-12-15): optional Act / Section filter usable alongside
+    # contextual and keyword searches without overriding contextual relevance.
+    act_section: str | None = Field(default=None, max_length=255)
+
+    @field_validator("query", mode="before")
+    @classmethod
+    def _strip_query(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator("court_name", "act_section", mode="before")
+    @classmethod
+    def _strip_optional_filter(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
     @field_validator("language", mode="before")
     @classmethod
@@ -228,6 +246,10 @@ AuthorityCitationSignalColorLiteral = Literal[
 class AuthoritySearchResult(BaseModel):
     _grounding_lineage: tuple[object, ...] | None = PrivateAttr(default=None)
     _grounding_chunks: tuple[tuple[str, int, str], ...] = PrivateAttr(default=())
+    _cross_lingual_vector_match: bool = PrivateAttr(default=False)
+    _dedup_language: str | None = PrivateAttr(default=None)
+    _dedup_is_short: bool = PrivateAttr(default=False)
+    _has_raw_broken_title: bool = PrivateAttr(default=False)
     authority_document_id: str
     title: str
     court_name: str
@@ -245,6 +267,8 @@ class AuthoritySearchResult(BaseModel):
     score: int
     matched_terms: list[str]
     relevance_reason: str | None = None
+    has_ocr_encoding_artifacts: bool = False
+    text_quality_warning: str | None = None
     # PG-006 Phase 1B + Shepard's Colour Coding Rules — good-law & treatment signal.
     worst_treatment: AuthorityCitationTreatmentLiteral | None = None
     adverse_count: int = 0

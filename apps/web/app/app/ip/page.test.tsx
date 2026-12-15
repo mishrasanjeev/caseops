@@ -3528,4 +3528,187 @@ describe("IpDocketPage", () => {
     expect(within(workspace).getByTestId("ip-incident-notifications-list")).toHaveTextContent("Client notified of adjusted filing date");
     expect(within(workspace).getByTestId("ip-incident-kill-switches-list")).toHaveTextContent("Paused during rule verification");
   });
+
+  it("BUG-01 opens a deep-linked transferred docket in read-only mode with immutable lifecycle history and supports sidebar archived filtering", async () => {
+    const transferredDocket = {
+      ...activeDocket(),
+      id: "ip-transferred",
+      title: "SOLARIS ARCHIVED",
+      primary_identifier: "TM-TR-900",
+      status: "transferred",
+      is_active: false,
+      lifecycle_version: 2,
+      lifecycle_effective_at: "2026-12-01T10:30:00Z",
+      lifecycle_reason: "Assigned to regional subsidiary.",
+      lifecycle_outcome: "Ownership transferred under deed of assignment",
+      lifecycle_evidence_ref: "deed:assignment-2026-900",
+      successor_docket_id: "ip-successor-901",
+    };
+    window.history.replaceState(null, "", "/app/ip?docket=ip-transferred&include_inactive=1");
+    fetchIpDocketMock.mockResolvedValue(transferredDocket);
+    fetchIpProsecutionWorkspaceMock.mockResolvedValue({
+      docket_id: "ip-transferred",
+      lifecycle_status: "transferred",
+      lifecycle_version: 2,
+      current_phase: "transferred",
+      registry_freshness: "current",
+      data_quality_gaps: [],
+      unconfirmed_deadline_refs: [],
+      conflicting_event_ids: [],
+      events: [{
+        ...prosecutionEvent({
+          id: "ev-life-1",
+          event_kind: "lifecycle_transition",
+          before_phase: "active",
+          after_phase: "transferred",
+          effective_at: "2026-12-01T10:30:00Z",
+          entered_at: "2026-12-01T10:35:00Z",
+          entered_by_membership_id: "membership-1",
+          reason: "Assigned to regional subsidiary.",
+          evidence_refs_json: ["deed:assignment-2026-900"],
+        }),
+        payload_json: {
+          outcome: "Ownership transferred under deed of assignment",
+          successor_docket_id: "ip-successor-901",
+          second_approver_membership_id: "membership-2",
+        },
+      }],
+      operational_completion_count: 0,
+      filing_evidence_count: 0,
+      registry_acceptance_count: 0,
+      final_disposition_count: 1,
+    });
+
+    render(withClient(<IpDocketPage />));
+
+    const banner = await screen.findByTestId("ip-docket-terminal-banner");
+    expect(fetchIpDocketMock).toHaveBeenCalledWith("ip-transferred", { includeInactive: true });
+    expect(banner).toHaveTextContent(/Read-only archived docket · Transferred/i);
+    expect(banner).toHaveTextContent(/preserved in read-only mode/i);
+    expect(within(banner).getByRole("link", { name: /Open successor docket \(ip-successor-901\)/i })).toHaveAttribute(
+      "href",
+      "/app/ip?docket=ip-successor-901",
+    );
+    expect(screen.getByTestId("ip-docket-terminal-badge")).toHaveTextContent("Transferred");
+    // BUG-02: Readiness metric renders in sentence case ("Ready"), not lowercase ("ready")
+    expect(screen.getByText("Ready")).toBeVisible();
+
+    // Immutable lifecycle history shows complete audit evidence without edit/delete controls
+    const history = await screen.findByTestId("ip-lifecycle-history");
+    expect(history).toHaveTextContent("Immutable audit trail");
+    expect(history).toHaveTextContent("Transfer");
+    expect(history).toHaveTextContent("Active → Transferred");
+    expect(history).toHaveTextContent("Assigned to regional subsidiary.");
+    expect(history).toHaveTextContent("Ownership transferred under deed of assignment");
+    expect(history).toHaveTextContent("deed:assignment-2026-900");
+    expect(within(history).getByRole("link", { name: /Successor docket \(ip-successor-901\)/i })).toHaveAttribute(
+      "href",
+      "/app/ip?docket=ip-successor-901",
+    );
+    expect(within(history).queryByRole("button", { name: /edit|delete/i })).not.toBeInTheDocument();
+
+    // Generic mutating actions are disabled for terminal dockets
+    const evidenceCard = screen.getByTestId("ip-evidence-intake");
+    expect(within(evidenceCard).queryByRole("button", { name: "Discover Matter evidence" })).not.toBeInTheDocument();
+    expect(evidenceCard).toHaveTextContent(/read-only mode/i);
+
+    // Toggling archived filter in sidebar queries include_inactive and status filter
+    fetchIpDocketsMock.mockResolvedValue({ dockets: [transferredDocket], count: 1 });
+    fireEvent.click(screen.getByTestId("ip-docket-include-archived"));
+    await waitFor(() =>
+      expect(fetchIpDocketsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ include_inactive: true }),
+      ),
+    );
+    fireEvent.click(screen.getByTestId("ip-docket-status-chip-transferred"));
+    await waitFor(() =>
+      expect(fetchIpDocketsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          include_inactive: true,
+          docket_status: ["transferred"],
+        }),
+      ),
+    );
+  });
+
+  it("BUG-12 confines Matter evidence intake records inside an independent hidden-scrollbar box with intro and discover action outside", async () => {
+    window.history.replaceState(null, "", "/app/ip");
+    const candidates = Array.from({ length: 7 }, (_, index) => ({
+      id: `cand-${index + 1}`,
+      evidence_kind: "notice",
+      source_type: "matter_notice",
+      status: "needs_review",
+      source_still_linked: true,
+      metadata_json: { label: `Evidence item ${index + 1}` },
+    }));
+    fetchIpDocketsMock.mockResolvedValue({
+      dockets: [{ ...activeDocket(), evidence_candidates: candidates }],
+      count: 1,
+    });
+
+    render(withClient(<IpDocketPage />));
+
+    const evidence = await screen.findByTestId("ip-evidence-intake");
+    const scrollBox = within(evidence).getByTestId("ip-evidence-intake-scroll");
+    expect(scrollBox).toHaveClass("max-h-[32rem]", "overflow-y-auto", "overscroll-contain", "scrollbar-none");
+    for (let i = 1; i <= 7; i += 1) {
+      expect(within(scrollBox).getByTestId(`ip-evidence-candidate-cand-${i}`)).toBeInTheDocument();
+    }
+    // Intro text and Discover button stay outside the scroll container
+    const discoverButton = within(evidence).getByRole("button", { name: "Discover Matter evidence" });
+    expect(scrollBox.contains(discoverButton)).toBe(false);
+  });
+
+  it("BUG-14 validates ProsecutionCard fields inline without throwing on empty date and clears on valid input", async () => {
+    window.history.replaceState(null, "", "/app/ip");
+    fetchIpDocketsMock.mockResolvedValue({ dockets: [activeDocket()], count: 1 });
+    fetchIpCoreRecordsMock.mockResolvedValue({
+      assets: [],
+      proceedings: [],
+      identifiers: [],
+      applications: [{
+        id: "application-1",
+        version: 2,
+        jurisdiction: "IN",
+        office: "Trade Marks Registry Delhi",
+        filing_phase: "filed",
+      }],
+    });
+
+    render(withClient(<IpDocketPage />));
+    await userEvent.click(await screen.findByRole("tab", { name: "Proceedings" }));
+    const prosecution = await screen.findByTestId("ip-prosecution-workspace");
+    const previewBtn = within(prosecution).getByRole("button", { name: "Preview prosecution event" });
+
+    // Clearing Effective date and time does not crash with RangeError and shows inline alert
+    const effectiveInput = within(prosecution).getByLabelText("Effective date and time");
+    fireEvent.change(effectiveInput, { target: { value: "" } });
+    expect(effectiveInput).toHaveAttribute("aria-invalid", "true");
+    expect(within(prosecution).getByText("Effective date and time is required.")).toBeVisible();
+    expect(previewBtn).toBeDisabled();
+
+    // Symbol-only reason and references trigger field-level alerts
+    const reasonInput = within(prosecution).getByLabelText("Reason");
+    const evidenceInput = within(prosecution).getByLabelText("Evidence reference");
+    const docInput = within(prosecution).getByLabelText("Document reference");
+    fireEvent.change(reasonInput, { target: { value: "$%%$$#$$@!#$%5" } });
+    fireEvent.change(evidenceInput, { target: { value: "123456" } });
+    fireEvent.change(docInput, { target: { value: "@@@###" } });
+    expect(reasonInput).toHaveAttribute("aria-invalid", "true");
+    expect(evidenceInput).toHaveAttribute("aria-invalid", "true");
+    expect(docInput).toHaveAttribute("aria-invalid", "true");
+    expect(previewBtn).toBeDisabled();
+
+    // Fixing all inputs clears alerts and enables Preview
+    fireEvent.change(effectiveInput, { target: { value: "2026-12-15T10:00" } });
+    fireEvent.change(reasonInput, { target: { value: "Reviewed official examination report." } });
+    fireEvent.change(evidenceInput, { target: { value: "attachment:exam-report" } });
+    fireEvent.change(docInput, { target: { value: "attachment:exam-pdf" } });
+    expect(effectiveInput).not.toHaveAttribute("aria-invalid");
+    expect(reasonInput).not.toHaveAttribute("aria-invalid");
+    expect(evidenceInput).not.toHaveAttribute("aria-invalid");
+    expect(docInput).not.toHaveAttribute("aria-invalid");
+    expect(previewBtn).toBeEnabled();
+    expect(previewIpDocketEventMock).not.toHaveBeenCalled();
+  });
 });

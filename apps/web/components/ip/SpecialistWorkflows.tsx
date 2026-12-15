@@ -18,11 +18,11 @@ import { fetchWorkflow, fetchWorkflows, fetchContractObligations, fetchContractP
   obligationKey, recordContractCost, voidContractCost, saveContractObligation, saveWorkflow, workflowFactsSchema, workflowKey,
   type ContractObligation, type ContractPerformance, type WorkflowFacts, type WorkflowIssue, type WorkflowRecord, type WorkflowSource } from "@/lib/api/ip-specialist-workflows";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
-const human = (value: string) => value.replaceAll("_", " ");
+const human = (value: string) => enumLabel(value);
 const errorMessage = (error: unknown) => apiErrorMessage(error, "The workflow could not be saved.");
 type Kind = WorkflowFacts["kind"];
 type Field = { key: string; title?: string; kind?: "date" | "note" | "number"; options?: string[]; optional?: boolean };
@@ -123,7 +123,7 @@ export function SpecialistWorkflows({ record, canWrite, onEvidence }: { record: 
       {!historicalVersion && ["licence", "layout_application"].includes(selected.facts.kind) && <ContractWork key={selected.id} record={record} workflow={selected} options={options} canWrite={canWrite && documents.isSuccess && !(selected.facts.kind === "layout_application" && ["refused", "withdrawn"].includes(selected.facts.stage))} />}
     </div>}
     <ul aria-label="Saved domain workflows" className="divide-y divide-line border-y border-line">{list.data?.records.map((row) => <li key={row.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
-      <div className="min-w-0 flex-1 basis-64"><p className="break-words font-medium">{row.facts.title}</p><p className="text-sm capitalize text-mute">{human(row.facts.kind)} / Version {row.version}{"stage" in row.facts ? ` / ${codeLabel(row.facts.stage)}` : "status" in row.facts ? ` / ${codeLabel(row.facts.status)}` : ""}</p></div>
+      <div className="min-w-0 flex-1 basis-64"><p className="break-words font-medium">{row.facts.title}</p><p className="text-sm text-mute">{human(row.facts.kind)} / Version {row.version}{"stage" in row.facts ? ` / ${enumLabel(row.facts.stage)}` : "status" in row.facts ? ` / ${enumLabel(row.facts.status)}` : ""}</p></div>
       <Button variant="ghost" onClick={() => { setSelected(row); setCreating(false); setHistoricalVersion(undefined); }}><Eye size={16} />Open</Button></li>)}</ul>
     {list.data?.records.length === 0 && <p className="text-sm text-mute">No domain workflows recorded.</p>}
     <div className="flex flex-wrap justify-between gap-3"><Button variant="ghost" disabled={!cursor} onClick={() => setCursor(undefined)}><ArrowLeft size={16} />First page</Button><Button variant="ghost" disabled={!list.data?.next_cursor} onClick={() => { setCursor(list.data!.next_cursor!); setSelected(undefined); }}>Next page<ArrowRight size={16} /></Button></div>
@@ -132,7 +132,7 @@ export function SpecialistWorkflows({ record, canWrite, onEvidence }: { record: 
 
 function WorkflowFactsView({ facts }: { facts: WorkflowFacts }) {
   const render = (value: unknown): string => value === null ? "Not recorded" : typeof value === "object" ? Object.entries(value as Record<string, unknown>).map(([k, v]) => `${human(k)}: ${render(v)}`).join("\n") : String(value);
-  return <dl className="grid min-w-0 gap-4 sm:grid-cols-2">{Object.entries(facts).filter(([key]) => key !== "kind").map(([key, value]) => <div key={key} className="min-w-0"><dt className="text-sm capitalize text-mute">{human(key)}</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{render(value)}</dd></div>)}</dl>;
+  return <dl className="grid min-w-0 gap-4 sm:grid-cols-2">{Object.entries(facts).filter(([key]) => key !== "kind").map(([key, value]) => <div key={key} className="min-w-0"><dt className="text-sm text-mute">{human(key)}</dt><dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{render(value)}</dd></div>)}</dl>;
 }
 
 export function WorkflowForm({ record: currentRecord, kind, initial: serverInitial, initialCursor, options, onSaved, onCancel }: {

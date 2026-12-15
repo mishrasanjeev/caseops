@@ -1424,19 +1424,33 @@ async function portfolioDatesValidationAutoExportAndSeparateCsvXlsxImports({ pag
     true,
   );
 
-  // BUG-017: /app/ip/portfolio/imports renders separate Import XLSX and Import CSV options and validates both formats.
+  // BUG-15 (superseding BUG-017): /app/ip/portfolio/imports provides downloadable XLSX/CSV templates
+  // and a unified Validate file workflow accepting both formats.
   await page.goto(`${cfg.webBase}/app/ip/portfolio/imports`);
   await expect(page.getByRole("button", { name: "Import XLSX", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Import CSV", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Validate file", exact: true })).toBeEnabled();
 
-  // Wrong file type rejected on Import XLSX.
-  await page.locator("#ip-portfolio-import-xlsx").setInputFiles({
-    name: `wrong-format-${tag}.csv`,
-    mimeType: "text/csv",
-    buffer: Buffer.from("Trademark\r\nSample\r\n", "utf-8"),
+  const xlsxTemplateDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Import XLSX", exact: true }).click();
+  expect((await xlsxTemplateDownload).suggestedFilename()).toBe(
+    "caseops-trademark-portfolio-template.xlsx",
+  );
+
+  const csvTemplateDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  expect((await csvTemplateDownload).suggestedFilename()).toBe(
+    "caseops-trademark-portfolio-template.csv",
+  );
+
+  // Unsupported file type rejected on unified file input.
+  await page.locator("#ip-portfolio-import-file").setInputFiles({
+    name: `unsupported-${tag}.txt`,
+    mimeType: "text/plain",
+    buffer: Buffer.from("not a spreadsheet\r\n", "utf-8"),
   });
   await expect(page.locator("main").getByRole("alert")).toContainText(
-    /Invalid file type for Import XLSX/i,
+    /Unsupported file format/i,
   );
 
   // Upload real CSV with 1 valid row and 1 invalid row (Registered status without Application Number).
@@ -1445,7 +1459,7 @@ async function portfolioDatesValidationAutoExportAndSeparateCsvXlsxImports({ pag
     [`Csv Valid Mark ${tag}`, `CSV${tag.replace(/\D/g, "").slice(-6)}`, "35", "Malabar Foods Pvt Ltd", "Filed", "IN", "IP India"],
     [`Csv Missing AppNo ${tag}`, "", "35", "Malabar Foods Pvt Ltd", "Registered", "IN", "IP India"],
   ]);
-  await page.locator("#ip-portfolio-import-csv").setInputFiles({
+  await page.locator("#ip-portfolio-import-file").setInputFiles({
     name: `portfolio-register-${tag}.csv`,
     mimeType: "text/csv",
     buffer: csvBytes,
@@ -1465,10 +1479,10 @@ async function portfolioDatesValidationAutoExportAndSeparateCsvXlsxImports({ pag
   await expect(csvRowsTable).toContainText(`Csv Missing AppNo ${tag}`);
   await expect(csvRowsTable).toContainText("Blocking issues");
 
-  // Upload real XLSX via Import XLSX and verify identical preview + column mapping + validation summary.
+  // Upload real XLSX via the unified input and verify identical preview + column mapping + validation summary.
   const xlsxMark = `Xlsx Valid Mark ${tag}`;
   const xlsxBytes = await buildXlsxBuffer(page, xlsxMark);
-  await page.locator("#ip-portfolio-import-xlsx").setInputFiles({
+  await page.locator("#ip-portfolio-import-file").setInputFiles({
     name: `portfolio-register-${tag}.xlsx`,
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: xlsxBytes,

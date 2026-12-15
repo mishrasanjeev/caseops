@@ -58,19 +58,19 @@ describe("Source-bounded layout workflows", () => {
   it("files a layout application with the canonical source pin, renders the saved stage and reloads without error feedback", async () => {
     const view = mount();
     const form = await openApplication();
-    fireEvent.change(within(form).getByLabelText("stage"), { target: { value: "filed" } });
-    fireEvent.change(within(form).getByLabelText("identifier as supplied"), { target: { value: "LAYOUT-F-42" } });
+    fireEvent.change(within(form).getByLabelText("Stage"), { target: { value: "filed" } });
+    fireEvent.change(within(form).getByLabelText("Identifier as supplied"), { target: { value: "LAYOUT-F-42" } });
     fireEvent.change(within(form).getByLabelText("Revision reason"), { target: { value: "Retained filing receipt" } });
     fireEvent.submit(form);
-    expect(await screen.findByText("layout application / Version 2 / filed")).toBeVisible();
+    expect(await screen.findByText("Layout application / Version 2 / Filed")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(saved.facts).toMatchObject({ kind: "layout_application", stage: "filed", identifier_as_supplied: "LAYOUT-F-42",
       source_set: { id: deposit.id, version: 1 }, legal_eligibility: "not_determined", rights_effect: "not_determined_by_registration" });
     view.unmount();
     mount();
     const reloaded = await openApplication();
-    expect(within(reloaded).getByLabelText("stage")).toHaveValue("filed");
-    expect(within(reloaded).getByLabelText("identifier as supplied")).toHaveValue("LAYOUT-F-42");
+    expect(within(reloaded).getByLabelText("Stage")).toHaveValue("filed");
+    expect(within(reloaded).getByLabelText("Identifier as supplied")).toHaveValue("LAYOUT-F-42");
     expect(screen.getByRole("region", { name: "Layout application work" })).toBeVisible();
     expect(screen.queryByRole("region", { name: "Contract obligations" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -81,17 +81,17 @@ describe("Source-bounded layout workflows", () => {
     mocks.api.mockImplementation((path, options) => options?.method === "POST" ? Promise.reject(new Error("Registry source retired")) : original(path, options));
     mount();
     const form = await openApplication();
-    fireEvent.change(within(form).getByLabelText("publication"), { target: { value: "reported_published" } });
-    fireEvent.change(within(form).getByLabelText("publication on"), { target: { value: "2026-09-10" } });
+    fireEvent.change(within(form).getByLabelText("Publication"), { target: { value: "reported_published" } });
+    fireEvent.change(within(form).getByLabelText("Publication on"), { target: { value: "2026-09-10" } });
     fireEvent.change(within(form).getByLabelText("Source document version"), { target: { value: registryPin.document_version_id } });
     fireEvent.change(within(form).getByLabelText("Page or locator"), { target: { value: registryPin.locator } });
     fireEvent.change(within(form).getByLabelText("Revision reason"), { target: { value: "Source-reported registry publication" } });
     fireEvent.submit(form);
     expect(await screen.findByRole("alert")).toHaveTextContent("Registry source retired");
-    expect(within(form).getByLabelText("publication")).toHaveValue("reported_published");
+    expect(within(form).getByLabelText("Publication")).toHaveValue("reported_published");
     expect(within(form).getByLabelText("Page or locator")).toHaveValue(registryPin.locator);
     expect(saved).toEqual(prepared);
-    expect(screen.getByText("layout application / Version 1 / prepared")).toBeVisible();
+    expect(screen.getByText("Layout application / Version 1 / Prepared")).toBeVisible();
   });
 
   it("does not offer deposit publication or trademark proceeding channels for a layout", async () => {
@@ -99,14 +99,14 @@ describe("Source-bounded layout workflows", () => {
     await screen.findByRole("list", { name: "Saved domain workflows" });
     await waitFor(() => expect(screen.getByRole("button", { name: "New workflow" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
-    expect(screen.getByLabelText("purpose")).toHaveValue("layout_deposit");
-    expect(screen.getByLabelText("confidentiality")).toHaveValue("restricted");
-    expect(screen.queryByRole("option", { name: "publication authorized" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Purpose")).toHaveValue("layout_deposit");
+    expect(screen.getByLabelText("Confidentiality")).toHaveValue("restricted");
+    expect(screen.queryByRole("option", { name: "Publication authorized" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Cancel$/ }));
     fireEvent.change(screen.getByLabelText("Workflow", { exact: true }), { target: { value: "proceeding" } });
     fireEvent.click(screen.getByRole("button", { name: "New workflow" }));
-    expect(screen.getByRole("option", { name: "layout opposition" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "design cancellation" })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Layout opposition" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Design cancellation" })).not.toBeInTheDocument();
   });
 
   it("strictly validates the complete nested layout evidence contract", () => {
@@ -121,12 +121,12 @@ describe("Source-bounded layout workflows", () => {
       publication: "reported_published", publication_on: "2026-09-10", registry_source: registryPin } });
     mount();
     const form = await openApplication();
-    fireEvent.change(within(form).getByLabelText("publication"), { target: { value: "not_recorded" } });
+    fireEvent.change(within(form).getByLabelText("Publication"), { target: { value: "not_recorded" } });
     expect(within(form).queryByLabelText("Page or locator")).not.toBeInTheDocument();
-    expect(within(form).getByLabelText("publication on")).toHaveValue("");
+    expect(within(form).getByLabelText("Publication on")).toHaveValue("");
     fireEvent.change(within(form).getByLabelText("Revision reason"), { target: { value: "Correct withdrawn report" } });
     fireEvent.submit(form);
-    expect(await screen.findByText("layout application / Version 2 / prepared")).toBeVisible();
+    expect(await screen.findByText("Layout application / Version 2 / Prepared")).toBeVisible();
     expect(saved.facts).toMatchObject({ publication: "not_recorded", publication_on: null, registry_source: null });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

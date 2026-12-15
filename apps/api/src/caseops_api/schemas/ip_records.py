@@ -9,13 +9,28 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from caseops_api.schemas.ip_lifecycle import IpDocketEventResponse
 from caseops_api.schemas.provider_operations import ProviderAdapterContractRecord
 from caseops_api.services.field_validation import (
+    validate_calendar_date,
+    validate_evidence_reference,
+    validate_evidence_reference_list,
     validate_ip_identifier,
+    validate_jurisdiction_code,
     validate_meaningful_text,
 )
 from caseops_api.services.ip_identifier_rules import (
     normalize_ip_identifier,
     validate_identifier_owner,
 )
+
+
+def _strip_required(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
+def _strip_optional(value: object) -> object:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    return value
 
 
 class IpIdentifierCreate(BaseModel):
@@ -42,7 +57,52 @@ class IpIdentifierCreate(BaseModel):
     @field_validator("office", "jurisdiction", "source", mode="before")
     @classmethod
     def strip_metadata_fields(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
+        return _strip_required(value)
+
+    @field_validator("office")
+    @classmethod
+    def validate_office(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Registry office",
+            required=True,
+            min_length=1,
+            max_length=80,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("jurisdiction")
+    @classmethod
+    def validate_jurisdiction(cls, value: str) -> str:
+        result = validate_jurisdiction_code(value, field_label="Jurisdiction", required=True)
+        assert result is not None
+        return result
+
+    @field_validator("source")
+    @classmethod
+    def validate_source(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Identifier source",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("effective_from")
+    @classmethod
+    def validate_effective_from(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Effective from date")
+        assert result is not None
+        return result
+
+    @field_validator("effective_until")
+    @classmethod
+    def validate_effective_until(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Effective until date")
 
     @model_validator(mode="after")
     def validate_contract(self) -> IpIdentifierCreate:
@@ -77,7 +137,7 @@ class IpIdentifierCorrectionCreate(IpIdentifierCreate):
     @field_validator("correction_reason", mode="before")
     @classmethod
     def strip_correction_reason(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
+        return _strip_required(value)
 
     @field_validator("correction_reason")
     @classmethod
@@ -98,6 +158,11 @@ class IpAssetCreateRequest(BaseModel):
     jurisdiction: str = Field(min_length=2, max_length=40)
     title: str = Field(min_length=2, max_length=255)
 
+    @field_validator("jurisdiction", "title", mode="before")
+    @classmethod
+    def strip_text_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
 
 class IpApplicationNumberCreate(BaseModel):
     raw_value: str = Field(min_length=1, max_length=160)
@@ -108,7 +173,27 @@ class IpApplicationNumberCreate(BaseModel):
     @field_validator("source", mode="before")
     @classmethod
     def strip_source(cls, value: object) -> object:
-        return value.strip() if isinstance(value, str) else value
+        return _strip_required(value)
+
+    @field_validator("source")
+    @classmethod
+    def validate_source(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Number source",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("effective_from")
+    @classmethod
+    def validate_effective_from(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Effective date")
+        assert result is not None
+        return result
 
     @model_validator(mode="after")
     def validate_value(self) -> IpApplicationNumberCreate:
@@ -141,6 +226,11 @@ class TrademarkApplicationCreateRequest(BaseModel):
     source_pending_identifier_allocation: bool = False
     application_number: IpApplicationNumberCreate | None = None
 
+    @field_validator("office", "jurisdiction", mode="before")
+    @classmethod
+    def strip_text_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
 
 class IpProceedingCreateRequest(BaseModel):
     application_id: str | None = None
@@ -163,6 +253,49 @@ class IpProceedingCreateRequest(BaseModel):
     source_pending_identifier_allocation: bool = False
     opposition_number: IpOppositionNumberCreate | None = None
     proceeding_number: IpProceedingNumberCreate | None = None
+
+    @field_validator("office", "jurisdiction", "stage", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("stage_template_version", mode="before")
+    @classmethod
+    def strip_optional_template(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("office")
+    @classmethod
+    def validate_office(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Registry office",
+            required=True,
+            min_length=2,
+            max_length=80,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("jurisdiction")
+    @classmethod
+    def validate_jurisdiction(cls, value: str) -> str:
+        result = validate_jurisdiction_code(value, field_label="Jurisdiction", required=True)
+        assert result is not None
+        return result
+
+    @field_validator("stage")
+    @classmethod
+    def validate_stage(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Stage",
+            required=True,
+            min_length=2,
+            max_length=40,
+        )
+        assert result is not None
+        return result
 
     @model_validator(mode="after")
     def validate_opposition_contract(self) -> IpProceedingCreateRequest:
@@ -255,10 +388,114 @@ class IpOppositionStageTransitionRequest(BaseModel):
     outcome_effective_date: date | None = None
     authorized_confirmation: str | None = Field(default=None, max_length=500)
 
+    @field_validator("reason", mode="before")
+    @classmethod
+    def strip_reason(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator(
+        "source_reference",
+        "authority_reference",
+        "outcome",
+        "authorized_confirmation",
+        mode="before",
+    )
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("source_reference")
+    @classmethod
+    def validate_source_reference(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Source reference",
+            required=False,
+            min_length=2,
+            max_length=255,
+            require_letter=True,
+        )
+
+    @field_validator("authority_reference")
+    @classmethod
+    def validate_authority_reference(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Authority reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("outcome")
+    @classmethod
+    def validate_outcome(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Outcome",
+            required=False,
+            min_length=2,
+            max_length=120,
+        )
+
+    @field_validator("authorized_confirmation")
+    @classmethod
+    def validate_authorized_confirmation(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Authorized confirmation",
+            required=False,
+            min_length=2,
+            max_length=500,
+        )
+
+    @field_validator("outcome_effective_date")
+    @classmethod
+    def validate_outcome_date(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Outcome effective date")
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Evidence reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("document_refs")
+    @classmethod
+    def validate_document_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Document reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
     @model_validator(mode="after")
     def validate_transition_evidence(self) -> IpOppositionStageTransitionRequest:
         if self.effective_at.utcoffset() is None:
             raise ValueError("Opposition transition time must include a timezone.")
+        validate_calendar_date(self.effective_at.date(), field_label="Opposition transition date")
         if self.source == "registry" and not (self.source_reference or "").strip():
             raise ValueError("Registry transitions require a source reference.")
         if self.transition_kind != "normal" and not (
@@ -567,6 +804,24 @@ class IpDuplicateResolutionRequest(BaseModel):
     decision_token: str
     reason: str = Field(min_length=5, max_length=500)
     superseded_by_identifier_id: str | None = None
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def strip_reason(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=True,
+            min_length=5,
+            max_length=500,
+        )
+        assert result is not None
+        return result
 
 
 class IpDuplicateResolutionResponse(BaseModel):

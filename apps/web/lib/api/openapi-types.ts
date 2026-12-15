@@ -7982,6 +7982,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ip/imports/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ip Import Template */
+        get: operations["get_ip_import_template_api_ip_imports_template_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ip/imports/upload": {
         parameters: {
             query?: never;
@@ -18519,6 +18536,11 @@ export interface components {
             document_type: string;
             /** Forum Level */
             forum_level: string;
+            /**
+             * Has Ocr Encoding Artifacts
+             * @default false
+             */
+            has_ocr_encoding_artifacts: boolean;
             /** Id */
             id: string;
             /**
@@ -18563,6 +18585,8 @@ export interface components {
             summary: string | null;
             /** Text Char Count */
             text_char_count: number;
+            /** Text Quality Warning */
+            text_quality_warning?: string | null;
             /**
              * Text State
              * @enum {string}
@@ -18819,6 +18843,8 @@ export interface components {
         };
         /** AuthoritySearchRequest */
         AuthoritySearchRequest: {
+            /** Act Section */
+            act_section?: string | null;
             /** Court Name */
             court_name?: string | null;
             /** Document Type */
@@ -18852,7 +18878,10 @@ export interface components {
              * @default 0
              */
             offset: number;
-            /** Query */
+            /**
+             * Query
+             * @default
+             */
             query: string;
         };
         /** AuthoritySearchResponse */
@@ -18927,6 +18956,11 @@ export interface components {
              */
             forum_level: "lower_court" | "high_court" | "supreme_court" | "tribunal";
             /**
+             * Has Ocr Encoding Artifacts
+             * @default false
+             */
+            has_ocr_encoding_artifacts: boolean;
+            /**
              * Is Mixed Treatment
              * @default false
              */
@@ -18961,6 +18995,8 @@ export interface components {
             source_reference: string | null;
             /** Summary */
             summary: string;
+            /** Text Quality Warning */
+            text_quality_warning?: string | null;
             /** Title */
             title: string;
             /**
@@ -35981,6 +36017,22 @@ export interface components {
             /** Lawyer Detail */
             lawyer_detail: string;
         };
+        /** IpOppositionGroundRecord */
+        IpOppositionGroundRecord: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "earlier_mark" | "passing_off" | "well_known_mark" | "descriptiveness" | "non_distinctive" | "prohibited_mark" | "bad_faith" | "other";
+            /**
+             * Classification Source
+             * @default manual
+             * @enum {string}
+             */
+            classification_source: "manual" | "ai_assisted";
+            /** Lawyer Detail */
+            lawyer_detail: string;
+        };
         /** IpOppositionHearingNoticeRecord */
         IpOppositionHearingNoticeRecord: {
             /** Applicable Rule Version */
@@ -36211,7 +36263,10 @@ export interface components {
             /** Source */
             source: string;
         };
-        /** IpOppositionPartyRecord */
+        /**
+         * IpOppositionPartyRecord
+         * @description Persisted opposition party row (kept decoupled from write validators for legacy reads).
+         */
         IpOppositionPartyRecord: {
             /**
              * Effective From
@@ -36257,7 +36312,7 @@ export interface components {
             /** Applicable Rule Version */
             applicable_rule_version: string;
             /** Challenged Scope */
-            challenged_scope: components["schemas"]["IpOppositionScopeSegment"][];
+            challenged_scope: components["schemas"]["IpOppositionScopeSegmentRecord"][];
             /** Client Instruction Reference */
             client_instruction_reference: string | null;
             /** Client Instruction State */
@@ -36265,14 +36320,14 @@ export interface components {
             /** Forum */
             forum: string;
             /** Grounds */
-            grounds: components["schemas"]["IpOppositionGround"][];
+            grounds: components["schemas"]["IpOppositionGroundRecord"][];
             /** Lawyer Confirmed By Membership Id */
             lawyer_confirmed_by_membership_id: string;
             /** Limitation Date */
             limitation_date: string | null;
             /** Relied On Rights */
-            relied_on_rights: components["schemas"]["IpReliedOnRight"][];
-            service: components["schemas"]["IpOppositionServiceFact"] | null;
+            relied_on_rights: components["schemas"]["IpReliedOnRightRecord"][];
+            service: components["schemas"]["IpOppositionServiceFactRecord"] | null;
             /** Source Notice Document Ref */
             source_notice_document_ref: string | null;
             /** Source Notice Reference */
@@ -36337,6 +36392,13 @@ export interface components {
             /** Goods Services Segment */
             goods_services_segment: string;
         };
+        /** IpOppositionScopeSegmentRecord */
+        IpOppositionScopeSegmentRecord: {
+            /** Class Number */
+            class_number: number;
+            /** Goods Services Segment */
+            goods_services_segment: string;
+        };
         /** IpOppositionSecurityForCostsRecord */
         IpOppositionSecurityForCostsRecord: {
             /** Amount Minor */
@@ -36380,6 +36442,31 @@ export interface components {
         };
         /** IpOppositionServiceFact */
         IpOppositionServiceFact: {
+            /** Acknowledgement */
+            acknowledgement?: string | null;
+            /** Defect */
+            defect?: string | null;
+            /** Destination */
+            destination: string;
+            /** Evidence Refs */
+            evidence_refs: string[];
+            /** Method */
+            method: string;
+            /** Reservice On */
+            reservice_on?: string | null;
+            /**
+             * Served On
+             * Format: date
+             */
+            served_on: string;
+            /**
+             * Starts Response Period
+             * @default false
+             */
+            starts_response_period: boolean;
+        };
+        /** IpOppositionServiceFactRecord */
+        IpOppositionServiceFactRecord: {
             /** Acknowledgement */
             acknowledgement?: string | null;
             /** Defect */
@@ -38459,6 +38546,27 @@ export interface components {
         };
         /** IpReliedOnRight */
         IpReliedOnRight: {
+            /** Evidence Refs */
+            evidence_refs?: string[];
+            /** Goods Services */
+            goods_services: string;
+            /** Identifier */
+            identifier?: string | null;
+            /** Jurisdiction */
+            jurisdiction: string;
+            /** Mark Or Right */
+            mark_or_right: string;
+            /** Owner */
+            owner: string;
+            /** Reputation Claim */
+            reputation_claim?: string | null;
+            /** Status */
+            status: string;
+            /** Use Claim */
+            use_claim?: string | null;
+        };
+        /** IpReliedOnRightRecord */
+        IpReliedOnRightRecord: {
             /** Evidence Refs */
             evidence_refs?: string[];
             /** Goods Services */
@@ -69931,6 +70039,8 @@ export interface operations {
         parameters: {
             query?: {
                 cursor?: string | null;
+                docket_status?: string[] | null;
+                include_inactive?: boolean;
                 limit?: number;
                 query?: string | null;
                 record_type?: ("trademark" | "international_registration" | "international_designation")[] | null;
@@ -69996,7 +70106,9 @@ export interface operations {
     };
     get_ip_docket_record_api_ip_dockets__docket_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_inactive?: boolean;
+            };
             header?: never;
             path: {
                 docket_id: string;
@@ -72837,7 +72949,9 @@ export interface operations {
     };
     get_ip_docket_summary_record_api_ip_dockets__docket_id__summary_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_inactive?: boolean;
+            };
             header?: never;
             path: {
                 docket_id: string;
@@ -74228,6 +74342,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IpImportJobListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ip_import_template_api_ip_imports_template_get: {
+        parameters: {
+            query?: {
+                format?: "xlsx" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

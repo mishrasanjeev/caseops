@@ -677,6 +677,13 @@ export async function downloadIpPortfolioImportErrors(id: string): Promise<Blob>
   return blob;
 }
 
+export async function downloadIpPortfolioImportTemplate(format: "xlsx" | "csv"): Promise<Blob> {
+  const { blob } = await apiDownloadRequest(
+    `/api/ip/imports/template?format=${encodeURIComponent(format)}`,
+  );
+  return blob;
+}
+
 export async function listBulkImportJobs(
   domain?: BulkImportDomain,
   limit = 50,
@@ -708,23 +715,38 @@ export async function downloadBulkImportErrors(
 }
 
 /**
- * One page of visible active trademark dockets, most recently updated first.
+ * One page of visible trademark dockets, most recently updated first.
  * With no argument (including as a bare React Query `queryFn`) this is the
- * original first page of 100; pass `query` and `cursor` to search and page.
+ * original first page of 100 active dockets; pass `query`, `cursor`,
+ * `include_inactive`, or `docket_status` to search, page, or view archived records.
  */
-export async function fetchIpDockets(params: IpDocketListParams = {}): Promise<IpDocketListPage> {
+export async function fetchIpDockets(
+  params: IpDocketListParams & {
+    include_inactive?: boolean;
+    docket_status?: readonly string[];
+  } = {},
+): Promise<IpDocketListPage> {
   const search = new URLSearchParams();
   const query = typeof params.query === "string" ? params.query.trim() : "";
   if (query) search.set("query", query);
   if (typeof params.cursor === "string" && params.cursor) search.set("cursor", params.cursor);
   if (typeof params.limit === "number") search.set("limit", String(params.limit));
   for (const recordType of params.recordTypes ?? []) search.append("record_type", recordType);
+  if (params.include_inactive) search.set("include_inactive", "true");
+  for (const status of params.docket_status ?? []) {
+    const trimmed = status.trim();
+    if (trimmed) search.append("docket_status", trimmed);
+  }
   const suffix = search.toString();
   return apiRequest(`/api/ip/dockets${suffix ? `?${suffix}` : ""}`, { signal: params.signal });
 }
 
-export async function fetchIpDocket(docketId: string, options?: EndpointRequestOptions): Promise<IpDocket> {
-  return apiGetRequest(`/api/ip/dockets/${encodeURIComponent(docketId)}`, options);
+export async function fetchIpDocket(
+  docketId: string,
+  options?: EndpointRequestOptions & { includeInactive?: boolean },
+): Promise<IpDocket> {
+  const suffix = options?.includeInactive ? "?include_inactive=true" : "";
+  return apiGetRequest(`/api/ip/dockets/${encodeURIComponent(docketId)}${suffix}`, options);
 }
 
 export async function updateIpPortfolioRenewalDate(input: {
