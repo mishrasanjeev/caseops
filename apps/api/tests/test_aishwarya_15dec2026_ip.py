@@ -352,7 +352,7 @@ def test_bug01_terminal_dockets_preserved_filterable_searchable_and_readonly(
         ({"include_inactive": "true", "query": closed_docket["id"]}, {closed_docket["id"]}),
         ({"include_inactive": "true", "query": retired_docket["id"][:8]}, {retired_docket["id"]}),
         ({"include_inactive": "true", "query": "TM/2026/7704"}, {transferred_docket["id"]}),
-        ({"include_inactive": "true", "query": "7703"}, {retired_docket["id"]}),
+        ({"include_inactive": "true", "query": "TM/2026/7703"}, {retired_docket["id"]}),
         ({"docket_status": "closed", "query": "Nova Horizon Client"}, {closed_docket["id"]}),
         ({"include_inactive": "true", "query": "transferred"}, {transferred_docket["id"]}),
         ({"include_inactive": "true", "query": "retired"}, {retired_docket["id"]}),
@@ -363,6 +363,14 @@ def test_bug01_terminal_dockets_preserved_filterable_searchable_and_readonly(
         assert resp.status_code == 200, (params, resp.text)
         found_ids = {row["docket_id"] for row in resp.json()["rows"]}
         assert found_ids == expected_ids, (params, found_ids, expected_ids)
+
+    partial_docket_resp = client.get(
+        "/api/ip/dockets",
+        headers=headers,
+        params={"include_inactive": "true", "query": "7703"},
+    )
+    assert partial_docket_resp.status_code == 200, partial_docket_resp.text
+    assert {row["id"] for row in partial_docket_resp.json()["dockets"]} == {retired_docket["id"]}
 
     # 5. Immutable lifecycle history is readable for terminal dockets (including second approver
     #    and transfer successor metadata).

@@ -661,7 +661,6 @@ def _scoped_query(
                 portfolio_target_search_predicate(
                     company_id=context.company.id,
                     query=filters.query,
-                    substring_identifier_search=True,
                 ),
                 *_docket_id_or_status_search_clauses(filters.query),
                 party_match,

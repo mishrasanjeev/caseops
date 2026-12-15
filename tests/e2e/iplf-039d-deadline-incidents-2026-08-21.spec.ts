@@ -136,7 +136,7 @@ test("IPLF-039D opens, assesses, communicates and resolves an incident", async (
   await workspace.getByLabel("Defect fingerprint").fill("opposition-rule-v7-source-v2");
   await workspace.getByLabel("Source evidence reference").fill("registry:event:opaque-17");
   await workspace.getByRole("button", { name: "Open incident" }).click();
-  await expect(workspace.getByText("Open", { exact: true })).toBeVisible();
+  await expect(workspace.getByText("Open", { exact: true }).first()).toBeVisible();
 
   for (const actionType of ["containment", "corrective_task", "prevention"] as const) {
     const actionReference = workspace.getByLabel("Action reference", { exact: true });
@@ -182,7 +182,7 @@ test("IPLF-039D opens, assesses, communicates and resolves an incident", async (
   await workspace.getByLabel("Root cause").fill("A rule-version mismatch caused the calculation error.");
   await workspace.getByLabel("Preventive action").fill("Regression checks now pin every rule and source version.");
   await workspace.getByRole("button", { name: "Resolve incident" }).click();
-  await expect(workspace.getByText("Verified", { exact: true })).toBeVisible();
+  await expect(workspace.getByText("Verified", { exact: true }).first()).toBeVisible();
 
   await api.dispose();
 });
