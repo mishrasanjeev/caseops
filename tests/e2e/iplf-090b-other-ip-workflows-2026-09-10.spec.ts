@@ -68,17 +68,17 @@ for (const width of [393, 768, 1280]) {
         await save({ ...facts, status: "active", interpretation: "reviewed", review_reason: "Source clauses reviewed" }, draft);
       } else await save({ ...common, kind: domain === "design" ? "design_application" : "copyright_registration", registry: "Source registry", jurisdiction: "Source jurisdiction" });
       await page.goto(`/app/ip/specialist/${record.id}`);
-      await page.getByRole("tab", { name: "workflows", exact: true }).click();
+      await page.getByRole("tab", { name: "Workflows", exact: true }).click();
       await page.getByRole("list", { name: "Saved domain workflows" }).getByRole("listitem").filter({ hasText: common.title }).getByRole("button", { name: "Open", exact: true }).click();
       if (domain !== "licensing") {
-        await page.getByLabel("identifier as supplied", { exact: true }).fill(`Application ${run}`);
-        await page.getByLabel("stage", { exact: true }).selectOption("filed");
+        await page.getByLabel("Identifier as supplied", { exact: true }).fill(`Application ${run}`);
+        await page.getByLabel("Stage", { exact: true }).selectOption("filed");
         await page.getByLabel("Revision reason").fill("Retained filing receipt");
         await page.getByRole("button", { name: "Save revision", exact: true }).click();
-        await expect(page.getByRole("list", { name: "Saved domain workflows" })).toContainText("Version 2 / filed");
+        await expect(page.getByRole("list", { name: "Saved domain workflows" })).toContainText("Version 2 / Filed");
       } else {
         const obligation = page.getByRole("form", { name: "Contractual obligation", exact: true });
-        await obligation.getByLabel("title", { exact: true }).fill(`Notice ${run}`);
+        await obligation.getByLabel("Title", { exact: true }).fill(`Notice ${run}`);
         await obligation.getByLabel("Contractual due date as supplied").fill("2026-10-01");
         await chooseSource(obligation);
         await obligation.getByRole("button", { name: "Create obligation" }).click();
@@ -89,19 +89,19 @@ for (const width of [393, 768, 1280]) {
         await performance.getByLabel("Performance evidence account").fill(`Notice receipt ${run}`);
         await chooseSource(performance);
         await performance.getByRole("button", { name: "Record performance", exact: true }).click();
-        await expect(page.getByRole("list", { name: "Saved obligations" })).toContainText("completed");
+        await expect(page.getByRole("list", { name: "Saved obligations" })).toContainText("Completed");
       }
       await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
       await page.reload();
-      await page.getByRole("tab", { name: "workflows", exact: true }).click();
+      await page.getByRole("tab", { name: "Workflows", exact: true }).click();
       const savedRows = page.getByRole("list", { name: "Saved domain workflows" });
       await expect(savedRows).toContainText(common.title);
       if (domain === "licensing") {
         await savedRows.getByRole("listitem").filter({ hasText: common.title }).getByRole("button", { name: "Open", exact: true }).click();
-        await expect(page.getByRole("list", { name: "Saved obligations" })).toContainText("01-10-2026 / completed");
+        await expect(page.getByRole("list", { name: "Saved obligations" })).toContainText("01-10-2026 / Completed");
         await page.getByRole("button", { name: "Performance history", exact: true }).click();
         await expect(page.getByRole("list", { name: "Performance evidence" })).toContainText(`Notice receipt ${run}`);
-      } else await expect(savedRows).toContainText("Version 2 / filed");
+      } else await expect(savedRows).toContainText("Version 2 / Filed");
       await assertPatentControlsFit(page);
       await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
       await patentScreenshot(page, info, `workflow-${domain}-${width}.png`);

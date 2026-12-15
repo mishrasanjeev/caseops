@@ -17,7 +17,7 @@ const responsiveGroups = [393, 768, 1280].flatMap((width) =>
 type Field = { key: string; label: string; kind: string; required: boolean };
 
 async function lifecycle(page: Page, active: boolean, version: number) {
-  await page.getByRole("tab", { name: "lifecycle", exact: true }).click();
+  await page.getByRole("tab", { name: "Lifecycle", exact: true }).click();
   await page.getByLabel("Effective date and time").fill("2026-09-09T10:00");
   await page.getByLabel("Lifecycle reason", { exact: true }).fill(active
     ? "Client closed the specialist instruction." : "Client expressly instructed a controlled reopening.");
@@ -29,7 +29,7 @@ async function lifecycle(page: Page, active: boolean, version: number) {
   await confirmation.check();
   await assertPatentControlsFit(page);
   await page.getByRole("button", { name: "Confirm lifecycle change", exact: true }).click();
-  await expect(page.getByText(`${active ? "closed" : "ready"} / Lifecycle version ${version}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`${active ? "Closed" : "Ready"} / Lifecycle version ${version}`, { exact: true })).toBeVisible();
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
 }
 
@@ -110,7 +110,7 @@ for (const { width, group, groupIndex } of responsiveGroups) {
       await patentScreenshot(page, info, `design-list-${width}.png`);
       await listedRecord.click();
       await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
-      await page.getByRole("tab", { name: "evidence", exact: true }).click();
+      await page.getByRole("tab", { name: "Evidence", exact: true }).click();
       const bytes = Buffer.from(`Private acceptance source ${runId}. No legal determination.\n`.repeat(20));
       await page.getByLabel("Evidence file", { exact: true }).setInputFiles({ name: `${runId}.txt`, mimeType: "text/plain", buffer: bytes });
       const taxonomy = page.getByLabel("Document type", { exact: true });
@@ -129,13 +129,13 @@ for (const { width, group, groupIndex } of responsiveGroups) {
       await expect(page.getByLabel("Specialist source history")).toContainText(account);
       await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
       await page.reload();
-      await page.getByRole("tab", { name: "evidence", exact: true }).click();
+      await page.getByRole("tab", { name: "Evidence", exact: true }).click();
       await expect(page.getByLabel("Specialist source history")).toContainText("Legal effect not determined");
       await lifecycle(page, true, 1);
       await lifecycle(page, false, 2);
       await lifecycle(page, true, 3);
       await page.reload();
-      await page.getByRole("tab", { name: "evidence", exact: true }).click();
+      await page.getByRole("tab", { name: "Evidence", exact: true }).click();
       await expect(page.getByRole("form", { name: "Record source observation" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Upload evidence" })).toHaveCount(0);
       await expect(page.getByLabel("Specialist source history")).toContainText(account);

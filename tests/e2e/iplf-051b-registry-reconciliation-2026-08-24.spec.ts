@@ -272,7 +272,7 @@ test("IPLF-051 reconciles immutable registry evidence without claiming a provide
   // The decision list reads by field name; it stacks into list items when its card is narrower than the table.
   const markRow = page.getByRole("row").or(page.getByRole("listitem"))
     .filter({ hasText: "Mark as shown on the register" }).filter({ visible: true });
-  await expect(markRow).toContainText("added");
+  await expect(markRow).toContainText("Added");
   await page
     .locator("#review-reason")
     .fill("The mark name is verified against the immutable registry capture.");
@@ -319,7 +319,7 @@ test("IPLF-051 reconciles immutable registry evidence without claiming a provide
   expect(failureResult.snapshot).toBeNull();
   expect(failureResult.link.last_snapshot_id).toBe(snapshotResult.snapshot.id);
   expect(JSON.stringify(failureResult)).not.toContain("registry-e2e-secret");
-  await expect(page.getByText("failed", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Failed", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("registry-e2e-secret")).toHaveCount(0);
   await api.dispose();
 });

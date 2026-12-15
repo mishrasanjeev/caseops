@@ -104,7 +104,8 @@ for (const width of [393, 768, 1280]) {
         await page.setViewportSize({ width, height: 900 });
       }
       await form.getByRole("button", { name: "Preview stage" }).click();
-      await expect(form.getByRole("region", { name: "Proceeding impact" })).toContainText(stage.replaceAll("_", " "));
+      const expectedStage = stage.replaceAll("_", " ").replace(/^[a-z]/, (c) => c.toUpperCase());
+      await expect(form.getByRole("region", { name: "Proceeding impact" })).toContainText(expectedStage);
       const committing = page.waitForResponse((response) => response.url() === `${proceedingUrl}/transitions` && response.request().method() === "POST");
       await form.getByRole("button", { name: "Record reviewed stage" }).click();
       const result = await committing; expect(result.status(), await result.text()).toBe(201); record = await result.json();

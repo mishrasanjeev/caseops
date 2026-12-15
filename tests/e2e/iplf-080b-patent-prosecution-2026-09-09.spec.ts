@@ -118,7 +118,7 @@ for (const width of [393, 768, 1280]) {
     await eventForm.getByLabel("Effective date", { exact: true }).fill("2026-09-09");
     await eventForm.getByLabel("Reason", { exact: true }).fill("Record reviewed filing evidence and the frozen package.");
     await eventForm.getByRole("button", { name: "Preview event" }).click();
-    await expect(eventForm.getByRole("region", { name: "Prosecution impact" })).toContainText("disclosure to filed");
+    await expect(eventForm.getByRole("region", { name: "Prosecution impact" })).toContainText("Disclosure to Filed");
     await assertPatentControlsFit(page);
     const recording = page.waitForResponse((response) => response.url() === `${endpoint}/prosecution` && response.request().method() === "POST");
     await eventForm.getByRole("button", { name: "Record reviewed event" }).click();
@@ -129,7 +129,7 @@ for (const width of [393, 768, 1280]) {
     expect(event.impact.changes_deadlines).toBe(false);
     await expect(page.getByRole("region", { name: "Patent prosecution", exact: true }).getByRole("status")).toContainText("Patent evidence saved.");
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Patent prosecution", exact: true })).toContainText("Current phase: filed");
+    await expect(page.getByRole("region", { name: "Patent prosecution", exact: true })).toContainText("Current phase: Filed");
     await page.reload();
     await page.getByRole("tab", { name: "Prosecution", exact: true }).click();
     await expect(page.getByRole("list", { name: "Patent prosecution history" })).toContainText("09-09-2026");

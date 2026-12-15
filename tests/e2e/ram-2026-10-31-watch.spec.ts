@@ -313,7 +313,7 @@ async function journey(
   await card.getByRole("button", { name: "Pause" }).click();
   expect((await uiJson(await paused, "Pause the journey profile")).poll_status).toBe("paused");
   created.profilePaused = true;
-  await expect(card.getByText("paused", { exact: true })).toBeVisible();
+  await expect(card.getByText("Paused", { exact: true })).toBeVisible();
 
   // The recorded entry stays listed after its profile is paused, whatever the capture gate shows.
   await page.getByRole("button", { name: "Journal intake", exact: true }).click();
