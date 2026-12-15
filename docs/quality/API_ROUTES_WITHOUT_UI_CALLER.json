@@ -77,31 +77,6 @@
       "class": "provider-callback",
       "reason": "Fed by provider sync or a mail add-in rather than a screen (unconfirmed; review)."
     },
-    "POST /api/calendar/sync/deadlines/{deadline_id}": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
-    "POST /api/calendar/sync/google-calendar/deadlines/{deadline_id}": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
-    "DELETE /api/calendar/sync/google-calendar/hearings/{hearing_id}": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
-    "POST /api/calendar/sync/google-calendar/tasks/{task_id}": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
-    "POST /api/calendar/sync/tasks/{task_id}": {
-      "class": "user-facing-gap",
-      "reason": "Writes data a user may need; no screen calls it yet.",
-      "ledger": "EH-UI-PARITY-01"
-    },
     "POST /api/case-tracking/bookmarks/{bookmark_id}/release-smoke": {
       "class": "operations-tooling",
       "reason": "Release or operations tooling; deliberately not offered to tenants."

@@ -2834,6 +2834,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calendar/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check workspace scheduling availability and suggested free time slots for a date. */
+        get: operations["get_calendar_availability_route_api_calendar_availability_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calendar/connections": {
         parameters: {
             query?: never;
@@ -2936,6 +2953,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calendar/daily-briefing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Build a daily legal agenda summary with overdue alerts, pending reviews, and reminder counts. */
+        get: operations["get_calendar_daily_briefing_route_api_calendar_daily_briefing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/date-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List legal date suggestions from orders, notices, cause lists, and emails awaiting review. */
+        get: operations["list_calendar_date_suggestions_route_api_calendar_date_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/date-suggestions/{suggestion_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm or dismiss one review-required legal date suggestion. */
+        post: operations["review_calendar_date_suggestion_route_api_calendar_date_suggestions__suggestion_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/date-suggestions/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Scan visible emails, orders, notices, and cause lists for review-required legal dates. */
+        post: operations["extract_calendar_date_suggestions_route_api_calendar_date_suggestions_extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calendar/email-invitation-candidates": {
         parameters: {
             query?: never;
@@ -2994,7 +3079,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Aggregate hearings, tasks, and deadlines into one calendar feed. */
+        /** Aggregate hearings, tasks, deadlines, renewals, and client instructions into one calendar feed. */
         get: operations["list_calendar_events_api_calendar_events_get"];
         put?: never;
         post?: never;
@@ -3021,6 +3106,40 @@ export interface paths {
          *     provider OAuth connector.
          */
         get: operations["list_calendar_events_ical_api_calendar_events_ics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update a calendar event in place on its canonical source record without duplicates. */
+        patch: operations["patch_calendar_event_route_api_calendar_events__event_id__patch"];
+        trace?: never;
+    };
+    "/api/calendar/events/{event_id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load full event details, source lineage, reminders, assignable members, and change history. */
+        get: operations["get_calendar_event_detail_route_api_calendar_events__event_id__detail_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3229,6 +3348,23 @@ export interface paths {
          *     is not yet available — this endpoint is the only sync path.
          */
         post: operations["sync_outlook_visible_range_api_calendar_sync_outlook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/sync/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview external Google Calendar or Outlook creates, updates, or cancellations before user confirmation. */
+        post: operations["preview_calendar_sync_route_api_calendar_sync_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20330,6 +20466,66 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** CalendarAssignableMember */
+        CalendarAssignableMember: {
+            /** Email */
+            email?: string | null;
+            /** Full Name */
+            full_name: string;
+            /** Membership Id */
+            membership_id: string;
+            /** Role */
+            role: string;
+        };
+        /** CalendarAvailabilityResponse */
+        CalendarAvailabilityResponse: {
+            /** Assignee Membership Id */
+            assignee_membership_id?: string | null;
+            /** Assignee Name */
+            assignee_name?: string | null;
+            /** Busy Events */
+            busy_events?: components["schemas"]["CalendarEventRecord"][];
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Duration Minutes */
+            duration_minutes: number;
+            /**
+             * External Busy Checked
+             * @default false
+             */
+            external_busy_checked: boolean;
+            /** External Busy Note */
+            external_busy_note: string;
+            /**
+             * Hours Mode
+             * @default business
+             * @enum {string}
+             */
+            hours_mode: "business" | "full";
+            /** Suggested Free Slots */
+            suggested_free_slots?: components["schemas"]["CalendarAvailabilitySlot"][];
+            /** Timezone */
+            timezone: string;
+        };
+        /** CalendarAvailabilitySlot */
+        CalendarAvailabilitySlot: {
+            /** Busy Titles */
+            busy_titles?: string[];
+            /** Duration Minutes */
+            duration_minutes: number;
+            /** End Time */
+            end_time: string;
+            /** Start Time */
+            start_time: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "free" | "busy";
+        };
         /** CalendarConnectionCallbackResponse */
         CalendarConnectionCallbackResponse: {
             /** Connected */
@@ -20417,6 +20613,144 @@ export interface components {
             /** Unavailable Reason */
             unavailable_reason?: string | null;
         };
+        /** CalendarDailyBriefingResponse */
+        CalendarDailyBriefingResponse: {
+            /** Active Reminder Rules Count */
+            active_reminder_rules_count: number;
+            /**
+             * Briefing Date
+             * Format: date
+             */
+            briefing_date: string;
+            /** Highlights */
+            highlights?: string[];
+            /** Overdue Count */
+            overdue_count: number;
+            /** Overdue Events */
+            overdue_events?: components["schemas"]["CalendarEventRecord"][];
+            /** Queued Reminders Count */
+            queued_reminders_count: number;
+            /** Review Required Suggestions Count */
+            review_required_suggestions_count: number;
+            /** Timezone */
+            timezone: string;
+            /** Today Count */
+            today_count: number;
+            /** Today Events */
+            today_events?: components["schemas"]["CalendarEventRecord"][];
+            /** Upcoming 7 Days Count */
+            upcoming_7_days_count: number;
+            /** Upcoming 30 Days Count */
+            upcoming_30_days_count: number;
+        };
+        /** CalendarDateSuggestionExtractRequest */
+        CalendarDateSuggestionExtractRequest: {
+            /**
+             * Limit
+             * @default 50
+             */
+            limit: number;
+            /** Matter Id */
+            matter_id?: string | null;
+        };
+        /** CalendarDateSuggestionExtractResponse */
+        CalendarDateSuggestionExtractResponse: {
+            /** Examined Count */
+            examined_count: number;
+            /** Review Required Count */
+            review_required_count: number;
+            /** Suggestions */
+            suggestions: components["schemas"]["CalendarDateSuggestionRecord"][];
+        };
+        /** CalendarDateSuggestionListResponse */
+        CalendarDateSuggestionListResponse: {
+            /** By Source */
+            by_source?: {
+                [key: string]: number;
+            };
+            /** Review Required Count */
+            review_required_count: number;
+            /** Suggestions */
+            suggestions: components["schemas"]["CalendarDateSuggestionRecord"][];
+        };
+        /** CalendarDateSuggestionRecord */
+        CalendarDateSuggestionRecord: {
+            /**
+             * Confidence Label
+             * @default medium
+             */
+            confidence_label: string;
+            /** Created At */
+            created_at?: string | null;
+            /** Id */
+            id: string;
+            /** Matter Code */
+            matter_code: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title: string;
+            /** Source Document Id */
+            source_document_id?: string | null;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "order" | "notice" | "cause_list" | "email";
+            /** Source Label */
+            source_label: string;
+            /** Source Page */
+            source_page?: number | null;
+            /** Source Passage */
+            source_passage?: string | null;
+            /** Source Url */
+            source_url: string;
+            /**
+             * Status
+             * @default review_required
+             * @enum {string}
+             */
+            status: "review_required" | "confirmed" | "rejected";
+            /**
+             * Suggested Date
+             * Format: date
+             */
+            suggested_date: string;
+            /**
+             * Suggested Display Type
+             * @enum {string}
+             */
+            suggested_display_type: "hearing" | "task_date" | "filing_deadline" | "internal_target" | "renewal" | "client_instruction" | "reminder" | "deadline";
+            /**
+             * Suggested Event Kind
+             * @enum {string}
+             */
+            suggested_event_kind: "hearing" | "task" | "deadline";
+            /** Suggested Title */
+            suggested_title: string;
+        };
+        /** CalendarDateSuggestionReviewRequest */
+        CalendarDateSuggestionReviewRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "confirm" | "reject";
+            /** Event Kind */
+            event_kind?: ("hearing" | "task" | "deadline") | null;
+            /** Occurs On */
+            occurs_on?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** CalendarDateSuggestionReviewResponse */
+        CalendarDateSuggestionReviewResponse: {
+            /** Created Event Id */
+            created_event_id?: string | null;
+            suggestion: components["schemas"]["CalendarDateSuggestionRecord"];
+        };
         /**
          * CalendarDaySummary
          * @description Open-item counts for one date, by the same display types as the feed.
@@ -20433,6 +20767,74 @@ export interface components {
             occurs_on: string;
             /** Total */
             total: number;
+        };
+        /** CalendarEventDetailResponse */
+        CalendarEventDetailResponse: {
+            /** Assignable Members */
+            assignable_members?: components["schemas"]["CalendarAssignableMember"][];
+            event: components["schemas"]["CalendarEventRecord"];
+            /** External Syncs */
+            external_syncs?: components["schemas"]["CalendarEventExternalSyncInfo"][];
+            /** History */
+            history?: components["schemas"]["CalendarEventHistoryEntry"][];
+            /** Judge Name */
+            judge_name?: string | null;
+            /** Location Text */
+            location_text?: string | null;
+            /** Matter Url */
+            matter_url: string;
+            /** Meeting Url */
+            meeting_url?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Reminders */
+            reminders?: components["schemas"]["CalendarEventReminderInfo"][];
+            /** Source Document Url */
+            source_document_url?: string | null;
+            /** Source Url */
+            source_url: string;
+        };
+        /** CalendarEventExternalSyncInfo */
+        CalendarEventExternalSyncInfo: {
+            /** Approved Scopes */
+            approved_scopes?: string[];
+            /** Connection Id */
+            connection_id: string;
+            /** Display Email */
+            display_email?: string | null;
+            /** Last Synced At */
+            last_synced_at?: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "outlook" | "google_calendar";
+            /** Provider Event Id */
+            provider_event_id?: string | null;
+            /** Sync Status */
+            sync_status: ("pending" | "synced" | "failed" | "retry_scheduled" | "dead_letter" | "deleted" | "delete_pending") | "not_synced";
+        };
+        /** CalendarEventHistoryEntry */
+        CalendarEventHistoryEntry: {
+            /** Action */
+            action: string;
+            /** Action Label */
+            action_label: string;
+            /** Actor Name */
+            actor_name?: string | null;
+            /** Details */
+            details?: {
+                [key: string]: string | null;
+            };
+            /** Id */
+            id: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Summary */
+            summary: string;
         };
         /** CalendarEventListResponse */
         CalendarEventListResponse: {
@@ -20454,6 +20856,19 @@ export interface components {
          * @description One row on the calendar — same shape regardless of source.
          */
         CalendarEventRecord: {
+            /** Assignee Membership Id */
+            assignee_membership_id?: string | null;
+            /** Assignee Name */
+            assignee_name?: string | null;
+            /**
+             * Can Edit
+             * @default true
+             */
+            can_edit: boolean;
+            /** Case Number */
+            case_number?: string | null;
+            /** Client Name */
+            client_name?: string | null;
             /** Court Identity */
             court_identity?: string | null;
             /** Court Label */
@@ -20465,6 +20880,8 @@ export interface components {
              * @enum {string}
              */
             display_type: "hearing" | "task_date" | "filing_deadline" | "internal_target" | "renewal" | "client_instruction" | "reminder" | "deadline";
+            /** External Sync Status */
+            external_sync_status?: string | null;
             /** Forum Display Order */
             forum_display_order?: number | null;
             /** Hearing Time */
@@ -20476,6 +20893,16 @@ export interface components {
             id: string;
             /** Ip Docket Id */
             ip_docket_id?: string | null;
+            /**
+             * Is Completed
+             * @default false
+             */
+            is_completed: boolean;
+            /**
+             * Is Overdue
+             * @default false
+             */
+            is_overdue: boolean;
             /**
              * Kind
              * @enum {string}
@@ -20493,8 +20920,28 @@ export interface components {
              * @description ISO yyyy-mm-dd. All events are date-granular.
              */
             occurs_on: string;
+            /** Owner Membership Id */
+            owner_membership_id?: string | null;
+            /** Owner Name */
+            owner_name?: string | null;
+            /** Priority */
+            priority?: string | null;
+            /** Reminder Summary */
+            reminder_summary?: string | null;
             /** Session Label */
             session_label?: string | null;
+            /** Source Document Id */
+            source_document_id?: string | null;
+            /** Source Excerpt */
+            source_excerpt?: string | null;
+            /** Source Id */
+            source_id?: string | null;
+            /** Source Label */
+            source_label?: string | null;
+            /** Source Page */
+            source_page?: number | null;
+            /** Source Type */
+            source_type?: string | null;
             /** Status */
             status?: string | null;
             /** Time Status */
@@ -20503,6 +20950,17 @@ export interface components {
             timezone?: string | null;
             /** Title */
             title: string;
+        };
+        /** CalendarEventReminderInfo */
+        CalendarEventReminderInfo: {
+            /** Channel */
+            channel: string;
+            /** Offset Label */
+            offset_label?: string | null;
+            /** Scheduled For */
+            scheduled_for?: string | null;
+            /** Status */
+            status: string;
         };
         /** CalendarEventSyncRecord */
         CalendarEventSyncRecord: {
@@ -20558,6 +21016,32 @@ export interface components {
         /** CalendarEventSyncResponse */
         CalendarEventSyncResponse: {
             sync: components["schemas"]["CalendarEventSyncRecord"];
+        };
+        /** CalendarEventUpdateRequest */
+        CalendarEventUpdateRequest: {
+            /** Assignee Membership Id */
+            assignee_membership_id?: string | null;
+            /**
+             * Clear Assignee
+             * @default false
+             */
+            clear_assignee: boolean;
+            /** Hearing Time */
+            hearing_time?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /** Occurs On */
+            occurs_on?: string | null;
+            /** Priority */
+            priority?: ("low" | "medium" | "high" | "urgent") | null;
+            /** Reason */
+            reason?: string | null;
+            /** Session Label */
+            session_label?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Time Status */
+            time_status?: ("exact" | "session" | "time_not_published") | null;
         };
         /** CalendarProviderConfigStatus */
         CalendarProviderConfigStatus: {
@@ -20805,6 +21289,87 @@ export interface components {
             duplicate_provider_event_count: number;
             /** Has Conflicts */
             has_conflicts: boolean;
+        };
+        /** CalendarSyncPreviewItem */
+        CalendarSyncPreviewItem: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "create" | "update" | "delete" | "skip";
+            /** Event Id */
+            event_id: string;
+            /** Matter Code */
+            matter_code: string;
+            /** Matter Title */
+            matter_title: string;
+            /**
+             * Occurs On
+             * Format: date
+             */
+            occurs_on: string;
+            /** Skip Reason */
+            skip_reason?: string | null;
+            /** Source Id */
+            source_id: string;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "matter_hearing" | "matter_deadline" | "matter_task";
+            /** Title */
+            title: string;
+        };
+        /** CalendarSyncPreviewRequest */
+        CalendarSyncPreviewRequest: {
+            /** Event Id */
+            event_id?: string | null;
+            /** From */
+            from?: string | null;
+            /**
+             * Operation
+             * @default upsert
+             * @enum {string}
+             */
+            operation: "upsert" | "delete";
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "outlook" | "google_calendar";
+            /** To */
+            to?: string | null;
+        };
+        /** CalendarSyncPreviewResponse */
+        CalendarSyncPreviewResponse: {
+            /** Approved Scopes */
+            approved_scopes?: string[];
+            /** Connected */
+            connected: boolean;
+            /** Create Count */
+            create_count: number;
+            /** Delete Count */
+            delete_count: number;
+            /** Display Email */
+            display_email?: string | null;
+            /** Items */
+            items?: components["schemas"]["CalendarSyncPreviewItem"][];
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "outlook" | "google_calendar";
+            /**
+             * Requires Confirmation
+             * @default true
+             */
+            requires_confirmation: boolean;
+            /** Skip Count */
+            skip_count: number;
+            /** Summary */
+            summary: string;
+            /** Update Count */
+            update_count: number;
         };
         /** CalendarSyncStatusResponse */
         CalendarSyncStatusResponse: {
@@ -44549,6 +45114,8 @@ export interface components {
             hearing_time?: string | null;
             /** Outcome Note */
             outcome_note?: string | null;
+            /** Responsible Membership Id */
+            responsible_membership_id?: string | null;
             /** Session Label */
             session_label?: string | null;
             /** Status */
@@ -62716,6 +63283,43 @@ export interface operations {
             };
         };
     };
+    get_calendar_availability_route_api_calendar_availability_get: {
+        parameters: {
+            query: {
+                /** @description Optional team member ID to check availability for. */
+                assignee_membership_id?: string | null;
+                /** @description ISO date (yyyy-mm-dd) to check availability for. */
+                date: string;
+                duration_minutes?: number;
+                /** @description Business hours (09:00-19:00) or full day (00:00-23:00). */
+                hours_mode?: "business" | "full";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarAvailabilityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_calendar_connections_api_calendar_connections_get: {
         parameters: {
             query?: never;
@@ -62871,6 +63475,143 @@ export interface operations {
             };
         };
     };
+    get_calendar_daily_briefing_route_api_calendar_daily_briefing_get: {
+        parameters: {
+            query?: {
+                /** @description Optional ISO date (yyyy-mm-dd). Defaults to workspace today. */
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarDailyBriefingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_calendar_date_suggestions_route_api_calendar_date_suggestions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Filter by matter ID. */
+                matter_id?: string | null;
+                /** @description Optional source filter (order, notice, cause_list, email). */
+                source_kind?: ("order" | "notice" | "cause_list" | "email") | null;
+                /** @description Filter by review status. */
+                status?: "review_required" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarDateSuggestionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_calendar_date_suggestion_route_api_calendar_date_suggestions__suggestion_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarDateSuggestionReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarDateSuggestionReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_calendar_date_suggestions_route_api_calendar_date_suggestions_extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarDateSuggestionExtractRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarDateSuggestionExtractResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_email_invitation_candidates_api_calendar_email_invitation_candidates_get: {
         parameters: {
             query?: {
@@ -62975,10 +63716,28 @@ export interface operations {
     list_calendar_events_api_calendar_events_get: {
         parameters: {
             query: {
+                /** @description Filter by assigned team member ID. */
+                assignee_membership_id?: string | null;
+                /** @description Filter by client or matter query. */
+                client_q?: string | null;
+                /** @description Filter by court or forum query. */
+                court_q?: string | null;
+                /** @description Optional display-type filter. */
+                display_types?: ("hearing" | "task_date" | "filing_deadline" | "internal_target" | "renewal" | "client_instruction" | "reminder" | "deadline")[] | null;
                 /** @description Inclusive start date (yyyy-mm-dd). */
                 from: string;
+                /** @description Include completed events in the feed. */
+                include_completed?: boolean;
                 /** @description Filter to a subset of event kinds. Default returns all three (hearing, task, deadline). */
                 kinds?: ("hearing" | "task" | "deadline")[] | null;
+                /** @description Filter by matter ID. */
+                matter_id?: string | null;
+                /** @description Filter by priority. */
+                priority?: string | null;
+                /** @description Optional quick view preset. */
+                quick_view?: ("today" | "upcoming_7" | "upcoming_30" | "overdue" | "completed") | null;
+                /** @description Filter by event status. */
+                status?: string | null;
                 /** @description Inclusive end date (yyyy-mm-dd). */
                 to: string;
             };
@@ -63028,6 +63787,72 @@ export interface operations {
                 };
                 content: {
                     "text/calendar; charset=utf-8": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_calendar_event_route_api_calendar_events__event_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarEventUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarEventDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_calendar_event_detail_route_api_calendar_events__event_id__detail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarEventDetailResponse"];
                 };
             };
             /** @description Validation Error */
@@ -63436,6 +64261,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutlookBulkSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_calendar_sync_route_api_calendar_sync_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarSyncPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarSyncPreviewResponse"];
                 };
             };
             /** @description Validation Error */

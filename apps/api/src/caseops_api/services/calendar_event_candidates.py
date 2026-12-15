@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
@@ -30,6 +31,24 @@ from caseops_api.services.tenant_time import tenant_today
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _candidate_hearing_schedule(
+    starts_at: datetime,
+    company_timezone: str | None,
+) -> tuple[date, str, time | None, str]:
+    aware_start = starts_at if starts_at.tzinfo else starts_at.replace(tzinfo=UTC)
+    tz_name = company_timezone or "Asia/Kolkata"
+    try:
+        tz = ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        tz_name = "Asia/Kolkata"
+        tz = ZoneInfo(tz_name)
+    local_dt = aware_start.astimezone(tz)
+    hearing_on = tenant_today(tz_name, at=aware_start)
+    if local_dt.hour == 0 and local_dt.minute == 0 and local_dt.second == 0:
+        return hearing_on, "time_not_published", None, tz_name
+    return hearing_on, "exact", local_dt.time().replace(second=0, microsecond=0), tz_name
 
 
 def _record(row: CalendarEventCandidate) -> CalendarProviderEventCandidateRecord:
@@ -244,6 +263,16 @@ def review_calendar_event_candidate(
     if row is None:
         raise HTTPException(status_code=404, detail="Calendar candidate not found.")
     if payload.action in {"reject", "ignore"}:
+        for candidate_matter_id in dict.fromkeys(
+            mid
+            for mid in (row.linked_matter_id, row.suggested_matter_id)
+            if mid is not None
+        ):
+            _matter_for_candidate(
+                session,
+                context=context,
+                matter_id=candidate_matter_id,
+            )
         row.status = (
             CalendarEventCandidateStatus.REJECTED
             if payload.action == "reject"
@@ -295,12 +324,20 @@ def review_calendar_event_candidate(
         )
     # The hearing is on the workspace's calendar day of the event, not the UTC
     # day: an event at 01:30 in India starts at 20:00 UTC the day before.
-    starts_at = row.starts_at if row.starts_at.tzinfo else row.starts_at.replace(tzinfo=UTC)
-    hearing_on = tenant_today(context.company.timezone, at=starts_at)
+    hearing_on, time_status, hearing_time, tz_name = _candidate_hearing_schedule(
+        row.starts_at,
+        context.company.timezone,
+    )
     hearing = MatterHearing(
         company_id=matter.company_id,
         matter_id=matter.id,
         hearing_on=hearing_on,
+        time_status=time_status,
+        hearing_time=hearing_time,
+        timezone=tz_name,
+        source="calendar_candidate",
+        source_ref_type="calendar_event_candidate",
+        source_ref_id=row.id,
         forum_name=row.location or matter.court_name or "Provider calendar",
         judge_name=matter.judge_name,
         purpose=row.title[:255],
@@ -308,12 +345,20 @@ def review_calendar_event_candidate(
     )
     session.add(hearing)
     session.flush()
-    matter.next_hearing_on = hearing_on
-    matter.next_hearing_source = MatterNextHearingSource.MANUAL
-    matter.next_hearing_source_ref_type = "calendar_event_candidate"
-    matter.next_hearing_source_ref_id = row.id
-    matter.next_hearing_updated_by_membership_id = context.membership.id
-    matter.next_hearing_updated_at = _now()
+    today_local = tenant_today(tz_name)
+    should_update_next = (
+        payload.force_overwrite_locked
+        or matter.next_hearing_on is None
+        or matter.next_hearing_on < today_local
+        or hearing_on <= matter.next_hearing_on
+    )
+    if should_update_next:
+        matter.next_hearing_on = hearing_on
+        matter.next_hearing_source = MatterNextHearingSource.MANUAL
+        matter.next_hearing_source_ref_type = "calendar_event_candidate"
+        matter.next_hearing_source_ref_id = row.id
+        matter.next_hearing_updated_by_membership_id = context.membership.id
+        matter.next_hearing_updated_at = _now()
     if payload.force_overwrite_locked:
         matter.next_hearing_manual_lock = True
     row.status = CalendarEventCandidateStatus.ACCEPTED

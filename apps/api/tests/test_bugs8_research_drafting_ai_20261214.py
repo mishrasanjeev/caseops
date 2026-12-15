@@ -98,7 +98,7 @@ class _SimpleSchema(BaseModel):
 
 def test_openai_404_raises_typed_error_logs_content_free_and_retries_default_model(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+    live_logs: pytest.LogCaptureFixture,
 ) -> None:
     calls: list[str] = []
 
@@ -152,16 +152,16 @@ def test_openai_404_raises_typed_error_logs_content_free_and_retries_default_mod
     monkeypatch.setattr("caseops_api.services.llm.reserve_paid_ai_call", lambda **kw: object())
     monkeypatch.setattr("caseops_api.services.llm.assert_paid_ai_dispatch", lambda _adm: None)
 
-    with caplog.at_level(logging.WARNING, logger="caseops_api.services.llm"):
+    with live_logs.at_level(logging.WARNING, logger="caseops_api.services.llm"):
         completion = provider.generate([LLMMessage(role="user", content="SECRET_MATTER_TEXT")])
     assert completion.model == "gpt-5.1"
     assert completion.text == "fallback ok"
     assert calls == ["gpt-5-mini", "gpt-5.1"]
-    assert "SECRET_MATTER_TEXT" not in caplog.text
-    assert "SENSITIVE_BODY_SHOULD_NOT_LEAK" not in caplog.text
-    assert "model=gpt-5-mini" in caplog.text
-    assert "status_code=404" in caplog.text
-    assert "error_code=model_not_found" in caplog.text
+    assert "SECRET_MATTER_TEXT" not in live_logs.text
+    assert "SENSITIVE_BODY_SHOULD_NOT_LEAK" not in live_logs.text
+    assert "model=gpt-5-mini" in live_logs.text
+    assert "status_code=404" in live_logs.text
+    assert "error_code=model_not_found" in live_logs.text
 
     calls.clear()
     structured = provider.generate_structured(

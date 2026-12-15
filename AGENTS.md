@@ -4927,3 +4927,14 @@ requirements when using the fallback.
   app-wide capitalization standard; never apply CSS `capitalize` to already
   formatted `codeLabel(...)` outputs or reverse to Title Case against the
   design system and existing test suites.
+- Calendar aggregation must outer-join both `Matter` and `IpDocketRecord` under
+  `visible_matters_filter` / `visible_ip_dockets_filter` without aliasing a
+  table referenced unaliased in a shared filter predicate (which produces a
+  cartesian product returning zero rows when the table is empty). Enforce
+  matter-level access checks across every candidate state transition
+  (`approve`, `reject`, `ignore`), deduplicate auto-synced `"Next hearing"`
+  rows at both write and read layers, parse JSON-encoded `AuditEvent.metadata_json`
+  strings when projecting event histories, require explicit confirmation before
+  external Google/Outlook writes, and run `list-cap-audit`, `stored-href-audit`
+  (`internalAppHref`), `e2e-run-only-bodies`, and `wave1-waterfalls` (`<= 2`
+  concurrent mount reads) before opening a PR.

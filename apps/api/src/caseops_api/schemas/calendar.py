@@ -119,6 +119,24 @@ class CalendarEventRecord(BaseModel):
     time_status: Literal["exact", "session", "time_not_published"] | None = None
     session_label: str | None = None
     timezone: str | None = None
+    case_number: str | None = None
+    client_name: str | None = None
+    owner_membership_id: str | None = None
+    owner_name: str | None = None
+    assignee_membership_id: str | None = None
+    assignee_name: str | None = None
+    priority: str | None = None
+    reminder_summary: str | None = None
+    source_type: str | None = None
+    source_id: str | None = None
+    source_label: str | None = None
+    source_document_id: str | None = None
+    source_page: int | None = None
+    source_excerpt: str | None = None
+    is_overdue: bool = False
+    is_completed: bool = False
+    can_edit: bool = True
+    external_sync_status: str | None = None
 
 
 class CalendarEventListResponse(BaseModel):
@@ -633,3 +651,209 @@ class NotificationRuleListResponse(BaseModel):
         "wtd_5_3_foundation_available"
     )
     rules: list[NotificationRuleRecord]
+
+
+CalendarQuickViewLiteral = Literal[
+    "today",
+    "upcoming_7",
+    "upcoming_30",
+    "overdue",
+    "completed",
+]
+CalendarDateSuggestionSourceLiteral = Literal[
+    "order",
+    "notice",
+    "cause_list",
+    "email",
+]
+CalendarDateSuggestionStatusLiteral = Literal[
+    "review_required",
+    "confirmed",
+    "rejected",
+]
+
+
+class CalendarEventHistoryEntry(BaseModel):
+    id: str
+    occurred_at: datetime
+    action: str
+    action_label: str
+    actor_name: str | None = None
+    summary: str
+    details: dict[str, str | None] = Field(default_factory=dict)
+
+
+class CalendarAssignableMember(BaseModel):
+    membership_id: str
+    full_name: str
+    email: str | None = None
+    role: str
+
+
+class CalendarEventExternalSyncInfo(BaseModel):
+    provider: CalendarProviderLiteral
+    connection_id: str
+    display_email: str | None = None
+    sync_status: CalendarEventSyncStatusLiteral | Literal["not_synced"]
+    provider_event_id: str | None = None
+    last_synced_at: datetime | None = None
+    approved_scopes: list[str] = Field(default_factory=list)
+
+
+class CalendarEventReminderInfo(BaseModel):
+    channel: str
+    status: str
+    scheduled_for: datetime | None = None
+    offset_label: str | None = None
+
+
+class CalendarEventDetailResponse(BaseModel):
+    event: CalendarEventRecord
+    notes: str | None = None
+    location_text: str | None = None
+    meeting_url: str | None = None
+    judge_name: str | None = None
+    matter_url: str
+    source_url: str
+    source_document_url: str | None = None
+    reminders: list[CalendarEventReminderInfo] = Field(default_factory=list)
+    history: list[CalendarEventHistoryEntry] = Field(default_factory=list)
+    assignable_members: list[CalendarAssignableMember] = Field(default_factory=list)
+    external_syncs: list[CalendarEventExternalSyncInfo] = Field(default_factory=list)
+
+
+class CalendarEventUpdateRequest(BaseModel):
+    occurs_on: date | None = None
+    hearing_time: time | None = None
+    time_status: Literal["exact", "session", "time_not_published"] | None = None
+    session_label: str | None = Field(default=None, max_length=80)
+    assignee_membership_id: str | None = Field(default=None, max_length=36)
+    clear_assignee: bool = False
+    status: str | None = Field(default=None, max_length=32)
+    priority: Literal["low", "medium", "high", "urgent"] | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class CalendarDateSuggestionRecord(BaseModel):
+    id: str
+    source_kind: CalendarDateSuggestionSourceLiteral
+    status: CalendarDateSuggestionStatusLiteral = "review_required"
+    suggested_title: str = Field(min_length=1, max_length=400)
+    suggested_date: date
+    suggested_event_kind: CalendarEventKind
+    suggested_display_type: CalendarEventDisplayType
+    matter_id: str
+    matter_code: str
+    matter_title: str
+    source_label: str
+    source_passage: str | None = None
+    source_page: int | None = None
+    source_document_id: str | None = None
+    source_url: str
+    confidence_label: str = "medium"
+    created_at: datetime | None = None
+
+
+class CalendarDateSuggestionListResponse(BaseModel):
+    suggestions: list[CalendarDateSuggestionRecord]
+    review_required_count: int = Field(ge=0)
+    by_source: dict[str, int] = Field(default_factory=dict)
+
+
+class CalendarDateSuggestionExtractRequest(BaseModel):
+    matter_id: str | None = Field(default=None, min_length=1, max_length=36)
+    limit: int = Field(default=50, ge=1, le=200)
+
+
+class CalendarDateSuggestionExtractResponse(BaseModel):
+    examined_count: int = Field(ge=0)
+    review_required_count: int = Field(ge=0)
+    suggestions: list[CalendarDateSuggestionRecord]
+
+
+class CalendarDateSuggestionReviewRequest(BaseModel):
+    action: Literal["confirm", "reject"]
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    occurs_on: date | None = None
+    event_kind: CalendarEventKind | None = None
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class CalendarDateSuggestionReviewResponse(BaseModel):
+    suggestion: CalendarDateSuggestionRecord
+    created_event_id: str | None = None
+
+
+class CalendarDailyBriefingResponse(BaseModel):
+    briefing_date: date
+    timezone: str
+    today_count: int = Field(ge=0)
+    overdue_count: int = Field(ge=0)
+    upcoming_7_days_count: int = Field(ge=0)
+    upcoming_30_days_count: int = Field(ge=0)
+    review_required_suggestions_count: int = Field(ge=0)
+    active_reminder_rules_count: int = Field(ge=0)
+    queued_reminders_count: int = Field(ge=0)
+    highlights: list[str] = Field(default_factory=list)
+    today_events: list[CalendarEventRecord] = Field(default_factory=list)
+    overdue_events: list[CalendarEventRecord] = Field(default_factory=list)
+
+
+class CalendarAvailabilitySlot(BaseModel):
+    start_time: str
+    end_time: str
+    duration_minutes: int = Field(ge=15)
+    status: Literal["free", "busy"]
+    busy_titles: list[str] = Field(default_factory=list)
+
+
+class CalendarAvailabilityResponse(BaseModel):
+    target_date: date = Field(alias="date")
+    timezone: str
+    hours_mode: Literal["business", "full"] = "business"
+    duration_minutes: int = Field(ge=15, le=240)
+    assignee_membership_id: str | None = None
+    assignee_name: str | None = None
+    external_busy_checked: bool = False
+    external_busy_note: str
+    busy_events: list[CalendarEventRecord] = Field(default_factory=list)
+    suggested_free_slots: list[CalendarAvailabilitySlot] = Field(default_factory=list)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class CalendarSyncPreviewRequest(BaseModel):
+    provider: CalendarProviderLiteral
+    range_from: date | None = Field(default=None, alias="from")
+    range_to: date | None = Field(default=None, alias="to")
+    event_id: str | None = Field(default=None, max_length=120)
+    operation: Literal["upsert", "delete"] = "upsert"
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class CalendarSyncPreviewItem(BaseModel):
+    event_id: str
+    source_type: CalendarSyncSourceTypeLiteral
+    source_id: str
+    title: str
+    occurs_on: date
+    matter_code: str
+    matter_title: str
+    action: Literal["create", "update", "delete", "skip"]
+    skip_reason: str | None = None
+
+
+class CalendarSyncPreviewResponse(BaseModel):
+    provider: CalendarProviderLiteral
+    connected: bool
+    display_email: str | None = None
+    approved_scopes: list[str] = Field(default_factory=list)
+    create_count: int = Field(ge=0)
+    update_count: int = Field(ge=0)
+    delete_count: int = Field(ge=0)
+    skip_count: int = Field(ge=0)
+    items: list[CalendarSyncPreviewItem] = Field(default_factory=list)
+    requires_confirmation: bool = True
+    summary: str

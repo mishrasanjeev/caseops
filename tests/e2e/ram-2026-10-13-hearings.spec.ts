@@ -292,10 +292,14 @@ test.describe.serial("October 13 court Calendar acceptance", () => {
         const source = expectedHearings.get(selected!.id)!;
         const matter = matters.find(row => row.id === source.matter_id)!;
         await trigger.click();
+        await dialog.getByTestId(`calendar-event-${selected!.id}`).click();
+        const sidePanel = page.getByTestId("calendar-event-side-panel");
+        await expect(sidePanel).toBeVisible();
+        await expect(sidePanel).toContainText(source.purpose);
         const workspaceResponse = page.waitForResponse(response =>
           new URL(response.url()).pathname === `/api/matters/${matter.id}/workspace`
           && response.request().method() === "GET");
-        await dialog.getByTestId(`calendar-event-${selected!.id}`).click();
+        await sidePanel.getByTestId("calendar-event-open-source").click();
         const loaded = await workspaceResponse;
         await status(loaded, 200);
         const workspace = await loaded.json() as { matter: Matter; hearings: HearingSource[] };
@@ -338,13 +342,34 @@ test.describe.serial("October 13 court Calendar acceptance", () => {
           session_label: source.session_label, timezone: source.timezone,
         });
       }
+      const businessSlotDomOrder = (dayEvents: Event[]): string[] => {
+        const untimed: Event[] = [];
+        const byHour = new Map<number, Event[]>();
+        for (const ev of dayEvents) {
+          const match = ev.time_status === "exact" && ev.hearing_time ? /^(\d{2}):/.exec(ev.hearing_time) : null;
+          const hr = match ? Number(match[1]) : null;
+          if (hr !== null && hr >= 9 && hr <= 19) {
+            const list = byHour.get(hr) ?? [];
+            list.push(ev);
+            byHour.set(hr, list);
+          } else {
+            untimed.push(ev);
+          }
+        }
+        const ordered: Event[] = [...untimed];
+        for (let hr = 9; hr <= 19; hr += 1) {
+          ordered.push(...(byHour.get(hr) ?? []));
+        }
+        return ordered.map(ev => `calendar-event-${ev.id}`);
+      };
       for (const date of [...dates, sessionDate]) {
         const expected = viewEvents.filter(event => event.occurs_on === date);
+        const expectedDomIds = businessSlotDomOrder(expected);
         const dayPane = await selectDay(page, date);
         await expect(dayPane.locator('[data-testid^="calendar-event-"]')).toHaveCount(expected.length);
         expect(await dayPane.locator('[data-testid^="calendar-event-"]').evaluateAll(nodes =>
           nodes.map(node => node.getAttribute("data-testid"))))
-          .toEqual(expected.map(event => `calendar-event-${event.id}`));
+          .toEqual(expectedDomIds);
         for (const event of expected.filter(event => expectedHearings.has(event.id))) {
           const source = expectedHearings.get(event.id)!;
           const matter = matters.find(matter => matter.id === source.matter_id)!;
@@ -368,7 +393,7 @@ test.describe.serial("October 13 court Calendar acceptance", () => {
         await expect(weekDay.locator('[data-testid^="calendar-event-"]')).toHaveCount(expected.length);
         expect(await weekDay.locator('[data-testid^="calendar-event-"]').evaluateAll(nodes =>
           nodes.map(node => node.getAttribute("data-testid"))))
-          .toEqual(expected.map(event => `calendar-event-${event.id}`));
+          .toEqual(expectedDomIds);
         for (const event of expected.filter(event => expectedHearings.has(event.id))) {
           const source = expectedHearings.get(event.id)!;
           const matter = matters.find(matter => matter.id === source.matter_id)!;

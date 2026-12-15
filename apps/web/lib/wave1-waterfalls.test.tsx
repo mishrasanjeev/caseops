@@ -72,6 +72,7 @@ const mocks = vi.hoisted(() => ({
   listCalendarConnections: vi.fn(),
   fetchGmailMailboxStatus: vi.fn(),
   listEmailInvitationCandidates: vi.fn(),
+  listCalendarDateSuggestions: vi.fn(),
   getTenantAIPolicy: vi.fn(),
   getAITokenGovernance: vi.fn(),
   listMatterEthicalWalls: vi.fn(),
@@ -163,6 +164,8 @@ vi.mock("@/lib/api/endpoints", async (importOriginal) => ({
   fetchGmailMailboxStatus: (...args: unknown[]) => mocks.fetchGmailMailboxStatus(...args),
   listEmailInvitationCandidates: (...args: unknown[]) =>
     mocks.listEmailInvitationCandidates(...args),
+  listCalendarDateSuggestions: (...args: unknown[]) =>
+    mocks.listCalendarDateSuggestions(...args),
   getTenantAIPolicy: (...args: unknown[]) => mocks.getTenantAIPolicy(...args),
   getAITokenGovernance: (...args: unknown[]) => mocks.getAITokenGovernance(...args),
 }));
@@ -429,6 +432,10 @@ describe("Wave 1 Track 4 — frontend waterfalls, mount bursts, debouncing & cac
     mocks.listEmailInvitationCandidates.mockResolvedValue({
       candidates: [],
       total: 0,
+    });
+    mocks.listCalendarDateSuggestions.mockResolvedValue({
+      suggestions: [],
+      review_required_count: 0,
     });
     mocks.getTenantAIPolicy.mockResolvedValue({
       predictive_bench_strategy_enabled: false,
@@ -810,10 +817,13 @@ describe("Wave 1 Track 4 — frontend waterfalls, mount bursts, debouncing & cac
     mocks.listEmailInvitationCandidates.mockImplementation(
       trackCalendar({ candidates: [], total: 0 }),
     );
+    mocks.listCalendarDateSuggestions.mockImplementation(
+      trackCalendar({ suggestions: [], review_required_count: 0 }),
+    );
 
     const calView = render(wrap(<CalendarPage />));
     await waitFor(() =>
-      expect(mocks.listEmailInvitationCandidates).toHaveBeenCalledTimes(1),
+      expect(mocks.listCalendarDateSuggestions).toHaveBeenCalledTimes(1),
     );
     expect(peakCalendar).toBeLessThanOrEqual(2);
     calView.unmount();

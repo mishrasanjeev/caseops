@@ -484,6 +484,10 @@ test("IPLF-023B legal deadline remains explicit, immutable, and usable at 360px"
     expect(operationalBypass.status(), JSON.stringify(operationalBypassBody)).toBe(409);
     expect(operationalBypassBody.code).toBe("ip_deadline_workflow_required");
     await targetLink.click();
+    const sidePanel = page.getByTestId("calendar-event-side-panel");
+    await expect(sidePanel).toBeVisible();
+    await expect(sidePanel).toContainText("Respond to examination report");
+    await sidePanel.getByTestId("calendar-event-open-source").click();
     await expect(page).toHaveURL(new RegExp(`/app/ip\\?docket=${seeded.docketId}$`));
     await expect(page.getByRole("heading", { name: "DEADLINE FLOW mark" })).toBeVisible();
     await page.getByRole("tab", { name: "Hearings and deadlines" }).click();
