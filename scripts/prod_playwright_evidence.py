@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 907, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 890, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 910, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 893, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
