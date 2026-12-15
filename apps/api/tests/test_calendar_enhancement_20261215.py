@@ -355,6 +355,76 @@ def test_duplicate_next_hearing_and_compliance_task_deadline_deduplication(
     assert summary.status_code == 200
     assert summary.json()["total"] == len(events)
 
+    # Historical live-prod reproduction (AGR-2640-2025 on 2026-12-03): two persisted
+    # untimed "Next hearing" rows where one came from case_tracking and one from manual
+    # next-hearing materialization must collapse to 1 in both events and summary, while
+    # an explicit custom-purpose or timed hearing on the same date stays visible.
+    hist_day = target_day + timedelta(days=2)
+    with get_session_factory()() as session:
+        session.add_all(
+            [
+                MatterHearing(
+                    company_id=company_id,
+                    matter_id=matter_id,
+                    hearing_on=hist_day,
+                    time_status="time_not_published",
+                    hearing_time=None,
+                    timezone="Asia/Kolkata",
+                    source="case_tracking",
+                    forum_name="District Court Agra",
+                    judge_name="Sushri Divya Chaudhary",
+                    purpose="Next hearing",
+                    status=MatterHearingStatus.SCHEDULED,
+                ),
+                MatterHearing(
+                    company_id=company_id,
+                    matter_id=matter_id,
+                    hearing_on=hist_day,
+                    time_status="time_not_published",
+                    hearing_time=None,
+                    timezone="Asia/Kolkata",
+                    source="manual",
+                    forum_name="District Court Agra",
+                    judge_name="Sushri Divya Chaudhary",
+                    purpose="Next hearing",
+                    status=MatterHearingStatus.SCHEDULED,
+                ),
+                MatterHearing(
+                    company_id=company_id,
+                    matter_id=matter_id,
+                    hearing_on=hist_day,
+                    time_status="exact",
+                    hearing_time=time(10, 30),
+                    timezone="Asia/Kolkata",
+                    source="manual",
+                    forum_name="District Court Agra",
+                    judge_name="Sushri Divya Chaudhary",
+                    purpose="Arguments on interim application",
+                    status=MatterHearingStatus.SCHEDULED,
+                ),
+            ]
+        )
+        session.commit()
+
+    hist_resp = client.get(
+        "/api/calendar/events",
+        headers=headers,
+        params={"from": hist_day.isoformat(), "to": hist_day.isoformat()},
+    )
+    assert hist_resp.status_code == 200, hist_resp.text
+    hist_events = hist_resp.json()["events"]
+    assert sorted(e["title"] for e in hist_events) == [
+        "Arguments on interim application",
+        "Next hearing",
+    ]
+    hist_summary = client.get(
+        "/api/calendar/summary",
+        headers=headers,
+        params={"from": hist_day.isoformat(), "to": hist_day.isoformat()},
+    )
+    assert hist_summary.status_code == 200
+    assert hist_summary.json()["total"] == 2
+
 
 def test_ip_docket_work_client_instructions_and_company_notices_feed_calendar(
     client: TestClient,

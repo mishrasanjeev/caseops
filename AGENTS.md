@@ -4932,9 +4932,16 @@ requirements when using the fallback.
   table referenced unaliased in a shared filter predicate (which produces a
   cartesian product returning zero rows when the table is empty). Enforce
   matter-level access checks across every candidate state transition
-  (`approve`, `reject`, `ignore`), deduplicate auto-synced `"Next hearing"`
-  rows at both write and read layers, parse JSON-encoded `AuditEvent.metadata_json`
-  strings when projecting event histories, require explicit confirmation before
-  external Google/Outlook writes, and run `list-cap-audit`, `stored-href-audit`
-  (`internalAppHref`), `e2e-run-only-bodies`, and `wave1-waterfalls` (`<= 2`
-  concurrent mount reads) before opening a PR.
+  (`approve`, `reject`, `ignore`), deduplicate untimed generic `"Next hearing"`
+  rows at both write and read layers across ALL sources (including historical
+  `case_tracking` + `manual` pairs — never exclude `source == "manual"` or rely
+  solely on write-side fixtures without reproducing actual persisted rows),
+  parse JSON-encoded `AuditEvent.metadata_json` strings when projecting event
+  histories, require explicit confirmation before external Google/Outlook
+  writes, use `uuid4().hex` (never literal strings) for synthetic `*_key` test
+  fixtures so gitleaks does not trip, use `live_logs` instead of raw `caplog`
+  for log-capture tests in shards containing Alembic migrations, and run
+  `list-cap-audit`, `stored-href-audit` (`internalAppHref`), `icon-only-controls`
+  (`<Tooltip>` around icon-only closers), `e2e-run-only-bodies`,
+  `wave1-waterfalls` (`<= 2` concurrent mount reads), `test_route_coverage_matrix`,
+  and `test_api_ui_caller_inventory` before opening a PR.
