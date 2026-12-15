@@ -2,7 +2,8 @@
 
 Reconciled before implementation: target-state specification covering `CAL-01`–`CAL-07`
 on `/app/calendar/` (`sha256=d88a6edd48e9301bae5945ef95a49a40ea5982c0485a7c1dcbef3088e5fc3eab`).
-Branch `feat/calendar-enhancement-20261215`. Analysis:
+Merged PRs: **#800** (`c74dc899ab4b127a8ce3208b8fc969fac11cc30d`, 61/61 CI checks green)
+and **#801** (`07e7bfa0b1cd5e8d66fbdab59bd1ce40b9a9d70b`, 54/54 CI checks green). Analysis:
 `docs/BUG_REOPEN_LEARNINGS_2026-12-15_CALENDAR_ENHANCEMENT.md`; summary workbook:
 `outputs/CaseOps_Calendar_Enhancement_Summary_2026-12-15.xlsx`; Playwright E2E:
 `tests/e2e/calendar-enhancement-2026-12-15.spec.ts` (2 desktop/mobile tests registered
@@ -19,19 +20,23 @@ across all 5 evidence/inventory guards).
     mandatory pre-write confirmation preview before Google/Outlook create/edit/cancel.
   - **8 Real Software Defects uncovered & fixed**: `BUG-CAL-1` (authorization bypass on
     candidate reject/ignore), `BUG-CAL-2` & `BUG-CAL-3` (duplicate `"Next hearing"` rows
-    reproduced live on prod `AGR-2640-2025` + compliance/proceeding task+deadline dupes),
-    `BUG-CAL-4` (IP renewals misclassified as `legal_deadline`), `BUG-CAL-5` (`INNER JOIN
-    Matter` silently dropping IP-docket-only hearings/tasks/deadlines), `BUG-CAL-6`
-    (unprojected `IpRenewalTerm`, `IpClientInstruction`, and standalone `CompanyNotice`
-    omitted from Calendar), `BUG-CAL-7a/7b` (hearing reassignment + time/date preservation),
-    and `BUG-CAL-8` (hearing creation/adjournment & before/after date/assignee audit trail).
+    reproduced live on prod `AGR-2640-2025` across `case_tracking` + `manual` sources,
+    plus compliance/proceeding task+deadline dupes), `BUG-CAL-4` (IP renewals misclassified
+    as `legal_deadline`), `BUG-CAL-5` (`INNER JOIN Matter` silently dropping IP-docket-only
+    hearings/tasks/deadlines), `BUG-CAL-6` (unprojected `IpRenewalTerm`,
+    `IpClientInstruction`, and standalone `CompanyNotice` omitted from Calendar),
+    `BUG-CAL-7a/7b` (hearing reassignment + time/date preservation), and `BUG-CAL-8`
+    (hearing creation/adjournment & before/after date/assignee audit trail).
   - **External dependencies honestly retained**: Live prod Outlook OAuth credentials
     (`OUTLOOK_CLIENT_ID`, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_REDIRECT_URI`) are not yet
     configured on the server (Google Calendar OAuth IS configured); live external
     free/busy overlay requires read-calendar provider scopes (availability transparently
     discloses `external_busy_checked: false`).
-- **Production verdict**: **Pending local Playwright E2E, PR merge, production deployment,
-  and live `https://caseops.ai` verification**.
+- **Production deployment & live verification (`https://caseops.ai` / `https://api.caseops.ai`, `test-legal`)**:
+  - **Deployed live**: PR #800 deployed via `scripts/deploy-prod.sh c74dc899` (`caseops-api-00575-rmq` / `caseops-web-00551-rnd`); PR #801 (`07e7bfa0`, cross-source persisted `"Next hearing"` read dedupe) is live in serving release **`8a3c6bd06b5f665c08b3f379802e623d26baebd9`** (`caseops-api-00576-lnj` / `caseops-web-00552-r9z`).
+  - **Live API dedup & endpoint proof (`8a3c6bd0`)**: `AGR-2640-2025` (`2026-12-03`) confirmed deduplicated from 2 rows to **1** (`open events=1`, `summary total=1`, `parity=True`); full-year 2026 audit across all **103** events on `test-legal` confirmed **0** duplicate `(matter, date, kind, title, time)` groups; `/api/calendar/daily-briefing`, `/api/calendar/availability`, `/api/calendar/date-suggestions` (23 live suggestions surfaced), and `/api/calendar/connections` (honestly reporting Outlook `provider_available: false`) all verified `200 OK`.
+  - **Playwright E2E proof**: **15/15 PASS** locally against built app + 4/4 hosted CI Playwright shards (`app-chromium-1..3` + `app-mobile`); **2/2 PASS** live against `https://caseops.ai` (`calendar-enhancement-2026-12-15.spec.ts`, desktop 1440×900 + mobile 393×851) on both `c74dc899` (54.1s) and `8a3c6bd0` (53.4s).
+- **Production verdict**: **DELIVERED & VERIFIED LIVE on `https://caseops.ai` (`8a3c6bd0` — `caseops-api-00576-lnj` / `caseops-web-00552-r9z`)**, with Outlook OAuth server credentials and read-calendar free/busy scopes retained transparently as external dependencies.
 
 ## December 14 - workbook "CaseOps_BugsRam" (Ram, test-legal, 7 rows)
 
