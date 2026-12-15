@@ -397,13 +397,10 @@ def _auto_hearing_dedupe_key(
     detail: str | None,
     status: str | None,
     hearing_time: object | None,
-    source: str | None,
+    source: str | None = None,
 ) -> tuple[str, date, str, str, str] | None:
-    if (
-        title == "Next hearing"
-        and hearing_time is None
-        and (source or "manual") != "manual"
-    ):
+    del source
+    if title == "Next hearing" and hearing_time is None:
         return (
             matter_id,
             occurs_on,
