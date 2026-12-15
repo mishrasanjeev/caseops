@@ -8,6 +8,7 @@ only after a tenant user explicitly approves a candidate.
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import html
 import json
@@ -1811,10 +1812,8 @@ def _scan_ephemeral_mailbox_bytes(content: bytes, *, filename: str) -> None:
         reject_if_infected(tmp_path, filename=filename)
     finally:
         if tmp_path:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
-            except OSError:
-                pass
 
 
 def preview_message_import(

@@ -1384,7 +1384,7 @@ export async function searchAuthorities(input: {
     };
   }> {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 20_000);
+    const timeout = window.setTimeout(() => controller.abort(), 35_000);
     try {
       return await apiRequest("/api/authorities/search", {
         method: "POST",

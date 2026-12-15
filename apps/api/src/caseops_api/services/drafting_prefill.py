@@ -1057,14 +1057,14 @@ def _infer_field_value(
             cleaned_num = str(raw_val).strip()
             if cleaned_num:
                 try:
-                    parsed_num = float(cleaned_num)
-                    if math.isfinite(parsed_num):
-                        return (
-                            int(parsed_num) if parsed_num.is_integer() else parsed_num,
-                            f"extraction.{name}",
-                        )
+                    parsed_num: float | None = float(cleaned_num)
                 except ValueError:
-                    pass
+                    parsed_num = None
+                if parsed_num is not None and math.isfinite(parsed_num):
+                    return (
+                        int(parsed_num) if parsed_num.is_integer() else parsed_num,
+                        f"extraction.{name}",
+                    )
         elif kind in {"string", "text"}:
             return raw_val, f"extraction.{name}"
 
