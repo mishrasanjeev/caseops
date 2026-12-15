@@ -33,9 +33,7 @@ evidence/inventory guards).
     enforced)**: `BUG-006` (retained CaseOps's 98.6% Smart Sentence case
     standard per `display-labels.ts:sentenceCase()` and cleaned uncontested
     Title-Case outliers and conflicting Tailwind `capitalize` classes).
-- **Production verdict**: **Pending local Playwright E2E, PR merge, production
-  deployment, and live `https://caseops.ai` verification** (updated once live
-  release SHA is verified).
+- **Production verdict**: **Live Production Verified on `6c3a1b5` (`caseops-api-00573-x7w` / `caseops-web-00549-2zk`)** — PR #797 passed 58/58 hosted CI checks (all 8 API shards, 16 Postgres shards, all 4 Playwright app suites = 997 E2E tests), merged at `a79c91b`, deployed cleanly at `6c3a1b5` (`https://caseops.ai/api/release-identity` + `https://api.caseops.ai/api/health` = `{"status":"ok"}`), and `tests/e2e/bugsram-2026-12-14.spec.ts` passed **3/3 desktop (0 retries)** live against `https://caseops.ai` as `test-legal` / `ram@testfirm.com` (including live verification that attachment `e201ae10-8627-42a6-a376-d9b63c2454ab` on matter `56264441-dd0d-48e6-9c57-691892c63912` now renders inside `Outside Counsel submissions`). Note: `BUG-003` code matching & empty-state clarity are verified live; bulk judgment ingestion for the 17 un-ingested High Courts remains a separate S3 corpus data-ingestion job (zero fabricated counts).
 
 ## December 10 - workbook "Caseops Bugs (6)" (115 rows) + Outside Counsel, Team Management & Shepard's Enhancement Specs
 
