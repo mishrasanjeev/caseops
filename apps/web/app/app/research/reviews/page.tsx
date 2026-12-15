@@ -589,9 +589,14 @@ function SourceSelection({
   );
 }
 
+const TERMINAL_PROGRESS_MESSAGES = new Set(["abstained", "failed", "completed"]);
+
 function reviewProgressLabel(review: IntelligentReview, progressPct: number): string {
   const custom = review.progress_message?.trim();
-  if (custom) return custom;
+  const isActive = review.state === "queued" || review.state === "running";
+  if (custom && !(isActive && TERMINAL_PROGRESS_MESSAGES.has(custom.toLowerCase()))) {
+    return custom;
+  }
   if (review.state === "queued") {
     return "Queued — waiting to verify frozen sources…";
   }

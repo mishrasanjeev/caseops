@@ -480,6 +480,7 @@ test("IPLF-063B production proves the exact UJ-18 release", async ({
       ...abstained,
       state: "running",
       progress: 35,
+      progress_message: null,
       error_code: null,
       abstention_reason: null,
       updated_at: new Date(Date.parse(abstained.updated_at) - 1_000).toISOString(),

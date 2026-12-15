@@ -639,4 +639,23 @@ describe("IntelligentReviewsPage", () => {
     expect(detail.getByTestId("intelligent-review-progress-pct")).toHaveTextContent("62%");
     expect(detail.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "62");
   });
+
+  it("ignores terminal progress_message strings when a review is running", async () => {
+    const runningWithStaleTerminalMessage = reviewFixture({
+      state: "running",
+      progress: 35,
+      progress_message: "Abstained",
+      supporting_authorities: [],
+      contrary_authorities: [],
+    });
+    mocks.listReviews.mockResolvedValue({ reviews: [runningWithStaleTerminalMessage] });
+    mocks.getReview.mockResolvedValue(runningWithStaleTerminalMessage);
+
+    renderPage();
+
+    const detail = within(await screen.findByTestId("intelligent-review-detail"));
+    expect(detail.getByTestId("intelligent-review-progress-message")).toHaveTextContent(
+      /Verifying frozen sources and generating the review/,
+    );
+  });
 });
