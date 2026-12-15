@@ -1,0 +1,137 @@
+name: Deploy production (Cloud Run)
+
+# Canonical GitHub Actions runner for scripts/deploy-prod.sh using keyless
+# Google Cloud Workload Identity Federation (OIDC).
+#
+# Security boundaries:
+#   - Triggered ONLY by explicit workflow_dispatch (never PRs or arbitrary pushes).
+#   - Fails closed before GCP authentication unless running on refs/heads/main
+#     and HEAD == origin/main == inputs.expected_sha (exact 40-hex commit).
+#   - GCP WIF provider attribute-condition restricts impersonation exclusively
+#     to mishrasanjeev/caseops, refs/heads/main, and this exact workflow file.
+#   - Serialized via concurrency.cancel-in-progress=false so an active
+#     production migration/rollout is never interrupted mid-flight.
+#   - cache-mode: none prevents reading or writing GitHub Actions caches during
+#     a production deployment.
+#
+# One-time setup: run `bash scripts/setup-github-wif-deploy.sh` once in Cloud Shell.
+# See docs/runbooks/github-actions-prod-deploy.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Exact 40-character canonical main commit SHA to deploy"
+        required: true
+        type: string
+      private_projection_scheduler_hold:
+        description: "Keep private projection scheduler paused until prod-verify passes (default true)"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# Service-enforced scoped cache tokens: production deploy may neither restore nor save.
+cache-mode: none
+
+jobs:
+  deploy-production:
+    name: Deploy production release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write
+      actions: write
+    steps:
+      - name: Check out canonical main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify canonical main branch, exact expected SHA, and WIF config
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_DEPLOY_SERVICE_ACCOUNT: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "::error::Production deployment may run only on refs/heads/main (got ${GITHUB_REF})."
+            exit 1
+          fi
+          current_branch="$(git symbolic-ref --quiet --short HEAD || true)"
+          if [[ "${current_branch}" != "main" ]]; then
+            echo "::error::Checked-out branch must be local main (got ${current_branch:-detached})."
+            exit 1
+          fi
+          if [[ ! "${EXPECTED_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::expected_sha must be a lowercase 40-character hexadecimal git commit SHA."
+            exit 1
+          fi
+          git fetch --quiet origin main
+          head_sha="$(git rev-parse HEAD)"
+          origin_main_sha="$(git rev-parse refs/remotes/origin/main)"
+          if [[ "${head_sha}" != "${EXPECTED_SHA}" || "${origin_main_sha}" != "${EXPECTED_SHA}" ]]; then
+            echo "::error::Refusing deploy: HEAD (${head_sha}) and origin/main (${origin_main_sha}) must both equal expected_sha (${EXPECTED_SHA})."
+            exit 1
+          fi
+          if [[ -z "${GCP_WORKLOAD_IDENTITY_PROVIDER}" || -z "${GCP_DEPLOY_SERVICE_ACCOUNT}" ]]; then
+            echo "::error::Missing GCP WIF deploy secrets (GCP_WORKLOAD_IDENTITY_PROVIDER and/or GCP_DEPLOY_SERVICE_ACCOUNT)."
+            echo "Run 'bash scripts/setup-github-wif-deploy.sh' once in Google Cloud Shell (see docs/runbooks/github-actions-prod-deploy.md)."
+            exit 1
+          fi
+          node --version
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13.14"
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        id: gcp_auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: perfect-period-305406
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f
+        with:
+          version: "568.0.0"
+          project_id: perfect-period-305406
+
+      - name: Verify GCP and GitHub CLI authentication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          project_id="$(gcloud config get-value project --quiet)"
+          if [[ "${project_id}" != "perfect-period-305406" ]]; then
+            echo "::error::Unexpected active GCP project: ${project_id}"
+            exit 1
+          fi
+          gcloud auth list --filter=status:ACTIVE --format="value(account)" --quiet
+          repo_name="$(gh api repos/mishrasanjeev/caseops --jq '.full_name')"
+          if [[ "${repo_name}" != "mishrasanjeev/caseops" ]]; then
+            echo "::error::Unexpected GitHub repository access: ${repo_name}"
+            exit 1
+          fi
+
+      - name: Run canonical production deployment
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD: ${{ inputs.private_projection_scheduler_hold }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/deploy-prod.sh "${EXPECTED_SHA}"
