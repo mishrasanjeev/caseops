@@ -116,6 +116,8 @@ export default defineConfig({
     /bugsram-2026-12-14\.spec\.ts$/,
     // Bugs (8) workbooks (Uday & Aishwarya 2026-12-14): core workflows, global DD-MM-YYYY dates, drafting, multilingual research, and legacy parity.
     /bugs8-2026-12-14-[a-z0-9-]+\.spec\.ts$/,
+    // Calendar Enhancement (15 Dec 2026): Agenda view, time slots, quick filters/views, side panel, date suggestions, daily briefing, availability, history.
+    /calendar-enhancement-2026-12-15\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

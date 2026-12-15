@@ -8,7 +8,7 @@ the cockpit calendar grid renders directly.
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
@@ -16,19 +16,33 @@ from fastapi.responses import Response
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.api.oauth_browser import OAuthCallbackRoute, complete_browser_oauth, oauth_callback
 from caseops_api.schemas.calendar import (
+    CalendarAvailabilityResponse,
     CalendarConnectionCallbackResponse,
     CalendarConnectionListResponse,
     CalendarConnectionRecord,
     CalendarConnectionStartResponse,
+    CalendarDailyBriefingResponse,
+    CalendarDateSuggestionExtractRequest,
+    CalendarDateSuggestionExtractResponse,
+    CalendarDateSuggestionListResponse,
+    CalendarDateSuggestionReviewRequest,
+    CalendarDateSuggestionReviewResponse,
+    CalendarDateSuggestionSourceLiteral,
+    CalendarEventDetailResponse,
+    CalendarEventDisplayType,
     CalendarEventKind,
     CalendarEventListResponse,
     CalendarEventSyncResponse,
+    CalendarEventUpdateRequest,
     CalendarProviderEventCandidateCreateRequest,
     CalendarProviderEventCandidateListResponse,
     CalendarProviderEventCandidateRecord,
     CalendarProviderEventCandidateReviewRequest,
     CalendarProviderEventCandidateReviewResponse,
+    CalendarQuickViewLiteral,
     CalendarSummaryResponse,
+    CalendarSyncPreviewRequest,
+    CalendarSyncPreviewResponse,
     CalendarSyncStatusResponse,
     EmailInvitationCandidateExtractRequest,
     EmailInvitationCandidateExtractResponse,
@@ -42,6 +56,16 @@ from caseops_api.services.calendar import (
     aggregate_calendar_events,
     render_events_as_ical,
     summarize_calendar_days,
+)
+from caseops_api.services.calendar_enhanced import (
+    extract_calendar_date_suggestions,
+    get_calendar_availability,
+    get_calendar_daily_briefing,
+    get_calendar_event_detail,
+    list_calendar_date_suggestions,
+    preview_calendar_sync,
+    review_calendar_date_suggestion,
+    update_calendar_event,
 )
 from caseops_api.services.calendar_event_candidates import (
     create_calendar_event_candidate,
@@ -106,7 +130,10 @@ _MAX_SUMMARY_RANGE_DAYS = 365
 @router.get(
     "/events",
     response_model=CalendarEventListResponse,
-    summary="Aggregate hearings, tasks, and deadlines into one calendar feed.",
+    summary=(
+        "Aggregate hearings, tasks, deadlines, renewals, and client instructions "
+        "into one calendar feed."
+    ),
 )
 def list_calendar_events(
     context: CalendarViewer,
@@ -134,6 +161,27 @@ def list_calendar_events(
             ),
         ),
     ] = None,
+    display_types: Annotated[
+        list[CalendarEventDisplayType] | None,
+        Query(description="Optional display-type filter."),
+    ] = None,
+    matter_id: Annotated[str | None, Query(description="Filter by matter ID.")] = None,
+    client_q: Annotated[str | None, Query(description="Filter by client or matter query.")] = None,
+    court_q: Annotated[str | None, Query(description="Filter by court or forum query.")] = None,
+    assignee_membership_id: Annotated[
+        str | None, Query(description="Filter by assigned team member ID.")
+    ] = None,
+    status_filter: Annotated[
+        str | None, Query(alias="status", description="Filter by event status.")
+    ] = None,
+    priority: Annotated[str | None, Query(description="Filter by priority.")] = None,
+    quick_view: Annotated[
+        CalendarQuickViewLiteral | None,
+        Query(description="Optional quick view preset."),
+    ] = None,
+    include_completed: Annotated[
+        bool, Query(description="Include completed events in the feed.")
+    ] = False,
 ) -> CalendarEventListResponse:
     if range_from > range_to:
         raise HTTPException(
@@ -153,6 +201,15 @@ def list_calendar_events(
         range_from=range_from,
         range_to=range_to,
         kinds=kinds,
+        display_types=display_types,
+        matter_id=matter_id,
+        client_q=client_q,
+        court_q=court_q,
+        assignee_membership_id=assignee_membership_id,
+        status_filter=status_filter,
+        priority=priority,
+        quick_view=quick_view,
+        include_completed=include_completed,
     )
     return CalendarEventListResponse(
         range_from=range_from,
@@ -646,3 +703,188 @@ def patch_email_invitation_candidate(
         candidate_id=candidate_id,
         payload=payload,
     )
+
+
+@router.get(
+    "/events/{event_id:path}/detail",
+    response_model=CalendarEventDetailResponse,
+    summary=(
+        "Load full event details, source lineage, reminders, assignable members, "
+        "and change history."
+    ),
+)
+def get_calendar_event_detail_route(
+    event_id: str,
+    context: CalendarViewer,
+    session: DbSession,
+) -> CalendarEventDetailResponse:
+    return get_calendar_event_detail(session, context=context, event_id=event_id)
+
+
+@router.patch(
+    "/events/{event_id:path}",
+    response_model=CalendarEventDetailResponse,
+    summary="Update a calendar event in place on its canonical source record without duplicates.",
+)
+def patch_calendar_event_route(
+    event_id: str,
+    payload: CalendarEventUpdateRequest,
+    context: CalendarViewer,
+    session: DbSession,
+) -> CalendarEventDetailResponse:
+    return update_calendar_event(
+        session,
+        context=context,
+        event_id=event_id,
+        payload=payload,
+    )
+
+
+@router.get(
+    "/date-suggestions",
+    response_model=CalendarDateSuggestionListResponse,
+    summary=(
+        "List legal date suggestions from orders, notices, cause lists, and emails "
+        "awaiting review."
+    ),
+)
+def list_calendar_date_suggestions_route(
+    context: CalendarViewer,
+    session: DbSession,
+    source_kind: Annotated[
+        CalendarDateSuggestionSourceLiteral | None,
+        Query(description="Optional source filter (order, notice, cause_list, email)."),
+    ] = None,
+    matter_id: Annotated[str | None, Query(description="Filter by matter ID.")] = None,
+    status_filter: Annotated[
+        Literal["review_required", "all"],
+        Query(alias="status", description="Filter by review status."),
+    ] = "review_required",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> CalendarDateSuggestionListResponse:
+    return list_calendar_date_suggestions(
+        session,
+        context=context,
+        source_kind=source_kind,
+        matter_id=matter_id,
+        status_filter=status_filter,
+        limit=limit,
+    )
+
+
+@router.post(
+    "/date-suggestions/extract",
+    response_model=CalendarDateSuggestionExtractResponse,
+    summary=(
+        "Scan visible emails, orders, notices, and cause lists for review-required "
+        "legal dates."
+    ),
+)
+def extract_calendar_date_suggestions_route(
+    payload: CalendarDateSuggestionExtractRequest,
+    context: CalendarSyncer,
+    session: DbSession,
+) -> CalendarDateSuggestionExtractResponse:
+    return extract_calendar_date_suggestions(
+        session,
+        context=context,
+        matter_id=payload.matter_id,
+        limit=payload.limit,
+    )
+
+
+@router.post(
+    "/date-suggestions/{suggestion_id:path}/review",
+    response_model=CalendarDateSuggestionReviewResponse,
+    summary="Confirm or dismiss one review-required legal date suggestion.",
+)
+def review_calendar_date_suggestion_route(
+    suggestion_id: str,
+    payload: CalendarDateSuggestionReviewRequest,
+    context: CalendarSyncer,
+    session: DbSession,
+) -> CalendarDateSuggestionReviewResponse:
+    return review_calendar_date_suggestion(
+        session,
+        context=context,
+        suggestion_id=suggestion_id,
+        payload=payload,
+    )
+
+
+@router.get(
+    "/daily-briefing",
+    response_model=CalendarDailyBriefingResponse,
+    summary=(
+        "Build a daily legal agenda summary with overdue alerts, pending reviews, "
+        "and reminder counts."
+    ),
+)
+def get_calendar_daily_briefing_route(
+    context: CalendarViewer,
+    session: DbSession,
+    briefing_date: Annotated[
+        date | None,
+        Query(
+            alias="date",
+            description="Optional ISO date (yyyy-mm-dd). Defaults to workspace today.",
+        ),
+    ] = None,
+) -> CalendarDailyBriefingResponse:
+    return get_calendar_daily_briefing(
+        session,
+        context=context,
+        briefing_date=briefing_date,
+    )
+
+
+@router.get(
+    "/availability",
+    response_model=CalendarAvailabilityResponse,
+    summary="Check workspace scheduling availability and suggested free time slots for a date.",
+)
+def get_calendar_availability_route(
+    context: CalendarViewer,
+    session: DbSession,
+    target_date: Annotated[
+        date,
+        Query(alias="date", description="ISO date (yyyy-mm-dd) to check availability for."),
+    ],
+    duration_minutes: Annotated[int, Query(ge=15, le=240)] = 30,
+    assignee_membership_id: Annotated[
+        str | None, Query(description="Optional team member ID to check availability for.")
+    ] = None,
+    hours_mode: Annotated[
+        Literal["business", "full"],
+        Query(description="Business hours (09:00-19:00) or full day (00:00-23:00)."),
+    ] = "business",
+) -> CalendarAvailabilityResponse:
+    return get_calendar_availability(
+        session,
+        context=context,
+        target_date=target_date,
+        duration_minutes=duration_minutes,
+        assignee_membership_id=assignee_membership_id,
+        hours_mode=hours_mode,
+    )
+
+
+@router.post(
+    "/sync/preview",
+    response_model=CalendarSyncPreviewResponse,
+    summary=(
+        "Preview external Google Calendar or Outlook creates, updates, or "
+        "cancellations before user confirmation."
+    ),
+)
+def preview_calendar_sync_route(
+    payload: CalendarSyncPreviewRequest,
+    context: CalendarSyncer,
+    session: DbSession,
+) -> CalendarSyncPreviewResponse:
+    return preview_calendar_sync(
+        session,
+        context=context,
+        payload=payload,
+    )
+

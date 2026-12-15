@@ -38,6 +38,24 @@ export const calendarEventRecord = z.object({
   time_status: z.enum(["exact", "session", "time_not_published"]).nullable().optional(),
   session_label: z.string().nullable().optional(),
   timezone: z.string().nullable().optional(),
+  case_number: z.string().nullable().optional(),
+  client_name: z.string().nullable().optional(),
+  owner_membership_id: z.string().nullable().optional(),
+  owner_name: z.string().nullable().optional(),
+  assignee_membership_id: z.string().nullable().optional(),
+  assignee_name: z.string().nullable().optional(),
+  priority: z.string().nullable().optional(),
+  reminder_summary: z.string().nullable().optional(),
+  source_type: z.string().nullable().optional(),
+  source_id: z.string().nullable().optional(),
+  source_label: z.string().nullable().optional(),
+  source_document_id: z.string().nullable().optional(),
+  source_page: z.number().int().nullable().optional(),
+  source_excerpt: z.string().nullable().optional(),
+  is_overdue: z.boolean().optional(),
+  is_completed: z.boolean().optional(),
+  can_edit: z.boolean().optional(),
+  external_sync_status: z.string().nullable().optional(),
 });
 
 
@@ -278,3 +296,186 @@ export type CalendarProviderEventCandidateRecord = z.infer<
 export type CalendarProviderEventCandidateListResponse = z.infer<
   typeof calendarProviderEventCandidateListResponse
 >;
+
+
+export const calendarQuickView = z.enum([
+  "today",
+  "upcoming_7",
+  "upcoming_30",
+  "overdue",
+  "completed",
+]);
+
+export const calendarDateSuggestionSource = z.enum([
+  "order",
+  "notice",
+  "cause_list",
+  "email",
+]);
+
+export const calendarDateSuggestionStatus = z.enum([
+  "review_required",
+  "confirmed",
+  "rejected",
+]);
+
+export const calendarEventHistoryEntry = z.object({
+  id: z.string(),
+  occurred_at: z.string(),
+  action: z.string(),
+  action_label: z.string(),
+  actor_name: z.string().nullable().optional(),
+  summary: z.string(),
+  details: z.record(z.string(), z.string().nullable()).default({}),
+});
+
+export const calendarAssignableMember = z.object({
+  membership_id: z.string(),
+  full_name: z.string(),
+  email: z.string().nullable().optional(),
+  role: z.string(),
+});
+
+export const calendarEventExternalSyncInfo = z.object({
+  provider: calendarProvider,
+  connection_id: z.string(),
+  display_email: z.string().nullable().optional(),
+  sync_status: z.union([calendarEventSyncStatus, z.literal("not_synced")]),
+  provider_event_id: z.string().nullable().optional(),
+  last_synced_at: z.string().nullable().optional(),
+  approved_scopes: z.array(z.string()).default([]),
+});
+
+export const calendarEventReminderInfo = z.object({
+  channel: z.string(),
+  status: z.string(),
+  scheduled_for: z.string().nullable().optional(),
+  offset_label: z.string().nullable().optional(),
+});
+
+export const calendarEventDetailResponse = z.object({
+  event: calendarEventRecord,
+  notes: z.string().nullable().optional(),
+  location_text: z.string().nullable().optional(),
+  meeting_url: z.string().nullable().optional(),
+  judge_name: z.string().nullable().optional(),
+  matter_url: z.string(),
+  source_url: z.string(),
+  source_document_url: z.string().nullable().optional(),
+  reminders: z.array(calendarEventReminderInfo).default([]),
+  history: z.array(calendarEventHistoryEntry).default([]),
+  assignable_members: z.array(calendarAssignableMember).default([]),
+  external_syncs: z.array(calendarEventExternalSyncInfo).default([]),
+});
+
+export const calendarDateSuggestionRecord = z.object({
+  id: z.string(),
+  source_kind: calendarDateSuggestionSource,
+  status: calendarDateSuggestionStatus.default("review_required"),
+  suggested_title: z.string(),
+  suggested_date: z.string(),
+  suggested_event_kind: calendarEventKind,
+  suggested_display_type: calendarEventDisplayType,
+  matter_id: z.string(),
+  matter_code: z.string(),
+  matter_title: z.string(),
+  source_label: z.string(),
+  source_passage: z.string().nullable().optional(),
+  source_page: z.number().int().nullable().optional(),
+  source_document_id: z.string().nullable().optional(),
+  source_url: z.string(),
+  confidence_label: z.string().default("medium"),
+  created_at: z.string().nullable().optional(),
+});
+
+export const calendarDateSuggestionListResponse = z.object({
+  suggestions: z.array(calendarDateSuggestionRecord),
+  review_required_count: z.number().int().min(0),
+  by_source: z.record(z.string(), z.number().int().min(0)).default({}),
+});
+
+export const calendarDateSuggestionExtractResponse = z.object({
+  examined_count: z.number().int().min(0),
+  review_required_count: z.number().int().min(0),
+  suggestions: z.array(calendarDateSuggestionRecord),
+});
+
+export const calendarDateSuggestionReviewResponse = z.object({
+  suggestion: calendarDateSuggestionRecord,
+  created_event_id: z.string().nullable().optional(),
+});
+
+export const calendarDailyBriefingResponse = z.object({
+  briefing_date: z.string(),
+  timezone: z.string(),
+  today_count: z.number().int().min(0),
+  overdue_count: z.number().int().min(0),
+  upcoming_7_days_count: z.number().int().min(0),
+  upcoming_30_days_count: z.number().int().min(0),
+  review_required_suggestions_count: z.number().int().min(0),
+  active_reminder_rules_count: z.number().int().min(0),
+  queued_reminders_count: z.number().int().min(0),
+  highlights: z.array(z.string()).default([]),
+  today_events: z.array(calendarEventRecord).default([]),
+  overdue_events: z.array(calendarEventRecord).default([]),
+});
+
+export const calendarAvailabilitySlot = z.object({
+  start_time: z.string(),
+  end_time: z.string(),
+  duration_minutes: z.number().int().min(15),
+  status: z.enum(["free", "busy"]),
+  busy_titles: z.array(z.string()).default([]),
+});
+
+export const calendarAvailabilityResponse = z.object({
+  date: z.string(),
+  timezone: z.string(),
+  hours_mode: z.enum(["business", "full"]).default("business"),
+  duration_minutes: z.number().int().min(15),
+  assignee_membership_id: z.string().nullable().optional(),
+  assignee_name: z.string().nullable().optional(),
+  external_busy_checked: z.boolean().default(false),
+  external_busy_note: z.string(),
+  busy_events: z.array(calendarEventRecord).default([]),
+  suggested_free_slots: z.array(calendarAvailabilitySlot).default([]),
+});
+
+export const calendarSyncPreviewItem = z.object({
+  event_id: z.string(),
+  source_type: z.enum(["matter_hearing", "matter_deadline", "matter_task"]),
+  source_id: z.string(),
+  title: z.string(),
+  occurs_on: z.string(),
+  matter_code: z.string(),
+  matter_title: z.string(),
+  action: z.enum(["create", "update", "delete", "skip"]),
+  skip_reason: z.string().nullable().optional(),
+});
+
+export const calendarSyncPreviewResponse = z.object({
+  provider: calendarProvider,
+  connected: z.boolean(),
+  display_email: z.string().nullable().optional(),
+  approved_scopes: z.array(z.string()).default([]),
+  create_count: z.number().int().min(0),
+  update_count: z.number().int().min(0),
+  delete_count: z.number().int().min(0),
+  skip_count: z.number().int().min(0),
+  items: z.array(calendarSyncPreviewItem).default([]),
+  requires_confirmation: z.boolean().default(true),
+  summary: z.string(),
+});
+
+export type CalendarQuickView = z.infer<typeof calendarQuickView>;
+export type CalendarDateSuggestionSource = z.infer<typeof calendarDateSuggestionSource>;
+export type CalendarEventHistoryEntry = z.infer<typeof calendarEventHistoryEntry>;
+export type CalendarAssignableMember = z.infer<typeof calendarAssignableMember>;
+export type CalendarEventDetailResponse = z.infer<typeof calendarEventDetailResponse>;
+export type CalendarDateSuggestionRecord = z.infer<typeof calendarDateSuggestionRecord>;
+export type CalendarDateSuggestionListResponse = z.infer<typeof calendarDateSuggestionListResponse>;
+export type CalendarDateSuggestionExtractResponse = z.infer<typeof calendarDateSuggestionExtractResponse>;
+export type CalendarDateSuggestionReviewResponse = z.infer<typeof calendarDateSuggestionReviewResponse>;
+export type CalendarDailyBriefingResponse = z.infer<typeof calendarDailyBriefingResponse>;
+export type CalendarAvailabilityResponse = z.infer<typeof calendarAvailabilityResponse>;
+export type CalendarSyncPreviewResponse = z.infer<typeof calendarSyncPreviewResponse>;

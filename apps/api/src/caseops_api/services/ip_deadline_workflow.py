@@ -2781,12 +2781,17 @@ def _confirm_row(
         critical=row.is_critical,
     )
     source_type, source_id = operational_projection_reference(row.id)
+    projected_kind = (
+        "renewal"
+        if (row.deadline_kind or "").strip().lower() in {"renewal", "renewal_due", "renewal_grace"}
+        else "legal_deadline"
+    )
     operational = create_deadline(
         session,
         context=context,
         matter_id=matter.id,
         source="ip_deadline",
-        kind="legal_deadline",
+        kind=projected_kind,
         title=row.title,
         due_on=row.result_on,
         notes=f"{row.rule_citation} | legal evidence {row.id}",

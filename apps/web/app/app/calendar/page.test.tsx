@@ -22,6 +22,21 @@ const {
   extractEmailInvitationCandidatesMock,
   fetchGmailMailboxStatusMock,
   listCalendarConnectionsMock,
+  listCalendarDateSuggestionsMock,
+  extractCalendarDateSuggestionsMock,
+  reviewCalendarDateSuggestionMock,
+  fetchCalendarEventDetailMock,
+  updateCalendarEventMock,
+  fetchCalendarDailyBriefingMock,
+  fetchCalendarAvailabilityMock,
+  previewCalendarSyncMock,
+  deleteHearingFromGoogleCalendarMock,
+  syncHearingToGoogleCalendarMock,
+  syncHearingToOutlookMock,
+  syncTaskToGoogleCalendarMock,
+  syncTaskToOutlookMock,
+  syncDeadlineToGoogleCalendarMock,
+  syncDeadlineToOutlookMock,
   listEmailInvitationCandidatesMock,
   importRecentGmailMessagesMock,
   reviewEmailInvitationCandidateMock,
@@ -41,6 +56,21 @@ const {
   extractEmailInvitationCandidatesMock: vi.fn(),
   fetchGmailMailboxStatusMock: vi.fn(),
   listCalendarConnectionsMock: vi.fn(),
+  listCalendarDateSuggestionsMock: vi.fn(),
+  extractCalendarDateSuggestionsMock: vi.fn(),
+  reviewCalendarDateSuggestionMock: vi.fn(),
+  fetchCalendarEventDetailMock: vi.fn(),
+  updateCalendarEventMock: vi.fn(),
+  fetchCalendarDailyBriefingMock: vi.fn(),
+  fetchCalendarAvailabilityMock: vi.fn(),
+  previewCalendarSyncMock: vi.fn(),
+  deleteHearingFromGoogleCalendarMock: vi.fn(),
+  syncHearingToGoogleCalendarMock: vi.fn(),
+  syncHearingToOutlookMock: vi.fn(),
+  syncTaskToGoogleCalendarMock: vi.fn(),
+  syncTaskToOutlookMock: vi.fn(),
+  syncDeadlineToGoogleCalendarMock: vi.fn(),
+  syncDeadlineToOutlookMock: vi.fn(),
   listEmailInvitationCandidatesMock: vi.fn(),
   importRecentGmailMessagesMock: vi.fn(),
   reviewEmailInvitationCandidateMock: vi.fn(),
@@ -63,6 +93,21 @@ vi.mock("@/lib/api/endpoints", () => ({
   fetchGmailMailboxStatus: fetchGmailMailboxStatusMock,
   importRecentGmailMessages: importRecentGmailMessagesMock,
   listCalendarConnections: listCalendarConnectionsMock,
+  listCalendarDateSuggestions: listCalendarDateSuggestionsMock,
+  extractCalendarDateSuggestions: extractCalendarDateSuggestionsMock,
+  reviewCalendarDateSuggestion: reviewCalendarDateSuggestionMock,
+  fetchCalendarEventDetail: fetchCalendarEventDetailMock,
+  updateCalendarEvent: updateCalendarEventMock,
+  fetchCalendarDailyBriefing: fetchCalendarDailyBriefingMock,
+  fetchCalendarAvailability: fetchCalendarAvailabilityMock,
+  previewCalendarSync: previewCalendarSyncMock,
+  deleteHearingFromGoogleCalendar: deleteHearingFromGoogleCalendarMock,
+  syncHearingToGoogleCalendar: syncHearingToGoogleCalendarMock,
+  syncHearingToOutlook: syncHearingToOutlookMock,
+  syncTaskToGoogleCalendar: syncTaskToGoogleCalendarMock,
+  syncTaskToOutlook: syncTaskToOutlookMock,
+  syncDeadlineToGoogleCalendar: syncDeadlineToGoogleCalendarMock,
+  syncDeadlineToOutlook: syncDeadlineToOutlookMock,
   listEmailInvitationCandidates: listEmailInvitationCandidatesMock,
   reviewEmailInvitationCandidate: reviewEmailInvitationCandidateMock,
   revokeCalendarConnection: revokeCalendarConnectionMock,
@@ -108,6 +153,21 @@ describe("CalendarPage", () => {
     extractEmailInvitationCandidatesMock.mockReset();
     fetchGmailMailboxStatusMock.mockReset();
     listCalendarConnectionsMock.mockReset();
+    listCalendarDateSuggestionsMock.mockReset();
+    extractCalendarDateSuggestionsMock.mockReset();
+    reviewCalendarDateSuggestionMock.mockReset();
+    fetchCalendarEventDetailMock.mockReset();
+    updateCalendarEventMock.mockReset();
+    fetchCalendarDailyBriefingMock.mockReset();
+    fetchCalendarAvailabilityMock.mockReset();
+    previewCalendarSyncMock.mockReset();
+    deleteHearingFromGoogleCalendarMock.mockReset();
+    syncHearingToGoogleCalendarMock.mockReset();
+    syncHearingToOutlookMock.mockReset();
+    syncTaskToGoogleCalendarMock.mockReset();
+    syncTaskToOutlookMock.mockReset();
+    syncDeadlineToGoogleCalendarMock.mockReset();
+    syncDeadlineToOutlookMock.mockReset();
     listEmailInvitationCandidatesMock.mockReset();
     importRecentGmailMessagesMock.mockReset();
     reviewEmailInvitationCandidateMock.mockReset();
@@ -207,6 +267,28 @@ describe("CalendarPage", () => {
       candidates: [],
     });
     reviewEmailInvitationCandidateMock.mockResolvedValue({});
+    listCalendarDateSuggestionsMock.mockResolvedValue({
+      suggestions: [],
+      review_required_count: 0,
+    });
+    extractCalendarDateSuggestionsMock.mockResolvedValue({
+      examined_count: 0,
+      created_count: 0,
+      review_required_count: 0,
+      suggestions: [],
+    });
+    previewCalendarSyncMock.mockResolvedValue({
+      provider: "google_calendar",
+      connected: true,
+      approved_scopes: ["https://www.googleapis.com/auth/calendar.events"],
+      requires_confirmation: true,
+      create_count: 1,
+      update_count: 1,
+      delete_count: 0,
+      skip_count: 0,
+      items: [],
+      summary: "Review before writing to your external calendar.",
+    });
   });
 
   it("keeps configured Google readiness with actual pending-deletion sync rows", async () => {
@@ -490,6 +572,10 @@ describe("CalendarPage", () => {
       ),
     );
     await user.click(screen.getByTestId("calendar-google-sync-range"));
+    // CAL-06: external calendar writes ask for explicit user confirmation first.
+    await screen.findByTestId("calendar-external-sync-confirm-dialog");
+    expect(syncGoogleCalendarVisibleRangeMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm sync to Google Calendar" }));
     await waitFor(() =>
       expect(syncGoogleCalendarVisibleRangeMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1262,6 +1348,9 @@ describe("CalendarPage", () => {
     const syncButton = await screen.findByTestId("calendar-outlook-sync-range");
     expect(syncButton).toBeEnabled();
     await user.click(syncButton);
+    await screen.findByTestId("calendar-external-sync-confirm-dialog");
+    expect(syncOutlookVisibleRangeMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm sync to Outlook" }));
 
     await waitFor(() => expect(syncOutlookVisibleRangeMock).toHaveBeenCalled());
     const args = syncOutlookVisibleRangeMock.mock.calls[0][0];
@@ -1560,6 +1649,275 @@ describe("CalendarPage", () => {
         "Legal filing deadline", "Hearing or listing", "Internal target", "Renewal date",
         "Task date", "Client-instruction date", "Reminder time", "Other deadline",
       ]);
+    });
+  });
+
+  describe("Calendar Enhancement (CAL-01 to CAL-07)", () => {
+    it("supports Agenda view, Week/Day Business vs Full-day time slots, filters, quick views, and side-panel editing", async () => {
+      const today = isoToday();
+      const sampleEvent = {
+        id: "hearing:h-enh-1",
+        kind: "hearing" as const,
+        display_type: "hearing" as const,
+        occurs_on: today,
+        title: "Final arguments on interim injunction",
+        matter_id: "m-enh-1",
+        matter_title: "Acme Corp v Zenith Ltd",
+        matter_code: "CAL-ENH-1",
+        status: "scheduled",
+        detail: "Delhi High Court",
+        court_label: "Delhi High Court",
+        court_identity: "Delhi High Court · Court 12",
+        hearing_time: "10:30:00",
+        time_status: "exact" as const,
+        session_label: null,
+        timezone: "Asia/Kolkata",
+        case_number: "CS(COMM)/42/2026",
+        client_name: "Acme Corp",
+        owner_name: "Asha Senior",
+        assignee_membership_id: "mem-2",
+        assignee_name: "Rohan Counsel",
+        priority: "high",
+        reminder_summary: "24h reminder scheduled",
+        source_label: "Scheduled hearing",
+        is_overdue: false,
+        is_completed: false,
+        can_edit: true,
+      };
+      fetchCalendarEventsMock.mockResolvedValue({
+        range_from: today,
+        range_to: today,
+        events: [sampleEvent],
+      });
+      fetchCalendarEventDetailMock.mockResolvedValue({
+        event: sampleEvent,
+        matter_url: "/app/matters/m-enh-1",
+        source_url: "/app/matters/m-enh-1/hearings",
+        notes: "Carry judgment compilation.",
+        reminders: [
+          {
+            id: "rem-1",
+            channel: "in_app",
+            remind_at: `${today}T09:00:00Z`,
+            status: "scheduled",
+          },
+        ],
+        history: [
+          {
+            id: "hist-1",
+            action: "hearing.created",
+            actor_name: "Asha Senior",
+            created_at: `${today}T08:00:00Z`,
+            summary: "Hearing scheduled",
+          },
+        ],
+        assignable_members: [
+          { membership_id: "mem-1", full_name: "Asha Senior", role: "owner" },
+          { membership_id: "mem-2", full_name: "Rohan Counsel", role: "advocate" },
+        ],
+        external_syncs: [],
+      });
+      updateCalendarEventMock.mockResolvedValue({
+        event: { ...sampleEvent, status: "adjourned" },
+        matter_url: "/app/matters/m-enh-1",
+        source_url: "/app/matters/m-enh-1/hearings",
+        notes: "Carry judgment compilation.",
+        reminders: [],
+        history: [
+          {
+            id: "hist-2",
+            action: "hearing.adjourned",
+            actor_name: "Asha Senior",
+            created_at: `${today}T09:00:00Z`,
+            summary: "Hearing adjourned",
+          },
+        ],
+        assignable_members: [],
+        external_syncs: [],
+      });
+
+      const user = userEvent.setup();
+      render(withClient(<CalendarPage />));
+
+      // Switch to Agenda view
+      await user.click(await screen.findByTestId("calendar-view-agenda"));
+      expect(await screen.findByTestId("calendar-agenda-view")).toBeInTheDocument();
+      expect(screen.getByTestId("calendar-event-hearing:h-enh-1")).toHaveTextContent(
+        "Final arguments on interim injunction",
+      );
+
+      // Switch to Day view and toggle Business hours -> Full day
+      await user.click(screen.getByTestId("calendar-view-day"));
+      expect(await screen.findByTestId("calendar-day-slot-10")).toBeInTheDocument();
+      expect(screen.queryByTestId("calendar-day-slot-00")).toBeNull();
+      await user.click(screen.getByTestId("calendar-hours-full"));
+      expect(await screen.findByTestId("calendar-day-slot-00")).toBeInTheDocument();
+      expect(screen.getByTestId("calendar-day-slot-23")).toBeInTheDocument();
+
+      // Clicking event opens the side panel without navigating away
+      await user.click(screen.getByTestId("calendar-event-hearing:h-enh-1"));
+      const sidePanel = await screen.findByTestId("calendar-event-side-panel");
+      expect(sidePanel).toHaveTextContent("CS(COMM)/42/2026");
+      expect(sidePanel).toHaveTextContent("Rohan Counsel");
+      expect(sidePanel).toHaveTextContent("Hearing scheduled");
+      expect(within(sidePanel).getByTestId("calendar-event-open-matter")).toHaveAttribute(
+        "href",
+        "/app/matters/m-enh-1",
+      );
+
+      // Update status in place
+      await user.selectOptions(within(sidePanel).getByTestId("calendar-panel-status"), "adjourned");
+      await user.click(within(sidePanel).getByTestId("calendar-panel-save"));
+      await waitFor(() =>
+        expect(updateCalendarEventMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            eventId: "hearing:h-enh-1",
+            status: "adjourned",
+          }),
+          expect.anything(),
+        ),
+      );
+      expect(await within(sidePanel).findByText(/Saved directly to the source record/)).toBeInTheDocument();
+    });
+
+    it("shows Review required legal date suggestions, Daily Briefing, Availability, and cancels sync without writing", async () => {
+      const today = isoToday();
+      const now = new Date().toISOString();
+      const googleConnection = {
+        id: "google-conn-cancel-1",
+        company_id: "co-1",
+        membership_id: "mem-1",
+        provider: "google_calendar",
+        provider_account_id: "google-account-1",
+        display_email: "owner@gmail.example",
+        status: "connected",
+        scopes: ["https://www.googleapis.com/auth/calendar.events"],
+        connected_at: now,
+        last_sync_at: null,
+        created_at: now,
+        updated_at: now,
+      };
+      const baseStatus = await fetchCalendarSyncStatusMock();
+      fetchCalendarSyncStatusMock.mockResolvedValue({
+        ...baseStatus,
+        provider_config: baseStatus.provider_config.map((config: { provider: string }) =>
+          config.provider === "google_calendar"
+            ? { ...config, configured: true, missing_config_names: [] }
+            : config,
+        ),
+        connections: [googleConnection],
+      });
+      fetchCalendarEventsMock.mockResolvedValue({
+        range_from: today,
+        range_to: today,
+        events: [],
+      });
+      listCalendarDateSuggestionsMock.mockResolvedValue({
+        review_required_count: 1,
+        suggestions: [
+          {
+            id: "compliance:c-1",
+            source_kind: "order",
+            source_id: "c-1",
+            source_label: "Court order",
+            suggested_title: "File rejoinder affidavit",
+            suggested_date: today,
+            suggested_event_kind: "deadline",
+            suggested_display_type: "filing_deadline",
+            matter_id: "m-1",
+            matter_code: "MAT-101",
+            matter_title: "Acme v Beta",
+            source_passage: "Rejoinder shall be filed within two weeks.",
+            source_page: 3,
+            source_url: "/app/matters/m-1/orders",
+            status: "review_required",
+            confidence_band: "high",
+          },
+        ],
+      });
+      reviewCalendarDateSuggestionMock.mockResolvedValue({
+        suggestion: {
+          id: "compliance:c-1",
+          source_kind: "order",
+          source_id: "c-1",
+          source_label: "Court order",
+          suggested_title: "File rejoinder affidavit",
+          suggested_date: today,
+          suggested_event_kind: "deadline",
+          suggested_display_type: "filing_deadline",
+          matter_id: "m-1",
+          matter_code: "MAT-101",
+          matter_title: "Acme v Beta",
+          source_passage: "Rejoinder shall be filed within two weeks.",
+          source_page: 3,
+          source_url: "/app/matters/m-1/orders",
+          status: "confirmed",
+          confidence_band: "high",
+        },
+        created_event_id: "deadline:d-99",
+      });
+      fetchCalendarDailyBriefingMock.mockResolvedValue({
+        briefing_date: today,
+        timezone: "Asia/Kolkata",
+        today_count: 1,
+        overdue_count: 0,
+        upcoming_7_days_count: 2,
+        review_required_suggestions_count: 1,
+        reminders_due_today: 1,
+        highlights: ["1 item scheduled for today."],
+        today_events: [],
+        overdue_events: [],
+      });
+      fetchCalendarAvailabilityMock.mockResolvedValue({
+        date: today,
+        timezone: "Asia/Kolkata",
+        hours_mode: "business",
+        duration_minutes: 60,
+        external_busy_checked: false,
+        external_busy_note: "Based on your CaseOps schedule.",
+        busy_blocks: [],
+        suggested_free_slots: [
+          { start_time: "09:00", end_time: "10:00", status: "free", conflict_titles: [] },
+        ],
+      });
+
+      const user = userEvent.setup();
+      render(withClient(<CalendarPage />));
+
+      const sugPanel = await screen.findByTestId("calendar-date-suggestions-panel");
+      expect(await within(sugPanel).findByText("File rejoinder affidavit")).toBeInTheDocument();
+      expect(sugPanel).toHaveTextContent("Review required");
+      expect(sugPanel).toHaveTextContent("Page 3");
+
+      await user.click(within(sugPanel).getByTestId("calendar-suggestion-confirm-compliance:c-1"));
+      await waitFor(() =>
+        expect(reviewCalendarDateSuggestionMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            suggestionId: "compliance:c-1",
+            action: "confirm",
+          }),
+          expect.anything(),
+        ),
+      );
+
+      // Open Daily Briefing & Availability dialogs
+      await user.click(screen.getByTestId("calendar-briefing-open"));
+      expect(await screen.findByTestId("calendar-briefing-dialog")).toHaveTextContent(
+        "1 item scheduled for today.",
+      );
+      await user.keyboard("{Escape}");
+
+      await user.click(screen.getByTestId("calendar-availability-open"));
+      expect(await screen.findByTestId("calendar-availability-dialog")).toHaveTextContent(
+        "09:00–10:00",
+      );
+      await user.keyboard("{Escape}");
+
+      // Negative control: cancelling external sync confirmation MUST NOT call sync endpoint
+      await user.click(await screen.findByTestId("calendar-google-sync-range"));
+      const confirmDialog = await screen.findByTestId("calendar-external-sync-confirm-dialog");
+      await user.click(within(confirmDialog).getByRole("button", { name: "Cancel" }));
+      expect(syncGoogleCalendarVisibleRangeMock).not.toHaveBeenCalled();
     });
   });
 });

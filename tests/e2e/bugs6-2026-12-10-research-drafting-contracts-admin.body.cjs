@@ -203,7 +203,7 @@ async function contractsPlaybookObligationsTermsAndClauses({ page, request }) {
     await page.goto(`${cfg.webBase}/app/contracts`);
 
     // BUG-051: NewContractDialog field-wise validation.
-    await page.getByTestId("new-contract-trigger").click();
+    await page.locator("header").getByTestId("new-contract-trigger").click();
     await page.getByLabel("Title").fill("123456789");
     await page.getByLabel("Code").fill("987654");
     await page.getByLabel("Counterparty (optional)").fill("@@@###");

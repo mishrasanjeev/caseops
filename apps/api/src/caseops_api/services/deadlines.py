@@ -607,6 +607,8 @@ def update_deadline(
             deadline_id=deadline.id,
             changed_fields=set(updates),
         )
+    previous_assignee_id = deadline.assignee_membership_id
+    previous_due_on = deadline.due_on
     assignee_membership_id = updates.pop("assignee_membership_id", None)
     assignee_changed = "assignee_membership_id" in payload.model_dump(exclude_unset=True)
     if assignee_changed:
@@ -626,7 +628,7 @@ def update_deadline(
         if getattr(deadline, field_name) != value:
             changed_fields.add(field_name)
             setattr(deadline, field_name, value)
-    if assignee_changed:
+    if assignee_changed and previous_assignee_id != deadline.assignee_membership_id:
         changed_fields.add("assignee_membership_id")
 
     if previous_status != deadline.status:
@@ -677,7 +679,12 @@ def update_deadline(
         target_id=deadline.id,
         matter_id=deadline.matter_id,
         metadata={
+            "prior_status": previous_status,
             "status": deadline.status,
+            "prior_due_on": previous_due_on.isoformat() if previous_due_on else None,
+            "due_on": deadline.due_on.isoformat() if deadline.due_on else None,
+            "prior_assignee_membership_id": previous_assignee_id,
+            "assignee_membership_id": deadline.assignee_membership_id,
             "changed_fields": sorted(changed_fields),
             "source": deadline.source,
             "kind": deadline.kind,

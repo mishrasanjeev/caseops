@@ -1,3 +1,38 @@
+## December 15 - specification "CaseOps_Calendar_Enhancement_1.docx" (7 areas + 8 uncovered software defects)
+
+Reconciled before implementation: target-state specification covering `CAL-01`–`CAL-07`
+on `/app/calendar/` (`sha256=d88a6edd48e9301bae5945ef95a49a40ea5982c0485a7c1dcbef3088e5fc3eab`).
+Branch `feat/calendar-enhancement-20261215`. Analysis:
+`docs/BUG_REOPEN_LEARNINGS_2026-12-15_CALENDAR_ENHANCEMENT.md`; summary workbook:
+`outputs/CaseOps_Calendar_Enhancement_Summary_2026-12-15.xlsx`; Playwright E2E:
+`tests/e2e/calendar-enhancement-2026-12-15.spec.ts` (2 desktop/mobile tests registered
+across all 5 evidence/inventory guards).
+
+- **Honest classification & scope**:
+  - **7 Target-State Areas delivered (`CAL-01`–`CAL-07`)**: Agenda view, Week/Day hourly
+    time slots with Business (`09:00–19:00`) / Full day (`00:00–23:00`) switch, 6 quick
+    filters + 5 quick views (`Today`, `Upcoming 7 days`, `Upcoming 30 days`, `Overdue`,
+    `Completed`), right-hand Event Detail Side Panel (no forced page navigation, direct
+    Matter & source links, in-place canonical editing, reminders, change history),
+    unified `Review required` Legal Date Suggestions queue (orders, notices, cause lists,
+    emails with passage/page links), Daily Briefing, Availability/free-slot check, and
+    mandatory pre-write confirmation preview before Google/Outlook create/edit/cancel.
+  - **8 Real Software Defects uncovered & fixed**: `BUG-CAL-1` (authorization bypass on
+    candidate reject/ignore), `BUG-CAL-2` & `BUG-CAL-3` (duplicate `"Next hearing"` rows
+    reproduced live on prod `AGR-2640-2025` + compliance/proceeding task+deadline dupes),
+    `BUG-CAL-4` (IP renewals misclassified as `legal_deadline`), `BUG-CAL-5` (`INNER JOIN
+    Matter` silently dropping IP-docket-only hearings/tasks/deadlines), `BUG-CAL-6`
+    (unprojected `IpRenewalTerm`, `IpClientInstruction`, and standalone `CompanyNotice`
+    omitted from Calendar), `BUG-CAL-7a/7b` (hearing reassignment + time/date preservation),
+    and `BUG-CAL-8` (hearing creation/adjournment & before/after date/assignee audit trail).
+  - **External dependencies honestly retained**: Live prod Outlook OAuth credentials
+    (`OUTLOOK_CLIENT_ID`, `OUTLOOK_CLIENT_SECRET`, `OUTLOOK_REDIRECT_URI`) are not yet
+    configured on the server (Google Calendar OAuth IS configured); live external
+    free/busy overlay requires read-calendar provider scopes (availability transparently
+    discloses `external_busy_checked: false`).
+- **Production verdict**: **Pending local Playwright E2E, PR merge, production deployment,
+  and live `https://caseops.ai` verification**.
+
 ## December 14 - workbook "CaseOps_BugsRam" (Ram, test-legal, 7 rows)
 
 Reconciled before triage: one sheet, 7 data rows (`BUG-001`–`BUG-007`,

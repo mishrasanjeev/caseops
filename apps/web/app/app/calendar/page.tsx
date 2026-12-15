@@ -33,17 +33,19 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/Dialog";
 import { Tooltip } from "@/components/ui/Tooltip";
 import {
+  extractEmailInvitationCandidates,
   fetchCalendarEvents,
   fetchCalendarSummary,
   fetchCalendarSyncStatus,
   fetchGmailMailboxStatus,
-  extractEmailInvitationCandidates,
   importRecentGmailMessages,
   listCalendarConnections,
+  listCalendarDateSuggestions,
   listEmailInvitationCandidates,
-  revokeGmailMailboxConnection,
-  revokeCalendarConnection,
+  previewCalendarSync,
   reviewEmailInvitationCandidate,
+  revokeCalendarConnection,
+  revokeGmailMailboxConnection,
   startGmailMailboxConnection,
   startGmailWatch,
   startGoogleCalendarConnection,
@@ -51,7 +53,13 @@ import {
   syncGoogleCalendarVisibleRange,
   syncOutlookVisibleRange,
 } from "@/lib/api/endpoints";
-import type { CalendarDaySummary, CalendarEventDisplayType, CalendarEventRecord } from "@/lib/api/schemas";
+import type {
+  CalendarDaySummary,
+  CalendarEventDisplayType,
+  CalendarEventRecord,
+  CalendarQuickView,
+  CalendarSyncPreviewResponse,
+} from "@/lib/api/schemas";
 import type { EmailInvitationCandidateRecord } from "@/lib/api/endpoints";
 import { API_BASE_URL } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
@@ -68,11 +76,26 @@ import {
   yearQuarters,
 } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
-import { formatLegalDateTime, hearingTimeLabel } from "@/lib/dates";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
+import { AgendaView } from "./AgendaView";
+import { AvailabilityDialog, DailyBriefingDialog } from "./BriefingAndAvailabilityPanel";
+import {
+  CalendarFilterBar,
+  EMPTY_CALENDAR_FILTERS,
+  type CalendarFilterState,
+} from "./CalendarFilterBar";
+import { DateSuggestionsPanel } from "./DateSuggestionsPanel";
+import { EventDetailSidePanel } from "./EventDetailSidePanel";
+import {
+  CalendarEventChip,
+  DayTimeGridView,
+  WeekTimeGridView,
+  type CalendarHoursMode,
+} from "./TimeGridViews";
 import { YearView } from "./YearView";
 
-const VIEW_MODES = ["month", "week", "day", "year"] as const;
+const VIEW_MODES = ["month", "week", "day", "agenda", "year"] as const;
 type ViewMode = (typeof VIEW_MODES)[number];
 
 function parseViewMode(value: string | null): ViewMode {
@@ -96,6 +119,12 @@ function startOfWeekMonday(d: Date): Date {
   return out;
 }
 
+function addDays(d: Date, days: number): Date {
+  const out = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  out.setDate(out.getDate() + days);
+  return out;
+}
+
 function formatDateTime(value: string | null): string {
   if (!value) return "—";
   const formatted = formatLegalDateTime(value);
@@ -105,7 +134,7 @@ function formatDateTime(value: string | null): string {
 function candidateStatusLabel(status: EmailInvitationCandidateRecord["status"]): string {
   switch (status) {
     case "needs_review":
-      return "Needs review";
+      return "Review required";
     case "approved_created":
       return "Created";
     case "rejected":
@@ -135,6 +164,15 @@ export default function CalendarPage() {
   const searchParams = useSearchParams();
   const [view, setView] = useState<ViewMode>(() => parseViewMode(searchParams.get("view")));
   const [cursor, setCursor] = useState<Date>(() => parseIsoDate(searchParams.get("date")) ?? new Date());
+  const [hoursMode, setHoursMode] = useState<CalendarHoursMode>("business");
+  const [filters, setFilters] = useState<CalendarFilterState>(EMPTY_CALENDAR_FILTERS);
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEventRecord | null>(null);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  const [pendingRangeSync, setPendingRangeSync] = useState<{
+    provider: "outlook" | "google_calendar";
+    preview: CalendarSyncPreviewResponse | null;
+  } | null>(null);
   const cursorKey = isoDate(cursor);
   const urlStateTouched = useRef(false);
   // A Year-view click replaces the grid the lawyer scrolled through; move
@@ -180,13 +218,65 @@ export default function CalendarPage() {
   const queryClient = useQueryClient();
   const canSyncCalendar = useCapability("calendar:sync");
 
-  // Compute the [from, to] range for the current view. The same
-  // /api/calendar/events endpoint serves all three; only the slice
-  // size changes.
+  const todayDate = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }, []);
+
+  // Compute the [from, to] range for the current view or active quick view.
   const { rangeFrom, rangeTo, label } = useMemo(() => {
     if (view === "year") {
       const year = cursor.getFullYear();
       return { rangeFrom: new Date(year, 0, 1), rangeTo: new Date(year, 11, 31), label: String(year) };
+    }
+    if (filters.quickView === "today") {
+      return {
+        rangeFrom: todayDate,
+        rangeTo: todayDate,
+        label: `Today (${formatLegalDate(isoDate(todayDate))})`,
+      };
+    }
+    if (filters.quickView === "upcoming_7") {
+      const end = addDays(todayDate, 7);
+      return {
+        rangeFrom: todayDate,
+        rangeTo: end,
+        label: `Upcoming 7 days (${formatLegalDate(isoDate(todayDate))} – ${formatLegalDate(isoDate(end))})`,
+      };
+    }
+    if (filters.quickView === "upcoming_30") {
+      const end = addDays(todayDate, 30);
+      return {
+        rangeFrom: todayDate,
+        rangeTo: end,
+        label: `Upcoming 30 days (${formatLegalDate(isoDate(todayDate))} – ${formatLegalDate(isoDate(end))})`,
+      };
+    }
+    if (filters.quickView === "overdue") {
+      const start = addDays(todayDate, -90);
+      return {
+        rangeFrom: start,
+        rangeTo: todayDate,
+        label: "Overdue (past 90 days)",
+      };
+    }
+    if (filters.quickView === "completed") {
+      const start = addDays(todayDate, -60);
+      const end = addDays(todayDate, 30);
+      return {
+        rangeFrom: start,
+        rangeTo: end,
+        label: "Completed items",
+      };
+    }
+    if (view === "agenda") {
+      const start = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
+      const end = addDays(start, 29);
+      return {
+        rangeFrom: start,
+        rangeTo: end,
+        label: `${formatLegalDate(isoDate(start))} – ${formatLegalDate(isoDate(end))}`,
+      };
     }
     if (view === "month") {
       const monthStart = startOfMonth(cursor);
@@ -214,13 +304,34 @@ export default function CalendarPage() {
       rangeTo: day,
       label: `${WEEKDAY_LABELS[(day.getDay() + 6) % 7]}, ${day.getDate()} ${MONTH_NAMES[day.getMonth()]} ${day.getFullYear()}`,
     };
-  }, [view, cursor]);
+  }, [view, cursor, filters.quickView, todayDate]);
 
   const isYear = view === "year";
+  const serverNeedsCompleted =
+    filters.quickView === "completed" ||
+    filters.status === "completed" ||
+    filters.status === "all" ||
+    filters.status === "cancelled";
   const query = useQuery({
-    queryKey: ["calendar", view, isoDate(rangeFrom), isoDate(rangeTo)],
-    queryFn: () =>
-      fetchCalendarEvents({ from: isoDate(rangeFrom), to: isoDate(rangeTo) }),
+    queryKey: [
+      "calendar",
+      view,
+      isoDate(rangeFrom),
+      isoDate(rangeTo),
+      filters.quickView ?? "",
+      filters.status,
+      serverNeedsCompleted,
+    ],
+    queryFn: () => {
+      const params: Parameters<typeof fetchCalendarEvents>[0] = {
+        from: isoDate(rangeFrom),
+        to: isoDate(rangeTo),
+      };
+      if (filters.quickView) params.quickView = filters.quickView;
+      if (filters.status) params.status = filters.status;
+      if (serverNeedsCompleted) params.includeCompleted = true;
+      return fetchCalendarEvents(params);
+    },
     // The event list is capped at 92 days; the Year view reads counts only.
     enabled: !isYear,
   });
@@ -231,10 +342,11 @@ export default function CalendarPage() {
     enabled: isYear,
   });
   const activeQuery = isYear ? summaryQuery : query;
-  // Honor the 2-in-flight concurrent read budget on mount: load the active
-  // calendar range first (1 read), then provider readiness status (2 reads),
-  // then connections and email candidates (2 reads). Latch once settled so
-  // subsequent view/date switches never re-gate already-loaded side panels.
+  // Honor the 2-in-flight concurrent read budget on mount:
+  // Wave 1: active calendar range (1 read)
+  // Wave 2: sync status + connections (2 reads)
+  // Wave 3: gmail status + email candidates (2 reads)
+  // Wave 4: unified legal date suggestions (1 read, strictly after Wave 3)
   const [primaryCalendarSettled, setPrimaryCalendarSettled] = useState(false);
   if (!primaryCalendarSettled && activeQuery.isFetched) {
     setPrimaryCalendarSettled(true);
@@ -273,6 +385,20 @@ export default function CalendarPage() {
     queryFn: () => listEmailInvitationCandidates({ limit: 20 }),
     enabled: statusQueriesSettled,
   });
+  const [wave3Settled, setWave3Settled] = useState(false);
+  if (
+    !wave3Settled &&
+    statusQueriesSettled &&
+    gmailStatusQuery.isFetched &&
+    emailCandidatesQuery.isFetched
+  ) {
+    setWave3Settled(true);
+  }
+  const dateSuggestionsQuery = useQuery({
+    queryKey: ["calendar", "date-suggestions"],
+    queryFn: () => listCalendarDateSuggestions({ status: "review_required", limit: 50 }),
+    enabled: wave3Settled && !isYear && typeof listCalendarDateSuggestions === "function",
+  });
   const extractCandidatesMutation = useMutation({
     mutationFn: () => extractEmailInvitationCandidates({ limit: 50 }),
     onSuccess: (result) => {
@@ -282,6 +408,7 @@ export default function CalendarPage() {
       void queryClient.invalidateQueries({
         queryKey: ["calendar", "email-invitation-candidates"],
       });
+      void queryClient.invalidateQueries({ queryKey: ["calendar", "date-suggestions"] });
       void queryClient.invalidateQueries({ queryKey: ["calendar", "sync-status"] });
     },
     onError: (error) => setOutlookMessage(String(error)),
@@ -413,15 +540,97 @@ export default function CalendarPage() {
     onError: (error) => setGoogleMessage(String(error)),
   });
 
+  const rawEvents = query.data?.events ?? [];
+  const assigneeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const e of rawEvents) {
+      if (e.assignee_membership_id && e.assignee_name) {
+        map.set(e.assignee_membership_id, e.assignee_name);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([id, labelText]) => ({ id, label: labelText }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [rawEvents]);
+
+  const courtOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const e of rawEvents) {
+      if (e.court_label) set.add(e.court_label);
+    }
+    return Array.from(set).sort();
+  }, [rawEvents]);
+
+  const filteredEvents = useMemo(() => {
+    let items = rawEvents;
+    if (filters.displayType) {
+      items = items.filter((e) => displayTypeForEvent(e) === filters.displayType);
+    }
+    if (filters.matterOrClient.trim()) {
+      const needle = filters.matterOrClient.trim().toLowerCase();
+      items = items.filter(
+        (e) =>
+          e.matter_code.toLowerCase().includes(needle) ||
+          e.matter_title.toLowerCase().includes(needle) ||
+          (e.client_name ?? "").toLowerCase().includes(needle) ||
+          e.title.toLowerCase().includes(needle),
+      );
+    }
+    if (filters.court.trim()) {
+      const needle = filters.court.trim().toLowerCase();
+      items = items.filter(
+        (e) =>
+          (e.court_label ?? "").toLowerCase().includes(needle) ||
+          (e.court_identity ?? "").toLowerCase().includes(needle) ||
+          (e.detail ?? "").toLowerCase().includes(needle),
+      );
+    }
+    if (filters.assigneeId) {
+      if (filters.assigneeId === "__unassigned__") {
+        items = items.filter((e) => !e.assignee_membership_id);
+      } else {
+        items = items.filter((e) => e.assignee_membership_id === filters.assigneeId);
+      }
+    }
+    if (filters.priority) {
+      items = items.filter((e) => (e.priority ?? "").toLowerCase() === filters.priority);
+    }
+    return items;
+  }, [rawEvents, filters]);
+
   const eventsByDay = useMemo(() => {
     const map = new Map<string, CalendarEventRecord[]>();
-    for (const e of query.data?.events ?? []) {
+    for (const e of filteredEvents) {
       const list = map.get(e.occurs_on) ?? [];
       list.push(e);
       map.set(e.occurs_on, list);
     }
     return map;
-  }, [query.data]);
+  }, [filteredEvents]);
+
+  const requestRangeSyncConfirmation = async (provider: "outlook" | "google_calendar") => {
+    let preview: CalendarSyncPreviewResponse | null = null;
+    if (typeof previewCalendarSync === "function") {
+      try {
+        preview = await previewCalendarSync({
+          provider,
+          from: isoDate(rangeFrom),
+          to: isoDate(rangeTo),
+          operation: "upsert",
+        });
+      } catch {
+        preview = null;
+      }
+    }
+    setPendingRangeSync({ provider, preview });
+  };
+
+  const handleSelectQuickView = (quickView: CalendarQuickView | null) => {
+    setFilters((prev) => ({ ...prev, quickView }));
+    if (quickView !== null && view !== "agenda") {
+      setView("agenda");
+    }
+  };
 
   const today = new Date();
   const todayKey = isoDate(today);
@@ -471,6 +680,9 @@ export default function CalendarPage() {
   const duplicateEmailCandidateCount = emailCandidatesQuery.data?.duplicate_count ?? 0;
 
   const navigate = (delta: 1 | -1) => {
+    if (filters.quickView) {
+      setFilters((prev) => ({ ...prev, quickView: null }));
+    }
     setCursor((c) => {
       if (view === "year" || view === "month") {
         // Step whole months and clamp the day (31 Jan -> 28 Feb, 31 Oct ->
@@ -481,12 +693,20 @@ export default function CalendarPage() {
       }
       const next = new Date(c);
       if (view === "week") next.setDate(c.getDate() + delta * 7);
+      else if (view === "agenda") next.setDate(c.getDate() + delta * 30);
       else next.setDate(c.getDate() + delta);
       return next;
     });
   };
 
   const icsHref = `${API_BASE_URL}/api/calendar/events.ics?from=${isoDate(rangeFrom)}&to=${isoDate(rangeTo)}`;
+  const VIEW_TAB_LABELS: Record<ViewMode, string> = {
+    year: "Year",
+    month: "Month",
+    week: "Week",
+    day: "Day",
+    agenda: "Agenda",
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -503,8 +723,7 @@ export default function CalendarPage() {
             Calendar
           </h1>
           <p className="mt-1 hidden text-xs text-[var(--color-mute)] md:block">
-            Hearings, task due dates, and deadlines across all matters in
-            this workspace.
+            Hearings, tasks, deadlines, renewals, and client instructions across your matters.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -514,22 +733,27 @@ export default function CalendarPage() {
             role="tablist"
             aria-label="Calendar view"
           >
-            {(["year", "month", "week", "day"] as const).map((v) => (
+            {(["year", "month", "week", "day", "agenda"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
                 role="tab"
                 aria-selected={view === v}
-                onClick={() => setView(v)}
+                onClick={() => {
+                  if (v !== "agenda" && filters.quickView) {
+                    setFilters((prev) => ({ ...prev, quickView: null }));
+                  }
+                  setView(v);
+                }}
                 data-testid={`calendar-view-${v}`}
                 className={cn(
-                  "h-7 px-3 text-xs font-medium capitalize",
+                  "h-7 px-2.5 text-xs font-medium",
                   view === v
                     ? "rounded-sm bg-[var(--color-ink)] text-white"
                     : "text-[var(--color-mute)] hover:text-[var(--color-ink)]",
                 )}
               >
-                {v}
+                {VIEW_TAB_LABELS[v]}
               </button>
             ))}
           </div>
@@ -561,15 +785,16 @@ export default function CalendarPage() {
           </Tooltip>
           <button
             type="button"
-            onClick={() => setCursor(new Date())}
+            onClick={() => {
+              if (filters.quickView) setFilters((prev) => ({ ...prev, quickView: null }));
+              setCursor(new Date());
+            }}
             className="ml-2 inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)]"
             data-testid="calendar-today"
           >
             Today
           </button>
-          {/* iCal export: authenticated visible-range download.
-              Direct provider subscription needs a public/tokenized feed
-              or OAuth connector. */}
+          {/* iCal export: authenticated visible-range download. */}
           {isYear ? (
             <div
               className="ml-2 inline-flex flex-wrap items-center gap-1"
@@ -615,6 +840,21 @@ export default function CalendarPage() {
         ) : null}
       </header>
 
+      {/* Quick views, filters, daily briefing, and availability controls.
+          Hidden in Year view so January remains immediately above the fold on 375px phones. */}
+      {!isYear ? (
+        <CalendarFilterBar
+          filters={filters}
+          onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+          onSelectQuickView={handleSelectQuickView}
+          onReset={() => setFilters(EMPTY_CALENDAR_FILTERS)}
+          assigneeOptions={assigneeOptions}
+          courtOptions={courtOptions}
+          onOpenBriefing={() => setBriefingOpen(true)}
+          onOpenAvailability={() => setAvailabilityOpen(true)}
+        />
+      ) : null}
+
       {/* Legend */}
       <div
         className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--color-mute)]"
@@ -658,7 +898,7 @@ export default function CalendarPage() {
           matters. The grid still renders below so the user sees the
           date layout immediately and confirms the calendar is alive. */}
       {!activeQuery.isPending && !activeQuery.isError
-        && (isYear ? summaryQuery.data?.total === 0 : (query.data?.events ?? []).length === 0) ? (
+        && (isYear ? summaryQuery.data?.total === 0 : filteredEvents.length === 0) ? (
         <div
           className="flex flex-col gap-2 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-3 text-sm text-[var(--color-ink-2)]"
           data-testid="calendar-empty-state"
@@ -712,29 +952,52 @@ export default function CalendarPage() {
             }}
           />
         )
+      ) : view === "agenda" ? (
+        <AgendaView
+          events={filteredEvents}
+          isPending={query.isPending}
+          todayKey={todayKey}
+          onSelectEvent={setSelectedEvent}
+        />
       ) : view === "month" ? (
         <MonthView
           monthStart={startOfMonth(cursor)}
           eventsByDay={eventsByDay}
           isPending={query.isPending}
           todayKey={todayKey}
+          onSelectEvent={setSelectedEvent}
         />
       ) : view === "week" ? (
-        <WeekView
+        <WeekTimeGridView
           weekStart={startOfWeekMonday(cursor)}
           eventsByDay={eventsByDay}
           isPending={query.isPending}
           todayKey={todayKey}
+          hoursMode={hoursMode}
+          onHoursModeChange={setHoursMode}
+          onSelectEvent={setSelectedEvent}
         />
       ) : (
-        <DayView
+        <DayTimeGridView
           day={cursor}
           eventsByDay={eventsByDay}
           isPending={query.isPending}
           todayKey={todayKey}
+          hoursMode={hoursMode}
+          onHoursModeChange={setHoursMode}
+          onSelectEvent={setSelectedEvent}
         />
       )}
       </div>
+
+      {!isYear ? (
+        <DateSuggestionsPanel
+          suggestions={dateSuggestionsQuery.data?.suggestions ?? []}
+          reviewRequiredCount={dateSuggestionsQuery.data?.review_required_count ?? 0}
+          isPending={dateSuggestionsQuery.isPending}
+          canReview={canSyncCalendar}
+        />
+      ) : null}
 
       {syncStatusQuery.isError ? (
         <div data-testid="calendar-readiness-error">
@@ -1013,7 +1276,7 @@ export default function CalendarPage() {
                 <>
                   <button
                     type="button"
-                    onClick={() => syncRangeMutation.mutate()}
+                    onClick={() => void requestRangeSyncConfirmation("outlook")}
                     disabled={isYear || syncRangeMutation.isPending || !connectionsQuery.isSuccess || connectionsQuery.data?.provider_available !== true || !syncStatusQuery.isSuccess}
                     aria-describedby={isYear ? "calendar-outlook-sync-year-reason" : undefined}
                     className="inline-flex h-8 items-center rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
@@ -1135,7 +1398,7 @@ export default function CalendarPage() {
                 <>
                   <button
                     type="button"
-                    onClick={() => syncGoogleRangeMutation.mutate()}
+                    onClick={() => void requestRangeSyncConfirmation("google_calendar")}
                     disabled={isYear || syncGoogleRangeMutation.isPending || !googleConfigured}
                     aria-describedby={isYear ? "calendar-google-sync-year-reason" : undefined}
                     className="inline-flex h-8 items-center rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
@@ -1308,6 +1571,61 @@ export default function CalendarPage() {
           testId="calendar-revoke-dialog"
         />
       ) : null}
+      {pendingRangeSync ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPendingRangeSync(null);
+          }}
+          title={`Confirm sync to ${
+            pendingRangeSync.provider === "outlook" ? "Outlook calendar" : "Google Calendar"
+          }?`}
+          description={
+            pendingRangeSync.preview
+              ? `Visible range ${label}: ${pendingRangeSync.preview.create_count} new event${
+                  pendingRangeSync.preview.create_count === 1 ? "" : "s"
+                } to create, ${pendingRangeSync.preview.update_count} to update${
+                  pendingRangeSync.preview.skip_count > 0
+                    ? `, and ${pendingRangeSync.preview.skip_count} skipped`
+                    : ""
+                }. Nothing is written to your external calendar until you confirm.${
+                  pendingRangeSync.preview.summary ? ` ${pendingRangeSync.preview.summary}` : ""
+                }`
+              : `Sync CaseOps calendar items in ${label} to your connected ${
+                  pendingRangeSync.provider === "outlook" ? "Outlook calendar" : "Google Calendar"
+                }. Nothing is written until you confirm.`
+          }
+          confirmLabel={
+            pendingRangeSync.provider === "outlook"
+              ? "Confirm sync to Outlook"
+              : "Confirm sync to Google Calendar"
+          }
+          pendingLabel="Syncing…"
+          onConfirm={async () => {
+            if (pendingRangeSync.provider === "outlook") {
+              await syncRangeMutation.mutateAsync();
+            } else {
+              await syncGoogleRangeMutation.mutateAsync();
+            }
+          }}
+          errorFallback="Could not sync events to the external calendar."
+          testId="calendar-external-sync-confirm-dialog"
+        />
+      ) : null}
+      <EventDetailSidePanel
+        event={selectedEvent}
+        onClose={() => setSelectedEvent(null)}
+      />
+      <DailyBriefingDialog
+        open={briefingOpen}
+        onOpenChange={setBriefingOpen}
+        onSelectEvent={(ev) => setSelectedEvent(ev)}
+      />
+      <AvailabilityDialog
+        open={availabilityOpen}
+        onOpenChange={setAvailabilityOpen}
+        initialDate={cursorKey}
+      />
     </div>
   );
 }
@@ -1336,13 +1654,22 @@ function MonthView({
   eventsByDay,
   isPending,
   todayKey,
+  onSelectEvent,
 }: {
   monthStart: Date;
   eventsByDay: Map<string, CalendarEventRecord[]>;
   isPending: boolean;
   todayKey: string;
+  onSelectEvent: (event: CalendarEventRecord) => void;
 }) {
+  const [openDayKey, setOpenDayKey] = useState<string | null>(null);
+  const [openOverflowKey, setOpenOverflowKey] = useState<string | null>(null);
   const grid = buildMonthGrid(monthStart);
+  const handlePickFromModal = (event: CalendarEventRecord) => {
+    setOpenDayKey(null);
+    setOpenOverflowKey(null);
+    onSelectEvent(event);
+  };
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--color-line-2)]">
       <div className="grid grid-cols-7 border-b border-[var(--color-line-2)] bg-[var(--color-line-1)] text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
@@ -1375,7 +1702,10 @@ function MonthView({
                 idx >= 35 && "border-b-0",
               )}
             >
-              <Dialog>
+              <Dialog
+                open={openDayKey === key}
+                onOpenChange={(open) => setOpenDayKey(open ? key : null)}
+              >
                 <DialogTrigger asChild>
                   <button
                     type="button"
@@ -1422,7 +1752,13 @@ function MonthView({
                   <DialogDescription>{events.length} events</DialogDescription>
                   <ul className="flex min-w-0 flex-col gap-2">
                     {events.map((event) => (
-                      <li key={event.id}><CalendarEventChip event={event} expanded /></li>
+                      <li key={event.id}>
+                        <CalendarEventChip
+                          event={event}
+                          expanded
+                          onSelectEvent={handlePickFromModal}
+                        />
+                      </li>
                     ))}
                   </ul>
                 </DialogContent>
@@ -1433,12 +1769,19 @@ function MonthView({
                 ) : (
                   <div className="hidden flex-col gap-1 sm:flex">
                     {showCount.map((event) => (
-                      <CalendarEventChip key={event.id} event={event} />
+                      <CalendarEventChip
+                        key={event.id}
+                        event={event}
+                        onSelectEvent={onSelectEvent}
+                      />
                     ))}
                   </div>
                 )}
                 {!isPending && overflow > 0 ? (
-                  <Dialog>
+                  <Dialog
+                    open={openOverflowKey === key}
+                    onOpenChange={(open) => setOpenOverflowKey(open ? key : null)}
+                  >
                     <DialogTrigger asChild>
                       <button
                         type="button"
@@ -1453,7 +1796,13 @@ function MonthView({
                       <DialogDescription>{overflow} additional events</DialogDescription>
                       <ul className="flex min-w-0 flex-col gap-2">
                         {events.slice(showCount.length).map((event) => (
-                          <li key={event.id}><CalendarEventChip event={event} expanded /></li>
+                          <li key={event.id}>
+                            <CalendarEventChip
+                              event={event}
+                              expanded
+                              onSelectEvent={handlePickFromModal}
+                            />
+                          </li>
                         ))}
                       </ul>
                     </DialogContent>
@@ -1465,204 +1814,5 @@ function MonthView({
         })}
       </div>
     </div>
-  );
-}
-
-function WeekView({
-  weekStart,
-  eventsByDay,
-  isPending,
-  todayKey,
-}: {
-  weekStart: Date;
-  eventsByDay: Map<string, CalendarEventRecord[]>;
-  isPending: boolean;
-  todayKey: string;
-}) {
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(weekStart);
-    d.setDate(weekStart.getDate() + i);
-    return d;
-  });
-  return (
-    <div className="overflow-hidden rounded-lg border border-[var(--color-line-2)]">
-      {/* Phones stack the days so every chip keeps a readable width. */}
-      <div className="grid grid-cols-1 sm:grid-cols-7">
-        {days.map((d, idx) => {
-          const key = isoDate(d);
-          const isToday = key === todayKey;
-          const events = eventsByDay.get(key) ?? [];
-          return (
-            <div
-              key={key}
-              className={cn(
-                "flex min-w-0 flex-col border-[var(--color-line-2)] p-2 sm:min-h-[24rem]",
-                isToday && "bg-[var(--color-accent-bg)]",
-                idx < 6 && "border-b sm:border-b-0 sm:border-r",
-              )}
-              data-testid={`calendar-week-day-${key}`}
-            >
-              <div className="mb-2 flex items-baseline justify-between">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
-                  {WEEKDAY_LABELS[idx]}
-                </div>
-                <div
-                  className={cn(
-                    "text-sm font-semibold tabular",
-                    isToday
-                      ? "text-[var(--color-accent)]"
-                      : "text-[var(--color-ink)]",
-                  )}
-                >
-                  {d.getDate()}
-                </div>
-              </div>
-              <div className="flex flex-col gap-1">
-                {isPending ? (
-                  <Skeleton className="h-4 w-full" />
-                ) : events.length === 0 ? (
-                  <div className="text-[10px] italic text-[var(--color-mute)]">
-                    No events
-                  </div>
-                ) : (
-                  events.map((event) => (
-                    <CalendarEventChip key={event.id} event={event} />
-                  ))
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function DayView({
-  day,
-  eventsByDay,
-  isPending,
-  todayKey,
-}: {
-  day: Date;
-  eventsByDay: Map<string, CalendarEventRecord[]>;
-  isPending: boolean;
-  todayKey: string;
-}) {
-  const key = isoDate(day);
-  const isToday = key === todayKey;
-  const events = eventsByDay.get(key) ?? [];
-  return (
-    <div
-      className={cn(
-        "rounded-lg border border-[var(--color-line-2)] p-4",
-        isToday && "bg-[var(--color-accent-bg)]",
-      )}
-      data-testid={`calendar-day-pane-${key}`}
-    >
-      {isPending ? (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-6 w-3/4" />
-          <Skeleton className="h-6 w-1/2" />
-        </div>
-      ) : events.length === 0 ? (
-        <div className="text-sm italic text-[var(--color-mute)]">
-          No hearings, tasks, or deadlines on this day.
-        </div>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {events.map((event) => {
-            const meta = DISPLAY_META[displayTypeForEvent(event)];
-            const Icon = meta.icon;
-            return (
-              <li key={event.id}>
-                <Link
-                  href={deepLinkForEvent(event)}
-                  className="group flex items-start gap-3 rounded-md border border-[var(--color-line-2)] bg-white px-3 py-2 hover:border-[var(--color-ink-3)]"
-                  data-testid={`calendar-event-${event.id}`}
-                >
-                  <span
-                    className={cn(
-                      "mt-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-white",
-                      meta.dot,
-                    )}
-                  >
-                    <Icon className="h-3.5 w-3.5" aria-hidden />
-                  </span>
-                  <div className="min-w-0 flex-1 break-words">
-                    <div className="font-medium text-[var(--color-ink)]">
-                      {event.kind === "hearing" && event.court_label ? (
-                        <div>{event.court_label}</div>
-                      ) : null}
-                      {event.title}
-                    </div>
-                    <div className="text-xs text-[var(--color-mute)]">
-                      <span className="font-semibold text-[var(--color-ink-2)]">{meta.label}</span>
-                      {" · "}
-                      <span className="font-mono">{event.matter_code}</span>
-                      {" · "}
-                      {event.matter_title}
-                      {event.detail ? ` · ${event.detail}` : ""}
-                      {event.court_identity ? <div>{event.court_identity}</div> : null}
-                      {hearingTimeLabel(event) ? <div>{hearingTimeLabel(event)}</div> : null}
-                    </div>
-                  </div>
-                  <ExternalLink
-                    className="h-4 w-4 text-[var(--color-mute)] opacity-0 group-hover:opacity-100"
-                    aria-hidden
-                  />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function deepLinkForEvent(event: CalendarEventRecord): string {
-  switch (event.kind) {
-    case "hearing":
-      return `/app/matters/${event.matter_id}/hearings`;
-    case "task":
-      return `/app/matters/${event.matter_id}/tasks`;
-    case "deadline":
-      if (event.ip_docket_id) {
-        return `/app/ip?docket=${encodeURIComponent(event.ip_docket_id)}`;
-      }
-      return `/app/matters/${event.matter_id}/tasks`;
-  }
-}
-
-function CalendarEventChip({ event, expanded = false }: { event: CalendarEventRecord; expanded?: boolean }) {
-  const meta = DISPLAY_META[displayTypeForEvent(event)];
-  const hearingLabel = event.kind === "hearing" ? event.court_label : null;
-  return (
-    <Link
-      href={deepLinkForEvent(event)}
-      className="group flex min-w-0 items-start gap-1 rounded-sm px-1 py-1 text-[11px] hover:bg-[var(--color-line-1)]"
-      title={[meta.label, event.court_identity, event.matter_code, event.matter_title, event.title, hearingTimeLabel(event)].filter(Boolean).join(" · ")}
-      data-testid={`calendar-event-${event.id}`}
-    >
-      <span
-        className={cn("mt-1 h-1.5 w-1.5 shrink-0 rounded-full", meta.dot)}
-      />
-      <span className={cn("min-w-0 flex-1 text-[var(--color-ink)] group-hover:underline", expanded ? "break-words" : "truncate")}>
-        {hearingLabel ? <span className="font-semibold">{hearingLabel}</span> : <><span className="font-semibold">{meta.shortLabel}:</span> {event.title}</>}
-        {expanded ? (
-          <>
-            <span className="block">{event.matter_code} · {event.matter_title}</span>
-            {event.court_identity ? <span className="block">{event.court_identity}</span> : null}
-            <span className="block">{event.occurs_on}{hearingTimeLabel(event) ? ` · ${hearingTimeLabel(event)}` : ""}</span>
-            <span className="block">{event.title}{event.detail ? ` · ${event.detail}` : ""}</span>
-          </>
-        ) : null}
-      </span>
-      <ExternalLink
-        className="h-3 w-3 shrink-0 text-[var(--color-mute)] opacity-0 group-hover:opacity-100"
-        aria-hidden
-      />
-    </Link>
   );
 }

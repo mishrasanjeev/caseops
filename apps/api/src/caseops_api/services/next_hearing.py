@@ -187,6 +187,22 @@ def _ensure_hearing_row_for_next_hearing(
         query.order_by(MatterHearing.created_at.desc(), MatterHearing.id.desc()).limit(1)
     )
     if hearing is None:
+        # Avoid duplicate automatic "Next hearing" rows when repeated court-sync
+        # runs or cross-source updates confirm the exact same hearing date.
+        hearing = session.scalar(
+            select(MatterHearing)
+            .where(
+                MatterHearing.company_id == matter.company_id,
+                MatterHearing.matter_id == matter.id,
+                MatterHearing.hearing_on == hearing_on,
+                MatterHearing.status == MatterHearingStatus.SCHEDULED,
+                MatterHearing.purpose == "Next hearing",
+                MatterHearing.hearing_time.is_(None),
+            )
+            .order_by(MatterHearing.created_at.desc(), MatterHearing.id.desc())
+            .limit(1)
+        )
+    if hearing is None:
         hearing = MatterHearing(
             company_id=matter.company_id,
             matter_id=matter.id,
@@ -210,8 +226,9 @@ def _ensure_hearing_row_for_next_hearing(
             hearing.forum_name = _calendar_forum_name(matter)
         hearing.judge_name = matter.judge_name
         hearing.status = MatterHearingStatus.SCHEDULED
-        hearing.source_ref_type = source_ref_type
-        hearing.source_ref_id = source_ref_id
+        if source_ref_type and source_ref_id:
+            hearing.source_ref_type = source_ref_type
+            hearing.source_ref_id = source_ref_id
     session.add(hearing)
     session.flush()
     return hearing

@@ -5447,7 +5447,12 @@ def update_matter_task(
         target_id=task.id,
         matter_id=matter.id,
         metadata={
+            "prior_status": previous_status,
             "status": task.status,
+            "prior_due_on": previous_due_on.isoformat() if previous_due_on else None,
+            "due_on": task.due_on.isoformat() if task.due_on else None,
+            "prior_owner_membership_id": previous_owner,
+            "owner_membership_id": task.owner_membership_id,
             "changed_fields": changed_fields,
             "has_description": bool(task.description),
             "has_owner": bool(task.owner_membership_id),
@@ -5506,13 +5511,18 @@ def update_matter_hearing(
         company_id=context.company.id,
         matter_id=matter_id,
     )
+    requested_responsible_provided = "responsible_membership_id" in requested_hearing_updates
+    requested_responsible_id = requested_hearing_updates.get("responsible_membership_id")
+    additional_hearing_memberships = set(_hearing_role_membership_ids(hearing_roles))
+    if requested_responsible_id:
+        additional_hearing_memberships.add(requested_responsible_id)
     matter, locked_memberships, linked_dockets = _lock_matter_assignment_fence(
         session,
         context=context,
         matter_id=matter_id,
         matter_roles=matter_roles,
         linked_docket_snapshot=linked_docket_snapshot,
-        additional_membership_ids=_hearing_role_membership_ids(hearing_roles),
+        additional_membership_ids=additional_hearing_memberships,
         required_capability=MATTER_MUTATION_CAPABILITIES["update_matter_hearing"],
     )
     _assert_matter_not_disposed(matter, operation="update a hearing")
@@ -5584,8 +5594,19 @@ def update_matter_hearing(
         )
 
     resulting_status = payload.status if payload.status is not None else hearing.status
+    resulting_responsible_id = (
+        requested_responsible_id
+        if requested_responsible_provided
+        else hearing.responsible_membership_id
+    )
     if resulting_status not in _CLOSED_HEARING_STATUSES:
-        for membership_id in sorted(_hearing_role_membership_ids(hearing_roles)):
+        check_member_ids = set(_hearing_role_membership_ids(hearing_roles))
+        if requested_responsible_provided:
+            if hearing.responsible_membership_id:
+                check_member_ids.discard(hearing.responsible_membership_id)
+            if resulting_responsible_id:
+                check_member_ids.add(resulting_responsible_id)
+        for membership_id in sorted(check_member_ids):
             member = _active_locked_assignment_membership(
                 locked_memberships,
                 membership_id=membership_id,
@@ -5616,7 +5637,7 @@ def update_matter_hearing(
             context=context,
             matter=matter,
             memberships=locked_memberships,
-            membership_id=hearing.responsible_membership_id,
+            membership_id=resulting_responsible_id,
             linked_dockets=linked_dockets,
         )
         if follow_up_owner is None and matter.assignee_membership_id is not None:
@@ -5644,6 +5665,7 @@ def update_matter_hearing(
 
     prior_status = hearing.status
     prior_hearing_on = hearing.hearing_on
+    prior_responsible_id = hearing.responsible_membership_id
     prior_schedule = (
         hearing.hearing_on,
         hearing.time_status,
@@ -5651,6 +5673,8 @@ def update_matter_hearing(
         hearing.session_label,
         hearing.timezone,
     )
+    if requested_responsible_provided:
+        hearing.responsible_membership_id = resulting_responsible_id
     if payload.status is not None:
         hearing.status = payload.status
     if payload.outcome_note is not None:
@@ -5741,6 +5765,7 @@ def update_matter_hearing(
     )
     completed_transition = hearing.status == "completed" and prior_status != "completed"
     cancelled_transition = hearing.status == "cancelled" and prior_status != "cancelled"
+    adjourned_transition = hearing.status == "adjourned" and prior_status != "adjourned"
     closed_hearing_changed = hearing.status in _CLOSED_HEARING_STATUSES and (
         completed_transition or cancelled_transition or payload.hearing_on is not None
     )
@@ -5805,6 +5830,10 @@ def update_matter_hearing(
         activity_event_type = "hearing_cancelled"
         activity_title = f"Hearing cancelled - {hearing.purpose}"
         audit_action = "hearing.cancelled"
+    elif adjourned_transition:
+        activity_event_type = "hearing_adjourned"
+        activity_title = f"Hearing adjourned - {hearing.purpose}"
+        audit_action = "hearing.adjourned"
     else:
         activity_event_type = "hearing_updated"
         activity_title = f"Hearing updated - {hearing.purpose}"
@@ -5828,6 +5857,10 @@ def update_matter_hearing(
         metadata={
             "prior_status": prior_status,
             "status": hearing.status,
+            "prior_hearing_on": prior_hearing_on.isoformat() if prior_hearing_on else None,
+            "hearing_on": hearing.hearing_on.isoformat() if hearing.hearing_on else None,
+            "prior_responsible_membership_id": prior_responsible_id,
+            "responsible_membership_id": hearing.responsible_membership_id,
             "has_outcome_note": bool(hearing.outcome_note),
         },
     )
@@ -6581,6 +6614,20 @@ def create_matter_hearing(
         event_type="hearing_added",
         title="Hearing scheduled",
         detail=f"{payload.forum_name.strip()} on {payload.hearing_on.isoformat()}",
+    )
+    record_from_context(
+        session,
+        context,
+        action="hearing.created",
+        target_type="hearing",
+        target_id=hearing.id,
+        matter_id=matter.id,
+        metadata={
+            "hearing_on": hearing.hearing_on.isoformat(),
+            "status": hearing.status,
+            "forum_name": hearing.forum_name,
+            "responsible_membership_id": hearing.responsible_membership_id,
+        },
     )
     # BUG-013 dark-launched reminders (2026-04-22) — persist the
     # reminder intent now so the worker can pick up the rows the

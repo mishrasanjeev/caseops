@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 905, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 888, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 907, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 890, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -496,6 +496,14 @@ BUGS8_DEC14_DESKTOP_CASES = (
     (BUGS8_DEC14_DRAFTING_FILE,
      "Ask Workspace sticky composer, single Past listing date section, India Code links, court authority links, and document deletion RBAC"),
 )
+# Calendar Enhancement (15 Dec 2026): Agenda view, time slots, filters/quick views, side panel, suggestions, briefing, availability, history.
+CALENDAR_ENH_DEC15_FILE = "calendar-enhancement-2026-12-15.spec.ts"
+CALENDAR_ENH_DEC15_DESKTOP_CASES = (
+    (CALENDAR_ENH_DEC15_FILE,
+     "Calendar Agenda view, time slots, filters, quick views, event side panel updates, and history"),
+    (CALENDAR_ENH_DEC15_FILE,
+     "Calendar mobile responsive layout across Agenda, time-slotted Day, filters, side panel, and Year view"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -893,6 +901,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in BUGSRAM_DEC14_DESKTOP_CASES),
     # Bugs (8) Uday & Aishwarya workbooks Dec14.
     *(("app-chromium", file, (file, title)) for file, title in BUGS8_DEC14_DESKTOP_CASES),
+    # Calendar Enhancement Dec15.
+    *(("app-chromium", file, (file, title)) for file, title in CALENDAR_ENH_DEC15_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip
