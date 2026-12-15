@@ -14,7 +14,7 @@ from time import perf_counter
 from typing import get_args
 
 from fastapi import HTTPException, status
-from sqlalchemy import Float, String, Text, cast, func, literal, or_, select, table, text
+from sqlalchemy import Float, Integer, String, Text, cast, func, literal, or_, select, table, text
 from sqlalchemy import column as core_column
 from sqlalchemy.orm import Session, defer, load_only, raiseload
 from sqlalchemy.types import UserDefinedType
@@ -98,6 +98,7 @@ _PG_AUTHORITY_CHUNKS = table(
     AuthorityDocumentChunk.__tablename__,
     core_column("id", String),
     core_column("authority_document_id", String),
+    core_column("chunk_index", Integer),
     core_column("embedding_vector", _PostgresVector()),
 )
 
@@ -292,11 +293,13 @@ def _normalize_indic_digits(value: str) -> str:
     for ch in value:
         if ord(ch) >= 128 and unicodedata.category(ch) == "Nd":
             try:
-                out.append(str(unicodedata.digit(ch)))
+                digit = unicodedata.digit(ch)
+            except (TypeError, ValueError):
+                digit = None
+            if digit is not None:
+                out.append(str(digit))
                 changed = True
                 continue
-            except (TypeError, ValueError):
-                pass
         out.append(ch)
     return "".join(out) if changed else value
 
@@ -1876,7 +1879,7 @@ def search_authority_catalog(
             if query_vectors:
                 precomputed_query_vector = query_vectors[0]
 
-    for query_vector in query_vectors:
+    for query_index, query_vector in enumerate(query_vectors):
         variant_hits = _pg_prefilter_document_hits(
             session,
             query_vector=query_vector,
@@ -1884,6 +1887,7 @@ def search_authority_catalog(
             court_name=court_name,
             document_type=document_type,
             limit=candidate_limit,
+            allow_language_fallback=(query_index == 0),
             **scope,
         )
         if variant_hits is None:
@@ -3076,6 +3080,7 @@ def _pg_prefilter_document_hits(
     include_short: bool = False,
     include_other_languages: bool = False,
     language_filter: str | None = None,
+    allow_language_fallback: bool = True,
 ) -> list[_VectorDocumentHit] | None:
     """Return the best HNSW chunk for each candidate document.
 
@@ -3189,7 +3194,8 @@ def _pg_prefilter_document_hits(
     ]
     normalized_lang = (language_filter or "").strip().lower() or None
     if (
-        normalized_lang is not None
+        allow_language_fallback
+        and normalized_lang is not None
         and normalized_lang in KNOWN_LANGUAGE_TAGS
         and normalized_lang != "en"
         and len(hits) < limit
@@ -3197,10 +3203,12 @@ def _pg_prefilter_document_hits(
         # Global HNSW top-K is dominated by English judgments. When a specific
         # non-English language is requested and global HNSW starved it, bind a
         # language-scoped document CTE first (backed by
-        # ix_authority_documents_language_decision_date) and disable the global
-        # HNSW ORDER BY plan with ``distance + 0.0`` so PostgreSQL joins via
-        # authority_document_chunks(authority_document_id) instead of scanning
-        # the global 2M-chunk HNSW index for a rare language (~20s -> <0.5s).
+        # ix_authority_documents_language_decision_date), cap to the leading
+        # chunks via uq_authority_document_chunk_index (authority_document_id,
+        # chunk_index < 3), run at most once on the primary query vector, and
+        # disable the global HNSW ORDER BY plan with ``distance + 0.0`` so
+        # PostgreSQL stays in ~1,000 indexed chunk reads instead of scanning
+        # tens of thousands of TOAST vector blobs across every query variant.
         lang_chunk_limit = max(limit * 4, 120)
         lang_docs = (
             select(documents.c.id)
@@ -3224,7 +3232,7 @@ def _pg_prefilter_document_hits(
                 ),
             )
             .order_by(documents.c.decision_date.desc().nullslast())
-            .limit(1500)
+            .limit(350)
             .cte("lang_docs")
         )
         lang_statement = (
@@ -3234,7 +3242,10 @@ def _pg_prefilter_document_hits(
                 distance.label("distance"),
             )
             .join(lang_docs, lang_docs.c.id == chunks.c.authority_document_id)
-            .where(chunks.c.embedding_vector.is_not(None))
+            .where(
+                chunks.c.embedding_vector.is_not(None),
+                chunks.c.chunk_index < 3,
+            )
             .order_by(distance + literal(0.0))
             .limit(lang_chunk_limit)
         )

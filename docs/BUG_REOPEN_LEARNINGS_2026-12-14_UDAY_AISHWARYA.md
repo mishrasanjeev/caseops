@@ -72,6 +72,14 @@
   4. `ram-2026-10-31-invoice-pdf.spec.ts` `STATUS_DOCUMENT` lacked `paid`/`partially_paid`/`overdue` when a human tester marked a reported `test-legal` invoice `paid`, and `ram-2026-12-02-cause-list.spec.ts` raced with the initial auto-preview on `Apply to this list` by not filtering `postDataJSON().overrides`.
 - **Permanent Lesson**: Whenever adding layout-level navigation telemetry (`POST /recent-view`), audit ALL `blockedbyclient` read-only production specs; whenever adding a new DTO field (`progress_message`), ensure active-state renderers guard against stale terminal strings!
 
+### 8. Post-Deploy Multi-Variant Regional Vector TOAST Amplification (`c74dc899a`)
+- **What broke on live prod**: After deploying the `lang_docs` CTE and backfilling `87,850` regional judgments, Hindi keyword search (`"चेक बाउंस जमानत"`) returned `8/8` genuine Hindi results on live prod, **but took `21.5s–28.2s`** — exceeding the browser's hardcoded `20s` `AbortController` timeout (`apps/web/lib/api/endpoints-research.ts:1387`) and tripping `bugs8` live Playwright Test 5 (`15s` wait).
+- **Root cause**: `search_authority_catalog` looped `for query_vector in query_vectors:` (3–4 expanded variants for Indic keyword queries) and executed the regional `lang_docs` CTE (`LIMIT 1500` documents joined to **all** chunks per document) on **every** variant — triggering `~45,000–60,000` random PostgreSQL TOAST vector blob reads per search!
+- **Permanent Fix & Guard**:
+  1. Run the regional `lang_docs` fallback CTE **at most once** per search (`allow_language_fallback=(query_index == 0)`).
+  2. Cap `lang_docs` to `350` recent language-matched documents and filter `chunks.c.chunk_index < 3` so PostgreSQL uses the existing composite unique B-tree index `uq_authority_document_chunk_index (authority_document_id, chunk_index)` (`<= 1,050` indexed chunk reads instead of `~60,000` TOAST reads).
+  3. Raise browser `searchAuthorities` `AbortController` headroom from `20s` to `35s` so cold disk reads never abort a healthy response.
+
 ---
 
 ## Permanent Engineering Checklist (Enforced Going Forward)
@@ -83,3 +91,4 @@
 6. **Honest naming & zero raw internal UUIDs**: Never back "Recently opened" with `created_at DESC`, never render raw internal run/snapshot UUIDs in user-facing UI, never render `Edit` on closed/completed hearings, and always query every `CITING_FOREIGN_KEYS` entry inside `matter_document_removal._dependencies()`.
 7. **Bounded CPU reranking & zero double-reranks**: Keep CPU cross-encoder candidate counts `<= 30`, batch-embed multi-query searches, and cache read-only global embeddings and court profile analytics with bounded TTLs.
 8. **Production-only test parity**: Every layout-level request, display date change, or new DTO progress field must be reconciled against `tests/e2e/*prod*.spec.ts` and `draft_pdf_production_policy_20261111.ts` before merge.
+9. **Variant-loop DB scan guard**: Any fallback CTE or vector scan inside a multi-variant query loop must execute at most once on the primary vector and filter by an indexed chunk cap (`chunk_index < 3`) so cold TOAST reads stay bounded (`<= ~1,050` chunks) well beneath the browser abort timeout.

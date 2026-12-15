@@ -5546,8 +5546,6 @@ RETIRED_OPENAI_MODELS = frozenset(
 
 
 def test_production_deploy_and_scripts_never_pin_retired_openai_models() -> None:
-    import re
-
     script_paths = (
         "scripts/deploy-prod.sh",
         "scripts/extract-authority-metadata-job.sh",

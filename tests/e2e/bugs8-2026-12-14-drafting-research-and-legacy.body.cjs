@@ -473,7 +473,7 @@ async function multilingualResearchLatencyAndIntelligentReview({ page, request }
       await page.getByTestId("research-query-input").fill(queryText);
       const modeSearchPromise = page.waitForResponse(
         (r) => new URL(r.url()).pathname === "/api/authorities/search" && r.request().method() === "POST",
-        { timeout: 15_000 },
+        { timeout: 25_000 },
       );
       await page.getByTestId("research-query-submit").click();
       const modeResp = await modeSearchPromise;

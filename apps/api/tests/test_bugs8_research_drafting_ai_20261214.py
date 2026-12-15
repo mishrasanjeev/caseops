@@ -691,12 +691,11 @@ def test_court_profile_cache_keeps_portfolio_count_live(
 
     # Simulate PostgreSQL bind hash so cache activates in SQLite test harness.
     monkeypatch.setattr(courts_analytics, "_court_profile_bind_key", lambda _s: "pg-test-bind")
-    analytics_calls = 0
+    analytics_calls: list[int] = []
     real_rows = courts_analytics._authority_rows_for_filter
 
     def _spy_rows(*args, **kwargs):
-        nonlocal analytics_calls
-        analytics_calls += 1
+        analytics_calls.append(1)
         return real_rows(*args, **kwargs)
 
     monkeypatch.setattr(courts_analytics, "_authority_rows_for_filter", _spy_rows)
@@ -706,7 +705,7 @@ def test_court_profile_cache_keeps_portfolio_count_live(
             session, company_id=company_id, court_id=court_id
         )
     assert first.portfolio_matter_count == 0
-    assert analytics_calls == 1
+    assert len(analytics_calls) == 1
 
     # Add a tenant matter; corpus analytics stay cached while portfolio_count updates live.
     resp = client.post(
@@ -729,7 +728,7 @@ def test_court_profile_cache_keeps_portfolio_count_live(
             session, company_id=company_id, court_id=court_id
         )
     assert second.portfolio_matter_count == 1
-    assert analytics_calls == 1
+    assert len(analytics_calls) == 1
     courts_analytics.clear_court_profile_cache()
 
 
@@ -1014,7 +1013,8 @@ def test_authority_search_cache_isolates_no_paid_providers_and_bounds_regional_c
     )
     from caseops_api.services import authorities as authorities_service
 
-    # 1. Verify non-English fallback CTE uses bounded lang_docs + HNSW-bypass order.
+    # 1. Verify non-English fallback CTE uses bounded lang_docs + chunk_index cap
+    #    + HNSW-bypass order, and secondary query variants skip repeating the CTE scan.
     captured_sql: list[str] = []
 
     class _FakeSession:
@@ -1041,8 +1041,25 @@ def test_authority_search_cache_isolates_no_paid_providers_and_bounds_regional_c
         limit=10,
         include_other_languages=True,
         language_filter="tam",
+        allow_language_fallback=True,
     )
-    assert any("lang_docs" in sql and "+ " in sql for sql in captured_sql), captured_sql
+    assert any(
+        "lang_docs" in sql and "+ " in sql and "chunk_index <" in sql for sql in captured_sql
+    ), captured_sql
+
+    captured_sql.clear()
+    authorities_service._pg_prefilter_document_hits(
+        _FakeSession(),  # type: ignore[arg-type]
+        query_vector=[0.1, 0.2, 0.3],
+        forum_level=None,
+        court_name=None,
+        document_type=None,
+        limit=10,
+        include_other_languages=True,
+        language_filter="tam",
+        allow_language_fallback=False,
+    )
+    assert not any("lang_docs" in sql for sql in captured_sql), captured_sql
 
     # 2. Verify search cache key separates paid-blocked vs normal requests.
     boot = bootstrap_company(client)
