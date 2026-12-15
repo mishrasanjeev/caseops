@@ -120,6 +120,18 @@ def test_integrity_inspection_scans_live_projections_once_without_payload_column
     ]
     assert active_count_selects == []
 
+    # Orphan-scope verification must emit one top-level NOT EXISTS per scope_type
+    # (never OR-wrapped correlated NOT EXISTS subqueries that block PostgreSQL
+    # Hash Anti-Join rewrites on 8k-28k+ projection tenants).
+    orphan_scope_selects = [
+        sql
+        for sql in statements
+        if "FROM private_index_projection_scopes JOIN" in sql
+        and "NOT (EXISTS" in sql
+    ]
+    assert len(orphan_scope_selects) == 3
+    assert all(" OR " not in sql for sql in orphan_scope_selects)
+
 
 def test_hybrid_prefilter_finds_old_lexical_match_beyond_200_and_recent_semantic_match(
     client,

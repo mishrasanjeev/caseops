@@ -1470,60 +1470,68 @@ def inspect_private_index_integrity(
         oldest_lag = max(0, int((current - normalized_oldest).total_seconds()))
     mark("events")
 
-    orphan_scope_count = int(
-        session.scalar(
-            select(func.count(PrivateIndexProjectionScope.id))
-            .join(
-                PrivateIndexProjection,
-                and_(
-                    PrivateIndexProjection.id == PrivateIndexProjectionScope.projection_id,
-                    PrivateIndexProjection.company_id == PrivateIndexProjectionScope.company_id,
-                ),
+    # Evaluate each mutually exclusive scope_type with its own top-level
+    # NOT EXISTS predicate so PostgreSQL rewrites each branch into a Hash
+    # Anti-Join (~10-50ms) instead of three correlated SubPlans inside OR
+    # (~7-30s at 8k-28k projections).
+    orphan_scope_count = 0
+    for scope_type, target_exists in (
+        (
+            "client",
+            exists(
+                select(Client.id).where(
+                    Client.company_id == company_id,
+                    Client.id == PrivateIndexProjectionScope.client_id,
+                    Client.is_active.is_(True),
+                )
+            ),
+        ),
+        (
+            "matter",
+            exists(
+                select(Matter.id).where(
+                    Matter.company_id == company_id,
+                    Matter.id == PrivateIndexProjectionScope.matter_id,
+                    Matter.is_active.is_(True),
+                    Matter.access_policy_version
+                    == PrivateIndexProjectionScope.access_policy_version,
+                )
+            ),
+        ),
+        (
+            "ip_docket",
+            exists(
+                select(IpDocketRecord.id).where(
+                    IpDocketRecord.company_id == company_id,
+                    IpDocketRecord.id == PrivateIndexProjectionScope.ip_docket_id,
+                    IpDocketRecord.is_active.is_(True),
+                    IpDocketRecord.access_policy_version
+                    == PrivateIndexProjectionScope.access_policy_version,
+                )
+            ),
+        ),
+    ):
+        orphan_scope_count += int(
+            session.scalar(
+                select(func.count(PrivateIndexProjectionScope.id))
+                .join(
+                    PrivateIndexProjection,
+                    and_(
+                        PrivateIndexProjection.id == PrivateIndexProjectionScope.projection_id,
+                        PrivateIndexProjection.company_id
+                        == PrivateIndexProjectionScope.company_id,
+                    ),
+                )
+                .where(
+                    PrivateIndexProjectionScope.company_id == company_id,
+                    PrivateIndexProjectionScope.scope_type == scope_type,
+                    PrivateIndexProjection.generation_id == active_generation_id,
+                    PrivateIndexProjection.is_tombstoned.is_(False),
+                    ~target_exists,
+                )
             )
-            .where(
-                PrivateIndexProjectionScope.company_id == company_id,
-                PrivateIndexProjection.generation_id == active_generation_id,
-                PrivateIndexProjection.is_tombstoned.is_(False),
-                or_(
-                    and_(
-                        PrivateIndexProjectionScope.scope_type == "client",
-                        ~exists(
-                            select(Client.id).where(
-                                Client.company_id == company_id,
-                                Client.id == PrivateIndexProjectionScope.client_id,
-                                Client.is_active.is_(True),
-                            )
-                        ),
-                    ),
-                    and_(
-                        PrivateIndexProjectionScope.scope_type == "matter",
-                        ~exists(
-                            select(Matter.id).where(
-                                Matter.company_id == company_id,
-                                Matter.id == PrivateIndexProjectionScope.matter_id,
-                                Matter.is_active.is_(True),
-                                Matter.access_policy_version
-                                == PrivateIndexProjectionScope.access_policy_version,
-                            )
-                        ),
-                    ),
-                    and_(
-                        PrivateIndexProjectionScope.scope_type == "ip_docket",
-                        ~exists(
-                            select(IpDocketRecord.id).where(
-                                IpDocketRecord.company_id == company_id,
-                                IpDocketRecord.id == PrivateIndexProjectionScope.ip_docket_id,
-                                IpDocketRecord.is_active.is_(True),
-                                IpDocketRecord.access_policy_version
-                                == PrivateIndexProjectionScope.access_policy_version,
-                            )
-                        ),
-                    ),
-                ),
-            )
+            or 0
         )
-        or 0
-    )
     unscoped = int(
         session.scalar(
             select(func.count(PrivateIndexProjection.id)).where(
