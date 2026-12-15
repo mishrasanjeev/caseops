@@ -585,4 +585,68 @@ describe("IpOppositionWorkspace", () => {
     const described = (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
     expect(described).toContain("Class 9 is outside the opposed application.");
   });
+
+  it("BUG-14 validates opposition creation, parties/roles, grounds, scope, and stage transition inline and clears on valid input", async () => {
+    render(withClient(<IpOppositionWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />));
+
+    // Create opposition validation
+    const oppNumber = await screen.findByLabelText("Opposition number");
+    const jurisdiction = screen.getByLabelText("Jurisdiction");
+    const createBtn = screen.getByRole("button", { name: "Create opposition" });
+    fireEvent.change(oppNumber, { target: { value: "$%%$$#$$@!#$%5" } });
+    fireEvent.change(jurisdiction, { target: { value: "XX" } });
+    expect(createBtn).toBeDisabled();
+    expect(oppNumber).toHaveAttribute("aria-invalid", "true");
+    expect(jurisdiction).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/valid 2-letter ISO country/i)).toBeVisible();
+
+    fireEvent.change(oppNumber, { target: { value: "OPP-2026-42" } });
+    fireEvent.change(jurisdiction, { target: { value: "IN" } });
+    expect(createBtn).toBeEnabled();
+    expect(oppNumber).not.toHaveAttribute("aria-invalid");
+    expect(jurisdiction).not.toHaveAttribute("aria-invalid");
+
+    // Parties and roles validation: rejects gibberish symbols and duplicates
+    const party1Name = await screen.findByLabelText("Party 1 name");
+    const saveBtn = screen.getByRole("button", { name: "Save profile revision" });
+    fireEvent.change(party1Name, { target: { value: "$%%$$#$$@!#$%5" } });
+    expect(party1Name).toHaveAttribute("aria-invalid", "true");
+    expect(saveBtn).toBeDisabled();
+    expect(screen.getByText(/unsupported repeated special characters|must contain letters/i)).toBeVisible();
+
+    // Fix party 1, then add duplicate applicant
+    fireEvent.change(party1Name, { target: { value: "Applicant Ltd" } });
+    expect(party1Name).not.toHaveAttribute("aria-invalid");
+    expect(saveBtn).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add party" }));
+    fireEvent.change(screen.getByLabelText("Party 3 role"), { target: { value: "applicant" } });
+    fireEvent.change(screen.getByLabelText("Party 3 name"), { target: { value: "applicant ltd" } });
+    expect(screen.getByText("Duplicate party name for this role.")).toBeVisible();
+    expect(saveBtn).toBeDisabled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove party" })[2]);
+    expect(saveBtn).toBeEnabled();
+
+    // Grounds & Scope gibberish rejection
+    const groundDetail = screen.getByLabelText("Ground 1 lawyer detail");
+    fireEvent.change(groundDetail, { target: { value: "123456" } });
+    expect(groundDetail).toHaveAttribute("aria-invalid", "true");
+    expect(saveBtn).toBeDisabled();
+    fireEvent.change(groundDetail, { target: { value: "Counsel confirmed pleaded ground under section 11." } });
+    expect(groundDetail).not.toHaveAttribute("aria-invalid");
+    expect(saveBtn).toBeEnabled();
+
+    // Stage transition inline validation
+    const stageForm = screen.getByTestId("ip-opposition-stage-form");
+    const stageReason = within(stageForm).getByLabelText("Reason");
+    const applyStage = within(stageForm).getByRole("button", { name: "Apply stage" });
+    fireEvent.change(stageReason, { target: { value: "@@@###" } });
+    expect(stageReason).toHaveAttribute("aria-invalid", "true");
+    expect(applyStage).toBeDisabled();
+    fireEvent.change(stageReason, { target: { value: "Counsel approved progression to notice filed." } });
+    expect(stageReason).not.toHaveAttribute("aria-invalid");
+    expect(applyStage).toBeEnabled();
+    expect(saveMock).not.toHaveBeenCalled();
+    expect(transitionMock).not.toHaveBeenCalled();
+  });
 });

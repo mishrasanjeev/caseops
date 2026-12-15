@@ -135,6 +135,8 @@ export type AuthorityDocumentView = {
   pages: AuthorityDocumentPage[];
   text_char_count: number;
   text_truncated: boolean;
+  has_ocr_encoding_artifacts?: boolean;
+  text_quality_warning?: string | null;
   ingested_at: string;
   retrieved_at: string | null;
 };
@@ -1335,6 +1337,8 @@ export type AuthoritySearchResult = {
   relevance_reason: string | null;
   worst_treatment: AuthorityCitationTreatment | null;
   adverse_count: number;
+  has_ocr_encoding_artifacts?: boolean;
+  text_quality_warning?: string | null;
 };
 
 export type AuthorityContextualQueryPlan = {
@@ -1360,6 +1364,7 @@ export async function searchAuthorities(input: {
   forumLevel?: AuthorityForumLevel | null;
   courtName?: string | null;
   documentType?: AuthorityDocumentType | null;
+  actSection?: string | null;
 }): Promise<{
   query: string;
   mode: AuthoritySearchMode;
@@ -1385,6 +1390,7 @@ export async function searchAuthorities(input: {
   }> {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 35_000);
+    const trimmedActSection = input.actSection?.trim();
     try {
       return await apiRequest("/api/authorities/search", {
         method: "POST",
@@ -1398,6 +1404,7 @@ export async function searchAuthorities(input: {
           forum_level: input.forumLevel ?? null,
           court_name: input.courtName ?? null,
           document_type: input.documentType ?? null,
+          ...(trimmedActSection ? { act_section: trimmedActSection } : {}),
           // Sent only when asked for: an ordinary search carries the same
           // body it always has, and the server leaves short ones out.
           ...(input.includeShort ? { include_short: true } : {}),

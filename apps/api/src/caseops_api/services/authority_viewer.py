@@ -29,6 +29,12 @@ from caseops_api.schemas.authority_viewer import (
     AuthorityTextState,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.authorities import resolve_display_title
+from caseops_api.services.retrieval import (
+    OCR_ENCODING_ARTIFACT_WARNING,
+    has_cid_encoding_artifacts,
+    has_ocr_encoding_artifacts,
+)
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.source_actions import (
     inspect_resolved_source_target,
@@ -296,11 +302,30 @@ def read_authority_document_view(
             AuthorityDocumentPage(page_number=number, text=body) for number, body in split
         ]
 
+    # Recover clean display title without touching withheld summary/body text (BUG-08).
+    opening_for_title = (
+        (full_text[:3000] or document.summary or "")
+        if text_state == "available"
+        else ""
+    )
+    display_title, _ = resolve_display_title(document, opening_text=opening_for_title)
+
+    # Honest OCR / CID encoding artifact detection without mutating legal text (BUG-03).
+    has_ocr_artifacts = has_ocr_encoding_artifacts(document.title)
+    if text_state == "available" and not has_ocr_artifacts:
+        has_ocr_artifacts = (
+            has_ocr_encoding_artifacts(document.summary)
+            or has_cid_encoding_artifacts(full_text)
+            or has_ocr_encoding_artifacts(full_text[:12000])
+            or any(has_ocr_encoding_artifacts(page.text) for page in pages[:10])
+        )
+    text_quality_warning = OCR_ENCODING_ARTIFACT_WARNING if has_ocr_artifacts else None
+
     source_label = _source_label(document.source)
     file_name = _bare_file_name(document.source_reference)
     response = AuthorityDocumentViewResponse(
         id=document.id,
-        title=document.title,
+        title=display_title,
         court_name=document.court_name,
         forum_level=document.forum_level,
         document_type=str(getattr(document.document_type, "value", document.document_type)),
@@ -332,6 +357,8 @@ def read_authority_document_view(
         pages=pages,
         text_char_count=len(full_text) if text_state == "available" else 0,
         text_truncated=truncated,
+        has_ocr_encoding_artifacts=has_ocr_artifacts,
+        text_quality_warning=text_quality_warning,
         ingested_at=document.ingested_at,
         retrieved_at=document.retrieved_at,
     )

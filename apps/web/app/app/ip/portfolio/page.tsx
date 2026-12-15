@@ -2,6 +2,7 @@
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Archive,
   BookmarkPlus,
   CalendarClock,
   Check,
@@ -27,7 +28,6 @@ import { IpPortfolioRenewalTracker, PortfolioDateEditor, PortfolioDateEditButton
   type EditablePortfolioDates } from "@/components/ip/IpPortfolioDates";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { CappedList } from "@/components/ui/CappedList";
 import {
   Dialog,
   DialogContent,
@@ -80,7 +80,16 @@ import { useCapability } from "@/lib/capabilities";
 import { saveBlob } from "@/lib/download";
 import { dateOrderError } from "@/lib/field-validation";
 import { parseNiceClasses } from "@/lib/ip/nice-classes";
-import { exportColumns, phaseLabel, portfolioStatus, recordStatusLabel, sourceStatusIsAhead } from "@/lib/ip/portfolio-status";
+import {
+  exportColumns,
+  isTerminalDocketStatus,
+  lifecycleStatusBadgeLabel,
+  phaseLabel,
+  portfolioStatus,
+  recordStatusLabel,
+  sourceStatusIsAhead,
+  TERMINAL_DOCKET_STATUSES,
+} from "@/lib/ip/portfolio-status";
 import { codeLabel } from "@/lib/display-labels";
 
 const COLUMN_OPTIONS = [
@@ -174,9 +183,13 @@ export default function IpPortfolioPage() {
   const [exportPreview, setExportPreview] = useState<Awaited<
     ReturnType<typeof previewIpPortfolioExport>
   > | null>(null);
-  // BUG-018: track only exports queued/retried during this session so completed
-  // jobs auto-download once while pre-existing completed history stays passive.
+  // BUG-018 / BUG-16: track only exports queued/retried during this session so
+  // completed jobs auto-download once without displaying a historical Recent exports list.
   const [pendingAutoDownloadIds, setPendingAutoDownloadIds] = useState<string[]>([]);
+  const [failedSessionExport, setFailedSessionExport] = useState<{
+    id: string;
+    error: string | null;
+  } | null>(null);
   const triggeredDownloadIdsRef = useRef<Set<string>>(new Set());
 
   const appDateRangeError = dateOrderError(
@@ -225,12 +238,8 @@ export default function IpPortfolioPage() {
   const exports = useQuery({
     queryKey: ["ip", "portfolio", "exports"],
     queryFn: listIpPortfolioExports,
-    enabled: canView,
-    refetchInterval: (query) =>
-      pendingAutoDownloadIds.length > 0
-      || query.state.data?.jobs.some((job) => job.status === "pending" || job.status === "running")
-        ? 1500
-        : false,
+    enabled: canView && pendingAutoDownloadIds.length > 0,
+    refetchInterval: pendingAutoDownloadIds.length > 0 ? 1500 : false,
   });
 
   useEffect(() => {
@@ -243,6 +252,7 @@ export default function IpPortfolioPage() {
         if (triggeredDownloadIdsRef.current.has(id)) continue;
         triggeredDownloadIdsRef.current.add(id);
         setPendingAutoDownloadIds((current) => current.filter((item) => item !== id));
+        setFailedSessionExport((current) => (current?.id === id ? null : current));
         void downloadIpPortfolioExport(id)
           .then((blob) => {
             saveBlob(blob, `trademark-portfolio-${id}.csv`);
@@ -251,12 +261,13 @@ export default function IpPortfolioPage() {
           .catch((error) => {
             toast.error(apiErrorMessage(error, "Could not download the portfolio export."));
           });
-      } else if (job.status === "failed") {
+      } else if (job.status === "failed" && !exports.isFetching) {
         setPendingAutoDownloadIds((current) => current.filter((item) => item !== id));
+        setFailedSessionExport({ id: job.id, error: job.error });
         toast.error(job.error || "Portfolio export failed.");
       }
     }
-  }, [exports.data?.jobs, pendingAutoDownloadIds]);
+  }, [exports.data?.jobs, exports.isFetching, pendingAutoDownloadIds]);
   const rows = useMemo(
     () => listing.data?.pages.flatMap((page) => page.rows) ?? [],
     [listing.data],
@@ -322,6 +333,8 @@ export default function IpPortfolioPage() {
     onSuccess: async (job) => {
       toast.success("Portfolio export queued.");
       setExportPreview(null);
+      setFailedSessionExport(null);
+      queryClient.removeQueries({ queryKey: ["ip", "portfolio", "exports"] });
       if (job?.id) {
         triggeredDownloadIdsRef.current.delete(job.id);
         setPendingAutoDownloadIds((current) => (current.includes(job.id) ? current : [...current, job.id]));
@@ -335,6 +348,8 @@ export default function IpPortfolioPage() {
     mutationFn: retryIpPortfolioExport,
     onSuccess: async (job) => {
       toast.success("Portfolio export requeued.");
+      setFailedSessionExport(null);
+      queryClient.removeQueries({ queryKey: ["ip", "portfolio", "exports"] });
       if (job?.id) {
         triggeredDownloadIdsRef.current.delete(job.id);
         setPendingAutoDownloadIds((current) => (current.includes(job.id) ? current : [...current, job.id]));
@@ -375,6 +390,18 @@ export default function IpPortfolioPage() {
       />
     );
   }
+
+  const isArchivedScope =
+    (filters.docket_status ?? []).length > 0 &&
+    (filters.docket_status ?? []).every((status) => isTerminalDocketStatus(status));
+  const lifecycleSelectValue =
+    filters.docket_status?.length === 1
+      ? filters.docket_status[0]
+      : isArchivedScope
+        ? "archived"
+        : filters.include_inactive
+          ? "all_including_archived"
+          : "all";
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -468,7 +495,115 @@ export default function IpPortfolioPage() {
         </div>
       ) : null}
 
+      {failedSessionExport ? (
+        <div
+          role="alert"
+          data-testid="ip-portfolio-export-failed"
+          className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-sm text-[var(--color-danger-text)]"
+        >
+          <span className="min-w-0 break-words">
+            {failedSessionExport.error || "The requested portfolio export failed."}
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={retryExport.isPending}
+              onClick={() => retryExport.mutate(failedSessionExport.id)}
+            >
+              <RotateCcw className="h-4 w-4" aria-hidden /> Retry export
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setFailedSessionExport(null)}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {viewMode !== "tracker" ? <section aria-label="Portfolio controls" className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2" data-testid="ip-portfolio-scope-tabs">
+          <div className="flex flex-wrap rounded-md border border-[var(--color-line)] p-0.5" role="group" aria-label="Portfolio lifecycle scope">
+            <Button
+              type="button"
+              size="sm"
+              data-testid="ip-portfolio-active-tab"
+              aria-pressed={!isArchivedScope}
+              variant={!isArchivedScope ? "secondary" : "ghost"}
+              onClick={() => {
+                setSelectedViewId("none");
+                setFilters((current) => ({
+                  ...current,
+                  docket_status: [],
+                  include_inactive: false,
+                }));
+              }}
+            >
+              Active portfolio
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              data-testid="ip-portfolio-archived-tab"
+              aria-pressed={isArchivedScope}
+              variant={isArchivedScope ? "secondary" : "ghost"}
+              onClick={() => {
+                setSelectedViewId("none");
+                setFilters((current) => ({
+                  ...EMPTY_FILTERS,
+                  query: current.query ?? null,
+                  docket_status: [...TERMINAL_DOCKET_STATUSES],
+                  include_inactive: true,
+                }));
+              }}
+            >
+              <Archive className="h-4 w-4" aria-hidden /> Lifecycle / archived
+            </Button>
+          </div>
+          {isArchivedScope ? (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Archived lifecycle status filter">
+              <Button
+                type="button"
+                size="sm"
+                variant={(filters.docket_status?.length ?? 0) > 1 ? "secondary" : "outline"}
+                onClick={() =>
+                  setFilters((current) => ({
+                    ...current,
+                    docket_status: [...TERMINAL_DOCKET_STATUSES],
+                    include_inactive: true,
+                  }))
+                }
+              >
+                All archived
+              </Button>
+              {TERMINAL_DOCKET_STATUSES.map((status) => {
+                const activeChip =
+                  filters.docket_status?.length === 1 && filters.docket_status[0] === status;
+                return (
+                  <Button
+                    key={status}
+                    type="button"
+                    size="sm"
+                    variant={activeChip ? "secondary" : "outline"}
+                    onClick={() =>
+                      setFilters((current) => ({
+                        ...current,
+                        docket_status: [status],
+                        include_inactive: true,
+                      }))
+                    }
+                  >
+                    {lifecycleStatusBadgeLabel(status)}
+                  </Button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+
         <div className="flex min-w-0 flex-wrap items-end gap-3">
           <form className="flex w-full min-w-0 gap-2 2xl:min-w-72 2xl:flex-1" onSubmit={submitSearch}>
             <div className="min-w-0 flex-1">
@@ -479,7 +614,7 @@ export default function IpPortfolioPage() {
                 id="ip-portfolio-search"
                 value={queryDraft}
                 onChange={(event) => setQueryDraft(event.target.value)}
-                placeholder="Mark, application number, opposition number"
+                placeholder="Mark, title, docket ID, application no., client"
               />
             </div>
             <IconButton label="Search portfolio" type="submit" variant="outline">
@@ -501,10 +636,41 @@ export default function IpPortfolioPage() {
               onChange={(value) => setFilters((current) => ({ ...current, filing_phase: one(value) }))}
             />
             <FilterSelect
-              label="Record status"
-              value={first(filters.docket_status)}
-              options={[["all", "All record statuses"], ["draft", "Particulars draft"], ["ready", "Particulars ready"], ["on_hold", "On hold"], ["closed", "Closed"]]}
-              onChange={(value) => setFilters((current) => ({ ...current, docket_status: one(value) }))}
+              label="Lifecycle status"
+              value={lifecycleSelectValue}
+              options={[
+                ["all", "All active statuses"],
+                ["all_including_archived", "All statuses (including archived)"],
+                ["archived", "All archived"],
+                ["draft", "Particulars draft"],
+                ["ready", "Particulars ready"],
+                ["on_hold", "On hold"],
+                ["closed", "Closed"],
+                ["abandoned", "Abandoned"],
+                ["retired", "Retired"],
+                ["transferred", "Transferred"],
+              ]}
+              onChange={(value) => {
+                if (value === "all") {
+                  setFilters((current) => ({ ...current, docket_status: [], include_inactive: false }));
+                } else if (value === "all_including_archived") {
+                  setFilters((current) => ({ ...current, docket_status: [], include_inactive: true }));
+                } else if (value === "archived") {
+                  setFilters((current) => ({
+                    ...current,
+                    docket_status: [...TERMINAL_DOCKET_STATUSES],
+                    include_inactive: true,
+                  }));
+                } else if (isTerminalDocketStatus(value)) {
+                  setFilters((current) => ({
+                    ...current,
+                    docket_status: [value],
+                    include_inactive: true,
+                  }));
+                } else {
+                  setFilters((current) => ({ ...current, docket_status: [value] }));
+                }
+              }}
             />
           </div>
 
@@ -671,6 +837,22 @@ export default function IpPortfolioPage() {
                 />
                 Opposition records only
               </label>
+              <label className="flex min-h-9 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={filters.include_inactive ?? false}
+                  onChange={(event) =>
+                    setFilters((current) => ({
+                      ...current,
+                      include_inactive: event.target.checked,
+                      docket_status: event.target.checked
+                        ? current.docket_status
+                        : (current.docket_status ?? []).filter((status) => !isTerminalDocketStatus(status)),
+                    }))
+                  }
+                />
+                Include closed &amp; archived records
+              </label>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -688,6 +870,7 @@ export default function IpPortfolioPage() {
         <PortfolioFamilies
           grouping={familyGrouping}
           onGroupingChange={setFamilyGrouping}
+          includeInactive={Boolean(filters.include_inactive || isArchivedScope)}
           families={
             familyListing.data?.pages.flatMap((page) => page.families) ?? []
           }
@@ -744,19 +927,6 @@ export default function IpPortfolioPage() {
 
       {editingDates ? <PortfolioDateEditor key={`${editingDates.docket_id}:${editingDates.current_version}`}
         row={editingDates} onClose={() => setEditingDates(null)} /> : null}
-
-      <ExportQueue
-        jobs={exports.data?.jobs ?? []}
-        onRetry={(id) => retryExport.mutate(id)}
-        onDownload={async (id) => {
-          try {
-            const blob = await downloadIpPortfolioExport(id);
-            saveBlob(blob, `trademark-portfolio-${id}.csv`);
-          } catch (error) {
-            toast.error(apiErrorMessage(error, "Could not download the portfolio export."));
-          }
-        }}
-      />
 
       <Dialog open={exportPreview !== null} onOpenChange={(open) => !open && setExportPreview(null)}>
         <DialogContent>
@@ -850,6 +1020,7 @@ export default function IpPortfolioPage() {
 function PortfolioFamilies({
   grouping,
   onGroupingChange,
+  includeInactive = false,
   families,
   ungroupedCount,
   pending,
@@ -861,6 +1032,7 @@ function PortfolioFamilies({
 }: {
   grouping: "mark" | "client";
   onGroupingChange: (value: "mark" | "client") => void;
+  includeInactive?: boolean;
   families: IpPortfolioFamily[];
   ungroupedCount: number;
   pending: boolean;
@@ -938,7 +1110,11 @@ function PortfolioFamilies({
                 {family.members.map((member) => (
                   <Link
                     key={member.application_id}
-                    href={`/app/ip?docket=${encodeURIComponent(member.docket_id)}`}
+                    href={
+                      includeInactive
+                        ? `/app/ip?docket=${encodeURIComponent(member.docket_id)}&include_inactive=1`
+                        : `/app/ip?docket=${encodeURIComponent(member.docket_id)}`
+                    }
                     className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 hover:border-[var(--color-brand-500)] hover:bg-[var(--color-bg-2)]"
                   >
                     <div className="flex min-w-0 items-start justify-between gap-2">
@@ -1118,15 +1294,20 @@ function PortfolioCards({
 
 function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: ColumnKey; onEdit: (row: EditablePortfolioDates) => void }) {
   switch (column) {
-    case "mark":
+    case "mark": {
+      const terminal = !row.is_active || isTerminalDocketStatus(row.docket_status);
+      const docketHref = terminal
+        ? `/app/ip?docket=${encodeURIComponent(row.docket_id)}&include_inactive=1`
+        : `/app/ip?docket=${row.docket_id}`;
       return (
         <div className="flex min-w-0 flex-wrap items-start gap-1">
-          <Link href={`/app/ip?docket=${row.docket_id}`} className="min-w-0 break-words font-semibold text-[var(--color-brand-700)] hover:underline">
+          <Link href={docketHref} className="min-w-0 break-words font-semibold text-[var(--color-brand-700)] hover:underline">
             {row.asset_title ?? row.docket_title}
           </Link>
-          <PortfolioDateEditButton row={row} onEdit={onEdit} disabled={!row.is_active} />
+          <PortfolioDateEditButton row={row} onEdit={onEdit} disabled={terminal} />
         </div>
       );
+    }
     case "representation":
       return <ListValue values={row.representation_kinds} />;
     case "application_numbers":
@@ -1146,14 +1327,22 @@ function PortfolioValue({ row, column, onEdit }: { row: IpPortfolioRow; column: 
     case "office":
       return row.office ?? "Not recorded";
     case "status": {
-      // B4-ADJ-11: the headline is the mark's status (its filing phase, or an
-      // import's source wording marked unverified); the docket's particulars
-      // state is labelled beneath it and never reads as the mark's status.
+      // B4-ADJ-11 / BUG-01: terminal lifecycle statuses lead clearly as a badge;
+      // otherwise the headline is the mark's status (its filing phase, or an
+      // import's source wording marked unverified), with the docket's particulars
+      // state labelled beneath it.
+      const terminal = isTerminalDocketStatus(row.docket_status);
       const status = portfolioStatus(row);
       return (
         <span className="flex min-w-0 flex-col items-start gap-1" data-testid={`ip-portfolio-status-${row.docket_id}`}>
-          <Badge tone={status.unverified ? "warning" : "neutral"}>{status.label}</Badge>
-          {status.unverified ? (
+          {terminal ? (
+            <span data-testid={`ip-portfolio-lifecycle-badge-${row.docket_id}`}>
+              <Badge tone="warning">{lifecycleStatusBadgeLabel(row.docket_status)}</Badge>
+            </span>
+          ) : (
+            <Badge tone={status.unverified ? "warning" : "neutral"}>{status.label}</Badge>
+          )}
+          {terminal || status.unverified ? (
             <span className="text-xs text-[var(--color-mute)]">Filing phase: {phaseLabel(row.filing_phase)}</span>
           ) : null}
           <span className="text-xs text-[var(--color-mute)]">{recordStatusLabel(row.docket_status)}</span>
@@ -1232,56 +1421,4 @@ function DeclaredStatus({ row }: { row: IpPortfolioRow }) {
 function ListValue({ values, mono = false }: { values: string[]; mono?: boolean }) {
   if (values.length === 0) return <span className="text-[var(--color-mute)]">Not recorded</span>;
   return <span className={mono ? "break-words font-mono text-xs" : "break-words"}>{values.join(", ")}</span>;
-}
-
-function ExportQueue({
-  jobs,
-  onDownload,
-  onRetry,
-}: {
-  jobs: Array<{
-    id: string;
-    status: "pending" | "running" | "completed" | "failed";
-    row_count: number | null;
-    download_ready: boolean;
-    error: string | null;
-  }>;
-  onDownload: (id: string) => Promise<void>;
-  onRetry: (id: string) => void;
-}) {
-  if (jobs.length === 0) return null;
-  return (
-    <section aria-labelledby="portfolio-exports" className="border-t border-[var(--color-line)] pt-5">
-      <h2 id="portfolio-exports" className="text-base font-semibold">
-        Recent exports
-      </h2>
-      <div className="mt-2 flex flex-col divide-y divide-[var(--color-line)]">
-        {/* The API returns the caller's latest 25 exports (GET /api/ip/portfolio/exports). */}
-        <CappedList items={jobs} cap={5} noun="exports" serverLimit={25} testId="ip-portfolio-exports-cap" className="py-2">
-        {(visibleJobs) => visibleJobs.map((job) => (
-          <div key={job.id} className="flex min-w-0 items-center justify-between gap-3 py-2.5 text-sm">
-            <div className="min-w-0">
-              <span className="font-mono text-xs">{job.id.slice(0, 8)}</span>
-              <span className="ml-2 text-[var(--color-mute)]">
-                {job.status === "completed" ? `${job.row_count ?? 0} rows` : codeLabel(job.status)}
-              </span>
-              {job.error ? <span className="ml-2 text-red-700">{job.error}</span> : null}
-            </div>
-            {job.download_ready ? (
-              <IconButton label="Download export" size="sm" variant="ghost" onClick={() => onDownload(job.id)}>
-                <Download className="h-4 w-4" aria-hidden />
-              </IconButton>
-            ) : job.status === "pending" || job.status === "running" ? (
-              <LoaderCircle className="h-4 w-4 animate-spin text-[var(--color-mute)]" aria-label="Export running" />
-            ) : job.status === "failed" ? (
-              <IconButton label="Retry export" size="sm" variant="ghost" onClick={() => onRetry(job.id)}>
-                <RotateCcw className="h-4 w-4" aria-hidden />
-              </IconButton>
-            ) : null}
-          </div>
-        ))}
-        </CappedList>
-      </div>
-    </section>
-  );
 }

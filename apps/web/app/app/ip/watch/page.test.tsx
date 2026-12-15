@@ -454,7 +454,7 @@ describe("IP journal watch page", () => {
     await user.click(page.getByRole("button", { name: "Journal intake" }));
     const application = await page.findByRole<HTMLSelectElement>("combobox", { name: "Linked trademark application" });
     await user.selectOptions(application, "application-1");
-    expect(application).toHaveAccessibleDescription("ASTER · Application TM-9876543 · IP India · filed");
+    expect(application).toHaveAccessibleDescription("ASTER · Application TM-9876543 · IP India · Filed");
     expect(document.getElementById(application.getAttribute("aria-describedby")!))
       .toHaveAttribute("data-selected-option-value", "application-1");
     await user.selectOptions(application, "");
@@ -588,7 +588,8 @@ describe("IP journal watch page", () => {
       await user.click(await page.findByRole("button", { name: /^Profiles$/ }));
       const card = await page.findByTestId("watch-profile-profile-1");
       await user.click(within(card).getByRole("button", { name: new RegExp(`^${scenario.action}$`) }));
-      await waitFor(() => expect(within(card).getByText(scenario.after, { exact: true })).toBeVisible());
+      const expectedBadge = scenario.after.charAt(0).toUpperCase() + scenario.after.slice(1);
+      await waitFor(() => expect(within(card).getByText(expectedBadge, { exact: true })).toBeVisible());
       expect(workspaceMock).toHaveBeenCalledTimes(2);
       const key = ["ip", "watch", ""];
       expect(client.getQueryState(key)?.fetchStatus).toBe("fetching");
@@ -734,26 +735,26 @@ describe("IP journal watch page", () => {
     await user.click(page.getByLabelText(/I opened and confirmed/));
     await user.click(page.getByRole("button", { name: "Record review" }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Attorney review recorded."));
-    expect(within(page.getByTestId(`watch-hit-${HIT.id}`)).getByText("not relevant")).toBeVisible();
+    expect(within(page.getByTestId(`watch-hit-${HIT.id}`)).getByText("Not relevant")).toBeVisible();
     expect(workspaceMock).toHaveBeenCalledTimes(2);
 
     await user.click(page.getByRole("button", { name: "Profiles" }));
     const card = await page.findByTestId("watch-profile-profile-1");
     await user.click(within(card).getByRole("button", { name: "Pause" }));
-    await waitFor(() => expect(within(card).getByText("paused", { exact: true })).toBeVisible());
+    await waitFor(() => expect(within(card).getByText("Paused", { exact: true })).toBeVisible());
     expect(statusMock.mock.calls[0][0]).toMatchObject({ profileId: PROFILE.id, expectedVersion: 1, pollStatus: "paused" });
 
     // The read begun before the pause now returns the profile as active; it must not land.
     finishReadBegunBeforePause(loaded);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(within(card).getByText("paused", { exact: true })).toBeVisible();
-    expect(within(card).queryByText("active", { exact: true })).not.toBeInTheDocument();
+    expect(within(card).getByText("Paused", { exact: true })).toBeVisible();
+    expect(within(card).queryByText("Active", { exact: true })).not.toBeInTheDocument();
 
     // Resume is enabled at once and sends the version the server returned.
     await user.click(within(card).getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(statusMock).toHaveBeenCalledTimes(2));
     expect(statusMock.mock.calls[1][0]).toMatchObject({ profileId: PROFILE.id, expectedVersion: 2, pollStatus: "active" });
-    await waitFor(() => expect(within(card).getByText("active", { exact: true })).toBeVisible());
+    await waitFor(() => expect(within(card).getByText("Active", { exact: true })).toBeVisible());
     expect(toastError).not.toHaveBeenCalled();
   });
 
@@ -881,9 +882,9 @@ describe("IP journal watch page", () => {
     await waitFor(() => expect(page.getByRole("button", { name: "Record review" })).toBeEnabled());
     const application = await page.findByRole<HTMLSelectElement>("combobox", { name: "Application" });
     await waitFor(() => expect(application).toHaveValue("application-1"));
-    expect(application).toHaveAccessibleDescription("ASTER · Application TM-9876543 · IP India · filed");
+    expect(application).toHaveAccessibleDescription("ASTER · Application TM-9876543 · IP India · Filed");
     await user.click(page.getByRole("button", { name: "Create opposition" }));
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("opposition created without re-entry."));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Opposition created without re-entry."));
     expect(createHandoffMock).toHaveBeenCalledTimes(1);
     expect(createHandoffMock.mock.calls[0][0]).toEqual({
       hitId: HIT.id,

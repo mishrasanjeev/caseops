@@ -7,6 +7,7 @@ import {
   claimCurrencyOptions,
   claimFilterError,
   formatClaimAmount,
+  formatCompactClaimAmount,
   parseClaimAmountInput,
 } from "@/lib/matter-claim";
 
@@ -118,5 +119,99 @@ describe("formatClaimAmount is exact near the top of the range", () => {
   ])("formats %d paise exactly", (minor, inr, usd) => {
     expect(formatClaimAmount(minor, "INR")).toBe(inr);
     expect(formatClaimAmount(minor, "USD")).toBe(usd);
+  });
+});
+
+describe("formatCompactClaimAmount (BUG-11)", () => {
+  it("returns null for missing or non-numeric amounts", () => {
+    expect(formatCompactClaimAmount(null, "INR")).toBeNull();
+    expect(formatCompactClaimAmount(undefined, "INR")).toBeNull();
+    expect(formatCompactClaimAmount("", "INR")).toBeNull();
+    expect(formatCompactClaimAmount("not-a-number", "INR")).toBeNull();
+  });
+
+  it("keeps INR amounts below ₹1 Cr verbatim with isCompact=false", () => {
+    expect(formatCompactClaimAmount(25_000_000, "INR")).toEqual({
+      display: "₹2,50,000",
+      full: "₹2,50,000",
+      isCompact: false,
+    });
+    expect(formatCompactClaimAmount(1_250_000, "INR")).toEqual({
+      display: "₹12,500",
+      full: "₹12,500",
+      isCompact: false,
+    });
+    expect(formatCompactClaimAmount(999_999_900, "INR")).toEqual({
+      display: "₹99,99,999",
+      full: "₹99,99,999",
+      isCompact: false,
+    });
+  });
+
+  it("formats INR Crore and Lakh Crore values compactly while preserving exact full amounts", () => {
+    expect(formatCompactClaimAmount(1_000_000_000, "INR")).toEqual({
+      display: "₹1 Cr",
+      full: "₹1,00,00,000",
+      isCompact: true,
+    });
+    expect(formatCompactClaimAmount(2_500_000_000, "INR")).toEqual({
+      display: "₹2.5 Cr",
+      full: "₹2,50,00,000",
+      isCompact: true,
+    });
+    expect(formatCompactClaimAmount(1_250_000_000, "INR")).toEqual({
+      display: "₹1.25 Cr",
+      full: "₹1,25,00,000",
+      isCompact: true,
+    });
+    // 25,000 Cr (₹2,50,00,00,00,000)
+    expect(formatCompactClaimAmount(25_000_000_000_000, "INR")).toEqual({
+      display: "₹25,000 Cr",
+      full: "₹2,50,00,00,00,000",
+      isCompact: true,
+    });
+    // BUG-11 exact reported Trident 200 claim amount: ₹2,50,00,00,00,00,000 = 25L Cr
+    expect(formatCompactClaimAmount(2_500_000_000_000_000, "INR")).toEqual({
+      display: "₹25L Cr",
+      full: "₹2,50,00,00,00,00,000",
+      isCompact: true,
+    });
+    // MAX_SAFE_INTEGER preserves exact paise in full while rendering compactly
+    expect(formatCompactClaimAmount(MAX_CLAIM_AMOUNT_MINOR, "INR")).toEqual({
+      display: "₹90.07L Cr",
+      full: "₹9,00,71,99,25,47,409.91",
+      isCompact: true,
+    });
+  });
+
+  it("formats non-INR currencies in M / B / T above 1M and keeps smaller amounts verbatim", () => {
+    expect(formatCompactClaimAmount(50_000_000, "USD")).toEqual({
+      display: "$5,00,000",
+      full: "$5,00,000",
+      isCompact: false,
+    });
+    expect(formatCompactClaimAmount(250_000_000, "USD")).toEqual({
+      display: "$2.5M",
+      full: "$25,00,000",
+      isCompact: true,
+    });
+    expect(formatCompactClaimAmount(150_000_000_000, "USD")).toEqual({
+      display: "$1.5B",
+      full: "$1,50,00,00,000",
+      isCompact: true,
+    });
+    expect(formatCompactClaimAmount(250_000_000_000_000, "USD")).toEqual({
+      display: "$2.5T",
+      full: "$25,00,00,00,00,000",
+      isCompact: true,
+    });
+  });
+
+  it("accepts numeric string input and defaults malformed currency to INR", () => {
+    expect(formatCompactClaimAmount("2500000000", "rupees")).toEqual({
+      display: "₹2.5 Cr",
+      full: "₹2,50,00,000",
+      isCompact: true,
+    });
   });
 });

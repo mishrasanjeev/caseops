@@ -118,6 +118,8 @@ export default defineConfig({
     /bugs8-2026-12-14-[a-z0-9-]+\.spec\.ts$/,
     // Calendar Enhancement (15 Dec 2026): Agenda view, time slots, quick filters/views, side panel, date suggestions, daily briefing, availability, history.
     /calendar-enhancement-2026-12-15\.spec\.ts$/,
+    // Aishwarya Bug List (15 Dec 2026): IP lifecycle/templates/exports/validation/evidence, Research modes & OCR hygiene, Draft client-name sync, Matter compact claims, Shared Teams layout.
+    /aishwarya-2026-12-15-bugs\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

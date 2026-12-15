@@ -212,18 +212,28 @@ def parse_judgment_pdf(
         logger.warning("Could not extract text from %s: %s", path.name, exc)
 
     from caseops_api.services.ocr import ocr_pdf, should_fallback_to_ocr
+    from caseops_api.services.retrieval import CID_ARTIFACT_RE, has_cid_encoding_artifacts
 
     ocr_note: str | None = None
     if should_fallback_to_ocr(text):
         ocr_result = ocr_pdf(path)
         if ocr_result and ocr_result.text.strip():
-            text = ocr_result.text
-            ocr_note = (
-                f"ocr:{ocr_result.provider} "
-                f"pages={ocr_result.pages_processed}/{ocr_result.pages_total}"
-            )
-            if ocr_result.truncated:
-                ocr_note += " truncated"
+            # When pdfminer produced non-empty CID-corrupted text, prefer OCR
+            # output whenever OCR has fewer CID artifacts (or pdfminer was empty).
+            pdf_cid_count = len(CID_ARTIFACT_RE.findall(text)) if text else 0
+            ocr_cid_count = len(CID_ARTIFACT_RE.findall(ocr_result.text))
+            if (
+                not text.strip()
+                or not has_cid_encoding_artifacts(text)
+                or ocr_cid_count < pdf_cid_count
+            ):
+                text = ocr_result.text
+                ocr_note = (
+                    f"ocr:{ocr_result.provider} "
+                    f"pages={ocr_result.pages_processed}/{ocr_result.pages_total}"
+                )
+                if ocr_result.truncated:
+                    ocr_note += " truncated"
 
     if not text.strip():
         logger.warning("No text extracted from %s (even after OCR)", path.name)
@@ -270,15 +280,33 @@ _TITLE_BANNER_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^\s*S\.?\s*C\.?\s*R\.?\b", re.IGNORECASE),  # "S.C.R."
     re.compile(r"SUPREME\s+COURT\s+REPORTS?", re.IGNORECASE),
     re.compile(r"INDIAN\s+LAW\s+REPORTS?", re.IGNORECASE),
-    re.compile(r"^\s*(page\s*)?\d+\s*$", re.IGNORECASE),
-    re.compile(r"^\s*IN\s+THE\s+(HIGH\s+)?COURT\s+OF\b", re.IGNORECASE),
+    re.compile(r"^\s*(page\s*)?\d+(?:\s+of\s+\d+)?\s*$", re.IGNORECASE),
+    re.compile(r"^\s*IN\s+THE\s+(HIGH\s+|SUPREME\s+)?COURT\s+OF\b", re.IGNORECASE),
     re.compile(r"^\s*BEFORE\s+THE\b", re.IGNORECASE),
     re.compile(r"^\s*REPORTABLE\s*$", re.IGNORECASE),
     re.compile(r"^\s*NON.REPORTABLE\s*$", re.IGNORECASE),
     re.compile(r"^\s*CORAM\b", re.IGNORECASE),
+    re.compile(r"^\s*BENCH\s+AT\b", re.IGNORECASE),
+    re.compile(r"^\s*(?:THE\s+)?HON(?:'|’)?BLE\b", re.IGNORECASE),
+    re.compile(r"https?://|\bwww\.|ecourts\.gov\.in", re.IGNORECASE),
+    re.compile(
+        r"^\s*(?:DATED|Date\s+of\s+(?:decision|order|judgment|judgement|disposal)"
+        r"|Reserved\s+on|Pronounced\s+on|Decided\s+on|Order\s+dated|Judgment\s+dated)\s*[:\-–—]",
+        re.IGNORECASE,
+    ),
+    re.compile(r"^\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\s*$"),
 )
 _CASE_NAME_RE = re.compile(
-    r"[A-Z][A-Za-z.&' ]{2,}\s+v\.?\s+[A-Z][A-Za-z.&' ]{2,}",
+    r"[A-Z][A-Za-z.&' ]{2,}\s+(?:v\.?|vs\.?|versus)\s+[A-Z][A-Za-z.&' ]{2,}",
+    re.IGNORECASE,
+)
+_CITATION_SENTENCE_TITLE_RE = re.compile(
+    r"(?:[\(\[]\s*(?:19|20)\d{2}\s*[\)\]]\s*(?:Supp\.?\s*)?\d*\s*"
+    r"(?:S\.?\s*C\.?\s*C\.?|A\.?\s*I\.?\s*R\.?|S\.?\s*C\.?\s*R\.?|Cr\.?\s*L\.?\s*J\.?|SCALE|JT)\b)"
+    r"|(?:\bAIR\s+(?:19|20)\d{2}\s+(?:SC|[A-Z]{2,5})\s+\d+\b)"
+    r"|(?:^\s*(?:Supreme\s+Court|High\s+Court|this\s+Court|the\s+Court|as\s+held"
+    r"|held|relying\s+on|following|in\s+the\s+case\s+of|see\s+also|vide|referred\s+to)\s+in\b)",
+    re.IGNORECASE,
 )
 
 
@@ -286,24 +314,43 @@ def _looks_like_banner(line: str) -> bool:
     return any(p.search(line) for p in _TITLE_BANNER_PATTERNS)
 
 
+def _looks_like_citation_sentence(line: str) -> bool:
+    """True when a line looks like a body citation to another precedent, not a cause title."""
+    stripped = (line or "").strip()
+    if not stripped:
+        return False
+    if _CITATION_SENTENCE_TITLE_RE.search(stripped):
+        return True
+    # Prose sentences that mention another case mid-sentence ("in Vishaka v. ...")
+    if re.match(r"^(?:in|see|vide|per|cf\.?)\s+[A-Z]", stripped, re.IGNORECASE):
+        return True
+    return False
+
+
 def _derive_title(path: Path, text: str) -> str:
     """Return the most useful title we can find for this judgment.
 
     Priority:
-      1. First "X v. Y" line in the first ~80 lines — that's the case name.
-      2. First non-banner line between 10 and 220 chars.
+      1. First clean "X v. Y" line in the first ~80 lines (rejecting banners
+         and precedent citation sentences).
+      2. First non-banner, non-citation-sentence line between 10 and 220 chars.
       3. Filename stem as a last resort.
     """
     lines = [line.strip() for line in text.splitlines()]
     # Pass 1 — find an explicit "v." case name in the first 80 lines.
     for line in lines[:80]:
-        if 10 <= len(line) <= 220 and _CASE_NAME_RE.search(line):
+        if (
+            10 <= len(line) <= 220
+            and _CASE_NAME_RE.search(line)
+            and not _looks_like_banner(line)
+            and not _looks_like_citation_sentence(line)
+        ):
             return line[:220]
     # Pass 2 — first non-banner line of reasonable length.
     for line in lines:
         if not (10 <= len(line) <= 220):
             continue
-        if _looks_like_banner(line):
+        if _looks_like_banner(line) or _looks_like_citation_sentence(line):
             continue
         return line[:220]
     # Pass 3 — filename as last resort.

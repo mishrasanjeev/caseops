@@ -57,4 +57,24 @@ describe("searchAuthorities request", () => {
       include_short: true,
     });
   });
+
+  it("BUG-05: forwards act_section only when non-empty", async () => {
+    await searchAuthorities({
+      query: "A customer purchased a defective phone",
+      mode: "contextual",
+      actSection: "Section 138 NI Act",
+    });
+
+    expect(sentBody(0)).toEqual({
+      query: "A customer purchased a defective phone",
+      mode: "contextual",
+      limit: 10,
+      offset: 0,
+      language: "en",
+      forum_level: null,
+      court_name: null,
+      document_type: null,
+      act_section: "Section 138 NI Act",
+    });
+  });
 });

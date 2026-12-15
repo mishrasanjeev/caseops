@@ -320,6 +320,16 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
             : "Continuous text (page boundaries not preserved)"}
         </span>
       </div>
+      {doc.has_ocr_encoding_artifacts || doc.text_quality_warning ? (
+        <div
+          role="note"
+          data-testid="authority-viewer-ocr-warning"
+          className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900"
+        >
+          {doc.text_quality_warning ??
+            "The extracted text layer from the source court PDF contains OCR or font-encoding artifacts (such as CID glyph codes). CaseOps preserves the extracted text verbatim without rewriting legal text; verify key passages against the official court copy."}
+        </div>
+      ) : null}
       {numbered && doc.pages.length > 1 ? (
         <nav aria-label="Judgment pages" className="flex flex-wrap gap-1.5">
           {doc.pages.map((page) => (

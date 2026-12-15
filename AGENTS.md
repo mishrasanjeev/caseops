@@ -4945,3 +4945,30 @@ requirements when using the fallback.
   (`<Tooltip>` around icon-only closers), `e2e-run-only-bodies`,
   `wave1-waterfalls` (`<= 2` concurrent mount reads), `test_route_coverage_matrix`,
   and `test_api_ui_caller_inventory` before opening a PR.
+- Structured Authority Search (`exact_citation`, `party`, `court`, `act_section`,
+  `contextual`) must never treat raw substring `ILIKE` or a same-language vector
+  floor (`0.35`) as complete retrieval semantics. Preserve all 5 GIN trigram SQL
+  index expressions, parse/normalize Indian citations and Act/Section aliases
+  (joining `authority_citations` and `authority_statute_references`), enforce
+  whole-word party and exact provision-number boundary post-filtering, gate
+  Context mode for legal sufficiency (`outcome="query_invalid"`) without
+  rejecting plain-language dispute narratives, restrict cross-lingual vector
+  survival to genuine cross-script pairs, deduplicate logical judgments across
+  UUIDs before pagination, detect `(cid:N)` / Devanagari embedded-ASCII OCR
+  artifacts before `< 40` length checks with honest viewer warnings (never
+  rewriting legal text), and route search/viewer titles through
+  `resolve_display_title` so URLs, `DATED :` stamps, and cited-precedent
+  sentences never display as case titles.
+- Terminal IP dockets (`closed`, `abandoned`, `retired`, `transferred`) are
+  preserved read-only historical records, not deleted data. Keep default
+  active-only `GET /api/ip/dockets/{id}` (404) intact, expose opt-in
+  `include_inactive=true` and auto-`include_inactive` on terminal `docket_status`
+  filters under existing tenant/ACL/wall/disposal fences, compute
+  `IpPortfolioRow.is_active` as `bool(application.is_active and docket.is_active)`,
+  decouple strict IP Proceedings write validators from legacy read models so
+  pre-existing dirty rows never 500 on `GET`, round-trip downloadable import
+  templates (`GET /api/ip/imports/template`) through `POST /api/ip/imports/validate`,
+  use `minmax(0,1fr)` + `min-w-0` + `w-full truncate` on grid selects to prevent
+  action-button overflow, compact huge table claims with exact full-value
+  tooltips without mutating stored data, and scope Draft Body client-name
+  auto-replacement strictly to the draft body.

@@ -19,6 +19,11 @@ import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import { formatLegalDate } from "@/lib/dates";
 import {
+  datetimeLocalError,
+  evidenceReferenceError,
+  meaningfulTextError,
+} from "@/lib/field-validation";
+import {
   createIpSharedHearing,
   fetchIpDeadlineWorkspace,
   fetchIpOppositionSharedWorkflow,
@@ -42,13 +47,68 @@ const ACTIONS: Array<{ value: ActionKind; label: string }> = [
   { value: "appeal_linked", label: "Appeal link" },
 ];
 
-function Field({ label, children }: { label: string; children: ReactElement<{ id?: string }> }) {
-  const id = useId();
-  return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label>{cloneElement(children, { id: children.props.id ?? id })}</div>;
+function FieldError({ id, message }: { id: string; message: string | null | undefined }) {
+  if (!message) return null;
+  return (
+    <p id={id} role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-500)]">
+      {message}
+    </p>
+  );
+}
+
+function Field({
+  label,
+  error,
+  children,
+}: {
+  label: string;
+  error?: string | null;
+  children: ReactElement<{ id?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }>;
+}) {
+  const generatedId = useId();
+  const id = children.props.id ?? generatedId;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [children.props["aria-describedby"], errorId].filter(Boolean).join(" ") || undefined;
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {cloneElement(children, {
+        id,
+        ...(error ? { "aria-invalid": true } : {}),
+        ...(describedBy ? { "aria-describedby": describedBy } : {}),
+      })}
+      {errorId ? <FieldError id={errorId} message={error} /> : null}
+    </div>
+  );
 }
 
 function refs(value: string) {
   return value.split(",").map((row) => row.trim()).filter(Boolean);
+}
+
+function csvRefsError(raw: string, label: string, required: boolean): string | null {
+  const items = refs(raw);
+  if (items.length === 0) {
+    if (raw.trim().length > 0) return `${label} must contain valid comma-separated references.`;
+    return required ? `${label} is required.` : null;
+  }
+  for (const item of items) {
+    const err = evidenceReferenceError(item, label, {
+      required: true,
+      minLength: 2,
+      maxLength: 500,
+      requireLetter: true,
+    });
+    if (err) return err;
+  }
+  return null;
+}
+
+function safeDateTimeIso(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
 }
 
 function readable(value: string) {
@@ -304,9 +364,34 @@ export function IpOppositionSharedWorkflow({
     onSuccess: async () => { toast.success("Opposition record updated."); await refresh(); },
     onError: (error: unknown) => toast.error(apiErrorMessage(error, "The opposition record was rejected.")),
   };
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const markTouched = (key: string) =>
+    setTouched((current) => (current[key] ? current : { ...current, [key]: true }));
+  const effectiveAtIso = safeDateTimeIso(effectiveAt);
+  const effectiveAtError = datetimeLocalError(effectiveAt, "Effective at", { required: true });
+  const sourceRefError = evidenceReferenceError(sourceReference, "Source reference", {
+    required: true,
+    minLength: 2,
+    maxLength: 255,
+    requireLetter: true,
+  });
+  const confirmationError = meaningfulTextError(confirmation, "Lawyer confirmation", {
+    required: true,
+    minLength: 2,
+    maxLength: 500,
+  });
+  const evidenceRefsError = csvRefsError(evidenceRefs, "Evidence references", true);
+  const documentRefsError = csvRefsError(documentRefs, "Document references", false);
+  const reasonError = meaningfulTextError(reason, "Reason", {
+    required: true,
+    minLength: 5,
+    maxLength: 2000,
+    allowMultiline: true,
+  });
+
   const record = useMutation({
     mutationFn: () => {
-      if (!currentMembershipId) throw new Error("A responsible member is required.");
+      if (!currentMembershipId || !effectiveAtIso) throw new Error("A responsible member and valid date are required.");
       return recordIpOppositionSharedAction({
         docketId: docket.id,
         proceedingId: proceeding.id,
@@ -314,10 +399,10 @@ export function IpOppositionSharedWorkflow({
         proceedingVersion: proceeding.version,
         responsibleMembershipId: currentMembershipId,
         actionKind,
-        sourceReference,
-        effectiveAt: new Date(effectiveAt).toISOString(),
-        reason,
-        authorizedConfirmation: confirmation,
+        sourceReference: sourceReference.trim(),
+        effectiveAt: effectiveAtIso,
+        reason: reason.trim(),
+        authorizedConfirmation: confirmation.trim(),
         evidenceRefs: refs(evidenceRefs),
         documentRefs: refs(documentRefs),
         acknowledgeBackdated,
@@ -358,8 +443,15 @@ export function IpOppositionSharedWorkflow({
   if (!workflow.data) return null;
 
   const commonReady = Boolean(
-    canReview && currentMembershipId && sourceReference.trim().length >= 2 && effectiveAt
-    && reason.trim().length >= 5 && confirmation.trim().length >= 2 && refs(evidenceRefs).length,
+    canReview &&
+      currentMembershipId &&
+      effectiveAtIso &&
+      !effectiveAtError &&
+      !sourceRefError &&
+      !confirmationError &&
+      !evidenceRefsError &&
+      !documentRefsError &&
+      !reasonError,
   );
   const detailReady = actionKind === "deadline_extended"
     ? Boolean(docket.matter_id && selectedDeadline && newDeadlineOn && primaryId.trim() && backupId.trim() && primaryId.trim() !== backupId.trim())
@@ -387,12 +479,18 @@ export function IpOppositionSharedWorkflow({
         <div className="flex items-end"><Button type="submit" disabled={!canReview || !currentMembershipId || !hearingOn || hearingForum.trim().length < 2 || hearingPurpose.trim().length < 2 || scheduleHearing.isPending}><CalendarPlus className="h-4 w-4" /> Schedule hearing</Button></div>
       </form> : null}
 
-      <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); record.mutate(); }}>
+      <form noValidate className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!commonReady || !detailReady) return; record.mutate(); }}>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <Field label="Record type"><select className={SELECT_CLASS} value={actionKind} onChange={(event) => setActionKind(event.target.value as ActionKind)}>{ACTIONS.map((row) => <option key={row.value} value={row.value}>{row.label}</option>)}</select></Field>
-          <Field label="Effective at"><Input type="datetime-local" value={effectiveAt} onChange={(event) => setEffectiveAt(event.target.value)} /></Field>
-          <Field label="Source reference"><Input value={sourceReference} onChange={(event) => setSourceReference(event.target.value)} /></Field>
-          <Field label="Lawyer confirmation"><Input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></Field>
+          <Field label="Effective at" error={touched.effectiveAt ? effectiveAtError : null}>
+            <Input type="datetime-local" value={effectiveAt} onBlur={() => markTouched("effectiveAt")} onChange={(event) => { setEffectiveAt(event.target.value); markTouched("effectiveAt"); }} />
+          </Field>
+          <Field label="Source reference" error={touched.sourceReference ? sourceRefError : null}>
+            <Input value={sourceReference} onBlur={() => markTouched("sourceReference")} onChange={(event) => { setSourceReference(event.target.value); markTouched("sourceReference"); }} />
+          </Field>
+          <Field label="Lawyer confirmation" error={touched.confirmation ? confirmationError : null}>
+            <Input value={confirmation} onBlur={() => markTouched("confirmation")} onChange={(event) => { setConfirmation(event.target.value); markTouched("confirmation"); }} />
+          </Field>
         </div>
 
         {actionKind === "deadline_extended" ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -468,9 +566,15 @@ export function IpOppositionSharedWorkflow({
         </div> : null}
 
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <Field label="Evidence references"><Input value={evidenceRefs} onChange={(event) => setEvidenceRefs(event.target.value)} placeholder="Comma separated" /></Field>
-          <Field label="Document references"><Input value={documentRefs} onChange={(event) => setDocumentRefs(event.target.value)} placeholder="Comma separated" /></Field>
-          <Field label="Reason"><Textarea value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
+          <Field label="Evidence references" error={touched.evidenceRefs ? evidenceRefsError : null}>
+            <Input value={evidenceRefs} onBlur={() => markTouched("evidenceRefs")} onChange={(event) => { setEvidenceRefs(event.target.value); markTouched("evidenceRefs"); }} placeholder="Comma separated" />
+          </Field>
+          <Field label="Document references" error={touched.documentRefs ? documentRefsError : null}>
+            <Input value={documentRefs} onBlur={() => markTouched("documentRefs")} onChange={(event) => { setDocumentRefs(event.target.value); markTouched("documentRefs"); }} placeholder="Comma separated" />
+          </Field>
+          <Field label="Reason" error={touched.reason ? reasonError : null}>
+            <Textarea value={reason} onBlur={() => markTouched("reason")} onChange={(event) => { setReason(event.target.value); markTouched("reason"); }} />
+          </Field>
           <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={acknowledgeBackdated} onChange={(event) => setAcknowledgeBackdated(event.target.checked)} /> Recalculation preview reviewed</label>
         </div>
         <Button type="submit" disabled={!commonReady || !detailReady || record.isPending}>

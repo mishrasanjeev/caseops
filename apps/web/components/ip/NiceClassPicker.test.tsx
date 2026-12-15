@@ -360,6 +360,44 @@ describe("NiceClassPicker", () => {
     fireEvent.blur(input, { relatedTarget: outside });
     expect(screen.queryByRole("listbox")).toBeNull();
   });
+
+  it("BUG-14 shows inline validation when an invalid class number or symbol query is entered and clears on valid input", async () => {
+    const user = userEvent.setup();
+    const changed = vi.fn();
+    render(
+      withClient(
+        <div>
+          <Single onChange={changed} />
+          <button type="button">Outside</button>
+        </div>,
+      ),
+    );
+    const input = await ready();
+    const outside = screen.getByRole("button", { name: "Outside" });
+
+    for (const invalidQuery of ["0", "46", "99", "$%%"]) {
+      await user.clear(input);
+      await user.type(input, invalidQuery);
+      fireEvent.blur(input, { relatedTarget: outside });
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Enter a valid trademark class number from 1 to 45 or choose a class from the list.",
+      );
+      expect(input).toHaveAccessibleDescription(
+        /Enter a valid trademark class number from 1 to 45/,
+      );
+    }
+
+    // Typing a valid class clears the error immediately, and selecting it works cleanly.
+    await user.clear(input);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(input).not.toHaveAttribute("aria-invalid");
+
+    await user.type(input, "35");
+    await user.keyboard("{Enter}");
+    expect(changed).toHaveBeenCalledWith(35);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
 
 describe("Nice class catalogue contract", () => {

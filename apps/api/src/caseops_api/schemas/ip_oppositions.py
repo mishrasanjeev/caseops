@@ -3,11 +3,54 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from caseops_api.schemas.ip_deadlines import IpDeadlineRecord, IpResponsibilityInput
 from caseops_api.schemas.ip_lifecycle import IpDocketEventResponse
 from caseops_api.schemas.ip_records import IpIdentifierResponse, IpProceedingResponse
+from caseops_api.services.field_validation import (
+    validate_calendar_date,
+    validate_evidence_reference,
+    validate_evidence_reference_list,
+    validate_ip_identifier,
+    validate_jurisdiction_code,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+    validate_place_name,
+    validate_trademark_class_number,
+)
+
+
+def _strip_required(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
+def _strip_optional(value: object) -> object:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned or None
+    return value
+
+
+def _validate_text_list(
+    values: list[str],
+    *,
+    field_label: str,
+    min_length: int = 2,
+    max_length: int = 1000,
+) -> list[str]:
+    cleaned: list[str] = []
+    for item in values:
+        entry = validate_meaningful_text(
+            item,
+            field_label=field_label,
+            required=True,
+            min_length=min_length,
+            max_length=max_length,
+        )
+        assert entry is not None
+        cleaned.append(entry)
+    return cleaned
 
 
 class IpOppositionPartyInput(BaseModel):
@@ -15,17 +58,53 @@ class IpOppositionPartyInput(BaseModel):
     party_name: str = Field(min_length=2, max_length=255)
     source: str = Field(min_length=2, max_length=120)
 
+    @field_validator("party_name", "source", mode="before")
+    @classmethod
+    def strip_text_fields(cls, value: object) -> object:
+        return _strip_required(value)
 
-class IpOppositionPartyRecord(IpOppositionPartyInput):
+    @field_validator("party_name")
+    @classmethod
+    def validate_party_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Party name",
+            required=True,
+            min_length=2,
+            max_length=255,
+            min_letters=2,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("source")
+    @classmethod
+    def validate_source(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Party source",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
+
+class IpOppositionPartyRecord(BaseModel):
+    """Persisted opposition party row (kept decoupled from write validators for legacy reads)."""
+
     model_config = ConfigDict(from_attributes=True)
 
     role: Literal["applicant", "opponent", "agent", "counsel"] = Field(validation_alias="role_kind")
+    party_name: str
+    source: str
     id: str
     effective_from: date
     effective_until: date | None
 
 
-class IpOppositionGround(BaseModel):
+class IpOppositionGroundRecord(BaseModel):
     category: Literal[
         "earlier_mark",
         "passing_off",
@@ -40,12 +119,59 @@ class IpOppositionGround(BaseModel):
     classification_source: Literal["manual", "ai_assisted"] = "manual"
 
 
-class IpOppositionScopeSegment(BaseModel):
+class IpOppositionGround(IpOppositionGroundRecord):
+    @field_validator("lawyer_detail", mode="before")
+    @classmethod
+    def strip_lawyer_detail(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("lawyer_detail")
+    @classmethod
+    def validate_lawyer_detail(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Ground detail",
+            required=True,
+            min_length=5,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+
+class IpOppositionScopeSegmentRecord(BaseModel):
     class_number: int = Field(ge=1, le=45)
     goods_services_segment: str = Field(min_length=2, max_length=4000)
 
 
-class IpReliedOnRight(BaseModel):
+class IpOppositionScopeSegment(IpOppositionScopeSegmentRecord):
+    @field_validator("class_number", mode="before")
+    @classmethod
+    def validate_class_number(cls, value: object) -> int:
+        return validate_trademark_class_number(value, field_label="Class number")
+
+    @field_validator("goods_services_segment", mode="before")
+    @classmethod
+    def strip_segment(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("goods_services_segment")
+    @classmethod
+    def validate_segment(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Challenged goods and services segment",
+            required=True,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+
+class IpReliedOnRightRecord(BaseModel):
     mark_or_right: str = Field(min_length=2, max_length=255)
     jurisdiction: str = Field(min_length=2, max_length=40)
     identifier: str | None = Field(default=None, max_length=160)
@@ -57,7 +183,133 @@ class IpReliedOnRight(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list, max_length=100)
 
 
-class IpOppositionServiceFact(BaseModel):
+class IpReliedOnRight(IpReliedOnRightRecord):
+    @field_validator(
+        "mark_or_right",
+        "jurisdiction",
+        "status",
+        "owner",
+        "goods_services",
+        mode="before",
+    )
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("identifier", "reputation_claim", "use_claim", mode="before")
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("mark_or_right")
+    @classmethod
+    def validate_mark_or_right(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Relied-on mark or right",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("jurisdiction")
+    @classmethod
+    def validate_jurisdiction(cls, value: str) -> str:
+        result = validate_jurisdiction_code(value, field_label="Jurisdiction", required=True)
+        assert result is not None
+        return result
+
+    @field_validator("identifier")
+    @classmethod
+    def validate_identifier(cls, value: str | None) -> str | None:
+        return validate_ip_identifier(
+            value,
+            field_label="Right identifier",
+            required=False,
+            min_length=1,
+            max_length=160,
+        )
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Right status",
+            required=True,
+            min_length=2,
+            max_length=80,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("owner")
+    @classmethod
+    def validate_owner(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Right owner",
+            required=True,
+            min_length=2,
+            max_length=255,
+            min_letters=2,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("goods_services")
+    @classmethod
+    def validate_goods_services(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Goods and services",
+            required=True,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("reputation_claim")
+    @classmethod
+    def validate_reputation_claim(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Reputation claim",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("use_claim")
+    @classmethod
+    def validate_use_claim(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Use claim",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Relied-on right evidence reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+
+class IpOppositionServiceFactRecord(BaseModel):
     method: str = Field(min_length=2, max_length=80)
     destination: str = Field(min_length=2, max_length=500)
     served_on: date
@@ -66,6 +318,91 @@ class IpOppositionServiceFact(BaseModel):
     reservice_on: date | None = None
     starts_response_period: bool = False
     evidence_refs: list[str] = Field(min_length=1, max_length=100)
+
+
+class IpOppositionServiceFact(IpOppositionServiceFactRecord):
+    @field_validator("method", "destination", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("acknowledgement", "defect", mode="before")
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("method")
+    @classmethod
+    def validate_method(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Service method",
+            required=True,
+            min_length=2,
+            max_length=80,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("destination")
+    @classmethod
+    def validate_destination(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Service destination",
+            required=True,
+            min_length=2,
+            max_length=500,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("served_on")
+    @classmethod
+    def validate_served_on(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Service date")
+        assert result is not None
+        return result
+
+    @field_validator("reservice_on")
+    @classmethod
+    def validate_reservice_on(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Re-service date")
+
+    @field_validator("acknowledgement")
+    @classmethod
+    def validate_acknowledgement(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Service acknowledgement",
+            required=False,
+            min_length=2,
+            max_length=1000,
+            allow_multiline=True,
+        )
+
+    @field_validator("defect")
+    @classmethod
+    def validate_defect(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Service defect",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Service evidence reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
 
     @model_validator(mode="after")
     def validate_reservice(self) -> IpOppositionServiceFact:
@@ -98,20 +435,155 @@ class IpOppositionWorkspaceUpsertRequest(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list, max_length=100)
     document_refs: list[str] = Field(default_factory=list, max_length=100)
 
+    @field_validator("reason", "applicable_rule_version", "forum", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator(
+        "source_reference",
+        "source_notice_reference",
+        "source_notice_document_ref",
+        "client_instruction_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Revision reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("applicable_rule_version")
+    @classmethod
+    def validate_rule_version(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Applicable rule version",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("forum")
+    @classmethod
+    def validate_forum(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Forum",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("source_reference")
+    @classmethod
+    def validate_source_reference(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Profile source reference",
+            required=False,
+            min_length=2,
+            max_length=255,
+            require_letter=True,
+        )
+
+    @field_validator("source_notice_reference")
+    @classmethod
+    def validate_notice_reference(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Notice source reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("source_notice_document_ref")
+    @classmethod
+    def validate_notice_document_ref(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Notice document reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("client_instruction_reference")
+    @classmethod
+    def validate_instruction_reference(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Instruction reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("limitation_date")
+    @classmethod
+    def validate_limitation_date(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Limitation date")
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Evidence reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("document_refs")
+    @classmethod
+    def validate_document_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Document reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
     @model_validator(mode="after")
     def validate_workspace(self) -> IpOppositionWorkspaceUpsertRequest:
         if self.effective_at.utcoffset() is None:
             raise ValueError("Opposition profile time must include a timezone.")
+        validate_calendar_date(self.effective_at.date(), field_label="Opposition profile date")
         if self.source == "registry" and not (self.source_reference or "").strip():
             raise ValueError("Registry opposition profiles require a source reference.")
         roles = {party.role for party in self.parties}
         if not {"applicant", "opponent"}.issubset(roles):
             raise ValueError("Opposition profile requires both applicant and opponent parties.")
-        keys = [(party.role, party.party_name.strip().casefold()) for party in self.parties]
+        keys = [
+            (party.role, " ".join(party.party_name.strip().split()).casefold())
+            for party in self.parties
+        ]
         if len(keys) != len(set(keys)):
             raise ValueError("Duplicate opposition party and role entries are not allowed.")
         scope_keys = [
-            (row.class_number, row.goods_services_segment.strip().casefold())
+            (row.class_number, " ".join(row.goods_services_segment.strip().split()).casefold())
             for row in self.challenged_scope
         ]
         if len(scope_keys) != len(set(scope_keys)):
@@ -132,10 +604,10 @@ class IpOppositionProfile(BaseModel):
     limitation_date: date | None
     source_notice_reference: str | None
     source_notice_document_ref: str | None
-    grounds: list[IpOppositionGround]
-    challenged_scope: list[IpOppositionScopeSegment]
-    relied_on_rights: list[IpReliedOnRight]
-    service: IpOppositionServiceFact | None
+    grounds: list[IpOppositionGroundRecord]
+    challenged_scope: list[IpOppositionScopeSegmentRecord]
+    relied_on_rights: list[IpReliedOnRightRecord]
+    service: IpOppositionServiceFactRecord | None
     lawyer_confirmed_by_membership_id: str
 
 
@@ -162,6 +634,104 @@ class IpOppositionPleadingVerification(BaseModel):
     knowledge_basis: str = Field(min_length=5, max_length=2000)
     signed_document_ref: str = Field(min_length=2, max_length=500)
 
+    @field_validator(
+        "signatory",
+        "authority",
+        "place",
+        "knowledge_basis",
+        "signed_document_ref",
+        mode="before",
+    )
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("signatory")
+    @classmethod
+    def validate_signatory(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Signatory",
+            required=True,
+            min_length=2,
+            max_length=255,
+            min_letters=2,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("authority")
+    @classmethod
+    def validate_authority(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Signatory authority",
+            required=True,
+            min_length=2,
+            max_length=500,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("place")
+    @classmethod
+    def validate_place(cls, value: str) -> str:
+        result = validate_place_name(
+            value,
+            field_label="Verification place",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("verified_on")
+    @classmethod
+    def validate_verified_on(cls, value: date) -> date:
+        result = validate_calendar_date(value, field_label="Verification date")
+        assert result is not None
+        return result
+
+    @field_validator("verified_paragraph_ranges")
+    @classmethod
+    def validate_paragraph_ranges(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Verified paragraph range",
+            min_length=1,
+            max_length=120,
+            require_letter=False,
+        )
+
+    @field_validator("knowledge_basis")
+    @classmethod
+    def validate_knowledge_basis(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Knowledge basis",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("signed_document_ref")
+    @classmethod
+    def validate_signed_document_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Signed document reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
 
 class IpOppositionApplicantActionRequest(BaseModel):
     expected_lifecycle_version: int = Field(ge=0)
@@ -184,10 +754,88 @@ class IpOppositionApplicantActionRequest(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list, max_length=100)
     document_refs: list[str] = Field(default_factory=list, max_length=100)
 
+    @field_validator("source_reference", "reason", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("filing_reference", mode="before")
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("source_reference")
+    @classmethod
+    def validate_source_reference(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Source reference",
+            required=True,
+            min_length=2,
+            max_length=255,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("filing_reference")
+    @classmethod
+    def validate_filing_reference_field(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Filing reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("filed_on")
+    @classmethod
+    def validate_filed_on(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Filed date")
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Evidence reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("document_refs")
+    @classmethod
+    def validate_document_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Document reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
     @model_validator(mode="after")
     def validate_applicant_action(self) -> IpOppositionApplicantActionRequest:
         if self.effective_at.utcoffset() is None:
             raise ValueError("Applicant action time must include a timezone.")
+        validate_calendar_date(self.effective_at.date(), field_label="Applicant action date")
         if self.action_kind == "counterstatement_filed":
             if not all(
                 (
@@ -292,10 +940,117 @@ class IpOppositionOpponentActionRequest(BaseModel):
     evidence_refs: list[str] = Field(default_factory=list, max_length=100)
     document_refs: list[str] = Field(default_factory=list, max_length=100)
 
+    @field_validator("source_reference", "reason", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator(
+        "filing_reference",
+        "rejection_reference",
+        "escalation_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("source_reference")
+    @classmethod
+    def validate_source_reference(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Source reference",
+            required=True,
+            min_length=2,
+            max_length=255,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("filing_reference")
+    @classmethod
+    def validate_filing_reference_field(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Filing reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("rejection_reference")
+    @classmethod
+    def validate_rejection_reference(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Rejection reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("escalation_reference")
+    @classmethod
+    def validate_escalation_reference(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Escalation reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("filed_on", "corrective_due_on", "escalation_due_on")
+    @classmethod
+    def validate_optional_dates(cls, value: date | None) -> date | None:
+        return validate_calendar_date(value, field_label="Action date")
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Evidence reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("document_refs")
+    @classmethod
+    def validate_document_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Document reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
     @model_validator(mode="after")
     def validate_opponent_action(self) -> IpOppositionOpponentActionRequest:
         if self.effective_at.utcoffset() is None:
             raise ValueError("Opponent action time must include a timezone.")
+        validate_calendar_date(self.effective_at.date(), field_label="Opponent action date")
         if self.action_kind in {"notice_filed", "notice_refiled"}:
             if not all(
                 (
@@ -438,8 +1193,80 @@ class IpOppositionEvidencePackage(BaseModel):
     leave_or_order_reference: str | None = Field(default=None, max_length=500)
     foreign_language_document_refs: list[str] = Field(default_factory=list, max_length=100)
 
+    @field_validator(
+        "affidavit_deponent",
+        "affidavit_document_ref",
+        "index_document_ref",
+        "filing_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("leave_or_order_reference", mode="before")
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("affidavit_deponent")
+    @classmethod
+    def validate_deponent(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Affidavit deponent",
+            required=True,
+            min_length=2,
+            max_length=255,
+            min_letters=2,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("affidavit_document_ref", "index_document_ref", "filing_reference")
+    @classmethod
+    def validate_required_refs(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Evidence package reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("leave_or_order_reference")
+    @classmethod
+    def validate_leave_ref(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Leave or order reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator(
+        "exhibit_document_refs",
+        "relied_on_document_refs",
+        "foreign_language_document_refs",
+    )
+    @classmethod
+    def validate_ref_lists(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Document reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
     @model_validator(mode="after")
     def validate_further_evidence(self) -> IpOppositionEvidencePackage:
+        validate_calendar_date(self.filed_on, field_label="Filed date")
         if self.package_kind == "further_evidence" and not (
             self.leave_or_order_reference or ""
         ).strip():
@@ -454,6 +1281,39 @@ class IpOppositionFurtherEvidenceLeave(BaseModel):
     permitted_scope: str = Field(min_length=5, max_length=4000)
     granted_on: date
 
+    @field_validator("leave_or_order_reference", "permitted_scope", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("leave_or_order_reference")
+    @classmethod
+    def validate_leave_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Leave or order reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("permitted_scope")
+    @classmethod
+    def validate_permitted_scope(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Permitted scope",
+            required=True,
+            min_length=5,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
 
 class IpOppositionHearingPreparation(BaseModel):
     shared_hearing_id: str
@@ -466,10 +1326,81 @@ class IpOppositionHearingPreparation(BaseModel):
     cause_list_source: str = Field(min_length=2, max_length=500)
     post_hearing_notes: str | None = Field(default=None, max_length=10000)
 
+    @field_validator("cause_list_source", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("post_hearing_notes", mode="before")
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("checklist_items", "issues")
+    @classmethod
+    def validate_text_lists(cls, value: list[str]) -> list[str]:
+        return _validate_text_list(value, field_label="Hearing preparation item")
+
+    @field_validator("evidence_document_refs", "authority_refs", "written_submission_document_refs")
+    @classmethod
+    def validate_ref_lists(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Hearing reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("cause_list_source")
+    @classmethod
+    def validate_cause_list_source(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Cause list source",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("post_hearing_notes")
+    @classmethod
+    def validate_notes(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Post-hearing notes",
+            required=False,
+            min_length=2,
+            max_length=10000,
+            allow_multiline=True,
+        )
+
 
 class IpOppositionComplianceDirection(BaseModel):
     direction: str = Field(min_length=2, max_length=2000)
     due_on: date
+
+    @field_validator("direction", mode="before")
+    @classmethod
+    def strip_direction(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("direction")
+    @classmethod
+    def validate_direction(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Compliance direction",
+            required=True,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
 
 
 class IpOppositionOrderDetails(BaseModel):
@@ -483,12 +1414,63 @@ class IpOppositionOrderDetails(BaseModel):
     appeal_review: Literal["required", "not_required", "pending"]
     order_document_ref: str = Field(min_length=2, max_length=500)
 
+    @field_validator("operative_result", "order_document_ref", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("operative_result")
+    @classmethod
+    def validate_operative_result(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Operative result",
+            required=True,
+            min_length=5,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("order_document_ref")
+    @classmethod
+    def validate_order_document_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Order document reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
 
 class IpOppositionAppealLink(BaseModel):
     target_kind: Literal["appeal_proceeding", "matter"]
     target_id: str
     appeal_identifier: str = Field(min_length=2, max_length=255)
     order_event_id: str
+
+    @field_validator("appeal_identifier", mode="before")
+    @classmethod
+    def strip_appeal_identifier(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("appeal_identifier")
+    @classmethod
+    def validate_appeal_identifier(cls, value: str) -> str:
+        result = validate_ip_identifier(
+            value,
+            field_label="Appeal identifier",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
 
 
 class IpOppositionDeadlineExtension(BaseModel):
@@ -522,6 +1504,42 @@ class IpOppositionScopeDecision(BaseModel):
     status: Literal["challenged", "continuing", "withdrawn", "decided"]
     outcome: str | None = Field(default=None, max_length=2000)
 
+    @field_validator("challenged_segment", mode="before")
+    @classmethod
+    def strip_challenged_segment(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("outcome", mode="before")
+    @classmethod
+    def strip_outcome(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("challenged_segment")
+    @classmethod
+    def validate_challenged_segment(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Challenged segment",
+            required=True,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("outcome")
+    @classmethod
+    def validate_outcome_text(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Segment outcome",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
     @model_validator(mode="after")
     def validate_outcome(self) -> IpOppositionScopeDecision:
         if self.status == "decided" and not (self.outcome or "").strip():
@@ -539,6 +1557,27 @@ class IpOppositionScopeReview(BaseModel):
     related_application_id: str | None = None
     amendment_or_division_reference: str | None = Field(default=None, max_length=500)
     preserve_unlisted_scopes: Literal[True] = True
+
+    @field_validator(
+        "source_confirmation_reference",
+        "amendment_or_division_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("source_confirmation_reference", "amendment_or_division_reference")
+    @classmethod
+    def validate_optional_refs(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Scope reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
 
     @model_validator(mode="after")
     def validate_scope_review(self) -> IpOppositionScopeReview:
@@ -571,6 +1610,60 @@ class IpOppositionTranslationRecord(BaseModel):
     attestation_reference: str = Field(min_length=2, max_length=500)
     service: IpOppositionServiceFact
 
+    @field_validator(
+        "source_document_ref",
+        "source_language",
+        "translated_document_ref",
+        "translator_name",
+        "translator_credential",
+        "attestation_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("translator_name")
+    @classmethod
+    def validate_translator_name(cls, value: str) -> str:
+        result = validate_person_or_org_name(
+            value,
+            field_label="Translator name",
+            required=True,
+            min_length=2,
+            max_length=255,
+            min_letters=2,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("source_language", "translator_credential")
+    @classmethod
+    def validate_text_fields(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Translation detail",
+            required=True,
+            min_length=2,
+            max_length=500,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("source_document_ref", "translated_document_ref", "attestation_reference")
+    @classmethod
+    def validate_refs(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Translation reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
     @model_validator(mode="after")
     def validate_language(self) -> IpOppositionTranslationRecord:
         if self.source_language.casefold() in {"hindi", "english"}:
@@ -587,6 +1680,43 @@ class IpOppositionHearingNoticeRecord(BaseModel):
     applicable_rule_version: str = Field(min_length=2, max_length=120)
     confirmation_reference: str = Field(min_length=2, max_length=500)
 
+    @field_validator(
+        "notice_document_ref",
+        "applicable_rule_version",
+        "confirmation_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("notice_document_ref", "confirmation_reference")
+    @classmethod
+    def validate_refs(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Hearing notice reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("applicable_rule_version")
+    @classmethod
+    def validate_rule_version(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Applicable rule version",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
 
 class IpOppositionAdjournmentRecord(BaseModel):
     shared_hearing_id: str
@@ -601,6 +1731,75 @@ class IpOppositionAdjournmentRecord(BaseModel):
     applicable_rule_version: str = Field(min_length=2, max_length=120)
     policy_confirmation_reference: str = Field(min_length=2, max_length=500)
     outcome: Literal["pending", "granted", "refused"] = "pending"
+
+    @field_validator(
+        "request_form_ref",
+        "request_reason",
+        "applicable_rule_version",
+        "policy_confirmation_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("fee_evidence_ref", mode="before")
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("request_form_ref", "policy_confirmation_reference")
+    @classmethod
+    def validate_refs(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Adjournment reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("fee_evidence_ref")
+    @classmethod
+    def validate_fee_evidence_ref(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Fee evidence reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("request_reason")
+    @classmethod
+    def validate_request_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Adjournment reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("applicable_rule_version")
+    @classmethod
+    def validate_rule_version(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Applicable rule version",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
 
     @model_validator(mode="after")
     def validate_fee(self) -> IpOppositionAdjournmentRecord:
@@ -620,6 +1819,36 @@ class IpOppositionWrittenArgumentsRecord(BaseModel):
     document_refs: list[str] = Field(min_length=1, max_length=100)
     service: IpOppositionServiceFact
 
+    @field_validator("filing_reference", mode="before")
+    @classmethod
+    def strip_filing_reference(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("filing_reference")
+    @classmethod
+    def validate_filing_reference_field(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Filing reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("document_refs")
+    @classmethod
+    def validate_document_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Document reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
 
 class IpOppositionAttendanceRecord(BaseModel):
     shared_hearing_id: str
@@ -629,6 +1858,71 @@ class IpOppositionAttendanceRecord(BaseModel):
     nonappearance_consequence_candidate: str | None = Field(default=None, max_length=2000)
     applicable_rule_version: str = Field(min_length=2, max_length=120)
     consequence_confirmation_reference: str | None = Field(default=None, max_length=500)
+
+    @field_validator("attendance_source_ref", "applicable_rule_version", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator(
+        "nonappearance_consequence_candidate",
+        "consequence_confirmation_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("attendance_source_ref")
+    @classmethod
+    def validate_source_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Attendance source reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("consequence_confirmation_reference")
+    @classmethod
+    def validate_confirmation_ref(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Consequence confirmation reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("applicable_rule_version")
+    @classmethod
+    def validate_rule_version(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Applicable rule version",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("nonappearance_consequence_candidate")
+    @classmethod
+    def validate_consequence(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Nonappearance consequence",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
 
     @model_validator(mode="after")
     def validate_appearance(self) -> IpOppositionAttendanceRecord:
@@ -659,6 +1953,74 @@ class IpOppositionSecurityForCostsRecord(BaseModel):
     applicable_rule_version: str = Field(min_length=2, max_length=120)
     fee_classification: Literal["security_for_costs"] = "security_for_costs"
 
+    @field_validator(
+        "direction_reference",
+        "consequence_candidate",
+        "applicable_rule_version",
+        mode="before",
+    )
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("payment_reference", mode="before")
+    @classmethod
+    def strip_optional_fields(cls, value: object) -> object:
+        return _strip_optional(value)
+
+    @field_validator("direction_reference")
+    @classmethod
+    def validate_direction_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Direction reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("payment_reference")
+    @classmethod
+    def validate_payment_ref(cls, value: str | None) -> str | None:
+        return validate_evidence_reference(
+            value,
+            field_label="Payment reference",
+            required=False,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("consequence_candidate")
+    @classmethod
+    def validate_consequence(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Consequence candidate",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("applicable_rule_version")
+    @classmethod
+    def validate_rule_version(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Applicable rule version",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
     @model_validator(mode="after")
     def validate_payment(self) -> IpOppositionSecurityForCostsRecord:
         if self.due_on < self.directed_on:
@@ -681,6 +2043,39 @@ class IpOppositionDispositionReviewRecord(BaseModel):
     review_reference: str = Field(min_length=2, max_length=500)
     no_automatic_application_update: Literal[True] = True
 
+    @field_validator("recommended_application_disposition", "review_reference", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("recommended_application_disposition")
+    @classmethod
+    def validate_disposition(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Recommended application disposition",
+            required=True,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("review_reference")
+    @classmethod
+    def validate_review_ref(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Review reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
 
 class IpOppositionMadridDesignationRecord(BaseModel):
     application_id: str
@@ -689,6 +2084,58 @@ class IpOppositionMadridDesignationRecord(BaseModel):
     india_designation_identifier: str = Field(min_length=2, max_length=160)
     designation_status: str = Field(min_length=2, max_length=120)
     lifecycle_source_reference: str = Field(min_length=2, max_length=500)
+
+    @field_validator(
+        "international_registration_number",
+        "wipo_reference",
+        "india_designation_identifier",
+        "designation_status",
+        "lifecycle_source_reference",
+        mode="before",
+    )
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("international_registration_number", "india_designation_identifier")
+    @classmethod
+    def validate_identifiers(cls, value: str) -> str:
+        result = validate_ip_identifier(
+            value,
+            field_label="Madrid designation identifier",
+            required=True,
+            min_length=2,
+            max_length=160,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("wipo_reference", "lifecycle_source_reference")
+    @classmethod
+    def validate_refs(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Madrid source reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("designation_status")
+    @classmethod
+    def validate_designation_status(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Designation status",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
 
 
 class IpOppositionSharedActionRequest(BaseModel):
@@ -738,10 +2185,79 @@ class IpOppositionSharedActionRequest(BaseModel):
     disposition_review: IpOppositionDispositionReviewRecord | None = None
     madrid_designation: IpOppositionMadridDesignationRecord | None = None
 
+    @field_validator("source_reference", "reason", "authorized_confirmation", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required(value)
+
+    @field_validator("source_reference")
+    @classmethod
+    def validate_source_reference(cls, value: str) -> str:
+        result = validate_evidence_reference(
+            value,
+            field_label="Source reference",
+            required=True,
+            min_length=2,
+            max_length=255,
+            require_letter=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("reason")
+    @classmethod
+    def validate_reason(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("authorized_confirmation")
+    @classmethod
+    def validate_authorized_confirmation(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Authorized confirmation",
+            required=True,
+            min_length=2,
+            max_length=500,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def validate_evidence_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Evidence reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
+    @field_validator("document_refs")
+    @classmethod
+    def validate_document_refs(cls, value: list[str]) -> list[str]:
+        return validate_evidence_reference_list(
+            value,
+            field_label="Document reference",
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+
     @model_validator(mode="after")
     def validate_shared_action(self) -> IpOppositionSharedActionRequest:
         if self.effective_at.utcoffset() is None:
             raise ValueError("Shared opposition action time must include a timezone.")
+        validate_calendar_date(self.effective_at.date(), field_label="Shared action date")
         required_field = {
             "deadline_extended": "deadline_extension",
             "further_evidence_leave_recorded": "further_evidence_leave",

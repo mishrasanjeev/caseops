@@ -72,6 +72,7 @@ type SearchCriteria = {
   forumLevel: ForumFilter;
   courtName: string;
   documentType: DocTypeFilter;
+  actSection: string;
   language: string;
   includeShort: boolean;
   searchMode: AuthoritySearchMode;
@@ -99,9 +100,13 @@ export default function ResearchPage() {
   );
   const previousUrlCriteria = useRef({ query: initialQuery, mode: initialMode });
   const [query, setQuery] = useState(initialQuery);
+  const [queryValidationError, setQueryValidationError] = useState<string | null>(
+    null,
+  );
   const [forumLevel, setForumLevel] = useState<ForumFilter>("any");
   const [courtName, setCourtName] = useState("");
   const [documentType, setDocumentType] = useState<DocTypeFilter>("any");
+  const [actSection, setActSection] = useState("");
   const [searchMode, setSearchMode] =
     useState<AuthoritySearchMode>(initialMode);
   const [researchSource, setResearchSource] =
@@ -121,6 +126,7 @@ export default function ResearchPage() {
           forumLevel: "any",
           courtName: "",
           documentType: "any",
+          actSection: "",
           language: "en",
           includeShort: false,
           searchMode: initialMode,
@@ -146,6 +152,7 @@ export default function ResearchPage() {
     }
     setResearchSource("caseops_corpus");
     setQuery(nextQ);
+    setQueryValidationError(null);
     setSearchMode(nextMode);
     setPage(0);
     setSearchCriteria(
@@ -155,13 +162,14 @@ export default function ResearchPage() {
           forumLevel,
           courtName,
           documentType,
+          actSection,
           language,
           includeShort,
           searchMode: nextMode,
         }
         : null,
     );
-  }, [searchParams, forumLevel, courtName, documentType, language, includeShort]);
+  }, [searchParams, forumLevel, courtName, documentType, actSection, language, includeShort]);
   const [savedAuthorityIds, setSavedAuthorityIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -181,6 +189,7 @@ export default function ResearchPage() {
           "Search criteria are required before authority search.",
         );
       }
+      const trimmedActSection = searchCriteria.actSection.trim();
       return searchAuthorities({
         query: searchCriteria.query,
         mode: searchCriteria.searchMode,
@@ -197,13 +206,21 @@ export default function ResearchPage() {
           searchCriteria.documentType === "any"
             ? null
             : searchCriteria.documentType,
+        ...(trimmedActSection && searchCriteria.searchMode !== "act_section"
+          ? { actSection: trimmedActSection }
+          : {}),
       });
     },
     enabled:
       canSearch &&
       tool === "search" &&
       researchSource === "caseops_corpus" &&
-      (searchCriteria?.query.trim().length ?? 0) >= 2,
+      Boolean(
+        searchCriteria &&
+          (searchCriteria.query.trim().length >= 2 ||
+            (searchCriteria.searchMode === "court" &&
+              searchCriteria.courtName.trim().length >= 2)),
+      ),
   });
 
   const licensedReadinessQuery = useQuery({
@@ -291,16 +308,38 @@ export default function ResearchPage() {
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      toast.error("Type at least two characters to search.");
+    const trimmedCourt = courtName.trim();
+    const allowsCourtOnly =
+      researchSource === "caseops_corpus" &&
+      searchMode === "court" &&
+      trimmedCourt.length >= 2;
+    if (
+      researchSource === "caseops_corpus" &&
+      searchMode === "contextual" &&
+      trimmed.length === 0
+    ) {
+      setQueryValidationError(
+        "Context is required. Please enter a description of the legal issue.",
+      );
       return;
     }
+    if (!allowsCourtOnly && trimmed.length < 2) {
+      const message =
+        searchMode === "contextual"
+          ? "Context is required. Please enter a description of the legal issue."
+          : "Type at least two characters to search.";
+      setQueryValidationError(message);
+      toast.error(message);
+      return;
+    }
+    setQueryValidationError(null);
     setPage(0); // PG-110: reset pagination on a new query
     setSearchCriteria({
       query: trimmed,
       forumLevel,
       courtName,
       documentType,
+      actSection,
       language,
       includeShort,
       searchMode,
@@ -316,7 +355,12 @@ export default function ResearchPage() {
   const searchOutcome = searchQuery.data?.outcome ?? null;
   const corpusCoverage = searchQuery.data?.corpus_coverage ?? null;
   const totalAfterFilter = searchQuery.data?.total_after_filter ?? 0;
-  const hasSearched = Boolean(searchCriteria?.query);
+  const hasSearched = Boolean(
+    searchCriteria &&
+      (searchCriteria.query.trim().length >= 2 ||
+        (searchCriteria.searchMode === "court" &&
+          searchCriteria.courtName.trim().length >= 2)),
+  );
   const unreadableOnlyResults =
     results.length > 0 && visibleResults.length === 0;
   const hasNextPage = (page + 1) * PAGE_SIZE < totalAfterFilter;
@@ -329,9 +373,12 @@ export default function ResearchPage() {
       : searchQuery.isFetching;
   const canSubmitSearch =
     canSearch &&
-    query.trim().length >= 2 &&
     !activeSearchFetching &&
-    (researchSource === "caseops_corpus" || licensedReady);
+    (researchSource === "caseops_corpus" || licensedReady) &&
+    (query.trim().length >= 2 ||
+      (researchSource === "caseops_corpus" &&
+        (searchMode === "contextual" ||
+          (searchMode === "court" && courtName.trim().length >= 2))));
 
   return (
     <div className="flex flex-col gap-6">
@@ -455,6 +502,7 @@ export default function ResearchPage() {
                     type="button"
                     onClick={() => {
                       setResearchSource(value);
+                      setQueryValidationError(null);
                       setSearchCriteria(null);
                       setPage(0);
                     }}
@@ -510,7 +558,10 @@ export default function ResearchPage() {
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setSearchMode(value)}
+                      onClick={() => {
+                        setSearchMode(value);
+                        setQueryValidationError(null);
+                      }}
                       data-testid={`research-mode-${value.replace("_", "-")}`}
                       className={`min-w-0 flex-1 px-3 py-1 text-xs font-medium sm:flex-none ${
                         searchMode === value
@@ -532,13 +583,28 @@ export default function ResearchPage() {
               />
               <Input
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  if (queryValidationError) setQueryValidationError(null);
+                }}
                 placeholder={
                   searchMode === "contextual"
-                    ? "Cheque bounced due to insufficient funds and notice was sent after 35 days"
-                    : "Triple test for bail under BNSS s.483; parity; custody duration"
+                    ? "Describe the facts, dispute, and legal issue (e.g. defective product refund refusal or termination without notice)"
+                    : searchMode === "exact_citation"
+                      ? "AIR 1973 SC 1461, (1973) 4 SCC 225, or 2024 INSC 123"
+                      : searchMode === "party"
+                        ? "Party name (e.g. Bachan Singh, Vishaka)"
+                        : searchMode === "court"
+                          ? "Optional topic or leave blank to browse by Court name below"
+                          : searchMode === "act_section"
+                            ? "Indian Penal Code Section 302, Constitution of India Article 21, Section 138 NI Act"
+                            : "Triple test for bail under BNSS s.483; parity; custody duration"
                 }
                 aria-label="Research query"
+                aria-invalid={Boolean(queryValidationError)}
+                aria-describedby={
+                  queryValidationError ? "research-query-error" : undefined
+                }
                 data-testid="research-query-input"
                 className="min-w-0 flex-1"
               />
@@ -561,8 +627,22 @@ export default function ResearchPage() {
                 )}
               </Button>
             </div>
+            {queryValidationError ? (
+              <p
+                id="research-query-error"
+                role="alert"
+                data-testid="research-query-error"
+                className="text-xs font-medium text-[var(--color-danger-600)]"
+              >
+                {queryValidationError}
+              </p>
+            ) : null}
             {researchSource === "caseops_corpus" ? (
-              <div className="grid gap-3 md:grid-cols-3">
+              <div
+                className={`grid gap-3 ${
+                  searchMode !== "act_section" ? "md:grid-cols-4" : "md:grid-cols-3"
+                }`}
+              >
                 <div className="flex flex-col gap-1">
                   <Label htmlFor="forum-filter" className="text-xs">
                     <SlidersHorizontal
@@ -601,7 +681,10 @@ export default function ResearchPage() {
                   <Input
                     id="court-filter"
                     value={courtName}
-                    onChange={(event) => setCourtName(event.target.value)}
+                    onChange={(event) => {
+                      setCourtName(event.target.value);
+                      if (queryValidationError) setQueryValidationError(null);
+                    }}
                     placeholder="Delhi, Bombay, Supreme…"
                     data-testid="research-filter-court"
                   />
@@ -632,6 +715,20 @@ export default function ResearchPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                {searchMode !== "act_section" ? (
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="act-section-filter" className="text-xs">
+                      Act / section
+                    </Label>
+                    <Input
+                      id="act-section-filter"
+                      value={actSection}
+                      onChange={(event) => setActSection(event.target.value)}
+                      placeholder="Optional, e.g. Section 138 NI Act"
+                      data-testid="research-filter-act-section"
+                    />
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {/* PG-110 + BUG-087: language dropdown supporting English, All
@@ -1278,6 +1375,13 @@ function researchOutcomeCopy(
         "The configured provider is unavailable. Retry the preserved query later.",
     };
   }
+  if (outcome === "query_invalid") {
+    return {
+      title: "Refine your search input",
+      description:
+        "Please enter sufficient factual or legal details for this search mode.",
+    };
+  }
   if (outcome === "offset_out_of_range") {
     return {
       title: "Page no longer available",
@@ -1312,6 +1416,11 @@ function researchOutcomeCopy(
  */
 export function isGarbledSnippet(text: string | null | undefined): boolean {
   if (!text) return false;
+  // BUG-03 (2026-12-15): PDF glyph-encoding `(cid:N)` tokens and stray Latin
+  // letters embedded inside Devanagari words (e.g. `निद(cid:12)ीप`, `अलिKकार`)
+  // are unambiguous encoding corruption even in short titles or snippets.
+  if (/\(cid:\s*\d+\)/i.test(text)) return true;
+  if (/[\u0900-\u097F][A-Za-z][\u0900-\u097F]/.test(text)) return true;
   if (text.length < 40) return false;
   // v1: Replacement char (U+FFFD) is an unambiguous decoding failure.
   const replacementChars = (text.match(/\uFFFD/g) ?? []).length;
@@ -1484,6 +1593,14 @@ function AuthorityCard({
               data-testid="research-result-relevance"
             >
               {result.relevance_reason}
+            </p>
+          ) : null}
+          {result.has_ocr_encoding_artifacts && result.text_quality_warning ? (
+            <p
+              className="mt-2 rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+              data-testid="research-result-ocr-warning"
+            >
+              {result.text_quality_warning}
             </p>
           ) : null}
           {isGarbledSnippet(result.snippet) ? (

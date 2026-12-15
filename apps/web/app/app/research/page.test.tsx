@@ -1038,4 +1038,87 @@ describe("ResearchPage", () => {
     expect(ikCard).toHaveTextContent("20-08-2026");
     expect(ikCard).not.toHaveTextContent(/Aug 2026|2026-08-20/);
   });
+
+  it("BUG-05: shows mandatory-field validation for blank Context without calling the API and forwards optional Act/Section filter", async () => {
+    render(withClient(<ResearchPage />));
+    fireEvent.click(screen.getByTestId("research-mode-contextual"));
+    expect(screen.getByTestId("research-query-submit")).toBeEnabled();
+
+    // Blank submission in Context mode blocks API call and shows exact inline error.
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+    expect(screen.getByTestId("research-query-error")).toHaveTextContent(
+      "Context is required. Please enter a description of the legal issue.",
+    );
+    expect(searchMock).not.toHaveBeenCalled();
+
+    // Entering context + Act/Section clears the inline error and forwards actSection.
+    searchMock.mockResolvedValueOnce({
+      query: "A person purchased a car",
+      mode: "contextual",
+      provider: "caseops-authority-search-v2",
+      generated_at: "2026-12-15T00:00:00Z",
+      results: [],
+      contextual_plan: null,
+      coverage_notice:
+        "The entered context is too brief or generic to identify a legal issue. Please describe the dispute, problem, or legal question involved.",
+      total_after_filter: 0,
+      offset: 0,
+      outcome: "query_invalid",
+      diagnostics: {},
+      corpus_coverage: {
+        document_count: 828857,
+        chunk_count: 1000000,
+        embedded_chunk_count: 1000000,
+        forum_counts: {},
+        last_ingested_at: null,
+        last_indexed_at: null,
+        index_state: "current",
+        scope_summary: "indexed authority corpus; en language scope",
+      },
+    });
+    fireEvent.change(screen.getByTestId("research-query-input"), {
+      target: { value: "A person purchased a car" },
+    });
+    expect(screen.queryByTestId("research-query-error")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByTestId("research-filter-act-section"), {
+      target: { value: "Section 138 NI Act" },
+    });
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+
+    await waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: "A person purchased a car",
+          mode: "contextual",
+          actSection: "Section 138 NI Act",
+        }),
+      ),
+    );
+    expect(await screen.findByText("Refine your search input")).toBeInTheDocument();
+    expect(
+      screen.getByText(/too brief or generic to identify a legal issue/i),
+    ).toBeInTheDocument();
+  });
+
+  it("BUG-08: allows Court mode search using Court name contains with an empty main query", async () => {
+    render(withClient(<ResearchPage />));
+    fireEvent.click(screen.getByTestId("research-mode-court"));
+    expect(screen.getByTestId("research-query-submit")).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("research-filter-court"), {
+      target: { value: "Madras High Court" },
+    });
+    expect(screen.getByTestId("research-query-submit")).toBeEnabled();
+    fireEvent.click(screen.getByTestId("research-query-submit"));
+
+    await waitFor(() =>
+      expect(searchMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: "",
+          mode: "court",
+          courtName: "Madras High Court",
+        }),
+      ),
+    );
+  });
 });

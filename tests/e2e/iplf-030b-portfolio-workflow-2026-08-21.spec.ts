@@ -215,14 +215,11 @@ test("IPLF-030B completes UJ-04 normal and exception workflow", async ({ page })
   await page.getByRole("button", { name: "Export" }).click();
   await expect(page.getByRole("heading", { name: "Confirm portfolio export" })).toBeVisible();
   await expect(page.getByText("1 accessible records will be included")).toBeVisible();
-  await page.getByRole("button", { name: "Queue export" }).click();
-  await expect(page.getByRole("heading", { name: "Recent exports" })).toBeVisible();
-  const downloadButton = page.getByRole("button", { name: "Download export" });
-  await expect(downloadButton).toBeVisible({ timeout: 30_000 });
   const downloadPromise = page.waitForEvent("download");
-  await downloadButton.click();
+  await page.getByRole("button", { name: "Queue export" }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^trademark-portfolio-.+\.csv$/);
+  await expect(page.getByRole("heading", { name: "Recent exports" })).toHaveCount(0);
 
   await page.goto("/app/ip/portfolio/imports");
   await expect(page.getByRole("heading", { name: "Trademark portfolio import" })).toBeVisible();

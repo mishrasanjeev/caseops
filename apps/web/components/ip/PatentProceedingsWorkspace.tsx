@@ -21,8 +21,9 @@ import {
 } from "@/lib/api/ip-patent-proceedings";
 import { type PatentApplication } from "@/lib/api/ip-patents";
 import { formatLegalDate } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 
-const label = (value: string) => value.replaceAll("_", " ");
+const label = (value: string) => enumLabel(value);
 const key = (id: string) => ["ip", "patent-proceedings", id];
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 
@@ -70,7 +71,7 @@ export function PatentProceedingsWorkspace({ application, canWrite, onOpenDocume
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-64"><h3 className="break-words font-semibold">{record.title}</h3>
           <p className="break-words text-sm">{record.counterparty} | {record.office} | {record.jurisdiction}</p>
-          <p className="text-sm capitalize">Representing {record.side} | {label(record.stage)}</p>
+          <p className="text-sm">Representing {record.side} | {label(record.stage)}</p>
           <p className="break-words text-sm">{record.latest.proceeding_number ?? "Number allocation pending"}</p>
           {!record.operational && <p className="text-sm text-mute">Read-only proceeding</p>}
         </div>
@@ -78,7 +79,7 @@ export function PatentProceedingsWorkspace({ application, canWrite, onOpenDocume
       </div>
       <ol aria-label="Proceeding stage history" className="min-w-0 divide-y divide-line border-y border-line">
         {history.data?.events.map((event) => <li key={event.id} className="min-w-0 space-y-2 py-4">
-          <div className="flex min-w-0 flex-wrap justify-between gap-2"><h4 className="min-w-0 flex-1 basis-48 font-semibold capitalize">{label(event.after_stage)}</h4><time dateTime={event.effective_on} className="text-sm">{formatLegalDate(event.effective_on)}</time></div>
+          <div className="flex min-w-0 flex-wrap justify-between gap-2"><h4 className="min-w-0 flex-1 basis-48 font-semibold">{label(event.after_stage)}</h4><time dateTime={event.effective_on} className="text-sm">{formatLegalDate(event.effective_on)}</time></div>
           <p className="break-words text-sm">{event.reason}</p>
           {event.outcome && <p className="break-words text-sm">{event.outcome}</p>}
           {event.impact?.required_acknowledgements.length ? <p className="text-sm">Source review acknowledged: {event.impact.required_acknowledgements.map(label).join(", ")}</p> : null}
@@ -90,7 +91,7 @@ export function PatentProceedingsWorkspace({ application, canWrite, onOpenDocume
         {query.data?.records.map((row) => <li key={row.id} className="min-w-0 py-4"><button type="button" className="w-full min-w-0 space-y-1 text-left" onClick={() => { setSelected(row.id); setEditing(false); setSuccess(""); }}>
           <span className="block break-words font-semibold underline underline-offset-4">{row.title}</span>
           <span className="block break-words text-sm">{row.latest.proceeding_number ?? "Number allocation pending"} | {row.counterparty}</span>
-          <span className="block text-sm capitalize text-mute">{label(row.stage)}{!row.operational ? " | Read-only" : ""}</span>
+          <span className="block text-sm text-mute">{label(row.stage)}{!row.operational ? " | Read-only" : ""}</span>
         </button></li>)}
       </ul>
       {!query.data?.records.length && !query.isError && <p className="text-sm text-mute">No patent proceedings recorded.</p>}
@@ -191,7 +192,7 @@ function ProceedingForm({ application, sequence, record, onSaved, onCancel, onOp
     </fieldset>
     {error && <p role="alert" className="break-words text-sm text-danger-700">{error}</p>}
     {review && <section aria-label="Proceeding impact" className="min-w-0 space-y-3 border-y border-line py-3">
-      <p className="text-sm capitalize">{label(review.impact.current_stage)} to {label(review.impact.proposed_stage)}</p>
+      <p className="text-sm">{label(review.impact.current_stage)} to {label(review.impact.proposed_stage)}</p>
       {!!review.impact.required_acknowledgements.length && <label className="flex min-w-0 items-start gap-3 text-sm"><input type="checkbox" className="mt-1 size-4 shrink-0" checked={ack} onChange={(e) => { e.stopPropagation(); setAck(e.target.checked); }} /><span className="min-w-0 break-words">I reviewed {review.impact.required_acknowledgements.map((code) => code === "backdated_source_review" ? "the backdated source" : "the exceptional stage") .join(" and ")}. Application phase and deadlines remain unchanged.</span></label>}
       <Button type="button" disabled={busy || (!!review.impact.required_acknowledgements.length && !ack)} onClick={() => commit.mutate()}><Save size={16} />Record reviewed stage</Button>
     </section>}

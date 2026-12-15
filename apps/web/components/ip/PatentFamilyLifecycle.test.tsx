@@ -74,7 +74,7 @@ describe("Patent family lifecycle", () => {
     mount(); await preview();
     fireEvent.click(screen.getByLabelText("I confirm this lifecycle change and its recorded impacts."));
     expect(screen.getByRole("button", { name: "Confirm lifecycle change" })).toBeDisabled();
-    fireEvent.click(screen.getByLabelText("Reviewed exception: open incident"));
+    fireEvent.click(screen.getByLabelText("Reviewed exception: Open incident"));
     fireEvent.click(screen.getByLabelText("I confirm this lifecycle change and its recorded impacts."));
     fireEvent.click(screen.getByRole("button", { name: "Confirm lifecycle change" }));
     await screen.findByRole("alert");

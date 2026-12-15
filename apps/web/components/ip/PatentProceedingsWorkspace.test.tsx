@@ -137,7 +137,7 @@ describe("Concrete patent pre-grant proceeding workspace", () => {
     mount(); const form = await edit(); fireEvent.click(within(form).getByRole("button", { name: "Preview stage" }));
     fireEvent.click(await screen.findByRole("button", { name: "Record reviewed stage" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Patent proceeding saved.");
-    expect(await screen.findByRole("heading", { name: "response preparation" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Response preparation" })).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(mocks.transition).toHaveBeenCalledWith(application.id, record.id, expect.objectContaining({ source, preview_sha256: impact.preview_sha256 }), expect.any(String));
   });

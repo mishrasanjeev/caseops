@@ -8,6 +8,7 @@ import re
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from pathlib import Path
+from typing import Literal
 from zipfile import ZipFile
 
 from fastapi import HTTPException
@@ -202,6 +203,112 @@ def parse_ip_import_file(*, filename: str, content: bytes) -> IpImportJobCreateR
         source_sha256=sha256(content).hexdigest(),
         rows=[IpImportRowInput(row_number=index, values=row) for index, row in enumerate(rows, 1)],
     )
+
+
+TRADEMARK_IMPORT_TEMPLATE_HEADERS: tuple[str, ...] = (
+    "Title",
+    "Trademark",
+    "Application Number",
+    "Class",
+    "Goods and Services",
+    "Applicant Name",
+    "Representation Type",
+    "Jurisdiction",
+    "Office",
+    "Application Date",
+    "Renewal Due Date",
+    "Status",
+    "Agent Name",
+    "Registration Number",
+    "Priority Date",
+    "Notes",
+)
+
+TRADEMARK_IMPORT_TEMPLATE_SAMPLE_ROW: tuple[str, ...] = (
+    "AURORA LEGAL (Sample)",
+    "AURORA LEGAL",
+    "5482910",
+    "9, 42",
+    (
+        "Downloadable legal workflow software; software as a service for "
+        "intellectual property management"
+    ),
+    "Aurora Legal Technologies Private Limited",
+    "Word",
+    "IN",
+    "Trade Marks Registry Mumbai",
+    "2025-04-15",
+    "2035-04-15",
+    "Filed",
+    "Sharma & Associates IP Attorneys",
+    "",
+    "",
+    "Replace this sample row with your trademark portfolio records (dates in YYYY-MM-DD format).",
+)
+
+_XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_CSV_MEDIA_TYPE = "text/csv; charset=utf-8"
+
+
+def build_trademark_import_template(
+    file_format: Literal["xlsx", "csv"],
+) -> tuple[bytes, str, str]:
+    """Generate a downloadable XLSX or CSV trademark portfolio import template.
+
+    Every header matches ``HEADER_ALIASES`` and the realistic sample row passes
+    the import validator round-trip with zero errors and zero warnings.
+    """
+
+    if file_format == "csv":
+        buffer = io.StringIO(newline="")
+        writer = csv.writer(buffer)
+        writer.writerow(TRADEMARK_IMPORT_TEMPLATE_HEADERS)
+        writer.writerow(TRADEMARK_IMPORT_TEMPLATE_SAMPLE_ROW)
+        return (
+            buffer.getvalue().encode("utf-8"),
+            _CSV_MEDIA_TYPE,
+            "caseops-trademark-portfolio-template.csv",
+        )
+    if file_format == "xlsx":
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+        from openpyxl.utils import get_column_letter
+
+        workbook = Workbook()
+        sheet = workbook.active
+        assert sheet is not None
+        sheet.title = "Trademark Portfolio Template"
+        sheet.append(list(TRADEMARK_IMPORT_TEMPLATE_HEADERS))
+        sheet.append(list(TRADEMARK_IMPORT_TEMPLATE_SAMPLE_ROW))
+
+        header_font = Font(bold=True, color="0F172A")
+        header_fill = PatternFill(fill_type="solid", start_color="E2E8F0", end_color="E2E8F0")
+        for col_index, (header, sample) in enumerate(
+            zip(
+                TRADEMARK_IMPORT_TEMPLATE_HEADERS,
+                TRADEMARK_IMPORT_TEMPLATE_SAMPLE_ROW,
+                strict=True,
+            ),
+            start=1,
+        ):
+            header_cell = sheet.cell(row=1, column=col_index)
+            header_cell.font = header_font
+            header_cell.fill = header_fill
+            sample_cell = sheet.cell(row=2, column=col_index)
+            sample_cell.number_format = "@"
+            width = min(max(len(header), min(len(sample), 44)) + 4, 48)
+            sheet.column_dimensions[get_column_letter(col_index)].width = width
+        sheet.freeze_panes = "A2"
+
+        output = io.BytesIO()
+        workbook.save(output)
+        workbook.close()
+        return (
+            output.getvalue(),
+            _XLSX_MEDIA_TYPE,
+            "caseops-trademark-portfolio-template.xlsx",
+        )
+    raise HTTPException(422, "Template format must be 'xlsx' or 'csv'.")
 
 
 __all__ = [

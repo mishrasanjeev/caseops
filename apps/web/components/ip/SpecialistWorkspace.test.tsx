@@ -145,7 +145,7 @@ describe("Specialist IP typed intake", () => {
       return original(path, options);
     });
     mount(<SpecialistDetail recordId={id} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "evidence" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Evidence" }));
     const type = await screen.findByLabelText("Document type");
     await waitFor(() => expect(type).toHaveAccessibleDescription(/No document type is active/));
     expect(type).toBeDisabled();
@@ -188,7 +188,7 @@ describe("Specialist IP typed intake", () => {
     });
 
     mount(<SpecialistDetail recordId={id} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "lifecycle" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Lifecycle" }));
 
     const effective = await screen.findByLabelText("Effective date and time");
     const reason = screen.getByLabelText("Lifecycle reason");

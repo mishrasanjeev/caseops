@@ -22,11 +22,11 @@ import { fetchSpecialistContracts, fetchSpecialistObservations, fetchSpecialistR
   type SpecialistContract, type SpecialistObservation, type SpecialistRecord } from "@/lib/api/ip-specialist";
 import { useCapability } from "@/lib/capabilities";
 import { SpecialistWorkflows } from "@/components/ip/SpecialistWorkflows";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { datetimeLocalError, evidenceReferenceError, meaningfulTextError } from "@/lib/field-validation";
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
-const label = (value: string) => value.replaceAll("_", " ");
+const label = (value: string) => enumLabel(value);
 const errors = (error: unknown) => apiErrorMessage(error, "The record could not be saved.");
 
 export function SpecialistIndex() {
@@ -56,7 +56,7 @@ export function SpecialistIndex() {
     {records.isError ? <QueryErrorState title="Could not load specialist records" error={records.error} onRetry={records.refetch} /> : records.isPending ? <p role="status">Loading records...</p> : <>
       <ul aria-label="Specialist records" className="divide-y divide-line border-y border-line">{records.data.records.map((row) => <li key={row.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
         <Link href={`/app/ip/specialist/${row.id}`} className="min-w-0 flex-1 basis-64 break-words font-medium text-brand-700 hover:underline">{row.title}</Link>
-        <span className="text-sm capitalize">{codeLabel(row.lifecycle_status)} / Version {row.version}</span></li>)}</ul>
+        <span className="text-sm">{enumLabel(row.lifecycle_status)} / Version {row.version}</span></li>)}</ul>
       {records.data.records.length === 0 && <p className="text-sm text-mute">No accessible specialist records on this page.</p>}
       <div className="flex min-w-0 flex-wrap justify-between gap-3"><Button variant="ghost" disabled={!cursor} onClick={() => setCursor(undefined)}><ArrowLeft size={16} />First page</Button>
         <Button variant="ghost" disabled={!records.data.next_cursor} onClick={() => setCursor(records.data.next_cursor ?? undefined)}>Next page<ArrowRight size={16} /></Button></div>
@@ -141,7 +141,7 @@ export function SpecialistDetail({ recordId }: { recordId: string }) {
   return <div className="flex min-w-0 flex-col gap-5">
     <Link href="/app/ip/specialist" className="inline-flex w-fit items-center gap-2 text-sm"><ArrowLeft size={16} />Specialist IP</Link>
     <PageHeader title={current.facts.title} className="[&>div:first-child]:min-w-0 [&_h1]:[overflow-wrap:anywhere]" actions={<Badge tone="neutral"><LockKeyhole size={12} />Restricted</Badge>} />
-    <p className="text-sm capitalize">{label(current.facts.details.domain)} / {codeLabel(current.lifecycle_status)} / Version {current.version}</p>
+    <p className="text-sm">{label(current.facts.details.domain)} / {enumLabel(current.lifecycle_status)} / Version {current.version}</p>
     <div role="tablist" aria-label="Specialist work areas" className="flex min-w-0 flex-wrap gap-2 border-b border-line pb-3">{["intake", ...(["design", "copyright", "licensing"].includes(current.facts.details.domain) ? ["workflows"] : []), "evidence", "lifecycle"].map((tab) => <Button key={tab} role="tab" aria-selected={area === tab} variant={area === tab ? "secondary" : "ghost"} onClick={() => { setArea(tab); setEditing(false); }}><FileText size={16} />{label(tab)}</Button>)}</div>
     {contracts.isError && <QueryErrorState title="Could not load domain contract" error={contracts.error} onRetry={contracts.refetch} />}
     {area === "intake" && <section className="min-w-0 space-y-4">
@@ -150,7 +150,7 @@ export function SpecialistDetail({ recordId }: { recordId: string }) {
           const selected = Number(event.target.value); if (selected >= 1 && selected <= current.version) setVersion(selected === current.version ? undefined : selected);
         }} /></div>{canWrite && current.is_active && !version && <Button variant="secondary" disabled={!contract?.intake_available} onClick={() => setEditing(true)}><Pencil size={16} />Correct intake</Button>}</div>
         {version && historical.isError && <QueryErrorState title="Could not load intake history" error={historical.error} onRetry={historical.refetch} />}
-        {shown ? <dl aria-label="Saved intake facts" className="grid min-w-0 gap-4 border-y border-line py-4 sm:grid-cols-2">{Object.entries({ title: shown.facts.title, jurisdiction_as_supplied: shown.facts.jurisdiction_as_supplied, ...shown.facts.details }).map(([name, value]) => <div key={name} className="min-w-0"><dt className="text-sm capitalize text-mute">{label(name)}</dt><dd className="whitespace-pre-wrap break-words">{value === null || value === undefined ? "Not recorded" : typeof value === "boolean" ? value ? "Yes" : "No" : String(value)}</dd></div>)}</dl> : <p role="status">Loading intake history...</p>}
+        {shown ? <dl aria-label="Saved intake facts" className="grid min-w-0 gap-4 border-y border-line py-4 sm:grid-cols-2">{Object.entries({ title: shown.facts.title, jurisdiction_as_supplied: shown.facts.jurisdiction_as_supplied, ...shown.facts.details }).map(([name, value]) => <div key={name} className="min-w-0"><dt className="text-sm text-mute">{label(name)}</dt><dd className="whitespace-pre-wrap break-words">{value === null || value === undefined ? "Not recorded" : typeof value === "boolean" ? value ? "Yes" : "No" : String(value)}</dd></div>)}</dl> : <p role="status">Loading intake history...</p>}
       </>}
     </section>}
     {area === "evidence" && <SpecialistEvidence record={current} contract={contract} canWrite={canWrite && current.is_active} canUpload={canUpload && current.is_active && !!contract?.intake_available} />}
@@ -231,7 +231,7 @@ function SpecialistEvidence({ record, contract, canWrite, canUpload }: { record:
     </form>}
     <h2 className="text-lg font-semibold">Source history</h2>
     {history.isError ? <QueryErrorState title="Could not load source history" error={history.error} onRetry={history.refetch} /> : history.isPending ? <p role="status">Loading source history...</p> : <>
-      <ol aria-label="Specialist source history" className="divide-y divide-line">{history.data.observations.map((row) => <li key={row.id} className="min-w-0 space-y-2 py-4"><p className="font-medium capitalize">{label(row.kind)} / {row.occurred_on}</p>
+      <ol aria-label="Specialist source history" className="divide-y divide-line">{history.data.observations.map((row) => <li key={row.id} className="min-w-0 space-y-2 py-4"><p className="font-medium">{label(row.kind)} / {row.occurred_on}</p>
         <p className="whitespace-pre-wrap break-words">{row.account}</p><p className="break-words text-sm text-mute">{row.source.locator} / Legal effect not determined{row.supersedes_id ? " / Corrected observation" : ""}</p>
         <div className="flex flex-wrap gap-2"><SourceDownload source={row.source} />{canWrite && <Button variant="ghost" onClick={() => { setSupersedes(row.id); setKind(row.kind); setDay(row.occurred_on); setAccount(row.account); setSourceId(row.source.document_version_id); setLocator(row.source.locator); intentKey.current = crypto.randomUUID(); }}><Pencil size={16} />Correct observation</Button>}</div>
       </li>)}</ol>{history.data.observations.length === 0 && <p className="text-sm text-mute">No source observations recorded.</p>}
@@ -299,7 +299,7 @@ function SpecialistLifecycle({ record, canReview, onSaved }: { record: Specialis
   };
 
   return <section className="min-w-0 space-y-4"><h2 className="text-lg font-semibold">Record lifecycle</h2>
-    <p className="capitalize">{codeLabel(record.lifecycle_status)} / Lifecycle version {record.lifecycle_version}</p>
+    <p>{enumLabel(record.lifecycle_status)} / Lifecycle version {record.lifecycle_version}</p>
     {canReview && <form
       className="min-w-0 space-y-4"
       noValidate
@@ -370,7 +370,7 @@ function SpecialistLifecycle({ record, canReview, onSaved }: { record: Specialis
         <Button type="submit" variant="secondary" disabled={!valid || preview.isPending || apply.isPending}><Eye size={16} />{record.is_active ? "Preview closure" : "Preview reopening"}</Button>
       </fieldset></form>}
     {preview.isError && <p role="alert">{errors(preview.error)}</p>}
-    {reviewed && canReview && <div className="min-w-0 space-y-3 border-y border-line py-4"><p className="capitalize">{codeLabel(reviewed.result.from_status)} to {codeLabel(reviewed.result.to_status)}</p>
+    {reviewed && canReview && <div className="min-w-0 space-y-3 border-y border-line py-4"><p>{enumLabel(reviewed.result.from_status)} to {enumLabel(reviewed.result.to_status)}</p>
       <ul>{reviewed.result.impacts.map((row, index) => <li key={`${row.record_id}:${index}`} className="break-words">{label(row.impact_kind)}: {label(row.current_state)} to {label(row.proposed_outcome)}</li>)}</ul>
       {reviewed.result.blocker_codes.map((code) => <label className="flex items-start gap-2" key={code}><input type="checkbox" checked={acknowledged.includes(code)} onChange={(event) => { setConfirmed(false); setAcknowledged((old) => event.target.checked ? [...old, code] : old.filter((value) => value !== code)); }} />Reviewed exception: {label(code)}</label>)}
       <label className="flex items-start gap-2"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />I confirm this lifecycle change and its recorded impacts.</label>

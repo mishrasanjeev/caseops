@@ -95,6 +95,10 @@ def validate_meaningful_text(
     return cleaned
 
 
+def _letter_count(value: str) -> int:
+    return sum(1 for ch in value if unicodedata.category(ch).startswith("L"))
+
+
 def validate_person_or_org_name(
     value: str | None,
     *,
@@ -102,6 +106,7 @@ def validate_person_or_org_name(
     required: bool = False,
     min_length: int = 2,
     max_length: int = 255,
+    min_letters: int = 1,
 ) -> str | None:
     """Validate an individual, firm, or party name.
 
@@ -124,6 +129,11 @@ def validate_person_or_org_name(
         raise ValueError(
             f"{field_label} contains unsupported special characters; use letters, spaces, "
             "and standard name punctuation."
+        )
+    if min_letters > 1 and _letter_count(cleaned) < min_letters:
+        raise ValueError(
+            f"{field_label} must contain at least {min_letters} letters and cannot be only "
+            "numbers or special characters."
         )
     return cleaned
 
@@ -624,6 +634,11 @@ def validate_filing_reference(
     return cleaned
 
 
+_CANONICAL_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
 def validate_evidence_reference(
     value: str | None,
     *,
@@ -659,12 +674,60 @@ def validate_evidence_reference(
         raise ValueError(f"{field_label} cannot contain only special characters.")
     if re.search(r"[@#$%!*?]{2,}", cleaned):
         raise ValueError(f"{field_label} contains unsupported repeated special characters.")
-    if require_letter and not has_letter(cleaned):
+    if require_letter and not has_letter(cleaned) and not _CANONICAL_UUID_RE.match(cleaned):
         raise ValueError(
             f"{field_label} must contain at least one letter and cannot be only "
             "numbers or special characters."
         )
     return cleaned
+
+
+def validate_evidence_reference_list(
+    values: list[str],
+    *,
+    field_label: str = "References",
+    min_length: int = 2,
+    max_length: int = 500,
+    require_letter: bool = True,
+) -> list[str]:
+    """Validate every entry in an evidence/document reference list."""
+
+    cleaned_items: list[str] = []
+    for item in values:
+        cleaned = validate_evidence_reference(
+            item,
+            field_label=field_label,
+            required=True,
+            min_length=min_length,
+            max_length=max_length,
+            require_letter=require_letter,
+        )
+        assert cleaned is not None
+        cleaned_items.append(cleaned)
+    return cleaned_items
+
+
+def validate_trademark_class_number(
+    value: object,
+    *,
+    field_label: str = "Trademark class number",
+) -> int:
+    """Validate a Nice trademark class number strictly in integer range 1..45."""
+
+    if isinstance(value, bool):
+        raise ValueError(f"{field_label} must be an integer between 1 and 45.")
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned or not cleaned.isascii() or not cleaned.isdigit():
+            raise ValueError(f"{field_label} must be an integer between 1 and 45.")
+        number = int(cleaned)
+    else:
+        raise ValueError(f"{field_label} must be an integer between 1 and 45.")
+    if not 1 <= number <= 45:
+        raise ValueError(f"{field_label} must be an integer between 1 and 45.")
+    return number
 
 
 def validate_iso_currency_code(

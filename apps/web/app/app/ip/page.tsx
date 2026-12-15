@@ -99,6 +99,7 @@ import {
   type IpEvidenceCandidate,
   type IpFeatureReadiness,
   type IpIdentifier,
+  type IpLifecycleTransition,
   type IpWorkspaceConfigurationStatus,
   type IpWorkspaceTestResult,
   type IpWorkingCalendarVersion,
@@ -106,10 +107,15 @@ import {
   updateTrademarkApplicationPhase,
 } from "@/lib/api/endpoints";
 import { formatLegalDate, formatLegalDateTime, todayLocalDateInput } from "@/lib/dates";
-import { apiErrorMessage } from "@/lib/api/config";
+import { ApiError, apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
 import { deadlineExceptionLabel, normalJurisdiction, sameJurisdiction } from "@/lib/ip/governance";
-import { recordStatusLabel } from "@/lib/ip/portfolio-status";
+import {
+  isTerminalDocketStatus,
+  lifecycleStatusBadgeLabel,
+  recordStatusLabel,
+  TERMINAL_DOCKET_STATUSES,
+} from "@/lib/ip/portfolio-status";
 import { parseReminderOffsetsHours, REMINDER_OFFSET_FORMAT_HINT } from "@/lib/reminder-offsets";
 import { useSession } from "@/lib/use-session";
 import { externalHref } from "@/lib/safe-href";
@@ -258,6 +264,9 @@ export default function IpDocketPage() {
   const pathname = usePathname();
   const requestedTab = requestedWorkspaceTab(searchParams.get("tab"));
   const requestedDocketId = searchParams.get("docket");
+  const urlIncludeInactive =
+    searchParams.get("include_inactive") === "1" ||
+    searchParams.get("include_inactive") === "true";
   const requestedView = requestedDocketView(searchParams.get("view"));
   const requestedProceedingId = searchParams.get("proceeding");
   const requestedDraftId = searchParams.get("draft");
@@ -285,6 +294,11 @@ export default function IpDocketPage() {
   const [createdDocketId, setCreatedDocketId] = useState<string | null>(null);
   const [portfolioQuery, setPortfolioQuery] = useState("");
   const [debouncedPortfolioQuery, setDebouncedPortfolioQuery] = useState("");
+  const [showArchivedDockets, setShowArchivedDockets] = useState(false);
+  const [archivedStatusFilter, setArchivedStatusFilter] = useState<
+    "all" | (typeof TERMINAL_DOCKET_STATUSES)[number]
+  >("all");
+  const [retainedDockets, setRetainedDockets] = useState<Record<string, IpDocket | undefined>>({});
 
   useEffect(() => {
     const trimmed = portfolioQuery.trim();
@@ -327,8 +341,22 @@ export default function IpDocketPage() {
     enabled: canView,
   });
   const requestedDocket = useQuery({
-    queryKey: ["ip", "dockets", requestedDocketId],
-    queryFn: () => fetchIpDocket(requestedDocketId!),
+    queryKey: urlIncludeInactive
+      ? ["ip", "dockets", requestedDocketId, "include-inactive"]
+      : ["ip", "dockets", requestedDocketId],
+    queryFn: async () => {
+      if (urlIncludeInactive) {
+        return fetchIpDocket(requestedDocketId!, { includeInactive: true });
+      }
+      try {
+        return await fetchIpDocket(requestedDocketId!);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return fetchIpDocket(requestedDocketId!, { includeInactive: true });
+        }
+        throw error;
+      }
+    },
     enabled:
       canView &&
       readiness.data?.workspace_available === true &&
@@ -337,18 +365,26 @@ export default function IpDocketPage() {
   const deepLinkDocketPending = Boolean(requestedDocketId) && requestedDocket.isPending;
   const trimmedPortfolioQuery = portfolioQuery.trim();
   const hasActivePortfolioSearch = Boolean(trimmedPortfolioQuery || debouncedPortfolioQuery);
-  const portfolioQueryKeySuffix = debouncedPortfolioQuery ? [debouncedPortfolioQuery] : [];
+  const includeInactiveInListing = showArchivedDockets || archivedStatusFilter !== "all";
+  const portfolioQueryKeySuffix = [
+    ...(debouncedPortfolioQuery ? [debouncedPortfolioQuery] : []),
+    ...(includeInactiveInListing
+      ? [{ includeInactive: true, status: archivedStatusFilter }]
+      : []),
+  ];
   const listing = useQuery({
     queryKey: ["ip", "dockets", ...portfolioQueryKeySuffix],
     queryFn: ({ signal }) =>
       fetchIpDockets({
         query: debouncedPortfolioQuery || undefined,
+        ...(includeInactiveInListing ? { include_inactive: true } : {}),
+        ...(archivedStatusFilter !== "all" ? { docket_status: [archivedStatusFilter] } : {}),
         signal,
       }),
     enabled:
       canView &&
       readiness.data?.workspace_available === true &&
-      (!requestedDocketId || Boolean(debouncedPortfolioQuery)),
+      (!requestedDocketId || Boolean(debouncedPortfolioQuery) || includeInactiveInListing),
   });
   const dockets = listing.data?.dockets ?? [];
   const visibleDockets = useMemo(() => {
@@ -368,22 +404,38 @@ export default function IpDocketPage() {
     requestedDocket.data,
     trimmedPortfolioQuery,
   ]);
-  const selected = useMemo(
-    () =>
-      (selectedId === requestedDocketId ? requestedDocket.data : null) ??
-      visibleDockets.find((row) => row.id === selectedId) ??
-      dockets.find((row) => row.id === selectedId) ??
-      visibleDockets[0] ??
-      (hasActivePortfolioSearch ? null : dockets[0] ?? null),
-    [
-      dockets,
-      hasActivePortfolioSearch,
-      requestedDocket.data,
-      requestedDocketId,
-      selectedId,
-      visibleDockets,
-    ],
-  );
+  const selected = useMemo<IpDocket | null>(() => {
+    const withRetained = (candidate: IpDocket | null | undefined): IpDocket | null => {
+      if (!candidate) return null;
+      const retained = retainedDockets[candidate.id];
+      if (retained && retained.lifecycle_version >= candidate.lifecycle_version) {
+        return retained;
+      }
+      return candidate;
+    };
+    const requestedCandidate =
+      selectedId === requestedDocketId ? withRetained(requestedDocket.data) : null;
+    if (requestedCandidate) return requestedCandidate;
+    const visibleMatch = withRetained(visibleDockets.find((row) => row.id === selectedId));
+    if (visibleMatch) return visibleMatch;
+    const listMatch = withRetained(dockets.find((row) => row.id === selectedId));
+    if (listMatch) return listMatch;
+    if (selectedId) {
+      const retainedMatch = retainedDockets[selectedId];
+      if (retainedMatch) return retainedMatch;
+    }
+    const firstVisible = withRetained(visibleDockets[0]);
+    if (firstVisible) return firstVisible;
+    return hasActivePortfolioSearch ? null : withRetained(dockets[0]);
+  }, [
+    dockets,
+    hasActivePortfolioSearch,
+    requestedDocket.data,
+    requestedDocketId,
+    retainedDockets,
+    selectedId,
+    visibleDockets,
+  ]);
   const portfolioDockets = useMemo(() => {
     if (hasActivePortfolioSearch) {
       return visibleDockets;
@@ -395,6 +447,49 @@ export default function IpDocketPage() {
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["ip", "dockets"] });
+  };
+
+  const handleLifecycleTransitioned = async (
+    currentDocket: IpDocket,
+    result: IpLifecycleTransition | undefined,
+    submitted: {
+      toStatus: string;
+      effectiveAt: string;
+      reason: string;
+      outcome: string;
+      evidenceRef: string;
+      successorDocketId: string | null;
+    },
+  ) => {
+    const updatedSnapshot: IpDocket = {
+      ...currentDocket,
+      status: result?.status ?? submitted.toStatus,
+      is_active: result?.is_active ?? false,
+      lifecycle_version: result?.lifecycle_version ?? currentDocket.lifecycle_version + 1,
+      lifecycle_effective_at: result?.event?.effective_at ?? submitted.effectiveAt,
+      lifecycle_reason: result?.event?.reason ?? submitted.reason,
+      lifecycle_outcome: submitted.outcome,
+      lifecycle_evidence_ref: submitted.evidenceRef,
+      successor_docket_id: result?.successor_docket_id ?? submitted.successorDocketId ?? null,
+    };
+    setRetainedDockets((current) => ({ ...current, [currentDocket.id]: updatedSnapshot }));
+    setSelectedId(currentDocket.id);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["ip", "prosecution", currentDocket.id] }),
+      refresh(),
+    ]);
+    try {
+      const authoritative = await fetchIpDocket(currentDocket.id, { includeInactive: true });
+      if (
+        authoritative &&
+        authoritative.id === currentDocket.id &&
+        authoritative.lifecycle_version >= updatedSnapshot.lifecycle_version
+      ) {
+        setRetainedDockets((current) => ({ ...current, [currentDocket.id]: authoritative }));
+      }
+    } catch {
+      // Keep the already-recorded snapshot if the follow-up read fails.
+    }
   };
 
   useEffect(() => {
@@ -564,7 +659,7 @@ export default function IpDocketPage() {
               description={apiErrorMessage(listing.error, "The IP API did not respond.")}
               action={<Button onClick={() => listing.refetch()}>Retry</Button>}
             />
-          ) : portfolioDockets.length === 0 && !hasActivePortfolioSearch ? (
+          ) : portfolioDockets.length === 0 && !hasActivePortfolioSearch && !includeInactiveInListing ? (
             <EmptyState
               title="No IP records yet"
               description="Create a trademark record to validate filing particulars and begin the evidence-backed docket."
@@ -603,9 +698,59 @@ export default function IpDocketPage() {
                   </IconButton>
                 ) : null}
               </div>
+              <label className="flex min-w-0 items-center gap-2 text-xs text-[var(--color-ink-2)]">
+                <input
+                  type="checkbox"
+                  data-testid="ip-docket-include-archived"
+                  checked={showArchivedDockets}
+                  onChange={(event) => {
+                    const checked = event.target.checked;
+                    setShowArchivedDockets(checked);
+                    if (!checked) setArchivedStatusFilter("all");
+                  }}
+                />
+                <span>Show archived &amp; terminal dockets</span>
+              </label>
+              {showArchivedDockets ? (
+                <div
+                  className="flex min-w-0 flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="Filter archived docket statuses"
+                >
+                  <button
+                    type="button"
+                    data-testid="ip-docket-status-chip-all"
+                    aria-pressed={archivedStatusFilter === "all"}
+                    onClick={() => setArchivedStatusFilter("all")}
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      archivedStatusFilter === "all"
+                        ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
+                        : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)]"
+                    }`}
+                  >
+                    All
+                  </button>
+                  {TERMINAL_DOCKET_STATUSES.map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      data-testid={`ip-docket-status-chip-${status}`}
+                      aria-pressed={archivedStatusFilter === status}
+                      onClick={() => setArchivedStatusFilter(status)}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                        archivedStatusFilter === status
+                          ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
+                          : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)]"
+                      }`}
+                    >
+                      {lifecycleStatusBadgeLabel(status)}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
-              {requestedDocketId && !hasActivePortfolioSearch ? (
+              {requestedDocketId && !hasActivePortfolioSearch && !includeInactiveInListing ? (
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--color-line)] pb-3 text-xs text-[var(--color-mute)]" role="status">
                   <span>Showing the record selected by this link.</span>
                   <Link className="font-semibold text-[var(--color-brand-700)]" href="/app/ip/portfolio">
@@ -629,32 +774,42 @@ export default function IpDocketPage() {
                   </Link>
                 </div>
               ) : null}
-              {portfolioDockets.length === 0 && hasActivePortfolioSearch && !listing.isFetching && !listing.isError ? (
+              {portfolioDockets.length === 0 && (hasActivePortfolioSearch || includeInactiveInListing) && !listing.isFetching && !listing.isError ? (
                 <p
                   className="rounded-md border border-dashed border-[var(--color-line)] p-4 text-center text-sm text-[var(--color-mute)]"
                   role="status"
                 >
-                  No IP dockets match &quot;{trimmedPortfolioQuery || debouncedPortfolioQuery}&quot;.
+                  {hasActivePortfolioSearch
+                    ? `No IP dockets match "${trimmedPortfolioQuery || debouncedPortfolioQuery}".`
+                    : `No ${archivedStatusFilter === "all" ? "archived or active" : lifecycleStatusBadgeLabel(archivedStatusFilter).toLowerCase()} IP dockets found.`}
                 </p>
               ) : null}
-              {portfolioDockets.map((row) => (
-                <button
-                  key={row.id}
-                  type="button"
-                  onClick={() => setSelectedId(row.id)}
-                  className={`min-w-0 rounded-lg border p-3 text-left ${
-                    selected?.id === row.id
-                      ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)]"
-                      : "border-[var(--color-line)] bg-white"
-                  }`}
-                  data-testid={`ip-docket-${row.id}`}
-                >
-                  <span className="block truncate font-semibold">{row.title}</span>
-                  <span className="mt-1 block text-xs text-[var(--color-mute)]">
-                    {row.primary_identifier ?? "Unfiled"} · {recordStatusLabel(row.status)} · v{row.current_version}
-                  </span>
-                </button>
-              ))}
+              {portfolioDockets.map((row) => {
+                const rowIsTerminal = !row.is_active || isTerminalDocketStatus(row.status);
+                return (
+                  <button
+                    key={row.id}
+                    type="button"
+                    onClick={() => setSelectedId(row.id)}
+                    className={`min-w-0 rounded-lg border p-3 text-left ${
+                      selected?.id === row.id
+                        ? "border-[var(--color-brand-500)] bg-[var(--color-brand-50)]"
+                        : "border-[var(--color-line)] bg-white"
+                    }`}
+                    data-testid={`ip-docket-${row.id}`}
+                  >
+                    <span className="flex min-w-0 items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-semibold">{row.title}</span>
+                      {rowIsTerminal ? (
+                        <Badge tone="warning">{lifecycleStatusBadgeLabel(row.status)}</Badge>
+                      ) : null}
+                    </span>
+                    <span className="mt-1 block text-xs text-[var(--color-mute)]">
+                      {row.primary_identifier ?? "Unfiled"} · {recordStatusLabel(row.status)} · v{row.current_version}
+                    </span>
+                  </button>
+                );
+              })}
             </CardContent>
           </Card>
 
@@ -678,6 +833,7 @@ export default function IpDocketPage() {
               initialDraftId={requestedDocketId === selected.id ? requestedDraftId : null}
               currentMembershipId={session.context?.membership.id ?? null}
               onChanged={refresh}
+              onLifecycleTransitioned={handleLifecycleTransitioned}
             />
           ) : null}
               </div>
@@ -1592,6 +1748,7 @@ function DocketWorkspace({
   initialDraftId,
   currentMembershipId,
   onChanged,
+  onLifecycleTransitioned,
 }: {
   docket: IpDocket;
   canWrite: boolean;
@@ -1608,8 +1765,29 @@ function DocketWorkspace({
   initialDraftId: string | null;
   currentMembershipId: string | null;
   onChanged: () => Promise<void>;
+  onLifecycleTransitioned?: (
+    currentDocket: IpDocket,
+    result: IpLifecycleTransition | undefined,
+    submitted: {
+      toStatus: string;
+      effectiveAt: string;
+      reason: string;
+      outcome: string;
+      evidenceRef: string;
+      successorDocketId: string | null;
+    },
+  ) => Promise<void>;
 }) {
   const classes = docket.current_particulars.classes_json;
+  const isTerminal = !docket.is_active || isTerminalDocketStatus(docket.status);
+  const effectiveWrite = canWrite && !isTerminal;
+  const effectiveReview = canReview && !isTerminal;
+  const effectiveFinance = canFinance && !isTerminal;
+  const effectiveCreateDraft = canCreateDraft && !isTerminal;
+  const effectiveEditDraft = canEditDraft && !isTerminal;
+  const effectiveGenerateDraft = canGenerateDraft && !isTerminal;
+  const effectiveReviewDraft = canReviewDraft && !isTerminal;
+  const effectiveFinalizeDraft = canFinalizeDraft && !isTerminal;
   const [activeView, setActiveView] = useState<DocketView>(initialView);
   const [focusDraftOnly, setFocusDraftOnly] = useState(
     Boolean(initialProceedingId && initialDraftId),
@@ -1618,7 +1796,14 @@ function DocketWorkspace({
     <div className="flex min-w-0 flex-col gap-5" data-testid="ip-docket-workspace">
       <Card className="min-w-0">
         <CardHeader className="gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <CardTitle as="h2" id="ip-docket-title" tabIndex={-1} className="min-w-0 scroll-mt-20 break-words outline-none">{docket.title}</CardTitle>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <CardTitle as="h2" id="ip-docket-title" tabIndex={-1} className="min-w-0 scroll-mt-20 break-words outline-none">{docket.title}</CardTitle>
+            {isTerminal ? (
+              <span data-testid="ip-docket-terminal-badge">
+                <Badge tone="warning">{lifecycleStatusBadgeLabel(docket.status)}</Badge>
+              </span>
+            ) : null}
+          </div>
           {/* Registry identities attach to national trademark records; Madrid records are reconciled in the Madrid portfolio. */}
           {docket.record_type === "trademark" ? (
             <Link href={`/app/ip/registry?docket=${encodeURIComponent(docket.id)}`} className="shrink-0 text-sm font-semibold text-[var(--color-brand-700)] hover:underline">
@@ -1627,6 +1812,33 @@ function DocketWorkspace({
           ) : null}
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {isTerminal ? (
+            <div
+              role="status"
+              data-testid="ip-docket-terminal-banner"
+              className="flex min-w-0 flex-col gap-1.5 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 sm:col-span-2 xl:col-span-4"
+            >
+              <p className="font-semibold">
+                Read-only archived docket · {lifecycleStatusBadgeLabel(docket.status)}
+              </p>
+              <p>
+                This docket is {lifecycleStatusBadgeLabel(docket.status)} and preserved in read-only
+                mode. Original particulars, documents, and transition evidence remain accessible,
+                and generic updates or new child work are disabled.
+              </p>
+              {docket.successor_docket_id ? (
+                <p>
+                  Transferred to successor docket:{" "}
+                  <Link
+                    href={`/app/ip?docket=${encodeURIComponent(docket.successor_docket_id)}`}
+                    className="font-semibold text-[var(--color-brand-700)] underline"
+                  >
+                    Open successor docket ({docket.successor_docket_id})
+                  </Link>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <Metric label="Readiness" value={docket.current_particulars.readiness_status} icon={FileCheck2} />
           <Metric label="Form" value={`${docket.current_particulars.form_key} ${docket.current_particulars.form_version}`} icon={Scale} />
           <Metric label="Deadline incidents" value={String(docket.deadline_incidents.length)} icon={AlertTriangle} />
@@ -1652,20 +1864,21 @@ function DocketWorkspace({
         <TabsContent value="overview">
           {activeView === "overview" ? (
             <div className="grid min-w-0 gap-5 xl:grid-cols-2">
-              <IdentityCard key={`identity-${docket.id}`} docket={docket} enabled={canWrite} onChanged={onChanged} />
+              <IdentityCard key={`identity-${docket.id}`} docket={docket} enabled={effectiveWrite} onChanged={onChanged} />
               <LifecycleCard
                 key={`lifecycle-${docket.id}`}
                 docket={docket}
-                enabled={canReview}
+                enabled={effectiveReview}
                 currentMembershipId={currentMembershipId}
                 onChanged={onChanged}
+                onLifecycleTransitioned={onLifecycleTransitioned}
               />
-              <EvidenceCard key={`evidence-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
-              <CoverageCard key={`coverage-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
-              <IncidentCard key={`incident-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
-              <TitleCard key={`title-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
-              <ObligationCard key={`obligation-${docket.id}`} docket={docket} enabled={canReview} onChanged={onChanged} />
-              <CostCard key={`cost-${docket.id}`} docket={docket} enabled={canFinance} onChanged={onChanged} />
+              <EvidenceCard key={`evidence-${docket.id}`} docket={docket} enabled={effectiveReview} onChanged={onChanged} />
+              <CoverageCard key={`coverage-${docket.id}`} docket={docket} enabled={effectiveReview} onChanged={onChanged} />
+              <IncidentCard key={`incident-${docket.id}`} docket={docket} enabled={effectiveReview} onChanged={onChanged} />
+              <TitleCard key={`title-${docket.id}`} docket={docket} enabled={effectiveReview} onChanged={onChanged} />
+              <ObligationCard key={`obligation-${docket.id}`} docket={docket} enabled={effectiveReview} onChanged={onChanged} />
+              <CostCard key={`cost-${docket.id}`} docket={docket} enabled={effectiveFinance} onChanged={onChanged} />
             </div>
           ) : null}
         </TabsContent>
@@ -1674,13 +1887,13 @@ function DocketWorkspace({
             <div className="grid min-w-0 gap-5 xl:grid-cols-2">
               <IpOppositionWorkspace
                 docket={docket}
-                canWrite={canWrite}
-                canReview={canReview}
-                canCreateDraft={canCreateDraft}
-                canEditDraft={canEditDraft}
-                canGenerateDraft={canGenerateDraft}
-                canReviewDraft={canReviewDraft}
-                canFinalizeDraft={canFinalizeDraft}
+                canWrite={effectiveWrite}
+                canReview={effectiveReview}
+                canCreateDraft={effectiveCreateDraft}
+                canEditDraft={effectiveEditDraft}
+                canGenerateDraft={effectiveGenerateDraft}
+                canReviewDraft={effectiveReviewDraft}
+                canFinalizeDraft={effectiveFinalizeDraft}
                 currentMembershipId={currentMembershipId}
                 initialProceedingId={initialProceedingId}
                 initialDraftId={initialDraftId}
@@ -1696,13 +1909,13 @@ function DocketWorkspace({
                 <>
                   <IpPostRegistrationWorkspace
                     docket={docket}
-                    canWrite={canWrite}
-                    canReview={canReview}
+                    canWrite={effectiveWrite}
+                    canReview={effectiveReview}
                     currentMembershipId={currentMembershipId}
                   />
                   <ProsecutionCard
                     docket={docket}
-                    enabled={canWrite}
+                    enabled={effectiveWrite}
                     currentMembershipId={currentMembershipId}
                     onChanged={onChanged}
                   />
@@ -1718,12 +1931,12 @@ function DocketWorkspace({
               <HearingWorkflowCard
                 key={`hearing-${docket.id}`}
                 docket={docket}
-                enabled={canWrite}
+                enabled={effectiveWrite}
                 currentMembershipId={currentMembershipId}
               />
               <DeadlineWorkspaceCard
                 docket={docket}
-                enabled={canReview}
+                enabled={effectiveReview}
                 currentMembershipId={currentMembershipId}
                 onChanged={onChanged}
               />
@@ -1739,7 +1952,7 @@ function DocketWorkspace({
               {canManageAccess ? (
                 <IpAccessWorkspace docket={docket} onChanged={onChanged} />
               ) : null}
-              <IpMatterLinksPanel docket={docket} canWrite={canWrite} onChanged={onChanged} />
+              <IpMatterLinksPanel docket={docket} canWrite={effectiveWrite} onChanged={onChanged} />
             </div>
           ) : null}
         </TabsContent>
@@ -2848,26 +3061,145 @@ function ProsecutionCard({
   const [approvedAt, setApprovedAt] = useState("");
   const [filedAt, setFiledAt] = useState("");
   const [acceptedAt, setAcceptedAt] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({
+    effectiveAt: false,
+    reason: false,
+    sourceReference: false,
+    correctionReason: false,
+    reconciliationDecision: false,
+    evidenceRef: false,
+    documentRef: false,
+    correspondence: false,
+  });
+
+  const effectiveAtIso = safeDateTimeIso(effectiveAt);
+  const receivedAtIso = safeDateTimeIso(receivedAt) || null;
+  const dueAtIso = safeDateTimeIso(dueAt) || null;
+  const preparedAtIso = safeDateTimeIso(preparedAt) || null;
+  const approvedAtIso = safeDateTimeIso(approvedAt) || null;
+  const filedAtIso = safeDateTimeIso(filedAt) || null;
+  const acceptedAtIso = safeDateTimeIso(acceptedAt) || null;
+
+  const effectiveAtError = datetimeLocalError(effectiveAt, "Effective date and time", {
+    required: true,
+  });
+  const reasonError = meaningfulTextError(reason, "Reason", {
+    required: eventSource !== "registry",
+    minLength: 5,
+    maxLength: 2000,
+  });
+  const sourceReferenceError =
+    eventSource === "registry"
+      ? evidenceReferenceError(sourceReference, "Registry source reference", {
+          required: true,
+          minLength: 2,
+          maxLength: 255,
+          requireLetter: true,
+        })
+      : null;
+  const correctionReasonError = supersedesEventId
+    ? meaningfulTextError(correctionReason, "Correction reason", {
+        required: true,
+        minLength: 5,
+        maxLength: 2000,
+      })
+    : null;
+  const reconciliationDecisionError =
+    reconcilesEventId && !reconciliationDecision
+      ? "Select a reconciliation decision."
+      : null;
+  const evidenceRefError = evidenceReferenceError(evidenceRef, "Evidence reference", {
+    required: false,
+    minLength: 2,
+    maxLength: 500,
+    requireLetter: true,
+  });
+  const documentRefError = evidenceReferenceError(documentRef, "Document reference", {
+    required: false,
+    minLength: 2,
+    maxLength: 500,
+    requireLetter: true,
+  });
+
+  const receivedAtError =
+    correspondenceDirection !== "none"
+      ? datetimeLocalError(receivedAt, "Received at", { required: false })
+      : null;
+  const dueAtError =
+    correspondenceDirection !== "none"
+      ? (datetimeLocalError(dueAt, "Due at", { required: false }) ??
+          (receivedAtIso && dueAtIso && dueAtIso < receivedAtIso
+            ? "Due at cannot be earlier than Received at."
+            : null))
+      : null;
+  const preparedAtError =
+    correspondenceDirection !== "none"
+      ? datetimeLocalError(preparedAt, "Prepared at", { required: false })
+      : null;
+  const approvedAtError =
+    correspondenceDirection !== "none"
+      ? (datetimeLocalError(approvedAt, "Approved at", { required: false }) ??
+          (preparedAtIso && approvedAtIso && approvedAtIso < preparedAtIso
+            ? "Approved at cannot be earlier than Prepared at."
+            : null))
+      : null;
+  const filedAtError =
+    correspondenceDirection !== "none"
+      ? (datetimeLocalError(filedAt, "Filed at", { required: false }) ??
+          (approvedAtIso && filedAtIso && filedAtIso < approvedAtIso
+            ? "Filed at cannot be earlier than Approved at."
+            : preparedAtIso && filedAtIso && filedAtIso < preparedAtIso
+              ? "Filed at cannot be earlier than Prepared at."
+              : null))
+      : null;
+  const acceptedAtError =
+    correspondenceDirection !== "none"
+      ? (datetimeLocalError(acceptedAt, "Accepted at", { required: false }) ??
+          (filedAtIso && acceptedAtIso && acceptedAtIso < filedAtIso
+            ? "Accepted at cannot be earlier than Filed at."
+            : null))
+      : null;
+  const correspondenceMissingError =
+    correspondenceDirection !== "none" &&
+    !receivedAtIso &&
+    !dueAtIso &&
+    !preparedAtIso &&
+    !approvedAtIso &&
+    !filedAtIso &&
+    !acceptedAtIso
+      ? "Enter at least one correspondence date and time."
+      : null;
+  const hasCorrespondenceError = Boolean(
+    receivedAtError ||
+      dueAtError ||
+      preparedAtError ||
+      approvedAtError ||
+      filedAtError ||
+      acceptedAtError ||
+      correspondenceMissingError,
+  );
+
   const correspondence = correspondenceDirection === "none"
     ? null
     : {
         direction: correspondenceDirection,
-        received_at: receivedAt ? new Date(receivedAt).toISOString() : null,
-        due_at: dueAt ? new Date(dueAt).toISOString() : null,
-        prepared_at: preparedAt ? new Date(preparedAt).toISOString() : null,
-        approved_at: approvedAt ? new Date(approvedAt).toISOString() : null,
-        filed_at: filedAt ? new Date(filedAt).toISOString() : null,
-        accepted_at: acceptedAt ? new Date(acceptedAt).toISOString() : null,
+        received_at: receivedAtIso,
+        due_at: dueAtIso,
+        prepared_at: preparedAtIso,
+        approved_at: approvedAtIso,
+        filed_at: filedAtIso,
+        accepted_at: acceptedAtIso,
       };
-  const eventInput: IpDocketEventInput | null = currentMembershipId && effectiveAt
+  const eventInput: IpDocketEventInput | null = currentMembershipId && effectiveAtIso
     ? {
         lifecycleVersion: docket.lifecycle_version,
         applicationId: application?.id ?? null,
         applicationVersion: application?.version ?? null,
         eventKind,
-        effectiveAt: new Date(effectiveAt).toISOString(),
+        effectiveAt: effectiveAtIso,
         responsibleMembershipId: currentMembershipId,
-        reason,
+        reason: reason.trim(),
         evidenceRefs: evidenceRef.trim() ? [evidenceRef.trim()] : [],
         documentRefs: documentRef.trim() ? [documentRef.trim()] : [],
         source: eventSource,
@@ -2894,12 +3226,26 @@ function ProsecutionCard({
     onSuccess: () => setPreviewedSignature(inputSignature),
     onError: (error) => toast.error(apiErrorMessage(error, "Could not preview the prosecution event.")),
   });
+  const resetValidation = () => {
+    setSubmitted(false);
+    setTouched({
+      effectiveAt: false,
+      reason: false,
+      sourceReference: false,
+      correctionReason: false,
+      reconciliationDecision: false,
+      evidenceRef: false,
+      documentRef: false,
+      correspondence: false,
+    });
+  };
   const commit = useMutation({
     mutationFn: () => appendIpDocketEvent(docket.id, eventInput!),
     onSuccess: async () => {
       toast.success("Prosecution event recorded in the immutable timeline.");
       setPreviewedSignature(null);
       preview.reset();
+      resetValidation();
       setReason("");
       setEvidenceRef("");
       setDocumentRef("");
@@ -2927,14 +3273,23 @@ function ProsecutionCard({
   });
   const valid = Boolean(
     eventInput &&
-    effectiveAt &&
-    (eventSource === "registry" || reason.trim().length >= 5) &&
-    (eventSource !== "registry" || sourceReference.trim()) &&
-    (!supersedesEventId || correctionReason.trim().length >= 5) &&
-    (!reconcilesEventId || reconciliationDecision) &&
-    (correspondenceDirection === "none" ||
-      receivedAt || dueAt || preparedAt || approvedAt || filedAt || acceptedAt),
+    !effectiveAtError &&
+    !reasonError &&
+    !sourceReferenceError &&
+    !correctionReasonError &&
+    !reconciliationDecisionError &&
+    !evidenceRefError &&
+    !documentRefError &&
+    !hasCorrespondenceError,
   );
+  const showEffectiveAtError = (touched.effectiveAt || submitted) ? effectiveAtError : null;
+  const showReasonError = (touched.reason || submitted) ? reasonError : null;
+  const showSourceReferenceError = (touched.sourceReference || submitted) ? sourceReferenceError : null;
+  const showCorrectionReasonError = (touched.correctionReason || submitted) ? correctionReasonError : null;
+  const showReconciliationDecisionError = (touched.reconciliationDecision || submitted) ? reconciliationDecisionError : null;
+  const showEvidenceRefError = (touched.evidenceRef || submitted) ? evidenceRefError : null;
+  const showDocumentRefError = (touched.documentRef || submitted) ? documentRefError : null;
+  const showCorrespondenceErrors = touched.correspondence || submitted;
   const previewCurrent = previewedSignature === inputSignature ? preview.data : undefined;
   const commitBlocked = Boolean(
     !previewCurrent ||
@@ -2969,7 +3324,16 @@ function ProsecutionCard({
         ) : null}
 
         {enabled ? (
-          <form className="grid min-w-0 gap-3" onSubmit={(event) => { event.preventDefault(); preview.mutate(); }}>
+          <form
+            className="grid min-w-0 gap-3"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSubmitted(true);
+              if (!valid) return;
+              preview.mutate();
+            }}
+          >
             {applications.length ? (
               <RecordSelect label="Application"
                 className="h-10 min-w-0 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
@@ -2988,44 +3352,143 @@ function ProsecutionCard({
                 Reconciliation will append a decision for event {reconcilesEventId}.
               </div>
             ) : null}
-            <Field label="Event type">
-              <select className="h-10 min-w-0 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm" value={eventKind} onChange={(event) => setEventKind(event.target.value as typeof eventKind)}>
+            <Field label="Event type" htmlFor="prosecution-event-kind">
+              <select
+                id="prosecution-event-kind"
+                className="h-10 min-w-0 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                value={eventKind}
+                onChange={(event) => setEventKind(event.target.value as typeof eventKind)}
+              >
                 {EVENT_KINDS.map((kind) => <option key={kind} value={kind}>{codeLabel(kind)}</option>)}
               </select>
             </Field>
-            <Field label="Effective date and time"><Input type="datetime-local" value={effectiveAt} onChange={(event) => setEffectiveAt(event.target.value)} /></Field>
-            <Field label="Reason"><Input value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
+            <Field label="Effective date and time" htmlFor="prosecution-effective-at">
+              <Input
+                id="prosecution-effective-at"
+                type="datetime-local"
+                value={effectiveAt}
+                aria-invalid={showEffectiveAtError ? true : undefined}
+                aria-describedby={showEffectiveAtError ? "prosecution-effective-at-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, effectiveAt: true }))}
+                onChange={(event) => {
+                  setEffectiveAt(event.target.value);
+                  setTouched((current) => ({ ...current, effectiveAt: true }));
+                }}
+              />
+              <FieldError id="prosecution-effective-at-error" message={showEffectiveAtError} />
+            </Field>
+            <Field label="Reason" htmlFor="prosecution-reason">
+              <Input
+                id="prosecution-reason"
+                maxLength={2000}
+                value={reason}
+                aria-invalid={showReasonError ? true : undefined}
+                aria-describedby={showReasonError ? "prosecution-reason-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, reason: true }))}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                  setTouched((current) => ({ ...current, reason: true }));
+                }}
+              />
+              <FieldError id="prosecution-reason-error" message={showReasonError} />
+            </Field>
             {eventSource === "registry" ? (
-              <Field label="Registry source reference">
-                <Input value={sourceReference} onChange={(event) => setSourceReference(event.target.value)} />
+              <Field label="Registry source reference" htmlFor="prosecution-source-reference">
+                <Input
+                  id="prosecution-source-reference"
+                  maxLength={255}
+                  value={sourceReference}
+                  aria-invalid={showSourceReferenceError ? true : undefined}
+                  aria-describedby={showSourceReferenceError ? "prosecution-source-reference-error" : undefined}
+                  onBlur={() => setTouched((current) => ({ ...current, sourceReference: true }))}
+                  onChange={(event) => {
+                    setSourceReference(event.target.value);
+                    setTouched((current) => ({ ...current, sourceReference: true }));
+                  }}
+                />
+                <FieldError id="prosecution-source-reference-error" message={showSourceReferenceError} />
               </Field>
             ) : null}
             {supersedesEventId ? (
-              <Field label="Correction reason">
-                <Textarea value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} />
+              <Field label="Correction reason" htmlFor="prosecution-correction-reason">
+                <Textarea
+                  id="prosecution-correction-reason"
+                  maxLength={2000}
+                  value={correctionReason}
+                  aria-invalid={showCorrectionReasonError ? true : undefined}
+                  aria-describedby={showCorrectionReasonError ? "prosecution-correction-reason-error" : undefined}
+                  onBlur={() => setTouched((current) => ({ ...current, correctionReason: true }))}
+                  onChange={(event) => {
+                    setCorrectionReason(event.target.value);
+                    setTouched((current) => ({ ...current, correctionReason: true }));
+                  }}
+                />
+                <FieldError id="prosecution-correction-reason-error" message={showCorrectionReasonError} />
               </Field>
             ) : null}
             {reconcilesEventId ? (
-              <Field label="Reconciliation decision">
+              <Field label="Reconciliation decision" htmlFor="prosecution-reconciliation-decision">
                 <select
+                  id="prosecution-reconciliation-decision"
                   className="h-10 min-w-0 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
                   value={reconciliationDecision}
-                  onChange={(event) => setReconciliationDecision(event.target.value as typeof reconciliationDecision)}
+                  aria-invalid={showReconciliationDecisionError ? true : undefined}
+                  aria-describedby={showReconciliationDecisionError ? "prosecution-reconciliation-decision-error" : undefined}
+                  onBlur={() => setTouched((current) => ({ ...current, reconciliationDecision: true }))}
+                  onChange={(event) => {
+                    setReconciliationDecision(event.target.value as typeof reconciliationDecision);
+                    setTouched((current) => ({ ...current, reconciliationDecision: true }));
+                  }}
                 >
                   <option value="">Select decision</option>
                   <option value="same_fact">Same legal fact</option>
                   <option value="keep_separate">Keep separate</option>
                   <option value="reject_candidate">Reject candidate</option>
                 </select>
+                <FieldError id="prosecution-reconciliation-decision-error" message={showReconciliationDecisionError} />
               </Field>
             ) : null}
-            <Field label="Evidence reference"><Input value={evidenceRef} onChange={(event) => setEvidenceRef(event.target.value)} placeholder="attachment:…" /></Field>
-            <Field label="Document reference"><Input value={documentRef} onChange={(event) => setDocumentRef(event.target.value)} placeholder="attachment:…" /></Field>
-            <Field label="Correspondence direction">
+            <Field label="Evidence reference" htmlFor="prosecution-evidence-ref">
+              <Input
+                id="prosecution-evidence-ref"
+                maxLength={500}
+                value={evidenceRef}
+                aria-invalid={showEvidenceRefError ? true : undefined}
+                aria-describedby={showEvidenceRefError ? "prosecution-evidence-ref-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, evidenceRef: true }))}
+                onChange={(event) => {
+                  setEvidenceRef(event.target.value);
+                  setTouched((current) => ({ ...current, evidenceRef: true }));
+                }}
+                placeholder="attachment:…"
+              />
+              <FieldError id="prosecution-evidence-ref-error" message={showEvidenceRefError} />
+            </Field>
+            <Field label="Document reference" htmlFor="prosecution-document-ref">
+              <Input
+                id="prosecution-document-ref"
+                maxLength={500}
+                value={documentRef}
+                aria-invalid={showDocumentRefError ? true : undefined}
+                aria-describedby={showDocumentRefError ? "prosecution-document-ref-error" : undefined}
+                onBlur={() => setTouched((current) => ({ ...current, documentRef: true }))}
+                onChange={(event) => {
+                  setDocumentRef(event.target.value);
+                  setTouched((current) => ({ ...current, documentRef: true }));
+                }}
+                placeholder="attachment:…"
+              />
+              <FieldError id="prosecution-document-ref-error" message={showDocumentRefError} />
+            </Field>
+            <Field label="Correspondence direction" htmlFor="prosecution-correspondence-direction">
               <select
+                id="prosecution-correspondence-direction"
                 className="h-10 min-w-0 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
                 value={correspondenceDirection}
-                onChange={(event) => setCorrespondenceDirection(event.target.value as typeof correspondenceDirection)}
+                onChange={(event) => {
+                  setCorrespondenceDirection(event.target.value as typeof correspondenceDirection);
+                  setTouched((current) => ({ ...current, correspondence: true }));
+                }}
               >
                 <option value="none">Not linked</option>
                 <option value="inward">Inward registry communication</option>
@@ -3034,12 +3497,99 @@ function ProsecutionCard({
             </Field>
             {correspondenceDirection !== "none" ? (
               <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-                <Field label="Received at"><Input type="datetime-local" value={receivedAt} onChange={(event) => setReceivedAt(event.target.value)} /></Field>
-                <Field label="Due at"><Input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} /></Field>
-                <Field label="Prepared at"><Input type="datetime-local" value={preparedAt} onChange={(event) => setPreparedAt(event.target.value)} /></Field>
-                <Field label="Approved at"><Input type="datetime-local" value={approvedAt} onChange={(event) => setApprovedAt(event.target.value)} /></Field>
-                <Field label="Filed at"><Input type="datetime-local" value={filedAt} onChange={(event) => setFiledAt(event.target.value)} /></Field>
-                <Field label="Accepted at"><Input type="datetime-local" value={acceptedAt} onChange={(event) => setAcceptedAt(event.target.value)} /></Field>
+                <Field label="Received at" htmlFor="prosecution-received-at">
+                  <Input
+                    id="prosecution-received-at"
+                    type="datetime-local"
+                    value={receivedAt}
+                    aria-invalid={showCorrespondenceErrors && receivedAtError ? true : undefined}
+                    aria-describedby={showCorrespondenceErrors && receivedAtError ? "prosecution-received-at-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, correspondence: true }))}
+                    onChange={(event) => {
+                      setReceivedAt(event.target.value);
+                      setTouched((current) => ({ ...current, correspondence: true }));
+                    }}
+                  />
+                  <FieldError id="prosecution-received-at-error" message={showCorrespondenceErrors ? receivedAtError : null} />
+                </Field>
+                <Field label="Due at" htmlFor="prosecution-due-at">
+                  <Input
+                    id="prosecution-due-at"
+                    type="datetime-local"
+                    value={dueAt}
+                    aria-invalid={showCorrespondenceErrors && dueAtError ? true : undefined}
+                    aria-describedby={showCorrespondenceErrors && dueAtError ? "prosecution-due-at-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, correspondence: true }))}
+                    onChange={(event) => {
+                      setDueAt(event.target.value);
+                      setTouched((current) => ({ ...current, correspondence: true }));
+                    }}
+                  />
+                  <FieldError id="prosecution-due-at-error" message={showCorrespondenceErrors ? dueAtError : null} />
+                </Field>
+                <Field label="Prepared at" htmlFor="prosecution-prepared-at">
+                  <Input
+                    id="prosecution-prepared-at"
+                    type="datetime-local"
+                    value={preparedAt}
+                    aria-invalid={showCorrespondenceErrors && preparedAtError ? true : undefined}
+                    aria-describedby={showCorrespondenceErrors && preparedAtError ? "prosecution-prepared-at-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, correspondence: true }))}
+                    onChange={(event) => {
+                      setPreparedAt(event.target.value);
+                      setTouched((current) => ({ ...current, correspondence: true }));
+                    }}
+                  />
+                  <FieldError id="prosecution-prepared-at-error" message={showCorrespondenceErrors ? preparedAtError : null} />
+                </Field>
+                <Field label="Approved at" htmlFor="prosecution-approved-at">
+                  <Input
+                    id="prosecution-approved-at"
+                    type="datetime-local"
+                    value={approvedAt}
+                    aria-invalid={showCorrespondenceErrors && approvedAtError ? true : undefined}
+                    aria-describedby={showCorrespondenceErrors && approvedAtError ? "prosecution-approved-at-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, correspondence: true }))}
+                    onChange={(event) => {
+                      setApprovedAt(event.target.value);
+                      setTouched((current) => ({ ...current, correspondence: true }));
+                    }}
+                  />
+                  <FieldError id="prosecution-approved-at-error" message={showCorrespondenceErrors ? approvedAtError : null} />
+                </Field>
+                <Field label="Filed at" htmlFor="prosecution-filed-at">
+                  <Input
+                    id="prosecution-filed-at"
+                    type="datetime-local"
+                    value={filedAt}
+                    aria-invalid={showCorrespondenceErrors && filedAtError ? true : undefined}
+                    aria-describedby={showCorrespondenceErrors && filedAtError ? "prosecution-filed-at-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, correspondence: true }))}
+                    onChange={(event) => {
+                      setFiledAt(event.target.value);
+                      setTouched((current) => ({ ...current, correspondence: true }));
+                    }}
+                  />
+                  <FieldError id="prosecution-filed-at-error" message={showCorrespondenceErrors ? filedAtError : null} />
+                </Field>
+                <Field label="Accepted at" htmlFor="prosecution-accepted-at">
+                  <Input
+                    id="prosecution-accepted-at"
+                    type="datetime-local"
+                    value={acceptedAt}
+                    aria-invalid={showCorrespondenceErrors && acceptedAtError ? true : undefined}
+                    aria-describedby={showCorrespondenceErrors && acceptedAtError ? "prosecution-accepted-at-error" : undefined}
+                    onBlur={() => setTouched((current) => ({ ...current, correspondence: true }))}
+                    onChange={(event) => {
+                      setAcceptedAt(event.target.value);
+                      setTouched((current) => ({ ...current, correspondence: true }));
+                    }}
+                  />
+                  <FieldError id="prosecution-accepted-at-error" message={showCorrespondenceErrors ? acceptedAtError : null} />
+                </Field>
+                <div className="sm:col-span-2">
+                  <FieldError id="prosecution-correspondence-missing-error" message={showCorrespondenceErrors ? correspondenceMissingError : null} />
+                </div>
               </div>
             ) : null}
             <p className="text-xs text-[var(--color-mute)]">A checklist or operational task is not filing evidence and never proves registry acceptance.</p>
@@ -3060,6 +3610,7 @@ function ProsecutionCard({
                     setEventSource("manual");
                     setSourceReference("");
                     setPreviewedSignature(null);
+                    resetValidation();
                     preview.reset();
                   }}
                 >
@@ -3203,16 +3754,44 @@ function ProsecutionCard({
   );
 }
 
+function lifecycleTransitionActionLabel(status: string | null | undefined): string {
+  switch ((status ?? "").trim().toLowerCase()) {
+    case "closed":
+      return "Close";
+    case "abandoned":
+      return "Abandon";
+    case "retired":
+      return "Retire";
+    case "transferred":
+      return "Transfer";
+    default:
+      return enumLabel(status) || "Lifecycle transition";
+  }
+}
+
 function LifecycleCard({
   docket,
   enabled,
   currentMembershipId,
   onChanged,
+  onLifecycleTransitioned,
 }: {
   docket: IpDocket;
   enabled: boolean;
   currentMembershipId: string | null;
   onChanged: () => Promise<void>;
+  onLifecycleTransitioned?: (
+    currentDocket: IpDocket,
+    result: IpLifecycleTransition | undefined,
+    submitted: {
+      toStatus: string;
+      effectiveAt: string;
+      reason: string;
+      outcome: string;
+      evidenceRef: string;
+      successorDocketId: string | null;
+    },
+  ) => Promise<void>;
 }) {
   const [toStatus, setToStatus] = useState<"abandoned" | "transferred" | "retired" | "closed">("closed");
   const [effectiveAt, setEffectiveAt] = useState(localDateTimeValue);
@@ -3232,8 +3811,25 @@ function LifecycleCard({
   });
 
   const isTerminalDocket =
-    !docket.is_active ||
-    ["closed", "abandoned", "retired", "transferred"].includes(docket.status);
+    !docket.is_active || isTerminalDocketStatus(docket.status);
+  const shouldFetchLifecycleHistory =
+    isTerminalDocket ||
+    Boolean(docket.lifecycle_effective_at) ||
+    Boolean(docket.lifecycle_reason) ||
+    Boolean(docket.lifecycle_outcome);
+  const lifecycleTimeline = useQuery({
+    queryKey: ["ip", "prosecution", docket.id],
+    queryFn: () => fetchIpProsecutionWorkspace(docket.id),
+    enabled: shouldFetchLifecycleHistory,
+    retry: false,
+  });
+  const lifecycleEvents = useMemo(
+    () =>
+      (lifecycleTimeline.data?.events ?? []).filter(
+        (event) => event.event_kind === "lifecycle_transition",
+      ),
+    [lifecycleTimeline.data?.events],
+  );
   const effectiveAtError = datetimeLocalError(effectiveAt, "Effective date and time", { required: true });
   const reasonError = meaningfulTextError(reason, "Reason", { required: true, minLength: 5, maxLength: 2000 });
   const outcomeError = meaningfulTextError(outcome, "Outcome", { required: true, minLength: 2, maxLength: 120 });
@@ -3277,11 +3873,22 @@ function LifecycleCard({
       ...lifecycleInput,
       acknowledgedExceptionCodes: acknowledged ? previewCurrent?.blocker_codes ?? [] : [],
     }),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       toast.success("Docket lifecycle transition recorded.");
       clearPreview();
       setSubmitted(false);
-      await onChanged();
+      if (onLifecycleTransitioned) {
+        await onLifecycleTransitioned(docket, result, {
+          toStatus: lifecycleInput.toStatus,
+          effectiveAt: lifecycleInput.effectiveAt,
+          reason: lifecycleInput.reason,
+          outcome: lifecycleInput.outcome,
+          evidenceRef: lifecycleInput.evidenceRef,
+          successorDocketId: lifecycleInput.successorDocketId,
+        });
+      } else {
+        await onChanged();
+      }
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not apply lifecycle transition.")),
   });
@@ -3298,6 +3905,8 @@ function LifecycleCard({
   const showOutcomeError = (touched.outcome || submitted) ? outcomeError : null;
   const showEvidenceError = (touched.evidenceRef || submitted) ? evidenceError : null;
   const showSuccessorError = (touched.successor || submitted) ? successorError : null;
+  const showLifecycleHistory =
+    isTerminalDocket || lifecycleEvents.length > 0 || Boolean(docket.lifecycle_effective_at);
 
   return (
     <Card className="min-w-0" data-testid="ip-lifecycle-workflow">
@@ -3447,6 +4056,159 @@ function LifecycleCard({
             ) : null}
           </div>
         ) : null}
+        {showLifecycleHistory ? (
+          <section
+            aria-label="Lifecycle history"
+            data-testid="ip-lifecycle-history"
+            className="flex min-w-0 flex-col gap-2 border-t border-[var(--color-line)] pt-3 text-xs"
+          >
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <h4 className="font-semibold text-[var(--color-ink)]">Lifecycle history</h4>
+              <span className="text-[var(--color-mute)]">Immutable audit trail</span>
+            </div>
+            {lifecycleEvents.length > 0 ? (
+              <ol className="flex min-w-0 flex-col gap-2">
+                {lifecycleEvents.map((event) => {
+                  const payload = event.payload_json ?? {};
+                  const outcomeText =
+                    typeof payload.outcome === "string" && payload.outcome.trim()
+                      ? payload.outcome.trim()
+                      : docket.lifecycle_outcome;
+                  const secondApproverId =
+                    typeof payload.second_approver_membership_id === "string" &&
+                    payload.second_approver_membership_id.trim()
+                      ? payload.second_approver_membership_id.trim()
+                      : null;
+                  const successorId =
+                    typeof payload.successor_docket_id === "string" &&
+                    payload.successor_docket_id.trim()
+                      ? payload.successor_docket_id.trim()
+                      : event.after_phase === "transferred"
+                        ? docket.successor_docket_id
+                        : null;
+                  const evidenceList = event.evidence_refs_json.length
+                    ? event.evidence_refs_json.join(", ")
+                    : docket.lifecycle_evidence_ref;
+                  return (
+                    <li
+                      key={event.id}
+                      className="min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3"
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--color-ink)]">
+                          {lifecycleTransitionActionLabel(event.after_phase ?? docket.status)}
+                        </span>
+                        <span className="text-[var(--color-ink-2)]">
+                          {enumLabel(event.before_phase ?? "active")} → {enumLabel(event.after_phase ?? docket.status)}
+                        </span>
+                      </div>
+                      <dl className="mt-2 grid min-w-0 gap-1 text-[var(--color-ink-2)]">
+                        <div>
+                          <dt className="inline font-medium">Effective date and time: </dt>
+                          <dd className="inline tabular-nums">{formatLegalDateTime(event.effective_at)}</dd>
+                        </div>
+                        {event.reason || docket.lifecycle_reason ? (
+                          <div className="break-words">
+                            <dt className="inline font-medium">Reason: </dt>
+                            <dd className="inline">{event.reason ?? docket.lifecycle_reason}</dd>
+                          </div>
+                        ) : null}
+                        {outcomeText ? (
+                          <div className="break-words">
+                            <dt className="inline font-medium">Outcome: </dt>
+                            <dd className="inline">{outcomeText}</dd>
+                          </div>
+                        ) : null}
+                        {evidenceList ? (
+                          <div className="break-words">
+                            <dt className="inline font-medium">Evidence reference: </dt>
+                            <dd className="inline font-mono">{evidenceList}</dd>
+                          </div>
+                        ) : null}
+                        {secondApproverId ? (
+                          <div className="break-words">
+                            <dt className="inline font-medium">Second approver: </dt>
+                            <dd className="inline"><PersonName membershipId={secondApproverId} /></dd>
+                          </div>
+                        ) : null}
+                        <div className="break-words text-[var(--color-mute)]">
+                          <dt className="inline font-medium">Applied by: </dt>
+                          <dd className="inline">
+                            <PersonName membershipId={event.entered_by_membership_id} /> ·{" "}
+                            <span className="tabular-nums">{formatLegalDateTime(event.entered_at)}</span>
+                          </dd>
+                        </div>
+                        {successorId ? (
+                          <div className="break-words">
+                            <dt className="inline font-medium">Transfer target: </dt>
+                            <dd className="inline">
+                              <Link
+                                href={`/app/ip?docket=${encodeURIComponent(successorId)}`}
+                                className="font-semibold text-[var(--color-brand-700)] underline"
+                              >
+                                Successor docket ({successorId})
+                              </Link>
+                            </dd>
+                          </div>
+                        ) : null}
+                      </dl>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <div className="min-w-0 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--color-ink)]">
+                    {lifecycleTransitionActionLabel(docket.status)}
+                  </span>
+                  <span className="text-[var(--color-ink-2)]">
+                    Active → {lifecycleStatusBadgeLabel(docket.status)}
+                  </span>
+                </div>
+                <dl className="mt-2 grid min-w-0 gap-1 text-[var(--color-ink-2)]">
+                  {docket.lifecycle_effective_at ? (
+                    <div>
+                      <dt className="inline font-medium">Effective date and time: </dt>
+                      <dd className="inline tabular-nums">{formatLegalDateTime(docket.lifecycle_effective_at)}</dd>
+                    </div>
+                  ) : null}
+                  {docket.lifecycle_reason ? (
+                    <div className="break-words">
+                      <dt className="inline font-medium">Reason: </dt>
+                      <dd className="inline">{docket.lifecycle_reason}</dd>
+                    </div>
+                  ) : null}
+                  {docket.lifecycle_outcome ? (
+                    <div className="break-words">
+                      <dt className="inline font-medium">Outcome: </dt>
+                      <dd className="inline">{docket.lifecycle_outcome}</dd>
+                    </div>
+                  ) : null}
+                  {docket.lifecycle_evidence_ref ? (
+                    <div className="break-words">
+                      <dt className="inline font-medium">Evidence reference: </dt>
+                      <dd className="inline font-mono">{docket.lifecycle_evidence_ref}</dd>
+                    </div>
+                  ) : null}
+                  {docket.successor_docket_id ? (
+                    <div className="break-words">
+                      <dt className="inline font-medium">Transfer target: </dt>
+                      <dd className="inline">
+                        <Link
+                          href={`/app/ip?docket=${encodeURIComponent(docket.successor_docket_id)}`}
+                          className="font-semibold text-[var(--color-brand-700)] underline"
+                        >
+                          Successor docket ({docket.successor_docket_id})
+                        </Link>
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </div>
+            )}
+          </section>
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -3473,32 +4235,43 @@ function EvidenceCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
       <CardHeader><CardTitle as="h3">Matter evidence intake</CardTitle></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-3">
         <p className="text-xs text-[var(--color-mute)]">Discover linked notices, mailbox communications, attachments, and Drive candidates. Every result requires review; duplicates never auto-link.</p>
-        {pending.map((row) => {
-          const sourceUnlinked = row.source_still_linked === false || !docket.matter_id;
-          return (
-            <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid={`ip-evidence-candidate-${row.id}`}>
-              <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 break-words font-semibold">{String(row.metadata_json?.label ?? codeLabel(row.evidence_kind))}</div>
-                {sourceUnlinked ? <Badge tone="warning">Source unlinked</Badge> : null}
-              </div>
-              <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {codeLabel(row.status)}</div>
-              {sourceUnlinked ? (
-                <p className="mt-2 text-xs text-amber-800">
-                  This source is no longer linked to the Matter; you can reject it to dismiss it from intake.
-                </p>
-              ) : null}
-              {enabled ? (
-                <div className="mt-3 flex min-w-0 w-full flex-wrap gap-2">
-                  <Button size="sm" onClick={() => review.mutate({ candidate: row, action: "accept" })} disabled={review.isPending || sourceUnlinked}>Accept and link</Button>
-                  <Button size="sm" variant="secondary" onClick={() => review.mutate({ candidate: row, action: "reject" })} disabled={review.isPending}>Reject</Button>
+        {pending.length > 0 ? (
+          <div
+            data-testid="ip-evidence-intake-scroll"
+            className="flex min-w-0 max-h-[32rem] flex-col gap-2 overflow-y-auto overscroll-contain scrollbar-none"
+          >
+            {pending.map((row) => {
+              const sourceUnlinked = row.source_still_linked === false || !docket.matter_id;
+              return (
+                <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid={`ip-evidence-candidate-${row.id}`}>
+                  <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 break-words font-semibold">{String(row.metadata_json?.label ?? codeLabel(row.evidence_kind))}</div>
+                    {sourceUnlinked ? <Badge tone="warning">Source unlinked</Badge> : null}
+                  </div>
+                  <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {codeLabel(row.status)}</div>
+                  {sourceUnlinked ? (
+                    <p className="mt-2 text-xs text-amber-800">
+                      This source is no longer linked to the Matter; you can reject it to dismiss it from intake.
+                    </p>
+                  ) : null}
+                  {enabled ? (
+                    <div className="mt-3 flex min-w-0 w-full flex-wrap gap-2">
+                      <Button size="sm" onClick={() => review.mutate({ candidate: row, action: "accept" })} disabled={review.isPending || sourceUnlinked}>Accept and link</Button>
+                      <Button size="sm" variant="secondary" onClick={() => review.mutate({ candidate: row, action: "reject" })} disabled={review.isPending}>Reject</Button>
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
-            </div>
-          );
-        })}
+              );
+            })}
+          </div>
+        ) : null}
         {enabled && docket.matter_id ? (
           <Button size="sm" className="w-full sm:w-auto" onClick={() => discover.mutate()} disabled={discover.isPending}>{discover.isPending ? "Scanning…" : "Discover Matter evidence"}</Button>
-        ) : <p className="text-xs text-[var(--color-mute)]">Link this docket to a Matter to enable evidence discovery.</p>}
+        ) : !docket.matter_id ? (
+          <p className="text-xs text-[var(--color-mute)]">Link this docket to a Matter to enable evidence discovery.</p>
+        ) : (
+          <p className="text-xs text-[var(--color-mute)]">Evidence discovery is disabled in read-only mode.</p>
+        )}
       </CardContent>
     </Card>
   );
@@ -5426,7 +6199,7 @@ function Metric({ label, value, icon: Icon }: { label: string; value: string; ic
   return (
     <div className="min-w-0 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
       <div className="flex items-center gap-2 text-xs text-[var(--color-mute)]"><Icon className="h-4 w-4" aria-hidden />{label}</div>
-      <div className="mt-1 truncate font-semibold">{codeLabel(value)}</div>
+      <div className="mt-1 truncate font-semibold">{enumLabel(value)}</div>
     </div>
   );
 }

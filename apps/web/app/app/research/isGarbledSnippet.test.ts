@@ -112,4 +112,17 @@ describe("isGarbledSnippet", () => {
       expect(isGarbledSnippet(sample), sample).toBe(false);
     }
   });
+
+  test("BUG-03: flags (cid:N) encoding tokens and Devanagari embedded-ASCII artifacts even when short", () => {
+    expect(isGarbledSnippet("गोवा (cid:7009)लेस")).toBe(true);
+    expect(isGarbledSnippet("निद(cid:12)ीप न्यायनि(cid:21)र्ण(cid:23)य")).toBe(true);
+    expect(isGarbledSnippet("सुबोध एस. सालस्कर वि(cid:15)रुद्ध जयप्रकाश")).toBe(true);
+    expect(isGarbledSnippet("अलिKकार")).toBe(true);
+    // Clean bilingual Devanagari + English legal text separated by spaces remains unflagged.
+    expect(
+      isGarbledSnippet(
+        "धारा 138 Negotiable Instruments Act के अंतर्गत शिकायत दर्ज की गई थी।",
+      ),
+    ).toBe(false);
+  });
 });

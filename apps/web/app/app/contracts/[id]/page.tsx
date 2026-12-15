@@ -89,7 +89,7 @@ import type {
 } from "@/lib/api/endpoints";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, formatLegalDateTime, isCalendarDate } from "@/lib/dates";
-import { codeLabel, CONTRACT_TYPE_LABELS } from "@/lib/display-labels";
+import { codeLabel, CONTRACT_TYPE_LABELS, enumLabel } from "@/lib/display-labels";
 
 const PRIORITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
 const SEVERITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
@@ -1271,11 +1271,11 @@ export default function ContractDetailPage() {
                             </div>
                             <div>
                               <dt className="text-[var(--color-mute)]">Status</dt>
-                              <dd>{codeLabel(o.status)}</dd>
+                              <dd>{enumLabel(o.status)}</dd>
                             </div>
                             <div>
                               <dt className="text-[var(--color-mute)]">Priority</dt>
-                              <dd>{codeLabel(o.priority)}</dd>
+                              <dd>{enumLabel(o.priority)}</dd>
                             </div>
                           </dl>
                         </>
@@ -1978,7 +1978,7 @@ function RiskBadge({ level }: { level: string }) {
     <span
       className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${palette[level] ?? palette.medium}`}
     >
-      {codeLabel(level)} risk
+      {enumLabel(level)} risk
     </span>
   );
 }

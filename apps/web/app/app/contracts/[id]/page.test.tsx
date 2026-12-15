@@ -193,8 +193,8 @@ describe("ContractDetailPage", () => {
     const saved = within(row!);
     expect(saved.getByText("Ria Shah")).toBeVisible();
     expect(saved.getByText("16-01-2027")).toBeVisible();
-    expect(saved.getByText("pending")).toBeVisible();
-    expect(saved.getByText("high")).toBeVisible();
+    expect(saved.getByText("Pending")).toBeVisible();
+    expect(saved.getByText("High")).toBeVisible();
   });
 
   it("has no obligation creation control for readers", async () => {

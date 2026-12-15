@@ -54,7 +54,7 @@ import { parseNiceClasses } from "@/lib/ip/nice-classes";
 import { useSession } from "@/lib/use-session";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { externalHref } from "@/lib/safe-href";
-import { codeLabel, IP_COST_STATUS_LABELS, MADRID_AUTHORITY_LABELS } from "@/lib/display-labels";
+import { codeLabel, enumLabel, IP_COST_STATUS_LABELS, MADRID_AUTHORITY_LABELS } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 
 const SELECT_CLASS =
@@ -88,7 +88,7 @@ function displayDate(value: string | null) {
 }
 
 function readable(value: string) {
-  return value.replaceAll("_", " ");
+  return enumLabel(value);
 }
 
 /** Nice classes as the create validator reads them: at least one, each 1-45, unique. */
@@ -508,7 +508,7 @@ function MadridDetail({ workspace, canWrite, onChanged }: { workspace: MadridWor
   const record = workspace.record;
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <Card><CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><CardTitle as="h2">{record.mark_name}</CardTitle><p className="mt-1 break-words text-sm text-[var(--color-mute)]">{record.ir_number ?? record.wipo_reference}</p></div><div className="flex flex-wrap gap-2"><Badge tone={record.wipo_status ? "success" : "warning"}>WIPO: {record.wipo_status ?? "unconfirmed"}</Badge>{record.record_kind === "international_designation" ? <Badge tone={record.national_status ? "success" : "warning"}>National: {record.national_status ?? "unconfirmed"}</Badge> : null}<Badge tone={workspace.provider_mode === "contracted_sync" ? "success" : "warning"}>{readable(workspace.provider_mode)}</Badge></div></CardHeader><CardContent><div className="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4"><Datum label="Direction" value={record.direction} /><Datum label="Jurisdiction" value={record.jurisdiction ?? "International"} /><Datum label="Classes" value={record.classes_json.join(", ")} /><Datum label="Local agent" value={record.local_agent_name ?? "Not instructed"} /><Datum label="IR date" value={displayDate(record.international_registration_date)} /><Datum label="Notification" value={displayDate(record.notification_date)} /><Datum label="Publication" value={displayDate(record.publication_date)} /><Datum label="Renewal due" value={displayDate(record.renewal_due_date)} /></div><div className="mt-4 flex flex-wrap gap-2">{externalHref(record.source_url) ? <Button href={externalHref(record.source_url) ?? undefined} target="_blank" rel="noopener noreferrer" size="sm" variant="outline"><ArrowUpRight className="h-4 w-4" />Open source</Button> : <Badge tone="warning">Source is not a web address</Badge>}<Button href={`/app/ip?docket=${encodeURIComponent(workspace.docket.id)}`} size="sm" variant="ghost"><Link2 className="h-4 w-4" />Open docket</Button></div></CardContent></Card>
+      <Card><CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0"><CardTitle as="h2">{record.mark_name}</CardTitle><p className="mt-1 break-words text-sm text-[var(--color-mute)]">{record.ir_number ?? record.wipo_reference}</p></div><div className="flex flex-wrap gap-2"><Badge tone={record.wipo_status ? "success" : "warning"}>WIPO: {record.wipo_status ?? "unconfirmed"}</Badge>{record.record_kind === "international_designation" ? <Badge tone={record.national_status ? "success" : "warning"}>National: {record.national_status ?? "unconfirmed"}</Badge> : null}<Badge tone={workspace.provider_mode === "contracted_sync" ? "success" : "warning"}>{readable(workspace.provider_mode)}</Badge></div></CardHeader><CardContent><div className="grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4"><Datum label="Direction" value={enumLabel(record.direction)} /><Datum label="Jurisdiction" value={record.jurisdiction ?? "International"} /><Datum label="Classes" value={record.classes_json.join(", ")} /><Datum label="Local agent" value={record.local_agent_name ?? "Not instructed"} /><Datum label="IR date" value={displayDate(record.international_registration_date)} /><Datum label="Notification" value={displayDate(record.notification_date)} /><Datum label="Publication" value={displayDate(record.publication_date)} /><Datum label="Renewal due" value={displayDate(record.renewal_due_date)} /></div><div className="mt-4 flex flex-wrap gap-2">{externalHref(record.source_url) ? <Button href={externalHref(record.source_url) ?? undefined} target="_blank" rel="noopener noreferrer" size="sm" variant="outline"><ArrowUpRight className="h-4 w-4" />Open source</Button> : <Badge tone="warning">Source is not a web address</Badge>}<Button href={`/app/ip?docket=${encodeURIComponent(workspace.docket.id)}`} size="sm" variant="ghost"><Link2 className="h-4 w-4" />Open docket</Button></div></CardContent></Card>
       {workspace.data_quality_gaps.length ? <div className="flex min-w-0 items-start gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" /><div className="min-w-0"><strong>Open controls</strong><div className="mt-2 flex flex-wrap gap-2">{workspace.data_quality_gaps.map((gap) => <Badge key={gap} tone="warning">{readable(gap)}</Badge>)}</div></div></div> : null}
       <Tabs defaultValue="status" className="min-w-0"><TabsList className="h-auto w-full flex-wrap justify-start"><TabsTrigger className="min-w-[140px] flex-1 sm:flex-none" value="status">Status and sources</TabsTrigger><TabsTrigger className="min-w-[140px] flex-1 sm:flex-none" value="designations">Designations</TabsTrigger><TabsTrigger className="min-w-[140px] flex-1 sm:flex-none" value="evidence">Deadlines and evidence</TabsTrigger><TabsTrigger className="min-w-[140px] flex-1 sm:flex-none" value="history">History</TabsTrigger></TabsList>
         <TabsContent value="status"><SourcePanel workspace={workspace} canWrite={canWrite} onChanged={onChanged} /></TabsContent>
@@ -600,5 +600,5 @@ function EvidenceSelect({ id, label, value, onChange, options, placeholder, empt
 }
 
 function Datum({ label, value }: { label: string; value: string }) {
-  return <div className="min-w-0"><span className="text-[var(--color-mute)]">{label}</span><strong className="mt-1 block break-words font-medium capitalize">{value.replaceAll("_", " ")}</strong></div>;
+  return <div className="min-w-0"><span className="text-[var(--color-mute)]">{label}</span><strong className="mt-1 block break-words font-medium">{value}</strong></div>;
 }

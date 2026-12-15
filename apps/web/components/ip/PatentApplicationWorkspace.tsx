@@ -31,7 +31,7 @@ import {
   type PatentFamily, type PatentFamilyStatusScope, type PatentSource,
 } from "@/lib/api/ip-patents";
 import { useCapability } from "@/lib/capabilities";
-import { codeLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 import {
   dateOrderError,
@@ -43,7 +43,7 @@ import {
 
 const selectClass = "h-10 w-full min-w-0 rounded-sm border border-line bg-surface px-3 text-sm";
 const key = (id: string) => ["ip", "patent-application", id];
-const label = (value: string) => value.replaceAll("_", " ");
+const label = (value: string) => enumLabel(value);
 
 export function PatentFamilyApplications({ family, canWrite, onOpenDocuments }: {
   family: PatentFamily; canWrite: boolean; onOpenDocuments: () => void;
@@ -83,7 +83,7 @@ export function PatentFamilyApplications({ family, canWrite, onOpenDocuments }: 
         <ul aria-label="Patent applications" className="divide-y divide-line border-y border-line">
           {applications.data.applications.map((application) => <li key={application.id} className="min-w-0 space-y-1 py-3">
             <Link className="break-words font-medium text-brand-700 hover:underline" href={`/app/ip/patents/applications/${application.id}`}>{application.facts.title}</Link>
-            <p className="break-words text-sm capitalize text-mute">{label(application.facts.application_kind)} · {application.facts.jurisdiction} · {application.facts.office} · {label(application.lifecycle_status)}</p>
+            <p className="break-words text-sm text-mute">{label(application.facts.application_kind)} · {application.facts.jurisdiction} · {application.facts.office} · {label(application.lifecycle_status)}</p>
             <p className="break-words text-sm">{application.facts.identifiers.filter((row) => row.identifier_kind === "application").map((row) => row.raw_value).join(", ")
               || (application.facts.source_pending_identifier_allocation ? "Application number pending allocation" : "Application number not recorded")}</p>
           </li>)}
@@ -139,7 +139,7 @@ export function PatentApplicationDetail({ applicationId }: { applicationId: stri
       {area === "application" && !editing && !isHistory && canWrite && current.is_active
         && <Button variant="ghost" onClick={() => setEditing(true)}><Pencil size={16} />Edit application</Button>}
     </div>
-    {!current.is_active && <p role="status" className="text-sm capitalize">{codeLabel(current.lifecycle_status)}. Application history and source documents are read-only.</p>}
+    {!current.is_active && <p role="status" className="text-sm">{enumLabel(current.lifecycle_status)}. Application history and source documents are read-only.</p>}
     {area === "lifecycle" ? <PatentRecordLifecycle record={current} canReview={canReview} />
       : area === "parties" ? <PatentParties record={current} canWrite={canWrite} onOpenDocuments={() => setArea("documents")} />
       : area === "priorities" ? <PatentPriorities record={current} canWrite={canWrite} onOpenDocuments={() => setArea("documents")} />
@@ -167,14 +167,14 @@ export function PatentApplicationDetail({ applicationId }: { applicationId: stri
                     ["Jurisdiction", shown.facts.jurisdiction], ["Office", shown.facts.office],
                     ["Recorded filing date", shown.facts.filing_date ? formatLegalDate(shown.facts.filing_date) : "Not recorded"],
                     ["Recorded publication date", shown.facts.publication_date ? formatLegalDate(shown.facts.publication_date) : "Not recorded"],
-                  ].map(([name, value]) => <div key={String(name)} className="min-w-0"><dt className="text-mute">{name}</dt><dd className="break-words capitalize">{value}</dd></div>)}
+                  ].map(([name, value]) => <div key={String(name)} className="min-w-0"><dt className="text-mute">{name}</dt><dd className="break-words">{value}</dd></div>)}
                 </dl>
                 {shown.facts.source_pending_identifier_allocation && <p className="text-sm">Application number pending allocation</p>}
                 {shown.facts.source.kind === "document_version" && <PatentSourceDownload source={shown.facts.source} />}
                 <h3 className="font-semibold">Recorded identifiers</h3>
                 <ul className="divide-y divide-line" aria-label="Application identifiers">
                   {shown.facts.identifiers.map((identifier, index) => <li key={`${identifier.identifier_kind}:${index}`} className="min-w-0 space-y-1 py-3">
-                    <p className="text-sm capitalize text-mute">{codeLabel(identifier.identifier_kind)}</p><p className="whitespace-pre-wrap break-words">{identifier.raw_value}</p>
+                    <p className="text-sm text-mute">{enumLabel(identifier.identifier_kind)}</p><p className="whitespace-pre-wrap break-words">{identifier.raw_value}</p>
                     {identifier.source.kind === "document_version" && <PatentSourceDownload source={identifier.source} />}
                   </li>)}
                 </ul>

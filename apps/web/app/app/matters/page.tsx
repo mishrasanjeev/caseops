@@ -29,7 +29,7 @@ import { MatterTagFilter } from "@/components/matters/MatterTagFilter";
 import { NextHearingCell } from "@/components/matters/NextHearingCell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Tooltip } from "@/components/ui/Tooltip";
+import { Tooltip, TooltipProvider } from "@/components/ui/Tooltip";
 import { DataTable } from "@/components/ui/DataTable";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
@@ -59,7 +59,7 @@ import { formatLegalDate } from "@/lib/dates";
 import { DISPOSED_MATTER_LABEL, FORUM_LEVEL_LABELS, forumLevelLabel } from "@/lib/display-labels";
 import {
   claimFilterError,
-  formatClaimAmount,
+  formatCompactClaimAmount,
   parseClaimAmountInput,
 } from "@/lib/matter-claim";
 
@@ -166,10 +166,16 @@ function TagCell({ matter }: { matter: Matter }) {
   if (tags.length === 0)
     return <span className="text-[var(--color-mute-2)]">—</span>;
   return (
-    <div className="flex max-w-52 flex-wrap gap-1">
+    <div className="flex max-w-[150px] flex-wrap gap-1">
       {tags.slice(0, 2).map((tag) => (
-        <Badge key={tag.id} tone="neutral" className="py-0.5">
-          {tag.name}
+        <Badge
+          key={tag.id}
+          tone="neutral"
+          className="max-w-[120px] py-0.5"
+        >
+          <span className="block truncate" title={tag.name}>
+            {tag.name}
+          </span>
         </Badge>
       ))}
       {tags.length > 2 ? (
@@ -324,47 +330,84 @@ export default function MattersPage() {
       {
         accessorKey: "matter_code",
         header: "Code",
-        cell: (ctx) => (
-          <span className="whitespace-nowrap font-mono text-xs text-[var(--color-ink-2)]">
-            {ctx.getValue<string>()}
-          </span>
-        ),
+        cell: (ctx) => {
+          const code = ctx.getValue<string>();
+          return (
+            <span
+              className="block max-w-[120px] truncate whitespace-nowrap font-mono text-xs text-[var(--color-ink-2)]"
+              title={code}
+            >
+              {code}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "title",
         header: "Matter",
-        cell: (ctx) => (
-          // Two lines of title and one of parties at most, so a long
-          // name cannot make one row several times the height of the rest.
-          <div className="flex min-w-[13rem] flex-col">
-            <span className="line-clamp-2 font-semibold text-[var(--color-ink)]">
-              {ctx.getValue<string>()}
-            </span>
-            {ctx.row.original.client_name ? (
-              <span className="line-clamp-1 text-xs text-[var(--color-mute)]">
-                v. {ctx.row.original.opposing_party ?? "—"} ·{" "}
-                {ctx.row.original.client_name}
+        cell: (ctx) => {
+          const title = ctx.getValue<string>();
+          const partiesLine = ctx.row.original.client_name
+            ? `v. ${ctx.row.original.opposing_party ?? "—"} · ${ctx.row.original.client_name}`
+            : null;
+          return (
+            // Bounded width with ellipsis + native title so lengthy matter names
+            // never push neighboring columns horizontally off-screen (BUG-11).
+            <div className="flex min-w-0 max-w-[220px] flex-col xl:max-w-[260px]">
+              <span
+                className="block truncate font-semibold text-[var(--color-ink)]"
+                title={title}
+              >
+                {title}
               </span>
-            ) : null}
-          </div>
-        ),
+              {partiesLine ? (
+                <span
+                  className="block truncate text-xs text-[var(--color-mute)]"
+                  title={partiesLine}
+                >
+                  {partiesLine}
+                </span>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         accessorKey: "forum_level",
         header: "Forum",
-        cell: (ctx) => forumLevelLabel(ctx.getValue<string>(), "—"),
+        cell: (ctx) => {
+          const label = forumLevelLabel(ctx.getValue<string>(), "—");
+          return (
+            <span
+              className="block max-w-[120px] truncate whitespace-nowrap"
+              title={label !== "—" ? label : undefined}
+            >
+              {label}
+            </span>
+          );
+        },
       },
       {
         accessorKey: "court_name",
         header: "Court",
-        cell: (ctx) => (
-          <CourtName
-            name={ctx.getValue<string | null>()}
-            websiteUrl={ctx.row.original.court_website_url}
-            className="min-w-[7.5rem]"
-            testId={`matter-court-${ctx.row.original.id}`}
-          />
-        ),
+        cell: (ctx) => {
+          const courtName = ctx.getValue<string | null>();
+          const trimmedCourt = courtName?.trim() || "";
+          const hasWebsite = Boolean(trimmedCourt && ctx.row.original.court_website_url);
+          return (
+            <div
+              className="min-w-0 max-w-[160px]"
+              title={!hasWebsite && trimmedCourt ? trimmedCourt : undefined}
+            >
+              <CourtName
+                name={courtName}
+                websiteUrl={ctx.row.original.court_website_url}
+                className="inline-flex max-w-full items-center [&>span]:min-w-0 [&>span]:truncate"
+                testId={`matter-court-${ctx.row.original.id}`}
+              />
+            </div>
+          );
+        },
       },
       {
         accessorKey: "next_hearing_on",
@@ -374,14 +417,34 @@ export default function MattersPage() {
       {
         accessorKey: "claim_amount_minor",
         header: "Claim",
-        cell: (ctx) => (
-          <span className="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-ink-2)]">
-            {formatClaimAmount(
-              ctx.row.original.claim_amount_minor,
-              ctx.row.original.claim_currency,
-            )}
-          </span>
-        ),
+        cell: (ctx) => {
+          const compact = formatCompactClaimAmount(
+            ctx.row.original.claim_amount_minor,
+            ctx.row.original.claim_currency,
+          );
+          if (!compact) {
+            return (
+              <span className="whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-ink-2)]">
+                —
+              </span>
+            );
+          }
+          const claimNode = (
+            <span
+              className="inline-block whitespace-nowrap font-mono text-xs tabular-nums text-[var(--color-ink-2)]"
+              title={compact.isCompact ? compact.full : undefined}
+              data-full-claim={compact.full}
+              data-testid={`matter-claim-${ctx.row.original.id}`}
+            >
+              {compact.display}
+            </span>
+          );
+          return compact.isCompact ? (
+            <Tooltip label={compact.full}>{claimNode}</Tooltip>
+          ) : (
+            claimNode
+          );
+        },
       },
       {
         id: "tags",
@@ -394,7 +457,7 @@ export default function MattersPage() {
         cell: (ctx) => {
           const matter = ctx.row.original;
           return matter.has_stay || matter.has_interim_order ? (
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1 whitespace-nowrap">
               {matter.has_stay ? <Badge tone="warning">Stay</Badge> : null}
               {matter.has_interim_order ? (
                 <Badge tone="brand">Interim</Badge>
@@ -722,7 +785,8 @@ export default function MattersPage() {
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <TooltipProvider>
+      <div className="flex flex-col gap-5">
       <Suspense fallback={null}>
         <SearchParamsFilterSync onSync={syncFromUrl} />
       </Suspense>
@@ -855,6 +919,7 @@ export default function MattersPage() {
           }}
         />
       ) : null}
-    </div>
+      </div>
+    </TooltipProvider>
   );
 }

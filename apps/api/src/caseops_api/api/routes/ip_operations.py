@@ -4,7 +4,7 @@ import logging
 import traceback
 from dataclasses import asdict
 from datetime import UTC, date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -355,7 +355,11 @@ from caseops_api.services.ip_documents import (
 )
 from caseops_api.services.ip_domain_catalog import domain_catalogue
 from caseops_api.services.ip_draft_exports import render_ip_draft_bundle
-from caseops_api.services.ip_import_files import MAX_IMPORT_BYTES, parse_ip_import_file
+from caseops_api.services.ip_import_files import (
+    MAX_IMPORT_BYTES,
+    build_trademark_import_template,
+    parse_ip_import_file,
+)
 from caseops_api.services.ip_imports import (
     commit_ip_import_job,
     create_ip_import_job,
@@ -1776,6 +1780,26 @@ async def get_ip_import_history(
     return IpImportJobListResponse(jobs=jobs)
 
 
+@router.get("/imports/template")
+def get_ip_import_template(
+    context: Annotated[
+        SessionContext,
+        Depends(require_any_capability("ip:read", "ip:write")),
+    ],
+    file_format: Annotated[Literal["xlsx", "csv"], Query(alias="format")] = "xlsx",
+) -> Response:
+    del context
+    content, media_type, filename = build_trademark_import_template(file_format)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @router.get("/imports/{job_id}", response_model=IpImportPreviewResponse)
 async def get_ip_import_job(
     job_id: str,
@@ -2423,6 +2447,8 @@ def get_ip_dockets(
     # Narrows the trademark docket types listed, so totals and pages count
     # only those types (the registry picker lists national dockets only).
     record_type: Annotated[list[IpTrademarkDocketRecordType] | None, Query()] = None,
+    include_inactive: Annotated[bool, Query()] = False,
+    docket_status: Annotated[list[str] | None, Query()] = None,
 ) -> IpDocketListResponse:
     return list_ip_dockets(
         session,
@@ -2431,6 +2457,8 @@ def get_ip_dockets(
         query=query,
         cursor=cursor,
         record_types=record_type,
+        include_inactive=include_inactive,
+        docket_statuses=docket_status,
     )
 
 
@@ -2540,8 +2568,14 @@ def get_ip_docket_summary_record(
     docket_id: str,
     context: IpViewer,
     session: DbSession,
+    include_inactive: Annotated[bool, Query()] = False,
 ) -> IpDocketSummaryResponse:
-    return get_ip_docket_summary(session, context=context, docket_id=docket_id)
+    return get_ip_docket_summary(
+        session,
+        context=context,
+        docket_id=docket_id,
+        include_inactive=include_inactive,
+    )
 
 
 @router.get("/dockets/{docket_id}", response_model=IpDocketRecordResponse)
@@ -2549,8 +2583,14 @@ def get_ip_docket_record(
     docket_id: str,
     context: IpViewer,
     session: DbSession,
+    include_inactive: Annotated[bool, Query()] = False,
 ) -> IpDocketRecordResponse:
-    return get_ip_docket(session, context=context, docket_id=docket_id)
+    return get_ip_docket(
+        session,
+        context=context,
+        docket_id=docket_id,
+        include_inactive=include_inactive,
+    )
 
 
 @router.get(

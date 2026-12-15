@@ -17,11 +17,12 @@ import {
   fetchPatentFamilyLifecycleHistory, fetchPatentApplicationLifecycleHistory,
   type PatentApplication, type PatentFamily,
 } from "@/lib/api/ip-patents";
+import { enumLabel } from "@/lib/display-labels";
 import { datetimeLocalError, evidenceReferenceError, meaningfulTextError } from "@/lib/field-validation";
 
 const VALID_TARGETS = ["closed", "abandoned", "retired"] as const;
 
-const label = (value: string) => value.replaceAll("_", " ");
+const label = (value: string) => enumLabel(value);
 
 export function PatentFamilyLifecycle({ family, canReview }: { family: PatentFamily; canReview: boolean }) {
   return <PatentRecordLifecycle record={family} canReview={canReview} />;
@@ -115,7 +116,7 @@ export function PatentRecordLifecycle({ record: family, canReview }: {
 
   return <section className="min-w-0 space-y-5 border-t border-line pt-4" aria-label={isFamily ? "Family lifecycle" : "Application lifecycle"}>
     <h2 className="text-lg font-semibold">Lifecycle</h2>
-    <p className="text-sm capitalize">{label(family.lifecycle_status)} · Lifecycle version {family.lifecycle_version}</p>
+    <p className="text-sm">{label(family.lifecycle_status)} · Lifecycle version {family.lifecycle_version}</p>
     {canReview && <form
       className="min-w-0 space-y-4"
       aria-label={isFamily ? "Family lifecycle command" : "Application lifecycle command"}
@@ -224,7 +225,7 @@ export function PatentRecordLifecycle({ record: family, canReview }: {
     </form>}
     {preview.isError && <p role="alert" className="break-words text-sm text-danger-500">{apiErrorMessage(preview.error, "Lifecycle preview failed.")}</p>}
     {reviewed && canReview && <div className="min-w-0 space-y-3 border-y border-line py-4" aria-label="Lifecycle impact review">
-      <p className="capitalize">{label(reviewed.result.from_status)} to {label(reviewed.result.to_status)}</p>
+      <p>{label(reviewed.result.from_status)} to {label(reviewed.result.to_status)}</p>
       {reviewed.result.reopen_without_child_resurrection && <p className="text-sm">Previously cancelled tasks, hearings and deadlines remain cancelled.</p>}
       {reviewed.result.impacts.length ? <ul className="space-y-2 text-sm">
         {reviewed.result.impacts.map((impact, index) => <li key={`${impact.record_id}:${index}`} className="break-words">
@@ -250,7 +251,7 @@ export function PatentRecordLifecycle({ record: family, canReview }: {
       : <>
         <ol className="divide-y divide-line" aria-label="Lifecycle events">
           {history.data.events.map((event) => <li key={event.id} className="min-w-0 space-y-1 py-3 text-sm">
-            <p className="font-medium capitalize">{label(event.from_status ?? "unknown")} to {label(event.to_status ?? "unknown")}</p>
+            <p className="font-medium">{label(event.from_status ?? "unknown")} to {label(event.to_status ?? "unknown")}</p>
             <p className="text-mute">Effective {formatLegalDateTime(event.effective_at)} · Recorded {formatLegalDateTime(event.entered_at)}</p>
             <p className="whitespace-pre-wrap break-words">{event.reason}</p>
             {event.evidence_refs.map((reference, index) => <p key={index} className="break-words">{reference}</p>)}

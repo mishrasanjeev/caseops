@@ -566,11 +566,11 @@ describe("Madrid portfolio", () => {
     expect(application).toBeEnabled();
     await user.selectOptions(application, "docket-a-in");
     expect(application).toHaveAccessibleName("Basic Indian application");
-    expect(application).toHaveAccessibleDescription(`Application 5012345 · ${office} · filed`);
+    expect(application).toHaveAccessibleDescription(`Application 5012345 · ${office} · Filed`);
     await user.selectOptions(docket, "docket-b");
     await waitFor(() => expect(Array.from(application.options, option => option.value)).toEqual(["", "docket-b-in"]));
     expect(application.value).toBe("");
-    expect(application.options[1]).toHaveTextContent(`Application number not yet recorded · ${office} · filed`);
+    expect(application.options[1]).toHaveTextContent(`Application number not yet recorded · ${office} · Filed`);
     expect(createMock).not.toHaveBeenCalled();
   });
 
@@ -773,7 +773,7 @@ describe("Madrid portfolio", () => {
 
     // Poll precise workspace text; a cold accessible-role query inside findBy
     // can consume the polling deadline under CPU contention.
-    expect(await page.findByText("manual sourced only")).toBeVisible();
+    expect(await page.findByText("Manual sourced only")).toBeVisible();
     expect(page.getByRole("heading", { name: "ASTER" })).toBeVisible();
     expect(page.getByRole("link", { name: "Open source" })).toHaveAttribute("href", IR.source_url);
     expect(page.getByRole("link", { name: /wipo:snapshot:1888001:20260825/i })).toHaveAttribute(

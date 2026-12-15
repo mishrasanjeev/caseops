@@ -504,6 +504,16 @@ CALENDAR_ENH_DEC15_DESKTOP_CASES = (
     (CALENDAR_ENH_DEC15_FILE,
      "Calendar mobile responsive layout across Agenda, time-slotted Day, filters, side panel, and Year view"),
 )
+# Aishwarya Bug List (15 Dec 2026): BUG-01..BUG-16 across IP, Research, Drafting, Matters, Shared Teams.
+AISHWARYA_DEC15_FILE = "aishwarya-2026-12-15-bugs.spec.ts"
+AISHWARYA_DEC15_DESKTOP_CASES = (
+    (AISHWARYA_DEC15_FILE,
+     "IP terminal docket preservation, read-only lifecycle history, evidence scrollbar, proceedings validation, import templates, and portfolio exports cleanup"),
+    (AISHWARYA_DEC15_FILE,
+     "Find Authorities Context validation, Citation, Party, Court title hygiene, Act and Section mode, deduplication, and OCR artifact notices"),
+    (AISHWARYA_DEC15_FILE,
+     "Draft body client-name auto-replacement, Matter List compact claims, Shared Teams layout alignment, Smart Sentence case, and mobile responsiveness"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -903,6 +913,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in BUGS8_DEC14_DESKTOP_CASES),
     # Calendar Enhancement Dec15.
     *(("app-chromium", file, (file, title)) for file, title in CALENDAR_ENH_DEC15_DESKTOP_CASES),
+    # Aishwarya Bug List Dec15.
+    *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC15_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

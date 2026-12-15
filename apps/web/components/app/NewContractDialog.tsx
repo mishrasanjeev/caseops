@@ -436,7 +436,7 @@ export function NewContractDialog() {
             </Select>
           </Field>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_8rem]">
+          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
             <Field
               id="contract-value"
               label="Contract value (optional)"
