@@ -2012,18 +2012,17 @@ def preview_message_import(
                             filename,
                             item.content_type,
                         )
-                        # Prefer the stable part-based key so subsequent Preview/Download
-                        # requests never break when Gmail rotates body.attachmentId; if
-                        # the attachment is already imported into a MatterAttachment, keep
-                        # the stored candidate hash so governed storage hits directly.
-                        has_imported = bool(
-                            matched_candidate is not None
-                            and matched_candidate.imported_attachment_id
-                            and matched_candidate.imported_attachment_id in available_imported_ids
-                        )
+                        # Prefer the persisted candidate hash when a stored candidate
+                        # row exists (it is stable in SQL and fetch_mailbox_message_
+                        # attachment_content falls back to fresh fetch_message_full if
+                        # Gmail rotated attachmentId); otherwise use the stable MIME
+                        # part-based key so unmatched emails never break on rotation.
                         effective_key = (
                             matched_candidate.provider_attachment_ref_hash
-                            if has_imported and matched_candidate is not None
+                            if (
+                                matched_candidate is not None
+                                and matched_candidate.provider_attachment_ref_hash
+                            )
                             else stable_key
                         )
                         live_rows.append(
