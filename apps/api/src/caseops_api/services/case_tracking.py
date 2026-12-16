@@ -3592,6 +3592,7 @@ def apply_snapshot(
     tracked_case: TrackedCase,
     snapshot: ProviderCaseSnapshot,
     provider: LLMProvider | None = None,
+    system_poll: bool = False,
 ) -> list[TrackedCaseUpdate]:
     hearing_resolution = snapshot.metadata.get("next_hearing_resolution")
     if isinstance(hearing_resolution, dict):
@@ -3623,14 +3624,20 @@ def apply_snapshot(
     has_unlinked_bookmark = any(bookmark.matter_id is None for bookmark in active_bookmarks)
     locked_linked_matters: list[Matter] = []
     if linked_matter_ids:
+        matter_filters = [
+            Matter.company_id == context.company.id,
+            Matter.id.in_(sorted(set(linked_matter_ids))),
+        ]
+        # Interactive refreshes remain fenced by the requesting user's visible
+        # matters; unattended company-wide scheduled polls must update every
+        # operational linked Matter in the tenant regardless of ethical-wall
+        # exclusion on one representative membership (BUG-11).
+        if not system_poll:
+            matter_filters.append(visible_matters_filter(session, context=context))
         locked_linked_matters = list(
             session.scalars(
                 select(Matter)
-                .where(
-                    Matter.company_id == context.company.id,
-                    Matter.id.in_(sorted(set(linked_matter_ids))),
-                    visible_matters_filter(session, context=context),
-                )
+                .where(*matter_filters)
                 .order_by(Matter.id)
                 .with_for_update(of=Matter)
                 .execution_options(populate_existing=True)
@@ -5041,6 +5048,18 @@ def _system_contexts(session: Session) -> list[SessionContext]:
             .order_by(CompanyMembership.company_id, CompanyMembership.created_at.asc())
         )
     )
+    role_priority = {
+        "company_admin": 0,
+        "managing_partner": 1,
+        "partner": 2,
+    }
+    memberships.sort(
+        key=lambda m: (
+            m.company_id,
+            role_priority.get(str(getattr(m.role, "value", m.role) or "").lower(), 9),
+            m.created_at,
+        )
+    )
     contexts: list[SessionContext] = []
     seen: set[str] = set()
     for membership in memberships:
@@ -6165,6 +6184,7 @@ def poll_tracked_cases(
                         context=current_context,
                         tracked_case=tracked_case,
                         snapshot=snapshot,
+                        system_poll=True,
                     )
                 checked_count += 1
                 update_count += len(created)

@@ -250,6 +250,7 @@ class AuthoritySearchResult(BaseModel):
     _dedup_language: str | None = PrivateAttr(default=None)
     _dedup_is_short: bool = PrivateAttr(default=False)
     _has_raw_broken_title: bool = PrivateAttr(default=False)
+    _citation_match_kind: str | None = PrivateAttr(default=None)
     authority_document_id: str
     title: str
     court_name: str

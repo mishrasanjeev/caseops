@@ -21,7 +21,43 @@ _LEGAL_ABBREVIATION_RE = re.compile(
 _ABBREV_PLACEHOLDER = "\u0007"
 _CLEAN_PUNCTUATION = frozenset(".,;:()-'/&%—–₹।॥،؛؟’‘“”[]\"§¶\u0970")
 CID_ARTIFACT_RE = re.compile(r"\(cid:\s*\d+\)", re.IGNORECASE)
-_INDIC_EMBEDDED_ASCII_ARTIFACT_RE = re.compile(r"[\u0900-\u097F][A-Za-z][\u0900-\u097F]")
+_INDIC_EMBEDDED_ASCII_ARTIFACT_RE = re.compile(
+    r"(?:[\u0900-\u097F\u0A80-\u0AFF][A-Za-z0-9&~^@#$%*=<>|\\][\u0900-\u097F\u0A80-\u0AFF])"
+    r"|(?:[\u0900-\u097F\u0A80-\u0AFF]{2,}[&~^@#$%*=<>|\\])"
+    r"|(?:[\u0900-\u097F\u0A80-\u0AFF][0-9][\u0900-\u097F\u0A80-\u0AFF])"
+)
+# BUG-01 (2026-12-16): Impossible Unicode Devanagari/Gujarati combining-mark
+# sequences produced by broken PDF ToUnicode tables or OCR mis-segmentation:
+#   - Standalone dependent vowel sign (matra) immediately after whitespace/start
+#     (e.g. "के िेल्या", "\nेः")
+#   - Virama/halant directly followed by a dependent vowel sign (e.g. "त्ांच्य")
+#   - Consecutive dependent vowel signs (e.g. "मृू", "ाा", "िी", excluding raw
+#     non-NFC "ा" + "ॅ"/"े"/"ै" sequences)
+_INDIC_LEADING_MATRA_RE = re.compile(
+    r"(?:^|[\s(\[{\"'—–-])[\u093E-\u094C\u094E\u094F\u0ABE-\u0ACC]"
+)
+_DEVANAGARI_HALANT_MATRA_RE = re.compile(r"\u094D[\u093E-\u094C\u094E\u094F]")
+_DEVANAGARI_DOUBLE_MATRA_RE = re.compile(
+    r"(?:[\u093F-\u094C][\u093E-\u094C])|(?:\u093E[\u093E-\u0944\u0946\u0949-\u094C])"
+)
+# High-precision legacy KrutiDev/Shree-Dev/e-SCR ToUnicode font-swap signatures
+# (ि↔ल, र्→ण, नि→धि, doubled vowel/consonant OCR mangling) that never occur in
+# valid Marathi or Hindi legal prose.
+_DEVANAGARI_LEGACY_FONT_CORRUPTION_RE = re.compile(
+    r"(?:लदवाणी|न्यायलनणणय|लनणणय|अधिधनयम|धलिखलिखित|परकामय|अपीिकताण|लवकासक|"
+    r"लनमाणण|प्रलतवादी|प्रलहृया|लवरुद्ध|के\s+िे[िल]|ठरिवात|नयायालय|आलण|अपीि|"
+    r"न्यायािय|लियाणदी|संदभाणत|कायणपद्धती|लवलशष्ट|लविंबाने|लवभागीय|बाजूिा|"
+    r"मािकाने|शाक\s+बाचाबाची|बनमाम|हररयमाणमा|रमाज्य|आपरमाधधिक|इंजीमे|"
+    r"ायिनणय|जस्पी5|स्थानि[5&]|जाषामभा|जनुवाध्ति)"
+)
+_ECOURTS_PORTAL_URL_LINE_RE = re.compile(
+    r"(?:^|\n)[ \t]*https?://(?:hc)?services\.ecourts\.gov\.in(?:/[^\s]*)?[ \t]*(?=\n|$)",
+    re.IGNORECASE,
+)
+_ECOURTS_PORTAL_URL_INLINE_RE = re.compile(
+    r"https?://(?:hc)?services\.ecourts\.gov\.in(?:/[^\s]*)?",
+    re.IGNORECASE,
+)
 OCR_ENCODING_ARTIFACT_WARNING = (
     "The extracted text layer for this judgment contains OCR or CID "
     "font-encoding artifacts from the source PDF. Verify critical passages, "
@@ -511,11 +547,41 @@ def has_cid_encoding_artifacts(text: str | None) -> bool:
     return bool(text and CID_ARTIFACT_RE.search(text))
 
 
-def has_ocr_encoding_artifacts(text: str | None) -> bool:
-    """True when text exhibits CID font-encoding or low-quality OCR corruption."""
+def has_indic_ocr_encoding_artifacts(text: str | None) -> bool:
+    """True when Indic text has impossible matra/halant sequences or legacy font-swap glyphs."""
     if not text:
         return False
-    if CID_ARTIFACT_RE.search(text) or _INDIC_EMBEDDED_ASCII_ARTIFACT_RE.search(text):
+    if _INDIC_EMBEDDED_ASCII_ARTIFACT_RE.search(text):
+        return True
+    normalized = unicodedata.normalize("NFC", text)
+    if (
+        _INDIC_LEADING_MATRA_RE.search(normalized)
+        or _DEVANAGARI_HALANT_MATRA_RE.search(normalized)
+        or _DEVANAGARI_DOUBLE_MATRA_RE.search(normalized)
+        or _DEVANAGARI_LEGACY_FONT_CORRUPTION_RE.search(normalized)
+    ):
+        return True
+    return False
+
+
+def strip_ecourts_portal_urls(text: str | None) -> str:
+    """Remove repeated eCourts browser-print header/footer URLs without altering legal text."""
+    if not text:
+        return ""
+    if "ecourts.gov.in" not in text.lower():
+        return text
+    cleaned = _ECOURTS_PORTAL_URL_LINE_RE.sub("\n", text)
+    cleaned = _ECOURTS_PORTAL_URL_INLINE_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
+
+
+def has_ocr_encoding_artifacts(text: str | None) -> bool:
+    """True when text exhibits CID font-encoding, Indic font-swap, or low-quality OCR corruption."""
+    if not text:
+        return False
+    if CID_ARTIFACT_RE.search(text) or has_indic_ocr_encoding_artifacts(text):
         return True
     return is_low_quality_ocr_text(text)
 
@@ -523,10 +589,11 @@ def has_ocr_encoding_artifacts(text: str | None) -> bool:
 def is_low_quality_ocr_text(text: str | None) -> bool:
     if not text:
         return False
-    # BUG-03 (2026-12-15): PDF font-encoding (cid:N) artifacts and mid-word
-    # Devanagari+ASCII glyph corruptions (e.g. "अलिKकार", "निद(cid:12)ीप")
-    # must be detected even in short titles or snippets (< 40 chars).
-    if CID_ARTIFACT_RE.search(text) or _INDIC_EMBEDDED_ASCII_ARTIFACT_RE.search(text):
+    # BUG-03 (2026-12-15) & BUG-01 (2026-12-16): PDF font-encoding (cid:N),
+    # mid-word Indic+ASCII glyph corruptions, impossible Devanagari matra/halant
+    # sequences, and legacy e-SCR ToUnicode font-swap corruptions must be
+    # detected even in short titles or snippets (< 40 chars).
+    if CID_ARTIFACT_RE.search(text) or has_indic_ocr_encoding_artifacts(text):
         return True
     compact = " ".join(text.split())
     if len(compact) < 40:

@@ -99,8 +99,17 @@ describe("authorityViewerHref", () => {
   it("returns only to court or research pages", () => {
     expect(viewerBackHref("/app/courts/judges/j-1")).toBe("/app/courts/judges/j-1");
     expect(viewerBackHref("/app/research")).toBe("/app/research");
+    expect(
+      viewerBackHref(
+        "/app/research?q=bail&mode=keyword&forum=high_court&court=Madras&type=judgment&act=Section+138&lang=mr&short=1&page=1",
+      ),
+    ).toBe(
+      "/app/research?q=bail&mode=keyword&forum=high_court&court=Madras&type=judgment&act=Section+138&lang=mr&short=1&page=1",
+    );
     expect(viewerBackHref("/app/admin/users")).toBeNull();
     expect(viewerBackHref("/app/courts/x?next=https://evil")).toBeNull();
+    expect(viewerBackHref("/app/research?next=https://evil")).toBeNull();
+    expect(viewerBackHref("/app/research?q=https://evil.example")).toBeNull();
     expect(viewerBackHref("//evil.example")).toBeNull();
   });
 });

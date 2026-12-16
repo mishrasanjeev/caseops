@@ -80,9 +80,40 @@ export function authorityViewerHref(authorityId: string, from?: string | null): 
   return back ? `${base}?from=${encodeURIComponent(back)}` : base;
 }
 
+const ALLOWED_RESEARCH_BACK_PARAMS = new Set([
+  "q",
+  "query",
+  "mode",
+  "forum",
+  "court",
+  "type",
+  "act",
+  "lang",
+  "short",
+  "page",
+  "tab",
+  "matter",
+]);
+
 /** The only places the viewer's Back link may return to. */
 export function viewerBackHref(value: unknown): string | null {
   const path = internalAppHref(value);
   if (!path) return null;
-  return /^\/app\/(?:courts|research)(?:\/[A-Za-z0-9._~%-]+)*$/.test(path) ? path : null;
+  const queryIndex = path.indexOf("?");
+  const pathname = queryIndex === -1 ? path : path.slice(0, queryIndex);
+  if (!/^\/app\/(?:courts|research)(?:\/[A-Za-z0-9._~%-]+)*$/.test(pathname)) {
+    return null;
+  }
+  if (queryIndex === -1) return pathname;
+  // Query preservation is strictly scoped to /app/research with allowlisted
+  // search/filter parameters (BUG-02); never permit arbitrary redirect params.
+  if (pathname !== "/app/research") return null;
+  const rawQuery = path.slice(queryIndex + 1);
+  if (!rawQuery || rawQuery.includes("#")) return null;
+  const params = new URLSearchParams(rawQuery);
+  for (const [key, val] of params.entries()) {
+    if (!ALLOWED_RESEARCH_BACK_PARAMS.has(key)) return null;
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(val.trim())) return null;
+  }
+  return path;
 }

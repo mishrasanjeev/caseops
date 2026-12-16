@@ -276,12 +276,23 @@ test.describe("Hari 2026-06-27 bugs", () => {
     expect(((await disposedResponse.json()) as { status: string }).status).toBe(
       "disposed",
     );
+    // BUG-08 (2026-12-16): disposed matters move out of Active matters into the
+    // dedicated Disposed matters tab.
+    await expect(matterRow).toHaveCount(0, { timeout: 15_000 });
+    await page.getByTestId("matters-tab-disposed").click();
+    const disposedMatterRow = page
+      .locator("tbody tr")
+      .filter({ has: page.getByRole("link", { name: "H627-STATUS", exact: true }) });
     await expect(
-      matterRow.getByTestId("matter-reopen-trigger"),
-    ).toBeVisible();
-    await expect(matterRow.getByLabel("Status for H627-STATUS")).toHaveCount(0);
+      disposedMatterRow.getByTestId("matter-reopen-trigger"),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(disposedMatterRow.getByLabel("Status for H627-STATUS")).toHaveCount(0);
 
     await page.reload();
+    await expect(page.getByTestId("matters-tab-disposed")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     const reloadedMatterRow = page
       .locator("tbody tr")
       .filter({ has: page.getByRole("link", { name: "H627-STATUS", exact: true }) });

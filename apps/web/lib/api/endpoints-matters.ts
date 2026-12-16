@@ -22,6 +22,7 @@ export type MatterListParams = {
   forum_level?: string;
   court_id?: string;
   status?: string;
+  exclude_status?: string;
   created_from?: string;
   created_to?: string;
   next_hearing_from?: string;
@@ -133,6 +134,7 @@ export async function listMatters(
   appendMatterListParam(qs, "forum_level", params?.forum_level);
   appendMatterListParam(qs, "court_id", params?.court_id);
   appendMatterListParam(qs, "status", params?.status);
+  appendMatterListParam(qs, "exclude_status", params?.exclude_status);
   appendMatterListParam(qs, "created_from", params?.created_from);
   appendMatterListParam(qs, "created_to", params?.created_to);
   appendMatterListParam(qs, "next_hearing_from", params?.next_hearing_from);

@@ -634,13 +634,17 @@ describe("ResearchPage", () => {
     // BUG-083: raw Publisher and internal score are no longer printed on cards.
     expect(screen.queryByText(/Publisher:/)).not.toBeInTheDocument();
     expect(screen.queryByText(/score 220/)).not.toBeInTheDocument();
-    // Clickable Source button opens the in-app judgment viewer instead of Blocked.
-    expect(
-      screen.getByTestId("research-source-btn-madras-bnss-483-bail"),
-    ).toHaveAttribute(
-      "href",
-      "/app/research/authorities/madras-bnss-483-bail?from=%2Fapp%2Fresearch",
+    // Clickable Source button opens the in-app judgment viewer preserving committed search state (BUG-02).
+    const sourceHref = screen
+      .getByTestId("research-source-btn-madras-bnss-483-bail")
+      .getAttribute("href");
+    expect(sourceHref).toMatch(
+      /^\/app\/research\/authorities\/madras-bnss-483-bail\?from=/,
     );
+    const decodedFrom = decodeURIComponent(sourceHref!.split("?from=")[1]!);
+    expect(decodedFrom).toContain("/app/research?");
+    expect(decodedFrom).toContain("court=Madras");
+    expect(decodedFrom).toContain("mode=keyword");
     expect(screen.getByTestId("citation-treatment-badge")).toHaveTextContent(
       "Not checked",
     );
@@ -972,10 +976,13 @@ describe("ResearchPage", () => {
     // Hindi judgment card is visible (not dropped by OCR detector) with GREEN badge and clickable Source.
     expect(await screen.findByText("कर्मचारी बर्खास्तगी नोटिस अपील")).toBeInTheDocument();
     expect(screen.getByTestId("citation-treatment-badge")).toHaveTextContent("Followed");
-    expect(screen.getByTestId("research-source-btn-hin-doc-1")).toHaveAttribute(
-      "href",
-      "/app/research/authorities/hin-doc-1?from=%2Fapp%2Fresearch",
-    );
+    const hinHref = screen
+      .getByTestId("research-source-btn-hin-doc-1")
+      .getAttribute("href");
+    expect(hinHref).toMatch(/^\/app\/research\/authorities\/hin-doc-1\?from=/);
+    const decodedHinFrom = decodeURIComponent(hinHref!.split("?from=")[1]!);
+    expect(decodedHinFrom).toContain("/app/research?");
+    expect(decodedHinFrom).toContain("lang=hin");
   });
 
   it("AISH-10 & AISH-02: shows active-stage search progress while fetching and formats ingest/decision dates as DD-MM-YYYY", async () => {
@@ -1120,5 +1127,50 @@ describe("ResearchPage", () => {
         }),
       ),
     );
+  });
+
+  it("BUG-02: hydrates full search query, mode, filters, language, short-order toggle, and cached results when navigating back from judgment details", async () => {
+    const returnParams = new URLSearchParams({
+      q: "जमीन मालकी हक्काचा वाद",
+      mode: "contextual",
+      forum: "high_court",
+      court: "Bombay High Court",
+      type: "judgment",
+      act: "Transfer of Property Act Section 54",
+      lang: "mar",
+      short: "1",
+      page: "1",
+    });
+    const searchParams = vi.spyOn(navigation, "useSearchParams").mockReturnValue(
+      returnParams as ReturnType<typeof navigation.useSearchParams>,
+    );
+    try {
+      render(withClient(<ResearchPage />));
+      await waitFor(() =>
+        expect(searchMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            query: "जमीन मालकी हक्काचा वाद",
+            mode: "contextual",
+            forumLevel: "high_court",
+            courtName: "Bombay High Court",
+            documentType: "judgment",
+            actSection: "Transfer of Property Act Section 54",
+            language: "mar",
+            includeShort: true,
+            offset: 10,
+          }),
+        ),
+      );
+      expect(screen.getByTestId("research-query-input")).toHaveValue("जमीन मालकी हक्काचा वाद");
+      expect(screen.getByTestId("research-mode-contextual")).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("research-filter-court")).toHaveValue("Bombay High Court");
+      expect(screen.getByTestId("research-filter-act-section")).toHaveValue(
+        "Transfer of Property Act Section 54",
+      );
+      expect(screen.getByTestId("research-short-shown")).toHaveAttribute("aria-pressed", "true");
+      expect(indianKanoonSearchMock).not.toHaveBeenCalled();
+    } finally {
+      searchParams.mockRestore();
+    }
   });
 });

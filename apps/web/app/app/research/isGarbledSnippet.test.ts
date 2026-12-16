@@ -125,4 +125,26 @@ describe("isGarbledSnippet", () => {
       ),
     ).toBe(false);
   });
+
+  test("BUG-01: flags Marathi/Hindi legacy ToUnicode font-swap and impossible matra corruption while passing clean prose", () => {
+    const corrupted = [
+      "लदवाणी अपीि क्रमांक 565 मध्ये न्यायलनणणय पारित केला",
+      "( इंग्रजीमध्ये टंकलिखित के िेल्या न्यायलनणणयाचा मराठी अनुवाद )",
+      "त्ांच्य जमिनीच्या वादात मृू आणि दोषी ठरिवात",
+      "परकामय धलिखलिखित अधिधनयम कलम 138 अंतर्गत नयायालय आदेश",
+      "शाक बाचाबाची दरम्यान स्थानि& जस्पी5 प्रमाणपत्र",
+    ];
+    for (const sample of corrupted) {
+      expect(isGarbledSnippet(sample), sample).toBe(true);
+    }
+
+    const clean = [
+      "माननीय सर्वोच्च न्यायालयाने दिवाणी अपील क्रमांक ४५/२०२४ मध्ये जमीन मालकी हक्काचा वाद निकाली काढला.",
+      'उच्चतम न्यायालय [2024] में धारा 138 "परक्राम्य लिखत अधिनियम" के अंतर्गत जमानत आदेश पारित किया गया।',
+      "ગુજરાત ઉચ્ચ ન્યાયાલયે ભારતીય દંડ સંહિતાની કલમ 302 હેઠળ અપીલની સુનાવણી કરી.",
+    ];
+    for (const sample of clean) {
+      expect(isGarbledSnippet(sample), sample).toBe(false);
+    }
+  });
 });

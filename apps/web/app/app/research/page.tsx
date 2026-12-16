@@ -82,9 +82,8 @@ export default function ResearchPage() {
   const canSearch = useCapability("authorities:search");
   const canAnnotate = useCapability("authorities:annotate");
   const searchParams = useSearchParams();
-  const initialQuery =
-    (searchParams?.get("q") ?? searchParams?.get("query") ?? "").trim();
-  const initialMode = parseAuthoritySearchMode(searchParams?.get("mode"));
+  const initialUrl = parseResearchUrlState(searchParams);
+  const initialQuery = initialUrl.query;
   const contextMatterId = searchParams?.get("matter")?.trim() || null;
   const fromParam = searchParams?.get("from")?.trim() || null;
   const safeFromHref = internalAppHref(fromParam);
@@ -98,78 +97,88 @@ export default function ResearchPage() {
   const [tool, setTool] = useState<"answer" | "search">(
     searchParams?.get("tab") === "answer" || contextMatterId ? "answer" : "search",
   );
-  const previousUrlCriteria = useRef({ query: initialQuery, mode: initialMode });
-  const [query, setQuery] = useState(initialQuery);
+  const previousUrlSignature = useRef(initialUrl.signature);
+  const lastCommittedSignature = useRef(initialUrl.signature);
+  const [query, setQuery] = useState(initialUrl.query);
   const [queryValidationError, setQueryValidationError] = useState<string | null>(
     null,
   );
-  const [forumLevel, setForumLevel] = useState<ForumFilter>("any");
-  const [courtName, setCourtName] = useState("");
-  const [documentType, setDocumentType] = useState<DocTypeFilter>("any");
-  const [actSection, setActSection] = useState("");
+  const [forumLevel, setForumLevel] = useState<ForumFilter>(
+    initialUrl.forumLevel,
+  );
+  const [courtName, setCourtName] = useState(initialUrl.courtName);
+  const [documentType, setDocumentType] = useState<DocTypeFilter>(
+    initialUrl.documentType,
+  );
+  const [actSection, setActSection] = useState(initialUrl.actSection);
   const [searchMode, setSearchMode] =
-    useState<AuthoritySearchMode>(initialMode);
+    useState<AuthoritySearchMode>(initialUrl.mode);
   const [researchSource, setResearchSource] =
     useState<ResearchSource>("caseops_corpus");
   // PG-110 + BUG-087: language filter supporting English, All languages,
   // and all individual Indian languages in the CaseOps corpus.
   const PAGE_SIZE = 10;
-  const [language, setLanguage] = useState<string>("en");
+  const [language, setLanguage] = useState<string>(initialUrl.language);
   // Judgments and orders under 3,000 characters are kept but left out of a
   // search unless the lawyer asks for them (owner decision D3, 8 Dec 2026).
-  const [includeShort, setIncludeShort] = useState(false);
-  const [page, setPage] = useState(0);
+  const [includeShort, setIncludeShort] = useState(initialUrl.includeShort);
+  const [page, setPage] = useState(initialUrl.page);
   const [searchCriteria, setSearchCriteria] = useState<SearchCriteria | null>(
-    initialQuery.length >= 2
-      ? {
-          query: initialQuery,
-          forumLevel: "any",
-          courtName: "",
-          documentType: "any",
-          actSection: "",
-          language: "en",
-          includeShort: false,
-          searchMode: initialMode,
-        }
-      : null,
+    initialUrl.criteria,
   );
+
+  // Persist committed CaseOps corpus criteria + page to the URL (BUG-02) so
+  // both browser Back and the viewer's "Back to research" link restore the
+  // exact query, mode, filters, and results. Never encodes paid provider state.
+  const syncCommittedCorpusUrl = (
+    nextCriteria: SearchCriteria | null,
+    nextPage: number,
+  ) => {
+    const nextHref = buildResearchSearchHref(nextCriteria, nextPage, {
+      matter: contextMatterId,
+      from: fromParam,
+    });
+    const nextParams = new URLSearchParams(nextHref.split("?")[1] ?? "");
+    lastCommittedSignature.current = parseResearchUrlState(nextParams).signature;
+    if (typeof window !== "undefined") {
+      const qs = nextParams.toString();
+      const basePath = window.location.pathname || "/app/research";
+      window.history.replaceState(
+        null,
+        "",
+        qs ? `${basePath}?${qs}` : basePath,
+      );
+    }
+  };
 
   // Both retained assistant links and topbar links target the free corpus.
   // Filter edits remain staged until submit unless the URL criteria change.
   useEffect(() => {
-    const nextQ =
-      (searchParams?.get("q") ?? searchParams?.get("query") ?? "").trim();
-    const nextMode = parseAuthoritySearchMode(searchParams?.get("mode"));
-    if (
-      previousUrlCriteria.current.query === nextQ &&
-      previousUrlCriteria.current.mode === nextMode
-    ) {
+    const nextUrl = parseResearchUrlState(searchParams);
+    if (previousUrlSignature.current === nextUrl.signature) {
       return;
     }
-    previousUrlCriteria.current = { query: nextQ, mode: nextMode };
-    if (nextQ.length > 0 && searchParams?.get("tab") !== "answer") {
+    previousUrlSignature.current = nextUrl.signature;
+    if (lastCommittedSignature.current === nextUrl.signature) {
+      return;
+    }
+    lastCommittedSignature.current = nextUrl.signature;
+    if (nextUrl.criteria && searchParams?.get("tab") !== "answer") {
       setTool("search");
     }
     setResearchSource("caseops_corpus");
-    setQuery(nextQ);
+    setQuery(nextUrl.query);
     setQueryValidationError(null);
-    setSearchMode(nextMode);
-    setPage(0);
-    setSearchCriteria(
-      nextQ.length >= 2
-        ? {
-          query: nextQ,
-          forumLevel,
-          courtName,
-          documentType,
-          actSection,
-          language,
-          includeShort,
-          searchMode: nextMode,
-        }
-        : null,
-    );
-  }, [searchParams, forumLevel, courtName, documentType, actSection, language, includeShort]);
+    setSearchMode(nextUrl.mode);
+    setForumLevel(nextUrl.forumLevel);
+    setCourtName(nextUrl.courtName);
+    setDocumentType(nextUrl.documentType);
+    setActSection(nextUrl.actSection);
+    setLanguage(nextUrl.language);
+    setIncludeShort(nextUrl.includeShort);
+    setPage(nextUrl.page);
+    setSearchCriteria(nextUrl.criteria);
+  }, [searchParams]);
   const [savedAuthorityIds, setSavedAuthorityIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -183,6 +192,7 @@ export default function ResearchPage() {
         page,
       },
     ],
+    staleTime: 5 * 60_000,
     queryFn: () => {
       if (!searchCriteria) {
         throw new Error(
@@ -334,17 +344,28 @@ export default function ResearchPage() {
     }
     setQueryValidationError(null);
     setPage(0); // PG-110: reset pagination on a new query
-    setSearchCriteria({
+    const nextCriteria: SearchCriteria = {
       query: trimmed,
       forumLevel,
-      courtName,
+      courtName: trimmedCourt,
       documentType,
-      actSection,
+      actSection: actSection.trim(),
       language,
       includeShort,
       searchMode,
-    });
+    };
+    setSearchCriteria(nextCriteria);
+    if (researchSource === "caseops_corpus") {
+      syncCommittedCorpusUrl(nextCriteria, 0);
+    }
   };
+
+  const currentResearchHref =
+    researchSource === "caseops_corpus"
+      ? buildResearchSearchHref(searchCriteria, page, {
+          matter: contextMatterId,
+        })
+      : "/app/research";
 
   const results = searchQuery.data?.results ?? [];
   const visibleResults = results.filter(
@@ -974,6 +995,7 @@ export default function ResearchPage() {
               <AuthorityCard
                 key={result.authority_document_id}
                 result={result}
+                fromHref={currentResearchHref}
                 saved={savedAuthorityIds.has(result.authority_document_id)}
                 canAnnotate={canAnnotate}
                 onSave={() => saveMutation.mutate(result)}
@@ -1008,7 +1030,13 @@ export default function ResearchPage() {
                   size="sm"
                   variant="secondary"
                   disabled={!hasPrevPage}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  onClick={() => {
+                    const nextPage = Math.max(0, page - 1);
+                    setPage(nextPage);
+                    if (researchSource === "caseops_corpus") {
+                      syncCommittedCorpusUrl(searchCriteria, nextPage);
+                    }
+                  }}
                   data-testid="research-page-prev"
                 >
                   Prev
@@ -1018,7 +1046,13 @@ export default function ResearchPage() {
                   size="sm"
                   variant="secondary"
                   disabled={!hasNextPage}
-                  onClick={() => setPage((p) => p + 1)}
+                  onClick={() => {
+                    const nextPage = page + 1;
+                    setPage(nextPage);
+                    if (researchSource === "caseops_corpus") {
+                      syncCommittedCorpusUrl(searchCriteria, nextPage);
+                    }
+                  }}
                   data-testid="research-page-next"
                 >
                   Next
@@ -1320,6 +1354,143 @@ function parseAuthoritySearchMode(
     : "keyword";
 }
 
+function parseForumFilter(value: string | null | undefined): ForumFilter {
+  const allowed: ForumFilter[] = [
+    "any",
+    "supreme_court",
+    "high_court",
+    "tribunal",
+    "lower_court",
+  ];
+  return allowed.includes(value as ForumFilter)
+    ? (value as ForumFilter)
+    : "any";
+}
+
+function parseDocTypeFilter(value: string | null | undefined): DocTypeFilter {
+  const allowed: DocTypeFilter[] = [
+    "any",
+    "judgment",
+    "order",
+    "statute",
+    "regulation",
+    "other",
+  ];
+  return allowed.includes(value as DocTypeFilter)
+    ? (value as DocTypeFilter)
+    : "any";
+}
+
+const VALID_CORPUS_LANGUAGES = new Set(
+  CORPUS_LANGUAGE_OPTIONS.map((opt) => opt.code),
+);
+
+function parseLanguageFilter(value: string | null | undefined): string {
+  const normalized = (value ?? "").trim().toLowerCase();
+  return VALID_CORPUS_LANGUAGES.has(normalized) ? normalized : "en";
+}
+
+function parsePageParam(value: string | null | undefined): number {
+  if (!value) return 0;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= 1000 ? parsed : 0;
+}
+
+type ParsedResearchUrlState = {
+  query: string;
+  mode: AuthoritySearchMode;
+  forumLevel: ForumFilter;
+  courtName: string;
+  documentType: DocTypeFilter;
+  actSection: string;
+  language: string;
+  includeShort: boolean;
+  page: number;
+  criteria: SearchCriteria | null;
+  signature: string;
+};
+
+function parseResearchUrlState(
+  params: Pick<URLSearchParams, "get"> | null | undefined,
+): ParsedResearchUrlState {
+  const query = (params?.get("q") ?? params?.get("query") ?? "").trim();
+  const mode = parseAuthoritySearchMode(params?.get("mode"));
+  const forumLevel = parseForumFilter(params?.get("forum"));
+  const courtName = (params?.get("court") ?? "").trim();
+  const documentType = parseDocTypeFilter(params?.get("type"));
+  const actSection = (params?.get("act") ?? "").trim();
+  const language = parseLanguageFilter(params?.get("lang"));
+  const rawShort = (params?.get("short") ?? "").trim().toLowerCase();
+  const includeShort = rawShort === "1" || rawShort === "true";
+  const page = parsePageParam(params?.get("page"));
+  const hasCommitted =
+    query.length >= 2 || (mode === "court" && courtName.length >= 2);
+  const criteria: SearchCriteria | null = hasCommitted
+    ? {
+        query,
+        forumLevel,
+        courtName,
+        documentType,
+        actSection,
+        language,
+        includeShort,
+        searchMode: mode,
+      }
+    : null;
+  const signature = JSON.stringify({
+    query,
+    mode,
+    forumLevel,
+    courtName,
+    documentType,
+    actSection,
+    language,
+    includeShort,
+    page,
+  });
+  return {
+    query,
+    mode,
+    forumLevel,
+    courtName,
+    documentType,
+    actSection,
+    language,
+    includeShort,
+    page,
+    criteria,
+    signature,
+  };
+}
+
+function buildResearchSearchHref(
+  criteria: SearchCriteria | null,
+  pageIndex: number,
+  extra?: { matter?: string | null; from?: string | null },
+): string {
+  const params = new URLSearchParams();
+  if (criteria) {
+    const trimmedQ = criteria.query.trim();
+    const trimmedCourt = criteria.courtName.trim();
+    const trimmedAct = criteria.actSection.trim();
+    if (trimmedQ) params.set("q", trimmedQ);
+    params.set("mode", criteria.searchMode);
+    if (criteria.forumLevel !== "any") params.set("forum", criteria.forumLevel);
+    if (trimmedCourt) params.set("court", trimmedCourt);
+    if (criteria.documentType !== "any") params.set("type", criteria.documentType);
+    if (trimmedAct && criteria.searchMode !== "act_section") {
+      params.set("act", trimmedAct);
+    }
+    if (criteria.language !== "en") params.set("lang", criteria.language);
+    if (criteria.includeShort) params.set("short", "1");
+    if (pageIndex > 0) params.set("page", String(pageIndex));
+  }
+  if (extra?.matter) params.set("matter", extra.matter);
+  if (extra?.from) params.set("from", extra.from);
+  const qs = params.toString();
+  return qs ? `/app/research?${qs}` : "/app/research";
+}
+
 function leftOutNote(criteria: SearchCriteria | null): string | null {
   if (!criteria) return null;
   const short = !criteria.includeShort;
@@ -1396,6 +1567,18 @@ function researchOutcomeCopy(
   };
 }
 
+// BUG-01 (2026-12-16): Indic/Devanagari structural OCR corruption and legacy
+// PDF ToUnicode font-swap signatures (mirrors backend retrieval.py).
+const INDIC_EMBEDDED_ASCII_ARTIFACT_RE =
+  /(?:[\u0900-\u097F\u0A80-\u0AFF][A-Za-z0-9&~^@#$%*=<>|\\][\u0900-\u097F\u0A80-\u0AFF])|(?:[\u0900-\u097F\u0A80-\u0AFF]{2,}[&~^@#$%*=<>|\\])/;
+const INDIC_LEADING_MATRA_RE =
+  /(?:^|[\s(\[{"'—–-])[\u093E-\u094C\u094E\u094F\u0ABE-\u0ACC]/;
+const DEVANAGARI_HALANT_MATRA_RE = /\u094D[\u093E-\u094C\u094E\u094F]/;
+const DEVANAGARI_DOUBLE_MATRA_RE =
+  /(?:[\u093F-\u094C][\u093E-\u094C])|(?:\u093E[\u093E-\u0944\u0946\u0949-\u094C])/;
+const DEVANAGARI_LEGACY_FONT_CORRUPTION_RE =
+  /(?:लदवाणी|न्यायलनणणय|लनणणय|अधिधनयम|धलिखलिखित|परकामय|अपीिकताण|लवकासक|लनमाणण|प्रलतवादी|प्रलहृया|लवरुद्ध|के\s+िे[िल]|ठरिवात|नयायालय|आलण|अपीि|न्यायािय|लियाणदी|संदभाणत|कायणपद्धती|लवलशष्ट|लविंबाने|लवभागीय|बाजूिा|मािकाने|शाक\s+बाचाबाची|बनमाम|हररयमाणमा|रमाज्य|आपरमाधधिक|इंजीमे|ायिनणय|जस्पी5|स्थानि[5&]|जाषामभा|जनुवाध्ति)/;
+
 /**
  * BUG-021 (Ram 2026-04-26) + BUG-026 (Ram 2026-04-27 reopen): detect
  * snippets where OCR has degraded to mojibake.
@@ -1416,11 +1599,21 @@ function researchOutcomeCopy(
  */
 export function isGarbledSnippet(text: string | null | undefined): boolean {
   if (!text) return false;
-  // BUG-03 (2026-12-15): PDF glyph-encoding `(cid:N)` tokens and stray Latin
-  // letters embedded inside Devanagari words (e.g. `निद(cid:12)ीप`, `अलिKकार`)
+  // BUG-03 (2026-12-15) + BUG-01 (2026-12-16): PDF glyph-encoding `(cid:N)`
+  // tokens, stray ASCII/digits/symbols inside Indic words, impossible matra
+  // or halant sequences, and legacy Devanagari ToUnicode font-swap glyphs
   // are unambiguous encoding corruption even in short titles or snippets.
   if (/\(cid:\s*\d+\)/i.test(text)) return true;
-  if (/[\u0900-\u097F][A-Za-z][\u0900-\u097F]/.test(text)) return true;
+  if (INDIC_EMBEDDED_ASCII_ARTIFACT_RE.test(text)) return true;
+  const normalized = text.normalize("NFC");
+  if (
+    INDIC_LEADING_MATRA_RE.test(normalized) ||
+    DEVANAGARI_HALANT_MATRA_RE.test(normalized) ||
+    DEVANAGARI_DOUBLE_MATRA_RE.test(normalized) ||
+    DEVANAGARI_LEGACY_FONT_CORRUPTION_RE.test(normalized)
+  ) {
+    return true;
+  }
   if (text.length < 40) return false;
   // v1: Replacement char (U+FFFD) is an unambiguous decoding failure.
   const replacementChars = (text.match(/\uFFFD/g) ?? []).length;
@@ -1524,18 +1717,20 @@ function isUnreadableAuthorityResult(result: AuthoritySearchResult): boolean {
 
 function AuthorityCard({
   result,
+  fromHref,
   saved,
   canAnnotate,
   onSave,
   saving,
 }: {
   result: AuthoritySearchResultWithSignal;
+  fromHref: string;
   saved: boolean;
   canAnnotate: boolean;
   onSave: () => void;
   saving: boolean;
 }) {
-  const viewerHref = authorityViewerHref(result.authority_document_id, "/app/research");
+  const viewerHref = authorityViewerHref(result.authority_document_id, fromHref);
   const treatmentHref = `${viewerHref}#citation-treatment`;
   const hasExternalSource = result.source_action?.state === "available";
   return (

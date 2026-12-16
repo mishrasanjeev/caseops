@@ -1148,6 +1148,7 @@ class MatterListFilters(BaseModel):
     forum_level: MatterForumLevelLiteral | None = None
     court_id: str | None = Field(default=None, max_length=36)
     status: MatterStatusInputLiteral | None = None
+    exclude_status: MatterStatusInputLiteral | None = None
     created_from: date | None = None
     created_to: date | None = None
     next_hearing_from: date | None = None
@@ -1162,7 +1163,7 @@ class MatterListFilters(BaseModel):
     # BUG-073: filter matters whose updated_at is older than `idle_days` days.
     idle_days: int | None = Field(default=None, ge=1, le=3650)
 
-    @field_validator("status", mode="before")
+    @field_validator("status", "exclude_status", mode="before")
     @classmethod
     def normalize_status(cls, value: object) -> object:
         return normalize_matter_status(value)

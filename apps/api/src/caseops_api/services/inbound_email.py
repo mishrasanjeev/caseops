@@ -460,7 +460,11 @@ def list_inbound_email_events(
         session.scalars(
             select(InboundEmailEvent)
             .where(*filters)
-            .order_by(InboundEmailEvent.updated_at.desc())
+            .order_by(
+                InboundEmailEvent.received_at.desc(),
+                InboundEmailEvent.created_at.desc(),
+                InboundEmailEvent.id.desc(),
+            )
             .limit(max(1, min(limit, 100)))
         )
     )

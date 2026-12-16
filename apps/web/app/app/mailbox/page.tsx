@@ -15,7 +15,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -224,8 +224,16 @@ function MailboxAttachmentPreviewPanel({
       ? loaded
       : null;
 
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (panelRef.current && typeof panelRef.current.scrollIntoView === "function") {
+      panelRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [messageId, attachmentKey]);
+
   return (
     <div
+      ref={panelRef}
       className="flex flex-col gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3.5"
       data-testid="mailbox-attachment-preview-panel"
     >
@@ -316,6 +324,7 @@ function MailboxAttachmentPreviewPanel({
               url={`/api/mailbox/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentKey)}/content`}
               file={activeContent.blob}
               filename={activeContent.fileName}
+              allowDownload={false}
             />
           </div>
         ) : previewKind === "docx" ? (

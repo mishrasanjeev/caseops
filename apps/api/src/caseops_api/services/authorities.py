@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import logging
 import re
 import unicodedata
@@ -101,6 +102,7 @@ from caseops_api.services.retrieval import (
     has_ocr_encoding_artifacts,
     is_low_quality_ocr_text,
     rank_candidates,
+    strip_ecourts_portal_urls,
 )
 from caseops_api.services.retrieval_normalisers import build_query_variants
 from caseops_api.services.session_context import SessionContext
@@ -182,6 +184,7 @@ class _AuthorityDocumentSnapshot:
     is_short: bool
     has_ocr_artifacts: bool
     grounding_chunks: tuple[tuple[str, int, str], ...]
+    citation_match_kind: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1863,7 +1866,7 @@ _DATE_STAMP_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 _PARTY_VS_SEPARATOR_RE = re.compile(
-    r"\s+(?:v\.?|vs\.?|versus|v/s|बनाम)\s+",
+    r"\s+(?:v\.?|vs\.?|versus|v/s|बनाम|विरुद्ध|विरूद्ध|वि\.)\s+",
     re.IGNORECASE,
 )
 _COURT_BENCH_BANNER_RE = re.compile(
@@ -1877,22 +1880,37 @@ _COURT_BENCH_BANNER_RE = re.compile(
     r"|(?:page\s*)?\d+(?:\s+of\s+\d+)?)\s*$",
     re.IGNORECASE,
 )
+_TRANSLATION_BANNER_TITLE_RE = re.compile(
+    r"(?:मराठी\s*(?:अनुवाद|अिुवाद|भाषांतर)|हिंदी\s*(?:अनुवाद|भाषांतर)|"
+    r"इंग्रजी(?:मध्ये|त)?\s*टंक|इंजीमे\s*टंक|न्याय(?:निर्णय|लनणणय|लिर्णय)ाच[ाे]\s*मराठी|"
+    r"ायिनणयाचे\s*मराठी|स्थानि[क5&]\s*जाषा|translated\s+judgment\s+in)",
+    re.IGNORECASE,
+)
 _CITATION_SENTENCE_LEAD_RE = re.compile(
     r"^\s*(?:Supreme\s+Court|High\s+Court|this\s+Court|the\s+Court|as\s+held"
     r"|held|relying\s+on|following|in\s+the\s+case\s+of|see\s+also|see|vide|"
-    r"referred\s+to|per|cf\.?)\s+(?:in\s+)?[A-Z]",
+    r"referred\s+to|per|cf\.?|already\s+been\s+concluded|concluded\s+by|"
+    r"decided\s+in|laid\s+down\s+in|observed\s+in)\b",
+    re.IGNORECASE,
+)
+_PROSE_CITATION_MID_RE = re.compile(
+    r"(?:\.\s+The\s+(?:Supreme|High)\s+Court\s+in\b"
+    r"|\.\s+This\s+Court\s+in\b"
+    r"|\b(?:concluded\s+by\s+the\s+)?(?:decision|judgment|judgement|ratio|law\s+laid\s+down)\s+in\b"
+    r"|,\s*(?:referred|followed|distinguished|relied\s+(?:on|upon)|cited|overruled|approved|explained|supra)\s*\.?\s*$)",
     re.IGNORECASE,
 )
 _TRUNCATED_CITATION_TITLE_RE = re.compile(
-    # Truncated or mismatched-bracket reporter citations such as
-    # "Indra Sawhney and Ors. v. Union of India and Ors. (1992] Supp. 3 SCC"
-    r"(?:\(\s*(?:19|20)\d{2}\s*\]|\[\s*(?:19|20)\d{2}\s*\))"
-    r"|(?:[\(\[]\s*(?:19|20)\d{2}\s*[\)\]]\s*(?:Supp\.?\s*)?\d*\s*"
-    r"(?:S\.?\s*C\.?\s*C\.?|A\.?\s*I\.?\s*R\.?|S\.?\s*C\.?\s*R\.?)\s*$)",
+    # Truncated or OCR-mangled reporter citations embedded inside a stored title,
+    # e.g. "Indra Sawhney v. Union of India & Ors., [19921 Supp. 3 SCC 210,"
+    # or "Indra Sawhney v. Union of India, [1992] Supp. 3 SCC 217, referred".
+    r"(?:\(\s*(?:19|20)\d{2}\s*\]|\[\s*(?:19|20)\d{2}\s*\)|\[\s*(?:19|20)\d{3}\s+)"
+    r"|(?:[\(\[]\s*(?:19|20)\d{2,3}\s*[\)\]]?\s*(?:Supp\.?\s*)?\d*\s*"
+    r"(?:S\.?\s*C\.?\s*C\.?|A\.?\s*I\.?\s*R\.?|S\.?\s*C\.?\s*R\.?)\b)",
     re.IGNORECASE,
 )
 _EMBEDDED_REPORTER_YEAR_RE = re.compile(
-    r"(?:[\(\[]\s*(?P<year1>(?:19|20)\d{2})\s*[\)\]]\s*(?:Supp\.?\s*)?\d*\s*"
+    r"(?:[\(\[]\s*(?P<year1>(?:19|20)\d{2})\d?\s*[\)\]]?\s*(?:Supp\.?\s*)?\d*\s*"
     r"(?:S\.?\s*C\.?\s*C\.?|A\.?\s*I\.?\s*R\.?|S\.?\s*C\.?\s*R\.?|Cr\.?\s*L\.?\s*J\.?|SCALE|JT)\b)"
     r"|(?:\bAIR\s+(?P<year2>(?:19|20)\d{2})\s+(?:SC|[A-Z]{2,5})\s+\d+\b)",
     re.IGNORECASE,
@@ -1914,11 +1932,11 @@ _BARE_PARTY_ROLE_RE = re.compile(
 )
 _CAPTION_LEADING_NOISE_RE = re.compile(
     r"^(?:https?://\S+\s+"
-    r"|IN\s+THE\s+(?:HIGH|SUPREME)\s+COURT(?:\s+OF\s+(?:JUDICATURE\s+AT\s+)?[A-Z][A-Za-z\s]{1,40}?)?(?:\s+BENCH\s+AT\s+[A-Z][A-Za-z]+)?(?:\n|\s{2,}|\.\s+|\s+(?=(?:C\.M\.A\.|W\.P\.|CRL|SLP|O\.S\.|S\.A\.|R\.F\.A\.|DATED|CORAM|BEFORE|Civil|Criminal)))"
-    r"|DATED\s*[:\-–—]\s*[\d./-]+\s*"
-    r"|(?:C\.M\.A\.|W\.P\.(?:\([A-Z]\))?|CRL\.?\s*[A-Z.]*|SLP(?:\([A-Z]\))?|O\.S\.A\.|S\.A\.|R\.F\.A\.|C\.R\.P\.|"
-    r"M\.A\.C\.M\.A\.|Civil\s+Appeal|Criminal\s+Appeal)\s*(?:No\.?|Nos\.?)?\s*"
-    r"[\d/,-]+(?:\s+of\s+\d{4})?\s*[,:-]?\s*"
+    r"|IN\s+THE\s+(?:HIGH|SUPREME)\s+COURT(?:\s+OF\s+(?:JUDICATURE\s+AT\s+)?[A-Z][A-Za-z\s]{1,40}?)?(?:\s+BENCH\s+AT\s+[A-Z][A-Za-z]+)?(?:\n|\s{2,}|\.\s+|\s+(?=(?:C\.M\.A\.|W\.P\.|CRL|SLP|O\.S\.|S\.A\.|R\.F\.A\.|DATED|CORAM|BEFORE|Civil|Criminal|Second\s+Appeal)))"
+    r"|DATED\s*[:\-–—]*\s*[\d./-]+\s*"
+    r"|(?:C\.M\.A\.|C\.M\.P\.|W\.P\.(?:\([A-Z]\))?|CRL\.?\s*[A-Z.]*|SLP(?:\([A-Z]\))?|O\.S\.A\.|S\.A\.|R\.F\.A\.|C\.R\.P\.|"
+    r"M\.A\.C\.M\.A\.|Civil\s+Appeal|Criminal\s+Appeal|Second\s+Appeal|M\.P\.|MP)\s*(?:No\.?|Nos\.?)?\s*"
+    r"[\d/,-]+(?:\s+of\s+\d{4})?\s*(?:and\s+)?[,:-]?\s*"
     r"|Between\s*[:\-]?\s*)+",
     re.IGNORECASE,
 )
@@ -1926,7 +1944,7 @@ _CAPTION_TRAILING_NOISE_RE = re.compile(
     r"(?:,\s*(?:C\.M\.A\.|W\.P\.|CRL\.?\s*[A-Z.]*|SLP|O\.S\.A\.|S\.A\.|R\.F\.A\.|"
     r"C\.R\.P\.|M\.A\.C\.M\.A\.|Civil\s+Appeal|Criminal\s+Appeal)\s*(?:No\.?|Nos\.?)?\s*"
     r"[\d/,-]+(?:\s+of\s+\d{4})?.*$"
-    r"|\s*\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)s?.*$"
+    r"|\s*\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant)s?(?:/(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant)s?)?.*$"
     r"|\s*[-–—]\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)s?\s*$)",
     re.IGNORECASE,
 )
@@ -1940,11 +1958,114 @@ _INLINE_CAPTION_RE = re.compile(
     r"(?<!\bSmt)(?<!\bSt)(?<!\bNo)(?<!\bOrs)(?<!\bAnr)(?<!\b[A-Z])\.\s+[A-Z]|$))",
 )
 _DOCKET_FALLBACK_RE = re.compile(
-    r"\b(?:C\.M\.A\.|W\.P\.\([A-Z]\)|W\.P\.|CRL\.?\s*(?:M\.C\.|A\.|O\.P\.|REV\.|P\.)|"
-    r"SLP\([A-Z]\)|Civil\s+Appeal|Criminal\s+Appeal|O\.S\.A\.|S\.A\.|R\.F\.A\.|C\.R\.P\.|"
+    r"(?:C\.M\.A\.|W\.P\.\([A-Z]+\)|W\.P\.|CRL\.?\s*(?:M\.C\.|A\.|O\.P\.|REV\.?\s*P\.?|P\.)|"
+    r"SLP\([A-Z]+\)|Civil\s+Appeal|Criminal\s+Appeal|Second\s+Appeal|O\.S\.A\.|S\.A\.|R\.F\.A\.|C\.R\.P\.|"
     r"M\.A\.C\.M\.A\.|ARB\.P\.)\s*(?:No\.?|Nos\.?)?\s*[0-9]+(?:\s*(?:of|/|-)\s*(?:19|20)\d{2})",
     re.IGNORECASE,
 )
+_SQUASHED_HC_HEADER_SPLIT_RE = re.compile(
+    r"(?=(?:IN\s+THE\s+HIGH\s+COURT|DATED\s*[:\-]?\s*\d|CORAM\b|THE\s+HONOURABLE\b|"
+    r"THE\s+HON'BLE\b|PRAYER\s*:|J\s+U\s+D\s+G\s+M\s+E\s+N\s+T|JUDGMENT\b|O\s+R\s+D\s+E\s+R|"
+    r"Civil\s+Miscellaneous\s+Appeal\s+filed\b|Writ\s+Petition\s+filed\b|Second\s+Appeal\s+No\.?|"
+    r"C\.M\.A\.|C\.M\.P\.|W\.P\.|C\.R\.P\.|O\.S\.A\.|S\.A\.|R\.F\.A\.|M\.P\.\s*No\.?|MP\s+NO\.?))",
+    re.IGNORECASE,
+)
+_SQUASHED_HC_VERSUS_RE = re.compile(
+    r"(?:(?:\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant)s?"
+    r"(?:\s*/\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant)s?)?)"
+    r"|(?<=[a-z]))\s*(?:Versus|Vs\.?|vs\.?)\s*(?=[A-Z0-9])",
+)
+_HC_PARTY_REPRESENTATIVE_TAIL_RE = re.compile(
+    r"(?:,\s*(?:rep(?:resented)?\.?\s+by\b|through\s+its\b|S/o\.?|D/o\.?|W/o\.?|"
+    r"residing\s+at\b|having\s+its\b|Pallavan\s+Salai\b).*$"
+    r"|(?:\bS/o\.?|\bD/o\.?|\bW/o\.?).*$"
+    r"|\.{2,}.*$)",
+    re.IGNORECASE,
+)
+
+
+def _clean_hc_party_segment(raw: str) -> str:
+    """Clean one squashed High Court party line into a readable party name."""
+    text = " ".join((raw or "").split()).strip()
+    if not text:
+        return ""
+    text = _CAPTION_LEADING_NOISE_RE.sub("", text).strip(" ,;:-.")
+    text = re.sub(
+        r"^(?:and\s+)?(?:C\.M\.P\.|M\.P\.|MP|I\.A\.|W\.M\.P\.)\s*(?:No\.?|Nos\.?)?\s*"
+        r"[\d/,-]+(?:\s+of\s+\d{4})?\s*",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    ).strip()
+    text = re.sub(r"^\d+\.\s*", "", text).strip()
+    text = _HC_PARTY_REPRESENTATIVE_TAIL_RE.sub("", text).strip(" ,;:-.")
+    text = _CAPTION_TRAILING_NOISE_RE.sub("", text).strip(" ,;:-.")
+    # Insert space in squashed CamelCase / punctuation joins (e.g. "CorporationChennai").
+    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)
+    text = re.sub(r",(?=[A-Za-z])", ", ", text)
+    text = re.sub(r"(?<=[A-Z])\.(?=[A-Z][a-z])", ". ", text)
+    text = " ".join(text.split()).strip(" ,;:-")
+    # Drop trailing city/district fragment after a corporate suffix like "Limited, Chennai".
+    text = re.sub(
+        r"(\b(?:Limited|Ltd\.?|Corporation|Corp\.?))\s*,\s*.*$",
+        r"\1",
+        text,
+        flags=re.IGNORECASE,
+    )
+    return text.strip(" ,;:-")
+
+
+def _extract_squashed_hc_caption(opening_text: str) -> str | None:
+    """Extract 'Party A v. Party B' from squashed High Court PDF headers (e.g., Madras HC)."""
+    sample = strip_ecourts_portal_urls(opening_text[:3000])
+    if not sample:
+        return None
+    # Split glued "Appellant/RespondentVersusPartyB" and "Appellant/RespondentvsPartyB".
+    normalized = _SQUASHED_HC_VERSUS_RE.sub("\nVersus\n", sample)
+    normalized = re.sub(
+        r"(\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)s?(?:/(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)s?)?)\s*(?:Versus|Vs\.?|vs\.?)\s*",
+        r"\1\nVersus\n",
+        normalized,
+        flags=re.IGNORECASE,
+    )
+    # Also split right after "C.M.P. No.1118 of 2016" when glued directly to party name.
+    normalized = re.sub(
+        r"((?:C\.M\.A\.|C\.M\.P\.|W\.P\.|M\.P\.|MP|Second\s+Appeal|S\.A\.|O\.S\.A\.|C\.R\.P\.)"
+        r"\s*(?:No\.?|Nos\.?)?\s*[\d/,-]+\s*(?:of|/)\s*(?:19|20)\d{2})\s*(?:and\s*)?(?=[A-Z0-9])",
+        r"\1\n",
+        normalized,
+        flags=re.IGNORECASE,
+    )
+    normalized = _SQUASHED_HC_HEADER_SPLIT_RE.sub("\n", normalized)
+    lines = [line.strip() for line in normalized.splitlines() if line.strip()]
+    for idx, line in enumerate(lines[:50]):
+        if re.fullmatch(r"(?:v\.?|vs\.?|versus|v/s)", line, re.IGNORECASE):
+            if idx == 0 or idx + 1 >= len(lines):
+                continue
+            # Walk back over bare role lines to find the actual appellant/petitioner line.
+            left_idx = idx - 1
+            while left_idx > 0 and _BARE_PARTY_ROLE_RE.match(
+                _CAPTION_TRAILING_NOISE_RE.sub("", lines[left_idx]).strip(" .:-")
+            ):
+                left_idx -= 1
+            left_raw = lines[left_idx]
+            right_raw = lines[idx + 1]
+            left = _clean_hc_party_segment(left_raw)
+            right = _clean_hc_party_segment(right_raw)
+            if (
+                len(left) >= 3
+                and len(right) >= 3
+                and not _URL_TITLE_RE.search(left)
+                and not _URL_TITLE_RE.search(right)
+                and not _COURT_BENCH_BANNER_RE.match(left)
+                and not _COURT_BENCH_BANNER_RE.match(right)
+                and not has_cid_encoding_artifacts(left)
+                and not has_cid_encoding_artifacts(right)
+            ):
+                candidate = f"{left} v. {right}"[:200].strip()
+                if not is_broken_or_nondescriptive_title(candidate):
+                    return candidate
+    return None
 
 
 def _looks_like_citation_sentence_title(title: str | None) -> bool:
@@ -1952,9 +2073,22 @@ def _looks_like_citation_sentence_title(title: str | None) -> bool:
     stripped = (title or "").strip()
     if not stripped:
         return False
+    # A real cause title never starts with a lowercase English prose sentence
+    # (e.g. "already been concluded by the decision in Bachan Singh v. State of Punjab,").
+    if stripped[0].islower() and stripped[0].isascii():
+        return True
+    # Trailing comma or body citation marker on a v. title (e.g. "... , [19921 Supp. 3 SCC 210,").
+    if stripped.endswith(",") and _PARTY_VS_SEPARATOR_RE.search(stripped):
+        return True
     if _CITATION_SENTENCE_LEAD_RE.search(stripped):
         return True
+    if _PROSE_CITATION_MID_RE.search(stripped):
+        return True
     if _TRUNCATED_CITATION_TITLE_RE.search(stripped):
+        return True
+    # Any reporter citation embedded alongside "v." inside a title is a cited
+    # precedent string, not a clean own cause title.
+    if _PARTY_VS_SEPARATOR_RE.search(stripped) and _EMBEDDED_REPORTER_YEAR_RE.search(stripped):
         return True
     if re.match(r"^in\s+(?!re\b|the\s+matter\b)[A-Z]", stripped, re.IGNORECASE) and (
         _PARTY_VS_SEPARATOR_RE.search(stripped) or _EMBEDDED_REPORTER_YEAR_RE.search(stripped)
@@ -1982,17 +2116,33 @@ def _title_is_precedent_citation_for_doc(document: object) -> bool:
             # is citing an earlier precedent, not naming itself.
             if decision_date.year - int(rep_year_str) >= 2:
                 return True
+    # Cross-check against an explicit cause title at the very start of summary
+    # (e.g. Indra Sawhney stored as title while summary begins with
+    # "G.S.I.C. KARMACHARI UNION AND ORS. v. GUJARAT SMALL INDUSTRIES...").
+    summary = getattr(document, "summary", None) or ""
+    if summary and _PARTY_VS_SEPARATOR_RE.search(raw_title):
+        summary_caption = _extract_case_caption_from_text(summary[:320])
+        if summary_caption and _PARTY_VS_SEPARATOR_RE.search(summary_caption):
+            summary_parties = [
+                _strip_party_boilerplate(side)
+                for side in _PARTY_VS_SEPARATOR_RE.split(summary_caption)
+                if side.strip()
+            ]
+            if summary_parties and _title_contradicts_parties(raw_title, summary_parties):
+                return True
     return False
 
 
 def is_broken_or_nondescriptive_title(title: str | None) -> bool:
-    """True when a stored title is a URL, date stamp, bench banner, citation sentence, or blank."""
+    """True when a stored title is a URL, date, bench/translation banner, citation, or blank."""
     stripped = " ".join((title or "").split()).strip()
     if len(stripped) < 5:
         return True
     if _URL_TITLE_RE.search(stripped):
         return True
     if _DATE_STAMP_TITLE_RE.match(stripped):
+        return True
+    if _TRANSLATION_BANNER_TITLE_RE.search(stripped):
         return True
     if _looks_like_citation_sentence_title(stripped):
         return True
@@ -2043,15 +2193,17 @@ def _extract_case_caption_from_text(opening_text: str | None) -> str | None:
     """Best-effort extraction of ``Party A v. Party B`` from opening judgment text."""
     if not opening_text:
         return None
-    sample = opening_text[:3000]
+    sample = strip_ecourts_portal_urls(opening_text[:3500])
 
-    # 1. Multi-line Indian court cause title ("<Appellant>\nVs.\n<Respondent>").
+    # 1. Multi-line Indian court cause title ("<Appellant>\nVs.\n<Respondent>" or Marathi/Hindi).
     lines = [line.strip() for line in sample.splitlines() if line.strip()]
     for idx, line in enumerate(lines[:40]):
-        if re.fullmatch(r"(?:v\.?|vs\.?|versus|v/s)", line, re.IGNORECASE):
+        if re.fullmatch(r"(?:v\.?|vs\.?|versus|v/s|बनाम|विरुद्ध|विरूद्ध)", line, re.IGNORECASE):
             if idx > 0 and idx + 1 < len(lines):
                 left_raw = lines[idx - 1]
                 right_raw = lines[idx + 1]
+                if _TRANSLATION_BANNER_TITLE_RE.search(left_raw):
+                    continue
                 left = _CAPTION_TRAILING_NOISE_RE.sub("", left_raw).strip(" ,;:-.")
                 left = _CAPTION_LEADING_NOISE_RE.sub("", left).strip(" ,;:-.")
                 right = _CAPTION_TRAILING_NOISE_RE.sub("", right_raw).strip(" ,;:-")
@@ -2064,11 +2216,17 @@ def _extract_case_caption_from_text(opening_text: str | None) -> str | None:
                     and not has_cid_encoding_artifacts(left)
                     and not has_cid_encoding_artifacts(right)
                 ):
-                    candidate = f"{left} v. {right}"[:200].strip()
+                    sep = line if line in {"बनाम", "विरुद्ध", "विरूद्ध"} else "v."
+                    candidate = f"{left} {sep} {right}"[:200].strip()
                     if not is_broken_or_nondescriptive_title(candidate):
                         return candidate
 
-    # 2. Inline "Party A v. Party B" in opening lines or summary text.
+    # 2. Squashed High Court headers where lines lack newlines/spaces (e.g. Madras HC PDFs).
+    squashed_caption = _extract_squashed_hc_caption(sample)
+    if squashed_caption:
+        return squashed_caption
+
+    # 3. Inline "Party A v. Party B" in opening lines or summary text.
     cleaned_sample = _CAPTION_LEADING_NOISE_RE.sub("", sample.strip())
     for line in cleaned_sample.splitlines()[:30]:
         line_clean = _CAPTION_LEADING_NOISE_RE.sub("", line.strip())
@@ -2132,21 +2290,22 @@ def resolve_display_title(
     """Return ``(display_title, raw_title_was_broken)`` for search and viewer surfaces.
 
     Preserves clean titles verbatim. Replaces URLs, date/stamp headers,
-    court/bench banners, precedent citation-sentence titles, and (when a clean
-    caption exists) CID-corrupted titles using deterministic priority:
+    court/bench/translation banners, precedent citation-sentence titles, and
+    (when a clean caption exists) OCR/CID-corrupted titles using deterministic
+    priority:
       1. Cleaned ``parties_json`` (``Party A v. Party B``)
       2. Extracted ``Party A v. Party B`` from ``opening_text`` / ``summary``
       3. Meaningful metadata fallback (``<case_ref> — <court_name> (<year>)``)
     """
     raw_title = " ".join((getattr(document, "title", None) or "").split()).strip()
-    raw_has_cid = has_cid_encoding_artifacts(raw_title)
+    raw_has_ocr = has_cid_encoding_artifacts(raw_title) or has_ocr_encoding_artifacts(raw_title)
     clean_parties = _clean_party_names(getattr(document, "parties_json", None))
     raw_broken = (
         is_broken_or_nondescriptive_title(raw_title)
         or _title_is_precedent_citation_for_doc(document)
     )
 
-    if not raw_broken and not raw_has_cid:
+    if not raw_broken and not raw_has_ocr:
         return raw_title, False
 
     # Priority 1: clean parties_json.
@@ -2177,11 +2336,12 @@ def resolve_display_title(
             cleaned_ref
             and not _URL_TITLE_RE.search(cleaned_ref)
             and not has_cid_encoding_artifacts(cleaned_ref)
+            and not has_ocr_encoding_artifacts(cleaned_ref)
         ):
             clean_ref = cleaned_ref
             break
     if clean_ref is None and text_source:
-        docket_match = _DOCKET_FALLBACK_RE.search(text_source[:2000])
+        docket_match = _DOCKET_FALLBACK_RE.search(strip_ecourts_portal_urls(text_source)[:2500])
         if docket_match:
             clean_ref = " ".join(docket_match.group(0).split())
 
@@ -2192,8 +2352,8 @@ def resolve_display_title(
             return f"{clean_ref} — {court_name}"[:220], True
         return clean_ref[:220], True
 
-    if raw_has_cid:
-        # Preserve CID title when no cleaner caption or reference exists so
+    if raw_has_ocr and not raw_broken:
+        # Preserve OCR/CID title when no cleaner caption or reference exists so
         # artifact detection and readability warnings stay truthful.
         return raw_title, True
 
@@ -2500,6 +2660,123 @@ class _ParsedCitation:
     sql_patterns: tuple[str, ...]
     boundary_regexes: tuple[re.Pattern[str], ...]
     reporter_kind: str | None = None
+    citation_year: int | None = None
+    cited_court_scope: str | None = None
+    docket_type_key: str | None = None
+
+
+_DOCKET_TYPE_VARIANTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "crlmc": (
+        r"(?:CRL\.?\s*M\.?\s*C\.?|Criminal\s+Misc(?:ellaneous)?\.?\s*(?:Case|Main)?)",
+        ("CRL.M.C.", "Crl. M.C.", "Crl.M.C."),
+    ),
+    "wpcrl": (
+        r"(?:W\.?\s*P\.?\s*\(\s*CRL\.?\s*\)|Writ\s+Petition\s*\(\s*Criminal\s*\))",
+        ("W.P.(CRL)", "W.P.(Crl.)", "W.P. (CRL)"),
+    ),
+    "wpc": (
+        r"(?:W\.?\s*P\.?\s*\(\s*C(?:ivil)?\.?\s*\)|Writ\s+Petition\s*\(\s*Civil\s*\))",
+        ("W.P.(C)", "W.P. (C)"),
+    ),
+    "crla": (
+        r"(?:CRL\.?\s*A\.?|Criminal\s+Appeal)",
+        ("CRL.A.", "Crl. A.", "Criminal Appeal"),
+    ),
+    "crlrevp": (
+        r"(?:CRL\.?\s*REV\.?\s*P\.?|Criminal\s+Revision\s+Petition)",
+        ("CRL.REV.P.", "Crl.Rev.P.", "Crl. Rev. P."),
+    ),
+    "crlop": (
+        r"(?:CRL\.?\s*O\.?\s*P\.?|Criminal\s+Original\s+Petition)",
+        ("CRL.O.P.", "Crl.O.P."),
+    ),
+    "cma": (
+        r"(?:C\.?\s*M\.?\s*A\.?|Civil\s+Misc(?:ellaneous)?\.?\s*Appeal)",
+        ("C.M.A.", "CMA"),
+    ),
+    "ca": (
+        r"(?:C\.?\s*A\.?|Civil\s+Appeal)",
+        ("C.A.", "Civil Appeal"),
+    ),
+    "slpc": (
+        r"(?:S\.?\s*L\.?\s*P\.?\s*\(\s*C(?:ivil)?\.?\s*\)|Special\s+Leave\s+Petition\s*\(\s*Civil\s*\))",
+        ("SLP(C)", "SLP (C)"),
+    ),
+    "slpcrl": (
+        r"(?:S\.?\s*L\.?\s*P\.?\s*\(\s*CRL\.?\s*\)|Special\s+Leave\s+Petition\s*\(\s*Criminal\s*\))",
+        ("SLP(Crl.)", "SLP(CRL)", "SLP (Crl.)"),
+    ),
+    "cscomm": (
+        r"(?:C\.?\s*S\.?\s*\(\s*COMM\.?\s*\))",
+        ("CS(COMM)", "CS (COMM)"),
+    ),
+    "arbp": (
+        r"(?:ARB\.?\s*P\.?|Arbitration\s+Petition)",
+        ("ARB.P.", "Arb.P."),
+    ),
+    "osa": (
+        r"(?:O\.?\s*S\.?\s*A\.?)",
+        ("O.S.A.", "OSA"),
+    ),
+    "crp": (
+        r"(?:C\.?\s*R\.?\s*P\.?|Civil\s+Revision\s+Petition)",
+        ("C.R.P.", "CRP"),
+    ),
+    "rfa": (
+        r"(?:R\.?\s*F\.?\s*A\.?|Regular\s+First\s+Appeal)",
+        ("R.F.A.", "RFA"),
+    ),
+    "sa": (
+        r"(?:S\.?\s*A\.?|Second\s+Appeal)",
+        ("S.A.", "Second Appeal"),
+    ),
+    "bailappln": (
+        r"(?:BAIL\s+APPLN\.?|Bail\s+Application)",
+        ("BAIL APPLN.", "Bail Appln."),
+    ),
+}
+
+
+def _canonicalize_docket_prefix(prefix: str) -> str:
+    """Canonicalize a case-type prefix while stripping filler words ('No.', 'Nos.')."""
+    cleaned = re.sub(r"\b(?:no|nos|case)\b\.?", " ", prefix or "", flags=re.IGNORECASE)
+    compact = re.sub(r"[^a-z]", "", cleaned.lower())
+    aliases = {
+        "criminalmisccase": "crlmc",
+        "criminalmisc": "crlmc",
+        "criminalmiscmain": "crlmc",
+        "writpetitioncriminal": "wpcrl",
+        "writpetitioncrl": "wpcrl",
+        "writpetitioncivil": "wpc",
+        "writpetitionc": "wpc",
+        "criminalappeal": "crla",
+        "criminalrevisionpetition": "crlrevp",
+        "criminaloriginalpetition": "crlop",
+        "civilmiscappeal": "cma",
+        "civilmiscellaneousappeal": "cma",
+        "civilappeal": "ca",
+        "specialleavepetitioncivil": "slpc",
+        "specialleavepetitionc": "slpc",
+        "specialleavepetitioncriminal": "slpcrl",
+        "specialleavepetitioncrl": "slpcrl",
+        "arbitrationpetition": "arbp",
+        "civilrevisionpetition": "crp",
+        "regularfirstappeal": "rfa",
+        "secondappeal": "sa",
+        "bailapplication": "bailappln",
+    }
+    return aliases.get(compact, compact)
+
+
+def _docket_prefix_regex(prefix_raw: str, prefix_key: str) -> str:
+    """Build a strict case-type prefix regex that rejects different case types."""
+    if prefix_key in _DOCKET_TYPE_VARIANTS:
+        return _DOCKET_TYPE_VARIANTS[prefix_key][0]
+    cleaned = re.sub(r"\b(?:no|nos)\b\.?", " ", prefix_raw or "", flags=re.IGNORECASE)
+    parts = [tok for tok in re.findall(r"[A-Za-z]+", cleaned) if tok]
+    if not parts:
+        return ""
+    return r"[\s.\(\)/\-]*".join(re.escape(part) for part in parts)
 
 
 def _parse_citation_query(query: str) -> _ParsedCitation:
@@ -2573,6 +2850,8 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             sql_patterns=tuple(patterns),
             boundary_regexes=tuple(boundary_regexes),
             reporter_kind="air",
+            citation_year=int(year),
+            cited_court_scope="supreme_court" if court_clean == "SC" else None,
         )
 
     scc_online_m = _SCC_ONLINE_RE.match(raw)
@@ -2604,6 +2883,8 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             sql_patterns=tuple(patterns),
             boundary_regexes=tuple(boundary_regexes),
             reporter_kind="scc_online",
+            citation_year=int(year),
+            cited_court_scope="supreme_court" if court == "SC" else None,
         )
 
     scc_m = _SCC_RE.match(raw)
@@ -2640,6 +2921,8 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             sql_patterns=tuple(patterns),
             boundary_regexes=tuple(boundary_regexes),
             reporter_kind="scc",
+            citation_year=int(year),
+            cited_court_scope="supreme_court",
         )
 
     scr_m = _SCR_RE.match(raw)
@@ -2670,6 +2953,8 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             sql_patterns=tuple(patterns),
             boundary_regexes=tuple(boundary_regexes),
             reporter_kind="scr",
+            citation_year=int(year),
+            cited_court_scope="supreme_court",
         )
 
     insc_m = _INSC_RE.match(raw)
@@ -2692,6 +2977,8 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             sql_patterns=tuple(patterns),
             boundary_regexes=tuple(boundary_regexes),
             reporter_kind="insc",
+            citation_year=int(year),
+            cited_court_scope="supreme_court",
         )
 
     manu_m = _MANU_RE.match(raw)
@@ -2714,6 +3001,8 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             sql_patterns=tuple(patterns),
             boundary_regexes=tuple(boundary_regexes),
             reporter_kind="manu",
+            citation_year=int(year),
+            cited_court_scope="supreme_court" if court == "SC" else None,
         )
 
     hc_neutral_m = _HC_NEUTRAL_RE.match(raw)
@@ -2741,6 +3030,8 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
                 sql_patterns=tuple(patterns),
                 boundary_regexes=tuple(boundary_regexes),
                 reporter_kind="neutral",
+                citation_year=int(year),
+                cited_court_scope="supreme_court" if court in {"SC", "INSC"} else None,
             )
 
     other_m = _OTHER_REPORTER_RE.match(raw)
@@ -2792,6 +3083,7 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             sql_patterns=tuple(patterns),
             boundary_regexes=tuple(boundary_regexes),
             reporter_kind=rep_clean.lower(),
+            citation_year=int(year),
         )
 
     if _DOCKET_CIT_RE.search(raw):
@@ -2800,17 +3092,46 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             raw,
             re.IGNORECASE,
         )
+        prefix_key: str | None = None
+        citation_year: int | None = None
         if docket_num_year:
             num, year = docket_num_year.group(1), docket_num_year.group(2)
+            citation_year = int(year)
+            prefix_raw = raw[: docket_num_year.start()].strip(" ,:-")
+            prefix_key = _canonicalize_docket_prefix(prefix_raw) or None
+            if prefix_key:
+                _add_ref(f"docket:{prefix_key}:{num.lower()}:{year}")
+                prefix_rx = _docket_prefix_regex(prefix_raw, prefix_key)
+                if prefix_key in _DOCKET_TYPE_VARIANTS:
+                    for variant_prefix in _DOCKET_TYPE_VARIANTS[prefix_key][1]:
+                        _add_pat(f"{variant_prefix} {num}/{year}")
+                        _add_pat(f"{variant_prefix} No. {num} of {year}")
+                # Strict docket regex: requires the COMPLETE case type + number + year
+                # (e.g. CRL.M.C. 1272/2017 strictly excludes W.P.(CRL) 1272/2017).
+                boundary_regexes.append(
+                    re.compile(
+                        rf"(?<![A-Za-z0-9]){prefix_rx}[\s.)\-]*"
+                        rf"(?:(?:No\.?|Nos\.?)\s*)?"
+                        rf"{re.escape(num)}\s*(?:/|-|\bof\b)\s*{year}(?![0-9])",
+                        re.IGNORECASE,
+                    )
+                )
+            else:
+                _add_pat(f"{num}/{year}")
+                _add_pat(f"{num} of {year}")
+                _add_pat(f"{num}-{year}")
+                boundary_regexes.append(
+                    re.compile(
+                        rf"(?<![0-9]){re.escape(num)}\s*(?:/|-|\bof\b)\s*{year}(?![0-9])",
+                        re.IGNORECASE,
+                    )
+                )
+            # Keep number/year SQL prefilter AFTER prefix-specific patterns so
+            # punctuation variations ("Crl. M.C. No. 1272 of 2017") still reach
+            # the strict Python prefix+number+year boundary check above.
             _add_pat(f"{num}/{year}")
             _add_pat(f"{num} of {year}")
             _add_pat(f"{num}-{year}")
-            boundary_regexes.append(
-                re.compile(
-                    rf"(?<![0-9]){re.escape(num)}\s*(?:/|-|\bof\b)\s*{year}(?![0-9])",
-                    re.IGNORECASE,
-                )
-            )
         return _ParsedCitation(
             raw=raw,
             is_valid=True,
@@ -2818,6 +3139,8 @@ def _parse_citation_query(query: str) -> _ParsedCitation:
             sql_patterns=tuple(patterns),
             boundary_regexes=tuple(boundary_regexes),
             reporter_kind="docket",
+            citation_year=citation_year,
+            docket_type_key=prefix_key,
         )
 
     return _ParsedCitation(
@@ -2889,14 +3212,64 @@ def _lookup_citation_graph_document_ids(
     return matched
 
 
-def _document_matches_parsed_citation(
+_OWN_OPENING_REPORTER_YEAR_RE = re.compile(
+    r"^\s*[\(\[]\s*(?P<year>(?:18|19|20)\d{2})\s*[\)\]]\s*(?:Supp\.?\s*)?\d*\s*"
+    r"(?:S\.?\s*C\.?\s*R\.?|S\.?\s*C\.?\s*C\.?|A\.?\s*I\.?\s*R\.?)\b",
+    re.IGNORECASE,
+)
+
+
+def _citation_graph_candidate_is_plausible(
+    document: AuthorityDocument,
+    parsed: _ParsedCitation,
+) -> bool:
+    """Verify a citation-graph target matches the cited year and court (BUG-04).
+
+    Guards against historical mis-resolved ``authority_citations`` rows that
+    pointed a 1973 citation (e.g. ``AIR 1973 SC 1461`` or ``(1973) 4 SCC 225``)
+    to a citing 2012/2015 judgment (e.g. ``[2012] 7 S.C.R. 359``).
+    """
+    if parsed.cited_court_scope == "supreme_court":
+        court_lower = (document.court_name or "").lower()
+        forum_val = str(getattr(document.forum_level, "value", document.forum_level) or "").lower()
+        if "supreme court" not in court_lower and forum_val != "supreme_court":
+            return False
+
+    if parsed.citation_year is not None:
+        # A judgment cannot be reported in a reporter year earlier than its
+        # decision date (allow +1 year margin for calendar/report boundary).
+        if isinstance(document.decision_date, date):
+            if document.decision_date.year > parsed.citation_year + 1:
+                return False
+            if (
+                parsed.reporter_kind != "docket"
+                and parsed.citation_year - document.decision_date.year > 5
+            ):
+                return False
+        # If the document's own opening line prints a reporter citation from a
+        # materially different year (e.g. "[2012] 7 S.C.R. 359" for a 1973 query),
+        # reject the mis-resolved graph target.
+        summary_head = (document.summary or "").strip()[:120]
+        own_rep = _OWN_OPENING_REPORTER_YEAR_RE.match(summary_head)
+        if own_rep:
+            own_year = int(own_rep.group("year"))
+            if abs(own_year - parsed.citation_year) > 2:
+                return False
+    return True
+
+
+def _classify_parsed_citation_match(
     document: AuthorityDocument,
     parsed: _ParsedCitation,
     citation_graph_ids: set[str],
-) -> bool:
-    """Verify exact citation boundary match (or resolved citation-graph hit)."""
-    if document.id in citation_graph_ids:
-        return True
+) -> str | None:
+    """Return honest citation match kind or ``None`` if the document does not match.
+
+    Match kinds:
+      - ``"exact_case_number"``: complete case-type + number + year match in own metadata
+      - ``"exact_citation_metadata"``: complete reporter/neutral citation in own metadata
+      - ``"parallel_citation_resolution"``: year- and court-verified citation-graph target
+    """
     metadata_fields = [
         document.case_reference or "",
         document.neutral_citation or "",
@@ -2905,25 +3278,63 @@ def _document_matches_parsed_citation(
     # Also check title only when it is NOT a body precedent-citation sentence.
     if document.title and not _title_is_precedent_citation_for_doc(document):
         metadata_fields.append(document.title)
+    # Include the document's own opening citation masthead (first ~80 chars of summary
+    # before any body citations, e.g. "[2012] 7 S.C.R. 359" or "2024 INSC 123")
+    # when checking reporter/neutral citations.
+    if parsed.reporter_kind != "docket" and document.summary:
+        masthead = document.summary.strip()[:80]
+        if masthead and not _looks_like_citation_sentence_title(masthead):
+            metadata_fields.append(masthead)
+
     joined = " | ".join(part for part in metadata_fields if part)
-    if not joined:
-        return False
-    if parsed.boundary_regexes:
-        if any(rx.search(joined) is not None for rx in parsed.boundary_regexes):
-            return True
-    norm_query = _normalize_case_reference(parsed.raw)
-    if norm_query:
-        for field_val in metadata_fields:
-            if not field_val:
-                continue
-            norm_field = _normalize_case_reference(field_val)
-            if norm_query == norm_field:
-                return True
-            if parsed.reporter_kind == "docket" and norm_query in norm_field:
-                # Ensure digits don't partially extend (e.g. 138/2024 vs 1380/2024).
-                if not parsed.boundary_regexes:
-                    return True
-    return False
+    own_match = False
+    if joined:
+        if parsed.boundary_regexes:
+            if any(rx.search(joined) is not None for rx in parsed.boundary_regexes):
+                own_match = True
+        if not own_match:
+            norm_query = _normalize_case_reference(parsed.raw)
+            if norm_query:
+                for field_val in metadata_fields:
+                    if not field_val:
+                        continue
+                    norm_field = _normalize_case_reference(field_val)
+                    if norm_query == norm_field:
+                        own_match = True
+                        break
+                    if (
+                        parsed.reporter_kind == "docket"
+                        and not parsed.boundary_regexes
+                        and norm_query in norm_field
+                    ):
+                        own_match = True
+                        break
+
+    if own_match:
+        return (
+            "exact_case_number"
+            if parsed.reporter_kind == "docket"
+            else "exact_citation_metadata"
+        )
+
+    if document.id in citation_graph_ids and _citation_graph_candidate_is_plausible(
+        document, parsed
+    ):
+        return (
+            "exact_case_number"
+            if parsed.reporter_kind == "docket"
+            else "parallel_citation_resolution"
+        )
+    return None
+
+
+def _document_matches_parsed_citation(
+    document: AuthorityDocument,
+    parsed: _ParsedCitation,
+    citation_graph_ids: set[str],
+) -> bool:
+    """Verify exact citation boundary match (or year/court-verified citation-graph hit)."""
+    return _classify_parsed_citation_match(document, parsed, citation_graph_ids) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -2953,8 +3364,7 @@ def _document_party_segments(document: AuthorityDocument) -> list[str]:
     title_is_own_caption = (
         bool(raw_title)
         and not _title_is_precedent_citation_for_doc(document)
-        and not _URL_TITLE_RE.search(raw_title)
-        and not _DATE_STAMP_TITLE_RE.match(raw_title)
+        and not is_broken_or_nondescriptive_title(raw_title)
     )
     if title_is_own_caption:
         for side in _PARTY_VS_SEPARATOR_RE.split(raw_title):
@@ -2965,6 +3375,19 @@ def _document_party_segments(document: AuthorityDocument) -> list[str]:
                 and cleaned_side not in segments
             ):
                 segments.append(cleaned_side)
+    elif not segments and document.summary:
+        # Recover real own parties from opening summary caption when DB title
+        # was poisoned by an inline precedent citation or translation banner.
+        extracted_caption = _extract_case_caption_from_text(document.summary[:400])
+        if extracted_caption and _PARTY_VS_SEPARATOR_RE.search(extracted_caption):
+            for side in _PARTY_VS_SEPARATOR_RE.split(extracted_caption):
+                cleaned_side = _strip_party_boilerplate(side)
+                if (
+                    cleaned_side
+                    and not _BARE_PARTY_ROLE_RE.match(cleaned_side)
+                    and cleaned_side not in segments
+                ):
+                    segments.append(cleaned_side)
     return segments
 
 
@@ -2999,36 +3422,52 @@ def _document_matches_party_query(
 
 
 # ---------------------------------------------------------------------------
-# BUG-09 — Act / Section strict verification, FK lookup & chunk alignment
+# BUG-09 / BUG-07 (2026-12-16) — Act / Section strict verification, co-location & snippet alignment
 # ---------------------------------------------------------------------------
 
 
 def _provision_boundary_regex(parsed: ParsedActSectionQuery) -> re.Pattern[str] | None:
     if not parsed.provision_number:
         return None
-    num = re.escape(parsed.provision_number)
+    raw_num = parsed.provision_number.strip()
+    num = re.escape(raw_num)
+    # BUG-07 (2026-12-16): When the user searches a pure numeric provision
+    # (e.g. "Section 138" or "Section 13"), reject hyphenated, parenthesized,
+    # and spaced letter sub-sections ("138-A", "13-B", "13(B)", "13 B (1)")
+    # while still accepting numeric sub-clauses ("13(1)", "13(1)(ia)", "138 - Cheque").
+    if raw_num[-1].isdigit():
+        end_boundary = (
+            r"(?![0-9A-Za-z])"
+            r"(?!\s*[-–—]\s*[A-Za-z](?:\b|\s*\())"
+            r"(?!\s*\(\s*[A-Z]{1,2}\s*\))"
+            r"(?!\s+[B-Z](?:\b|\s*\())"
+            r"(?!\s+A(?:\s*\(|\s*,|\s+of\b))"
+        )
+    else:
+        end_boundary = r"(?![0-9A-Za-z])"
+
     if parsed.provision_kind == "article":
         return re.compile(
-            rf"(?<![0-9A-Za-z])(?:Articles?|Arts?\.?|अनुच्छेद)\s*{num}(?![0-9A-Za-z])",
+            rf"(?<![0-9A-Za-z])(?:Articles?|Arts?\.?|अनुच्छेद)\s*{num}{end_boundary}",
             re.IGNORECASE,
         )
     if parsed.provision_kind == "order":
         return re.compile(
-            rf"(?<![0-9A-Za-z])(?:Order|O\.)\s*{num}(?![0-9A-Za-z])",
+            rf"(?<![0-9A-Za-z])(?:Order|O\.)\s*{num}{end_boundary}",
             re.IGNORECASE,
         )
     if parsed.provision_kind == "rule":
         return re.compile(
-            rf"(?<![0-9A-Za-z])(?:Rule|R\.)\s*{num}(?![0-9A-Za-z])",
+            rf"(?<![0-9A-Za-z])(?:Rule|R\.)\s*{num}{end_boundary}",
             re.IGNORECASE,
         )
     # Section (supports Section 302, Sec. 302, S. 302, s.302, §302, u/s 302, धारा 302, कलम 302,
     # as well as "IPC 302" / "BNSS 483" / "NI Act 138").
     return re.compile(
-        rf"(?:(?<![0-9A-Za-z])(?:Sections?|Secs?\.?|u/s\.?|Ss?\.?|धारा|कलम)\s*{num}(?![0-9A-Za-z])"
-        rf"|§\s*{num}(?![0-9A-Za-z])"
+        rf"(?:(?<![0-9A-Za-z])(?:Sections?|Secs?\.?|u/s\.?|Ss?\.?|धारा|कलम|કલમ)\s*{num}{end_boundary}"
+        rf"|§\s*{num}{end_boundary}"
         rf"|(?:IPC|I\.P\.C\.|CrPC|Cr\.P\.C\.|CPC|C\.P\.C\.|BNSS|BNS|BSA|HMA|IBC|NDPS|"
-        rf"NI\s*Act|Act(?:,?\s*\d{{4}})?|Code(?:,?\s*\d{{4}})?)\s*,?\s*{num}(?![0-9A-Za-z]))",
+        rf"NI\s*Act|Act(?:,?\s*\d{{4}})?|Code(?:,?\s*\d{{4}})?)\s*,?\s*{num}{end_boundary})",
         re.IGNORECASE,
     )
 
@@ -3056,6 +3495,29 @@ def _lookup_statute_reference_document_ids(
     return {str(aid) for aid in session.scalars(stmt) if aid}
 
 
+def _text_has_colocated_act_and_provision(
+    text: str,
+    parsed: ParsedActSectionQuery,
+    prov_rx: re.Pattern[str],
+    *,
+    window_chars: int = 350,
+) -> bool:
+    """True when the queried provision appears near an alias of the queried Act."""
+    if not text:
+        return False
+    lowered_aliases = [alias.casefold() for alias in parsed.act_aliases if alias]
+    for match in prov_rx.finditer(text):
+        lo = max(0, match.start() - window_chars)
+        hi = min(len(text), match.end() + window_chars)
+        window = text[lo:hi]
+        if parsed.statute_id and act_matches_statute_id(window, parsed.statute_id):
+            return True
+        lowered_win = window.casefold()
+        if any(alias in lowered_win for alias in lowered_aliases):
+            return True
+    return False
+
+
 def _document_matches_act_section(
     document: AuthorityDocument,
     chunks: list[AuthorityDocumentChunk],
@@ -3063,7 +3525,7 @@ def _document_matches_act_section(
     statute_ref_doc_ids: set[str],
     raw_variants: list[str],
 ) -> bool:
-    """Strictly verify Act aliases and exact provision number boundaries."""
+    """Strictly verify Act aliases, exact provision boundaries, and Act+Section co-location."""
     if document.id in statute_ref_doc_ids:
         return True
 
@@ -3095,8 +3557,132 @@ def _document_matches_act_section(
             act_ok = act_matches_statute_id(all_text, parsed.statute_id) or any(
                 alias.casefold() in all_text.casefold() for alias in parsed.act_aliases
             )
+            # BUG-07 (2026-12-16): When BOTH an Act and a specific provision are
+            # queried (e.g. "Hindu Marriage Act Section 13"), require co-location
+            # within a single sections_cited entry, title, summary, or bounded
+            # passage window so ["Section 19 of the Hindu Marriage Act",
+            # "Section 13 of the Code of Civil Procedure"] cannot cross-match.
+            if act_ok and provision_ok and prov_rx is not None:
+                cited_entries: list[str] = []
+                if document.sections_cited_json:
+                    try:
+                        parsed_cited = json.loads(document.sections_cited_json)
+                    except (TypeError, ValueError):
+                        parsed_cited = None
+                    if isinstance(parsed_cited, list):
+                        cited_entries = [
+                            str(item) for item in parsed_cited if isinstance(item, str)
+                        ]
+                    else:
+                        cited_entries = [document.sections_cited_json]
+                colocated = (
+                    any(
+                        _text_has_colocated_act_and_provision(
+                            entry, parsed, prov_rx, window_chars=400
+                        )
+                        for entry in cited_entries
+                    )
+                    or _text_has_colocated_act_and_provision(
+                        document.title or "", parsed, prov_rx, window_chars=400
+                    )
+                    or _text_has_colocated_act_and_provision(
+                        document.summary or "", parsed, prov_rx, window_chars=350
+                    )
+                    or any(
+                        _text_has_colocated_act_and_provision(
+                            chunk.content or "", parsed, prov_rx, window_chars=350
+                        )
+                        for chunk in chunks
+                    )
+                )
+                if not colocated:
+                    return False
 
     return provision_ok and act_ok
+
+
+def _extract_provision_focused_snippet(
+    texts: Iterable[str],
+    parsed: ParsedActSectionQuery,
+    *,
+    max_chars: int = 320,
+) -> str | None:
+    """Return a readable snippet centered on an exact queried provision match (BUG-07)."""
+    prov_rx = _provision_boundary_regex(parsed)
+    if prov_rx is None:
+        return None
+    for raw in texts:
+        cleaned = strip_ecourts_portal_urls(raw)
+        if not cleaned:
+            continue
+        match = prov_rx.search(cleaned)
+        if match is None:
+            continue
+        half = max_chars // 2
+        start = max(0, match.start() - half)
+        end = min(len(cleaned), match.end() + half)
+        if start > 0:
+            ws = cleaned.find(" ", start, match.start())
+            if ws != -1:
+                start = ws + 1
+        if end < len(cleaned):
+            ws = cleaned.rfind(" ", match.end(), end)
+            if ws != -1:
+                end = ws
+        snippet = " ".join(cleaned[start:end].split()).strip()
+        if snippet:
+            return snippet
+    return None
+
+
+# BUG-07 (2026-12-16): Script ranges used to verify that a document actually
+# contains text in the requested non-English language (guarding against
+# upstream e-SCR PDFs misnamed e.g. "_GUJ.pdf" with English text or "_MAR.pdf"
+# with Punjabi Gurmukhi text).
+_LANGUAGE_SCRIPT_RANGES: dict[str, tuple[int, int]] = {
+    "hin": (0x0900, 0x097F),  # Devanagari
+    "mar": (0x0900, 0x097F),  # Devanagari
+    "nep": (0x0900, 0x097F),  # Devanagari
+    "san": (0x0900, 0x097F),  # Devanagari
+    "kok": (0x0900, 0x097F),  # Devanagari
+    "ben": (0x0980, 0x09FF),  # Bengali
+    "asm": (0x0980, 0x09FF),  # Bengali/Assamese
+    "pun": (0x0A00, 0x0A7F),  # Gurmukhi
+    "guj": (0x0A80, 0x0AFF),  # Gujarati
+    "ori": (0x0B00, 0x0B7F),  # Odia
+    "tam": (0x0B80, 0x0BFF),  # Tamil
+    "tel": (0x0C00, 0x0C7F),  # Telugu
+    "kan": (0x0C80, 0x0CFF),  # Kannada
+    "mal": (0x0D00, 0x0D7F),  # Malayalam
+    "urd": (0x0600, 0x06FF),  # Arabic/Urdu
+}
+
+
+def _text_matches_requested_language_script(
+    text: str | None,
+    language_filter: str | None,
+) -> bool:
+    """True when ``text`` contains genuine content in the requested language's Unicode script."""
+    lang = (language_filter or "").strip().lower()
+    script_range = _LANGUAGE_SCRIPT_RANGES.get(lang)
+    if script_range is None:
+        return True
+    sample = (text or "").strip()
+    if len(sample) < 12:
+        return True
+    lo, hi = script_range
+    target_chars = 0
+    total_letters = 0
+    for ch in sample[:4000]:
+        code = ord(ch)
+        if lo <= code <= hi:
+            target_chars += 1
+            total_letters += 1
+        elif ch.isalpha():
+            total_letters += 1
+    if total_letters < 10:
+        return True
+    return target_chars >= 12 and (target_chars / total_letters) >= 0.15
 
 
 def _load_matching_chunks_for_act_section(
@@ -3139,6 +3725,51 @@ def _load_matching_chunks_for_act_section(
     for chunk in rows:
         by_doc_all.setdefault(chunk.authority_document_id, []).append(chunk)
 
+    # BUG-07 (2026-12-16): If a candidate document did not cite the exact queried
+    # provision inside chunks 0..5 (e.g. Article 21 discussed on page 4+), run one
+    # bounded SQL lookup for chunks containing the provision number so snippet
+    # alignment shows the exact queried provision instead of an unrelated Article.
+    if prov_rx is not None and parsed.provision_number:
+        missing_prov_doc_ids = [
+            doc_id
+            for doc_id in document_ids
+            if not any(
+                prov_rx.search(chunk.content or "")
+                for chunk in by_doc_all.get(doc_id, [])
+            )
+        ]
+        if missing_prov_doc_ids:
+            num_pat = f"%{_escape_sql_like(parsed.provision_number)}%"
+            extra_ranked = (
+                select(
+                    AuthorityDocumentChunk.id.label("chunk_id"),
+                    func.row_number()
+                    .over(
+                        partition_by=AuthorityDocumentChunk.authority_document_id,
+                        order_by=AuthorityDocumentChunk.chunk_index.asc(),
+                    )
+                    .label("candidate_rank"),
+                )
+                .where(
+                    AuthorityDocumentChunk.authority_document_id.in_(missing_prov_doc_ids),
+                    AuthorityDocumentChunk.content.ilike(num_pat, escape="\\"),
+                )
+                .subquery()
+            )
+            extra_rows = list(
+                session.scalars(
+                    select(AuthorityDocumentChunk)
+                    .options(*chunk_options)
+                    .join(extra_ranked, extra_ranked.c.chunk_id == AuthorityDocumentChunk.id)
+                    .where(extra_ranked.c.candidate_rank <= 3)
+                )
+            )
+            seen_chunk_ids = {c.id for chunks in by_doc_all.values() for c in chunks}
+            for chunk in extra_rows:
+                if chunk.id not in seen_chunk_ids:
+                    seen_chunk_ids.add(chunk.id)
+                    by_doc_all.setdefault(chunk.authority_document_id, []).append(chunk)
+
     selected: dict[str, list[AuthorityDocumentChunk]] = {}
     for doc_id, doc_chunks in by_doc_all.items():
         doc_chunks.sort(key=lambda c: c.chunk_index)
@@ -3147,7 +3778,7 @@ def _load_matching_chunks_for_act_section(
             txt = chunk.content or ""
             hit_score = 0
             if prov_rx is not None and prov_rx.search(txt):
-                hit_score += 2
+                hit_score += 4
             if parsed.statute_id and act_matches_statute_id(txt, parsed.statute_id):
                 hit_score += 2
             elif parsed.act_aliases and any(
@@ -3773,8 +4404,10 @@ def search_authority_catalog(
         )
 
     # Strict Python post-filters for structured modes & Act/Section filter
-    # (BUG-06 exact citation boundary, BUG-07 party word boundary & own-caption
-    # guard, BUG-09 exact provision boundary & Act alias match).
+    # (BUG-04/06 exact citation & case-type boundary + chronological guard,
+    # BUG-05/07 party word boundary & own-caption guard,
+    # BUG-07/09 exact provision boundary & Act+Section co-location).
+    citation_match_kind_by_doc: dict[str, str] = {}
     if search_mode == "party":
         documents = [
             doc for doc in documents if _document_matches_party_query(doc, language_variants)
@@ -3784,11 +4417,15 @@ def search_authority_catalog(
         and parsed_citation is not None
         and parsed_citation.is_valid
     ):
-        documents = [
-            doc
-            for doc in documents
-            if _document_matches_parsed_citation(doc, parsed_citation, citation_graph_ids)
-        ]
+        filtered_citation_docs: list[AuthorityDocument] = []
+        for doc in documents:
+            match_kind = _classify_parsed_citation_match(
+                doc, parsed_citation, citation_graph_ids
+            )
+            if match_kind is not None:
+                citation_match_kind_by_doc[doc.id] = match_kind
+                filtered_citation_docs.append(doc)
+        documents = filtered_citation_docs
     elif search_mode == "act_section" and parsed_act is not None:
         documents = [
             doc
@@ -3814,20 +4451,33 @@ def search_authority_catalog(
             )
         ]
 
-    # Recover opening chunk text ONLY for broken-titled documents that lack a
-    # caption in parties_json or summary and did not already load chunks (BUG-08).
+    # Recover opening chunk text for broken-titled documents lacking a caption
+    # in parties_json/summary AND for non-English language-filtered documents
+    # whose summary is too short to verify script membership (BUG-06, BUG-07).
     need_opening_chunk_ids = [
         doc.id
         for doc in documents
         if (
             not chunks_by_document.get(doc.id)
             and (
-                is_broken_or_nondescriptive_title(doc.title)
-                or _title_is_precedent_citation_for_doc(doc)
-                or has_cid_encoding_artifacts(doc.title)
+                (
+                    (
+                        is_broken_or_nondescriptive_title(doc.title)
+                        or _title_is_precedent_citation_for_doc(doc)
+                        or has_cid_encoding_artifacts(doc.title)
+                        or has_ocr_encoding_artifacts(doc.title)
+                    )
+                    and len(_clean_party_names(doc.parties_json)) < 2
+                    and _extract_case_caption_from_text(doc.summary) is None
+                )
+                or (
+                    specific_non_en_lang
+                    and not _text_matches_requested_language_script(
+                        f"{doc.title or ''}\n{doc.summary or ''}",
+                        normalized_lang,
+                    )
+                )
             )
-            and len(_clean_party_names(doc.parties_json)) < 2
-            and _extract_case_caption_from_text(doc.summary) is None
         )
     ]
     opening_chunks_by_doc = (
@@ -3835,6 +4485,32 @@ def search_authority_catalog(
         if need_opening_chunk_ids
         else {}
     )
+
+    # BUG-07 (2026-12-16): Enforce actual Unicode script verification when a
+    # specific non-English language is selected so upstream misnamed files
+    # (e.g. English PDF named *_GUJ.pdf or Punjabi Gurmukhi PDF named *_MAR.pdf)
+    # cannot leak into Gujarati, Marathi, or other regional language searches.
+    if specific_non_en_lang:
+        script_verified_docs: list[AuthorityDocument] = []
+        for doc in documents:
+            doc_chunks = chunks_by_document.get(doc.id, [])
+            body_parts = [
+                *(chunk.content for chunk in doc_chunks[:2] if chunk.content),
+                opening_chunks_by_doc.get(doc.id) or "",
+            ]
+            body_sample = "\n".join(part for part in body_parts if part).strip()
+            meta_sample = "\n".join(
+                part for part in (doc.title or "", doc.summary or "") if part
+            ).strip()
+            body_ok = bool(body_sample) and _text_matches_requested_language_script(
+                body_sample, normalized_lang
+            )
+            meta_ok = (not body_sample) and _text_matches_requested_language_script(
+                meta_sample, normalized_lang
+            )
+            if body_ok or meta_ok:
+                script_verified_docs.append(doc)
+        documents = script_verified_docs
 
     if (
         is_pg
@@ -3883,6 +4559,7 @@ def search_authority_catalog(
                 if decoded is not None:
                     legacy_json_by_chunk[str(chunk_id)] = decoded
 
+    doc_chunks_text_by_id: dict[str, list[str]] = {}
     for document in documents:
         document_chunks = chunks_by_document.get(document.id, [])
         opening_text = (
@@ -3890,9 +4567,19 @@ def search_authority_catalog(
             if document_chunks
             else (opening_chunks_by_doc.get(document.id) or document.summary)
         )
+        cleaned_summary = strip_ecourts_portal_urls(document.summary)
         display_title, raw_title_broken = resolve_display_title(
             document, opening_text=opening_text
         )
+        doc_chunks_text_by_id[document.id] = [
+            *(chunk.content for chunk in document_chunks if chunk.content),
+            *(
+                [opening_chunks_by_doc[document.id]]
+                if document.id in opening_chunks_by_doc
+                else []
+            ),
+            *( [cleaned_summary] if cleaned_summary else [] ),
+        ]
         doc_type_str = str(getattr(document.document_type, "value", document.document_type))
         doc_is_short = bool(
             0 < (document.extracted_char_count or 0) < SHORT_JUDGMENT_CHARS
@@ -3901,6 +4588,7 @@ def search_authority_catalog(
         doc_has_ocr_artifacts = (
             has_ocr_encoding_artifacts(document.title)
             or has_ocr_encoding_artifacts(document.summary)
+            or has_ocr_encoding_artifacts(opening_text)
             or any(has_ocr_encoding_artifacts(chunk.content) for chunk in document_chunks)
         )
         doc_snapshot = _AuthorityDocumentSnapshot(
@@ -3915,7 +4603,7 @@ def search_authority_catalog(
             case_reference=document.case_reference,
             neutral_citation=document.neutral_citation,
             bench_name=document.bench_name,
-            summary=document.summary,
+            summary=cleaned_summary,
             source=document.source,
             source_reference=document.source_reference,
             source_version=document.source_version,
@@ -3934,6 +4622,7 @@ def search_authority_catalog(
                 )
                 for chunk in document_chunks
             ),
+            citation_match_kind=citation_match_kind_by_doc.get(document.id),
         )
         verified_act_hint = ""
         if (
@@ -4134,14 +4823,25 @@ def search_authority_catalog(
             if overlap:
                 adjusted_score += 100 + (10 * len(overlap))
 
+        cleaned_snippet = strip_ecourts_portal_urls(result.snippet)
+        if search_mode == "act_section" and parsed_act is not None and parsed_act.provision_number:
+            prov_rx = _provision_boundary_regex(parsed_act)
+            if prov_rx is not None and not prov_rx.search(cleaned_snippet):
+                focused = _extract_provision_focused_snippet(
+                    doc_chunks_text_by_id.get(document.id, ()),
+                    parsed_act,
+                )
+                if focused:
+                    cleaned_snippet = focused
+
         result_has_ocr_artifacts = bool(
             document.has_ocr_artifacts
             or has_ocr_encoding_artifacts(document.title)
-            or has_ocr_encoding_artifacts(result.snippet)
+            or has_ocr_encoding_artifacts(cleaned_snippet)
         )
         if result_has_ocr_artifacts:
             # Demote OCR/CID-corrupted records below clean readable judgments
-            # without rewriting any legal text (BUG-03).
+            # without rewriting any legal text (BUG-03 / BUG-01).
             adjusted_score = max(1, int(round(adjusted_score * 0.1)))
 
         current = best_by_document.get(document.id)
@@ -4161,7 +4861,7 @@ def search_authority_catalog(
             summary=document.summary,
             source=document.source,
             source_reference=document.source_reference,
-            snippet=result.snippet,
+            snippet=cleaned_snippet,
             score=adjusted_score,
             matched_terms=result.matched_terms,
             has_ocr_encoding_artifacts=result_has_ocr_artifacts,
@@ -4189,6 +4889,7 @@ def search_authority_catalog(
         frozen._dedup_language = document.language
         frozen._dedup_is_short = document.is_short
         frozen._has_raw_broken_title = document.raw_title_broken
+        frozen._citation_match_kind = document.citation_match_kind
 
     results = sorted(
         best_by_document.values(),
@@ -4844,12 +5545,20 @@ def _explain_authority_match(
     ):
         return "Cross-lingual semantic match; verify source record."
     signals: list[str] = []
-    if result.matched_terms:
+    citation_match_kind = getattr(result, "_citation_match_kind", None)
+    if result.matched_terms and payload.mode != "exact_citation":
         signals.append(
             "indexed passage match on " + ", ".join(result.matched_terms[:5])
         )
     if payload.mode == "exact_citation":
-        signals.append("exact citation metadata match")
+        if citation_match_kind == "exact_case_number":
+            signals.append("exact case-number match")
+        elif citation_match_kind == "parallel_citation_resolution":
+            signals.append("verified parallel citation resolution match")
+        elif citation_match_kind == "exact_citation_metadata":
+            signals.append("exact citation metadata match")
+        else:
+            signals.append("citation metadata match")
     elif payload.mode == "party":
         signals.append("extracted party metadata match")
     elif payload.mode == "court":

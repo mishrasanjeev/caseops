@@ -514,6 +514,16 @@ AISHWARYA_DEC15_DESKTOP_CASES = (
     (AISHWARYA_DEC15_FILE,
      "Draft body client-name auto-replacement, Matter List compact claims, Shared Teams layout alignment, Smart Sentence case, and mobile responsiveness"),
 )
+# Aishwarya Bug List (16 Dec 2026): BUG-01..BUG-12 across Research, Matters, Mailbox, Case Tracking, Drafting.
+AISHWARYA_DEC16_FILE = "aishwarya-2026-12-16-bugs.spec.ts"
+AISHWARYA_DEC16_DESKTOP_CASES = (
+    (AISHWARYA_DEC16_FILE,
+     "Find Authorities Indic OCR hygiene, back-navigation filter retention, citation accuracy, party hygiene, court captions, and statute language filters"),
+    (AISHWARYA_DEC16_FILE,
+     "Matters Active and Disposed tabs, Mailbox newest-first ordering and attachment preview/download, and case tracking sync"),
+    (AISHWARYA_DEC16_FILE,
+     "Draft body multi-entity synchronization across templates and revisions with mobile responsiveness"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -915,6 +925,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in CALENDAR_ENH_DEC15_DESKTOP_CASES),
     # Aishwarya Bug List Dec15.
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC15_DESKTOP_CASES),
+    # Aishwarya Bug List Dec16.
+    *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC16_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

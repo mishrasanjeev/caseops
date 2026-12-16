@@ -623,4 +623,85 @@ describe("MattersPage — Uday 2026-11-29 tag and claim filters", () => {
     expect(codeSpan).toHaveClass("max-w-[120px]", "truncate");
     expect(codeSpan).toHaveAttribute("title", "TRIDENT-CONSUMER-2026-000200");
   });
+
+  it("BUG-08: separates Active matters from Disposed matters via tabs using server-side exclude_status and status filters", async () => {
+    const user = userEvent.setup();
+    listMatterTagsMock.mockResolvedValue({ tags: [] });
+    listMattersMock.mockImplementation(
+      async (params?: { status?: string; exclude_status?: string }) => {
+        if (params?.status === "disposed") {
+          return {
+            matters: [
+              {
+                id: "m-disposed",
+                matter_code: "DISP-01",
+                title: "Disposed Arbitration Award",
+                status: "disposed",
+                practice_area: "Arbitration",
+                forum_level: "high_court",
+                tags: [],
+                has_stay: false,
+                next_hearing_on: null,
+                created_at: "2026-04-01T00:00:00Z",
+                updated_at: "2026-04-20T00:00:00Z",
+              },
+            ],
+            total_count: 1,
+            next_cursor: null,
+          };
+        }
+        return {
+          matters: [
+            {
+              id: "m-active",
+              matter_code: "ACT-01",
+              title: "Active Writ Petition",
+              status: "active",
+              practice_area: "Constitutional",
+              forum_level: "high_court",
+              tags: [],
+              has_stay: false,
+              next_hearing_on: null,
+              created_at: "2026-04-01T00:00:00Z",
+              updated_at: "2026-04-15T00:00:00Z",
+            },
+          ],
+          total_count: 1,
+          next_cursor: null,
+        };
+      },
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MattersPage />
+      </QueryClientProvider>,
+    );
+
+    // Default Active matters tab excludes disposed matters.
+    expect(await screen.findByText("Active Writ Petition")).toBeInTheDocument();
+    expect(screen.queryByText("Disposed Arbitration Award")).toBeNull();
+    expect(listMattersMock).toHaveBeenCalledWith(
+      expect.objectContaining({ exclude_status: "disposed", status: undefined }),
+    );
+    expect(screen.getByTestId("matters-tab-active")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("matters-tab-disposed")).toHaveAttribute("aria-selected", "false");
+
+    // Switching to Disposed matters tab loads only disposed matters.
+    await user.click(screen.getByTestId("matters-tab-disposed"));
+    expect(await screen.findByText("Disposed Arbitration Award")).toBeInTheDocument();
+    expect(screen.queryByText("Active Writ Petition")).toBeNull();
+    expect(listMattersMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "disposed", exclude_status: undefined }),
+    );
+    expect(screen.getByTestId("matters-tab-disposed")).toHaveAttribute("aria-selected", "true");
+
+    // Switching back to Active matters restores non-disposed list.
+    await user.click(screen.getByTestId("matters-tab-active"));
+    expect(await screen.findByText("Active Writ Petition")).toBeInTheDocument();
+    expect(listMattersMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ exclude_status: "disposed", status: undefined }),
+    );
+  });
 });

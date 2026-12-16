@@ -3800,6 +3800,7 @@ BUGS8_DEC14_CORE_FILE = "bugs8-2026-12-14-core-and-dates.spec.ts"
 BUGS8_DEC14_DRAFTING_FILE = "bugs8-2026-12-14-drafting-research-and-legacy.spec.ts"
 CALENDAR_ENH_DEC15_FILE = "calendar-enhancement-2026-12-15.spec.ts"
 AISHWARYA_DEC15_FILE = "aishwarya-2026-12-15-bugs.spec.ts"
+AISHWARYA_DEC16_FILE = "aishwarya-2026-12-16-bugs.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4678,6 +4679,21 @@ APP_REQUIRED_NATIVE_CASES = (
         AISHWARYA_DEC15_FILE,
         "Draft body client-name auto-replacement, Matter List compact claims, "
         "Shared Teams layout alignment, Smart Sentence case, and mobile responsiveness",
+    )),
+    ("app-chromium", AISHWARYA_DEC16_FILE, (
+        AISHWARYA_DEC16_FILE,
+        "Find Authorities Indic OCR hygiene, back-navigation filter retention, citation accuracy, "
+        "party hygiene, court captions, and statute language filters",
+    )),
+    ("app-chromium", AISHWARYA_DEC16_FILE, (
+        AISHWARYA_DEC16_FILE,
+        "Matters Active and Disposed tabs, Mailbox newest-first ordering and attachment "
+        "preview/download, and case tracking sync",
+    )),
+    ("app-chromium", AISHWARYA_DEC16_FILE, (
+        AISHWARYA_DEC16_FILE,
+        "Draft body multi-entity synchronization across templates and revisions with mobile "
+        "responsiveness",
     )),
 )
 

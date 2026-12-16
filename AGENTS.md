@@ -4978,3 +4978,41 @@ requirements when using the fallback.
   Always check out release deploy workflows into a child directory (`path: repo`
   with `defaults.run.working-directory: repo`) and assert a clean worktree
   immediately after GCP auth before running `scripts/deploy-prod.sh`.
+- Authority search hygiene and retrieval must cover real persisted failure modes,
+  not only clean fixtures: detect Devanagari/Indic structural OCR corruption
+  (leading matra, halant+matra, double matra, legacy KrutiDev/e-SCR font-swap
+  tokens, Marathi translation-banner titles) without flagging normal quoted
+  Indic text; gate citation-graph resolutions by chronological year and court
+  plausibility while preserving complete case-type prefixes (`CRL.M.C.` vs
+  `W.P.(CRL)`) and verified match-kind explanations; reject OCR-mangled brackets,
+  trailing commas, and lowercase prose lead-ins in Party Mode titles; recover
+  squashed High Court PDF captions and strip repeated eCourts portal URLs in
+  snippets and viewer pages; exclude hyphenated/parenthesized/spaced alphabetic
+  sub-sections (`138-A`, `13-B`, `13(B)`, `13 B`) while allowing numeric
+  sub-clauses (`13(1)(ia)`), enforce Act+Section co-location and deep-chunk
+  snippet centering, and verify Unicode script presence for language-filtered
+  searches.
+- Research URL state must persist committed CaseOps corpus query, mode, all
+  filters, and page via allowlisted `viewerBackHref` (rejecting open-redirect
+  params and never encoding paid-provider state) with TanStack Query caching
+  and separate `previousUrlSignature`/`lastCommittedSignature` tracking so both
+  in-app Back and browser Back restore exact state without breaking static
+  `useSearchParams` unit mocks.
+- Never key mailbox attachment endpoints on volatile third-party ephemeral IDs
+  (`body.attachmentId`, which Gmail rotates across calls); key on stable MIME
+  identity (`partId`, filename, type, size, ordinal) with fresh provider refetch
+  on stale tokens, pass `allowDownload={false}` on embedded `<PDFViewer>` panels
+  that provide their own authenticated Download button, and sort Mailbox and
+  Inbound Email queues by domain received time (`COALESCE(occurred_at, created_at) DESC`,
+  `received_at DESC`), never `updated_at`.
+- Scheduled background system polls (`poll_tracked_cases`) must bypass
+  single-user `visible_matters_filter` via explicit `system_poll=True` (within
+  strict tenant + operational fences) so restricted matters sync automatically,
+  and authoritative eCourts updates on manually locked matters must create a
+  reviewable `MatterNextHearingSuggestion` instead of being silently discarded.
+- Draft body entity synchronization must be template-agnostic (`draft-entity-sync.ts`),
+  combining Matter/Workspace/Manifest seeds with body-level structural discovery
+  and legal abbreviation matching across ALL drafting templates (Matter Drafts
+  and IP Pleadings) and subsequent revisions without mutating Master records,
+  while Matters separates Active (`exclude_status=disposed`) and Disposed
+  (`status=disposed`) views via accessible tabs.
