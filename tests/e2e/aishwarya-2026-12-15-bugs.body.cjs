@@ -295,7 +295,8 @@ async function ipLifecycleTemplatesExportsAndEvidence({ page, request }) {
   const stamp = runId();
 
   // Create a synthetic trademark docket for BUG-01 (lifecycle close) and a second active docket for BUG-12 & BUG-14.
-  const closeMark = `AISH15CLOSE${stamp.slice(0, 6).toUpperCase()}`;
+  const tag = stamp.slice(-6).toUpperCase();
+  const closeMark = `AISH15CLOSE${tag}`;
   const closeAppNo = `59${String(Date.now()).slice(-5)}`;
   const closeCreated = await createManualTrademark(request, cfg, headers, {
     title: `BUG01 Close Mark ${stamp}`,
@@ -304,7 +305,7 @@ async function ipLifecycleTemplatesExportsAndEvidence({ page, request }) {
     filingPhase: "filed",
   });
 
-  const activeMark = `AISH15ACTV${stamp.slice(0, 6).toUpperCase()}`;
+  const activeMark = `AISH15ACTV${tag}`;
   const activeCreated = await createManualTrademark(request, cfg, headers, {
     title: `BUG14 Active Mark ${stamp}`,
     markText: activeMark,
@@ -356,9 +357,15 @@ async function ipLifecycleTemplatesExportsAndEvidence({ page, request }) {
   await expect(page.getByRole("heading", { name: "Trademark portfolio" })).toBeVisible({ timeout: 25_000 });
   await expect(page.getByRole("heading", { name: "Recent exports" })).toHaveCount(0);
 
+  // Filter to this run's single active docket so large production tenants (26k+ dockets)
+  // export a bounded 1-row CSV within the request budget and verify exact content.
+  await page.locator("#ip-portfolio-search").fill(activeMark);
+  await page.getByRole("button", { name: "Search portfolio" }).click();
+  await expect(page.getByRole("link", { name: new RegExp(activeMark, "i") }).first()).toBeVisible({ timeout: 20_000 });
+
   await page.getByRole("button", { name: /^Export$/ }).click();
   await expect(page.getByRole("heading", { name: "Confirm portfolio export" })).toBeVisible({ timeout: 15_000 });
-  const exportDownloadPromise = page.waitForEvent("download", { timeout: 45_000 });
+  const exportDownloadPromise = page.waitForEvent("download", { timeout: 60_000 });
   await page.getByRole("button", { name: "Queue export" }).click();
   const exportDownload = await exportDownloadPromise;
   expect(exportDownload.suggestedFilename()).toMatch(/trademark-portfolio-.*\.csv$/i);
@@ -366,6 +373,7 @@ async function ipLifecycleTemplatesExportsAndEvidence({ page, request }) {
   expect(exportPath).toBeTruthy();
   const exportCsv = readFileSync(/** @type {string} */ (exportPath), "utf8");
   expect(exportCsv.length).toBeGreaterThan(20);
+  expect(exportCsv).toContain(activeMark);
   await expect(page.getByRole("heading", { name: "Recent exports" })).toHaveCount(0);
 
   // --- BUG-15: Downloadable XLSX & CSV templates + Unified Validate file ---
@@ -658,11 +666,15 @@ async function draftSyncMatterTableTeamsAndMobile({ page, request, browser }) {
   const grantedTeamIds = [];
 
   try {
-    // 1. Create Client "Zenith Healthcare Pvt. Ltd." + Matter with huge ₹2,50,00,00,00,00,000 claim & long name.
+    // 1. Create unique Client + Matter with huge ₹2,50,00,00,00,00,000 claim & long name.
+    const clientTag = stamp.slice(-6).toUpperCase();
+    const originalClientName = `Zenith ${clientTag} Healthcare Pvt. Ltd.`;
+    const originalClientUpper = originalClientName.toUpperCase();
+    const editedClientName = `Zenith ${clientTag} Healthcare Pvt.`;
     const clientRes = await request.post(`${cfg.apiBase}/api/clients/`, {
       headers,
       data: {
-        name: "Zenith Healthcare Pvt. Ltd.",
+        name: originalClientName,
         client_type: "corporate",
         email: `zenith-${stamp}@example.com`,
       },
@@ -676,9 +688,9 @@ async function draftSyncMatterTableTeamsAndMobile({ page, request, browser }) {
     const matterRes = await request.post(`${cfg.apiBase}/api/matters/`, {
       headers,
       data: {
-        matter_code: `AISH15-${stamp.slice(0, 8).toUpperCase()}`,
+        matter_code: `AISH15-${clientTag}`,
         title: longMatterTitle,
-        client_name: "Zenith Healthcare Pvt. Ltd.",
+        client_name: originalClientName,
         forum_level: "high_court",
         court_name: "Delhi High Court",
         practice_area: "Commercial Litigation",
@@ -722,7 +734,7 @@ async function draftSyncMatterTableTeamsAndMobile({ page, request, browser }) {
       if (grantRes.ok()) grantedTeamIds.push(t.id);
     }
 
-    // Create a draft containing "ZENITH HEALTHCARE PVT. LTD." and "Zenith Healthcare Pvt. Ltd." in 3 places for BUG-10.
+    // Create a draft containing originalClientUpper and originalClientName in 3 places for BUG-10.
     const draftRes = await request.post(`${cfg.apiBase}/api/matters/${encodeURIComponent(createdMatterId)}/drafts`, {
       headers,
       data: {
@@ -733,8 +745,8 @@ async function draftSyncMatterTableTeamsAndMobile({ page, request, browser }) {
           deponent_name: "Authorised Signatory",
           party_role: "Petitioner",
           court_name: "Delhi High Court",
-          case_title: "ZENITH HEALTHCARE PVT. LTD. v. State",
-          statements: "Zenith Healthcare Pvt. Ltd. states the material facts truthfully.",
+          case_title: `${originalClientUpper} v. State`,
+          statements: `${originalClientName} states the material facts truthfully.`,
           verification_place: "New Delhi",
         },
       },
@@ -745,16 +757,16 @@ async function draftSyncMatterTableTeamsAndMobile({ page, request, browser }) {
     // Generate initial version first, then seed multi-occurrence Draft Body via PATCH so BUG-10 is 100% deterministic.
     const genRes = await request.post(
       `${cfg.apiBase}/api/matters/${encodeURIComponent(createdMatterId)}/drafts/${encodeURIComponent(draft.id)}/generate`,
-      { headers, data: {} },
+      { headers, data: {}, timeout: 90_000 },
     );
     expect([200, 201], await genRes.text()).toContain(genRes.status());
 
     const initialBody = [
       "IN THE HIGH COURT OF DELHI AT NEW DELHI",
-      "AFFIDAVIT ON BEHALF OF ZENITH HEALTHCARE PVT. LTD.",
+      `AFFIDAVIT ON BEHALF OF ${originalClientUpper}`,
       "",
-      "1. I am the authorised representative of Zenith Healthcare Pvt. Ltd., the Petitioner herein.",
-      "2. Verified at New Delhi that the records of ZENITH HEALTHCARE PVT. LTD. are true and correct.",
+      `1. I am the authorised representative of ${originalClientName}, the Petitioner herein.`,
+      `2. Verified at New Delhi that the records of ${originalClientUpper} are true and correct.`,
     ].join("\n");
     const revRes = await request.patch(
       `${cfg.apiBase}/api/matters/${encodeURIComponent(createdMatterId)}/drafts/${encodeURIComponent(draft.id)}`,
@@ -776,29 +788,32 @@ async function draftSyncMatterTableTeamsAndMobile({ page, request, browser }) {
     await page.getByTestId("draft-edit-toggle").click();
     const editor = page.getByTestId("draft-body-editor");
     await expect(editor).toBeVisible({ timeout: 15_000 });
-    await expect(editor).toHaveValue(/ZENITH HEALTHCARE PVT\. LTD\./);
-    const editedOnce = initialBody.replace("Zenith Healthcare Pvt. Ltd.", "Zenith Healthcare Pvt.");
+    await expect(editor).toHaveValue(new RegExp(originalClientUpper.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    const editedOnce = initialBody.replace(originalClientName, editedClientName);
     await editor.fill(editedOnce);
     await page.getByRole("button", { name: "Save revision" }).click();
 
     await expect(page.getByTestId("draft-client-name-sync-notice")).toBeVisible({ timeout: 15_000 });
     const draftTextPanel = page.locator("#draft-text-panel");
     await expect(draftTextPanel).toBeVisible({ timeout: 15_000 });
-    await expect(draftTextPanel).not.toContainText(/ZENITH HEALTHCARE PVT\. LTD\./i);
+    await expect(draftTextPanel).not.toContainText(
+      new RegExp(originalClientName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"),
+    );
     const updatedBodyText = (await draftTextPanel.textContent()) ?? "";
-    expect(updatedBodyText.match(/Zenith Healthcare Pvt\./g)?.length).toBe(3);
+    const editedRegex = new RegExp(editedClientName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g");
+    expect(updatedBodyText.match(editedRegex)?.length).toBe(3);
 
-    // Verify Matter & Client Master still retain original "Zenith Healthcare Pvt. Ltd." unchanged.
+    // Verify Matter & Client Master still retain original client name unchanged.
     const matterVerify = await request.get(`${cfg.apiBase}/api/matters/${encodeURIComponent(createdMatterId)}`, {
       headers,
     });
     expect(matterVerify.status()).toBe(200);
-    expect((await matterVerify.json()).client_name).toBe("Zenith Healthcare Pvt. Ltd.");
+    expect((await matterVerify.json()).client_name).toBe(originalClientName);
     const clientVerify = await request.get(`${cfg.apiBase}/api/clients/${encodeURIComponent(createdClientId)}`, {
       headers,
     });
     expect(clientVerify.status()).toBe(200);
-    expect((await clientVerify.json()).name).toBe("Zenith Healthcare Pvt. Ltd.");
+    expect((await clientVerify.json()).name).toBe(originalClientName);
 
     // --- BUG-11: Matter List displays compact claim (₹25L Cr) with full tooltip & zero page horizontal overflow ---
     await page.goto(`${cfg.webBase}/app/matters`);

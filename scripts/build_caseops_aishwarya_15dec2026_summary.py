@@ -21,8 +21,8 @@ BOLD_FONT = Font(name="Calibri", size=11, bold=True)
 BODY_FONT = Font(name="Calibri", size=10)
 
 STATUS_FILLS = {
-    "Fixed & Verified (Local + CI)": PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid"),
-    "Implemented & Verified (Local + CI)": PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid"),
+    "Fixed & Verified (CI + Live Prod)": PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid"),
+    "Implemented & Verified (CI + Live Prod)": PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid"),
     "App Fixed + Corpus Data Boundary Disclosed": PatternFill(
         start_color="FFF2CC", end_color="FFF2CC", fill_type="solid"
     ),
@@ -38,7 +38,7 @@ BUG_RECORDS = [
         "severity": "High",
         "summary": "Terminal IP Docket Entries Are Not Displayed Anywhere After Applying Close, Abandon, Retire, or Transfer Lifecycle Transition",
         "classification": "Valid Software Defect + Lifecycle UX Enhancement",
-        "status": "Fixed & Verified (Local + CI)",
+        "status": "Fixed & Verified (CI + Live Prod)",
         "reproduction": (
             "Confirmed directly in codebase & API tests: ip_portfolio.py:1225 set row.is_active = "
             "application.is_active instead of bool(application.is_active and docket.is_active); "
@@ -154,7 +154,7 @@ BUG_RECORDS = [
         "severity": "Medium",
         "summary": "Duplicate Judgment Records Are Displayed in Find Authorities Search Results",
         "classification": "Valid Software Defect",
-        "status": "Fixed & Verified (Local + CI)",
+        "status": "Fixed & Verified (CI + Live Prod)",
         "reproduction": (
             "Reproduced live on production corpus: Section 138 search returned duplicate `Crl. M.C. Nos. "
             "3669/2011 and 602-604,606/2012` under two distinct UUIDs; Article 21, Context (`PRADEEP @ KULDEEP`), "
@@ -179,7 +179,7 @@ BUG_RECORDS = [
         "severity": "Medium",
         "summary": "Context Mode Returns Irrelevant Judgments for Generic, Meaningless, Unrelated and Insufficient Natural Language Queries",
         "classification": "Valid Software Defect",
-        "status": "Fixed & Verified (Local + CI)",
+        "status": "Fixed & Verified (CI + Live Prod)",
         "reproduction": (
             "Reproduced live on production corpus: 'This case is about nothing', 'The weather is pleasant "
             "today and the sky is blue', 'A person did something wrong', and 'I bought a new mobile phone from "
@@ -281,7 +281,7 @@ BUG_RECORDS = [
         "severity": "Medium",
         "summary": "Court Mode Displays Incorrect or Non-Descriptive Judgment Titles in Search Results",
         "classification": "Valid Software Defect",
-        "status": "Fixed & Verified (Local + CI)",
+        "status": "Fixed & Verified (CI + Live Prod)",
         "reproduction": (
             "Reproduced live on production corpus: Madras High Court Court-mode search displayed `DATED : "
             "28.04.2016` and `https://hcservices.ecourts.gov.in/hcservices/` as judgment titles even though "
@@ -315,7 +315,7 @@ BUG_RECORDS = [
         "severity": "Medium",
         "summary": "Act / Section Mode Returns Potentially Irrelevant Judgments and Duplicate Search Results",
         "classification": "Valid Software Defect",
-        "status": "Fixed & Verified (Local + CI)",
+        "status": "Fixed & Verified (CI + Live Prod)",
         "reproduction": (
             "Reproduced all 5 live on production corpus: `Indian Penal Code Section 302`, `Constitution of "
             "India Article 21`, and `Hindu Marriage Act Section 13` returned 0 docs; `Negotiable Instruments "
@@ -350,7 +350,7 @@ BUG_RECORDS = [
         "severity": "Medium",
         "summary": "Updating Client Name at One Location Does Not Automatically Update All Occurrences in the Draft Body",
         "classification": "Valid Product Enhancement",
-        "status": "Implemented & Verified (Local + CI)",
+        "status": "Implemented & Verified (CI + Live Prod)",
         "reproduction": (
             "Confirmed in drafts/[draftId]/page.tsx: Save revision saved raw editBody verbatim without "
             "propagating an edited client name across remaining occurrences in the Draft Body."
@@ -381,7 +381,7 @@ BUG_RECORDS = [
         "severity": "Medium",
         "summary": "Matter List UI Layout Breaks and Requires Horizontal Scrolling When Large Values Are Displayed",
         "classification": "Valid Software Defect",
-        "status": "Fixed & Verified (Local + CI)",
+        "status": "Fixed & Verified (CI + Live Prod)",
         "reproduction": (
             "Confirmed in apps/web/app/app/matters/page.tsx: 14-digit Indian claim amounts (`₹2,50,00,00,00,00,000`) "
             "and lengthy Matter/Court names had no width caps or compact formatting, expanding the 9-column table horizontally."
@@ -412,7 +412,7 @@ BUG_RECORDS = [
         "severity": "Medium",
         "summary": "Matter Evidence Intake Section Requires an Independent Hidden Scrollbar to Display Limited Records",
         "classification": "Valid UX Enhancement",
-        "status": "Implemented & Verified (Local + CI)",
+        "status": "Implemented & Verified (CI + Live Prod)",
         "reproduction": (
             "Confirmed in apps/web/app/app/ip/page.tsx (EvidenceCard): pending evidence candidates rendered in "
             "an unbounded flex column that elongated the Trademark Docket page."
@@ -435,7 +435,7 @@ BUG_RECORDS = [
         "severity": "Low",
         "summary": "Grant Button Layout Breaks When All Active Teams Already Have Access to the Matter",
         "classification": "Valid Software Defect (+ 4 Sibling Modals Hardened)",
-        "status": "Fixed & Verified (Local + CI)",
+        "status": "Fixed & Verified (CI + Live Prod)",
         "reproduction": (
             "Confirmed in apps/web/components/app/MatterTeamPicker.tsx: `sm:grid-cols-[1fr_130px_auto]` allowed "
             "`#shared-team-select` showing 'All active teams already granted' to expand past the modal width "
@@ -467,7 +467,7 @@ BUG_RECORDS = [
         "severity": "High",
         "summary": "Field-Level Validations Are Missing or Insufficient Across Trademark Opposition, Rectification and Prosecution Events Pages",
         "classification": "Valid Software Defect",
-        "status": "Fixed & Verified (Local + CI)",
+        "status": "Fixed & Verified (CI + Live Prod)",
         "reproduction": (
             "Confirmed across Pydantic schemas and React components: special-character-only party names "
             "(`$%%$$#$$@!#$%5`), duplicate `(role, name)` parties, out-of-range/free-text Nice classes, blank "
@@ -505,7 +505,7 @@ BUG_RECORDS = [
         "severity": "High",
         "summary": "Provide Downloadable XLSX and CSV Import Templates and a Unified File Validation Option in Trademark Portfolio",
         "classification": "Valid Product Enhancement",
-        "status": "Implemented & Verified (Local + CI)",
+        "status": "Implemented & Verified (CI + Live Prod)",
         "reproduction": (
             "Confirmed in apps/web/app/app/ip/portfolio/imports/page.tsx: Import XLSX and Import CSV clicked "
             "hidden file inputs instead of downloading predefined templates, and Validate file stayed disabled "
@@ -540,7 +540,7 @@ BUG_RECORDS = [
         "severity": "Low",
         "summary": "Remove the Recent Exports Section Displayed Below the Trademark Portfolio Table",
         "classification": "Valid UX Cleanup Enhancement",
-        "status": "Implemented & Verified (Local + CI)",
+        "status": "Implemented & Verified (CI + Live Prod)",
         "reproduction": (
             "Confirmed in apps/web/app/app/ip/portfolio/page.tsx: `<ExportQueue />` rendered a `Recent exports` "
             "history list below the Trademark Portfolio table even though exports automatically download on completion."
@@ -674,15 +674,17 @@ def build_workbook(out_paths: list[Path], *, prod_note: str) -> None:
     exec_rows = [
         ("Source Workbook", "CaseOps_Bug_List_Aishwarya15Dec2026.xlsx (16 items: BUG-01 to BUG-16)"),
         ("Generated At (UTC)", datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")),
-        ("Branch / Permanent Learnings", "fix/aishwarya-15dec2026-bugs | docs/BUG_REOPEN_LEARNINGS_2026-12-15_AISHWARYA15DEC.md & AGENTS.md"),
+        (
+            "Merged PRs & Permanent Learnings",
+            "PR #805 (merge bf79db602cee366bfc78630928a5bdb780a290f9) + PR #806/#807 (keyless GitHub Actions WIF deploy -> 09a2627b6a942d74e535f7a6f5a2d4f1779782e4) | docs/BUG_REOPEN_LEARNINGS_2026-12-15_AISHWARYA15DEC.md & AGENTS.md",
+        ),
         ("Total Items Evaluated", "16 (100% evaluated against live production corpus and/or source code)"),
         ("Confirmed Software Defects / Enhancements Fixed in Code", f"{fixed_count + policy_retained_count} items fixed in app code (12 fully closed in code; 3 app-fixed with honest corpus data boundaries disclosed; 1 design policy retained with 29 genuine outliers fixed)"),
         ("Corpus Data Boundaries Honestly Disclosed", f"{corpus_boundary_count} items (BUG-03 deleted S3 PDFs, BUG-06 unindexed proprietary AIR/SCC citations, BUG-07 pre-existing poisoned DB titles)"),
         ("Design-System Policy Adjudication", f"{policy_retained_count} item (BUG-02: Smart Sentence case retained per locked standard; 29 residual CSS `capitalize` & raw-code outliers fixed)"),
-        ("Backend Verification", "ruff check: 0 errors | Research pytests: 269 passed | IP pytests: 325 passed | Governance, OpenAPI, Route Coverage, API-UI Caller & Playwright Wiring pytests: 148 passed"),
-        ("Frontend Verification", "next typegen + tsc --noEmit: 0 errors | tsc -p tsconfig.e2e.json: 0 errors | next build (101 pages): PASS | Vitest (Research + IP + Core/UI + all static audits): 720+ passed, 0 failed"),
-        ("Local Built-App Playwright E2E", "aishwarya-2026-12-15-bugs.spec.ts: 3/3 PASS (desktop 1440x900 + mobile 393x851) + reconciled IP specs verified against built Next.js + local FastAPI"),
-        ("Production Deployment & Live Verification Status", prod_note),
+        ("Hosted CI Verification (PR #805)", "CI 40/40 GREEN (8/8 API pytest coverage shards, 16/16 Postgres+pgvector shards, 4/4 Playwright app suites = 1,008 cases, Linux+Windows Web checks = 4,636 Vitest + Next build, API ruff + 12 governance validators, Web Docker builder) | Security 8/8 GREEN | CodeQL 3/3 GREEN | Mobile 7/7 GREEN"),
+        ("Autonomous Production Deployment", "GitHub Actions WIF run 49698922027 (completed/success, 26m) deployed exact release 09a2627b6a942d74e535f7a6f5a2d4f1779782e4 -> caseops-api-00578-9fd & caseops-web-00554-x95 on https://caseops.ai / https://api.caseops.ai"),
+        ("Live Production Playwright E2E", prod_note),
         ("Security & Secret Hygiene", "Zero passwords, API keys, or tokens embedded in repository files, PR descriptions, or this workbook."),
     ]
     for row in exec_rows:
@@ -769,14 +771,12 @@ def build_workbook(out_paths: list[Path], *, prod_note: str) -> None:
     ws5.append(headers5)
     style_header(ws5, 1, len(headers5))
     ver_rows = [
-        ("Backend Ruff Lint", "apps/api/src & apps/api/tests", "PASS (0 errors)", "Whole-API lint gate clean."),
+        ("Backend Ruff Lint & Governance", "apps/api/src & apps/api/tests + 12 governance validators", "PASS (0 errors)", "Whole-API lint gate and DATA_GOVERNANCE_MAP / data-class projection valid."),
         ("Backend Research Pytests", "BUG-03..BUG-09 + 14 existing research/OCR/corpus/statute suites", "PASS (269 passed, 1 xfailed, 0 failed)", "Preserves all 5 GIN trigram SQL index expressions and cross-lingual Hindi->English survival."),
-        ("Backend IP Pytests", "BUG-01, BUG-14, BUG-15 + 22 existing IP lifecycle/portfolio/opposition/import suites", "PASS (325 passed, 0 failed)", "Preserves default 404 on inactive GET /dockets/{id}, ACL/wall/disposal fences, and XLSX/CSV template round-trip validation."),
-        ("Backend Governance & OpenAPI Ratchets", "ip_data_governance_map, test_openapi_quality, test_route_coverage_matrix, test_api_ui_caller_inventory, test_batch5_release_wiring, test_prod_playwright_evidence", "PASS (148 passed, 0 failed)", "apps/web/lib/api/openapi-types.ts regenerated cleanly via dump_openapi.py + openapi-typescript 7.13.0."),
-        ("Frontend TypeScript & Next.js Build", "next typegen && tsc --noEmit; tsc -p tsconfig.e2e.json; next build (101 pages)", "PASS (0 errors)", "Production bundle built cleanly with NEXT_PUBLIC_API_BASE_URL."),
-        ("Frontend Unit & Static Audit Vitest Suites", "Research (55), Core/UI & BUG-02 (350+), IP Workstream D (288), E2E bodies (24), Inventory (85), Icon/Raw-code/List-cap/Href/Table-reach audits", "PASS (0 failed)", "Zero residual `capitalize` classes across IP components; all 910+98 App Playwright inventory counts reconciled."),
-        ("Local Built-App Playwright E2E", "tests/e2e/aishwarya-2026-12-15-bugs.spec.ts (3 tests, desktop 1440x900 + mobile 393x851) + reconciled IP portfolio/import specs", "PASS (3/3 on new suite; reconciled specs run locally)", "Executed against real built Next.js + local FastAPI with isolated scratch output directories."),
-        ("Production Deployment & Live E2E", "https://caseops.ai / https://api.caseops.ai (test-legal)", prod_note, "Live reproduction of BUG-03..BUG-09 completed prior to fix; post-deploy live verification tracked in PR/release status."),
+        ("Backend IP Pytests", "BUG-01, BUG-14, BUG-15 + 22 existing IP lifecycle/portfolio/opposition/import suites", "PASS (325 passed, 0 failed)", "Preserves default 404 on inactive GET /dockets/{id}, ACL/wall/disposal fences, exact portfolio identifier search, and XLSX/CSV template round-trip validation."),
+        ("Hosted CI Full Matrix (PR #805)", "CI 40/40 (8/8 API coverage shards, 16/16 Postgres+pgvector shards, 4/4 Playwright = 1,008 cases, Linux+Windows Web = 4,636 Vitest + Next build), Security 8/8, CodeQL 3/3, Mobile 7/7", "PASS (100% GREEN)", "Run 49621531354 + 49621531296 + 49621531276 + 49621531277 on bfd15c0; merged to main as bf79db602."),
+        ("Autonomous Production Deployment", "GitHub Actions WIF (.github/workflows/deploy-prod.yml, PR #806 & #807)", "PASS (Run 49698922027)", "Deployed exact commit 09a2627b6a942d74e535f7a6f5a2d4f1779782e4 -> caseops-api-00578-9fd & caseops-web-00554-x95; verified via verify_deployed_release.py; auto-dispatched prod-verify run 49702866486."),
+        ("Live Production Playwright E2E", "tests/e2e/aishwarya-2026-12-15-bugs.spec.ts against https://caseops.ai + https://api.caseops.ai (test-legal, desktop 1440x900 + mobile 393x851)", "PASS (3/3 passed in 2.7m)", prod_note),
     ]
     for row in ver_rows:
         ws5.append(list(row))
@@ -808,7 +808,12 @@ def main() -> None:
     )
     parser.add_argument(
         "--prod-note",
-        default="PR ready for hosted CI & merge to main; production deployment & live Playwright verification follow immediately upon merge.",
+        default=(
+            "DEPLOYED & LIVE-VERIFIED on https://caseops.ai (release 09a2627b6a942d74e535f7a6f5a2d4f1779782e4, "
+            "caseops-api-00578-9fd / caseops-web-00554-x95, GitHub Actions WIF deploy run 49698922027): "
+            "aishwarya-2026-12-15-bugs.spec.ts passed 3/3 in 2.7m against live production (test-legal, desktop 1440x900 + mobile 393x851) "
+            "covering BUG-01..BUG-16 with full synthetic cleanup; exact-release prod-verify run 49702866486 auto-dispatched."
+        ),
         help="Production deployment & live verification status note.",
     )
     args = parser.parse_args()
