@@ -49,11 +49,20 @@ jobs:
       contents: read
       id-token: write
       actions: write
+    # google-github-actions/auth intentionally writes its WIF credentials file
+    # (gha-creds-*.json) into $GITHUB_WORKSPACE. Checking out into a child
+    # directory keeps that credential file outside the frozen git worktree so
+    # release clean-tree fences (reconcile_rate_identity_edge.py) remain clean
+    # and the credential file can never enter a build context.
+    defaults:
+      run:
+        working-directory: repo
     steps:
       - name: Check out canonical main
         uses: actions/checkout@v4
         with:
           ref: main
+          path: repo
           fetch-depth: 0
           persist-credentials: false
 
@@ -110,7 +119,7 @@ jobs:
           version: "568.0.0"
           project_id: perfect-period-305406
 
-      - name: Verify GCP and GitHub CLI authentication
+      - name: Verify GCP, GitHub CLI authentication, and frozen worktree
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -124,6 +133,10 @@ jobs:
           repo_name="$(gh api repos/mishrasanjeev/caseops --jq '.full_name')"
           if [[ "${repo_name}" != "mishrasanjeev/caseops" ]]; then
             echo "::error::Unexpected GitHub repository access: ${repo_name}"
+            exit 1
+          fi
+          if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+            echo "::error::Frozen release worktree is dirty after GCP auth setup."
             exit 1
           fi
 

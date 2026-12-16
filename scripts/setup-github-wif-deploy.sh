@@ -127,8 +127,15 @@ if ! gcloud iam service-accounts describe "${DEPLOYER_SA_EMAIL}" \
     --display-name "CaseOps GitHub Actions Production Deployer" \
     --description "Keyless OIDC deployer restricted to mishrasanjeev/caseops main deploy-prod.yml" \
     --quiet
-  # Brief pause for IAM service account propagation before policy bindings.
-  sleep 5
+  # Wait for GCP IAM eventual consistency before attaching project bindings.
+  for _ in 1 2 3 4 5 6; do
+    sleep 5
+    if gcloud iam service-accounts describe "${DEPLOYER_SA_EMAIL}" \
+        --project "${PROJECT}" --quiet >/dev/null 2>&1; then
+      sleep 10
+      break
+    fi
+  done
 else
   echo "  service account ${DEPLOYER_SA_EMAIL} already exists"
 fi
