@@ -65,11 +65,16 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
     sec_wf = _load_yaml(SECURITY_WORKFLOW)
     steps = wf["jobs"]["deploy-production"]["steps"]
 
-    # Checkout must pin canonical main with full history and no persisted git credentials.
+    # Checkout must pin canonical main inside a child directory (`repo`) so
+    # google-github-actions/auth's $GITHUB_WORKSPACE/gha-creds-*.json stays
+    # strictly outside the frozen git worktree.
+    job = wf["jobs"]["deploy-production"]
+    assert job["defaults"] == {"run": {"working-directory": "repo"}}
     checkouts = [s for s in steps if s.get("uses", "").startswith("actions/checkout@")]
     assert len(checkouts) == 1
     assert checkouts[0]["with"] == {
         "ref": "main",
+        "path": "repo",
         "fetch-depth": 0,
         "persist-credentials": False,
     }
@@ -132,6 +137,10 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
             f"Step {step.get('name')!r} must pass inputs via env:, not inline in run:"
         )
         assert "${{ github.event.inputs." not in run_block
+
+    # Post-auth verification must fail fast if anything dirtied the frozen checkout.
+    post_auth_before_deploy = "\n".join(s.get("run", "") for s in steps[auth_indices[0] + 1 : -1])
+    assert "git status --porcelain --untracked-files=all" in post_auth_before_deploy
 
     # Final step runs canonical scripts/deploy-prod.sh with EXPECTED_SHA and GH_TOKEN.
     deploy_step = steps[-1]

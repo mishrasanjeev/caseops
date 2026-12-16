@@ -4972,3 +4972,9 @@ requirements when using the fallback.
   action-button overflow, compact huge table claims with exact full-value
   tooltips without mutating stored data, and scope Draft Body client-name
   auto-replacement strictly to the draft body.
+- `google-github-actions/auth` writes its WIF credential file (`gha-creds-*.json`)
+  directly into `$GITHUB_WORKSPACE`, which trips frozen-worktree clean checks
+  such as `reconcile_rate_identity_edge.py` (`git status --porcelain --untracked-files=all`).
+  Always check out release deploy workflows into a child directory (`path: repo`
+  with `defaults.run.working-directory: repo`) and assert a clean worktree
+  immediately after GCP auth before running `scripts/deploy-prod.sh`.
