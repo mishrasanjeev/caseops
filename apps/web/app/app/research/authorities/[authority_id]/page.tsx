@@ -46,11 +46,12 @@ function humanise(value: string): string {
 }
 
 function backLabel(path: string): string {
-  if (path.startsWith("/app/courts/judges/")) return "Back to judge profile";
-  if (path.startsWith("/app/courts/")) return "Back to court profile";
-  if (path === "/app/courts") return "Back to courts";
-  if (path === "/app/research/saved") return "Back to saved research";
-  if (path === "/app/research/reviews") return "Back to intelligent review";
+  const pathname = path.split("?")[0] ?? path;
+  if (pathname.startsWith("/app/courts/judges/")) return "Back to judge profile";
+  if (pathname.startsWith("/app/courts/")) return "Back to court profile";
+  if (pathname === "/app/courts") return "Back to courts";
+  if (pathname === "/app/research/saved") return "Back to saved research";
+  if (pathname === "/app/research/reviews") return "Back to intelligent review";
   return "Back to research";
 }
 

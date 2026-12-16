@@ -34,6 +34,7 @@ from caseops_api.services.retrieval import (
     OCR_ENCODING_ARTIFACT_WARNING,
     has_cid_encoding_artifacts,
     has_ocr_encoding_artifacts,
+    strip_ecourts_portal_urls,
 )
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.source_actions import (
@@ -299,18 +300,22 @@ def read_authority_document_view(
         if stated_page_count is not None:
             page_boundaries = "source_page_markers"
         pages = [
-            AuthorityDocumentPage(page_number=number, text=body) for number, body in split
+            AuthorityDocumentPage(
+                page_number=number,
+                text=strip_ecourts_portal_urls(body),
+            )
+            for number, body in split
         ]
 
-    # Recover clean display title without touching withheld summary/body text (BUG-08).
+    # Recover clean display title without touching withheld summary/body text (BUG-08 / BUG-06).
     opening_for_title = (
-        (full_text[:3000] or document.summary or "")
+        (full_text[:4000] or document.summary or "")
         if text_state == "available"
         else ""
     )
     display_title, _ = resolve_display_title(document, opening_text=opening_for_title)
 
-    # Honest OCR / CID encoding artifact detection without mutating legal text (BUG-03).
+    # Honest OCR / CID encoding artifact detection without mutating legal text (BUG-03 / BUG-01).
     has_ocr_artifacts = has_ocr_encoding_artifacts(document.title)
     if text_state == "available" and not has_ocr_artifacts:
         has_ocr_artifacts = (
@@ -323,6 +328,11 @@ def read_authority_document_view(
 
     source_label = _source_label(document.source)
     file_name = _bare_file_name(document.source_reference)
+    cleaned_summary = (
+        strip_ecourts_portal_urls(document.summary)
+        if text_state != "withheld" and document.summary
+        else None
+    )
     response = AuthorityDocumentViewResponse(
         id=document.id,
         title=display_title,
@@ -336,7 +346,7 @@ def read_authority_document_view(
         case_number=document.case_number,
         neutral_citation=document.neutral_citation,
         sections_cited=_json_strings(document.sections_cited_json),
-        summary=document.summary if text_state != "withheld" else None,
+        summary=cleaned_summary,
         source=document.source,
         source_label=source_label,
         source_file_name=file_name,

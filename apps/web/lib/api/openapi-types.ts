@@ -80039,6 +80039,7 @@ export interface operations {
                 created_from?: string | null;
                 created_to?: string | null;
                 cursor?: string | null;
+                exclude_status?: ("intake" | "active" | "on_hold" | "disposed" | "closed") | null;
                 forum_level?: ("lower_court" | "high_court" | "supreme_court" | "tribunal" | "arbitration" | "advisory") | null;
                 has_stay?: boolean | null;
                 id?: string | null;

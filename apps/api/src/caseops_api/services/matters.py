@@ -2756,6 +2756,8 @@ def _apply_list_filters(stmt, filters: MatterListFilters):
         stmt = stmt.where(Matter.court_id == filters.court_id.strip())
     if filters.status:
         stmt = stmt.where(Matter.status == filters.status)
+    if filters.exclude_status:
+        stmt = stmt.where(Matter.status != filters.exclude_status)
     if filters.created_from:
         stmt = stmt.where(Matter.created_at >= _created_boundary(filters.created_from))
     if filters.created_to:

@@ -44,6 +44,11 @@ import {
   validateIpPleadingDraft,
 } from "@/lib/api/endpoints";
 import type { Draft } from "@/lib/api/schemas";
+import {
+  buildDraftEntitySeeds,
+  formatDraftEntitySyncNotice,
+  syncEditedEntitiesInDraftBody,
+} from "@/lib/draft-entity-sync";
 import { safeDownloadName, saveBlob } from "@/lib/download";
 
 const SELECT_CLASS =
@@ -189,9 +194,25 @@ export function IpPleadingWorkspace({
     onError: (error) => toast.error(apiErrorMessage(error, "Could not generate the pleading.")),
   });
   const save = useMutation({
-    mutationFn: saveIpPleadingDraft,
-    onSuccess: async () => {
-      toast.success("Lawyer edit saved as a new revision.");
+    mutationFn: (input: {
+      docketId: string;
+      proceedingId: string;
+      draftId: string;
+      body: string;
+      syncNotice?: string | null;
+    }) =>
+      saveIpPleadingDraft({
+        docketId: input.docketId,
+        proceedingId: input.proceedingId,
+        draftId: input.draftId,
+        body: input.body,
+      }),
+    onSuccess: async (_saved, variables) => {
+      toast.success(
+        variables.syncNotice
+          ? `Lawyer edit saved as a new revision. ${variables.syncNotice}`
+          : "Lawyer edit saved as a new revision.",
+      );
       await refresh();
     },
     onError: (error) => toast.error(apiErrorMessage(error, "Could not save the revision.")),
@@ -334,7 +355,34 @@ export function IpPleadingWorkspace({
                 <Textarea aria-label="Pleading body" id={`${controlId}-body`} className="min-h-80 font-mono" value={body} onChange={(event) => setBody(event.target.value)} disabled={!canEdit || immutableStatus} />
               </Label>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" type="button" onClick={() => save.mutate({ docketId, proceedingId, draftId: selected.id, body })} disabled={!canEdit || immutableStatus || body.trim() === currentVersion.body.trim() || save.isPending}><Save className="h-4 w-4" /> Save revision</Button>
+                <Button
+                  size="sm"
+                  type="button"
+                  onClick={() => {
+                    const seeds = buildDraftEntitySeeds({
+                      contextManifest: currentVersion.context_manifest ?? null,
+                    });
+                    const synced = syncEditedEntitiesInDraftBody(
+                      currentVersion.body,
+                      body,
+                      seeds,
+                    );
+                    const syncNotice = formatDraftEntitySyncNotice(synced);
+                    if (synced.replacementsApplied > 0) {
+                      setBody(synced.body);
+                    }
+                    save.mutate({
+                      docketId,
+                      proceedingId,
+                      draftId: selected.id,
+                      body: synced.body,
+                      syncNotice,
+                    });
+                  }}
+                  disabled={!canEdit || immutableStatus || body.trim() === currentVersion.body.trim() || save.isPending}
+                >
+                  <Save className="h-4 w-4" /> Save revision
+                </Button>
               </div>
               {validation.isError ? <QueryErrorState error={validation.error} title="Could not validate this revision" onRetry={() => validation.refetch()} /> : null}
               {validation.data ? (

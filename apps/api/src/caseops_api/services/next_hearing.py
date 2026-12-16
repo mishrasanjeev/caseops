@@ -518,8 +518,6 @@ def apply_next_hearing_update(
 
     today = _today(matter)
     if authoritative_automatic and not is_manual and not force:
-        if matter.next_hearing_manual_lock:
-            return NextHearingApplyResult(applied=False, reason="manual_lock_conflict")
         if new_date < today:
             return NextHearingApplyResult(applied=False, reason="past_date_rejected")
     cautious_reason: str | None = None

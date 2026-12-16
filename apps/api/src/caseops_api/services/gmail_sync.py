@@ -214,6 +214,33 @@ class GmailAttachmentMetadata:
     filename: str | None
     content_type: str | None
     size_bytes: int | None
+    part_id: str | None = None
+
+
+def _stable_mailbox_attachment_key(
+    *,
+    part_id: str | None,
+    filename: str | None,
+    content_type: str | None,
+    size_bytes: int | None,
+    ordinal: int = 0,
+) -> str:
+    """Deterministic 64-hex key for a Gmail MIME attachment part (BUG-10).
+
+    Gmail rotates ``body.attachmentId`` across separate ``messages.get`` calls.
+    Keying preview/download URLs on MIME part identity (``partId``, filename,
+    content type, size) keeps attachment links stable across requests while
+    remaining compatible with legacy ``_hash(attachment_id)`` keys.
+    """
+    normalized_part = (part_id or "").strip() or f"idx:{ordinal}"
+    normalized_name = (filename or "").strip().lower()
+    normalized_type = (content_type or "").split(";", 1)[0].strip().lower()
+    normalized_size = str(size_bytes if size_bytes is not None else "")
+    payload = (
+        f"part:{normalized_part}|name:{normalized_name}"
+        f"|type:{normalized_type}|size:{normalized_size}"
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1476,7 +1503,14 @@ def list_message_imports(
             .options(joinedload(MailboxMessageImport.connection))
             .join(UserMailboxConnection)
             .where(*filters)
-            .order_by(MailboxMessageImport.updated_at.desc())
+            .order_by(
+                func.coalesce(
+                    MailboxMessageImport.occurred_at,
+                    MailboxMessageImport.created_at,
+                ).desc(),
+                MailboxMessageImport.created_at.desc(),
+                MailboxMessageImport.id.desc(),
+            )
             .limit(max(1, min(limit, 100)))
         )
     )
@@ -1945,18 +1979,56 @@ def preview_message_import(
                 }
                 if live_attachments:
                     live_rows: list[MailboxMessagePreviewAttachment] = []
-                    for item in live_attachments:
+                    for idx, item in enumerate(live_attachments):
                         att_hash = _hash(item.attachment_id) or ""
-                        matched_candidate = candidate_by_hash.get(att_hash)
+                        stable_key = _stable_mailbox_attachment_key(
+                            part_id=item.part_id,
+                            filename=item.filename,
+                            content_type=item.content_type,
+                            size_bytes=item.size_bytes,
+                            ordinal=idx,
+                        )
+                        matched_candidate = (
+                            candidate_by_hash.get(att_hash)
+                            or candidate_by_hash.get(stable_key)
+                        )
+                        if matched_candidate is None and item.filename:
+                            norm_name = item.filename.strip().lower()
+                            matched_candidate = next(
+                                (
+                                    c
+                                    for c in stored_candidates
+                                    if (c.filename or "").strip().lower() == norm_name
+                                    and (
+                                        item.size_bytes is None
+                                        or c.size_bytes is None
+                                        or c.size_bytes == item.size_bytes
+                                    )
+                                ),
+                                None,
+                            )
                         filename = item.filename or "attachment"
                         preview_kind, preview_supported = _classify_mailbox_preview_kind(
                             filename,
                             item.content_type,
                         )
+                        # Prefer the persisted candidate hash when a stored candidate
+                        # row exists (it is stable in SQL and fetch_mailbox_message_
+                        # attachment_content falls back to fresh fetch_message_full if
+                        # Gmail rotated attachmentId); otherwise use the stable MIME
+                        # part-based key so unmatched emails never break on rotation.
+                        effective_key = (
+                            matched_candidate.provider_attachment_ref_hash
+                            if (
+                                matched_candidate is not None
+                                and matched_candidate.provider_attachment_ref_hash
+                            )
+                            else stable_key
+                        )
                         live_rows.append(
                             MailboxMessagePreviewAttachment(
                                 id=matched_candidate.id if matched_candidate is not None else None,
-                                attachment_key=att_hash,
+                                attachment_key=effective_key,
                                 filename=filename,
                                 content_type=item.content_type,
                                 size_bytes=item.size_bytes,
@@ -1965,7 +2037,7 @@ def preview_message_import(
                                     if matched_candidate is not None
                                     else None
                                 ),
-                                downloadable=bool(att_hash),
+                                downloadable=bool(effective_key),
                                 preview_kind=preview_kind,
                                 preview_supported=preview_supported,
                             )
@@ -2207,64 +2279,121 @@ def fetch_mailbox_message_attachment_content(
                     ) from retry_exc
                 raise
 
+    def _fetch_via_live_message(
+        *,
+        fallback_filename: str | None = None,
+        fallback_content_type: str | None = None,
+        fallback_size_bytes: int | None = None,
+    ) -> tuple[bytes, str, str | None, str]:
+        if not hasattr(provider, "fetch_message_full"):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Live Gmail attachment fetch is unavailable for this provider.",
+            )
+        full_payload = _call_provider(
+            lambda tok: provider.fetch_message_full(  # type: ignore[attr-defined]
+                token_payload=tok,
+                message_id=provider_message_id,
+            )
+        )
+        payload_root = (
+            full_payload.get("payload") if isinstance(full_payload, dict) else None
+        ) or {}
+        live_attachments = _iter_attachment_metadata(payload_root)
+        matched_item: GmailAttachmentMetadata | None = None
+        for idx, item in enumerate(live_attachments):
+            stable_key = _stable_mailbox_attachment_key(
+                part_id=item.part_id,
+                filename=item.filename,
+                content_type=item.content_type,
+                size_bytes=item.size_bytes,
+                ordinal=idx,
+            )
+            if stable_key == normalized_key or _hash(item.attachment_id) == normalized_key:
+                matched_item = item
+                break
+        if matched_item is None and fallback_filename:
+            norm_fb_name = fallback_filename.strip().lower()
+            norm_fb_type = (fallback_content_type or "").split(";", 1)[0].strip().lower()
+            # First try exact (filename, content_type, size_bytes), then unique filename match.
+            exact_matches = [
+                item
+                for item in live_attachments
+                if (item.filename or "").strip().lower() == norm_fb_name
+                and (
+                    not norm_fb_type
+                    or (item.content_type or "").split(";", 1)[0].strip().lower() == norm_fb_type
+                )
+                and (
+                    fallback_size_bytes is None
+                    or item.size_bytes is None
+                    or item.size_bytes == fallback_size_bytes
+                )
+            ]
+            if len(exact_matches) == 1:
+                matched_item = exact_matches[0]
+            else:
+                name_matches = [
+                    item
+                    for item in live_attachments
+                    if (item.filename or "").strip().lower() == norm_fb_name
+                ]
+                if len(name_matches) == 1:
+                    matched_item = name_matches[0]
+        if matched_item is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Mailbox attachment not found.",
+            )
+        if matched_item.size_bytes is not None and matched_item.size_bytes > max_size:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Attachment exceeds maximum preview/download size.",
+            )
+        fetched_bytes = _call_provider(
+            lambda tok: provider.fetch_attachment(
+                token_payload=tok,
+                message_id=provider_message_id,
+                attachment_id=matched_item.attachment_id,
+            )
+        )
+        return (
+            fetched_bytes,
+            matched_item.filename or fallback_filename or "attachment",
+            matched_item.content_type or fallback_content_type,
+            "ephemeral_live_message",
+        )
+
     try:
         if candidate_provider_attachment_id:
             # (2) Connected Gmail with candidate encrypted_provider_attachment_ref.
+            # Gmail rotates attachmentId over time; if the cached attachmentId returns
+            # 400/404, re-resolve the fresh attachmentId via fetch_message_full (BUG-10).
             source = "ephemeral_candidate"
             raw_filename = candidate_filename or "attachment"
             raw_content_type = candidate_content_type
-            content = _call_provider(
-                lambda tok: provider.fetch_attachment(
-                    token_payload=tok,
-                    message_id=provider_message_id,
-                    attachment_id=candidate_provider_attachment_id,
+            try:
+                content = _call_provider(
+                    lambda tok: provider.fetch_attachment(
+                        token_payload=tok,
+                        message_id=provider_message_id,
+                        attachment_id=candidate_provider_attachment_id,
+                    )
                 )
-            )
+            except GmailProviderError as exc:
+                if exc.status_code not in {400, 404} or not hasattr(
+                    provider, "fetch_message_full"
+                ):
+                    raise
+                content, raw_filename, raw_content_type, source = _fetch_via_live_message(
+                    fallback_filename=candidate_filename,
+                    fallback_content_type=candidate_content_type,
+                    fallback_size_bytes=candidate_size_bytes,
+                )
         else:
-            # (3) Connected Gmail unmatched message: resolve attachment by hash via full fetch.
-            if not hasattr(provider, "fetch_message_full"):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Live Gmail attachment fetch is unavailable for this provider.",
-                )
-            source = "ephemeral_live_message"
-            full_payload = _call_provider(
-                lambda tok: provider.fetch_message_full(  # type: ignore[attr-defined]
-                    token_payload=tok,
-                    message_id=provider_message_id,
-                )
-            )
-            payload_root = (
-                full_payload.get("payload") if isinstance(full_payload, dict) else None
-            ) or {}
-            live_attachments = _iter_attachment_metadata(payload_root)
-            matched_item = next(
-                (
-                    item
-                    for item in live_attachments
-                    if _hash(item.attachment_id) == normalized_key
-                ),
-                None,
-            )
-            if matched_item is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Mailbox attachment not found.",
-                )
-            if matched_item.size_bytes is not None and matched_item.size_bytes > max_size:
-                raise HTTPException(
-                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                    detail="Attachment exceeds maximum preview/download size.",
-                )
-            raw_filename = matched_item.filename or "attachment"
-            raw_content_type = matched_item.content_type
-            content = _call_provider(
-                lambda tok: provider.fetch_attachment(
-                    token_payload=tok,
-                    message_id=provider_message_id,
-                    attachment_id=matched_item.attachment_id,
-                )
-            )
+            # (3) Connected Gmail message: resolve attachment by stable MIME part key
+            # (or legacy attachmentId hash) via fresh fetch_message_full (BUG-10).
+            content, raw_filename, raw_content_type, source = _fetch_via_live_message()
     except GoogleWorkspaceTokenRefreshError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except GmailProviderError as exc:
@@ -3363,6 +3492,7 @@ def _iter_attachment_metadata(part: dict[str, Any]) -> list[GmailAttachmentMetad
     body = part.get("body") if isinstance(part.get("body"), dict) else {}
     attachment_id = str(body.get("attachmentId") or "").strip()
     filename = str(part.get("filename") or "").strip() or None
+    part_id = str(part.get("partId") or "").strip() or None
     if attachment_id and filename and not _is_inline_or_signature_part(part):
         found.append(
             GmailAttachmentMetadata(
@@ -3370,6 +3500,7 @@ def _iter_attachment_metadata(part: dict[str, Any]) -> list[GmailAttachmentMetad
                 filename=filename,
                 content_type=str(part.get("mimeType") or "") or None,
                 size_bytes=int(body.get("size") or 0) or None,
+                part_id=part_id,
             )
         )
     for child in part.get("parts") or []:

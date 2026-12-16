@@ -40,6 +40,7 @@ export type ExtendedMatterListParams = {
   forum_level?: string;
   court_id?: string;
   status?: string;
+  exclude_status?: string;
   created_from?: string;
   created_to?: string;
   next_hearing_from?: string;
@@ -76,6 +77,7 @@ export async function listMattersWithIdleDays(
   appendParam(qs, "forum_level", params?.forum_level);
   appendParam(qs, "court_id", params?.court_id);
   appendParam(qs, "status", params?.status);
+  appendParam(qs, "exclude_status", params?.exclude_status);
   appendParam(qs, "created_from", params?.created_from);
   appendParam(qs, "created_to", params?.created_to);
   appendParam(qs, "next_hearing_from", params?.next_hearing_from);

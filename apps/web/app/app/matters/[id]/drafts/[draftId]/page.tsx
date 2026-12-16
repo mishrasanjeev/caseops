@@ -61,7 +61,11 @@ import type { Draft, DraftStatus } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel, DRAFT_TYPE_LABELS } from "@/lib/display-labels";
-import { syncEditedClientNameInDraftBody } from "@/lib/draft-client-name-sync";
+import {
+  buildDraftEntitySeeds,
+  formatDraftEntitySyncNotice,
+  syncEditedEntitiesInDraftBody,
+} from "@/lib/draft-entity-sync";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 const ACTION_LABEL: Record<string, string> = {
@@ -264,6 +268,8 @@ export default function MatterDraftDetailPage() {
         <DraftBody
           draft={query.data}
           matterId={matterId}
+          matter={matter}
+          assignee={workspace?.data?.assignee}
           matterClientName={matter?.client_name}
           matterForumLevel={matter?.forum_level}
           matterCourtName={matter?.court_name}
@@ -361,6 +367,8 @@ const CATEGORY_LABEL: Record<string, string> = {
 function DraftBody({
   draft,
   matterId,
+  matter,
+  assignee,
   matterClientName,
   matterForumLevel,
   matterCourtName,
@@ -378,6 +386,21 @@ function DraftBody({
 }: {
   draft: Draft;
   matterId: string;
+  matter?: {
+    client_name?: string | null;
+    opposing_party?: string | null;
+    court_name?: string | null;
+    case_number?: string | null;
+    matter_code?: string | null;
+    temporary_e_case_number?: string | null;
+    cnr_number?: string | null;
+    responsible_lawyer_name?: string | null;
+    responsible_lawyer_email?: string | null;
+  } | null;
+  assignee?: {
+    full_name?: string | null;
+    email?: string | null;
+  } | null;
   matterClientName?: string | null;
   matterForumLevel?: string | null;
   matterCourtName?: string | null;
@@ -396,11 +419,25 @@ function DraftBody({
   const currentVersion = draft.versions.find(
     (v) => v.id === draft.current_version_id,
   );
-  const manifestClientName =
-    typeof currentVersion?.context_manifest?.client_name === "string"
-      ? currentVersion.context_manifest.client_name
-      : null;
-  const effectiveClientName = matterClientName ?? manifestClientName;
+  const entitySeeds = useMemo(
+    () =>
+      buildDraftEntitySeeds({
+        matter: {
+          ...matter,
+          client_name: matter?.client_name ?? matterClientName,
+          court_name: matter?.court_name ?? matterCourtName,
+        },
+        assignee,
+        contextManifest: currentVersion?.context_manifest ?? null,
+      }),
+    [
+      assignee,
+      currentVersion?.context_manifest,
+      matter,
+      matterClientName,
+      matterCourtName,
+    ],
+  );
   const canEditDraft = useCapability("drafts:edit");
   const canGenerateDraft = useCapability("drafts:generate");
   const canReviewDraft = useCapability("drafts:review");
@@ -881,15 +918,12 @@ function DraftBody({
                   className="flex flex-col gap-3"
                   onSubmit={async (event) => {
                     event.preventDefault();
-                    const synced = syncEditedClientNameInDraftBody(
+                    const synced = syncEditedEntitiesInDraftBody(
                       currentVersion.body,
                       editBody,
-                      effectiveClientName,
+                      entitySeeds,
                     );
-                    const syncNotice =
-                      synced.replacementsApplied > 0
-                        ? `Updated ${synced.replacementsApplied + 1} occurrences of client name in draft body (matter and client records unchanged).`
-                        : null;
+                    const syncNotice = formatDraftEntitySyncNotice(synced);
                     try {
                       await onSaveEdit(synced.body, syncNotice);
                       if (synced.replacementsApplied > 0) {

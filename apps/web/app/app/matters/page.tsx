@@ -100,14 +100,35 @@ const EMPTY_FILTERS: FilterState = {
   idle_days: null,
 };
 
+type MatterPortfolioTab = "active" | "disposed";
+
 const ALLOWED_URL_STATUSES = new Set(["intake", "active", "on_hold", "disposed"]);
 
-function filtersFromSearchParams(params: URLSearchParams | null): Partial<FilterState> | null {
+type UrlFilterSyncResult = {
+  tab?: MatterPortfolioTab;
+  patch: Partial<FilterState>;
+};
+
+function filtersFromSearchParams(
+  params: URLSearchParams | null,
+): UrlFilterSyncResult | null {
   if (!params) return null;
   const patch: Partial<FilterState> = {};
+  let tab: MatterPortfolioTab | undefined;
+  const rawTab = (params.get("tab") ?? params.get("view") ?? "").trim().toLowerCase();
+  if (rawTab === "disposed") {
+    tab = "disposed";
+  } else if (rawTab === "active") {
+    tab = "active";
+  }
   const rawStatus = params.get("status");
   if (rawStatus && ALLOWED_URL_STATUSES.has(rawStatus)) {
-    patch.status = rawStatus;
+    if (rawStatus === "disposed") {
+      tab = "disposed";
+    } else {
+      tab = "active";
+      patch.status = rawStatus;
+    }
   }
   const rawIdle = params.get("idle_days");
   if (rawIdle) {
@@ -120,13 +141,13 @@ function filtersFromSearchParams(params: URLSearchParams | null): Partial<Filter
   if (rawQ?.trim()) {
     patch.q = rawQ.trim();
   }
-  return Object.keys(patch).length > 0 ? patch : null;
+  return tab !== undefined || Object.keys(patch).length > 0 ? { tab, patch } : null;
 }
 
 function SearchParamsFilterSync({
   onSync,
 }: {
-  onSync: (patch: Partial<FilterState> | null) => void;
+  onSync: (result: UrlFilterSyncResult | null) => void;
 }) {
   const searchParams = useSearchParams();
   const key = searchParams?.toString() ?? "";
@@ -190,6 +211,7 @@ function TagCell({ matter }: { matter: Matter }) {
 export default function MattersPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<MatterPortfolioTab>("active");
   const [draftFilters, setDraftFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [appliedFilters, setAppliedFilters] =
     useState<FilterState>(EMPTY_FILTERS);
@@ -204,13 +226,52 @@ export default function MattersPage() {
     setFiltersOpen(false);
     filtersToggleWrapRef.current?.querySelector("button")?.focus();
   }
-  const syncFromUrl = useCallback((patch: Partial<FilterState> | null) => {
-    if (!patch) return;
-    setDraftFilters((prev) => ({ ...prev, ...patch }));
-    setAppliedFilters((prev) => ({ ...prev, ...patch }));
-    if (patch.q !== undefined) {
-      syncedSearchRef.current = patch.q;
-      setSearchText(patch.q);
+  const syncFromUrl = useCallback((result: UrlFilterSyncResult | null) => {
+    if (!result) return;
+    if (result.tab !== undefined) {
+      setActiveTab(result.tab);
+    }
+    if (Object.keys(result.patch).length > 0) {
+      setDraftFilters((prev) => ({ ...prev, ...result.patch }));
+      setAppliedFilters((prev) => ({ ...prev, ...result.patch }));
+      if (result.patch.q !== undefined) {
+        syncedSearchRef.current = result.patch.q;
+        setSearchText(result.patch.q);
+      }
+    }
+  }, []);
+  const switchTab = useCallback((nextTab: MatterPortfolioTab) => {
+    setActiveTab(nextTab);
+    if (nextTab === "active") {
+      setDraftFilters((prev) =>
+        prev.status === "disposed" ? { ...prev, status: "all" } : prev,
+      );
+      setAppliedFilters((prev) =>
+        prev.status === "disposed" ? { ...prev, status: "all" } : prev,
+      );
+    } else {
+      setDraftFilters((prev) =>
+        prev.idle_days !== null ? { ...prev, idle_days: null } : prev,
+      );
+      setAppliedFilters((prev) =>
+        prev.idle_days !== null ? { ...prev, idle_days: null } : prev,
+      );
+    }
+    if (typeof window !== "undefined") {
+      const nextParams = new URLSearchParams(window.location.search);
+      if (nextTab === "disposed") {
+        nextParams.set("tab", "disposed");
+        nextParams.delete("status");
+        nextParams.delete("idle_days");
+      } else {
+        nextParams.delete("tab");
+        if (nextParams.get("status") === "disposed") {
+          nextParams.delete("status");
+        }
+      }
+      const qs = nextParams.toString();
+      const basePath = window.location.pathname || "/app/matters";
+      window.history.replaceState(null, "", qs ? `${basePath}?${qs}` : basePath);
     }
   }, []);
   const canCreateMatter = useCapability("matters:create");
@@ -221,7 +282,15 @@ export default function MattersPage() {
     () => ({
       q: appliedFilters.q.trim() || undefined,
       status:
-        appliedFilters.status === "all" ? undefined : appliedFilters.status,
+        activeTab === "disposed"
+          ? "disposed"
+          : appliedFilters.status === "all"
+            ? undefined
+            : appliedFilters.status,
+      exclude_status:
+        activeTab === "active" && appliedFilters.status === "all"
+          ? "disposed"
+          : undefined,
       forum_level:
         appliedFilters.forum_level === "all"
           ? undefined
@@ -229,11 +298,11 @@ export default function MattersPage() {
       tags: appliedFilters.tags.length > 0 ? appliedFilters.tags : undefined,
       min_claim_amount_minor: claimFilterMinor(appliedFilters.min_claim_amount),
       max_claim_amount_minor: claimFilterMinor(appliedFilters.max_claim_amount),
-      ...(appliedFilters.idle_days !== null
+      ...(activeTab === "active" && appliedFilters.idle_days !== null
         ? { idle_days: appliedFilters.idle_days }
         : {}),
     }),
-    [appliedFilters],
+    [activeTab, appliedFilters],
   );
   // The table's search box and the filter panel's Search field are one
   // server query (`q`), so typing in either searches every Matter.
@@ -647,7 +716,8 @@ export default function MattersPage() {
         <div className="flex min-w-0 flex-col gap-1.5">
           <Label>Status</Label>
           <Select
-            value={draftFilters.status}
+            value={activeTab === "disposed" ? "disposed" : draftFilters.status}
+            disabled={activeTab === "disposed"}
             onValueChange={(value) =>
               setDraftFilters((prev) => ({ ...prev, status: value }))
             }
@@ -656,11 +726,16 @@ export default function MattersPage() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All</SelectItem>
-              <SelectItem value="intake">Intake</SelectItem>
-              <SelectItem value="active">Active</SelectItem>
-              <SelectItem value="on_hold">On hold</SelectItem>
-              <SelectItem value="disposed">{DISPOSED_MATTER_LABEL}</SelectItem>
+              {activeTab === "disposed" ? (
+                <SelectItem value="disposed">{DISPOSED_MATTER_LABEL}</SelectItem>
+              ) : (
+                <>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="intake">Intake</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="on_hold">On hold</SelectItem>
+                </>
+              )}
             </SelectContent>
           </Select>
         </div>
@@ -748,7 +823,7 @@ export default function MattersPage() {
           >
             <Filter className="h-4 w-4" /> Apply
           </Button>
-          {appliedFilters.idle_days !== null ? (
+          {activeTab === "active" && appliedFilters.idle_days !== null ? (
             <span
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] py-1 pl-3 pr-1.5 text-xs font-medium text-[var(--color-ink-2)]"
               data-testid="matter-idle-days-pill"
@@ -821,6 +896,47 @@ export default function MattersPage() {
         }
       />
 
+      {/* BUG-08 (2026-12-16): separate Active matters from Disposed matters. */}
+      <div
+        role="tablist"
+        aria-label="Matter portfolio views"
+        data-testid="matters-view-tabs"
+        className="inline-flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto sm:self-start"
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          const nextTab: MatterPortfolioTab =
+            activeTab === "active" ? "disposed" : "active";
+          switchTab(nextTab);
+          document.getElementById(`matters-tab-${nextTab}`)?.focus();
+        }}
+      >
+        {(
+          [
+            ["active", "Active matters"],
+            ["disposed", "Disposed matters"],
+          ] as const
+        ).map(([tabValue, label]) => (
+          <button
+            key={tabValue}
+            id={`matters-tab-${tabValue}`}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tabValue}
+            tabIndex={activeTab === tabValue ? 0 : -1}
+            data-testid={`matters-tab-${tabValue}`}
+            onClick={() => switchTab(tabValue)}
+            className={`min-w-0 flex-1 px-3 py-1.5 text-sm font-medium transition-colors sm:flex-none ${
+              activeTab === tabValue
+                ? "bg-[var(--color-ink)] text-white"
+                : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {/* A failed search keeps the filters on screen so it can be changed. */}
       {!isPending && (!isError || hasActiveFilters) ? (
         <>
@@ -854,21 +970,25 @@ export default function MattersPage() {
         <EmptyState
           icon={Briefcase}
           title={
-            hasActiveFilters
-              ? "No matters match these filters"
+            activeTab === "disposed"
+              ? "No disposed matters"
               : "No matters yet"
           }
           description={
-            hasActiveFilters
-              ? "Adjust or reset filters to return to the full matter portfolio."
+            activeTab === "disposed"
+              ? "Matters you dispose of will appear here so your active portfolio stays focused."
               : canCreateMatter
                 ? "Create your first matter to start tracking hearings, drafts, and billing."
                 : "No matters are assigned to you yet. Ask an admin to add you to a matter."
           }
           action={
-            hasActiveFilters ? (
-              <Button type="button" variant="outline" onClick={clearFilters}>
-                <RotateCcw className="h-4 w-4" /> Reset filters
+            activeTab === "disposed" ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => switchTab("active")}
+              >
+                View active matters
               </Button>
             ) : canCreateMatter ? (
               <NewMatterDialog />
@@ -885,7 +1005,11 @@ export default function MattersPage() {
           pinLastColumn={canEditMatters || canArchiveMatters}
           emptyState={
             <div className="flex flex-col items-center gap-3">
-              <span>No matters match this search or these filters.</span>
+              <span>
+                {activeTab === "disposed"
+                  ? "No disposed matters match this search or these filters."
+                  : "No matters match this search or these filters."}
+              </span>
               <Button type="button" variant="outline" onClick={clearFilters}>
                 <RotateCcw className="h-4 w-4" /> Reset filters
               </Button>
