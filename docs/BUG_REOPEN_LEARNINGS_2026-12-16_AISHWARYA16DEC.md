@@ -57,3 +57,21 @@
 ### Pattern 7 — Building Single-Entity, Single-Revision Hacks Instead of Generalized Engines (`BUG-12`, `BUG-08`)
 - **What went wrong:** On 15 Dec we built `syncEditedClientNameInDraftBody` seeded ONLY with `matter.client_name`. As soon as a user edited an Opposing Party, Advocate Name, Matter Number, CNR Number, Court Name, Filing Date, or edited the Client Name a **second time** in Revision 2 -> Revision 3 (when the draft no longer matched `matter.client_name`), nothing synchronized. Similarly, Matters displayed Active and Disposed records in one flat table without a dedicated Disposed view.
 - **Permanent rule:** Build reusable, template-agnostic abstractions (`draft-entity-sync.ts`) that combine explicit matter/workspace/manifest seeds with body-level structural discovery (`Label: Value`, markdown tables, cause-title/signature blocks, CNR/docket/email/phone/date patterns) and legal abbreviation matching (`Pvt. Ltd.` <-> `Private Limited`, `Adv.` <-> `Advocate`), wired across **every** draft editor (both Matter Drafts and IP Pleadings), while strictly guarding against ambiguity, unrelated similar names, and Master-record mutation.
+
+---
+
+## 3. Production Deployment & Live Verification Evidence (2026-12-16)
+
+- **Merged PR:** `#809` (`fix/aishwarya-16dec2026-bugs` -> `main`), canonical merge SHA `830ac51c62e60f3ed6a92c16404cf1089f026509`.
+- **Hosted CI & Security Gates:** All `16/16` required checks on `main` passed (`8/8` API pytest coverage shards, `16/16` Postgres + pgvector shards, `4/4` Playwright app suite shards covering `913` desktop + `98` mobile tests, Web, Windows Web, Web Docker builder, OpenAPI diff, Secret scan, License allow-list, npm/pip high+critical audits, CodeQL), plus `main` push `Security` run `49858176967` passed.
+  - *Disclosed external non-required advisory:* `Installed mobile dependency audit` (not in `main` required checks) flags newly disclosed moderate upstream advisory `GHSA-rfgr-cjwv-66j6` (`semver >=7.0.0 <7.8.6`) inside pre-existing vendored `apps/mobile/vendor/npm-11.12.1-caseops-security.tgz`; kept separate from this bugfix release.
+- **Autonomous Production Rollout:** Dispatched `.github/workflows/deploy-prod.yml` (run `49858663182`, `completed/success`) and verified exact live parity via `scripts/verify_deployed_release.py`:
+  - `release_sha`: `830ac51c62e60f3ed6a92c16404cf1089f026509`
+  - `api_revision`: `caseops-api-00579-npp` (`https://api.caseops.ai`)
+  - `web_revision`: `caseops-web-00555-nvq` (`https://caseops.ai`)
+- **Live Production Playwright E2E (`test-legal`, `0` retries):**
+  - `tests/e2e/aishwarya-2026-12-16-bugs.spec.ts`: **3/3 PASSED** (`2.2m`) — covering Research `BUG-01`/`02`/`04`/`05`/`06`/`07`, Matters Active/Disposed tabs `BUG-08`, Mailbox `BUG-09`/`10`, Case Tracking `BUG-11`, and Drafting multi-entity sync across Affidavit + Legal Notice templates & Revision 1→2→3 plus mobile `393×851` `BUG-12`.
+  - `tests/e2e/aishwarya-2026-12-15-bugs.spec.ts`: **3/3 PASSED** (`3.3m`) — confirming zero regressions on the 15 Dec 2026 release.
+- **Live Production Read-Only API Spot-Checks:** Confirmed `0` anachronistic 1973 citation leaks (`AIR 1973 SC 1461`, `(1973) 4 SCC 225`), `1` exact `CRL.M.C. 1272/2017` match with zero `W.P.(CRL)` bleed, `0` `Indra Sawhney` / `Bachan Singh` poisoned-title leaks, `0` Madras HC `DATED:` / `hcservices.ecourts.gov.in` leaks, strict `Section 138` / `Hindu Marriage Act Section 13` boundaries, `0` English-in-Gujarati (`guj`) leaks, `0` unflagged Marathi OCR banner leaks, and `Case Tracking` `18:00–20:00 Asia/Kolkata` scheduled configuration (`test-legal` excluded as `configured_test_tenant`).
+  - *Observed `test-legal` mailbox OAuth state:* `test-legal`'s legacy Gmail connection (`ramnrngupta@gmail.com`) last synced on `2026-11-29` and its OAuth token is expired (`live_content_loaded=false`, `attachment_count=0`); live rotating `attachmentId` retry and attachment preview/download are locked by automated backend (`test_aishwarya_16dec2026_bugs.py`, `test_bugs8_core_workflows_20261214.py`, `test_gmail_sync.py`) and Playwright suites.
+

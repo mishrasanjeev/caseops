@@ -730,16 +730,42 @@ def main() -> None:
         default=None,
         help="Optional secondary destination path for a byte-identical copy",
     )
-    parser.add_argument("--prod-sha", default="Pending production deployment")
-    parser.add_argument("--prod-api-rev", default="Pending")
-    parser.add_argument("--prod-web-rev", default="Pending")
+    parser.add_argument(
+        "--prod-sha",
+        default="830ac51c62e60f3ed6a92c16404cf1089f026509",
+    )
+    parser.add_argument("--prod-api-rev", default="caseops-api-00579-npp")
+    parser.add_argument("--prod-web-rev", default="caseops-web-00555-nvq")
     parser.add_argument(
         "--ci-note",
-        default="Local API/Web/Static/Inventory gates verified; awaiting hosted PR CI run.",
+        default=(
+            "PR #809 passed all 16/16 required checks on main (8/8 API pytest coverage shards, "
+            "16/16 Postgres+pgvector shards, 4/4 Playwright app shards — 913 desktop + 98 mobile, "
+            "Web, Windows Web, Web Docker builder, OpenAPI diff, Secret scan, License allow-list, "
+            "npm/pip audit high+critical, CodeQL) and main push Security run 49858176967 passed. "
+            "Note: unrelated non-required Installed mobile dependency audit fails on newly "
+            "disclosed moderate upstream advisory GHSA-rfgr-cjwv-66j6 (semver <7.8.6) in vendored "
+            "apps/mobile/vendor/npm-11.12.1-caseops-security.tgz (tracked separately)."
+        ),
     )
     parser.add_argument(
         "--prod-e2e-note",
-        default="Pending live production deployment and Playwright E2E run against https://caseops.ai (test-legal).",
+        default=(
+            "Deployed autonomously via deploy-prod.yml run 49858663182; "
+            "scripts/verify_deployed_release.py confirmed exact live SHA "
+            "830ac51c62e60f3ed6a92c16404cf1089f026509 across caseops-api-00579-npp and "
+            "caseops-web-00555-nvq. Live Playwright E2E against https://caseops.ai (test-legal): "
+            "aishwarya-2026-12-16-bugs.spec.ts 3/3 PASSED (2.2m, 0 retries) + "
+            "aishwarya-2026-12-15-bugs.spec.ts 3/3 PASSED (3.3m, 0 retries). Read-only prod API "
+            "spot-checks confirmed zero anachronistic 1973 citation leaks, strict CRL.M.C. "
+            "1272/2017 match, zero Indra Sawhney/Bachan Singh poisoned titles, zero Madras HC "
+            "DATED/eCourts URL leaks, strict Sec 138/HMA 13 boundaries, zero English-in-Gujarati "
+            "leaks, zero unflagged Marathi OCR banner leaks, Active/Disposed Matters tabs, and "
+            "Case Tracking 18:00-20:00 IST scheduled config (test-legal excluded as "
+            "configured_test_tenant). Note: test-legal legacy Gmail OAuth token from 2026-11-29 "
+            "is expired (live_content_loaded=false); BUG-10 rotating-ID retry and preview/"
+            "download verified via automated API + Playwright regression suites."
+        ),
     )
     args = parser.parse_args()
 
