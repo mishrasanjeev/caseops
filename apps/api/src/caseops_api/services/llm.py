@@ -40,7 +40,11 @@ from caseops_api.services.ai_money_budget import (
     assert_paid_ai_dispatch,
     reserve_paid_ai_call,
 )
-from caseops_api.services.gemini_spend_cap import GEMINI_FALLBACK_MODEL, reserve_gemini_spend
+from caseops_api.services.gemini_spend_cap import (
+    GEMINI_CAPPED_MODELS,
+    GeminiAllowanceError,
+    reserve_gemini_spend,
+)
 from caseops_api.services.llm_types import (
     LLMCallContext,
     LLMCompletion,
@@ -1899,12 +1903,13 @@ class GeminiProvider:
         )
         assert_paid_ai_dispatch(admission)
         provider_time_remaining(getattr(self, "_deadline", None))
-        if self.model == GEMINI_FALLBACK_MODEL:
-            # Account-level Gemini fallback cap, reserved last, immediately
-            # before transport. It is independent of the shared money guard and
-            # covers only the pinned fallback model; the output cap includes
-            # thinking and every SDK attempt counts. Credential and client
-            # configuration failures happen earlier and reserve nothing.
+        if self.model in GEMINI_CAPPED_MODELS:
+            # Account-level INR 10,000/month Gemini cap, reserved last,
+            # immediately before transport. Independent of the shared money
+            # guard; covers both the managed fallback (gemini-3.8-flash) and
+            # Gemini drafting (gemini-4-neon). Output cap includes thinking and
+            # every SDK attempt counts. Credential and client configuration
+            # failures happen earlier and reserve nothing.
             reserve_gemini_spend(
                 model=self.model,
                 input_bytes=input_bytes,
@@ -2180,6 +2185,7 @@ class AvailabilityFallbackProvider:
         purpose: str | None,
         budget_seconds: float,
         fallback_factory: Callable[..., LLMProvider] | None = None,
+        fallback_on_gemini_allowance_exhausted: bool = False,
     ) -> None:
         self.primary = primary
         self.purpose = purpose
@@ -2187,6 +2193,7 @@ class AvailabilityFallbackProvider:
         self.fallback_model = get_settings().llm_fallback_model
         self._budget_seconds = budget_seconds
         self._fallback_factory = fallback_factory or build_gemini_fallback
+        self._fallback_on_gemini_allowance_exhausted = fallback_on_gemini_allowance_exhausted
         self.fallback_attempted = False
         self.name = primary.name
         self.model = primary.model
@@ -2229,6 +2236,10 @@ class AvailabilityFallbackProvider:
             return call(self.primary)
         except (LLMQuotaExhaustedError, LLMTransientProviderError) as primary_error:
             return self._fallback(call, primary_error, started)
+        except GeminiAllowanceError as primary_error:
+            if self._fallback_on_gemini_allowance_exhausted:
+                return self._fallback(call, primary_error, started)
+            raise
 
     def _fallback(
         self,
@@ -2427,6 +2438,7 @@ def build_provider(
             purpose=purpose,
             budget_seconds=timeout_seconds or 120.0,
             fallback_factory=_openai_drafting_fallback,
+            fallback_on_gemini_allowance_exhausted=True,
         )
         wrapped.fallback_provider = "openai"
         wrapped.fallback_model = openai_fallback_model
