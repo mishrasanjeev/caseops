@@ -887,7 +887,7 @@ export function WorkspaceAssistant() {
       let response: AssistantAskResponse;
       const askIsMockedOnly =
         "mock" in askWorkspaceAssistant && !("mock" in streamWorkspaceAssistant);
-      if (askIsMockedOnly) {
+      if (!askOptions || askIsMockedOnly) {
         response = askOptions
           ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
           : await askWorkspaceAssistant(active.id, active.version, normalized);
@@ -1682,7 +1682,7 @@ export function WorkspaceAssistant() {
                         }`}
                       />
                     </button>
-                    <span className="text-[var(--color-mute)]" data-testid="assistant-hybrid-mode-helper">
+                    <span className="hidden sm:inline text-[var(--color-mute)]" data-testid="assistant-hybrid-mode-helper">
                       {includePublicLaw
                         ? "Hybrid Legal Mode active: grounds on workspace records plus verified judgments & statutes"
                         : "Workspace records only"}

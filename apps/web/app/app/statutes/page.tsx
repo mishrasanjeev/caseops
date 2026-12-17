@@ -122,12 +122,16 @@ export default function StatutesIndexPage() {
           setActiveView(next === "crosswalk" ? "crosswalk" : "catalog")
         }
       >
-        <TabsList aria-label="Statutes views">
+        <TabsList aria-label="Statutes views" className="flex-wrap">
           <TabsTrigger value="catalog" data-testid="statutes-tab-catalog">
             Bare Acts catalog
           </TabsTrigger>
           <TabsTrigger value="crosswalk" data-testid="statutes-tab-crosswalk">
-            Old ↔ New Code Crosswalk (IPC/BNS · CrPC/BNSS · IEA/BSA)
+            Old ↔ New Code Crosswalk
+            <span className="hidden sm:inline">
+              {" "}
+              (IPC/BNS · CrPC/BNSS · IEA/BSA)
+            </span>
           </TabsTrigger>
         </TabsList>
 
