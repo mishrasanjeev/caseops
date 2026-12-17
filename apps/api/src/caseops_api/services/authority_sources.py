@@ -25,7 +25,7 @@ from caseops_api.services.court_sync_sources import (
     _strip_html,
 )
 
-MAX_PDF_TEXT_CHARS = 24000
+MAX_PDF_TEXT_CHARS = 250_000
 SUPREME_DATE_PATTERN = re.compile(r"\b(\d{2}-[A-Za-z]{3}-\d{4})\b")
 GENERIC_DECISION_DATE_PATTERN = re.compile(r"\b(\d{2}[/-]\d{2}[/-]\d{4})\b")
 HTML_ANCHOR_PATTERN = re.compile(

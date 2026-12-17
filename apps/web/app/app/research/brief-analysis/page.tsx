@@ -1,0 +1,962 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowLeftRight,
+  BookOpen,
+  CheckCircle2,
+  FileText,
+  FileUp,
+  Quote,
+  Scale,
+  ShieldAlert,
+} from "lucide-react";
+import Link from "next/link";
+import { useRef, useState, type ChangeEvent } from "react";
+
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Input } from "@/components/ui/Input";
+import { Label } from "@/components/ui/Label";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
+import { Textarea } from "@/components/ui/Textarea";
+import { apiErrorMessage } from "@/lib/api/config";
+import {
+  COUNTER_AUTHORITY_REASON_LABELS,
+  CROSSWALK_VERIFICATION_STATUS_LABELS,
+  QUOTE_VERIFICATION_STATUS_LABELS,
+  STATUTE_LEGAL_STATUS_LABELS,
+  VIRUS_SCAN_STATUS_LABELS,
+  analyzeOpposingBrief,
+  extractOpposingBriefFile,
+  type AuthorityForumLevel,
+  type BriefAnalysisResponse,
+  type BriefCitedAuthorityAuditItem,
+  type BriefCounterAuthorityItem,
+  type BriefFileExtractionResponse,
+  type BriefQuoteAuditItem,
+  type BriefStatuteAuditItem,
+} from "@/lib/api/endpoints-brief-and-crosswalk";
+import { CITATION_SIGNAL_SPECS, type CitationSignalColor } from "@/lib/citation-treatment";
+import { cn } from "@/lib/cn";
+import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
+import { codeLabel, forumLevelLabel } from "@/lib/display-labels";
+import { internalAppHref } from "@/lib/safe-href";
+
+const FORUM_OPTIONS: Array<{ value: "" | AuthorityForumLevel; label: string }> = [
+  { value: "", label: "All forums (auto-prioritize Supreme Court)" },
+  { value: "supreme_court", label: "Supreme Court of India" },
+  { value: "high_court", label: "High Court" },
+  { value: "tribunal", label: "Tribunal" },
+  { value: "lower_court", label: "District / Trial Court" },
+];
+
+function SignalPill({
+  color,
+  label,
+}: {
+  color: CitationSignalColor;
+  label: string;
+}) {
+  const spec = CITATION_SIGNAL_SPECS[color] ?? CITATION_SIGNAL_SPECS.grey;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+        spec.badgeClassName,
+      )}
+    >
+      <span
+        className={cn("h-2 w-2 rounded-full", spec.dotClassName)}
+        aria-hidden
+      />
+      {label}
+    </span>
+  );
+}
+
+export default function OpposingBriefAnalysisPage() {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [title, setTitle] = useState("");
+  const [courtName, setCourtName] = useState("");
+  const [forumLevel, setForumLevel] = useState<"" | AuthorityForumLevel>("");
+  const [briefText, setBriefText] = useState("");
+  const [uploadedInfo, setUploadedInfo] =
+    useState<BriefFileExtractionResponse | null>(null);
+  const [resultTab, setResultTab] = useState<
+    "authorities" | "quotes" | "statutes" | "counters"
+  >("authorities");
+
+  const extractMutation = useMutation({
+    mutationFn: extractOpposingBriefFile,
+    onSuccess: (extracted) => {
+      setUploadedInfo(extracted);
+      setBriefText(extracted.extracted_text);
+      if (!title.trim()) {
+        setTitle(extracted.filename);
+      }
+    },
+  });
+
+  const analyzeMutation = useMutation({
+    mutationFn: analyzeOpposingBrief,
+  });
+
+  const handleFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    extractMutation.mutate(file);
+    event.target.value = "";
+  };
+
+  const trimmedLength = briefText.trim().length;
+  const canAnalyze =
+    trimmedLength >= 20 &&
+    trimmedLength <= 250_000 &&
+    !analyzeMutation.isPending &&
+    !extractMutation.isPending;
+
+  const analysis: BriefAnalysisResponse | null = analyzeMutation.data ?? null;
+
+  return (
+    <div className="flex flex-col gap-6" data-testid="brief-analysis-page">
+      <Link
+        href="/app/research"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+        Back to Legal Research
+      </Link>
+
+      <PageHeader
+        eyebrow="Legal Research"
+        title="Opposing Brief & Pleading Analyzer"
+        description="Audit opposing written submissions, bail petitions, or counter-affidavits against the CaseOps judgment corpus: check Shepard's good-law signals, detect altered quotes and ellipsis omissions, crosswalk pre-2024 criminal code sections, and surface verified counter-authorities."
+      />
+
+      <Card data-testid="brief-analysis-input-card">
+        <CardHeader>
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div>
+              <CardTitle className="text-base">
+                Upload or paste opposing pleading
+              </CardTitle>
+              <CardDescription>
+                Supports .pdf, .docx, and .txt files up to 15 MB (virus-scanned before
+                extraction) or direct text up to 2,50,000 characters.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                className="sr-only"
+                aria-label="Upload opposing brief file"
+                data-testid="brief-file-input"
+                onChange={handleFileSelected}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={extractMutation.isPending}
+                onClick={() => fileInputRef.current?.click()}
+                data-testid="brief-upload-trigger"
+              >
+                <FileUp className="h-4 w-4" aria-hidden />
+                {extractMutation.isPending
+                  ? "Scanning & extracting…"
+                  : "Upload .pdf / .docx / .txt"}
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          {uploadedInfo ? (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)]"
+              data-testid="brief-uploaded-file-banner"
+            >
+              <span className="font-medium text-[var(--color-ink)]">
+                Loaded {uploadedInfo.filename} ({uploadedInfo.char_count.toLocaleString("en-IN")}{" "}
+                characters
+                {uploadedInfo.truncated ? ", truncated at 2,50,000 limit" : ""})
+              </span>
+              <Badge tone="success">
+                Virus scan: {codeLabel(uploadedInfo.virus_scan_status, VIRUS_SCAN_STATUS_LABELS)}
+              </Badge>
+            </div>
+          ) : null}
+
+          {extractMutation.isError ? (
+            <p
+              role="alert"
+              className="text-sm text-[var(--color-danger-500)]"
+              data-testid="brief-extract-error"
+            >
+              {apiErrorMessage(
+                extractMutation.error,
+                "Could not extract text from the uploaded file.",
+              )}
+            </p>
+          ) : null}
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="space-y-1">
+              <Label htmlFor="brief-title-input">Pleading title (optional)</Label>
+              <Input
+                id="brief-title-input"
+                data-testid="brief-title-input"
+                placeholder="e.g. Respondent Written Submissions in Crl.M.C. 412/2026"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="brief-forum-select">Forum level (optional)</Label>
+              <select
+                id="brief-forum-select"
+                data-testid="brief-forum-select"
+                className="flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+                value={forumLevel}
+                onChange={(event) =>
+                  setForumLevel(event.target.value as "" | AuthorityForumLevel)
+                }
+              >
+                {FORUM_OPTIONS.map((opt) => (
+                  <option key={opt.value || "all"} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="brief-court-input">Target court (optional)</Label>
+              <Input
+                id="brief-court-input"
+                data-testid="brief-court-input"
+                placeholder="e.g. Delhi High Court"
+                value={courtName}
+                onChange={(event) => setCourtName(event.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="brief-text-input">Opposing brief text</Label>
+              <span className="text-xs text-[var(--color-mute)]">
+                {trimmedLength.toLocaleString("en-IN")} / 2,50,000 characters
+              </span>
+            </div>
+            <Textarea
+              id="brief-text-input"
+              data-testid="brief-text-input"
+              rows={9}
+              placeholder="Paste opposing counsel's written submissions, bail application, or reply brief including cited judgments, verbatim quotations, and statutory provisions..."
+              value={briefText}
+              onChange={(event) => setBriefText(event.target.value)}
+            />
+          </div>
+
+          {analyzeMutation.isError ? (
+            <p
+              role="alert"
+              className="text-sm text-[var(--color-danger-500)]"
+              data-testid="brief-analyze-error"
+            >
+              {apiErrorMessage(
+                analyzeMutation.error,
+                "Could not complete brief analysis. Check the brief text and try again.",
+              )}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[var(--color-mute)]">
+              Deterministic corpus verification: zero external AI provider calls; citations and
+              quotes are audited strictly against indexed judgments.
+            </p>
+            <div className="flex gap-2">
+              {briefText ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setBriefText("");
+                    setUploadedInfo(null);
+                  }}
+                >
+                  Clear text
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="primary"
+                disabled={!canAnalyze}
+                data-testid="analyze-brief-submit"
+                onClick={() =>
+                  analyzeMutation.mutate({
+                    title: title.trim() || undefined,
+                    brief_text: briefText.trim(),
+                    forum_level: forumLevel || undefined,
+                    court_name: courtName.trim() || undefined,
+                  })
+                }
+              >
+                <Scale className="h-4 w-4" aria-hidden />
+                {analyzeMutation.isPending
+                  ? "Analyzing opposing brief…"
+                  : "Analyze Opposing Brief"}
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {analysis ? (
+        <div className="flex flex-col gap-6" data-testid="brief-analysis-results">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-[var(--color-ink)]">
+                {analysis.title}
+              </h2>
+              <p className="text-xs text-[var(--color-mute)]">
+                Audited {analysis.char_count.toLocaleString("en-IN")} characters · Generated{" "}
+                {formatLegalDateTime(analysis.generated_at)}
+              </p>
+            </div>
+          </div>
+
+          {/* Summary KPI Cards */}
+          <div
+            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+            data-testid="brief-analysis-kpis"
+          >
+            <Card data-testid="kpi-citations-audited">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center gap-1.5 text-xs">
+                  <BookOpen className="h-3.5 w-3.5" aria-hidden />
+                  Citations Audited
+                </CardDescription>
+                <CardTitle className="text-2xl font-bold">
+                  {analysis.summary.citations_audited}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[var(--color-mute)]">
+                {analysis.summary.corpus_resolved_citations} resolved in corpus ·{" "}
+                {analysis.summary.unresolved_external_citations} external
+                {analysis.summary.supra_or_ibid_resolved > 0
+                  ? ` · ${analysis.summary.supra_or_ibid_resolved} supra/ibid linked`
+                  : ""}
+              </CardContent>
+            </Card>
+
+            <Card data-testid="kpi-adverse-signals">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center gap-1.5 text-xs">
+                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
+                  Adverse / Caution Signals
+                </CardDescription>
+                <CardTitle className="text-2xl font-bold">
+                  {analysis.summary.adverse_or_caution_signals}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[var(--color-mute)]">
+                {analysis.summary.overruled_or_adverse_count} overruled or questioned ·{" "}
+                {Math.max(
+                  0,
+                  analysis.summary.adverse_or_caution_signals -
+                    analysis.summary.overruled_or_adverse_count,
+                )}{" "}
+                distinguished/limited
+              </CardContent>
+            </Card>
+
+            <Card data-testid="kpi-quote-discrepancies">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center gap-1.5 text-xs">
+                  <Quote className="h-3.5 w-3.5" aria-hidden />
+                  Quote Discrepancies
+                </CardDescription>
+                <CardTitle className="text-2xl font-bold">
+                  {analysis.summary.quote_discrepancies}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[var(--color-mute)]">
+                {analysis.summary.quotes_audited} quotes audited ·{" "}
+                {analysis.summary.exact_quote_matches} verbatim matches
+              </CardContent>
+            </Card>
+
+            <Card data-testid="kpi-counter-authorities">
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center gap-1.5 text-xs">
+                  <Scale className="h-3.5 w-3.5" aria-hidden />
+                  Counter-Authorities Found
+                </CardDescription>
+                <CardTitle className="text-2xl font-bold">
+                  {analysis.summary.counter_authorities_found}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[var(--color-mute)]">
+                {analysis.summary.statutes_extracted} statutes extracted ·{" "}
+                {analysis.summary.new_code_crosswalk_matches} new-code crosswalks
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Detailed Audit Tabs */}
+          <Tabs
+            value={resultTab}
+            onValueChange={(next) =>
+              setResultTab(
+                next as "authorities" | "quotes" | "statutes" | "counters",
+              )
+            }
+          >
+            <TabsList aria-label="Brief analysis sections" className="flex-wrap">
+              <TabsTrigger value="authorities" data-testid="tab-cited-authorities">
+                Cited Authorities & Shepard&apos;s Signals ({analysis.cited_authorities.length})
+              </TabsTrigger>
+              <TabsTrigger value="quotes" data-testid="tab-quote-audit">
+                Quote Accuracy Audit ({analysis.quote_audits.length})
+              </TabsTrigger>
+              <TabsTrigger value="statutes" data-testid="tab-statute-crosswalk">
+                Statutes & New-Code Crosswalk ({analysis.statute_references.length})
+              </TabsTrigger>
+              <TabsTrigger value="counters" data-testid="tab-counter-authorities">
+                Recommended Counter-Authorities ({analysis.counter_authorities.length})
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="authorities">
+              <CitedAuthoritiesSection items={analysis.cited_authorities} />
+            </TabsContent>
+
+            <TabsContent value="quotes">
+              <QuoteAccuracySection items={analysis.quote_audits} />
+            </TabsContent>
+
+            <TabsContent value="statutes">
+              <StatutesCrosswalkSection items={analysis.statute_references} />
+            </TabsContent>
+
+            <TabsContent value="counters">
+              <CounterAuthoritiesSection items={analysis.counter_authorities} />
+            </TabsContent>
+          </Tabs>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CitedAuthoritiesSection({
+  items,
+}: {
+  items: BriefCitedAuthorityAuditItem[];
+}) {
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        icon={BookOpen}
+        title="No case citations detected"
+        description="No reporter citations, neutral citations, or party-versus-party case titles were detected in this pleading."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-3" data-testid="cited-authorities-list">
+      {items.map((item) => {
+        const safeViewerHref =
+          internalAppHref(item.viewer_href) ??
+          (item.authority_document_id
+            ? internalAppHref(
+                `/app/research/authorities/${encodeURIComponent(item.authority_document_id)}`,
+              )
+            : null);
+
+        return (
+          <Card key={item.citation_key} data-testid={`cited-authority-${item.citation_key}`}>
+            <CardContent className="p-4 space-y-3">
+              <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {safeViewerHref ? (
+                      <Link
+                        href={safeViewerHref}
+                        className="text-sm font-semibold text-[var(--color-brand-700)] hover:underline"
+                      >
+                        {item.resolved_title ?? item.extracted_citation}
+                      </Link>
+                    ) : (
+                      <span className="text-sm font-semibold text-[var(--color-ink)]">
+                        {item.extracted_citation}
+                      </span>
+                    )}
+                    {item.canonical_citation ? (
+                      <span className="font-mono text-xs text-[var(--color-mute)]">
+                        {item.canonical_citation}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-[var(--color-mute)]">
+                    Cited in brief as:{" "}
+                    <span className="font-medium text-[var(--color-ink-2)]">
+                      {item.extracted_citation}
+                    </span>
+                    {" · "}
+                    {item.occurrence_count}{" "}
+                    {item.occurrence_count === 1 ? "mention" : "mentions"}
+                    {item.supra_mentions_resolved > 0
+                      ? ` (including ${item.supra_mentions_resolved} supra/ibid)`
+                      : ""}
+                    {item.court_name ? ` · ${item.court_name}` : ""}
+                    {item.forum_level ? ` (${forumLevelLabel(item.forum_level)})` : ""}
+                    {item.decision_date
+                      ? ` · Decided ${formatLegalDate(item.decision_date)}`
+                      : ""}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <SignalPill color={item.signal_color} label={item.signal_label} />
+                  {item.is_adverse ? (
+                    <Badge tone="warning">Opposing reliance vulnerable</Badge>
+                  ) : null}
+                </div>
+              </div>
+
+              <p className="rounded border border-[var(--color-line-2)] bg-[var(--color-bg-2)] p-2.5 text-xs text-[var(--color-ink-2)]">
+                {item.context_excerpt}
+              </p>
+
+              {item.adverse_citing_samples.length > 0 ? (
+                <div className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50/70 p-3">
+                  <p className="text-xs font-semibold text-amber-950">
+                    Subsequent judicial treatment flagging this authority:
+                  </p>
+                  <ul className="space-y-1.5">
+                    {item.adverse_citing_samples.map((sample) => {
+                      const citingHref = internalAppHref(
+                        `/app/research/authorities/${encodeURIComponent(
+                          sample.citing_authority_id,
+                        )}`,
+                      );
+                      return (
+                        <li key={sample.citing_authority_id} className="text-xs text-amber-950">
+                          <span className="font-semibold">{sample.treatment_label}</span> in{" "}
+                          {citingHref ? (
+                            <Link
+                              href={citingHref}
+                              className="font-medium underline hover:text-[var(--color-brand-700)]"
+                            >
+                              {sample.citing_title}
+                            </Link>
+                          ) : (
+                            <span className="font-medium">{sample.citing_title}</span>
+                          )}
+                          {sample.citing_citation ? ` (${sample.citing_citation})` : ""}
+                          {sample.citing_decision_date
+                            ? ` · ${formatLegalDate(sample.citing_decision_date)}`
+                            : ""}
+                          {sample.evidence_text ? (
+                            <span className="block text-[11px] text-amber-900 mt-0.5">
+                              &ldquo;{sample.evidence_text}&rdquo;
+                            </span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+function QuoteAccuracySection({ items }: { items: BriefQuoteAuditItem[] }) {
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        icon={Quote}
+        title="No attributed quotations found"
+        description="No quoted passages (25+ characters) adjacent to a case citation were found in this pleading."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-3" data-testid="quote-audits-list">
+      {items.map((item) => {
+        const safeViewerHref =
+          internalAppHref(item.viewer_href) ??
+          (item.authority_document_id
+            ? internalAppHref(
+                `/app/research/authorities/${encodeURIComponent(item.authority_document_id)}`,
+              )
+            : null);
+
+        const badgeTone =
+          item.verification_status === "exact_match"
+            ? "success"
+            : item.verification_status === "source_not_in_corpus"
+              ? "neutral"
+              : "warning";
+
+        return (
+          <Card key={item.quote_index} data-testid={`quote-audit-${item.quote_index}`}>
+            <CardContent className="p-4 space-y-3">
+              <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                <div>
+                  <p className="text-sm font-semibold text-[var(--color-ink)]">
+                    Quote #{item.quote_index} · Attributed to {item.attributed_citation}
+                  </p>
+                  <p className="text-xs text-[var(--color-mute)]">
+                    {item.resolved_authority_title
+                      ? `Corpus judgment: ${item.resolved_authority_title}`
+                      : "Authority not indexed in local corpus"}
+                    {item.paragraph_ref ? ` · ${item.paragraph_ref}` : ""}
+                    {item.similarity_score != null
+                      ? ` · ${Math.round(item.similarity_score * 100)}% sequence match`
+                      : ""}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={badgeTone}>
+                    {item.verification_status === "exact_match" ? (
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                    ) : item.verification_status !== "source_not_in_corpus" ? (
+                      <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+                    ) : null}
+                    {codeLabel(
+                      item.verification_status,
+                      QUOTE_VERIFICATION_STATUS_LABELS,
+                    )}
+                  </Badge>
+                  {safeViewerHref ? (
+                    <Link
+                      href={safeViewerHref}
+                      className="text-xs font-medium text-[var(--color-brand-600)] hover:underline"
+                    >
+                      Open judgment →
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+
+              <p className="text-xs font-medium text-[var(--color-ink-2)]">
+                {item.finding_note}
+              </p>
+
+              <div className="grid gap-3 lg:grid-cols-2">
+                <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                    Opposing Brief Quote
+                  </p>
+                  <p className="text-xs text-[var(--color-ink)] whitespace-pre-line">
+                    &ldquo;{item.quoted_text}&rdquo;
+                  </p>
+                </div>
+
+                <div className="rounded-md border border-[var(--color-line)] bg-white p-3 space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                    Actual Corpus Judgment Text
+                  </p>
+                  {item.actual_corpus_passage ? (
+                    <p className="text-xs text-[var(--color-ink-2)] whitespace-pre-line">
+                      &ldquo;{item.actual_corpus_passage}&rdquo;
+                    </p>
+                  ) : (
+                    <p className="text-xs italic text-[var(--color-mute)]">
+                      Source authority is outside the indexed corpus; verify against an
+                      official reporter copy.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {item.omitted_text ? (
+                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
+                  <p className="font-semibold">
+                    Omitted intervening words in original judgment:
+                  </p>
+                  <p className="font-mono text-xs">&ldquo;{item.omitted_text}&rdquo;</p>
+                  {item.detected_qualifiers.length > 0 ? (
+                    <p className="text-[11px]">
+                      Detected negation / qualification markers:{" "}
+                      <span className="font-semibold">
+                        {item.detected_qualifiers.join(", ")}
+                      </span>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+function StatutesCrosswalkSection({
+  items,
+}: {
+  items: BriefStatuteAuditItem[];
+}) {
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        icon={FileText}
+        title="No statutory provisions detected"
+        description="No Act + Section or Constitutional Article references were extracted from this pleading."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-3" data-testid="brief-statutes-list">
+      {items.map((st) => {
+        const actHref = internalAppHref(
+          `/app/statutes/${encodeURIComponent(st.statute_id)}`,
+        );
+        return (
+          <Card key={`${st.statute_id}:${st.section_number}`}>
+            <CardContent className="p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {actHref ? (
+                    <Link
+                      href={actHref}
+                      className="font-mono text-sm font-semibold text-[var(--color-brand-700)] hover:underline"
+                    >
+                      {st.statute_short_name} · {st.canonical_provision}
+                    </Link>
+                  ) : (
+                    <span className="font-mono text-sm font-semibold text-[var(--color-ink)]">
+                      {st.statute_short_name} · {st.canonical_provision}
+                    </span>
+                  )}
+                  <Badge tone="neutral">
+                    {st.occurrence_count}{" "}
+                    {st.occurrence_count === 1 ? "reference" : "references"}
+                  </Badge>
+                </div>
+                {st.is_repealed_code ? (
+                  <Badge tone="warning">
+                    Pre-01-07-2024 repealed code — verify transitional savings & new-code
+                    counterpart
+                  </Badge>
+                ) : null}
+              </div>
+
+              {st.crosswalk_entries.length > 0 ? (
+                <div className="space-y-2">
+                  {st.crosswalk_entries.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] p-3 space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold">
+                          <span>
+                            {entry.old_provision.statute_short_name}{" "}
+                            {entry.old_provision.canonical_section}
+                          </span>
+                          <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden />
+                          <span className="text-[var(--color-brand-700)]">
+                            {entry.new_provision.statute_short_name}{" "}
+                            {entry.new_provision.canonical_section}
+                          </span>
+                          <span className="font-sans font-normal text-[var(--color-mute)]">
+                            (effective {formatLegalDate(entry.effective_date)})
+                          </span>
+                        </div>
+                        <Badge tone="brand">{entry.change_label}</Badge>
+                      </div>
+                      <p className="text-xs text-[var(--color-ink-2)]">
+                        {entry.change_summary}
+                      </p>
+                      <div className="grid gap-2 md:grid-cols-2 text-xs">
+                        <div className="rounded border border-[var(--color-line)] bg-white p-2 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="font-semibold">
+                              {entry.old_provision.statute_short_name}{" "}
+                              {entry.old_provision.canonical_section}
+                            </span>
+                            <span className="text-[11px] text-[var(--color-mute)]">
+                              {codeLabel(
+                                entry.old_provision.legal_status,
+                                STATUTE_LEGAL_STATUS_LABELS,
+                              )}{" "}
+                              ·{" "}
+                              {codeLabel(
+                                entry.old_provision.verification_status,
+                                CROSSWALK_VERIFICATION_STATUS_LABELS,
+                              )}
+                            </span>
+                          </div>
+                          {entry.old_provision.section_text ? (
+                            <p className="max-h-28 overflow-y-auto text-[var(--color-ink-2)]">
+                              {entry.old_provision.section_text}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="rounded border border-[var(--color-line)] bg-white p-2 space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span className="font-semibold text-[var(--color-brand-700)]">
+                              {entry.new_provision.statute_short_name}{" "}
+                              {entry.new_provision.canonical_section}
+                            </span>
+                            <span className="text-[11px] text-[var(--color-mute)]">
+                              {codeLabel(
+                                entry.new_provision.legal_status,
+                                STATUTE_LEGAL_STATUS_LABELS,
+                              )}{" "}
+                              ·{" "}
+                              {codeLabel(
+                                entry.new_provision.verification_status,
+                                CROSSWALK_VERIFICATION_STATUS_LABELS,
+                              )}
+                            </span>
+                          </div>
+                          {entry.new_provision.section_text ? (
+                            <p className="max-h-28 overflow-y-auto text-[var(--color-ink-2)]">
+                              {entry.new_provision.section_text}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+function CounterAuthoritiesSection({
+  items,
+}: {
+  items: BriefCounterAuthorityItem[];
+}) {
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        icon={Scale}
+        title="No corpus counter-authorities matched yet"
+        description="No overruling, distinguishing, or high-confidence counter-authorities were matched in the current corpus for this brief."
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-3" data-testid="counter-authorities-list">
+      {items.map((item) => {
+        const safeHref =
+          internalAppHref(item.viewer_href) ??
+          internalAppHref(
+            `/app/research/authorities/${encodeURIComponent(item.authority_document_id)}`,
+          );
+
+        return (
+          <Card
+            key={item.authority_document_id}
+            data-testid={`counter-authority-${item.authority_document_id}`}
+          >
+            <CardContent className="p-4 space-y-2.5">
+              <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {safeHref ? (
+                      <Link
+                        href={safeHref}
+                        className="text-sm font-semibold text-[var(--color-brand-700)] hover:underline"
+                      >
+                        {item.title}
+                      </Link>
+                    ) : (
+                      <span className="text-sm font-semibold text-[var(--color-ink)]">
+                        {item.title}
+                      </span>
+                    )}
+                    {item.citation ? (
+                      <span className="font-mono text-xs text-[var(--color-mute)]">
+                        {item.citation}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="text-xs text-[var(--color-mute)]">
+                    {item.court_name} ({forumLevelLabel(item.forum_level)})
+                    {item.decision_date
+                      ? ` · Decided ${formatLegalDate(item.decision_date)}`
+                      : ""}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    tone={
+                      item.recommendation_kind === "overrules_opponent_authority"
+                        ? "warning"
+                        : "brand"
+                    }
+                  >
+                    {codeLabel(
+                      item.recommendation_kind,
+                      COUNTER_AUTHORITY_REASON_LABELS,
+                    )}
+                  </Badge>
+                  <SignalPill color={item.signal_color} label={item.signal_label} />
+                </div>
+              </div>
+
+              {item.targets_opponent_citation ? (
+                <p className="text-xs font-medium text-[var(--color-ink)]">
+                  Rebuts opposing reliance on:{" "}
+                  <span className="font-semibold">{item.targets_opponent_citation}</span>
+                </p>
+              ) : null}
+
+              <p className="text-xs text-[var(--color-mute)]">
+                Addresses contested ground: {item.addresses_proposition}
+              </p>
+
+              <blockquote className="rounded border-l-2 border-[var(--color-brand-600)] bg-[var(--color-bg-2)] p-2.5 text-xs text-[var(--color-ink-2)]">
+                &ldquo;{item.verbatim_passage}&rdquo;
+              </blockquote>
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}

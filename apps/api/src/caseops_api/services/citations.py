@@ -15,7 +15,19 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
+
+from caseops_api.services.quote_verifier import (
+    PolarityAlignmentResult,
+    PolarityContradiction,
+    QuoteCheck,
+    QuoteVerificationReport,
+    check_citation_polarity_alignment,
+    coerce_quote_sources,
+    verify_quotes_against_sources,
+)
 
 
 @dataclass(frozen=True)
@@ -45,11 +57,13 @@ class CitationCheck:
     source: SourceDoc | None
     verified: bool
     reason: str
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class VerificationReport:
     checks: tuple[CitationCheck, ...]
+    warnings: tuple[str, ...] = ()
 
     @property
     def verified_count(self) -> int:
@@ -66,6 +80,38 @@ class VerificationReport:
     @property
     def has_any_verified(self) -> bool:
         return self.verified_count > 0
+
+
+@dataclass(frozen=True)
+class TextGroundingReport:
+    """Canonical grounding report across quotes, inline citations, and polarity."""
+
+    quote_report: QuoteVerificationReport
+    polarity_result: PolarityAlignmentResult
+    citation_report: VerificationReport
+    warnings: tuple[str, ...] = ()
+
+    @property
+    def verified(self) -> bool:
+        quotes_ok = self.quote_report.all_verified
+        polarity_ok = self.polarity_result.aligned
+        citations_ok = (
+            len(self.citation_report.checks) == 0
+            or self.citation_report.all_verified
+        )
+        return quotes_ok and polarity_ok and citations_ok
+
+    @property
+    def quote_checks(self) -> tuple[QuoteCheck, ...]:
+        return self.quote_report.checks
+
+    @property
+    def unverified_quotes(self) -> tuple[QuoteCheck, ...]:
+        return self.quote_report.unverified_checks
+
+    @property
+    def polarity_contradictions(self) -> tuple[PolarityContradiction, ...]:
+        return self.polarity_result.contradictions
 
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
@@ -160,7 +206,11 @@ def _index_sources(
 
 
 def verify_citations(
-    claims: list[Claim], sources: list[SourceDoc]
+    claims: list[Claim],
+    sources: list[SourceDoc],
+    *,
+    verify_quotes: bool = False,
+    check_polarity: bool = True,
 ) -> VerificationReport:
     """Return a report for every ``Claim``.
 
@@ -276,6 +326,45 @@ def verify_citations(
         ]
         meaningful = {tok for tok in claim_tokens if tok in source_tokens}
         if len(meaningful) >= 2:
+            if verify_quotes:
+                quote_report = verify_quotes_against_sources(
+                    claim.proposition, [source]
+                )
+                if not quote_report.all_verified:
+                    first_issue = quote_report.unverified_checks[0]
+                    q_warnings = tuple(
+                        c.message for c in quote_report.unverified_checks if c.message
+                    )
+                    checks.append(
+                        CitationCheck(
+                            claim=claim,
+                            source=source,
+                            verified=False,
+                            reason=first_issue.status,
+                            warnings=q_warnings,
+                        )
+                    )
+                    continue
+            if check_polarity:
+                polarity = check_citation_polarity_alignment(
+                    claim.proposition,
+                    source.text,
+                    citation=claim.citation,
+                )
+                if polarity.contradicted:
+                    p_warnings = tuple(
+                        c.message for c in polarity.contradictions if c.message
+                    )
+                    checks.append(
+                        CitationCheck(
+                            claim=claim,
+                            source=source,
+                            verified=False,
+                            reason="polarity_contradiction",
+                            warnings=p_warnings,
+                        )
+                    )
+                    continue
             checks.append(
                 CitationCheck(
                     claim=claim,
@@ -293,13 +382,113 @@ def verify_citations(
                     reason="proposition_not_supported",
                 )
             )
-    return VerificationReport(checks=tuple(checks))
+    report_warnings = tuple(w for check in checks for w in check.warnings)
+    return VerificationReport(checks=tuple(checks), warnings=report_warnings)
+
+
+_INLINE_ANCHOR_RE = re.compile(r"\[([^\]\n]{1,120})\]")
+_NUMERIC_ONLY_RE = re.compile(r"^\s*\d+\s*$")
+
+
+def verify_text_grounding(
+    text: str,
+    sources: Sequence[Any],
+    *,
+    exempt_texts: Sequence[str] = (),
+    verify_quotes: bool = True,
+    check_polarity: bool = True,
+    min_quote_chars: int = 20,
+) -> TextGroundingReport:
+    """Canonical grounding check for free-form legal prose against retrieved sources.
+
+    Combines verbatim/ellipsis quote verification, inline bracket-citation
+    resolution + topical grounding, and proposition polarity entailment into a
+    single deterministic report shared across drafting, workspace assistant,
+    recommendations, and hearing packs.
+    """
+    coerced_sources = coerce_quote_sources(sources)
+    source_docs = [
+        SourceDoc(
+            identifier=src.identifier,
+            text=" ".join(src.passages()),
+            aliases=src.aliases,
+        )
+        for src in coerced_sources
+    ]
+
+    quote_report = (
+        verify_quotes_against_sources(
+            text,
+            coerced_sources,
+            exempt_texts=exempt_texts,
+            min_chars=min_quote_chars,
+        )
+        if verify_quotes
+        else QuoteVerificationReport(checks=())
+    )
+
+    polarity_result = (
+        check_citation_polarity_alignment(text, coerced_sources)
+        if check_polarity
+        else PolarityAlignmentResult(aligned=True, reason="aligned")
+    )
+
+    source_index = _index_sources(source_docs)
+    claims: list[Claim] = []
+    for raw_sentence in re.split(r"(?<=[.!?])\s+|\n+", text or ""):
+        sent = raw_sentence.strip()
+        if not sent:
+            continue
+        anchors = [m.group(1).strip() for m in _INLINE_ANCHOR_RE.finditer(sent)]
+        if not anchors:
+            continue
+        cleaned_prop = _INLINE_ANCHOR_RE.sub(" ", sent).strip()
+        for anchor in anchors:
+            if len(anchor) == 1 and anchor.isalpha():
+                # Editorial case-bracket like `[T]he` is not a citation.
+                continue
+            is_numeric = bool(_NUMERIC_ONLY_RE.match(anchor))
+            cite_token = f"[{anchor}]" if is_numeric else anchor
+            if is_numeric or _match_source(anchor, source_index) is not None:
+                claims.append(
+                    Claim(
+                        citation=cite_token,
+                        proposition=cleaned_prop or None,
+                    )
+                )
+
+    citation_report = verify_citations(
+        claims,
+        source_docs,
+        verify_quotes=False,
+        check_polarity=check_polarity,
+    )
+
+    warnings: list[str] = []
+    for q_issue in quote_report.unverified_checks:
+        if q_issue.message and q_issue.message not in warnings:
+            warnings.append(q_issue.message)
+    for p_issue in polarity_result.contradictions:
+        if p_issue.message and p_issue.message not in warnings:
+            warnings.append(p_issue.message)
+    for c_warn in citation_report.warnings:
+        if c_warn and c_warn not in warnings:
+            warnings.append(c_warn)
+
+    return TextGroundingReport(
+        quote_report=quote_report,
+        polarity_result=polarity_result,
+        citation_report=citation_report,
+        warnings=tuple(warnings),
+    )
 
 
 __all__ = [
     "Claim",
     "CitationCheck",
     "SourceDoc",
+    "TextGroundingReport",
     "VerificationReport",
     "verify_citations",
+    "verify_text_grounding",
 ]

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, status
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi.responses import Response, StreamingResponse
 
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.core.settings import get_settings
@@ -14,6 +14,7 @@ from caseops_api.schemas.workspace_assistant import (
     AssistantAskRequest,
     AssistantAskResponse,
     AssistantCitationOpenResponse,
+    AssistantExtractedAttachmentResponse,
     AssistantScopeReplaceRequest,
     AssistantScopeSearchResponse,
     AssistantSessionArchiveRequest,
@@ -29,16 +30,19 @@ from caseops_api.services.assistant_actions import (
 )
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.workspace_assistant import (
+    MAX_EPHEMERAL_UPLOAD_BYTES,
     archive_assistant_session,
     ask_workspace_assistant,
     create_assistant_session,
     export_assistant_session,
+    extract_assistant_ephemeral_attachment,
     get_assistant_session,
     list_assistant_sessions,
     list_assistant_turns,
     record_assistant_citation_open,
     replace_assistant_scopes,
     search_assistant_scopes,
+    stream_workspace_assistant,
 )
 from caseops_api.services.workspace_assistant import (
     delete_assistant_session as delete_owned_assistant_session,
@@ -178,6 +182,25 @@ def post_assistant_session_archive(
 
 
 @router.post(
+    "/extract-attachment",
+    response_model=AssistantExtractedAttachmentResponse,
+    summary="Scan and extract ephemeral text and page markers from an ad-hoc attachment.",
+)
+async def post_extract_assistant_attachment(
+    context: AssistantUser,
+    session: DbSession,
+    file: Annotated[UploadFile, File(...)],
+) -> AssistantExtractedAttachmentResponse:
+    payload_bytes = await file.read(MAX_EPHEMERAL_UPLOAD_BYTES + 1)
+    return extract_assistant_ephemeral_attachment(
+        session,
+        context=context,
+        filename=file.filename,
+        payload_bytes=payload_bytes,
+    )
+
+
+@router.post(
     "/sessions/{session_id}/ask",
     response_model=AssistantAskResponse,
     summary="Answer from explicit, currently permitted workspace scopes.",
@@ -194,6 +217,39 @@ def post_assistant_question(
         session_id=session_id,
         expected_version=payload.expected_version,
         question=payload.question,
+        include_public_law=payload.include_public_law,
+        ephemeral_attachments=payload.ephemeral_attachments,
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/ask/stream",
+    response_class=StreamingResponse,
+    summary="Stream real-time retrieval progress and verified tokens over SSE.",
+)
+def post_assistant_question_stream(
+    session_id: str,
+    payload: AssistantAskRequest,
+    context: AssistantUser,
+    session: DbSession,
+) -> StreamingResponse:
+    events = stream_workspace_assistant(
+        session,
+        context=context,
+        session_id=session_id,
+        expected_version=payload.expected_version,
+        question=payload.question,
+        include_public_law=payload.include_public_law,
+        ephemeral_attachments=payload.ephemeral_attachments,
+    )
+    return StreamingResponse(
+        events,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

@@ -425,6 +425,15 @@ export default function ResearchPage() {
                 </Button>
               </Link>
             ) : null}
+            <Link href="/app/research/brief-analysis">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="research-open-brief-analysis"
+              >
+                Brief analysis
+              </Button>
+            </Link>
             <Link href="/app/research/saved">
               <Button
                 variant="outline"

@@ -19,7 +19,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from caseops_api.api.dependencies import (
     DbSession,
@@ -55,6 +55,13 @@ from caseops_api.services.legal_updates import (
     update_legal_update_watchlist,
 )
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.statute_crosswalk import (
+    CodePairFilterLiteral,
+    StatuteCrosswalkListResponse,
+    StatuteSectionCrosswalkResponse,
+    get_section_crosswalk,
+    list_statute_crosswalk,
+)
 from caseops_api.services.statute_selection import (
     is_selectable_statute_section as _is_selectable_statute_section,
 )
@@ -475,6 +482,32 @@ def post_statute_source_conflict_decision(
 
 
 @router.get(
+    "/crosswalk",
+    response_model=StatuteCrosswalkListResponse,
+    summary=(
+        "List and search bidirectional old <-> new criminal code crosswalk mappings "
+        "(IPC <-> BNS, CrPC <-> BNSS, IEA <-> BSA) hydrated with verified statutory text."
+    ),
+)
+def get_statutes_crosswalk(
+    context: CurrentContext,
+    session: DbSession,
+    code_pair: CodePairFilterLiteral = "all",
+    q: str | None = None,
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> StatuteCrosswalkListResponse:
+    _ = context
+    return list_statute_crosswalk(
+        session,
+        code_pair=code_pair,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
     "/{statute_id}/amendment-history",
     response_model=StatuteAmendmentHistoryResponse,
     summary="List source-backed amendment and change events for an Act.",
@@ -519,6 +552,28 @@ def list_statute_sections(
 ) -> StatuteSectionsListResponse:
     _ = context
     return list_active_statute_sections(session, statute_id=statute_id)
+
+
+@router.get(
+    "/{statute_id}/sections/{section_number}/crosswalk",
+    response_model=StatuteSectionCrosswalkResponse,
+    summary=(
+        "Return bidirectional old <-> new criminal code crosswalk mappings "
+        "and hydrated official statutory text for a specific section."
+    ),
+)
+def get_statute_section_crosswalk(
+    statute_id: str,
+    section_number: str,
+    context: CurrentContext,
+    session: DbSession,
+) -> StatuteSectionCrosswalkResponse:
+    _ = context
+    return get_section_crosswalk(
+        session,
+        statute_id=statute_id,
+        section_number=section_number,
+    )
 
 
 @router.get(

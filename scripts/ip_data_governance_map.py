@@ -1445,6 +1445,7 @@ def _non_sql_data_classes() -> list[dict[str, object]]:
             ),
             "implementation_refs": [
                 "apps/api/src/caseops_api/services/llm.py",
+                "apps/api/src/caseops_api/services/tenant_ai_policy.py",
                 "apps/api/src/caseops_api/scripts/extract_authority_metadata.py",
                 "apps/api/src/caseops_api/services/embeddings.py",
                 "apps/api/src/caseops_api/core/settings.py",

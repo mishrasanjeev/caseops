@@ -15,7 +15,9 @@ import {
   LoaderCircle,
   LockKeyhole,
   MessageSquareText,
+  Paperclip,
   Plus,
+  Scale,
   Search,
   Send,
   ShieldCheck,
@@ -46,8 +48,10 @@ import {
   archiveAssistantSession,
   askWorkspaceAssistant,
   assistantTranscriptPath,
+  citationProvenanceBadge,
   createAssistantSession,
   deleteAssistantSession,
+  extractAssistantAttachment,
   getAssistantSession,
   listAssistantSessions,
   listAssistantTurns,
@@ -55,6 +59,10 @@ import {
   replaceAssistantScopes,
   safeAssistantCitationHref,
   searchAssistantScopes,
+  streamWorkspaceAssistant,
+  type AssistantAskOptions,
+  type AssistantAskResponse,
+  type AssistantExtractedAttachment,
   type AssistantScopeInput,
   type AssistantScopeOption,
   type AssistantActionPreview,
@@ -193,6 +201,14 @@ export function WorkspaceAssistant() {
   const [scopeQuery, setScopeQuery] = useState("");
   const [scopeResults, setScopeResults] = useState<AssistantScopeOption[]>([]);
   const [question, setQuestion] = useState("");
+  const [includePublicLaw, setIncludePublicLaw] = useState(false);
+  const [ephemeralFiles, setEphemeralFiles] = useState<AssistantExtractedAttachment[]>([]);
+  const [extractingFile, setExtractingFile] = useState(false);
+  const [dragOverComposer, setDragOverComposer] = useState(false);
+  const [streamStatus, setStreamStatus] = useState<string | null>(null);
+  const [streamPreview, setStreamPreview] = useState("");
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<"scope" | "session" | "ask" | "export" | "delete" | null>(null);
   const [startingWhole, setStartingWhole] = useState(false);
   // BUG-070: filter Recent Conversations by conversation title or linked matter name/code.
@@ -500,6 +516,12 @@ export function WorkspaceAssistant() {
     setActionReview(null);
     setConfirmingDelete(false);
     setQuestion("");
+    setEphemeralFiles([]);
+    setExtractingFile(false);
+    setDragOverComposer(false);
+    setStreamStatus(null);
+    setStreamPreview("");
+    setPendingQuestion(null);
     return readEpoch.current;
   }
 
@@ -794,14 +816,111 @@ export function WorkspaceAssistant() {
     }
   }
 
-  async function submitQuestion() {
-    const normalized = question.trim();
-    if (!active || normalized.length < 2 || historyPending.current) return;
+  async function handleEphemeralFiles(files: FileList | File[]) {
+    const incoming = Array.from(files);
+    if (!active || incoming.length === 0 || extractingFile) return;
+    const remainingSlots = Math.max(0, 5 - ephemeralFiles.length);
+    if (remainingSlots === 0) {
+      setError("Up to five files can be attached to a single question.");
+      return;
+    }
     const epoch = readEpoch.current;
-    setBusy("ask");
+    setExtractingFile(true);
     setError(null);
     try {
-      const response = await askWorkspaceAssistant(active.id, active.version, normalized);
+      const extractedBatch: AssistantExtractedAttachment[] = [];
+      for (const file of incoming.slice(0, remainingSlots)) {
+        const extracted = await extractAssistantAttachment(file);
+        if (readEpoch.current !== epoch) return;
+        extractedBatch.push(extracted);
+      }
+      if (readEpoch.current !== epoch) return;
+      setEphemeralFiles((current) => {
+        const existingNames = new Set(current.map((item) => item.filename));
+        const next = [...current];
+        for (const item of extractedBatch) {
+          if (existingNames.has(item.filename)) {
+            const idx = next.findIndex((entry) => entry.filename === item.filename);
+            if (idx >= 0) next[idx] = item;
+          } else if (next.length < 5) {
+            next.push(item);
+            existingNames.add(item.filename);
+          }
+        }
+        return next;
+      });
+    } catch (caught) {
+      if (readEpoch.current !== epoch) return;
+      setError(apiErrorMessage(caught, "Could not extract text from the attached file."));
+    } finally {
+      if (readEpoch.current === epoch) {
+        setExtractingFile(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
+    }
+  }
+
+  function removeEphemeralFile(filename: string) {
+    setEphemeralFiles((current) => current.filter((item) => item.filename !== filename));
+  }
+
+  async function submitQuestion() {
+    const normalized = question.trim();
+    if (!active || normalized.length < 2 || historyPending.current || extractingFile) return;
+    const epoch = readEpoch.current;
+    const hasAskOptions = includePublicLaw || ephemeralFiles.length > 0;
+    const askOptions: AssistantAskOptions | undefined = hasAskOptions
+      ? {
+          include_public_law: includePublicLaw,
+          ephemeral_attachments: ephemeralFiles.map((item) => ({
+            filename: item.filename,
+            content_text: item.content_text,
+          })),
+        }
+      : undefined;
+    setBusy("ask");
+    setError(null);
+    setPendingQuestion(normalized);
+    setStreamPreview("");
+    setStreamStatus("Verifying workspace permissions & retrieving records");
+    try {
+      let response: AssistantAskResponse;
+      const askIsMockedOnly =
+        "mock" in askWorkspaceAssistant && !("mock" in streamWorkspaceAssistant);
+      if (askIsMockedOnly) {
+        response = askOptions
+          ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
+          : await askWorkspaceAssistant(active.id, active.version, normalized);
+      } else {
+        let receivedStreamActivity = false;
+        try {
+          response = await streamWorkspaceAssistant(active.id, active.version, normalized, {
+            ...(askOptions ?? {}),
+            onStatus: (statusEvent) => {
+              if (readEpoch.current !== epoch) return;
+              receivedStreamActivity = true;
+              setStreamStatus(statusEvent.message);
+            },
+            onDelta: (deltaText) => {
+              if (readEpoch.current !== epoch) return;
+              receivedStreamActivity = true;
+              setStreamPreview((prev) => prev + deltaText);
+              setShowLatest((count) => count + 1);
+            },
+            onTurn: () => {
+              receivedStreamActivity = true;
+            },
+          });
+        } catch (streamErr) {
+          if (isNetworkError(streamErr) && !receivedStreamActivity) {
+            response = askOptions
+              ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
+              : await askWorkspaceAssistant(active.id, active.version, normalized);
+          } else {
+            throw streamErr;
+          }
+        }
+      }
       if (readEpoch.current !== epoch) return;
       const incoming = [response.user_turn, response.assistant_turn];
       if (response.session.scope_state === "permission_changed" || hasChangedSourceAccess(incoming)) {
@@ -810,6 +929,7 @@ export function WorkspaceAssistant() {
         setActive(response.session);
         setTurns((current) => mergeTurns(current, incoming));
         setQuestion("");
+        setEphemeralFiles([]);
         setShowLatest((count) => count + 1);
       }
       queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) =>
@@ -840,7 +960,12 @@ export function WorkspaceAssistant() {
       if (!isTransientHistoryError(caught)) hideConversation();
       setError(message);
     } finally {
-      if (readEpoch.current === epoch) setBusy(null);
+      if (readEpoch.current === epoch) {
+        setBusy(null);
+        setStreamStatus(null);
+        setStreamPreview("");
+        setPendingQuestion(null);
+      }
     }
   }
 
@@ -1429,21 +1554,66 @@ export function WorkspaceAssistant() {
                     Load earlier messages
                   </button>
                 ) : null}
-                {turns.length === 0 ? (
+                {turns.length === 0 && busy !== "ask" ? (
                   <div className="flex min-h-72 items-center justify-center text-sm text-[var(--color-mute)]">No questions yet</div>
                 ) : (
-                  turns.map((turn) => (
-                    <TurnView
-                      key={turn.id}
-                      turn={turn}
-                      sessionId={active.id}
-                      openingCitation={openingCitation}
-                      onOpenCitation={openCitation}
-                      readOnly={readOnly}
-                      onSuggestion={setQuestion}
-                      onAction={(action) => setActionReview({ turnId: turn.id, action, epoch: readEpoch.current })}
-                    />
-                  ))
+                  <>
+                    {turns.map((turn) => (
+                      <TurnView
+                        key={turn.id}
+                        turn={turn}
+                        sessionId={active.id}
+                        openingCitation={openingCitation}
+                        onOpenCitation={openCitation}
+                        readOnly={readOnly}
+                        onSuggestion={setQuestion}
+                        onAction={(action) => setActionReview({ turnId: turn.id, action, epoch: readEpoch.current })}
+                      />
+                    ))}
+                    {busy === "ask" ? (
+                      <div className="space-y-4" data-testid="assistant-streaming-turn">
+                        {pendingQuestion ? (
+                          <article className="pl-4 sm:pl-16" data-turn-role="user">
+                            <div className="flex items-start gap-3">
+                              <div className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--color-ink)] text-white">
+                                <MessageSquareText className="h-4 w-4" aria-hidden />
+                              </div>
+                              <div className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-6 text-[var(--color-ink-2)]">
+                                {pendingQuestion}
+                              </div>
+                            </div>
+                          </article>
+                        ) : null}
+                        <article className="pr-4" data-turn-role="assistant">
+                          <div className="flex items-start gap-3">
+                            <div className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[var(--color-brand-50)] text-[var(--color-brand-700)]">
+                              <Bot className="h-4 w-4" aria-hidden />
+                            </div>
+                            <div className="min-w-0 flex-1 space-y-2">
+                              {streamStatus ? (
+                                <div
+                                  aria-live="polite"
+                                  data-testid="assistant-stream-status"
+                                  className="inline-flex items-center gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink-2)]"
+                                >
+                                  <LoaderCircle className="h-3.5 w-3.5 animate-spin text-[var(--color-brand-600)]" aria-hidden />
+                                  <span>{streamStatus}</span>
+                                </div>
+                              ) : null}
+                              {streamPreview ? (
+                                <div
+                                  data-testid="assistant-stream-preview"
+                                  className="whitespace-pre-wrap text-sm leading-6 text-[var(--color-ink-2)]"
+                                >
+                                  {streamPreview}
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+                        </article>
+                      </div>
+                    ) : null}
+                  </>
                 )}
               </div>
               {/* Pinned to the bottom of the window while the conversation is
@@ -1470,30 +1640,140 @@ export function WorkspaceAssistant() {
               <form
                 aria-label="Ask this workspace"
                 data-testid="assistant-composer"
-                className="sticky bottom-0 z-10 flex min-w-0 flex-col gap-2 border-t border-[var(--color-line)] bg-[var(--color-bg)] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:flex-row"
+                className={`sticky bottom-0 z-10 flex min-w-0 flex-col gap-2.5 border-t border-[var(--color-line)] bg-[var(--color-bg)] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 ${dragOverComposer ? "ring-2 ring-[var(--color-brand-600)]/30" : ""}`}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  if (!dragOverComposer) setDragOverComposer(true);
+                }}
+                onDragLeave={() => setDragOverComposer(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragOverComposer(false);
+                  if (event.dataTransfer?.files?.length) {
+                    void handleEphemeralFiles(event.dataTransfer.files);
+                  }
+                }}
                 onSubmit={(event) => {
                   event.preventDefault();
                   void submitQuestion();
                 }}
               >
-                <label className="min-w-0 flex-1">
-                  <span className="sr-only">Ask this workspace</span>
-                  <textarea
-                    value={question}
-                    onChange={(event) => setQuestion(event.target.value.slice(0, 2000))}
-                    rows={2}
-                    placeholder="Ask about the selected workspace records"
-                    className="min-h-12 w-full min-w-0 resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-brand-600)] focus:ring-2 focus:ring-[var(--color-brand-600)]/15"
-                  />
-                </label>
-                <button
-                  type="submit"
-                  disabled={busy !== null || loadingHistory || question.trim().length < 2 || selectionChanged}
-                  className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto"
-                >
-                  {busy === "ask" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  {busy === "ask" ? "Working" : "Ask"}
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={includePublicLaw}
+                      data-testid="assistant-hybrid-law-toggle"
+                      disabled={busy !== null}
+                      onClick={() => setIncludePublicLaw((current) => !current)}
+                      className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                        includePublicLaw
+                          ? "border-[var(--color-brand-600)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
+                          : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+                      }`}
+                    >
+                      <Scale className="h-3.5 w-3.5" aria-hidden />
+                      <span>Include Case Law &amp; Statutes</span>
+                      <span
+                        aria-hidden
+                        className={`inline-block h-2 w-2 rounded-full ${
+                          includePublicLaw ? "bg-[var(--color-brand-600)]" : "bg-[var(--color-mute)]/40"
+                        }`}
+                      />
+                    </button>
+                    <span className="text-[var(--color-mute)]" data-testid="assistant-hybrid-mode-helper">
+                      {includePublicLaw
+                        ? "Hybrid Legal Mode active: grounds on workspace records plus verified judgments & statutes"
+                        : "Workspace records only"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.docx,.txt,.md"
+                      multiple
+                      data-testid="assistant-ephemeral-upload"
+                      className="sr-only"
+                      onChange={(event) => {
+                        if (event.target.files?.length) {
+                          void handleEphemeralFiles(event.target.files);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={busy !== null || extractingFile || ephemeralFiles.length >= 5}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
+                    >
+                      {extractingFile ? (
+                        <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <Paperclip className="h-3.5 w-3.5" aria-hidden />
+                      )}
+                      <span>{extractingFile ? "Extracting…" : "Attach file"}</span>
+                    </button>
+                  </div>
+                </div>
+                {ephemeralFiles.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5" data-testid="assistant-ephemeral-chips">
+                    {ephemeralFiles.map((item) => (
+                      <span
+                        key={item.filename}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white py-1 pl-2.5 pr-1 text-xs text-[var(--color-ink-2)]"
+                      >
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--color-brand-600)]" aria-hidden />
+                        <span className="max-w-48 truncate font-medium">{item.filename}</span>
+                        <span className="text-[var(--color-mute)]">
+                          · {item.page_count > 1 ? `${item.page_count} pages` : `${item.char_count.toLocaleString()} chars`}
+                        </span>
+                        <Tooltip label={`Remove ${item.filename}`}>
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() => removeEphemeralFile(item.filename)}
+                            aria-label={`Remove ${item.filename}`}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] disabled:opacity-50"
+                          >
+                            <X className="h-3 w-3" aria-hidden />
+                          </button>
+                        </Tooltip>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+                  <label className="min-w-0 flex-1">
+                    <span className="sr-only">Ask this workspace</span>
+                    <textarea
+                      value={question}
+                      onChange={(event) => setQuestion(event.target.value.slice(0, 2000))}
+                      rows={2}
+                      placeholder={
+                        includePublicLaw
+                          ? "Ask across workspace records, attached files, and verified judgments & statutes"
+                          : "Ask about the selected workspace records"
+                      }
+                      className="min-h-12 w-full min-w-0 resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-brand-600)] focus:ring-2 focus:ring-[var(--color-brand-600)]/15"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={
+                      busy !== null
+                      || loadingHistory
+                      || extractingFile
+                      || question.trim().length < 2
+                      || selectionChanged
+                    }
+                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto"
+                  >
+                    {busy === "ask" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                    {busy === "ask" ? "Working" : "Ask"}
+                  </button>
+                </div>
               </form>
               )}
             </>
@@ -1583,20 +1863,51 @@ function TurnView({
           <div className="whitespace-pre-wrap text-sm leading-6 text-[var(--color-ink-2)]">{turn.content}</div>
           {turn.citations.length > 0 ? (
             <ol className="mt-3 flex flex-wrap gap-2" aria-label="Answer sources">
-              {turn.citations.map((citation) => (
-                <li key={citation.id}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenCitation(citation.id)}
-                    disabled={openingCitation !== null}
-                    aria-label={`Open source: ${citation.label}`}
-                    className="inline-flex max-w-full items-center gap-1 rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs font-semibold text-[var(--color-brand-700)] hover:border-[var(--color-brand-600)] disabled:opacity-50"
-                  >
-                    <span className="max-w-56 truncate">{citation.label}</span>
-                    {openingCitation === citation.id ? <LoaderCircle className="h-3 w-3 shrink-0 animate-spin" aria-hidden /> : <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />}
-                  </button>
-                </li>
-              ))}
+              {turn.citations.map((citation) => {
+                const badge = citationProvenanceBadge(citation.source_type);
+                const badgeTone =
+                  badge === "Judgment"
+                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                    : badge === "Statute"
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : badge === "Uploaded File"
+                        ? "bg-slate-100 text-slate-700 border-slate-200"
+                        : "bg-[var(--color-brand-50)] text-[var(--color-brand-700)] border-[var(--color-brand-600)]/20";
+                return (
+                  <li key={citation.id}>
+                    {citation.source_url ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCitation(citation.id)}
+                        disabled={openingCitation !== null}
+                        aria-label={`Open source: ${citation.label}`}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs font-semibold text-[var(--color-brand-700)] hover:border-[var(--color-brand-600)] disabled:opacity-50"
+                      >
+                        <span
+                          data-testid={`citation-provenance-${citation.id}`}
+                          className={` shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeTone}`}
+                        >
+                          {badge}
+                        </span>
+                        <span className="max-w-56 truncate">{citation.label}</span>
+                        {openingCitation === citation.id ? <LoaderCircle className="h-3 w-3 shrink-0 animate-spin" aria-hidden /> : <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />}
+                      </button>
+                    ) : (
+                      <span
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs font-semibold text-[var(--color-ink-2)]"
+                      >
+                        <span
+                          data-testid={`citation-provenance-${citation.id}`}
+                          className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeTone}`}
+                        >
+                          {badge}
+                        </span>
+                        <span className="max-w-56 truncate">{citation.label}</span>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           ) : null}
           {turn.proposed_actions.some(

@@ -12,16 +12,18 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeftRight,
   Bell,
   BookOpenCheck,
   CheckCircle2,
   ExternalLink,
   Play,
   RefreshCw,
+  Search,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -38,7 +40,16 @@ import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { apiErrorMessage } from "@/lib/api/config";
+import {
+  CROSSWALK_VERIFICATION_STATUS_LABELS,
+  STATUTE_LEGAL_STATUS_LABELS,
+  fetchStatuteCrosswalk,
+  type CrosswalkCodePairFilter,
+  type HydratedCrosswalkProvision,
+  type StatuteCrosswalkEntry,
+} from "@/lib/api/endpoints-brief-and-crosswalk";
 import {
   createLegalUpdateWatchlist,
   fetchLegalUpdateDigestPreview,
@@ -60,8 +71,11 @@ import { useCapability } from "@/lib/capabilities";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { officialSourceLabel } from "@/lib/official-source-label";
 import { codeLabel } from "@/lib/display-labels";
+import { formatLegalDate } from "@/lib/dates";
+import { internalAppHref } from "@/lib/safe-href";
 
 export default function StatutesIndexPage() {
+  const [activeView, setActiveView] = useState<"catalog" | "crosswalk">("catalog");
   const query = useQuery({
     queryKey: ["statutes", "list"],
     queryFn: listStatutes,
@@ -102,71 +116,93 @@ export default function StatutesIndexPage() {
         }
       />
 
-      <LegalUpdatesPanel />
+      <Tabs
+        value={activeView}
+        onValueChange={(next) =>
+          setActiveView(next === "crosswalk" ? "crosswalk" : "catalog")
+        }
+      >
+        <TabsList aria-label="Statutes views">
+          <TabsTrigger value="catalog" data-testid="statutes-tab-catalog">
+            Bare Acts catalog
+          </TabsTrigger>
+          <TabsTrigger value="crosswalk" data-testid="statutes-tab-crosswalk">
+            Old ↔ New Code Crosswalk (IPC/BNS · CrPC/BNSS · IEA/BSA)
+          </TabsTrigger>
+        </TabsList>
 
-      {data.statutes.length === 0 ? (
-        <EmptyState
-          icon={BookOpenCheck}
-          title="No statutes seeded yet"
-          description="Run the caseops-seed-statutes Cloud Run Job to load the v1 central-acts catalog."
-        />
-      ) : (
-        <ul
-          className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
-          data-testid="statutes-grid"
-        >
-          {data.statutes.map((s) => (
-            <li key={s.id}>
-              <Card data-testid={`statute-tile-${s.id}`}>
-                <CardHeader>
-                  <CardTitle className="flex flex-wrap items-baseline justify-between gap-2 text-base">
-                    <span className="flex min-w-0 items-baseline gap-2">
+        <TabsContent value="catalog" className="flex flex-col gap-6">
+          <LegalUpdatesPanel />
+
+          {data.statutes.length === 0 ? (
+            <EmptyState
+              icon={BookOpenCheck}
+              title="No statutes seeded yet"
+              description="Run the caseops-seed-statutes Cloud Run Job to load the v1 central-acts catalog."
+            />
+          ) : (
+            <ul
+              className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+              data-testid="statutes-grid"
+            >
+              {data.statutes.map((s) => (
+                <li key={s.id}>
+                  <Card data-testid={`statute-tile-${s.id}`}>
+                    <CardHeader>
+                      <CardTitle className="flex flex-wrap items-baseline justify-between gap-2 text-base">
+                        <span className="flex min-w-0 items-baseline gap-2">
+                          <Link
+                            href={`/app/statutes/${s.id}`}
+                            className="hover:text-[var(--color-brand-600)] hover:underline"
+                          >
+                            {s.short_name}
+                          </Link>
+                          {s.legal_status === "repealed" ? (
+                            <span data-testid={`statute-tile-repealed-${s.id}`}>
+                              <Badge tone="neutral">Repealed</Badge>
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="text-xs font-mono text-[var(--color-mute)]">
+                          {s.section_count} verified / {s.catalog_section_count ?? s.section_count} catalogued
+                        </span>
+                      </CardTitle>
+                      <CardDescription>
+                        {s.long_name}
+                        {s.enacted_year ? ` · enacted ${s.enacted_year}` : null}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex items-center justify-between text-xs text-[var(--color-mute)]">
                       <Link
                         href={`/app/statutes/${s.id}`}
-                        className="hover:text-[var(--color-brand-600)] hover:underline"
+                        className="font-medium text-[var(--color-brand-600)] hover:underline"
                       >
-                        {s.short_name}
+                        Browse sections →
                       </Link>
-                      {s.legal_status === "repealed" ? (
-                        <span data-testid={`statute-tile-repealed-${s.id}`}>
-                          <Badge tone="neutral">Repealed</Badge>
-                        </span>
+                      {s.source_url ? (
+                        <ExternalSourceLink
+                          href={s.source_url}
+                          fallback="Act source"
+                          aria-label={`Open ${s.short_name} on ${officialSourceLabel(s.source_url)} (new tab)`}
+                          className="inline-flex items-center gap-1 hover:text-[var(--color-ink)]"
+                          data-testid={`statute-tile-source-${s.id}`}
+                        >
+                          {officialSourceLabel(s.source_url)}
+                          <ExternalLink className="h-3 w-3" aria-hidden />
+                        </ExternalSourceLink>
                       ) : null}
-                    </span>
-                    <span className="text-xs font-mono text-[var(--color-mute)]">
-                      {s.section_count} verified / {s.catalog_section_count ?? s.section_count} catalogued
-                    </span>
-                  </CardTitle>
-                  <CardDescription>
-                    {s.long_name}
-                    {s.enacted_year ? ` · enacted ${s.enacted_year}` : null}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-center justify-between text-xs text-[var(--color-mute)]">
-                  <Link
-                    href={`/app/statutes/${s.id}`}
-                    className="font-medium text-[var(--color-brand-600)] hover:underline"
-                  >
-                    Browse sections →
-                  </Link>
-                  {s.source_url ? (
-                    <ExternalSourceLink
-                      href={s.source_url}
-                      fallback="Act source"
-                      aria-label={`Open ${s.short_name} on ${officialSourceLabel(s.source_url)} (new tab)`}
-                      className="inline-flex items-center gap-1 hover:text-[var(--color-ink)]"
-                      data-testid={`statute-tile-source-${s.id}`}
-                    >
-                      {officialSourceLabel(s.source_url)}
-                      <ExternalLink className="h-3 w-3" aria-hidden />
-                    </ExternalSourceLink>
-                  ) : null}
-                </CardContent>
-              </Card>
-            </li>
-          ))}
-        </ul>
-      )}
+                    </CardContent>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          )}
+        </TabsContent>
+
+        <TabsContent value="crosswalk">
+          <StatuteCrosswalkExplorer active={activeView === "crosswalk"} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -706,6 +742,294 @@ function UpdateRow({
       <p className="text-xs text-[var(--color-mute)]">
         {update.source_category} / {codeLabel(update.provenance_status)}
       </p>
+    </div>
+  );
+}
+
+const CROSSWALK_FILTER_OPTIONS: Array<{
+  value: CrosswalkCodePairFilter;
+  label: string;
+}> = [
+  { value: "all", label: "All criminal codes" },
+  { value: "ipc_bns", label: "IPC ↔ BNS" },
+  { value: "crpc_bnss", label: "CrPC ↔ BNSS" },
+  { value: "iea_bsa", label: "IEA ↔ BSA" },
+];
+
+const CROSSWALK_PAGE_SIZE = 25;
+
+function StatuteCrosswalkExplorer({ active }: { active: boolean }) {
+  const [codePair, setCodePair] = useState<CrosswalkCodePairFilter>("all");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+
+  useEffect(() => {
+    const timer = globalThis.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+      setOffset(0);
+    }, 220);
+    return () => globalThis.clearTimeout(timer);
+  }, [searchInput]);
+
+  const crosswalkQuery = useQuery({
+    queryKey: ["statutes", "crosswalk", codePair, debouncedQuery, offset],
+    queryFn: ({ signal }) =>
+      fetchStatuteCrosswalk({
+        codePair,
+        q: debouncedQuery || undefined,
+        limit: CROSSWALK_PAGE_SIZE,
+        offset,
+        signal,
+      }),
+    enabled: active,
+    staleTime: 5 * 60_000,
+  });
+
+  const data = crosswalkQuery.data;
+  const canPrev = offset > 0;
+  const canNext = Boolean(data && offset + data.entries.length < data.total);
+
+  return (
+    <Card data-testid="statute-crosswalk-explorer">
+      <CardHeader>
+        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ArrowLeftRight className="h-4 w-4" aria-hidden />
+              Old ↔ New Criminal Code Crosswalk
+            </CardTitle>
+            <CardDescription>
+              Bidirectional statutory mapping across IPC ↔ BNS, CrPC ↔ BNSS, and IEA ↔ BSA
+              {data?.effective_date
+                ? ` (effective ${formatLegalDate(data.effective_date)})`
+                : " (effective 01-07-2024)"}
+              , dynamically hydrated with official verified statutory text.
+            </CardDescription>
+          </div>
+          {data ? (
+            <Badge tone="brand">{data.total} mapped provisions</Badge>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Filter crosswalk by criminal code transition"
+          >
+            {CROSSWALK_FILTER_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                type="button"
+                size="sm"
+                variant={codePair === option.value ? "selected" : "outline"}
+                onClick={() => {
+                  setCodePair(option.value);
+                  setOffset(0);
+                }}
+                data-testid={`crosswalk-filter-${option.value}`}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+          <div className="relative w-full lg:max-w-md">
+            <Search
+              className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--color-mute)]"
+              aria-hidden
+            />
+            <Input
+              aria-label="Search old or new section number or topic"
+              data-testid="crosswalk-search-input"
+              className="pl-9"
+              placeholder="Search section or topic (e.g. 420, 318(4), 438, 65B, bail)..."
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+            />
+          </div>
+        </div>
+
+        {crosswalkQuery.isPending ? (
+          <div className="space-y-3">
+            <Skeleton className="h-28 w-full" />
+            <Skeleton className="h-28 w-full" />
+          </div>
+        ) : crosswalkQuery.isError ? (
+          <QueryErrorState
+            title="Could not load statutory crosswalk"
+            error={crosswalkQuery.error}
+            onRetry={() => crosswalkQuery.refetch()}
+          />
+        ) : !data || data.entries.length === 0 ? (
+          <EmptyState
+            icon={ArrowLeftRight}
+            title="No matching crosswalk provisions"
+            description="Try searching by old section number (e.g. 420, 438, 65B), new section number (e.g. 318(4), 482, 63), or offence/procedure topic."
+          />
+        ) : (
+          <div className="space-y-4">
+            <ul className="space-y-3" data-testid="crosswalk-results-list">
+              {data.entries.map((entry) => (
+                <li key={entry.id}>
+                  <CrosswalkComparisonCard entry={entry} />
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-line)] pt-3 text-xs text-[var(--color-mute)]">
+              <span>
+                Showing {offset + 1}–{offset + data.entries.length} of {data.total} mappings
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!canPrev}
+                  onClick={() => setOffset(Math.max(0, offset - CROSSWALK_PAGE_SIZE))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!canNext}
+                  onClick={() => setOffset(offset + CROSSWALK_PAGE_SIZE)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CrosswalkComparisonCard({ entry }: { entry: StatuteCrosswalkEntry }) {
+  return (
+    <div
+      className="rounded-md border border-[var(--color-line)] bg-white p-4 space-y-3"
+      data-testid={`crosswalk-entry-${entry.id}`}
+    >
+      <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-sm font-semibold text-[var(--color-ink)]">
+              {entry.old_provision.statute_short_name} {entry.old_provision.canonical_section}
+            </span>
+            <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
+            <span className="font-mono text-sm font-semibold text-[var(--color-brand-700)]">
+              {entry.new_provision.statute_short_name} {entry.new_provision.canonical_section}
+            </span>
+          </div>
+          <p className="text-sm font-medium text-[var(--color-ink)]">{entry.topic}</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge
+            tone={
+              entry.change_category === "renumbered"
+                ? "success"
+                : entry.change_category === "substantively_reframed"
+                  ? "warning"
+                  : "brand"
+            }
+          >
+            {entry.change_label}
+          </Badge>
+          {entry.word_diff ? (
+            <Badge tone="neutral">{entry.word_diff.summary_text}</Badge>
+          ) : null}
+        </div>
+      </div>
+
+      <p className="text-xs text-[var(--color-ink-2)]">{entry.change_summary}</p>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <CrosswalkProvisionColumn provision={entry.old_provision} />
+        <CrosswalkProvisionColumn provision={entry.new_provision} />
+      </div>
+    </div>
+  );
+}
+
+function CrosswalkProvisionColumn({
+  provision,
+}: {
+  provision: HydratedCrosswalkProvision;
+}) {
+  const detailPath = provision.section_id
+    ? internalAppHref(
+        `/app/statutes/${encodeURIComponent(provision.statute_id)}/sections/${encodeURIComponent(
+          provision.matched_db_section_number ?? provision.canonical_section,
+        )}`,
+      )
+    : internalAppHref(`/app/statutes/${encodeURIComponent(provision.statute_id)}`);
+
+  return (
+    <div className="flex flex-col justify-between gap-2 rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] p-3">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-xs font-semibold text-[var(--color-ink)]">
+            {provision.statute_short_name} · {provision.canonical_section}
+          </span>
+          <div className="flex flex-wrap gap-1">
+            <Badge tone={provision.era === "old" ? "neutral" : "brand"}>
+              {codeLabel(provision.legal_status, STATUTE_LEGAL_STATUS_LABELS)}
+            </Badge>
+            <Badge tone={provision.is_verified_text ? "success" : "warning"}>
+              {codeLabel(
+                provision.verification_status,
+                CROSSWALK_VERIFICATION_STATUS_LABELS,
+              )}
+            </Badge>
+          </div>
+        </div>
+        {provision.heading ? (
+          <p className="text-xs font-medium text-[var(--color-ink)]">
+            {provision.heading}
+          </p>
+        ) : null}
+        {provision.hydrated_from_parent && provision.matched_db_section_number ? (
+          <p className="text-[11px] text-[var(--color-mute)]">
+            Hydrated from parent catalog row ({provision.matched_db_section_number}).
+          </p>
+        ) : null}
+        {provision.section_text ? (
+          <p className="max-h-44 overflow-y-auto whitespace-pre-line rounded border border-[var(--color-line)] bg-white p-2.5 text-xs text-[var(--color-ink-2)]">
+            {provision.section_text}
+          </p>
+        ) : (
+          <p className="text-xs italic text-[var(--color-mute)]">
+            Verified statutory text not yet loaded for this provision in the local catalog.
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+        {detailPath ? (
+          <Link
+            href={detailPath}
+            className="font-medium text-[var(--color-brand-600)] hover:underline"
+          >
+            {provision.section_id ? "Open section →" : "Open Act →"}
+          </Link>
+        ) : null}
+        {provision.section_url ? (
+          <ExternalSourceLink
+            href={provision.section_url}
+            fallback="India Code"
+            className="inline-flex items-center gap-1 text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+          >
+            Official source
+            <ExternalLink className="h-3 w-3" aria-hidden />
+          </ExternalSourceLink>
+        ) : null}
+      </div>
     </div>
   );
 }

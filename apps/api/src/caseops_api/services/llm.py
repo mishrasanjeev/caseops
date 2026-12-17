@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 from collections import Counter
@@ -64,9 +65,93 @@ _completion_receipt: ContextVar[Callable[[LLMCompletion], None] | None] = Contex
 _fallback_policy_permits: ContextVar[bool] = ContextVar(
     "llm_fallback_policy_permits", default=True,
 )
+_active_call_purpose: ContextVar[str | None] = ContextVar(
+    "llm_active_call_purpose", default=None,
+)
+_zdr_context_override: ContextVar[bool | None] = ContextVar(
+    "llm_zdr_context_override", default=None,
+)
 # A fallback below this budget cannot realistically answer a legal prompt; the
 # primary failure is reported instead of spending the Gemini cap.
 MIN_FALLBACK_SECONDS = 30.0
+
+_MEDIUM_REASONING_PURPOSES: frozenset[str] = frozenset(
+    {"research", "brief_analysis", "intelligent_review"}
+)
+_VALID_REASONING_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high"})
+
+
+@contextmanager
+def zero_data_retention_context(active: bool = True) -> Iterator[None]:
+    """Scope OpenAI Zero-Data-Retention (``store=False``) for the enclosed call."""
+    token = _zdr_context_override.set(bool(active))
+    try:
+        yield
+    finally:
+        _zdr_context_override.reset(token)
+
+
+def _reasoning_effort_for_purpose(
+    purpose: str | None,
+    *,
+    override: str | None = None,
+) -> str:
+    """Return OpenAI ``reasoning_effort`` tuned for ``purpose``.
+
+    Interactive / latency-sensitive purposes (``assistant``, ``preview``,
+    ``classification``, ``None``/default) use ``"low"``; deep analytical
+    purposes (``research``, ``brief_analysis``, ``intelligent_review``) use
+    ``"medium"`` unless explicitly overridden.
+    """
+    if override and override.strip().lower() in _VALID_REASONING_EFFORTS:
+        return override.strip().lower()
+    settings = get_settings()
+    if purpose:
+        norm_key = re.sub(r"[^a-z0-9]+", "_", purpose.strip().lower()).strip("_")
+        if norm_key:
+            per_purpose = getattr(
+                settings, f"llm_reasoning_effort_{norm_key}", None
+            ) or os.getenv(f"CASEOPS_LLM_REASONING_EFFORT_{norm_key.upper()}")
+            if (
+                isinstance(per_purpose, str)
+                and per_purpose.strip().lower() in _VALID_REASONING_EFFORTS
+            ):
+                return per_purpose.strip().lower()
+    global_override = getattr(settings, "llm_reasoning_effort", None) or os.getenv(
+        "CASEOPS_LLM_REASONING_EFFORT"
+    )
+    if (
+        isinstance(global_override, str)
+        and global_override.strip().lower() in _VALID_REASONING_EFFORTS
+    ):
+        return global_override.strip().lower()
+    if purpose:
+        norm = purpose.strip().lower()
+        base = norm.split(":", 1)[0].strip()
+        if norm in _MEDIUM_REASONING_PURPOSES or base in _MEDIUM_REASONING_PURPOSES:
+            return "medium"
+    return "low"
+
+
+def _is_zero_data_retention_enabled(explicit: bool | None = None) -> bool:
+    """Return True when OpenAI requests must pass ``store=False``."""
+    if explicit is not None:
+        return bool(explicit)
+    settings = get_settings()
+    setting_val = getattr(settings, "llm_zero_data_retention", None)
+    if isinstance(setting_val, bool) and setting_val:
+        return True
+    env_val = os.getenv("CASEOPS_LLM_ZERO_DATA_RETENTION")
+    if env_val is not None and env_val.strip().lower() in {"1", "true", "yes", "on"}:
+        return True
+    ctx_val = _zdr_context_override.get()
+    if ctx_val is not None:
+        return bool(ctx_val)
+    if isinstance(setting_val, bool):
+        return setting_val
+    if env_val is not None and env_val.strip().lower() in {"0", "false", "no", "off"}:
+        return False
+    return False
 
 
 def _categorized(
@@ -1093,6 +1178,9 @@ class OpenAIProvider:
         api_key: str,
         timeout_seconds: float = 60.0,
         max_retries: int = 2,
+        purpose: str | None = None,
+        reasoning_effort: str | None = None,
+        zero_data_retention: bool | None = None,
     ) -> None:
         current = _provider_deadline.get()
         self._deadline = (
@@ -1119,6 +1207,9 @@ class OpenAIProvider:
         self.model = model
         self.timeout_seconds = timeout_seconds
         self._budget_retry_count = effective_max_retries
+        self._purpose = purpose
+        self._reasoning_effort = reasoning_effort
+        self._zero_data_retention = zero_data_retention
 
     def _model_rejects_temperature(self) -> bool:
         name = (self.model or "").lower()
@@ -1170,7 +1261,15 @@ class OpenAIProvider:
         if not self._model_rejects_temperature():
             kwargs["temperature"] = temperature
         if self._is_reasoning_model() or self._is_luna_model():
-            kwargs["reasoning_effort"] = "low"
+            effective_purpose = (
+                getattr(self, "_purpose", None) or _active_call_purpose.get()
+            )
+            kwargs["reasoning_effort"] = _reasoning_effort_for_purpose(
+                effective_purpose,
+                override=getattr(self, "_reasoning_effort", None),
+            )
+        if _is_zero_data_retention_enabled(getattr(self, "_zero_data_retention", None)):
+            kwargs["store"] = False
         return kwargs
 
     def _completion_from_response(
@@ -1221,6 +1320,9 @@ class OpenAIProvider:
         clone.model = model
         clone.timeout_seconds = getattr(self, "timeout_seconds", 60.0)
         clone._budget_retry_count = getattr(self, "_budget_retry_count", 2)
+        clone._purpose = getattr(self, "_purpose", None)
+        clone._reasoning_effort = getattr(self, "_reasoning_effort", None)
+        clone._zero_data_retention = getattr(self, "_zero_data_retention", None)
         return clone
 
     def _fallback_default_model(self) -> str | None:
@@ -2329,12 +2431,15 @@ def _build_inner_provider(
             **gemini_options,
         )
     if provider_name == "openai":
-        return OpenAIProvider(
+        provider = OpenAIProvider(
             model=model or "gpt-5.1",
             api_key=settings.llm_api_key,
             timeout_seconds=timeout_seconds if timeout_seconds is not None else timeout_for_purpose,
             max_retries=0 if timeout_seconds is not None else retries_for_purpose,
         )
+        if isinstance(provider, OpenAIProvider):
+            provider._purpose = purpose
+        return provider
     raise LLMProviderError(
         f"Unknown CASEOPS_LLM_PROVIDER value: {provider_name!r}. "
         "Use 'mock', 'openai', or 'gemini'.",
@@ -2425,13 +2530,19 @@ def generate_structured[T: BaseModel](
     provider_time_remaining()
     estimated_billing_credits = 0
     fallback_permitted = True
+    tenant_zdr_required: bool | None = None
+    effective_max_tokens = max_tokens
     if session is not None and context.tenant_id:
         from caseops_api.services.tenant_ai_policy import (
             is_model_allowed,
+            is_zdr_required_for_tenant,
             resolve_tenant_policy,
         )
 
         policy = resolve_tenant_policy(session, company_id=context.tenant_id)
+        tenant_zdr_required = is_zdr_required_for_tenant(policy)
+        if policy.max_tokens_per_session > 0:
+            effective_max_tokens = min(max_tokens, policy.max_tokens_per_session)
         # A cassette (record/replay) wraps the provider; look through it.
         fallback_provider = getattr(provider, "_inner", provider)
         if isinstance(fallback_provider, AvailabilityFallbackProvider):
@@ -2522,17 +2633,31 @@ def generate_structured[T: BaseModel](
     policy_token = _fallback_policy_permits.set(
         fallback_permitted and _fallback_policy_permits.get()
     )
+    purpose_token = _active_call_purpose.set(context.purpose)
+    zdr_token = (
+        _zdr_context_override.set(tenant_zdr_required)
+        if tenant_zdr_required is not None and _zdr_context_override.get() is None
+        else None
+    )
     try:
         if callable(native_generate):
             completion = native_generate(
-                messages=messages, schema=schema, temperature=temperature, max_tokens=max_tokens,
+                messages=messages,
+                schema=schema,
+                temperature=temperature,
+                max_tokens=effective_max_tokens,
             )
         else:
             completion = provider.generate(
-                messages=messages, temperature=temperature, max_tokens=max_tokens,
+                messages=messages,
+                temperature=temperature,
+                max_tokens=effective_max_tokens,
             )
         _observe_completion(completion)
     finally:
+        if zdr_token is not None:
+            _zdr_context_override.reset(zdr_token)
+        _active_call_purpose.reset(purpose_token)
         _fallback_policy_permits.reset(policy_token)
         _completion_receipt.reset(token)
     provider_time_remaining()
@@ -2754,23 +2879,27 @@ __all__ = [
     "GeminiProvider",
     "LLMCallContext",
     "LLMCompletion",
+    "LLMDailyCapReachedError",
     "LLMMessage",
     "LLMModelNotFoundError",
     "LLMProvider",
-    "LLMDailyCapReachedError",
     "LLMProviderError",
     "LLMQuotaExhaustedError",
     "LLMResponseFormatError",
     "MockProvider",
     "ModelRunWriter",
     "OpenAIProvider",
+    "PURPOSE_ASSISTANT",
     "PURPOSE_DRAFTING",
     "PURPOSE_EVAL",
     "PURPOSE_HEARING_PACK",
     "PURPOSE_METADATA_EXTRACT",
     "PURPOSE_RECOMMENDATIONS",
+    "PURPOSE_RESEARCH",
     "Purpose",
+    "_reasoning_effort_for_purpose",
     "build_provider",
     "generate_structured",
     "max_tokens_for_purpose",
+    "zero_data_retention_context",
 ]

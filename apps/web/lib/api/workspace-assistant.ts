@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api/client";
+import { API_BASE_URL, ApiError, NetworkError } from "@/lib/api/config";
 import { safePostLoginPath } from "@/lib/safe-next-path";
 
 export type AssistantScopeType =
@@ -157,6 +158,48 @@ export type AssistantAskResponse = {
   assistant_turn: AssistantTurn;
 };
 
+export type AssistantEphemeralAttachmentInput = {
+  filename: string;
+  content_text: string;
+};
+
+export type AssistantExtractedAttachment = {
+  filename: string;
+  char_count: number;
+  page_count: number;
+  content_text: string;
+};
+
+export type AssistantAskOptions = {
+  include_public_law?: boolean;
+  ephemeral_attachments?: AssistantEphemeralAttachmentInput[];
+};
+
+export type AssistantCitationProvenance =
+  | "Workspace"
+  | "Judgment"
+  | "Statute"
+  | "Uploaded File";
+
+export type AssistantStreamStatus = {
+  phase?: string;
+  message: string;
+};
+
+export type AssistantStreamOptions = AssistantAskOptions & {
+  onStatus?: (status: AssistantStreamStatus) => void;
+  onDelta?: (delta: string) => void;
+  onTurn?: (turn: AssistantTurn) => void;
+  signal?: AbortSignal;
+};
+
+export function citationProvenanceBadge(sourceType: string): AssistantCitationProvenance {
+  if (sourceType === "authority_document") return "Judgment";
+  if (sourceType === "statute_section") return "Statute";
+  if (sourceType === "ephemeral_attachment") return "Uploaded File";
+  return "Workspace";
+}
+
 export type AssistantSessionExport = {
   schema_version: number;
   exported_at: string;
@@ -255,19 +298,225 @@ export function archiveAssistantSession(sessionId: string, expectedVersion: numb
   );
 }
 
+function buildAskBody(
+  expectedVersion: number,
+  question: string,
+  options: AssistantAskOptions = {},
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    expected_version: expectedVersion,
+    question,
+  };
+  if (options.include_public_law !== undefined) {
+    body.include_public_law = options.include_public_law;
+  }
+  if (options.ephemeral_attachments && options.ephemeral_attachments.length > 0) {
+    body.ephemeral_attachments = options.ephemeral_attachments;
+  }
+  return body;
+}
+
+function readCsrfHeader(): Record<string, string> {
+  if (typeof document === "undefined") return {};
+  const match = document.cookie
+    .split(";")
+    .map((entry) => entry.trim())
+    .find((entry) => entry.startsWith("caseops_csrf="));
+  if (!match) return {};
+  return { "X-CSRF-Token": decodeURIComponent(match.slice("caseops_csrf=".length)) };
+}
+
+export function extractAssistantAttachment(file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiRequest<AssistantExtractedAttachment>(
+    "/api/workspace-assistant/extract-attachment",
+    {
+      method: "POST",
+      body: formData,
+      timeoutMs: 60_000,
+    },
+  );
+}
+
 export function askWorkspaceAssistant(
   sessionId: string,
   expectedVersion: number,
   question: string,
+  options?: AssistantAskOptions,
 ) {
   return apiRequest<AssistantAskResponse>(
     `/api/workspace-assistant/sessions/${sessionId}/ask`,
     {
       method: "POST",
-      body: { expected_version: expectedVersion, question },
+      body: buildAskBody(expectedVersion, question, options),
       timeoutMs: 75_000,
     },
   );
+}
+
+export async function streamWorkspaceAssistant(
+  sessionId: string,
+  expectedVersion: number,
+  question: string,
+  options: AssistantStreamOptions = {},
+): Promise<AssistantAskResponse> {
+  const { onStatus, onDelta, onTurn, signal, ...askOptions } = options;
+  const body = buildAskBody(expectedVersion, question, askOptions);
+  let response: Response;
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/api/workspace-assistant/sessions/${sessionId}/ask/stream`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Accept: "text/event-stream",
+          "Content-Type": "application/json",
+          ...readCsrfHeader(),
+        },
+        body: JSON.stringify(body),
+        signal,
+      },
+    );
+  } catch (caught) {
+    if (caught instanceof DOMException && caught.name === "AbortError") {
+      throw caught;
+    }
+    throw new NetworkError(
+      "Could not reach the workspace API. Check your connection and try again.",
+      caught,
+    );
+  }
+
+  if (!response.ok) {
+    let parsed: unknown = null;
+    let detail = `Request failed (${response.status}).`;
+    let problemType: string | null = null;
+    try {
+      parsed = await response.json();
+      if (parsed && typeof parsed === "object") {
+        const record = parsed as Record<string, unknown>;
+        if (typeof record.detail === "string" && record.detail.trim()) {
+          detail = record.detail;
+        }
+        const rawType = record.problem_type ?? record.type;
+        if (typeof rawType === "string" && rawType.trim()) {
+          problemType = rawType.split("/").pop()?.replaceAll("-", "_") ?? rawType;
+        }
+      }
+    } catch {
+      // Non-JSON error body; keep status-based message.
+    }
+    throw new ApiError(response.status, detail, parsed, problemType);
+  }
+
+  if (!response.body) {
+    return askWorkspaceAssistant(sessionId, expectedVersion, question, askOptions);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let streamedTurn = null as AssistantTurn | null;
+  let finalResult = null as AssistantAskResponse | null;
+
+  const processFrame = (rawFrame: string) => {
+    const lines = rawFrame.split(/\r?\n/);
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    if (dataLines.length === 0) return;
+    const rawData = dataLines.join("\n");
+    const parsed = JSON.parse(rawData) as unknown;
+
+    if (eventName === "status" && parsed && typeof parsed === "object") {
+      const statusPayload = parsed as Record<string, unknown>;
+      if (typeof statusPayload.message === "string") {
+        onStatus?.({
+          phase: typeof statusPayload.phase === "string" ? statusPayload.phase : undefined,
+          message: statusPayload.message,
+        });
+      }
+    } else if (eventName === "delta" && parsed && typeof parsed === "object") {
+      const deltaPayload = parsed as Record<string, unknown>;
+      if (typeof deltaPayload.text === "string") {
+        onDelta?.(deltaPayload.text);
+      }
+    } else if (eventName === "turn" && parsed && typeof parsed === "object") {
+      streamedTurn = parsed as AssistantTurn;
+      onTurn?.(streamedTurn);
+    } else if (eventName === "result" && parsed && typeof parsed === "object") {
+      finalResult = parsed as AssistantAskResponse;
+    } else if (eventName === "error" && parsed && typeof parsed === "object") {
+      const errPayload = parsed as Record<string, unknown>;
+      const status = typeof errPayload.status === "number" ? errPayload.status : 500;
+      const detail =
+        typeof errPayload.detail === "string"
+          ? errPayload.detail
+          : "The workspace assistant could not complete this question.";
+      const problemType =
+        typeof errPayload.problem_type === "string" ? errPayload.problem_type : null;
+      throw new ApiError(status, detail, errPayload, problemType);
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? "";
+      for (const frame of parts) {
+        if (frame.trim()) processFrame(frame);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const frame of buffer.split(/\r?\n\r?\n/)) {
+        if (frame.trim()) processFrame(frame);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (finalResult !== null) {
+    return finalResult;
+  }
+  if (streamedTurn !== null) {
+    const turn: AssistantTurn = streamedTurn;
+    const [session, latest] = await Promise.all([
+      getAssistantSession(sessionId),
+      listAssistantTurns(sessionId, { latest: true }),
+    ]);
+    const userTurn =
+      [...latest.items].reverse().find((item) => item.role === "user") ?? {
+        ...turn,
+        id: `${turn.id}-user`,
+        sequence: Math.max(1, turn.sequence - 1),
+        role: "user",
+        status: "completed",
+        content: question,
+        citations: [],
+        model: null,
+        suggested_searches: [],
+        proposed_actions: [],
+      };
+    return {
+      session,
+      user_turn: userTurn,
+      assistant_turn: turn,
+    };
+  }
+  return askWorkspaceAssistant(sessionId, expectedVersion, question, askOptions);
 }
 
 export function listAssistantTurns(
@@ -314,7 +563,7 @@ export function safeAssistantCitationHref(candidate: unknown): string {
   const path = new URL(candidate, "https://caseops.invalid").pathname;
   // Matter-record evidence opens the Matter tab that holds it; research saved
   // to or launched from a Matter opens Research for that Matter.
-  if (!/^\/app(?:\/(?:clients|research|matters(?:\/[A-Za-z0-9_-]{1,36}(?:\/(?:hearings|tasks|documents|statutes|timeline|notices|drafts|recommendations|strategy|predictive-intelligence|litigation-intelligence|knowledge-graph|communications|billing|audit))?)?|ip(?:\/documents)?))?$/.test(path)) {
+  if (!/^\/app(?:\/(?:clients|research(?:\/authorities\/[A-Za-z0-9_-]{1,64})?|statutes(?:\/[A-Za-z0-9_-]{1,64})?|matters(?:\/[A-Za-z0-9_-]{1,36}(?:\/(?:hearings|tasks|documents|statutes|timeline|notices|drafts|recommendations|strategy|predictive-intelligence|litigation-intelligence|knowledge-graph|communications|billing|audit))?)?|ip(?:\/documents)?))?$/.test(path)) {
     throw new Error("The citation destination is unavailable. Reopen the conversation and try again.");
   }
   return candidate;

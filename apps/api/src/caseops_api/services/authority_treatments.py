@@ -17,6 +17,7 @@ Rules enforced (CaseOps_Shepards_Citation_Rule_Implementation):
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -50,9 +51,24 @@ _ADVERSE_PRIORITY = [
     AuthorityCitationTreatment.REVOKED.value,
     AuthorityCitationTreatment.OBSOLETE.value,
     AuthorityCitationTreatment.RESCINDED.value,
+    "unconstitutional",
+    "invalid",
     AuthorityCitationTreatment.DOUBTED.value,
     AuthorityCitationTreatment.QUESTIONED.value,
 ]
+
+_EXTENDED_ADVERSE_TREATMENTS: frozenset[str] = ADVERSE_TREATMENTS | frozenset({
+    "unconstitutional",
+    "invalid",
+})
+
+_HIERARCHY_GATED_ADVERSE: frozenset[str] = frozenset({
+    AuthorityCitationTreatment.OVERRULED.value,
+    AuthorityCitationTreatment.REVERSED.value,
+    AuthorityCitationTreatment.SUPERSEDED.value,
+    "unconstitutional",
+    "invalid",
+})
 
 _TREATMENT_SORT_ORDER: dict[str, int] = {
     AuthorityCitationTreatment.OVERRULED.value: 0,
@@ -61,6 +77,8 @@ _TREATMENT_SORT_ORDER: dict[str, int] = {
     AuthorityCitationTreatment.REVOKED.value: 3,
     AuthorityCitationTreatment.OBSOLETE.value: 4,
     AuthorityCitationTreatment.RESCINDED.value: 5,
+    "unconstitutional": 5,
+    "invalid": 5,
     AuthorityCitationTreatment.DOUBTED.value: 6,
     AuthorityCitationTreatment.QUESTIONED.value: 7,
     AuthorityCitationTreatment.DISTINGUISHED.value: 8,
@@ -78,18 +96,213 @@ _TREATMENT_SORT_ORDER: dict[str, int] = {
     AuthorityCitationTreatment.NEUTRAL.value: 20,
 }
 
+_HC_IDENTITY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("andhra_pradesh", re.compile(r"\b(?:andhra|amaravati)\b", re.IGNORECASE)),
+    ("telangana", re.compile(r"\b(?:telangana|hyderabad)\b", re.IGNORECASE)),
+    ("bombay", re.compile(r"\b(?:bombay|mumbai|aurangabad|nagpur|panaji|goa)\b", re.IGNORECASE)),
+    ("delhi", re.compile(r"\bdelhi\b", re.IGNORECASE)),
+    ("madras", re.compile(r"\b(?:madras|chennai|madurai)\b", re.IGNORECASE)),
+    ("calcutta", re.compile(r"\b(?:calcutta|kolkata|jalpaiguri)\b", re.IGNORECASE)),
+    (
+        "karnataka",
+        re.compile(
+            r"\b(?:karnataka|bangalore|bengaluru|dharwad|kalaburagi|gulbarga)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("allahabad", re.compile(r"\b(?:allahabad|prayagraj|lucknow)\b", re.IGNORECASE)),
+    (
+        "madhya_pradesh",
+        re.compile(r"\b(?:madhya\s+pradesh|jabalpur|indore|gwalior)\b", re.IGNORECASE),
+    ),
+    ("rajasthan", re.compile(r"\b(?:rajasthan|jodhpur|jaipur)\b", re.IGNORECASE)),
+    ("punjab_haryana", re.compile(r"\b(?:punjab|haryana|chandigarh)\b", re.IGNORECASE)),
+    ("gujarat", re.compile(r"\b(?:gujarat|ahmedabad)\b", re.IGNORECASE)),
+    ("kerala", re.compile(r"\b(?:kerala|ernakulam|kochi)\b", re.IGNORECASE)),
+    ("patna", re.compile(r"\bpatna\b", re.IGNORECASE)),
+    ("orissa", re.compile(r"\b(?:orissa|odisha|cuttack)\b", re.IGNORECASE)),
+    (
+        "gauhati",
+        re.compile(r"\b(?:gauhati|guwahati|assam|kohima|aizawl|itanagar)\b", re.IGNORECASE),
+    ),
+    ("jharkhand", re.compile(r"\b(?:jharkhand|ranchi)\b", re.IGNORECASE)),
+    ("chhattisgarh", re.compile(r"\b(?:chhattisgarh|bilaspur)\b", re.IGNORECASE)),
+    ("uttarakhand", re.compile(r"\b(?:uttarakhand|nainital)\b", re.IGNORECASE)),
+    ("himachal_pradesh", re.compile(r"\b(?:himachal|shimla)\b", re.IGNORECASE)),
+    ("jammu_kashmir", re.compile(r"\b(?:jammu|kashmir|srinagar)\b", re.IGNORECASE)),
+    ("sikkim", re.compile(r"\b(?:sikkim|gangtok)\b", re.IGNORECASE)),
+    ("tripura", re.compile(r"\b(?:tripura|agartala)\b", re.IGNORECASE)),
+    ("manipur", re.compile(r"\b(?:manipur|imphal)\b", re.IGNORECASE)),
+    ("meghalaya", re.compile(r"\b(?:meghalaya|shillong)\b", re.IGNORECASE)),
+)
 
-def _bench_strength(judges_json: str | None) -> int | None:
+_COURT_STOP_WORDS: frozenset[str] = frozenset({
+    "high",
+    "court",
+    "hc",
+    "of",
+    "judicature",
+    "at",
+    "for",
+    "the",
+    "state",
+    "india",
+    "bench",
+    "and",
+})
+
+
+def _bench_strength(judges_json: str | list[str] | None) -> int | None:
     if not judges_json:
         return None
-    try:
-        parsed = json.loads(judges_json)
-    except (TypeError, ValueError):
-        return None
+    if isinstance(judges_json, list):
+        parsed = judges_json
+    else:
+        try:
+            parsed = json.loads(judges_json)
+        except (TypeError, ValueError):
+            return None
     if isinstance(parsed, list):
         valid = [item for item in parsed if isinstance(item, str) and item.strip()]
         return len(valid) if valid else None
     return None
+
+
+def _normalise_forum_level(
+    forum_level: str | None,
+    court_name: str | None,
+) -> str | None:
+    raw = str(getattr(forum_level, "value", forum_level) or "").strip().lower()
+    if raw in {
+        "district_court",
+        "session_court",
+        "sessions_court",
+        "trial_court",
+        "subordinate_court",
+    }:
+        return "lower_court"
+    if raw:
+        return raw
+    cname = (court_name or "").strip().lower()
+    if not cname:
+        return None
+    if "supreme court" in cname:
+        return "supreme_court"
+    if "high court" in cname or re.search(r"\bhc\b", cname):
+        return "high_court"
+    if any(
+        tok in cname
+        for tok in (
+            "tribunal",
+            "nclat",
+            "nclt",
+            "itat",
+            "ngt",
+            "cestat",
+            "cat",
+            "aptel",
+            "ncdrc",
+            "drat",
+            "drt",
+        )
+    ):
+        return "tribunal"
+    if any(tok in cname for tok in ("district", "session", "magistrate", "civil judge")):
+        return "lower_court"
+    return None
+
+
+def _normalise_hc_identity(court_name: str | None) -> str | None:
+    if not court_name:
+        return None
+    for canonical, pattern in _HC_IDENTITY_PATTERNS:
+        if pattern.search(court_name):
+            return canonical
+    tokens = [
+        tok
+        for tok in re.findall(r"[a-z0-9]+", court_name.lower())
+        if tok not in _COURT_STOP_WORDS
+    ]
+    return "_".join(tokens) if tokens else None
+
+
+def effective_hierarchical_treatment(
+    raw_treatment: str,
+    *,
+    citing_forum_level: str | None,
+    citing_court_name: str | None,
+    citing_coram: int | None,
+    target_forum_level: str | None,
+    target_court_name: str | None,
+    target_coram: int | None,
+) -> str:
+    """Enforce Article 141 court-hierarchy and coram-strength stare decisis rules.
+
+    - A subordinate court/tribunal/HC cannot overrule or reverse a Supreme Court judgment
+      -> downgraded to ``"distinguished"`` (YELLOW).
+    - A tribunal or lower court cannot overrule or reverse a High Court judgment
+      -> downgraded to ``"distinguished"`` (YELLOW).
+    - One High Court cannot overrule or reverse a *different* High Court
+      -> downgraded to ``"dissented"`` (YELLOW persuasive disagreement).
+    - On the same court, a smaller-coram bench cannot overrule a larger-coram bench
+      -> downgraded to ``"questioned"`` (ORANGE).
+    """
+    treatment = (raw_treatment or AuthorityCitationTreatment.NEUTRAL.value).strip().lower()
+    if treatment not in _HIERARCHY_GATED_ADVERSE:
+        return treatment
+
+    citing_forum = _normalise_forum_level(citing_forum_level, citing_court_name)
+    target_forum = _normalise_forum_level(target_forum_level, target_court_name)
+
+    if (
+        target_forum == "supreme_court"
+        and citing_forum is not None
+        and citing_forum != "supreme_court"
+    ):
+        return AuthorityCitationTreatment.DISTINGUISHED.value
+
+    if (
+        target_forum == "high_court"
+        and citing_forum is not None
+        and citing_forum not in {"supreme_court", "high_court"}
+    ):
+        return AuthorityCitationTreatment.DISTINGUISHED.value
+
+    citing_hc = _normalise_hc_identity(citing_court_name) if citing_forum == "high_court" else None
+    target_hc = _normalise_hc_identity(target_court_name) if target_forum == "high_court" else None
+
+    if (
+        citing_forum == "high_court"
+        and target_forum == "high_court"
+        and citing_hc is not None
+        and target_hc is not None
+        and citing_hc != target_hc
+    ):
+        return AuthorityCitationTreatment.DISSENTED.value
+
+    same_court = False
+    if citing_forum == "supreme_court" and target_forum == "supreme_court":
+        same_court = True
+    elif citing_forum == "high_court" and target_forum == "high_court":
+        same_court = citing_hc == target_hc or citing_hc is None or target_hc is None
+    elif citing_forum is not None and citing_forum == target_forum:
+        c_norm = (citing_court_name or "").strip().lower()
+        t_norm = (target_court_name or "").strip().lower()
+        same_court = not c_norm or not t_norm or c_norm == t_norm
+
+    if (
+        same_court
+        and isinstance(citing_coram, int)
+        and not isinstance(citing_coram, bool)
+        and isinstance(target_coram, int)
+        and not isinstance(target_coram, bool)
+        and citing_coram >= 1
+        and target_coram >= 1
+        and citing_coram < target_coram
+    ):
+        return AuthorityCitationTreatment.QUESTIONED.value
+
+    return treatment
 
 
 @dataclass(frozen=True)
@@ -209,10 +422,13 @@ def summarize_treatments(
             "       ad.judges_json, ad.decision_date, "
             "       ac.proposition_text, ac.paragraph_ref, "
             "       ac.statute_section_id, ac.statutory_outcome, "
-            "       ss.section_number, st.long_name "
+            "       ss.section_number, st.long_name, "
+            "       tgt.court_name, tgt.forum_level, tgt.judges_json "
             "FROM authority_citations ac "
             "LEFT JOIN authority_documents ad "
             "  ON ad.id = ac.source_authority_document_id "
+            "LEFT JOIN authority_documents tgt "
+            "  ON tgt.id = ac.cited_authority_document_id "
             "LEFT JOIN statute_sections ss "
             "  ON ss.id = ac.statute_section_id "
             "LEFT JOIN statutes st "
@@ -223,15 +439,28 @@ def summarize_treatments(
         {"id": authority_document_id},
     ).fetchall()
 
-    # Sort deterministically by treatment severity order, then confidence DESC.
+    enriched_rows: list[tuple[str, int | None, object]] = []
+    for row in rows:
+        raw_treatment = (row[0] or AuthorityCitationTreatment.NEUTRAL.value).lower()
+        citing_coram = _bench_strength(row[10])
+        target_coram = _bench_strength(row[20])
+        eff_treatment = effective_hierarchical_treatment(
+            raw_treatment,
+            citing_forum_level=row[8],
+            citing_court_name=row[7],
+            citing_coram=citing_coram,
+            target_forum_level=row[19],
+            target_court_name=row[18],
+            target_coram=target_coram,
+        )
+        enriched_rows.append((eff_treatment, citing_coram, row))
+
+    # Sort deterministically by effective treatment severity order, then confidence DESC.
     sorted_rows = sorted(
-        rows,
-        key=lambda r: (
-            _TREATMENT_SORT_ORDER.get(
-                (r[0] or AuthorityCitationTreatment.NEUTRAL.value).lower(),
-                99,
-            ),
-            -(float(r[2]) if r[2] is not None else -1.0),
+        enriched_rows,
+        key=lambda item: (
+            _TREATMENT_SORT_ORDER.get(item[0], 99),
+            -(float(item[2][2]) if item[2][2] is not None else -1.0),  # type: ignore[index]
         ),
     )
 
@@ -240,41 +469,40 @@ def summarize_treatments(
     prop_groups: dict[tuple[str | None, str | None], dict[str, object]] = {}
     stat_groups: dict[tuple[str | None, str], dict[str, object]] = {}
 
-    for row in sorted_rows:
-        treatment = (row[0] or AuthorityCitationTreatment.NEUTRAL.value).lower()
+    for treatment, citing_coram, row in sorted_rows:  # type: ignore[assignment]
         counts[treatment] = counts.get(treatment, 0) + 1
-        decision_val = row[11]
+        decision_val = row[11]  # type: ignore[index]
         if isinstance(decision_val, str):
             try:
                 decision_val = date.fromisoformat(decision_val[:10])
             except ValueError:
                 decision_val = None
         sample = TreatmentSample(
-            citing_authority_document_id=row[4] or "",
-            citing_title=row[5],
-            citing_neutral_citation=row[6],
-            citation_text=row[1] or "",
+            citing_authority_document_id=row[4] or "",  # type: ignore[index]
+            citing_title=row[5],  # type: ignore[index]
+            citing_neutral_citation=row[6],  # type: ignore[index]
+            citation_text=row[1] or "",  # type: ignore[index]
             treatment=treatment,
-            confidence=float(row[2]) if row[2] is not None else None,
-            evidence_text=row[3],
+            confidence=float(row[2]) if row[2] is not None else None,  # type: ignore[index]
+            evidence_text=row[3],  # type: ignore[index]
             signal_color=signal_color_for_treatment(treatment),
             signal_label=treatment_label_for_code(treatment),
-            citing_court_name=row[7],
-            citing_forum_level=row[8],
-            citing_bench_name=row[9],
-            citing_bench_strength=_bench_strength(row[10]),
+            citing_court_name=row[7],  # type: ignore[index]
+            citing_forum_level=row[8],  # type: ignore[index]
+            citing_bench_name=row[9],  # type: ignore[index]
+            citing_bench_strength=citing_coram,
             citing_decision_date=decision_val,
-            proposition_text=row[12],
-            paragraph_ref=row[13],
-            statute_section_id=row[14],
-            statutory_outcome=row[15],
+            proposition_text=row[12],  # type: ignore[index]
+            paragraph_ref=row[13],  # type: ignore[index]
+            statute_section_id=row[14],  # type: ignore[index]
+            statutory_outcome=row[15],  # type: ignore[index]
         )
         bucket_samples = buckets_by_treatment.setdefault(treatment, [])
         if len(bucket_samples) < samples_per_bucket:
             bucket_samples.append(sample)
 
-        prop_text = (row[12] or "").strip() or None
-        para_ref = (row[13] or "").strip() or None
+        prop_text = (row[12] or "").strip() or None  # type: ignore[index]
+        para_ref = (row[13] or "").strip() or None  # type: ignore[index]
         if prop_text or para_ref:
             pkey = (para_ref, prop_text)
             entry = prop_groups.setdefault(
@@ -291,16 +519,16 @@ def summarize_treatments(
             p_counts[treatment] = p_counts.get(treatment, 0) + 1
             entry["citing_count"] = int(entry["citing_count"]) + 1  # type: ignore[arg-type]
 
-        stat_sec_id = (row[14] or "").strip() or None
-        stat_outcome = (row[15] or "").strip() or None
+        stat_sec_id = (row[14] or "").strip() or None  # type: ignore[index]
+        stat_outcome = (row[15] or "").strip() or None  # type: ignore[index]
         if stat_sec_id or stat_outcome:
             outcome_key = stat_outcome or treatment
             skey = (stat_sec_id, outcome_key)
             sentry = stat_groups.setdefault(
                 skey,
                 {
-                    "statute_name": row[17],
-                    "section_number": row[16],
+                    "statute_name": row[17],  # type: ignore[index]
+                    "section_number": row[16],  # type: ignore[index]
                     "citing_count": 0,
                     "sample_id": sample.citing_authority_document_id or None,
                     "sample_title": sample.citing_title,
@@ -320,7 +548,7 @@ def summarize_treatments(
     ]
 
     adverse_count = sum(
-        c for t, c in counts.items() if t in ADVERSE_TREATMENTS
+        c for t, c in counts.items() if t in _EXTENDED_ADVERSE_TREATMENTS
     )
     worst: str | None = None
     for candidate in _ADVERSE_PRIORITY:
@@ -394,35 +622,56 @@ def compute_search_result_treatments(
     """Bulk lookup for adverse-only treatment counts (legacy callers).
 
     Returns ``{authority_id: (worst_treatment_or_None, adverse_count)}``
-    for every authority in the page that has at least one adverse citation.
+    for every authority in the page that has at least one effective adverse citation.
     """
     if not authority_document_ids:
         return {}
     stmt = text(
-        "SELECT cited_authority_document_id, treatment, COUNT(*) "
-        "FROM authority_citations "
-        "WHERE cited_authority_document_id IN :ids "
-        "  AND treatment IN :adverse "
-        "GROUP BY cited_authority_document_id, treatment"
+        "SELECT ac.cited_authority_document_id, ac.treatment, "
+        "       src.forum_level, src.court_name, src.judges_json, "
+        "       tgt.forum_level, tgt.court_name, tgt.judges_json "
+        "FROM authority_citations ac "
+        "LEFT JOIN authority_documents src "
+        "  ON src.id = ac.source_authority_document_id "
+        "LEFT JOIN authority_documents tgt "
+        "  ON tgt.id = ac.cited_authority_document_id "
+        "WHERE ac.cited_authority_document_id IN :ids "
+        "  AND LOWER(ac.treatment) IN :adverse"
     ).bindparams(
         bindparam("ids", expanding=True),
         bindparam("adverse", expanding=True),
     )
     rows = session.execute(
         stmt,
-        {"ids": authority_document_ids, "adverse": sorted(ADVERSE_TREATMENTS)},
+        {
+            "ids": authority_document_ids,
+            "adverse": sorted(_EXTENDED_ADVERSE_TREATMENTS),
+        },
     ).fetchall()
 
     counts_by_id: dict[str, dict[str, int]] = {}
     for row in rows:
-        aid = row[0]
-        treat = row[1]
-        cnt = int(row[2])
-        counts_by_id.setdefault(aid, {})[treat] = cnt
+        aid = str(row[0])
+        raw_treat = (row[1] or AuthorityCitationTreatment.NEUTRAL.value).lower()
+        eff_treat = effective_hierarchical_treatment(
+            raw_treat,
+            citing_forum_level=row[2],
+            citing_court_name=row[3],
+            citing_coram=_bench_strength(row[4]),
+            target_forum_level=row[5],
+            target_court_name=row[6],
+            target_coram=_bench_strength(row[7]),
+        )
+        if eff_treat not in _EXTENDED_ADVERSE_TREATMENTS:
+            continue
+        aid_counts = counts_by_id.setdefault(aid, {})
+        aid_counts[eff_treat] = aid_counts.get(eff_treat, 0) + 1
 
     out: dict[str, tuple[str | None, int]] = {}
     for aid, counts in counts_by_id.items():
         adverse_count = sum(counts.values())
+        if adverse_count <= 0:
+            continue
         worst: str | None = None
         for cand in _ADVERSE_PRIORITY:
             if counts.get(cand, 0) > 0:
@@ -445,25 +694,41 @@ def compute_search_result_treatment_signals(
         return {}
     unique_ids = list(dict.fromkeys(authority_document_ids))
     stmt = text(
-        "SELECT cited_authority_document_id, treatment, COUNT(*) "
-        "FROM authority_citations "
-        "WHERE cited_authority_document_id IN :ids "
-        "GROUP BY cited_authority_document_id, treatment"
+        "SELECT ac.cited_authority_document_id, ac.treatment, "
+        "       src.forum_level, src.court_name, src.judges_json, "
+        "       tgt.forum_level, tgt.court_name, tgt.judges_json "
+        "FROM authority_citations ac "
+        "LEFT JOIN authority_documents src "
+        "  ON src.id = ac.source_authority_document_id "
+        "LEFT JOIN authority_documents tgt "
+        "  ON tgt.id = ac.cited_authority_document_id "
+        "WHERE ac.cited_authority_document_id IN :ids"
     ).bindparams(bindparam("ids", expanding=True))
     rows = session.execute(stmt, {"ids": unique_ids}).fetchall()
 
     counts_by_id: dict[str, dict[str, int]] = {}
     for row in rows:
         aid = str(row[0])
-        treat = (row[1] or AuthorityCitationTreatment.NEUTRAL.value).lower()
-        cnt = int(row[2])
-        counts_by_id.setdefault(aid, {})[treat] = cnt
+        raw_treat = (row[1] or AuthorityCitationTreatment.NEUTRAL.value).lower()
+        eff_treat = effective_hierarchical_treatment(
+            raw_treat,
+            citing_forum_level=row[2],
+            citing_court_name=row[3],
+            citing_coram=_bench_strength(row[4]),
+            target_forum_level=row[5],
+            target_court_name=row[6],
+            target_coram=_bench_strength(row[7]),
+        )
+        aid_counts = counts_by_id.setdefault(aid, {})
+        aid_counts[eff_treat] = aid_counts.get(eff_treat, 0) + 1
 
     out: dict[str, AuthorityTreatmentSignalSnapshot] = {}
     for aid in unique_ids:
         counts = counts_by_id.get(aid, {})
         total_incoming = sum(counts.values())
-        adverse_count = sum(c for t, c in counts.items() if t in ADVERSE_TREATMENTS)
+        adverse_count = sum(
+            c for t, c in counts.items() if t in _EXTENDED_ADVERSE_TREATMENTS
+        )
         worst: str | None = None
         for cand in _ADVERSE_PRIORITY:
             if counts.get(cand, 0) > 0:
@@ -496,7 +761,8 @@ def find_authorities_with_adverse_treatment(
 
     Citation strings are matched against ``authority_documents.neutral_citation``
     and ``authority_documents.case_reference`` (case-insensitive,
-    whitespace-tolerant). Authorities not present in the corpus are
+    whitespace-tolerant) via a bounded parameterized SQL ``IN`` lookup
+    rather than scanning the table. Authorities not present in the corpus are
     silently skipped — they cannot have a treatment record.
     """
     if not citation_strings:
@@ -505,20 +771,26 @@ def find_authorities_with_adverse_treatment(
     if not normalised:
         return {}
 
-    rows = session.execute(
-        text(
-            "SELECT id, neutral_citation, case_reference "
-            "FROM authority_documents "
-            "WHERE neutral_citation IS NOT NULL "
-            "   OR case_reference IS NOT NULL"
-        ),
-    ).fetchall()
-    # Build a (lowercased citation -> authority_id) map and resolve.
+    unique_needles = list(dict.fromkeys(s.lower() for s in normalised))
     by_text: dict[str, str] = {}
-    for row in rows:
-        for col in (row[1], row[2]):
-            if col:
-                by_text[col.strip().lower()] = row[0]
+    chunk_size = 200
+    stmt = text(
+        "SELECT id, neutral_citation, case_reference "
+        "FROM authority_documents "
+        "WHERE LOWER(TRIM(neutral_citation)) IN :cites "
+        "   OR LOWER(TRIM(case_reference)) IN :cites"
+    ).bindparams(bindparam("cites", expanding=True))
+
+    for start in range(0, len(unique_needles), chunk_size):
+        chunk = unique_needles[start : start + chunk_size]
+        chunk_set = set(chunk)
+        rows = session.execute(stmt, {"cites": chunk}).fetchall()
+        for row in rows:
+            for col in (row[1], row[2]):
+                if col:
+                    key = col.strip().lower()
+                    if key in chunk_set:
+                        by_text.setdefault(key, row[0])
 
     results: dict[str, AuthorityTreatmentSummary] = {}
     seen: set[str] = set()
@@ -543,6 +815,7 @@ __all__ = [
     "TreatmentSample",
     "compute_search_result_treatment_signals",
     "compute_search_result_treatments",
+    "effective_hierarchical_treatment",
     "find_authorities_with_adverse_treatment",
     "summarize_treatments",
 ]

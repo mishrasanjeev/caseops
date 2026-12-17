@@ -33,8 +33,14 @@ class TenantAIPolicyResponse(BaseModel):
     # PG-005 Sprint 11 (2026-05-01) — admin-disabled drafting templates.
     disabled_template_types: list[str] = Field(default_factory=list)
     workspace_assistant_enabled: bool
+    allowed_models_drafting: list[str] = Field(default_factory=list)
+    allowed_models_recommendations: list[str] = Field(default_factory=list)
+    allowed_models_hearing_pack: list[str] = Field(default_factory=list)
     allowed_models_assistant: list[str] = Field(default_factory=list)
     assistant_retention_days: int
+    max_tokens_per_session: int = 16384
+    training_opt_in: bool = False
+    zero_data_retention_required: bool = True
     policy_version: int
 
 
@@ -42,8 +48,13 @@ class TenantAIPolicyPatchRequest(BaseModel):
     predictive_bench_strategy_enabled: bool | None = None
     disabled_template_types: list[str] | None = None
     workspace_assistant_enabled: bool | None = None
+    allowed_models_drafting: list[str] | None = None
+    allowed_models_recommendations: list[str] | None = None
+    allowed_models_hearing_pack: list[str] | None = None
     allowed_models_assistant: list[str] | None = None
     assistant_retention_days: int | None = Field(default=None, ge=1, le=3650)
+    max_tokens_per_session: int | None = Field(default=None, ge=1, le=1_000_000)
+    training_opt_in: bool | None = None
     expected_version: int | None = Field(default=None, ge=1)
 
 
@@ -179,6 +190,49 @@ def is_model_allowed(
     return model in allowed
 
 
+def is_zdr_required_for_tenant(
+    policy_or_session: ResolvedAIPolicy | TenantAIPolicy | TenantAIPolicyResponse | Session,
+    company_id: str | None = None,
+) -> bool:
+    """Return True when Zero-Data-Retention (``store=False``) is required.
+
+    Enforces ZDR whenever ``training_opt_in`` is ``False`` (the default for all
+    legal workspaces). Accepts either a resolved/ORM/response policy object or
+    ``(session, company_id)``.
+    """
+    if isinstance(policy_or_session, Session):
+        if not company_id:
+            return True
+        resolved = resolve_tenant_policy(policy_or_session, company_id=company_id)
+        return not bool(resolved.training_opt_in)
+    return not bool(getattr(policy_or_session, "training_opt_in", False))
+
+
+def is_session_token_budget_allowed(
+    policy: ResolvedAIPolicy,
+    *,
+    requested_tokens: int,
+) -> bool:
+    """Return True if ``requested_tokens`` fits within ``max_tokens_per_session``."""
+    return policy.max_tokens_per_session > 0 and requested_tokens <= policy.max_tokens_per_session
+
+
+def _validate_model_allowlist(raw_models: list[str], *, purpose_label: str) -> list[str]:
+    if len(raw_models) > 16:
+        raise UnprocessableDomainError(f"At most 16 {purpose_label} models are allowed.")
+    cleaned_models: list[str] = []
+    title_label = purpose_label[:1].upper() + purpose_label[1:]
+    for raw_model in raw_models:
+        model = raw_model.strip()
+        if not model or len(model) > 120:
+            raise UnprocessableDomainError(
+                f"{title_label} model names must contain 1 to 120 characters."
+            )
+        if model not in cleaned_models:
+            cleaned_models.append(model)
+    return cleaned_models
+
+
 def _ensure_policy_row(session: Session, company_id: str) -> TenantAIPolicy:
     row = session.scalar(select(TenantAIPolicy).where(TenantAIPolicy.company_id == company_id))
     if row is None:
@@ -200,8 +254,14 @@ def get_tenant_ai_policy_record(
         predictive_bench_strategy_enabled=resolved.predictive_bench_strategy_enabled,
         disabled_template_types=list(resolved.disabled_template_types),
         workspace_assistant_enabled=resolved.workspace_assistant_enabled,
+        allowed_models_drafting=list(resolved.allowed_drafting),
+        allowed_models_recommendations=list(resolved.allowed_recommendations),
+        allowed_models_hearing_pack=list(resolved.allowed_hearing_pack),
         allowed_models_assistant=list(resolved.allowed_assistant),
         assistant_retention_days=resolved.assistant_retention_days,
+        max_tokens_per_session=resolved.max_tokens_per_session,
+        training_opt_in=resolved.training_opt_in,
+        zero_data_retention_required=is_zdr_required_for_tenant(resolved),
         policy_version=resolved.policy_version,
     )
 
@@ -254,25 +314,44 @@ def update_tenant_ai_policy(
                 "after": after,
             }
 
-    if payload.allowed_models_assistant is not None:
-        if len(payload.allowed_models_assistant) > 16:
-            raise UnprocessableDomainError("At most 16 assistant models are allowed.")
-        before_list = list(_parse_list(row.allowed_models_assistant_json))
-        cleaned_models: list[str] = []
-        for raw_model in payload.allowed_models_assistant:
-            model = raw_model.strip()
-            if not model or len(model) > 120:
-                raise UnprocessableDomainError(
-                    "Assistant model names must contain 1 to 120 characters."
-                )
-            if model not in cleaned_models:
-                cleaned_models.append(model)
-        if before_list != cleaned_models:
-            row.allowed_models_assistant_json = json.dumps(cleaned_models)
-            audit_metadata["allowed_models_assistant"] = {
-                "before": before_list,
-                "after": cleaned_models,
-            }
+    allowlist_specs = (
+        (
+            payload.allowed_models_drafting,
+            "allowed_models_drafting_json",
+            "allowed_models_drafting",
+            "drafting",
+        ),
+        (
+            payload.allowed_models_recommendations,
+            "allowed_models_recommendations_json",
+            "allowed_models_recommendations",
+            "recommendations",
+        ),
+        (
+            payload.allowed_models_hearing_pack,
+            "allowed_models_hearing_pack_json",
+            "allowed_models_hearing_pack",
+            "hearing pack",
+        ),
+        (
+            payload.allowed_models_assistant,
+            "allowed_models_assistant_json",
+            "allowed_models_assistant",
+            "assistant",
+        ),
+    )
+    for raw_list, column_attr, audit_key, purpose_label in allowlist_specs:
+        if raw_list is not None:
+            before_list = list(_parse_list(getattr(row, column_attr, None)))
+            cleaned_models = _validate_model_allowlist(
+                raw_list, purpose_label=purpose_label
+            )
+            if before_list != cleaned_models:
+                setattr(row, column_attr, json.dumps(cleaned_models))
+                audit_metadata[audit_key] = {
+                    "before": before_list,
+                    "after": cleaned_models,
+                }
 
     if payload.assistant_retention_days is not None:
         before = int(row.assistant_retention_days)
@@ -282,6 +361,26 @@ def update_tenant_ai_policy(
             audit_metadata["assistant_retention_days"] = {
                 "before": before,
                 "after": after,
+            }
+
+    if payload.max_tokens_per_session is not None:
+        before = int(row.max_tokens_per_session)
+        after = int(payload.max_tokens_per_session)
+        if before != after:
+            row.max_tokens_per_session = after
+            audit_metadata["max_tokens_per_session"] = {
+                "before": before,
+                "after": after,
+            }
+
+    if payload.training_opt_in is not None:
+        before_opt_in = bool(row.training_opt_in)
+        after_opt_in = bool(payload.training_opt_in)
+        if before_opt_in != after_opt_in:
+            row.training_opt_in = after_opt_in
+            audit_metadata["training_opt_in"] = {
+                "before": before_opt_in,
+                "after": after_opt_in,
             }
 
     if audit_metadata:
@@ -304,8 +403,16 @@ def update_tenant_ai_policy(
             _parse_list(getattr(row, "disabled_template_types_json", None))
         ),
         workspace_assistant_enabled=bool(row.workspace_assistant_enabled),
+        allowed_models_drafting=list(_parse_list(row.allowed_models_drafting_json)),
+        allowed_models_recommendations=list(
+            _parse_list(row.allowed_models_recommendations_json)
+        ),
+        allowed_models_hearing_pack=list(_parse_list(row.allowed_models_hearing_pack_json)),
         allowed_models_assistant=list(_parse_list(row.allowed_models_assistant_json)),
         assistant_retention_days=int(row.assistant_retention_days),
+        max_tokens_per_session=int(row.max_tokens_per_session),
+        training_opt_in=bool(row.training_opt_in),
+        zero_data_retention_required=is_zdr_required_for_tenant(row),
         policy_version=int(row.policy_version),
     )
     session.commit()
@@ -319,6 +426,8 @@ __all__ = [
     "TenantAIPolicyResponse",
     "get_tenant_ai_policy_record",
     "is_model_allowed",
+    "is_session_token_budget_allowed",
+    "is_zdr_required_for_tenant",
     "resolve_tenant_policy",
     "update_tenant_ai_policy",
 ]

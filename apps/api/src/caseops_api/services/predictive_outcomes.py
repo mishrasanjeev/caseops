@@ -13,7 +13,7 @@ import json
 import logging
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
@@ -607,6 +607,12 @@ def classify_authority_document(
         document.case_number,
         document.title,
     )
+    candidates = _deterministic_candidates(
+        text,
+        filing_year=filing_year,
+        decision_year=decision_year,
+    )
+    primary_outcome = _primary_outcome_for_party_side(candidates)
     source = _SourceContext(
         source_type="authority_document",
         source_id=document.id,
@@ -615,14 +621,9 @@ def classify_authority_document(
         forum_level=document.forum_level,
         judge_ids=judge_ids,
         matter_type=_derive_matter_type(document.title, document.summary, text),
-        party_side=_infer_party_side(text),
+        party_side=_infer_party_side(text, outcome_category=primary_outcome),
         decision_year=decision_year,
         filing_year=filing_year,
-    )
-    candidates = _deterministic_candidates(
-        text,
-        filing_year=filing_year,
-        decision_year=decision_year,
     )
     if not candidates and use_llm:
         candidates, model_run_id, error = _llm_candidates(
@@ -630,6 +631,12 @@ def classify_authority_document(
             source=source,
             provider=provider,
         )
+        if candidates:
+            llm_outcome = _primary_outcome_for_party_side(candidates)
+            source = replace(
+                source,
+                party_side=_infer_party_side(text, outcome_category=llm_outcome),
+            )
         if force:
             _delete_source_classifications(session, "authority_document", document.id)
         if error is not None:
@@ -672,6 +679,12 @@ def classify_matter_court_order(
     )
     decision_year = order.order_date.year
     filing_year = _extract_filing_year(matter.case_number, order.title)
+    candidates = _deterministic_candidates(
+        text,
+        filing_year=filing_year,
+        decision_year=decision_year,
+    )
+    primary_outcome = _primary_outcome_for_party_side(candidates)
     source = _SourceContext(
         source_type="matter_court_order",
         source_id=order.id,
@@ -680,16 +693,11 @@ def classify_matter_court_order(
         forum_level=matter.forum_level,
         judge_ids=tuple(dict.fromkeys(judge_ids)),
         matter_type=_normalise_matter_type(matter.practice_area),
-        party_side=_infer_party_side(text),
+        party_side=_infer_party_side(text, outcome_category=primary_outcome),
         decision_year=decision_year,
         filing_year=filing_year,
         company_id=matter.company_id,
         matter_id=matter.id,
-    )
-    candidates = _deterministic_candidates(
-        text,
-        filing_year=filing_year,
-        decision_year=decision_year,
     )
     if not candidates and use_llm:
         candidates, model_run_id, error = _llm_candidates(
@@ -697,6 +705,12 @@ def classify_matter_court_order(
             source=source,
             provider=provider,
         )
+        if candidates:
+            llm_outcome = _primary_outcome_for_party_side(candidates)
+            source = replace(
+                source,
+                party_side=_infer_party_side(text, outcome_category=llm_outcome),
+            )
         if force:
             _delete_source_classifications(session, "matter_court_order", order.id)
         if error is not None:
@@ -1617,22 +1631,76 @@ def _snapshot_matches_refresh_scope(
     return True
 
 
-def _deterministic_candidates(
-    text: str,
-    *,
-    filing_year: int | None = None,
-    decision_year: int | None = None,
-) -> list[_Candidate]:
-    haystack = _normalise_text(text)
+OPERATIVE_WINDOW_FALLBACK_CHARS = 3500
+
+_OPERATIVE_HEADING_OR_MARKER_RE = re.compile(
+    r"(?:^|\n)\s*(?:\[?\d{1,3}\]?[.)]\s*)?"
+    r"(?:FINAL\s+ORDER|OPERATIVE\s+(?:ORDER|PART|PORTION)|"
+    r"ORDER\s+OF\s+THE\s+COURT|ORDER|CONCLUSION|DISPOSITION|RELIEF)\s*(?:[:\-–—]|\n)|"
+    r"(?:^|\n|[.;])\s*(?:\[?\d{1,3}\]?[.)]\s*)?"
+    r"(?:In\s+the\s+result|In\s+view\s+of\s+the\s+(?:foregoing|above)\s+(?:discussion|reasons?)|"
+    r"For\s+the\s+(?:foregoing|aforesaid|above)\s+reasons|Upshot\s+of\s+the\s+above|"
+    r"Resultantly|Accordingly|Consequently)\b",
+    re.IGNORECASE,
+)
+
+_NON_NEGATED_ALLOWED_RE = re.compile(
+    r"(?<!\bnot\s)(?<!\bcannot\sbe\s)(?<!\bcould\snot\sbe\s)(?<!\bnever\s)"
+    r"(?<!\bnor\s)\ballowed\b",
+    re.IGNORECASE,
+)
+
+_CONTRADICTORY_OUTCOME_PAIRS: tuple[tuple[str, str], ...] = (
+    ("dismissed", "allowed"),
+    ("dismissed", "bail_granted"),
+    ("stay_denied", "stay_granted"),
+    ("bail_denied", "bail_granted"),
+    ("bail_denied", "allowed"),
+    ("interim_relief_denied", "interim_relief_granted"),
+    ("notice_refused", "notice_issued"),
+)
+
+
+def _extract_operative_disposition_window(text: str) -> str:
+    """Extract the operative disposition window for long judgments.
+
+    For documents longer than ``OPERATIVE_WINDOW_FALLBACK_CHARS`` (3,500 chars),
+    returns text starting at the last operative heading/conclusion marker
+    (``ORDER``, ``CONCLUSION``, ``OPERATIVE PART``, ``In the result``,
+    ``Accordingly``, etc.) in the final 35% of the document, or the last
+    3,500 chars when no heading is present. Short orders ``<= 3,500`` chars
+    fall back to full text unless an explicit operative conclusion in the
+    second half directly contradicts historical procedural narration.
+    """
+    if len(text) <= OPERATIVE_WINDOW_FALLBACK_CHARS:
+        return text
+
+    tail_search_start = int(len(text) * 0.65)
+    last_marker_pos: int | None = None
+    for m in _OPERATIVE_HEADING_OR_MARKER_RE.finditer(text, tail_search_start):
+        if len(text) - m.start() >= 35:
+            last_marker_pos = m.start()
+    if last_marker_pos is not None:
+        return text[last_marker_pos:].lstrip(". ;\n")
+    return text[-OPERATIVE_WINDOW_FALLBACK_CHARS:]
+
+
+def _scan_rules_on_window(window_text: str) -> list[_Candidate]:
+    haystack = _normalise_text(window_text)
     candidates: list[_Candidate] = []
     seen: set[str] = set()
     for label, include_tokens, context_tokens in _RULES:
         if label in seen:
             continue
-        if label == "allowed" and (
-            "partly allowed" in haystack or "partially allowed" in haystack
-        ):
-            continue
+        if label == "allowed":
+            if "partly allowed" in haystack or "partially allowed" in haystack:
+                continue
+            has_non_negated_allow = bool(_NON_NEGATED_ALLOWED_RE.search(haystack))
+            has_succeeds = any(
+                tok in haystack for tok in ("petition succeeds", "appeal succeeds")
+            )
+            if not (has_non_negated_allow or has_succeeds):
+                continue
         if label == "interim_relief_granted" and "interim_relief_denied" in seen:
             continue
         if label == "stay_granted" and "stay_denied" in seen:
@@ -1650,7 +1718,12 @@ def _deterministic_candidates(
                 continue
         if label == "hearing_proceeded" and "adjourned" in seen:
             continue
-        if not any(_token_present(haystack, token) for token in include_tokens):
+        matched_token: str | None = None
+        for token in include_tokens:
+            if _token_present(haystack, token):
+                matched_token = token
+                break
+        if matched_token is None:
             continue
         if context_tokens and not any(
             _token_present(haystack, token) for token in context_tokens
@@ -1660,10 +1733,44 @@ def _deterministic_candidates(
         candidates.append(
             _Candidate(
                 label=label,
-                rationale_snippet=_snippet(text, include_tokens[0]),
+                rationale_snippet=_snippet(window_text, matched_token),
                 confidence=0.88,
             )
         )
+    return candidates
+
+
+def _deterministic_candidates(
+    text: str,
+    *,
+    filing_year: int | None = None,
+    decision_year: int | None = None,
+) -> list[_Candidate]:
+    operative_window = _extract_operative_disposition_window(text)
+    candidates = _scan_rules_on_window(operative_window)
+
+    # Even on medium-length judgments <= 3,500 chars, if an explicit operative
+    # conclusion marker in the latter half contradicts historical procedural
+    # narration from the opening paragraphs, let the operative conclusion govern.
+    if len(text) <= OPERATIVE_WINDOW_FALLBACK_CHARS and len(text) >= 180 and candidates:
+        mid_start = int(len(text) * 0.45)
+        last_marker: int | None = None
+        for m in _OPERATIVE_HEADING_OR_MARKER_RE.finditer(text, mid_start):
+            if len(text) - m.start() >= 30:
+                last_marker = m.start()
+        if last_marker is not None:
+            tail_candidates = _scan_rules_on_window(text[last_marker:].lstrip(". ;\n"))
+            tail_labels = {c.label for c in tail_candidates}
+            full_labels = {c.label for c in candidates}
+            has_contradiction = any(
+                (a in tail_labels and b in full_labels and b not in tail_labels)
+                or (b in tail_labels and a in full_labels and a not in tail_labels)
+                for a, b in _CONTRADICTORY_OUTCOME_PAIRS
+            )
+            if tail_candidates and has_contradiction:
+                candidates = tail_candidates
+
+    seen = {c.label for c in candidates}
 
     # Incorporate actual proceeding duration (filing year -> decision year) into
     # disposal_delay_risk without fabricating dates or contradicting explicit text.
@@ -2390,16 +2497,84 @@ def _normalise_matter_type(value: str | None) -> str | None:
     return value.strip().lower().replace(" ", "_")
 
 
-def _infer_party_side(text: str) -> str | None:
+_MOVING_PARTY_SIDES: tuple[str, ...] = (
+    "petitioner",
+    "appellant",
+    "applicant",
+    "plaintiff",
+)
+_OPPOSING_PARTY_SIDES: tuple[str, ...] = (
+    "respondent",
+    "defendant",
+)
+_POSITIVE_PREVAILING_OUTCOMES: frozenset[str] = frozenset({
+    "allowed",
+    "bail_granted",
+    "stay_granted",
+    "interim_relief_granted",
+    "decree_granted",
+})
+_ADVERSE_PREVAILING_OUTCOMES: frozenset[str] = frozenset({
+    "dismissed",
+    "rejected",
+    "bail_denied",
+    "stay_denied",
+    "stay_vacated",
+    "interim_relief_denied",
+    "notice_refused",
+})
+_OUTCOME_SIDE_PRIORITY: tuple[str, ...] = (
+    "partly_allowed",
+    "allowed",
+    "dismissed",
+    "bail_granted",
+    "bail_denied",
+    "interim_relief_granted",
+    "interim_relief_denied",
+    "stay_granted",
+    "stay_denied",
+    "notice_refused",
+)
+
+
+def _primary_outcome_for_party_side(candidates: list[_Candidate]) -> str | None:
+    if not candidates:
+        return None
+    labels = {c.label for c in candidates}
+    if "allowed" in labels and "dismissed" in labels:
+        return "partly_allowed"
+    for preferred in _OUTCOME_SIDE_PRIORITY:
+        if preferred in labels:
+            return preferred
+    return candidates[0].label
+
+
+def _infer_party_side(
+    text: str,
+    outcome_category: str | None = None,
+) -> str | None:
     lowered = _normalise_text(text)
-    for side in (
-        "petitioner",
-        "appellant",
-        "applicant",
-        "plaintiff",
-        "respondent",
-        "defendant",
-    ):
+    outcome = (outcome_category or "").strip().lower() or None
+
+    if outcome in _POSITIVE_PREVAILING_OUTCOMES:
+        for side in _MOVING_PARTY_SIDES:
+            if side in lowered:
+                return side
+        for side in _OPPOSING_PARTY_SIDES:
+            if side in lowered:
+                return side
+        return None
+
+    if outcome in _ADVERSE_PREVAILING_OUTCOMES:
+        for side in _OPPOSING_PARTY_SIDES:
+            if side in lowered:
+                return side
+        for side in _MOVING_PARTY_SIDES:
+            if side in lowered:
+                return side
+        return None
+
+    for side in (*_MOVING_PARTY_SIDES, *_OPPOSING_PARTY_SIDES):
         if side in lowered:
             return side
     return None

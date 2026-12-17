@@ -440,6 +440,7 @@ class ParsedActSectionQuery:
     provision_kind: str | None  # "section" | "article" | "order" | "rule" | None
     provision_number: str | None  # base number e.g. "302", "21", "138", "13B"
     canonical_provision: str | None  # e.g. "Section 302", "Article 21"
+    dual_era_counterparts: tuple[tuple[str, str], ...] = ()
 
 
 def act_matches_statute_id(text: str | None, statute_id: str) -> bool:
@@ -478,6 +479,7 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
     provision_kind: str | None = None
     provision_number: str | None = None
     canonical_provision: str | None = None
+    raw_section_token: str | None = None
 
     article_match = _ARTICLE_RE.search(without_year)
     if article_match and statute_id in (None, "constitution-india"):
@@ -489,12 +491,13 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
         for pattern in (_SECTION_RE, _SECTION_SYMBOL_RE):
             sec_match = pattern.search(without_year)
             if sec_match:
-                base_match = _BASE_SECTION_RE.match(sec_match.group(1).strip())
+                raw_section_token = sec_match.group(1).strip()
+                base_match = _BASE_SECTION_RE.match(raw_section_token)
                 provision_kind = "section"
                 provision_number = (
                     base_match.group(0).upper()
                     if base_match
-                    else sec_match.group(1).strip().upper()
+                    else raw_section_token.upper()
                 )
                 canonical_provision = f"Section {provision_number}"
                 break
@@ -522,6 +525,7 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
                 if not _YEAR_LIKE_RE.match(num):
                     provision_kind = "section"
                     provision_number = num.upper()
+                    raw_section_token = provision_number
                     canonical_provision = f"Section {provision_number}"
                     break
 
@@ -534,6 +538,18 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
         if token and token not in aliases:
             aliases.append(token)
 
+    counterparts: tuple[tuple[str, str], ...] = ()
+    if (
+        statute_id is not None
+        and provision_kind == "section"
+        and (raw_section_token or provision_number)
+    ):
+        lookup_sec = raw_section_token or provision_number or ""
+        expanded = expand_dual_era_statute_references(statute_id, lookup_sec)
+        counterparts = tuple(
+            pair for pair in expanded[1:] if pair[0] != statute_id
+        )
+
     return ParsedActSectionQuery(
         raw_query=raw,
         statute_id=statute_id,
@@ -541,6 +557,7 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
         provision_kind=provision_kind,
         provision_number=provision_number,
         canonical_provision=canonical_provision,
+        dual_era_counterparts=counterparts,
     )
 
 
@@ -788,7 +805,52 @@ def bare_section_numbers(text: str) -> list[str]:
     return _resolve_references(text)[1]
 
 
-def parse_section_references(text: str) -> list[tuple[str, str]]:
+def expand_dual_era_statute_references(
+    statute_id: str,
+    section_number: str,
+) -> list[tuple[str, str]]:
+    """Expand a criminal-code ``(statute_id, section_number)`` across IPC/BNS, CrPC/BNSS, IEA/BSA.
+
+    Returns a deduplicated list beginning with the canonical input reference
+    ``(statute_id, 'Section <num>')`` (or ``'Article <num>'`` for Constitution),
+    followed by any counterpart old/new criminal-code pairs. Non-criminal Acts
+    return a single-element list containing only the input reference so exact
+    section-boundary filters for unrelated statutes remain untouched.
+    """
+    from caseops_api.services.statute_crosswalk import (
+        format_canonical_section,
+        get_counterpart_pairs,
+        normalize_crosswalk_section_key,
+    )
+
+    cleaned_sid = (statute_id or "").strip()
+    cleaned_sec = " ".join((section_number or "").split()).strip()
+    if not cleaned_sid or not cleaned_sec:
+        return []
+
+    if cleaned_sid == "constitution-india" or cleaned_sec.lower().startswith("article "):
+        art_num = re.sub(
+            r"^(?:Articles?|Arts?\.?)\s*", "", cleaned_sec, flags=re.IGNORECASE
+        ).strip()
+        canonical_self = f"Article {art_num.upper()}" if art_num else cleaned_sec
+        return [(cleaned_sid, canonical_self)]
+
+    norm_key = normalize_crosswalk_section_key(cleaned_sec)
+    if not norm_key:
+        return []
+    canonical_self = format_canonical_section(norm_key)
+    out: list[tuple[str, str]] = [(cleaned_sid, canonical_self)]
+    for counterpart in get_counterpart_pairs(cleaned_sid, norm_key, include_base_fallback=True):
+        if counterpart not in out:
+            out.append(counterpart)
+    return out
+
+
+def parse_section_references(
+    text: str,
+    *,
+    include_dual_era: bool = False,
+) -> list[tuple[str, str]]:
     """Every (statute_id, base section) a free-text question names with its Act, in order.
 
     The longest-token rule ``parse_section_string`` uses for a single citation
@@ -796,10 +858,22 @@ def parse_section_references(text: str) -> list[tuple[str, str]]:
     Evidence Act s.138. Lists keep every number ("Sections 138 and 141"),
     sub-sections reduce to their section, rupee amounts are never sections,
     and a section with no Act of its own is left to ``bare_section_numbers``.
+
+    When ``include_dual_era=True``, IPC/BNS, CrPC/BNSS, and IEA/BSA references
+    are expanded with their counterpart old/new provisions while preserving
+    exact section boundaries.
     """
     if not text or not isinstance(text, str):
         return []
-    return _resolve_references(text)[0]
+    refs = _resolve_references(text)[0]
+    if not include_dual_era or not refs:
+        return refs
+    expanded: list[tuple[str, str]] = []
+    for sid, sec in refs:
+        for pair in expand_dual_era_statute_references(sid, sec):
+            if pair not in expanded:
+                expanded.append(pair)
+    return expanded
 
 
 def parse_section_strings(items: Iterable[str]) -> list[tuple[str, str]]:
