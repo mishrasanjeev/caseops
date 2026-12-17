@@ -232,6 +232,88 @@ def _looks_like_citation(text: str) -> bool:
     return bool(_CITATION_LIKE.search(text))
 
 
+def _canonical_citation_token(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
+
+
+_PLACEHOLDER_HINT = re.compile(
+    r"(___|xxxx|\btbd\b|to be filled|insert|enter |citation needed|annexure|exhibit|<[^>]+>)",
+    re.I,
+)
+_PRECEDENT_CITATION_RE = re.compile(
+    r"""(
+        \b(?:19|20)\d{2}\b .{0,40}?
+        \b(?:DHC|INSC|SCC|SCR|SCALE|Bom|BomCR|MadLJ|KHC|AIR|CriLJ|SCC\s*OnLine|MANU)\b
+      | \b(?:AIR|MANU)\b .{0,40}? \b(?:19|20)\d{2}\b
+      | \b(?:ITA|CRL\.?M\.?C\.?|W\.P\.?\(?C\)?|SLP|Civil\s+Appeal|Crl\.?\s*Appeal|BAIL\s+APPLN)\b
+        [^\]\n]{0,20} \b\d{1,6}\s*(?:/|of|-)\s*(?:19|20)\d{2}\b
+    )""",
+    re.I | re.X,
+)
+
+
+def check_unverified_inline_citations(
+    body: str, allowed_citations: Iterable[str]
+) -> list[DraftFinding]:
+    """Flag citation-shaped inline bracket anchors not present in the verified/supplied set.
+
+    Placeholders such as ``[citation needed]``, ``[Date]``, ``[Annexure P-1]``,
+    or unfilled caption placeholders like ``[W.P.(C) No. ___ / 2026]`` are never
+    flagged. Any concrete bracketed Indian reporter, neutral, or numbered docket
+    citation (e.g. ``[2024 INSC 999]``, ``[(2023) 5 SCC 123]``, ``[2022:DHC:4567]``)
+    that does not match an allowed authority identifier emits a ``blocker`` finding
+    so fabricated case law never passes review silently.
+    """
+    allowed_raw = [c.strip() for c in allowed_citations if c and c.strip()]
+    allowed_lower = [c.lower() for c in allowed_raw]
+    allowed_canon = [
+        tok for c in allowed_raw if (tok := _canonical_citation_token(c))
+    ]
+
+    unverified: list[str] = []
+    seen_lower: set[str] = set()
+    for match in _BRACKET_ANCHOR.finditer(body):
+        anchor = match.group(1).strip()
+        if (
+            not anchor
+            or _PLACEHOLDER_HINT.search(anchor)
+            or not _PRECEDENT_CITATION_RE.search(anchor)
+        ):
+            continue
+        lower = anchor.lower()
+        canon = _canonical_citation_token(anchor)
+        matched = any(
+            lower == allowed
+            or allowed in lower
+            or lower in allowed
+            for allowed in allowed_lower
+        ) or (
+            bool(canon)
+            and any(
+                canon == a_canon or a_canon in canon or canon in a_canon
+                for a_canon in allowed_canon
+            )
+        )
+        if not matched and lower not in seen_lower:
+            seen_lower.add(lower)
+            unverified.append(anchor)
+
+    if not unverified:
+        return []
+    sample = ", ".join(unverified[:5]) + (" …" if len(unverified) > 5 else "")
+    return [
+        DraftFinding(
+            code="citation.unverified_inline_reference",
+            severity="blocker",
+            message=(
+                f"Body text cites {len(unverified)} inline authority reference(s) not "
+                f"found in the verified corpus set ({sample}). Replace with a supplied "
+                "authority citation or `[citation needed]` before review."
+            ),
+        )
+    ]
+
+
 # Templates whose body is procedural-only (POA / sworn statement /
 # notice / caveat) and SHOULD NOT trigger citation-coverage checks.
 # These docs recite statute and rules procedurally; the
@@ -379,6 +461,7 @@ def run_validators(
     sources: Any = None,
     manifest: Any = None,
     facts: Any = None,
+    allowed_citations: Iterable[str] | None = None,
 ) -> list[DraftFinding]:
     """Run the full validator suite over a generated draft.
 
@@ -387,6 +470,10 @@ def run_validators(
     templates skip the `citation.no_inline_anchors` heuristic — those
     documents are statutory recitals + verification, not legal
     arguments, so the no-inline-anchors signal is a false positive.
+
+    When `allowed_citations` is supplied, every citation-shaped inline bracket
+    anchor in `body` is also verified against that set so unverified/hallucinated
+    inline case citations emit a deterministic blocker finding.
     """
     findings: list[DraftFinding] = []
     findings.extend(check_statute_confusion(body))
@@ -407,6 +494,8 @@ def run_validators(
                 facts=facts,
             )
         )
+    if allowed_citations is not None:
+        findings.extend(check_unverified_inline_citations(body, allowed_citations))
     if template_type:
         from caseops_api.schemas.drafting_templates import DraftTemplateType
         from caseops_api.services.draft_type_validators import validate_draft_by_type
@@ -433,6 +522,7 @@ def validate_draft(
     sources: Any = None,
     manifest: Any = None,
     facts: Any = None,
+    allowed_citations: Iterable[str] | None = None,
 ) -> list[DraftFinding]:
     """Validate a generated legal draft against statutory, citation, quote, and polarity rules."""
     return run_validators(
@@ -442,6 +532,7 @@ def validate_draft(
         sources=sources,
         manifest=manifest,
         facts=facts,
+        allowed_citations=allowed_citations,
     )
 
 
@@ -495,6 +586,7 @@ __all__ = [
     "check_citation_coverage",
     "check_quote_and_polarity_grounding",
     "check_statute_confusion",
+    "check_unverified_inline_citations",
     "check_uuid_leakage",
     "run_validators",
     "validate_draft",

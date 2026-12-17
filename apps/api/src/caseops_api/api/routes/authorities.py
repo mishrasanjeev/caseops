@@ -14,6 +14,7 @@ from caseops_api.schemas.authorities import (
     AuthorityAnnotationListResponse,
     AuthorityAnnotationRecord,
     AuthorityAnnotationUpdateRequest,
+    AuthorityCorpusCoverageResponse,
     AuthorityCorpusStats,
     AuthorityDocumentListResponse,
     AuthorityIngestionRequest,
@@ -57,6 +58,7 @@ from caseops_api.schemas.indian_kanoon import (
     IndianKanoonSearchResponse,
 )
 from caseops_api.services.authorities import (
+    get_authority_corpus_coverage,
     get_authority_corpus_stats,
     ingest_authority_source,
     list_authority_sources,
@@ -322,6 +324,18 @@ def get_authority_stats(
     session: DbSession,
 ) -> AuthorityCorpusStats:
     return get_authority_corpus_stats(session, context=context)
+
+
+@router.get(
+    "/coverage",
+    response_model=AuthorityCorpusCoverageResponse,
+    summary="Per-High-Court and court-level vector corpus coverage audit",
+)
+def get_authority_coverage(
+    context: AuthoritySearcher,
+    session: DbSession,
+) -> AuthorityCorpusCoverageResponse:
+    return get_authority_corpus_coverage(session, context=context)
 
 
 @router.post(

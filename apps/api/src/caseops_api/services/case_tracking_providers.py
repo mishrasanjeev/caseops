@@ -10,8 +10,9 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -84,9 +85,20 @@ def download_provider_source(
     token: str,
     transport: httpx.AsyncBaseTransport | None = None,
     budget_seconds: float = PROVIDER_REQUEST_BUDGET_SECONDS,
+    etag: str | None = None,
+    last_modified: str | None = None,
 ) -> httpx.Response:
     if not 0 < budget_seconds <= PROVIDER_REQUEST_BUDGET_SECONDS:
         raise ValueError("The source deadline must fit the provider request budget.")
+
+    request_headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/pdf,application/octet-stream,*/*",
+    }
+    if etag:
+        request_headers["If-None-Match"] = etag
+    if last_modified:
+        request_headers["If-Modified-Since"] = last_modified
 
     async def download() -> httpx.Response:
         try:
@@ -98,12 +110,11 @@ def download_provider_source(
                 client.stream(
                     "GET",
                     url,
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Accept": "application/pdf,application/octet-stream,*/*",
-                    },
+                    headers=request_headers,
                 ) as response,
             ):
+                if response.status_code == 304:
+                    return _buffered_response(response, b"")
                 response.raise_for_status()
                 content = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -884,7 +895,10 @@ class EcourtsIndiaApiProvider:
                     )
                 ready: list[str] = []
                 submit: list[str] = []
-                today = datetime.now(UTC).date()
+                today_dates = {
+                    datetime.now(UTC).date(),
+                    datetime.now(UTC).astimezone(ZoneInfo("Asia/Kolkata")).date(),
+                }
                 for cnr, row in statuses.items():
                     state = row.get("status")
                     if not isinstance(state, str):
@@ -893,7 +907,10 @@ class EcourtsIndiaApiProvider:
                         )
                     if state == "PENDING":
                         errors[cnr] = _PROVIDER_PENDING_MESSAGE
-                    elif state == "COMPLETED" and _parse_date(row.get("requestedAt")) == today:
+                    elif (
+                        state == "COMPLETED"
+                        and _parse_date(row.get("requestedAt")) in today_dates
+                    ):
                         ready.append(cnr)
                     elif state in {"NOT_REQUESTED", "COMPLETED", "FAILED"}:
                         submit.append(cnr)
@@ -1044,3 +1061,123 @@ def get_case_tracking_provider() -> CaseTrackingProvider:
         base_url=settings.ecourtsindia_api_base_url,
         token=settings.ecourtsindia_api_token,
     )
+
+
+def _serialize_provider_event(event: ProviderCaseEvent) -> dict[str, Any]:
+    return {
+        "source_record_key": event.source_record_key,
+        "title": event.title,
+        "event_date": event.event_date.isoformat() if event.event_date else None,
+        "source_url": event.source_url,
+        "text": event.text,
+        "text_truncated": bool(event.text_truncated),
+        "provider_summary": event.provider_summary,
+        "metadata": dict(event.metadata or {}),
+    }
+
+
+def _deserialize_provider_event(raw: dict[str, Any]) -> ProviderCaseEvent:
+    return ProviderCaseEvent(
+        source_record_key=str(raw.get("source_record_key") or ""),
+        title=str(raw.get("title") or "Case update"),
+        event_date=_parse_date(raw.get("event_date")),
+        source_url=str(raw["source_url"]) if raw.get("source_url") is not None else None,
+        text=str(raw["text"]) if raw.get("text") is not None else None,
+        text_truncated=bool(raw.get("text_truncated", False)),
+        provider_summary=(
+            str(raw["provider_summary"]) if raw.get("provider_summary") is not None else None
+        ),
+        metadata=dict(raw["metadata"]) if isinstance(raw.get("metadata"), dict) else {},
+    )
+
+
+def serialize_provider_snapshot(snapshot: ProviderCaseSnapshot) -> dict[str, Any]:
+    identity = snapshot.matching_identity
+    return {
+        "provider": snapshot.provider,
+        "cnr_number": snapshot.cnr_number,
+        "case_number": snapshot.case_number,
+        "court_code": snapshot.court_code,
+        "court_name": snapshot.court_name,
+        "case_title": snapshot.case_title,
+        "party_names": list(snapshot.party_names or []),
+        "current_status": snapshot.current_status,
+        "current_stage": snapshot.current_stage,
+        "next_hearing_on": (
+            snapshot.next_hearing_on.isoformat() if snapshot.next_hearing_on else None
+        ),
+        "orders": [_serialize_provider_event(e) for e in snapshot.orders],
+        "judgments": [_serialize_provider_event(e) for e in snapshot.judgments],
+        "hearings": [_serialize_provider_event(e) for e in snapshot.hearings],
+        "source_url": snapshot.source_url,
+        "metadata": dict(snapshot.metadata or {}),
+        "matching_identity": (
+            {
+                "cnr": identity.cnr,
+                "case_number": identity.case_number,
+                "filing_number": identity.filing_number,
+                "case_type": identity.case_type,
+                "court_code": identity.court_code,
+                "court_name": identity.court_name,
+                "court_complex": identity.court_complex,
+                "state": identity.state,
+                "district": identity.district,
+                "city": identity.city,
+                "parties": list(identity.parties),
+                "advocates": list(identity.advocates),
+            }
+            if identity is not None
+            else None
+        ),
+    }
+
+
+def deserialize_provider_snapshot(raw: dict[str, Any]) -> ProviderCaseSnapshot:
+    raw_identity = raw.get("matching_identity")
+    identity: HearingIdentity | None = None
+    if isinstance(raw_identity, dict):
+        identity = HearingIdentity(
+            cnr=raw_identity.get("cnr"),
+            case_number=raw_identity.get("case_number"),
+            filing_number=raw_identity.get("filing_number"),
+            case_type=raw_identity.get("case_type"),
+            court_code=raw_identity.get("court_code"),
+            court_name=raw_identity.get("court_name"),
+            court_complex=raw_identity.get("court_complex"),
+            state=raw_identity.get("state"),
+            district=raw_identity.get("district"),
+            city=raw_identity.get("city"),
+            parties=tuple(str(p) for p in (raw_identity.get("parties") or [])),
+            advocates=tuple(str(a) for a in (raw_identity.get("advocates") or [])),
+        )
+    return ProviderCaseSnapshot(
+        provider=str(raw.get("provider") or "ecourtsindia"),
+        cnr_number=raw.get("cnr_number"),
+        case_number=raw.get("case_number"),
+        court_code=raw.get("court_code"),
+        court_name=raw.get("court_name"),
+        case_title=str(raw.get("case_title") or "Tracked case"),
+        party_names=[str(p) for p in (raw.get("party_names") or [])],
+        current_status=raw.get("current_status"),
+        current_stage=raw.get("current_stage"),
+        next_hearing_on=_parse_date(raw.get("next_hearing_on")),
+        orders=[
+            _deserialize_provider_event(item)
+            for item in (raw.get("orders") or [])
+            if isinstance(item, dict)
+        ],
+        judgments=[
+            _deserialize_provider_event(item)
+            for item in (raw.get("judgments") or [])
+            if isinstance(item, dict)
+        ],
+        hearings=[
+            _deserialize_provider_event(item)
+            for item in (raw.get("hearings") or [])
+            if isinstance(item, dict)
+        ],
+        source_url=raw.get("source_url"),
+        metadata=dict(raw["metadata"]) if isinstance(raw.get("metadata"), dict) else {},
+        matching_identity=identity,
+    )
+

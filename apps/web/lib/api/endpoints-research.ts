@@ -1575,6 +1575,45 @@ export async function fetchAuthorityCorpusStats(options?: EndpointRequestOptions
   return apiGetRequest<AuthorityCorpusStats>("/api/authorities/stats", options);
 }
 
+export type HighCourtCoverageRecord = {
+  catalog_key: string;
+  s3_code: string;
+  court_name: string;
+  document_count: number;
+  chunk_count: number | null;
+  embedded_chunk_count: number | null;
+  layer2_structured_count: number | null;
+  min_decision_date: string | null;
+  max_decision_date: string | null;
+  coverage_status: "missing" | "indexed" | "embedded";
+};
+
+export type CourtCoverageSummary = {
+  court_name: string;
+  document_count: number;
+  min_decision_date: string | null;
+  max_decision_date: string | null;
+};
+
+export type AuthorityCorpusCoverageResponse = {
+  total_documents: number;
+  total_chunks: number;
+  embedded_chunks: number;
+  high_court_catalog_count: number;
+  covered_high_courts_count: number;
+  missing_high_courts_count: number;
+  missing_high_courts: string[];
+  high_courts: HighCourtCoverageRecord[];
+  other_courts: CourtCoverageSummary[];
+  chunk_counts_exact: boolean;
+};
+
+export async function fetchAuthorityCorpusCoverage(
+  options?: EndpointRequestOptions,
+): Promise<AuthorityCorpusCoverageResponse> {
+  return apiGetRequest<AuthorityCorpusCoverageResponse>("/api/authorities/coverage", options);
+}
+
 export async function createAuthorityAnnotation(input: {
   authorityId: string;
   kind: "note" | "flag" | "tag";

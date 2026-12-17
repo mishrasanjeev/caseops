@@ -1038,6 +1038,69 @@ def _finish_staging_workdir(workdir: Path, root: Path, *, retain: bool) -> None:
         pass  # Nonempty/crashed work is retained and blocks the next remote admission.
 
 
+_BENCH_KEY_RE = re.compile(r"/bench=([^/]+)/", re.IGNORECASE)
+_CNR_PREFIX_RE = re.compile(r"^([A-Z]{4}\d{2})")
+
+
+def _bench_bucket_for_s3_key(key: str) -> str:
+    match = _BENCH_KEY_RE.search(key)
+    if match:
+        return match.group(1).strip().lower()
+    stem = Path(key).name.upper()
+    cnr = _CNR_PREFIX_RE.match(stem)
+    if cnr:
+        return cnr.group(1)
+    return "default"
+
+
+def select_bench_balanced_keys(keys: list[str], *, limit: int | None) -> list[str]:
+    """Round-robin sample S3 keys across bench folders/CNR prefixes.
+
+    Prevents multi-bench High Courts (e.g. Bombay, Karnataka, Madhya Pradesh,
+    Rajasthan, Allahabad, Calcutta, Gauhati) from filling a per-year ``limit``
+    solely from whichever bench sorts first alphabetically.
+    """
+    if not keys:
+        return []
+    buckets: dict[str, list[str]] = {}
+    for key in keys:
+        buckets.setdefault(_bench_bucket_for_s3_key(key), []).append(key)
+    ordered_names = sorted(buckets.keys())
+    selected: list[str] = []
+    index = 0
+    while True:
+        added_any = False
+        for name in ordered_names:
+            items = buckets[name]
+            if index < len(items):
+                selected.append(items[index])
+                added_any = True
+                if limit is not None and len(selected) >= limit:
+                    return selected
+        if not added_any:
+            break
+        index += 1
+    return selected
+
+
+def _check_postgres_disk_headroom(
+    session: Session,
+    *,
+    min_headroom_gb: float,
+    capacity_gb: float,
+) -> tuple[bool, float | None]:
+    if min_headroom_gb <= 0 or not _postgres_backend(session):
+        return True, None
+    from sqlalchemy import text as sa_text
+
+    size_bytes = session.scalar(sa_text("SELECT pg_database_size(current_database())"))
+    if size_bytes is None:
+        return True, None
+    used_gb = float(size_bytes) / (1024.0**3)
+    headroom_gb = capacity_gb - used_gb
+    return headroom_gb >= min_headroom_gb, headroom_gb
+
+
 def ingest_hc_from_s3(
     session: Session,
     *,
@@ -1050,6 +1113,9 @@ def ingest_hc_from_s3(
     hc_courts: list[tuple[str, str]] | None = None,
     min_chars: int = 0,
     language_suffixes: tuple[str, ...] | None = None,
+    bench_balanced: bool = False,
+    min_disk_headroom_gb: float = 0.0,
+    db_disk_capacity_gb: float = 200.0,
 ) -> IngestionSummary:
     """Stream High Court judgments for a given year from S3.
 
@@ -1058,9 +1124,13 @@ def ingest_hc_from_s3(
     are in scope. Each court gets its own set of batches so the progress
     logs tell you where you are.
 
-    Downloads one batch at a time, ingests, and deletes the batch before
-    moving on. The per-batch disk cap is soft; retained work blocks fresh
-    staging under the same root until the original PDFs are resumed locally.
+    When ``bench_balanced=True``, keys within each court/year are grouped by
+    ``bench=<name>`` subfolder (or 6-char CNR establishment prefix) and sampled
+    round-robin up to ``limit`` so principal seats are never starved.
+
+    When ``min_disk_headroom_gb > 0`` on PostgreSQL, checks database headroom
+    before each batch and stops cleanly with ``stop_reason="db_disk_headroom_low"``
+    before exhausting Cloud SQL storage.
     """
     require_read_only_upload_session(
         session, detail="Corpus staging requires a session without caller-owned writes."
@@ -1075,6 +1145,18 @@ def ingest_hc_from_s3(
     overall = IngestionSummary()
     if not _staging_available(root, max_workdir_mb, overall):
         return overall
+    headroom_ok, headroom_gb = _check_postgres_disk_headroom(
+        session,
+        min_headroom_gb=min_disk_headroom_gb,
+        capacity_gb=db_disk_capacity_gb,
+    )
+    if not headroom_ok:
+        overall.stop_reason = "db_disk_headroom_low"
+        overall.errors.append(
+            f"Database disk headroom ({headroom_gb:.1f} GB) is below minimum floor "
+            f"({min_disk_headroom_gb:.1f} GB of {db_disk_capacity_gb:.1f} GB capacity)."
+        )
+        return overall
     embedder = embedding_provider or build_provider()
 
     client = _open_s3_client()
@@ -1088,7 +1170,9 @@ def ingest_hc_from_s3(
         scopes = [(f"data/pdf/year={year}/", None, None)]
 
     for scope_prefix, scope_code, scope_display in scopes:
-        scan_limit = None if limit is None else max(limit * 20, 5000)
+        scan_limit = (
+            max(limit * 20, 50_000) if (bench_balanced and limit is not None) else limit
+        )
         raw_keys = list(
             _iter_s3_keys(
                 client,
@@ -1098,9 +1182,11 @@ def ingest_hc_from_s3(
                 limit=scan_limit,
             )
         )
-        keys = interleave_s3_keys_by_bench(raw_keys)
-        if limit is not None:
-            keys = keys[:limit]
+        keys = (
+            select_bench_balanced_keys(raw_keys, limit=limit)
+            if bench_balanced
+            else raw_keys
+        )
         overall.total_files += len(keys)
         court_label = scope_display or "all-courts"
         if not keys:
@@ -1111,6 +1197,18 @@ def ingest_hc_from_s3(
         for batch_idx, batch_start in enumerate(
             range(0, len(keys), batch_size), start=1
         ):
+            headroom_ok, headroom_gb = _check_postgres_disk_headroom(
+                session,
+                min_headroom_gb=min_disk_headroom_gb,
+                capacity_gb=db_disk_capacity_gb,
+            )
+            if not headroom_ok:
+                overall.stop_reason = "db_disk_headroom_low"
+                overall.errors.append(
+                    f"Database disk headroom ({headroom_gb:.1f} GB) dropped below "
+                    f"{min_disk_headroom_gb:.1f} GB before batch {batch_idx}."
+                )
+                return overall
             batch = keys[batch_start : batch_start + batch_size]
             workdir = _create_staging_workdir(root, "caseops-hc-", max_workdir_mb, overall)
             if workdir is None:

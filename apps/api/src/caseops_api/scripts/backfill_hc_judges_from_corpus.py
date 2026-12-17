@@ -82,6 +82,8 @@ _COURT_NAME_MATCHERS: list[tuple[str, str]] = [
     ("allahabad", "allahabad-hc"),
     ("calcutta", "calcutta-hc"),
     ("kolkata", "calcutta-hc"),  # alias
+    ("gauhati", "gauhati-hc"),
+    ("guwahati", "gauhati-hc"),  # alias
     ("patna", "patna-hc"),
 ]
 

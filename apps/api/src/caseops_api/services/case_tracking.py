@@ -73,9 +73,11 @@ from caseops_api.services.case_tracking_providers import (
     ProviderCaseEvent,
     ProviderCaseSnapshot,
     case_tracking_transport_budget,
+    deserialize_provider_snapshot,
     download_provider_source,
     get_case_tracking_provider,
     provider_status,
+    serialize_provider_snapshot,
 )
 from caseops_api.services.case_tracking_verification import (
     PROVIDER_EVIDENCE_MAX_AGE,
@@ -91,6 +93,15 @@ from caseops_api.services.case_tracking_verification import (
     local_day_start_utc,
     snapshot_from_evidence,
     verification_fixture_for,
+)
+from caseops_api.services.external_provider_cache import (
+    get_cached_binary,
+    get_cached_json,
+    make_cache_key,
+    normalize_search_text,
+    touch_cache_validated,
+    upsert_cached_binary,
+    upsert_cached_json,
 )
 from caseops_api.services.hearing_matching import (
     IDENTITY_GAP_MESSAGES,
@@ -142,6 +153,119 @@ _MATTER_SELECTION_TTL = timedelta(minutes=15)
 _MATTER_SELECTION_DOMAIN = b"caseops:matter-case-selection:v1:"
 _PROVIDER_LEASE = timedelta(seconds=180)
 _RELEASE_SMOKE_MAX_SNAPSHOT_EVENTS = 200
+
+
+def _ecourts_cache_enabled() -> bool:
+    return bool(getattr(get_settings(), "ecourtsindia_shared_cache_enabled", True))
+
+
+def _ecourts_search_cache_identity(
+    provider_key: str, query: CaseSearchQuery
+) -> tuple[str, str, str, int]:
+    settings = get_settings()
+    if query.cnr_number:
+        ttl = int(getattr(settings, "ecourtsindia_case_cache_ttl_seconds", 86400))
+        return (
+            "case_detail",
+            make_cache_key(provider_key, "case_detail", query.cnr_number),
+            query.cnr_number,
+            ttl,
+        )
+    ttl = int(getattr(settings, "ecourtsindia_search_cache_ttl_seconds", 21600))
+    cache_key = make_cache_key(
+        provider_key,
+        "search",
+        normalize_search_text(query.query),
+        normalize_search_text(query.case_number),
+        normalize_search_text(query.court_code),
+        normalize_search_text(query.state),
+        normalize_search_text(query.court_name),
+        "complete" if query.require_complete_results else "open",
+    )
+    ref_parts = [
+        part
+        for part in (query.query, query.case_number, query.court_code, query.court_name)
+        if part
+    ]
+    canonical_ref = ("search:" + " ".join(ref_parts))[:255] or "search"
+    return ("search", cache_key, canonical_ref, ttl)
+
+
+def _read_cached_provider_snapshots(
+    session: Session,
+    *,
+    provider_key: str,
+    resource_kind: str,
+    cache_key: str,
+    min_validated_after: datetime | None = None,
+) -> list[ProviderCaseSnapshot] | None:
+    if not _ecourts_cache_enabled():
+        return None
+    entry = get_cached_json(
+        session,
+        provider=provider_key,
+        resource_kind=resource_kind,
+        cache_key=cache_key,
+        allow_expired=False,
+    )
+    if entry is None:
+        return None
+    if min_validated_after is not None:
+        min_after_utc = _aware_utc(min_validated_after)
+        if min_after_utc is not None and entry.validated_at <= min_after_utc:
+            return None
+    raw_items = entry.payload.get("snapshots")
+    if not isinstance(raw_items, list):
+        return None
+    return [
+        deserialize_provider_snapshot(item)
+        for item in raw_items
+        if isinstance(item, dict)
+    ]
+
+
+def _write_cached_provider_snapshots(
+    session: Session,
+    *,
+    provider_key: str,
+    resource_kind: str,
+    cache_key: str,
+    canonical_ref: str,
+    snapshots: list[ProviderCaseSnapshot],
+    ttl_seconds: int,
+) -> None:
+    if not _ecourts_cache_enabled() or ttl_seconds <= 0 or not snapshots:
+        return
+    upsert_cached_json(
+        session,
+        provider=provider_key,
+        resource_kind=resource_kind,
+        cache_key=cache_key,
+        canonical_ref=canonical_ref,
+        payload={"snapshots": [serialize_provider_snapshot(item) for item in snapshots]},
+        ttl_seconds=ttl_seconds,
+    )
+
+
+def _write_cached_cnr_snapshot(
+    session: Session,
+    *,
+    provider_key: str,
+    snapshot: ProviderCaseSnapshot,
+) -> None:
+    cnr = normalize_cnr(snapshot.cnr_number)
+    if not cnr:
+        return
+    ttl = int(getattr(get_settings(), "ecourtsindia_case_cache_ttl_seconds", 86400))
+    _write_cached_provider_snapshots(
+        session,
+        provider_key=provider_key,
+        resource_kind="case_detail",
+        cache_key=make_cache_key(provider_key, "case_detail", cnr),
+        canonical_ref=cnr,
+        snapshots=[snapshot],
+        ttl_seconds=ttl,
+    )
 _RED_PROVIDER_RESPONSE_CLASSES = {
     "ambiguous_match",
     "authentication",
@@ -1729,6 +1853,8 @@ def search_cases(
         if replayed is not None:
             return replayed
     reservation_id: str | None = None
+    served_from_cache = False
+    cost_minor = 0
     company_id, membership_id, token_issued_at = (
         context.company.id,
         context.membership.id,
@@ -1756,24 +1882,37 @@ def search_cases(
             base_url=getattr(active_provider, "base_url", None),
             transport_is_mocked=getattr(active_provider, "transport", None) is not None,
         )
-        cost_minor, _currency = _case_tracking_call_cost(
-            session,
-            provider=active_provider.provider_key,
-            court_code=payload.court_code,
-            court_name=payload.court_name,
-            operation="detail" if payload.cnr_number else "search",
+        cache_resource_kind, cache_key, cache_ref, cache_ttl = _ecourts_search_cache_identity(
+            active_provider.provider_key, query
         )
-        reservation_id = reserve_provider_spend_in_session(
+        cached_snapshots = _read_cached_provider_snapshots(
             session,
-            company_id=context.company.id,
-            actor_membership_id=context.membership.id,
             provider_key=active_provider.provider_key,
-            operation_key="case_tracking_search",
-            amount_minor=cost_minor,
+            resource_kind=cache_resource_kind,
+            cache_key=cache_key,
         )
-        dispatch_provider_spend(session, reservation_id=reservation_id, company_id=company_id)
-        session.commit()
-        snapshots = active_provider.search_cases(query=query)
+        if cached_snapshots is not None:
+            snapshots = cached_snapshots
+            served_from_cache = True
+        else:
+            cost_minor, _currency = _case_tracking_call_cost(
+                session,
+                provider=active_provider.provider_key,
+                court_code=payload.court_code,
+                court_name=payload.court_name,
+                operation="detail" if payload.cnr_number else "search",
+            )
+            reservation_id = reserve_provider_spend_in_session(
+                session,
+                company_id=context.company.id,
+                actor_membership_id=context.membership.id,
+                provider_key=active_provider.provider_key,
+                operation_key="case_tracking_search",
+                amount_minor=cost_minor,
+            )
+            dispatch_provider_spend(session, reservation_id=reservation_id, company_id=company_id)
+            session.commit()
+            snapshots = active_provider.search_cases(query=query)
     except (CaseTrackingProviderUnavailable, CaseTrackingProviderError, HTTPException) as exc:
         release_provider_spend_in_session(
             session,
@@ -1786,25 +1925,43 @@ def search_cases(
         if isinstance(exc, HTTPException):
             raise exc
         raise _safe_provider_error(exc) from exc
-    _lock_provider_company(session, company_id)
-    if snapshots:
-        _record_case_tracking_provider_usage(
-            session,
-            context=context,
-            provider_key=active_provider.provider_key,
-            usage_type="case_tracking_search",
-            feature_key="case_tracking_search",
-            display_label="eCourts case search",
-            cost_minor=cost_minor,
-            source_type="case_tracking_provider",
-            source_id=active_provider.provider_key,
-        )
-        settle_provider_spend(session, reservation_id=reservation_id)
-    else:
-        release_provider_spend_in_session(
-            session, reservation_id=reservation_id, confirmed_no_charge=True
-        )
-    session.commit()
+    if not served_from_cache:
+        _lock_provider_company(session, company_id)
+        if snapshots:
+            _record_case_tracking_provider_usage(
+                session,
+                context=context,
+                provider_key=active_provider.provider_key,
+                usage_type="case_tracking_search",
+                feature_key="case_tracking_search",
+                display_label="eCourts case search",
+                cost_minor=cost_minor,
+                source_type="case_tracking_provider",
+                source_id=active_provider.provider_key,
+            )
+            settle_provider_spend(session, reservation_id=reservation_id)
+            cacheable = (
+                cache_resource_kind != "case_detail"
+                or (
+                    len(snapshots) == 1
+                    and normalize_cnr(snapshots[0].cnr_number) == query.cnr_number
+                )
+            )
+            if cacheable:
+                _write_cached_provider_snapshots(
+                    session,
+                    provider_key=active_provider.provider_key,
+                    resource_kind=cache_resource_kind,
+                    cache_key=cache_key,
+                    canonical_ref=cache_ref,
+                    snapshots=snapshots,
+                    ttl_seconds=cache_ttl,
+                )
+        else:
+            release_provider_spend_in_session(
+                session, reservation_id=reservation_id, confirmed_no_charge=True
+            )
+        session.commit()
     from caseops_api.services.capabilities import membership_has_capability
     from caseops_api.services.identity import get_session_context
 
@@ -1844,6 +2001,7 @@ def search_cases(
             "has_case_number": bool(query.case_number),
             "has_court_filter": bool(query.court_code or query.state or query.court_name),
             "result_count": len(snapshots),
+            "cache_hit": served_from_cache,
         },
     )
     session.commit()
@@ -4033,6 +4191,11 @@ def refresh_bookmark(
         operation=operation,
         created_update_count=len(created),
     )
+    _write_cached_cnr_snapshot(
+        session,
+        provider_key=active_provider.provider_key,
+        snapshot=snapshot,
+    )
     record_from_context(
         session,
         context,
@@ -4873,6 +5036,52 @@ def download_case_tracking_source(
             filename=_safe_markdown_filename(update),
             source_format="provider-markdown",
         )
+    order_cache_enabled = _ecourts_cache_enabled() and bool(
+        getattr(settings, "ecourtsindia_order_cache_enabled", True)
+    )
+    order_cache_key = make_cache_key(provider, "order_document", source_url)
+    expired_cached_binary = None
+    if order_cache_enabled:
+        cached_binary = get_cached_binary(
+            session,
+            provider=provider,
+            resource_kind="order_document",
+            cache_key=order_cache_key,
+            allow_expired=False,
+        )
+        if cached_binary is not None:
+            record_from_context(
+                session,
+                context,
+                action="case_tracking.source_downloaded",
+                target_type="tracked_case_update",
+                target_id=update.id,
+                matter_id=bookmark.matter_id,
+                metadata={
+                    "tracked_case_id_sha256": _hash_value(update.tracked_case_id),
+                    "bookmark_id_sha256": _hash_value(bookmark.id),
+                    "provider": provider,
+                    "source_format": "provider-document",
+                    "update_type": update.update_type,
+                    "source_record_key_sha256": _hash_value(update.source_record_key),
+                    "content_sha256": cached_binary.content_sha256,
+                    "cache_hit": True,
+                },
+            )
+            session.commit()
+            return CaseTrackingSourceDownload(
+                content=cached_binary.content,
+                content_type=cached_binary.media_type,
+                filename=cached_binary.filename,
+                source_format="provider-document",
+            )
+        expired_cached_binary = get_cached_binary(
+            session,
+            provider=provider,
+            resource_kind="order_document",
+            cache_key=order_cache_key,
+            allow_expired=True,
+        )
     company_id, membership_id, token_issued_at = (
         context.company.id,
         context.membership.id,
@@ -4886,6 +5095,9 @@ def download_case_tracking_source(
         update.source_text_sha256,
         update.current_hash,
     )
+    canonical_order_ref = (
+        f"{bookmark.tracked_case.cnr_number or bookmark.tracked_case_id}:{update.source_record_key}"
+    )[:255]
 
     def reload_authorized_source() -> tuple[SessionContext, TrackedCaseBookmark, TrackedCaseUpdate]:
         from caseops_api.services.capabilities import membership_has_capability
@@ -4934,6 +5146,10 @@ def download_case_tracking_source(
             url=source_url,
             token=settings.ecourtsindia_api_token,
             transport=transport,
+            etag=expired_cached_binary.etag if expired_cached_binary is not None else None,
+            last_modified=(
+                expired_cached_binary.last_modified if expired_cached_binary is not None else None
+            ),
         )
     except httpx.HTTPError as exc:
         release_provider_spend_in_session(
@@ -4983,6 +5199,48 @@ def download_case_tracking_source(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=redact_provider_error(exc),
         ) from exc
+    if response.status_code == 304 and expired_cached_binary is not None:
+        release_provider_spend_in_session(
+            session, reservation_id=reservation_id, confirmed_no_charge=True
+        )
+        touch_cache_validated(
+            session,
+            provider=provider,
+            resource_kind="order_document",
+            cache_key=order_cache_key,
+            etag=response.headers.get("etag") or expired_cached_binary.etag,
+            last_modified=(
+                response.headers.get("last-modified") or expired_cached_binary.last_modified
+            ),
+        )
+        session.commit()
+        context, bookmark, update = reload_authorized_source()
+        record_from_context(
+            session,
+            context,
+            action="case_tracking.source_downloaded",
+            target_type="tracked_case_update",
+            target_id=update.id,
+            matter_id=bookmark.matter_id,
+            metadata={
+                "tracked_case_id_sha256": _hash_value(update.tracked_case_id),
+                "bookmark_id_sha256": _hash_value(bookmark.id),
+                "provider": provider,
+                "source_format": "provider-document",
+                "update_type": update.update_type,
+                "source_record_key_sha256": _hash_value(update.source_record_key),
+                "content_sha256": expired_cached_binary.content_sha256,
+                "cache_hit": True,
+                "not_modified_304": True,
+            },
+        )
+        session.commit()
+        return CaseTrackingSourceDownload(
+            content=expired_cached_binary.content,
+            content_type=expired_cached_binary.media_type,
+            filename=expired_cached_binary.filename,
+            source_format="provider-document",
+        )
     content_type = response.headers.get("content-type") or "application/octet-stream"
     if "application/json" in content_type.lower():
         # An HTTP 200 error-shaped payload does not prove the call was free.
@@ -4990,6 +5248,7 @@ def download_case_tracking_source(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Case tracking provider returned an error instead of a source document.",
         )
+    resolved_filename = _safe_source_filename(update, response)
     _record_case_tracking_provider_usage(
         session,
         context=context,
@@ -5003,6 +5262,19 @@ def download_case_tracking_source(
         source_id=update.id,
     )
     settle_provider_spend(session, reservation_id=reservation_id)
+    if order_cache_enabled and response.content:
+        upsert_cached_binary(
+            session,
+            provider=provider,
+            resource_kind="order_document",
+            cache_key=order_cache_key,
+            canonical_ref=canonical_order_ref,
+            content=response.content,
+            media_type=content_type,
+            filename=resolved_filename,
+            etag=response.headers.get("etag"),
+            last_modified=response.headers.get("last-modified"),
+        )
     session.commit()
     context, bookmark, update = reload_authorized_source()
     record_from_context(
@@ -5019,13 +5291,14 @@ def download_case_tracking_source(
             "source_format": "provider-document",
             "update_type": update.update_type,
             "source_record_key_sha256": _hash_value(update.source_record_key),
+            "cache_hit": False,
         },
     )
     session.commit()
     return CaseTrackingSourceDownload(
         content=response.content,
         content_type=content_type,
-        filename=_safe_source_filename(update, response),
+        filename=resolved_filename,
         source_format="provider-document",
     )
 
@@ -6042,6 +6315,27 @@ def poll_tracked_cases(
                 concurrent_skips += 1
             except HTTPException:
                 blocked_count += 1
+        cached_results_by_op: dict[str, list[ProviderCaseSnapshot]] = {}
+        if (
+            not force
+            and _ecourts_cache_enabled()
+            and int(getattr(settings, "ecourtsindia_case_cache_ttl_seconds", 86400)) > 0
+        ):
+            last_checked_by_case = {c.id: c.last_provider_checked_at for c in cases}
+            for attempt in attempts:
+                if not attempt.cnr_number:
+                    continue
+                cached_snaps = _read_cached_provider_snapshots(
+                    session,
+                    provider_key=active_provider.provider_key,
+                    resource_kind="case_detail",
+                    cache_key=make_cache_key(
+                        active_provider.provider_key, "case_detail", attempt.cnr_number
+                    ),
+                    min_validated_after=last_checked_by_case.get(attempt.tracked_case_id),
+                )
+                if cached_snaps:
+                    cached_results_by_op[attempt.operation_id] = cached_snaps
         run.metadata_json = {**run_metadata, "attempted_count": len(attempts)}
         session.commit()
 
@@ -6053,8 +6347,14 @@ def poll_tracked_cases(
         bulk_uncertain: set[str] = set()
         # The verification-fixture lookup above also contacted the provider.
         provider_call_count = fixture_call_count
-        cnrs = list(dict.fromkeys(attempt.cnr_number for attempt in attempts if attempt.cnr_number))
-        results_by_id: dict[str, list[ProviderCaseSnapshot]] = {}
+        cnrs = list(
+            dict.fromkeys(
+                attempt.cnr_number
+                for attempt in attempts
+                if attempt.cnr_number and attempt.operation_id not in cached_results_by_op
+            )
+        )
+        results_by_id: dict[str, list[ProviderCaseSnapshot]] = dict(cached_results_by_op)
         failures: dict[str, Exception] = {}
         window_closed = (
             enforce_window and not force and not case_tracking_window_state().inside_window
@@ -6077,10 +6377,18 @@ def poll_tracked_cases(
                 except Exception as exc:
                     provider_call_count += 1
                     failures.update(
-                        {attempt.operation_id: exc for attempt in attempts if attempt.cnr_number}
+                        {
+                            attempt.operation_id: exc
+                            for attempt in attempts
+                            if attempt.cnr_number
+                            and attempt.operation_id not in cached_results_by_op
+                        }
                     )
             for attempt in attempts:
-                if attempt.operation_id in failures:
+                if (
+                    attempt.operation_id in failures
+                    or attempt.operation_id in cached_results_by_op
+                ):
                     continue
                 try:
                     if window_closed or (
@@ -6128,6 +6436,8 @@ def poll_tracked_cases(
         for attempt in attempts:
             error = failures.get(attempt.operation_id)
             results = results_by_id.get(attempt.operation_id, [])
+            served_from_cache = attempt.operation_id in cached_results_by_op
+            confirmed_cost = 0 if served_from_cache else bulk_costs.get(attempt.cnr_number or "")
             try:
                 _settle_provider_attempt(
                     session,
@@ -6135,11 +6445,17 @@ def poll_tracked_cases(
                     context=context,
                     succeeded=bool(results),
                     error=error,
-                    confirmed_cost_minor=bulk_costs.get(attempt.cnr_number or ""),
-                    uncertain_charge=attempt.cnr_number in bulk_uncertain,
+                    confirmed_cost_minor=confirmed_cost,
+                    uncertain_charge=(
+                        False if served_from_cache else attempt.cnr_number in bulk_uncertain
+                    ),
                 )
-                confirmed_minor = bulk_costs.get(
-                    attempt.cnr_number or "", attempt.cost_minor if results else 0
+                confirmed_minor = (
+                    0
+                    if served_from_cache
+                    else bulk_costs.get(
+                        attempt.cnr_number or "", attempt.cost_minor if results else 0
+                    )
                 )
                 if confirmed_minor:
                     charged_case_count += 1
@@ -6194,6 +6510,12 @@ def poll_tracked_cases(
                     operation=operation,
                     created_update_count=len(created),
                 )
+                if not served_from_cache:
+                    _write_cached_cnr_snapshot(
+                        session,
+                        provider_key=active_provider.provider_key,
+                        snapshot=snapshot,
+                    )
             except Exception as exc:
                 _fail_operation(
                     session,
@@ -6248,6 +6570,7 @@ def poll_tracked_cases(
             "provider_call_count": run.provider_call_count,
             "backlog_remaining_count": run.backlog_remaining_count,
             "bulk_cnr_count": len(cnrs),
+            "cache_hit_count": len(cached_results_by_op),
             "charged_case_count": charged_case_count,
             "charged_cost_minor": charged_cost_minor,
             "concurrent_refresh_skip_count": concurrent_skips,

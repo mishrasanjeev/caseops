@@ -572,9 +572,10 @@
     "ip_official_search_imports": "Tenant lineage for IP India result pages a member saved after completing IP India's own verification and uploaded: fixed official URL, search entered, file name, kind, size, SHA-256, parser version, fields read with confidence, labelled values as published, review reasons, IP India credit, uploading and resolving members, and the link to a registry snapshot or staged import job. Uploaded bytes and proprietor addresses are not stored. Bound to the company by composite foreign keys; every import, link, staging and dismissal is audited.",
     "matter_attachment_renditions": "Stores OCR text and legal machine translations derived from one matter attachment, as numbered versions linked to the same company, matter and attachment. Rows hold page-level text, layout blocks, provider confidence, translation paragraphs with integrity flags, the provider job ledger and spend reservation ids, review status, reviewer and note, and the storage key of a generated translation PDF. The original upload is never modified.",
     "statute_section_chunks": "Global public reference data derived from statute_sections: verbatim passages of verified, selectable statutory provisions with their embedding vectors for section-level retrieval (J05/M04, MOD-TS-017, US-010/US-011). Only sections that pass the canonical selectability predicate are chunked; each chunk records the section's source hash and source version, and the index job removes chunks of sections that become retired, quarantined, withheld or unverified. No tenant, matter, client or user content is stored and no tenant column exists. The text is sent to the configured embedding provider (Voyage voyage-4-large in production) under the existing embedding provider class; the rows are rebuildable from statute_sections and create no new retention, export, purge or disposition authority.",
-    "benches": "Global canonical court bench (seat) catalogue used by curator bench aliases. Release-owned rows are inserted by migration 20261127_0006 from official court sources (the court's own website or the eCourts High Court Services bench list) with source name, URL and the supporting page wording; there is no tenant column and no workspace customer content.",
+    "benches": "Global canonical court bench (seat) catalogue used by curator bench aliases. Release-owned rows are inserted by migrations 20261127_0006 and 20261217_0001 from official court sources (the court's own website or the eCourts High Court Services bench list) with source name, URL and the supporting page wording covering all 25 Indian High Courts and 44 official seats; there is no tenant column and no workspace customer content.",
     "company_document_brandings": "ENH-001 firm letterhead settings for billing PDFs: one row per company with the authorised signatory name and designation, the watermark choice and text, and the document-storage key, SHA-256 and pixel size of the firm logo and authorised signature images. Images are accepted as PNG or JPEG only, virus-scanned, decoded under pixel bounds and stored as re-encoded PNG under the company's branding storage prefix; the renderer refuses an object whose digest no longer matches. Admin-only and audited; no retention, export or disposition authority is added.",
-    "billing_document_verifications": "ENH-001 verification receipts behind the QR code on each generated billing PDF (matter invoice, receipt, outside-counsel invoice, CaseOps subscription invoice). Stores the document kind, source identifier, number, issue date, issuer name, amount, currency and status at generation, the SHA-256 of a random 256-bit token (the token itself is never stored), the SHA-256 of the exact PDF bytes served, the generating membership and revocation time and reason (set when the document is voided). The public lookup is rate-limited and returns no client, matter or tenant identifier. Rows back documents already sent to clients, so the migration is restore-forward; no export, purge or disposition authority is added."
+    "billing_document_verifications": "ENH-001 verification receipts behind the QR code on each generated billing PDF (matter invoice, receipt, outside-counsel invoice, CaseOps subscription invoice). Stores the document kind, source identifier, number, issue date, issuer name, amount, currency and status at generation, the SHA-256 of a random 256-bit token (the token itself is never stored), the SHA-256 of the exact PDF bytes served, the generating membership and revocation time and reason (set when the document is voided). The public lookup is rate-limited and returns no client, matter or tenant identifier. Rows back documents already sent to clients, so the migration is restore-forward; no export, purge or disposition authority is added.",
+    "external_provider_cache": "Shared content-aware cache for public/licensed external legal provider responses (eCourtsIndia search, CNR case detail, content-addressed order PDFs stored in document_storage under external-provider-cache/<provider>/<resource_kind>/, and licensed Indian Kanoon search, document, fragment, and docmeta payloads). Stores SHA-256 content hashes, HTTP ETag/Last-Modified validators, provider timestamps, TTL/retention expiry bounds, and license_policy_version so unchanged records are not refetched across tenants or Cloud Run replicas. Never stores tenant ACLs, workspace notes, user identities, or credentials; every caller rechecks tenant RBAC and active provider license/retention rules before serving cached data. No new retention, export, or disposition authority is added."
   },
   "change_controls": {
     "migration_marker": "DATA-GOVERNANCE-MAP: updated",
@@ -899,6 +900,7 @@
       "source_licence_limits": "Provider training, retention, residency, deletion, and permitted-use settings require approved provider and tenant policy before content transmission.",
       "implementation_refs": [
         "apps/api/src/caseops_api/services/llm.py",
+        "apps/api/src/caseops_api/services/tenant_ai_policy.py",
         "apps/api/src/caseops_api/scripts/extract_authority_metadata.py",
         "apps/api/src/caseops_api/scripts/enrich_statute_sections.py",
         "apps/api/src/caseops_api/services/embeddings.py",
@@ -3647,7 +3649,7 @@
     {
       "id": "benches",
       "table_name": "benches",
-      "purpose": "Global canonical court bench (seat) catalogue used by curator bench aliases. Release-owned rows are inserted by migration 20261127_0006 from official court sources (the court's own website or the eCourts High Court Services bench list) with source name, URL and the supporting page wording; there is no tenant column and no workspace customer content.",
+      "purpose": "Global canonical court bench (seat) catalogue used by curator bench aliases. Release-owned rows are inserted by migrations 20261127_0006 and 20261217_0001 from official court sources (the court's own website or the eCourts High Court Services bench list) with source name, URL and the supporting page wording covering all 25 Indian High Courts and 44 official seats; there is no tenant column and no workspace customer content.",
       "policy_profile_id": "platform_operational_reference",
       "disposition_handler_id": "registry_fail_closed",
       "columns": {
@@ -10967,6 +10969,115 @@
         "suite_name": {
           "category_id": "personal_or_contact_data",
           "sql_type": "VARCHAR(80)",
+          "nullable": false
+        }
+      }
+    },
+    {
+      "id": "external_provider_cache",
+      "table_name": "external_provider_cache",
+      "purpose": "Shared content-aware cache for public/licensed external legal provider responses (eCourtsIndia search, CNR case detail, content-addressed order PDFs stored in document_storage under external-provider-cache/<provider>/<resource_kind>/, and licensed Indian Kanoon search, document, fragment, and docmeta payloads). Stores SHA-256 content hashes, HTTP ETag/Last-Modified validators, provider timestamps, TTL/retention expiry bounds, and license_policy_version so unchanged records are not refetched across tenants or Cloud Run replicas. Never stores tenant ACLs, workspace notes, user identities, or credentials; every caller rechecks tenant RBAC and active provider license/retention rules before serving cached data. No new retention, export, or disposition authority is added.",
+      "policy_profile_id": "platform_operational_reference",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "byte_size": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": true
+        },
+        "cache_key": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "canonical_ref": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "content_sha256": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(64)",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "etag": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "expires_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "fetched_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "filename": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "last_modified": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(128)",
+          "nullable": true
+        },
+        "license_policy_version": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "VARCHAR(64)",
+          "nullable": true
+        },
+        "media_type": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(128)",
+          "nullable": true
+        },
+        "payload_json": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "provider": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "provider_updated_at": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "resource_kind": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "storage_object_key": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(512)",
+          "nullable": true
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "validated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
           "nullable": false
         }
       }
@@ -35385,12 +35496,12 @@
       }
     }
   ],
-  "schema_fingerprint": "6016a22698aed2dc56b64f9543981570664e79b8879cfe5d5da46548df2aacce",
+  "schema_fingerprint": "559ff468ffb10b3afa55f00050b6b6382d99b3d95da661212c88de363aa60956",
   "index_inventory": {
-    "orm_index_count": 1612,
-    "orm_index_fingerprint": "c42ede5a850e63e32c1fdb541af86e027e67e48512d1630096e1cd47132e1b33",
-    "migration_index_count": 1894,
-    "migration_index_fingerprint": "08ca72e2e6a3db9da69caaa20b9b1162f02f4991bf35810d0b40c795fb1c046a",
+    "orm_index_count": 1614,
+    "orm_index_fingerprint": "f0c58adce54c1a4bf4b5a4f811f144a484a3f23846aa1d0434fc1a9eebbec56b",
+    "migration_index_count": 1896,
+    "migration_index_fingerprint": "ba218485292bdbfb7b8572a2db2c04085f48ba71d8de7caf58a2e0268420ca06",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }

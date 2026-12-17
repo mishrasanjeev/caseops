@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `8bd7026bc0beabebc0a42ea19415f37d560346ff5e494a10f5277925e625ac82`
-- SQL tables: `384`
-- SQL columns: `6171`
-- ORM indexes: `1612`
-- Alembic/raw index declarations: `1894`
+- Canonical map SHA-256: `78c2c47de6a1d191305b763aa054084e59b273b51e140b79784388ff8029ef62`
+- SQL tables: `385`
+- SQL columns: `6191`
+- ORM indexes: `1614`
+- Alembic/raw index declarations: `1896`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -138,6 +138,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `ethical_walls` | `security_identity_control` | 14 | `registry_fail_closed` |
 | `evaluation_cases` | `platform_operational_reference` | 11 | `registry_fail_closed` |
 | `evaluation_runs` | `platform_operational_reference` | 12 | `registry_fail_closed` |
+| `external_provider_cache` | `platform_operational_reference` | 20 | `registry_fail_closed` |
 | `forum_catalog_aliases` | `public_or_licensed_legal_reference` | 16 | `registry_fail_closed` |
 | `forum_catalog_entries` | `public_or_licensed_legal_reference` | 21 | `registry_fail_closed` |
 | `hearing_pack_items` | `platform_operational_reference` | 8 | `registry_fail_closed` |

@@ -145,15 +145,23 @@ def _as_utc(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def licensed_document_display_permitted(now: datetime | None = None) -> bool:
+def licensed_document_display_permitted(
+    now: datetime | None = None,
+    *,
+    retrieved_at: datetime | None = None,
+) -> bool:
     """Whether stored Indian Kanoon text may be shown to a reader right now.
 
     Showing already-imported text makes no provider call, so the runtime kill
-    switch and cost profiles do not apply; the contracted terms do. They must
-    be approved, unexpired, and list ``document_display`` as a permitted use.
+    switch and cost profiles do not apply; the contracted terms and retention
+    window do. Terms must be approved, unexpired, list ``document_display`` as
+    a permitted use, and any recorded ``retrieved_at`` must remain within
+    ``indian_kanoon_retention_days``.
     Settings are read through the adapter module so one configuration governs
     both provider calls and display.
     """
+    from datetime import timedelta
+
     from caseops_api.services import indian_kanoon
 
     settings = indian_kanoon.get_settings()
@@ -165,12 +173,19 @@ def licensed_document_display_permitted(now: datetime | None = None) -> bool:
     current = now or datetime.now(UTC)
     approved_at = _as_utc(settings.indian_kanoon_terms_approved_at)
     expires_at = _as_utc(settings.indian_kanoon_terms_expires_at)
-    return bool(
+    if not (
         "document_display" in permitted
         and approved_at is not None
         and expires_at is not None
         and approved_at <= current < expires_at
-    )
+    ):
+        return False
+    retention_days = int(getattr(settings, "indian_kanoon_retention_days", 0) or 0)
+    retrieved_utc = _as_utc(retrieved_at)
+    if retrieved_utc is not None and retention_days > 0:
+        if current >= retrieved_utc + timedelta(days=retention_days):
+            return False
+    return True
 
 
 def text_display_decision(document: AuthorityDocument) -> tuple[AuthorityTextState, str | None]:
@@ -203,7 +218,7 @@ def text_display_decision(document: AuthorityDocument) -> tuple[AuthorityTextSta
         )
 
         if document.source != INDIAN_KANOON_SOURCE_KEY or not (
-            licensed_document_display_permitted()
+            licensed_document_display_permitted(retrieved_at=document.retrieved_at)
         ):
             return (
                 "withheld",

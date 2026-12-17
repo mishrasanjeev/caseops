@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, defer, joinedload, load_only, selectinload
 
+from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     AuthorityDocument,
     CompanyMembership,
@@ -1259,18 +1260,30 @@ def _build_messages(
     uncitable = [doc for doc in retrieved if not (doc.neutral_citation or doc.case_reference)]
 
     if citable:
+        excerpt_limit = int(getattr(get_settings(), "draft_authority_excerpt_chars", 300) or 300)
         parts.append("=== AUTHORITIES (cite these — and ONLY these — inline) ===")
         for doc in citable:
             ident = doc.neutral_citation or doc.case_reference
             parts.append(f"- CITATION: {ident}")
             if doc.title:
                 parts.append(f"  TITLE: {doc.title[:200]}")
+            court_name = getattr(doc, "court_name", None)
+            if court_name:
+                parts.append(f"  COURT: {str(court_name)[:160]}")
+            decision_date = getattr(doc, "decision_date", None)
+            if decision_date:
+                decided = (
+                    decision_date.isoformat()
+                    if hasattr(decision_date, "isoformat")
+                    else str(decision_date)[:20]
+                )
+                parts.append(f"  DECIDED: {decided}")
             # A summary often starts with a heading; retain reasoning on later
-            # lines within the original excerpt budget, never just the heading.
+            # lines within the configured excerpt budget, never just the heading.
             summary = " ".join((doc.summary or "").split())
             if summary:
-                parts.append(f"  EXCERPT: {summary[:300]}")
-                if len(summary) > 300:
+                parts.append(f"  EXCERPT: {summary[:excerpt_limit]}")
+                if len(summary) > excerpt_limit:
                     parts.append(
                         "  [Summary excerpt truncated; do not infer omitted reasoning.]"
                     )
@@ -2061,6 +2074,7 @@ def _run_drafting_llm(
     llm_context: LLMCallContext,
     release_session_before_provider: bool = False,
     time_budget_seconds: float | None = None,
+    allowed_citations: list[str] | None = None,
 ) -> tuple[_LLMDraftResponse, LLMCompletion]:
     started = time.perf_counter()
     default_budget = (
@@ -2074,11 +2088,11 @@ def _run_drafting_llm(
     )
     budget_seconds = min(raw_budget, _DRAFT_LLM_TOTAL_BUDGET_SECONDS)
 
-    def invoke() -> tuple[_LLMDraftResponse, LLMCompletion]:
+    def invoke(active_messages: list[LLMMessage]) -> tuple[_LLMDraftResponse, LLMCompletion]:
         return generate_structured(
             llm,
             schema=_LLMDraftResponse,
-            messages=messages,
+            messages=active_messages,
             context=llm_context,
             max_tokens=max_tokens_for_purpose(PURPOSE_DRAFTING),
             session=session,
@@ -2086,8 +2100,9 @@ def _run_drafting_llm(
         )
 
     failure: Exception | None = None
+    result_pair: tuple[_LLMDraftResponse, LLMCompletion] | None = None
     try:
-        return invoke()
+        result_pair = invoke(messages)
     except LLMResponseFormatError as exc:
         remaining = budget_seconds - (time.perf_counter() - started)
         if remaining < _DRAFT_LLM_MIN_RETRY_SECONDS:
@@ -2106,11 +2121,55 @@ def _run_drafting_llm(
                 str(exc)[:300],
             )
             try:
-                return invoke()
+                result_pair = invoke(messages)
             except (LLMProviderError, ValidationError) as retry_exc:
                 failure = retry_exc
     except (LLMProviderError, ValidationError) as exc:
         failure = exc
+
+    if result_pair is not None:
+        response, completion = result_pair
+        if (
+            allowed_citations is not None
+            and completion.provider != "mock"
+            and (budget_seconds - (time.perf_counter() - started)) >= _DRAFT_LLM_MIN_RETRY_SECONDS
+        ):
+            from caseops_api.services.draft_validators import check_unverified_inline_citations
+
+            hallucinations = check_unverified_inline_citations(response.body, allowed_citations)
+            if hallucinations:
+                correction_instruction = (
+                    "Your draft contains unverified inline citations that are NOT in the "
+                    f"supplied AUTHORITIES block: {hallucinations[0].message}\n"
+                    "Rewrite the draft strictly preserving all factual particulars, but "
+                    "remove every unverified citation and cite ONLY exact identifiers from "
+                    "the supplied AUTHORITIES list (or use `[citation needed]`). "
+                    "Return strictly valid JSON with keys body, citations, summary."
+                )
+                corrective_messages = [
+                    *messages,
+                    LLMMessage(role="assistant", content=response.model_dump_json()),
+                    LLMMessage(role="user", content=correction_instruction),
+                ]
+                logger.warning(
+                    "Draft LLM %s emitted unverified inline citations; attempting one grounded "
+                    "self-correction within remaining budget.",
+                    getattr(llm, "model", "<unknown>"),
+                )
+                try:
+                    corrected_response, corrected_completion = invoke(corrective_messages)
+                    if not check_unverified_inline_citations(
+                        corrected_response.body, allowed_citations
+                    ):
+                        return corrected_response, corrected_completion
+                except (LLMProviderError, ValidationError) as retry_exc:
+                    logger.warning(
+                        "Grounded citation self-correction failed (%s); keeping initial draft "
+                        "with deterministic blocker finding attached.",
+                        type(retry_exc).__name__,
+                    )
+        return response, completion
+
     assert failure is not None
     logger.warning(
         "Draft LLM %s failed (%s): %s",
@@ -2312,6 +2371,13 @@ def generate_ip_draft_version(
     target_source_manifest = list(target.source_manifest)
     prompt_hash = _prompt_hash(messages)
     llm = provider or build_provider(purpose=PURPOSE_DRAFTING)
+    supplied_ip_citations = list(
+        dict.fromkeys(
+            ident
+            for row in authorities
+            if (ident := (row.neutral_citation or row.case_reference))
+        )
+    )
     response, completion = _run_drafting_llm(
         session,
         llm=llm,
@@ -2327,6 +2393,7 @@ def generate_ip_draft_version(
             },
         ),
         release_session_before_provider=True,
+        allowed_citations=supplied_ip_citations,
     )
 
     # Re-load and lock IP docket/draft state after the transaction-free LLM call.
@@ -2379,7 +2446,12 @@ def generate_ip_draft_version(
         )
 
     surviving, verified_count = _verify_version_citations(session, response.citations)
-    findings = run_validators(response.body, surviving, template_type=draft.template_type)
+    findings = run_validators(
+        response.body,
+        surviving,
+        template_type=draft.template_type,
+        allowed_citations=list(dict.fromkeys([*surviving, *supplied_ip_citations])),
+    )
     findings.extend(check_adverse_treatment(session, surviving))
     generated_at = datetime.now(UTC).isoformat()
     from caseops_api.services.drafting_formats import format_manifest
@@ -2765,12 +2837,24 @@ def generate_draft_version(
         actor_membership_id=context.membership.id,
         purpose=PURPOSE,
     )
+    supplied_citations = list(
+        dict.fromkeys(
+            ident
+            for row in retrieved_docs
+            if (ident := (row.neutral_citation or row.case_reference))
+        )
+    )
+    matter_case_no = (getattr(matter, "case_number", None) or "").strip()
+    allowed_inline = list(
+        dict.fromkeys([*supplied_citations, *([matter_case_no] if matter_case_no else [])])
+    )
     response, completion = _run_drafting_llm(
         session,
         llm=llm,
         messages=messages,
         llm_context=llm_context,
         release_session_before_provider=True,
+        allowed_citations=allowed_inline,
     )
 
     # Phase 2: re-load and lock the operational matter and verify draft status
@@ -2808,7 +2892,12 @@ def generate_draft_version(
             len(response.citations),
         )
 
-    findings = run_validators(final_body, surviving, template_type=draft.template_type)
+    findings = run_validators(
+        final_body,
+        surviving,
+        template_type=draft.template_type,
+        allowed_citations=list(dict.fromkeys([*surviving, *allowed_inline])),
+    )
     # PG-006 Phase 1B — add the adverse-treatment finding (DB-backed,
     # so it's a separate call from the pure-function validator suite).
     findings.extend(check_adverse_treatment(session, surviving))

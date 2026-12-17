@@ -78,7 +78,7 @@ MIN_FALLBACK_SECONDS = 30.0
 _MEDIUM_REASONING_PURPOSES: frozenset[str] = frozenset(
     {"research", "brief_analysis", "intelligent_review"}
 )
-_VALID_REASONING_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high"})
+_VALID_REASONING_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high", "xhigh"})
 
 
 @contextmanager
@@ -117,9 +117,14 @@ def _reasoning_effort_for_purpose(
                 and per_purpose.strip().lower() in _VALID_REASONING_EFFORTS
             ):
                 return per_purpose.strip().lower()
-    global_override = getattr(settings, "llm_reasoning_effort", None) or os.getenv(
-        "CASEOPS_LLM_REASONING_EFFORT"
-    )
+    fields_set = getattr(settings, "model_fields_set", None)
+    global_override: str | None = os.getenv("CASEOPS_LLM_REASONING_EFFORT")
+    if not global_override and (
+        fields_set is None or "llm_reasoning_effort" in fields_set
+    ):
+        raw_global = getattr(settings, "llm_reasoning_effort", None)
+        if isinstance(raw_global, str):
+            global_override = raw_global
     if (
         isinstance(global_override, str)
         and global_override.strip().lower() in _VALID_REASONING_EFFORTS
@@ -1154,8 +1159,11 @@ class OpenAIProvider:
 
     _NO_TEMPERATURE_PREFIXES: tuple[str, ...] = (
         "gpt-5",
+        "gpt-6.2",
+        "gpt-6.3",
         "o1",
         "o3",
+        "o4",
     )
 
     # Reasoning-class OpenAI models bill hidden reasoning tokens against
@@ -1168,7 +1176,7 @@ class OpenAIProvider:
     # default 4096 was too low for the strategy planner; bumped to 16384
     # via env override. Codify the floor so a future cutover to a reasoning
     # model on ANY purpose can't repro this trap.
-    _REASONING_PREFIXES: tuple[str, ...] = ("gpt-5", "o1", "o3")
+    _REASONING_PREFIXES: tuple[str, ...] = ("gpt-5", "gpt-6.2", "gpt-6.3", "o1", "o3", "o4")
     _REASONING_MIN_COMPLETION_TOKENS: int = 8192
 
     def __init__(
@@ -1208,7 +1216,13 @@ class OpenAIProvider:
         self.timeout_seconds = timeout_seconds
         self._budget_retry_count = effective_max_retries
         self._purpose = purpose
-        self._reasoning_effort = reasoning_effort
+        if reasoning_effort is not None and str(reasoning_effort).strip():
+            norm_effort = str(reasoning_effort).strip().lower()
+            self._reasoning_effort = (
+                norm_effort if norm_effort in _VALID_REASONING_EFFORTS else "low"
+            )
+        else:
+            self._reasoning_effort = None
         self._zero_data_retention = zero_data_retention
 
     def _model_rejects_temperature(self) -> bool:
@@ -1261,13 +1275,16 @@ class OpenAIProvider:
         if not self._model_rejects_temperature():
             kwargs["temperature"] = temperature
         if self._is_reasoning_model() or self._is_luna_model():
-            effective_purpose = (
-                getattr(self, "_purpose", None) or _active_call_purpose.get()
-            )
-            kwargs["reasoning_effort"] = _reasoning_effort_for_purpose(
-                effective_purpose,
-                override=getattr(self, "_reasoning_effort", None),
-            )
+            if self._is_luna_model():
+                kwargs["reasoning_effort"] = "low"
+            else:
+                effective_purpose = (
+                    getattr(self, "_purpose", None) or _active_call_purpose.get()
+                )
+                kwargs["reasoning_effort"] = _reasoning_effort_for_purpose(
+                    effective_purpose,
+                    override=getattr(self, "_reasoning_effort", None),
+                )
         if _is_zero_data_retention_enabled(getattr(self, "_zero_data_retention", None)):
             kwargs["store"] = False
         return kwargs
@@ -1617,14 +1634,18 @@ class GeminiProvider:
     """
 
     name = "gemini"
-    # Gemini 3 family rules (vendor developer guides, checked 2026-11-01): custom
-    # temperature/top-k/top-p are ignored and a trailing model turn (prefill) is
-    # rejected. For gemini-3.8-flash thinking_level accepts LOW, MEDIUM (default)
-    # and HIGH; MINIMAL is a validation error.
+    # Gemini 3 & 4 family rules (vendor developer guides, checked 2026-12-16):
+    # custom temperature/top-k/top-p are ignored on strict reasoning models and
+    # a trailing model turn (prefill) is rejected. For gemini-3.8-flash
+    # thinking_level accepts LOW, MEDIUM (default) and HIGH. For Gemini 4
+    # (gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-4-argon)
+    # thinking_level accepts low, medium, high, and xhigh.
     _GEMINI3_STRICT_MODELS = frozenset({"gemini-3.5-flash-lite", "gemini-3.8-flash"})
+    _GEMINI4_PREFIX = "gemini-4-"
     # Thinking tokens count against max_output_tokens. Mirror OpenAI's low
-    # reasoning effort so a bounded legal output is not starved by thinking.
+    # reasoning effort for flash fallback so bounded output is not starved.
     _LOW_THINKING_MODELS = frozenset({"gemini-3.8-flash"})
+    _VALID_THINKING_LEVELS = frozenset({"low", "medium", "high", "xhigh"})
 
     def __init__(
         self,
@@ -1634,6 +1655,7 @@ class GeminiProvider:
         project: str | None = None,
         location: str = "global",
         timeout_seconds: float | None = None,
+        thinking_level: str | None = None,
     ) -> None:
         import math
 
@@ -1698,6 +1720,26 @@ class GeminiProvider:
         self.model = model
         self._managed = bool(project)
         self._budget_retry_count = 0 if bounded_timeout is not None else 4
+        normalized_level = (thinking_level or "").strip().lower()
+        self._thinking_level: str | None = (
+            normalized_level if normalized_level in self._VALID_THINKING_LEVELS else None
+        )
+
+    def _is_gemini4_model(self) -> bool:
+        return (self.model or "").lower().startswith(self._GEMINI4_PREFIX)
+
+    def _effective_thinking_level(self) -> str | None:
+        explicit = getattr(self, "_thinking_level", None)
+        if self._is_gemini4_model():
+            if explicit:
+                return explicit
+            lower = (self.model or "").lower()
+            if lower.startswith(("gemini-4-neon", "gemini-4-carbon")):
+                return "high"
+            return "medium"
+        if self.model in self._LOW_THINKING_MODELS:
+            return "low"
+        return None
 
     def _request_kwargs(
         self,
@@ -1710,7 +1752,7 @@ class GeminiProvider:
         chat = [
             message for message in messages if message.role != "system" and message.content.strip()
         ]
-        strict = self.model in self._GEMINI3_STRICT_MODELS
+        strict = self.model in self._GEMINI3_STRICT_MODELS or self._is_gemini4_model()
         if strict and chat and chat[-1].role == "assistant":
             raise LLMProviderError(f"Gemini {self.model} does not accept an assistant prefill.")
         if any(message.role not in {"system", "user", "assistant"} for message in messages):
@@ -1718,8 +1760,9 @@ class GeminiProvider:
         config: dict[str, Any] = {"max_output_tokens": max_tokens}
         if not strict:
             config["temperature"] = temperature
-        if self.model in self._LOW_THINKING_MODELS:
-            config["thinking_config"] = {"thinking_level": "low"}
+        thinking_level = self._effective_thinking_level()
+        if thinking_level is not None:
+            config["thinking_config"] = {"thinking_level": thinking_level}
         system, _ = _split_system_and_chat(messages)
         if system:
             config["system_instruction"] = {"role": "user", "parts": [{"text": system}]}
@@ -2273,6 +2316,31 @@ PURPOSE_EVAL = "eval"
 PURPOSE_RESEARCH = "research"
 
 
+def _resolve_provider_for_purpose(settings: object, purpose: str | None) -> str:
+    """Pick the configured provider for ``purpose``; fall back to global ``llm_provider``."""
+    mapping = {
+        PURPOSE_DRAFTING: getattr(settings, "llm_provider_drafting", None),
+        PURPOSE_ASSISTANT: getattr(settings, "llm_provider_assistant", None),
+        PURPOSE_RECOMMENDATIONS: getattr(settings, "llm_provider_recommendations", None),
+        PURPOSE_HEARING_PACK: getattr(settings, "llm_provider_hearing_pack", None),
+        PURPOSE_METADATA_EXTRACT: getattr(settings, "llm_provider_metadata_extract", None),
+        PURPOSE_EVAL: getattr(settings, "llm_provider_eval", None),
+        PURPOSE_RESEARCH: getattr(settings, "llm_provider_research", None),
+    }
+    override = mapping.get(purpose) if purpose else None
+    if override and str(override).strip():
+        return str(override).strip().lower()
+    return str(getattr(settings, "llm_provider", "mock") or "mock").strip().lower()
+
+
+def _resolve_reasoning_effort_for_purpose(settings: object, purpose: str | None) -> str:
+    if purpose == PURPOSE_DRAFTING:
+        override = getattr(settings, "llm_reasoning_effort_drafting", None)
+        if override and str(override).strip():
+            return str(override).strip().lower()
+    return str(getattr(settings, "llm_reasoning_effort", "low") or "low").strip().lower()
+
+
 def _resolve_model_for_purpose(settings: object, purpose: str | None) -> str:
     """Pick the configured model for ``purpose``; fall back to the
     global ``llm_model`` when no per-purpose override is set.
@@ -2307,6 +2375,9 @@ def build_provider(
     When ``CASEOPS_LLM_FALLBACK_ENABLED`` is true and the primary is OpenAI, the
     result also makes at most one managed Gemini attempt per instance after a
     typed OpenAI quota or availability failure (``AvailabilityFallbackProvider``).
+    When a purpose routes to Gemini (e.g. ``gemini-4-neon`` for drafting) while
+    OpenAI is configured globally, a transient/quota Gemini failure falls back
+    once to the configured OpenAI model so drafting stays resilient.
     Corpus, evaluation and best-effort retrieval helpers pass
     ``availability_fallback=False``; recommendations own their fallback plan.
     """
@@ -2322,6 +2393,7 @@ def build_provider(
     if (
         availability_fallback
         and getattr(settings, "llm_fallback_enabled", False)
+        and isinstance(OpenAIProvider, type)
         and isinstance(inner, OpenAIProvider)
     ):
         inner = AvailabilityFallbackProvider(
@@ -2330,6 +2402,33 @@ def build_provider(
             # One SDK attempt per allowed retry: the caller's existing worst case.
             budget_seconds=inner.timeout_seconds * (1 + inner._budget_retry_count),
         )
+    elif (
+        availability_fallback
+        and purpose == PURPOSE_DRAFTING
+        and str(getattr(settings, "llm_provider", "") or "").strip().lower() == "openai"
+        and bool(getattr(settings, "llm_api_key", None))
+        and isinstance(GeminiProvider, type)
+        and isinstance(inner, GeminiProvider)
+    ):
+        openai_fallback_model = (getattr(settings, "llm_model", "") or "").strip() or "gpt-5.1"
+        openai_api_key = str(getattr(settings, "llm_api_key", ""))
+
+        def _openai_drafting_fallback(*, timeout_seconds: float) -> LLMProvider:
+            return OpenAIProvider(
+                model=openai_fallback_model,
+                api_key=openai_api_key,
+                timeout_seconds=timeout_seconds,
+                max_retries=0,
+            )
+
+        wrapped = AvailabilityFallbackProvider(
+            inner,
+            purpose=purpose,
+            budget_seconds=timeout_seconds or 120.0,
+            fallback_factory=_openai_drafting_fallback,
+        )
+        wrapped.fallback_model = openai_fallback_model
+        inner = wrapped
     # Cassette wrapping is opt-in (off by default). Sprint 11 offline
     # eval: capture once with credentials in `record` mode, replay
     # forever in CI in `replay` mode.
@@ -2348,13 +2447,15 @@ def _build_inner_provider(
     *,
     timeout_seconds: float | None = None,
 ) -> LLMProvider:
-    provider_name = settings.llm_provider.lower()
+    global_provider = str(getattr(settings, "llm_provider", "mock") or "mock").strip().lower()
+    provider_name = _resolve_provider_for_purpose(settings, purpose)
     model = _resolve_model_for_purpose(settings, purpose)
+    reasoning_effort = _resolve_reasoning_effort_for_purpose(settings, purpose)
     if provider_name in {"mock", "noop", "off"}:
         return MockProvider(model=model)
     if provider_name == "anthropic":
         raise LLMProviderError(
-            "CASEOPS_LLM_PROVIDER='anthropic' is retired; use 'openai'.",
+            "CASEOPS_LLM_PROVIDER='anthropic' is retired; use 'openai' or 'gemini'.",
         )
     if timeout_seconds is not None:
         import math
@@ -2369,7 +2470,17 @@ def _build_inner_provider(
     managed_project = (
         getattr(settings, "llm_gemini_project", None) if provider_name == "gemini" else None
     )
-    if not settings.llm_api_key and not managed_project:
+    gemini_api_key = getattr(settings, "llm_gemini_api_key", None)
+    if provider_name == "gemini":
+        effective_gemini_key = gemini_api_key or (
+            settings.llm_api_key if global_provider == "gemini" else None
+        )
+        if not effective_gemini_key and not managed_project:
+            raise LLMProviderError(
+                "CASEOPS_LLM_GEMINI_API_KEY, CASEOPS_LLM_GEMINI_PROJECT, or "
+                "CASEOPS_LLM_API_KEY (when CASEOPS_LLM_PROVIDER='gemini') must be set.",
+            )
+    elif not settings.llm_api_key:
         raise LLMProviderError(
             f"CASEOPS_LLM_API_KEY must be set when CASEOPS_LLM_PROVIDER={provider_name!r}.",
         )
@@ -2389,7 +2500,7 @@ def _build_inner_provider(
         PURPOSE_HEARING_PACK: 90.0,
         PURPOSE_METADATA_EXTRACT: 60.0,
         # Drafting can legitimately need longer responses (full appeal
-        # memorandum, 8K output tokens) — keep its budget generous.
+        # memorandum, 8K-16K output tokens) — keep its budget generous.
         PURPOSE_DRAFTING: 120.0,
         PURPOSE_EVAL: 60.0,
         # Research answers run in a background task, not behind the request
@@ -2416,27 +2527,45 @@ def _build_inner_provider(
     if provider_name == "openai" and purpose == PURPOSE_METADATA_EXTRACT:
         retries_for_purpose = 0
     if provider_name == "gemini":
+        effective_gemini_key = gemini_api_key or (
+            settings.llm_api_key if global_provider == "gemini" else None
+        )
+        # Prefer explicit Gemini API key when configured (supports Gemini AI Studio
+        # Gemini 4 Neon direct paid tier), otherwise use managed Vertex AI ADC.
+        use_managed_project = bool(managed_project) and not bool(effective_gemini_key)
         gemini_options: dict[str, Any] = {
             "timeout_seconds": timeout_seconds
             if timeout_seconds is not None
-            else (45.0 if purpose == "case_tracking:update_summary" else None),
+            else (
+                45.0
+                if purpose == "case_tracking:update_summary"
+                else (timeout_for_purpose if purpose == PURPOSE_DRAFTING else None)
+            ),
         }
-        if managed_project:
+        if use_managed_project:
             gemini_options.update(
                 project=managed_project, location=getattr(settings, "llm_gemini_location", "global")
             )
+        if purpose == PURPOSE_DRAFTING and getattr(settings, "llm_reasoning_effort_drafting", None):
+            gemini_options["thinking_level"] = reasoning_effort
         return GeminiProvider(
-            model=model or "gemini-2.5-pro",
-            api_key=None if managed_project else settings.llm_api_key,
+            model=model or "gemini-4-neon",
+            api_key=None if use_managed_project else effective_gemini_key,
             **gemini_options,
         )
     if provider_name == "openai":
-        provider = OpenAIProvider(
-            model=model or "gpt-5.1",
-            api_key=settings.llm_api_key,
-            timeout_seconds=timeout_seconds if timeout_seconds is not None else timeout_for_purpose,
-            max_retries=0 if timeout_seconds is not None else retries_for_purpose,
+        resolved_timeout = (
+            timeout_seconds if timeout_seconds is not None else timeout_for_purpose
         )
+        openai_kwargs: dict[str, Any] = {
+            "model": model or "gpt-5.1",
+            "api_key": settings.llm_api_key,
+            "timeout_seconds": resolved_timeout,
+            "max_retries": 0 if timeout_seconds is not None else retries_for_purpose,
+        }
+        if reasoning_effort != "low":
+            openai_kwargs["reasoning_effort"] = reasoning_effort
+        provider = OpenAIProvider(**openai_kwargs)
         if isinstance(OpenAIProvider, type) and isinstance(provider, OpenAIProvider):
             provider._purpose = purpose
         return provider
