@@ -540,6 +540,28 @@ def test_bug02_number_only_case_search_classified_as_partial_not_exact(
             "SOMNATH PANDURANG SHELKE",
         ),
         (
+            "madras_undotted_cma_and_sa_dockets",
+            (
+                "IN THE HIGH COURT OF JUDICATURE AT MADRASRESERVED ON : 07.11.2016 "
+                "DATED : 15.12.2016 CORAM :THE HONOURABLE MR. JUSTICE G.CHOCKALINGAM"
+                "CMA.No.1313 of 2011M.Vadivelu... AppellantVs.1.P.V.Balaji"
+                "(set exparte in the trial Court)2.The New India Assurance Co. Ltd.... Respondents"
+            ),
+            "M. Vadivelu",
+            "P.V. Balaji",
+        ),
+        (
+            "madras_undotted_sa_multirange_rank_v_dot",
+            (
+                "IN THE HIGH COURT OF JUDICATURE OF MADRASDATED : 05.01.2015"
+                "THE HON'BLE Ms.JUSTICE K.B.K.VASUKI"
+                "SA.No.1517 OF 19971.Anumathappa2.Muniamma"
+                ".. Appellants/Defendants 1 to 3 & 5 to 7V.1.Govindaraj2.Goopalliamma.. respondents"
+            ),
+            "Anumathappa & Ors.",
+            "Govindaraj & Ors.",
+        ),
+        (
             "marathi_inline_viruddha_after_banner",
             (
                 "(इंग्रजीत टंकलिखित न्यायनिर्णयाचा मराठी अनुवाद) "
@@ -581,6 +603,9 @@ def test_bug03_live_prod_hc_edge_cases_and_negative_guards() -> None:
     # 2. Banner / form / filename titles must be detected as broken so caption recovery runs.
     for bad_title in [
         "Court No. - 45",
+        "In Chamber",
+        ": DISMISSED",
+        "DATED 27.09.2016",
         "Form No. J(2)",
         "Form No.J(2)",
         "IN THE HIGHCOURT OF JUDICATURE AT MADRAS",

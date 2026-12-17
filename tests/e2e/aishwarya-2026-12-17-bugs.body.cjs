@@ -925,11 +925,17 @@ async function trademarkClearConflictScrollAndMobile({ page, request, browser })
       portfolioRows.find((/** @type {{ asset_title?: string }} */ r) =>
         /GREENLEAF ORGANICS/i.test(r.asset_title || ""),
       ) || portfolioRows[0];
-    const otherRow = portfolioRows.find(
-      (/** @type {{ application_id?: string }} */ r) =>
-        r.application_id !== targetRow.application_id,
-    );
     const searchNeedle = targetRow.asset_title || targetRow.docket_title || "GREENLEAF ORGANICS";
+    const needleLower = searchNeedle.toLowerCase();
+    const otherRow = portfolioRows.find(
+      (/** @type {{ application_id?: string; asset_title?: string; applicant_name?: string; docket_title?: string }} */ r) => {
+        if (r.application_id === targetRow.application_id || !r.asset_title) return false;
+        const fields = [r.asset_title, r.docket_title || "", r.applicant_name || ""].map((s) =>
+          s.toLowerCase(),
+        );
+        return fields.every((f) => !f.includes(needleLower)) && !needleLower.includes(fields[0]);
+      },
+    );
     const tableRows = page.locator("table tbody tr");
     await expect(tableRows).toHaveCount(portfolioRows.length, { timeout: 20_000 });
 
@@ -945,7 +951,7 @@ async function trademarkClearConflictScrollAndMobile({ page, request, browser })
     await expect(page.getByRole("link", { name: searchNeedle }).first()).toBeVisible({
       timeout: 15_000,
     });
-    if (otherRow && otherRow.asset_title && otherRow.asset_title !== searchNeedle) {
+    if (otherRow && otherRow.asset_title) {
       await expect(page.locator("table tbody")).not.toContainText(otherRow.asset_title, {
         timeout: 15_000,
       });
