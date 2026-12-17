@@ -587,17 +587,29 @@ async function authorityOcrPartialCaseAndCourtCaptions({ page, request }) {
   await page.getByTestId("research-query-input").fill("फौजदारी गुन्हा आणि शिक्षा");
   await page.getByTestId("research-query-submit").click();
   await expect(page.getByTestId("research-results")).toBeVisible({ timeout: 30_000 });
+  const marHeadings = await page
+    .getByTestId("research-results")
+    .locator("h3")
+    .allTextContents();
+  expect(marHeadings.length).toBeGreaterThan(0);
+  for (const heading of marHeadings) {
+    expect(heading).not.toContain("(इंग्रजीत टं");
+    expect(heading.trim()).not.toBe("प्रतिवेद्य");
+  }
   const marUiText = (await page.getByTestId("research-results").textContent()) ?? "";
-  expect(marUiText).not.toContain("(इंग्रजीत टं");
+  expect(marUiText).toContain("OCR or CID font-encoding artifacts");
 
   // Open the flagged Marathi judgment viewer and verify OCR warning + zero eCourts URL watermark.
   await page.goto(
     `${cfg.webBase}/app/research/authorities/${encodeURIComponent(flaggedMar.authority_document_id)}`,
   );
   await expect(page.getByTestId("authority-viewer")).toBeVisible({ timeout: 25_000 });
+  const marViewerHeading =
+    (await page.getByTestId("authority-viewer").locator("h1").first().textContent()) ?? "";
+  expect(marViewerHeading).not.toContain("(इंग्रजीत टं");
   const marViewerText = (await page.getByTestId("authority-viewer").textContent()) ?? "";
   expect(marViewerText).not.toContain("judgments.ecourts.gov.in");
-  expect(marViewerText).not.toContain("(इंग्रजीत टं");
+  expect(marViewerText).toContain("OCR or CID font-encoding artifacts");
 
   // --- BUG-02: Number-only case number (`1272/2017`) -> partial case-number and year match, NOT exact ---
   const partialRes = await request.post(`${cfg.apiBase}/api/authorities/search`, {
