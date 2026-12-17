@@ -344,7 +344,7 @@ def _derive_title(path: Path, text: str) -> str:
       2. First non-banner, non-citation-sentence line between 10 and 220 chars.
       3. Filename stem as a last resort.
     """
-    from caseops_api.services.authorities import _extract_case_caption_from_text
+    from caseops_api.services.authority_captions import _extract_case_caption_from_text
 
     extracted_caption = _extract_case_caption_from_text(text)
     if extracted_caption:
