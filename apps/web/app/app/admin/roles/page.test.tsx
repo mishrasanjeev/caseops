@@ -307,4 +307,19 @@ describe("RolesAdminPage", () => {
     expect(args.permissions).not.toContain("portal:invite");
     expect(args.permissions).not.toContain("audit:export");
   });
+
+  it("BUG-04 sibling: rejects special-character-only role name and description inline", async () => {
+    const user = userEvent.setup();
+    render(withClient(<RolesAdminPage />));
+    await screen.findByTestId("custom-role-name");
+
+    await user.type(screen.getByTestId("custom-role-name"), "%$%$%$%^%");
+    await user.type(screen.getByTestId("custom-role-description"), "&^^%^^");
+    await user.click(screen.getByTestId("capability-clients:view"));
+
+    expect(screen.getByTestId("custom-role-name-error")).toBeInTheDocument();
+    expect(screen.getByTestId("custom-role-description-error")).toBeInTheDocument();
+    expect(screen.getByTestId("custom-role-save")).toBeDisabled();
+    expect(createCustomRoleMock).not.toHaveBeenCalled();
+  });
 });

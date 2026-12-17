@@ -777,4 +777,105 @@ describe("EmployeesAdminPage", () => {
     await waitFor(() => expect(cancelEmployeeImportMock).toHaveBeenCalledWith("job-1"));
     expect(toastSuccessMock).toHaveBeenCalledWith("Employee import cancelled.");
   });
+
+  it("BUG-04: rejects special-character inputs inline on Add and Edit employee dialogs", async () => {
+    const user = userEvent.setup();
+    render(withClient(<EmployeesAdminPage />));
+    await screen.findByText("Asha Rao");
+
+    // Add Employee dialog blocks submission and shows field-wise errors.
+    await user.click(screen.getByTestId("new-employee-trigger"));
+    await user.type(screen.getByTestId("employee-name"), "%$%$%$%^%");
+    await user.type(screen.getByTestId("employee-email"), "bad@example.com");
+    await user.type(screen.getByTestId("employee-department"), "&^^%^^");
+    await user.type(screen.getByTestId("employee-designation"), "&^&&&");
+    await user.type(screen.getByTestId("employee-mobile"), "^%^%%^56");
+    await user.type(screen.getByTestId("employee-code"), "!!!");
+
+    expect(screen.getByTestId("employee-name-error")).toBeInTheDocument();
+    expect(screen.getByTestId("employee-department-error")).toBeInTheDocument();
+    expect(screen.getByTestId("employee-designation-error")).toBeInTheDocument();
+    expect(screen.getByTestId("employee-mobile-error")).toBeInTheDocument();
+    expect(screen.getByTestId("employee-code-error")).toBeInTheDocument();
+    await user.click(screen.getByTestId("new-employee-submit"));
+    expect(createEmployeeMock).not.toHaveBeenCalled();
+
+    // Close Add dialog and verify Edit Employee enforces identical validation.
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByTestId("employee-edit-asha@example.com"));
+    const editName = screen.getByTestId("edit-employee-name");
+    await user.clear(editName);
+    await user.type(editName, "%$%$%$%^%");
+    const editDept = screen.getByTestId("edit-employee-department");
+    await user.clear(editDept);
+    await user.type(editDept, "&^^%^^");
+    const editDesig = screen.getByTestId("edit-employee-designation");
+    await user.clear(editDesig);
+    await user.type(editDesig, "&^&&&");
+    const editMobile = screen.getByTestId("edit-employee-mobile");
+    await user.clear(editMobile);
+    await user.type(editMobile, "^%^%%^56");
+    const editCode = screen.getByTestId("edit-employee-code");
+    await user.clear(editCode);
+    await user.type(editCode, "!!!");
+
+    expect(screen.getByTestId("edit-employee-name-error")).toBeInTheDocument();
+    expect(screen.getByTestId("edit-employee-department-error")).toBeInTheDocument();
+    expect(screen.getByTestId("edit-employee-designation-error")).toBeInTheDocument();
+    expect(screen.getByTestId("edit-employee-mobile-error")).toBeInTheDocument();
+    expect(screen.getByTestId("edit-employee-code-error")).toBeInTheDocument();
+    await user.click(screen.getByTestId("edit-employee-submit"));
+    expect(updateEmployeeMock).not.toHaveBeenCalled();
+  });
+
+  it("BUG-05: displays Designation, Mobile, and field-wise validation errors in bulk import preview", async () => {
+    const user = userEvent.setup();
+    previewEmployeeImportMock.mockResolvedValueOnce(
+      importJob({
+        id: "job-invalid-fields",
+        total_rows: 1,
+        valid_rows: 0,
+        invalid_rows: 1,
+        rows: [
+          {
+            id: "row-bad",
+            row_number: 2,
+            raw: {
+              Name: "%$%$%$%^%",
+              Email: "bad@example.com",
+              Role: "member",
+              Department: "&^^%^^",
+              Designation: "&^&&&",
+              Mobile: "^%^%%^56",
+            },
+            normalized: {},
+            errors: [
+              "Name: Full name must contain letters.",
+              "Department: Department must contain letters.",
+              "Designation: Designation must contain letters.",
+              "Mobile: Mobile must be a valid phone number.",
+            ],
+            status: "invalid",
+            created_membership_id: null,
+          },
+        ],
+      }),
+    );
+    render(withClient(<EmployeesAdminPage />));
+    await screen.findByText("Asha Rao");
+
+    await user.click(screen.getByTestId("employee-import-trigger"));
+    const file = new File(["Name,Email,Role\n%$%$%$%^%,bad@example.com,member\n"], "bad.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    await user.upload(screen.getByTestId("employee-import-file"), file);
+    await user.click(screen.getByTestId("employee-import-preview"));
+
+    const row = await screen.findByTestId("employee-import-row-2");
+    expect(row).toHaveTextContent("&^&&&");
+    expect(row).toHaveTextContent("^%^%%^56");
+    expect(row).toHaveTextContent("Name: Full name must contain letters.");
+    expect(row).toHaveTextContent("Mobile: Mobile must be a valid phone number.");
+    expect(screen.getByTestId("employee-import-commit")).toBeDisabled();
+  });
 });

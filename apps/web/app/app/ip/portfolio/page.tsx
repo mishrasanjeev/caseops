@@ -613,7 +613,14 @@ export default function IpPortfolioPage() {
               <Input
                 id="ip-portfolio-search"
                 value={queryDraft}
-                onChange={(event) => setQueryDraft(event.target.value)}
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  setQueryDraft(nextValue);
+                  if (nextValue.trim() === "" && filters.query !== null) {
+                    setSelectedViewId("none");
+                    setFilters((current) => ({ ...current, query: null }));
+                  }
+                }}
                 placeholder="Mark, title, docket ID, application no., client"
               />
             </div>

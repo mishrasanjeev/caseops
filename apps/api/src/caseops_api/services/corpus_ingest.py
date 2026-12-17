@@ -336,11 +336,20 @@ def _derive_title(path: Path, text: str) -> str:
     """Return the most useful title we can find for this judgment.
 
     Priority:
+      0. Structured / multi-line / squashed HC or regional cause title via
+         ``_extract_case_caption_from_text`` (handles Madras, Calcutta,
+         Allahabad, Bombay, Karnataka, and Marathi/Hindi captions).
       1. First clean "X v. Y" line in the first ~80 lines (rejecting banners
          and precedent citation sentences).
       2. First non-banner, non-citation-sentence line between 10 and 220 chars.
       3. Filename stem as a last resort.
     """
+    from caseops_api.services.authority_captions import _extract_case_caption_from_text
+
+    extracted_caption = _extract_case_caption_from_text(text)
+    if extracted_caption:
+        return extracted_caption[:220]
+
     lines = [line.strip() for line in text.splitlines()]
     # Pass 1 — find an explicit "v." case name in the first 80 lines.
     for line in lines[:80]:

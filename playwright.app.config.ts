@@ -122,6 +122,8 @@ export default defineConfig({
     /aishwarya-2026-12-15-bugs\.spec\.ts$/,
     // Aishwarya Bug List (16 Dec 2026): Indic OCR hygiene, Back-navigation filter retention, Citation/Party/Court/Act-Section accuracy, Matters Active/Disposed tabs, Mailbox sorting & attachments, Draft multi-entity sync.
     /aishwarya-2026-12-16-bugs\.spec\.ts$/,
+    // Aishwarya Bug List (17 Dec 2026): Indic OCR notices, number-only partial case-number classification, multi-HC caption resolution, Employee Add/Edit/Bulk CSV+XLSX validation, Trademark search clear reset, Conflict Check 5-record hidden scrollbar.
+    /aishwarya-2026-12-17-bugs\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

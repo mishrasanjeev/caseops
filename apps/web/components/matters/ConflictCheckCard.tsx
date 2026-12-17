@@ -8,7 +8,7 @@ import {
   ShieldQuestion,
   Loader2,
 } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/Button";
@@ -367,41 +367,115 @@ function hasHiddenMatch(check: ConflictCheckRecord): boolean {
   return check.candidates.some((candidate) => candidate.id === HIDDEN_MATCH_ID);
 }
 
+const INITIAL_VISIBLE_CONFLICT_CANDIDATES = 5;
+
 function CandidatesList({
   candidates,
 }: {
   candidates: ConflictCheckRecord["candidates"];
 }): React.JSX.Element {
+  const hasOverflow = candidates.length > INITIAL_VISIBLE_CONFLICT_CANDIDATES;
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const [fiveRowMaxHeightPx, setFiveRowMaxHeightPx] = useState<number | null>(
+    null,
+  );
+
+  useLayoutEffect(() => {
+    if (!hasOverflow) {
+      setFiveRowMaxHeightPx(null);
+      return;
+    }
+    const listEl = listRef.current;
+    if (!listEl) return;
+
+    const measure = () => {
+      const fifthItem = listEl.children.item(
+        INITIAL_VISIBLE_CONFLICT_CANDIDATES - 1,
+      ) as HTMLElement | null;
+      if (!fifthItem) return;
+      const bottom = fifthItem.offsetTop + fifthItem.offsetHeight;
+      if (bottom > 0) {
+        // Add 2px so item 5's border renders crisply while item 6 (8px below
+        // via gap-2) remains strictly below the initial fold.
+        setFiveRowMaxHeightPx(Math.ceil(bottom + 2));
+      }
+    };
+
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(listEl);
+    return () => observer.disconnect();
+  }, [hasOverflow, candidates]);
+
   return (
-    <ul className="flex flex-col gap-2">
-      {candidates.map((c) =>
-        c.id === HIDDEN_MATCH_ID ? (
-          <li
-            key="hidden"
-            className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs"
-            data-testid="conflict-hidden-match"
-          >
-            <span className="font-medium text-[var(--color-ink)]">{c.name}</span>
-            <p className="mt-0.5 text-[var(--color-mute)]">{c.overlap_reason}</p>
-          </li>
-        ) : (
-          <li
-            key={`${c.kind}:${c.id}`}
-            className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-[var(--color-ink)]">
-                {codeLabel(c.kind)} · {c.name}
-              </span>
-              <span className="text-[var(--color-mute-2)]">
-                similarity {Math.round(c.similarity * 100)}%
-              </span>
-            </div>
-            <p className="mt-0.5 text-[var(--color-mute)]">{c.overlap_reason}</p>
-          </li>
-        ),
-      )}
-    </ul>
+    <div className="flex flex-col gap-1.5">
+      <div
+        role="region"
+        aria-label="Conflict check matches"
+        tabIndex={hasOverflow ? 0 : undefined}
+        data-testid="conflict-candidates-scroll"
+        data-overflow={hasOverflow ? "true" : "false"}
+        data-total-candidates={String(candidates.length)}
+        className={
+          hasOverflow
+            ? "max-h-[21rem] overflow-y-auto overscroll-contain scrollbar-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)]"
+            : undefined
+        }
+        style={
+          hasOverflow && fiveRowMaxHeightPx !== null
+            ? { maxHeight: `${fiveRowMaxHeightPx}px` }
+            : undefined
+        }
+      >
+        <ul ref={listRef} className="relative flex flex-col gap-2">
+          {candidates.map((c) =>
+            c.id === HIDDEN_MATCH_ID ? (
+              <li
+                key="hidden"
+                className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs"
+                data-testid="conflict-hidden-match"
+              >
+                <span className="font-medium text-[var(--color-ink)]">
+                  {c.name}
+                </span>
+                <p className="mt-0.5 text-[var(--color-mute)]">
+                  {c.overlap_reason}
+                </p>
+              </li>
+            ) : (
+              <li
+                key={`${c.kind}:${c.id}`}
+                data-testid="conflict-candidate-item"
+                className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--color-ink)]">
+                    {codeLabel(c.kind)} · {c.name}
+                  </span>
+                  <span className="text-[var(--color-mute-2)]">
+                    similarity {Math.round(c.similarity * 100)}%
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[var(--color-mute)]">
+                  {c.overlap_reason}
+                </p>
+              </li>
+            ),
+          )}
+        </ul>
+      </div>
+      {hasOverflow ? (
+        <p
+          className="text-[11px] text-[var(--color-mute)]"
+          data-testid="conflict-candidates-overflow-hint"
+        >
+          Showing first {INITIAL_VISIBLE_CONFLICT_CANDIDATES} of{" "}
+          {candidates.length} matches. Scroll inside this list to view all
+          records.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
