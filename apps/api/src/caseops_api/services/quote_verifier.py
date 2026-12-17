@@ -151,17 +151,15 @@ _TRAILING_BLOCKQUOTE_CITE_RE = re.compile(
 _CURLY_QUOTE_RE = re.compile(r"“([^”\r\n]+(?:\r?\n(?!\s*(?:\r?\n|>))[^”\r\n]+)*)”")
 _ASCII_QUOTE_RE = re.compile(r'"([^"\r\n]+(?:\r?\n(?!\s*(?:\r?\n|>))[^"\r\n]+)*)"')
 
-_DEFINED_TERM_PREFIX_RE = re.compile(
-    r"(?:hereinafter|herein|collectively|individually|shortly|briefly)?\s*"
-    r"(?:referred\s+to\s+as|called|defined\s+as|termed\s+as|known\s+as|"
-    r"abbreviated\s+as|denoted\s+as)\s*$",
-    re.IGNORECASE,
+_DEFINED_TERM_SUFFIXES = (
+    "referred to as",
+    "called",
+    "defined as",
+    "termed as",
+    "known as",
+    "abbreviated as",
+    "denoted as",
 )
-_DEFINED_TERM_PAREN_BEFORE_RE = re.compile(
-    r"\(\s*(?:hereinafter\s+)?(?:the\s+)?$",
-    re.IGNORECASE,
-)
-_DEFINED_TERM_PAREN_AFTER_RE = re.compile(r"^\s*[,;]?\s*\)")
 _FINITE_VERB_HINT_RE = re.compile(
     r"\b(is|are|was|were|be|been|being|shall|will|may|must|can|cannot|could|"
     r"should|would|has|have|had|does|do|did|held|holds|observed|states|stated|"
@@ -231,6 +229,20 @@ def _strip_wrapping_quotes(text: str) -> str:
     return stripped
 
 
+def _has_defined_term_paren_context(before: str, after: str) -> bool:
+    before_trimmed = before.rstrip()
+    paren_idx = before_trimmed.rfind("(")
+    if paren_idx == -1:
+        return False
+    tail_words = before_trimmed[paren_idx + 1 :].lower().split()
+    if tail_words not in ([], ["hereinafter"], ["the"], ["hereinafter", "the"]):
+        return False
+    after_trimmed = after.lstrip()
+    if after_trimmed[:1] in {",", ";"}:
+        after_trimmed = after_trimmed[1:].lstrip()
+    return after_trimmed.startswith(")")
+
+
 def _is_defined_term_label(
     full_text: str, inner: str, start: int, end: int
 ) -> bool:
@@ -240,13 +252,13 @@ def _is_defined_term_label(
         return True
     before = full_text[max(0, start - 60) : start]
     after = full_text[end : min(len(full_text), end + 20)]
-    if _DEFINED_TERM_PREFIX_RE.search(before) and len(collapsed) < 80:
+    before_norm = " ".join(before.lower().split())
+    if len(collapsed) < 80 and before_norm.endswith(_DEFINED_TERM_SUFFIXES):
         if not _FINITE_VERB_HINT_RE.search(collapsed):
             return True
     if (
         len(collapsed) < 60
-        and _DEFINED_TERM_PAREN_BEFORE_RE.search(before)
-        and _DEFINED_TERM_PAREN_AFTER_RE.search(after)
+        and _has_defined_term_paren_context(before, after)
         and not _FINITE_VERB_HINT_RE.search(collapsed)
     ):
         return True

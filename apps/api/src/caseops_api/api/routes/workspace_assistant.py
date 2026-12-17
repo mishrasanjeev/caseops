@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.core.settings import get_settings
@@ -192,7 +193,8 @@ async def post_extract_assistant_attachment(
     file: Annotated[UploadFile, File(...)],
 ) -> AssistantExtractedAttachmentResponse:
     payload_bytes = await file.read(MAX_EPHEMERAL_UPLOAD_BYTES + 1)
-    return extract_assistant_ephemeral_attachment(
+    return await run_in_threadpool(
+        extract_assistant_ephemeral_attachment,
         session,
         context=context,
         filename=file.filename,

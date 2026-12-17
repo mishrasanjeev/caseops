@@ -2437,7 +2437,7 @@ def _build_inner_provider(
             timeout_seconds=timeout_seconds if timeout_seconds is not None else timeout_for_purpose,
             max_retries=0 if timeout_seconds is not None else retries_for_purpose,
         )
-        if isinstance(provider, OpenAIProvider):
+        if isinstance(OpenAIProvider, type) and isinstance(provider, OpenAIProvider):
             provider._purpose = purpose
         return provider
     raise LLMProviderError(
@@ -2540,16 +2540,19 @@ def generate_structured[T: BaseModel](
         )
 
         policy = resolve_tenant_policy(session, company_id=context.tenant_id)
-        tenant_zdr_required = is_zdr_required_for_tenant(policy)
-        if policy.max_tokens_per_session > 0:
-            effective_max_tokens = min(max_tokens, policy.max_tokens_per_session)
+        tenant_zdr_required = is_zdr_required_for_tenant(policy) if policy is not None else None
+        policy_max_tokens = getattr(policy, "max_tokens_per_session", None)
+        if isinstance(policy_max_tokens, int) and policy_max_tokens > 0:
+            effective_max_tokens = min(max_tokens, policy_max_tokens)
         # A cassette (record/replay) wraps the provider; look through it.
         fallback_provider = getattr(provider, "_inner", provider)
-        if isinstance(fallback_provider, AvailabilityFallbackProvider):
+        if policy is not None and isinstance(fallback_provider, AvailabilityFallbackProvider):
             fallback_permitted = is_model_allowed(
                 policy, purpose=context.purpose, model=fallback_provider.fallback_model
             )
-        if not is_model_allowed(policy, purpose=context.purpose, model=provider.model):
+        if policy is not None and not is_model_allowed(
+            policy, purpose=context.purpose, model=provider.model
+        ):
             from fastapi import HTTPException
             from fastapi import status as _status
 

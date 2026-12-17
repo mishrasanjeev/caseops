@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api/client", () => ({ apiRequest: request }));
+vi.mock("@/lib/api/client", async (load) => ({
+  ...(await load<typeof import("@/lib/api/client")>()),
+  apiRequest: request,
+}));
 
 import {
   askWorkspaceAssistant,

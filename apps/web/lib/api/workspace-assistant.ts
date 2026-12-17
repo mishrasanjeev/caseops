@@ -1,4 +1,9 @@
-import { apiRequest } from "@/lib/api/client";
+import {
+  DOWNLOAD_REQUEST_TIMEOUT_MS,
+  apiRequest,
+  consumeResponseWithTimeout,
+  getCsrfHeaders,
+} from "@/lib/api/client";
 import { API_BASE_URL, ApiError, NetworkError } from "@/lib/api/config";
 import { safePostLoginPath } from "@/lib/safe-next-path";
 
@@ -316,16 +321,6 @@ function buildAskBody(
   return body;
 }
 
-function readCsrfHeader(): Record<string, string> {
-  if (typeof document === "undefined") return {};
-  const match = document.cookie
-    .split(";")
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith("caseops_csrf="));
-  if (!match) return {};
-  return { "X-CSRF-Token": decodeURIComponent(match.slice("caseops_csrf=".length)) };
-}
-
 export function extractAssistantAttachment(file: File) {
   const formData = new FormData();
   formData.append("file", file);
@@ -363,9 +358,8 @@ export async function streamWorkspaceAssistant(
 ): Promise<AssistantAskResponse> {
   const { onStatus, onDelta, onTurn, signal, ...askOptions } = options;
   const body = buildAskBody(expectedVersion, question, askOptions);
-  let response: Response;
   try {
-    response = await fetch(
+    return await consumeResponseWithTimeout(
       `${API_BASE_URL}/api/workspace-assistant/sessions/${sessionId}/ask/stream`,
       {
         method: "POST",
@@ -373,13 +367,148 @@ export async function streamWorkspaceAssistant(
         headers: {
           Accept: "text/event-stream",
           "Content-Type": "application/json",
-          ...readCsrfHeader(),
+          ...getCsrfHeaders(),
         },
         body: JSON.stringify(body),
         signal,
       },
+      DOWNLOAD_REQUEST_TIMEOUT_MS,
+      async (response) => {
+        if (!response.ok) {
+          let parsed: unknown = null;
+          let detail = `Request failed (${response.status}).`;
+          let problemType: string | null = null;
+          try {
+            parsed = await response.json();
+            if (parsed && typeof parsed === "object") {
+              const record = parsed as Record<string, unknown>;
+              if (typeof record.detail === "string" && record.detail.trim()) {
+                detail = record.detail;
+              }
+              const rawType = record.problem_type ?? record.type;
+              if (typeof rawType === "string" && rawType.trim()) {
+                problemType = rawType.split("/").pop()?.replaceAll("-", "_") ?? rawType;
+              }
+            }
+          } catch {
+            // Non-JSON error body; keep status-based message.
+          }
+          throw new ApiError(response.status, detail, parsed, problemType);
+        }
+
+        if (!response.body) {
+          return askWorkspaceAssistant(sessionId, expectedVersion, question, askOptions);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let streamedTurn = null as AssistantTurn | null;
+        let finalResult = null as AssistantAskResponse | null;
+
+        const processFrame = (rawFrame: string) => {
+          const lines = rawFrame.split(/\r?\n/);
+          let eventName = "message";
+          const dataLines: string[] = [];
+          for (const line of lines) {
+            if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+          if (dataLines.length === 0) return;
+          const rawData = dataLines.join("\n");
+          const parsed = JSON.parse(rawData) as unknown;
+
+          if (eventName === "status" && parsed && typeof parsed === "object") {
+            const statusPayload = parsed as Record<string, unknown>;
+            if (typeof statusPayload.message === "string") {
+              onStatus?.({
+                phase:
+                  typeof statusPayload.phase === "string" ? statusPayload.phase : undefined,
+                message: statusPayload.message,
+              });
+            }
+          } else if (eventName === "delta" && parsed && typeof parsed === "object") {
+            const deltaPayload = parsed as Record<string, unknown>;
+            if (typeof deltaPayload.text === "string") {
+              onDelta?.(deltaPayload.text);
+            }
+          } else if (eventName === "turn" && parsed && typeof parsed === "object") {
+            streamedTurn = parsed as AssistantTurn;
+            onTurn?.(streamedTurn);
+          } else if (eventName === "result" && parsed && typeof parsed === "object") {
+            finalResult = parsed as AssistantAskResponse;
+          } else if (eventName === "error" && parsed && typeof parsed === "object") {
+            const errPayload = parsed as Record<string, unknown>;
+            const status = typeof errPayload.status === "number" ? errPayload.status : 500;
+            const detail =
+              typeof errPayload.detail === "string"
+                ? errPayload.detail
+                : "The workspace assistant could not complete this question.";
+            const problemType =
+              typeof errPayload.problem_type === "string" ? errPayload.problem_type : null;
+            throw new ApiError(status, detail, errPayload, problemType);
+          }
+        };
+
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const parts = buffer.split(/\r?\n\r?\n/);
+            buffer = parts.pop() ?? "";
+            for (const frame of parts) {
+              if (frame.trim()) processFrame(frame);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const frame of buffer.split(/\r?\n\r?\n/)) {
+              if (frame.trim()) processFrame(frame);
+            }
+          }
+        } finally {
+          reader.releaseLock();
+        }
+
+        if (finalResult !== null) {
+          return finalResult;
+        }
+        if (streamedTurn !== null) {
+          const turn: AssistantTurn = streamedTurn;
+          const [session, latest] = await Promise.all([
+            getAssistantSession(sessionId),
+            listAssistantTurns(sessionId, { latest: true }),
+          ]);
+          const userTurn =
+            [...latest.items].reverse().find((item) => item.role === "user") ?? {
+              ...turn,
+              id: `${turn.id}-user`,
+              sequence: Math.max(1, turn.sequence - 1),
+              role: "user",
+              status: "completed",
+              content: question,
+              citations: [],
+              model: null,
+              suggested_searches: [],
+              proposed_actions: [],
+            };
+          return {
+            session,
+            user_turn: userTurn,
+            assistant_turn: turn,
+          };
+        }
+        return askWorkspaceAssistant(sessionId, expectedVersion, question, askOptions);
+      },
     );
   } catch (caught) {
+    if (caught instanceof ApiError || caught instanceof NetworkError) {
+      throw caught;
+    }
     if (caught instanceof DOMException && caught.name === "AbortError") {
       throw caught;
     }
@@ -388,135 +517,6 @@ export async function streamWorkspaceAssistant(
       caught,
     );
   }
-
-  if (!response.ok) {
-    let parsed: unknown = null;
-    let detail = `Request failed (${response.status}).`;
-    let problemType: string | null = null;
-    try {
-      parsed = await response.json();
-      if (parsed && typeof parsed === "object") {
-        const record = parsed as Record<string, unknown>;
-        if (typeof record.detail === "string" && record.detail.trim()) {
-          detail = record.detail;
-        }
-        const rawType = record.problem_type ?? record.type;
-        if (typeof rawType === "string" && rawType.trim()) {
-          problemType = rawType.split("/").pop()?.replaceAll("-", "_") ?? rawType;
-        }
-      }
-    } catch {
-      // Non-JSON error body; keep status-based message.
-    }
-    throw new ApiError(response.status, detail, parsed, problemType);
-  }
-
-  if (!response.body) {
-    return askWorkspaceAssistant(sessionId, expectedVersion, question, askOptions);
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let streamedTurn = null as AssistantTurn | null;
-  let finalResult = null as AssistantAskResponse | null;
-
-  const processFrame = (rawFrame: string) => {
-    const lines = rawFrame.split(/\r?\n/);
-    let eventName = "message";
-    const dataLines: string[] = [];
-    for (const line of lines) {
-      if (line.startsWith("event:")) {
-        eventName = line.slice(6).trim();
-      } else if (line.startsWith("data:")) {
-        dataLines.push(line.slice(5).trimStart());
-      }
-    }
-    if (dataLines.length === 0) return;
-    const rawData = dataLines.join("\n");
-    const parsed = JSON.parse(rawData) as unknown;
-
-    if (eventName === "status" && parsed && typeof parsed === "object") {
-      const statusPayload = parsed as Record<string, unknown>;
-      if (typeof statusPayload.message === "string") {
-        onStatus?.({
-          phase: typeof statusPayload.phase === "string" ? statusPayload.phase : undefined,
-          message: statusPayload.message,
-        });
-      }
-    } else if (eventName === "delta" && parsed && typeof parsed === "object") {
-      const deltaPayload = parsed as Record<string, unknown>;
-      if (typeof deltaPayload.text === "string") {
-        onDelta?.(deltaPayload.text);
-      }
-    } else if (eventName === "turn" && parsed && typeof parsed === "object") {
-      streamedTurn = parsed as AssistantTurn;
-      onTurn?.(streamedTurn);
-    } else if (eventName === "result" && parsed && typeof parsed === "object") {
-      finalResult = parsed as AssistantAskResponse;
-    } else if (eventName === "error" && parsed && typeof parsed === "object") {
-      const errPayload = parsed as Record<string, unknown>;
-      const status = typeof errPayload.status === "number" ? errPayload.status : 500;
-      const detail =
-        typeof errPayload.detail === "string"
-          ? errPayload.detail
-          : "The workspace assistant could not complete this question.";
-      const problemType =
-        typeof errPayload.problem_type === "string" ? errPayload.problem_type : null;
-      throw new ApiError(status, detail, errPayload, problemType);
-    }
-  };
-
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n\r?\n/);
-      buffer = parts.pop() ?? "";
-      for (const frame of parts) {
-        if (frame.trim()) processFrame(frame);
-      }
-    }
-    buffer += decoder.decode();
-    if (buffer.trim()) {
-      for (const frame of buffer.split(/\r?\n\r?\n/)) {
-        if (frame.trim()) processFrame(frame);
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  if (finalResult !== null) {
-    return finalResult;
-  }
-  if (streamedTurn !== null) {
-    const turn: AssistantTurn = streamedTurn;
-    const [session, latest] = await Promise.all([
-      getAssistantSession(sessionId),
-      listAssistantTurns(sessionId, { latest: true }),
-    ]);
-    const userTurn =
-      [...latest.items].reverse().find((item) => item.role === "user") ?? {
-        ...turn,
-        id: `${turn.id}-user`,
-        sequence: Math.max(1, turn.sequence - 1),
-        role: "user",
-        status: "completed",
-        content: question,
-        citations: [],
-        model: null,
-        suggested_searches: [],
-        proposed_actions: [],
-      };
-    return {
-      session,
-      user_turn: userTurn,
-      assistant_turn: turn,
-    };
-  }
-  return askWorkspaceAssistant(sessionId, expectedVersion, question, askOptions);
 }
 
 export function listAssistantTurns(

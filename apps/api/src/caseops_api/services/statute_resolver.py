@@ -641,23 +641,105 @@ def parse_section_string(text: str) -> tuple[str, str] | None:
     return None
 
 
-# "Sections 138 and 141", "Sections 9, 34 and 37": further numbers after the first.
-_SECTION_LIST_TAIL_RE = re.compile(
-    r"\s*(,|\band\b|&|\bor\b|/)\s*(?:Sections?\s*|Secs?\.?\s*|Ss?\.\s*)?"
-    r"([0-9]+[A-Za-z]*(?:\([0-9a-z]+\))*)",
-    re.IGNORECASE,
+_SECTION_TAIL_MARKERS = (
+    "sections",
+    "section",
+    "secs.",
+    "secs",
+    "sec.",
+    "sec",
+    "ss.",
+    "s.",
 )
-# An Article list continues only with numbers or "Article"; "Article 21 and
-# Section 482" is two provisions, not Article 482.
-_ARTICLE_LIST_TAIL_RE = re.compile(
-    r"\s*(,|\band\b|&|\bor\b|/)\s*(?:Articles?\s*|Arts?\.\s*)?([0-9]+[A-Za-z]*)\b",
-    re.IGNORECASE,
+_ARTICLE_TAIL_MARKERS = (
+    "articles",
+    "article",
+    "arts.",
+    "art.",
 )
 _PLURAL_MARKER_RE = re.compile(r"^(?:Sections|Ss\.|Articles)", re.IGNORECASE)
 _BASE_SECTION_RE = re.compile(r"[0-9]+[A-Za-z]?")
 # An Act this far after a section marker still names that section's Act
 # ("Section 138 of the Negotiable Instruments Act, 1881").
 _FOLLOWING_ACT_WINDOW = 80
+
+
+def _is_word_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _match_list_tail(
+    text: str, position: int, prefix: str
+) -> tuple[str, str, int] | None:
+    """Linear-time O(N) tail matcher for 'Sections 138 and 141' / 'Articles 14, 19 and 21'."""
+    n = len(text)
+    idx = position
+    while idx < n and text[idx].isspace():
+        idx += 1
+    if idx >= n:
+        return None
+
+    connector = ""
+    if text[idx] in ",&/":
+        connector = text[idx]
+        idx += 1
+    elif (
+        text[idx : idx + 3].lower() == "and"
+        and (idx == 0 or not _is_word_char(text[idx - 1]))
+        and (idx + 3 == n or not _is_word_char(text[idx + 3]))
+    ):
+        connector = text[idx : idx + 3]
+        idx += 3
+    elif (
+        text[idx : idx + 2].lower() == "or"
+        and (idx == 0 or not _is_word_char(text[idx - 1]))
+        and (idx + 2 == n or not _is_word_char(text[idx + 2]))
+    ):
+        connector = text[idx : idx + 2]
+        idx += 2
+    else:
+        return None
+
+    while idx < n and text[idx].isspace():
+        idx += 1
+    if idx >= n:
+        return None
+
+    markers = _ARTICLE_TAIL_MARKERS if prefix == "Article" else _SECTION_TAIL_MARKERS
+    for marker in markers:
+        m_len = len(marker)
+        if text[idx : idx + m_len].lower() == marker:
+            after_m = idx + m_len
+            while after_m < n and text[after_m].isspace():
+                after_m += 1
+            if after_m < n and text[after_m].isascii() and text[after_m].isdigit():
+                idx = after_m
+                break
+
+    if idx >= n or not (text[idx].isascii() and text[idx].isdigit()):
+        return None
+
+    num_start = idx
+    while idx < n and text[idx].isascii() and text[idx].isdigit():
+        idx += 1
+    while idx < n and text[idx].isascii() and text[idx].isalpha():
+        idx += 1
+
+    if prefix == "Article":
+        if idx < n and _is_word_char(text[idx]):
+            return None
+        return connector, text[num_start:idx], idx
+
+    while idx < n and text[idx] == "(":
+        p_idx = idx + 1
+        while p_idx < n and text[p_idx].isascii() and text[p_idx].isalnum():
+            p_idx += 1
+        if p_idx > idx + 1 and p_idx < n and text[p_idx] == ")":
+            idx = p_idx + 1
+        else:
+            break
+
+    return connector, text[num_start:idx], idx
 
 
 def base_section(number: str) -> str:
@@ -693,24 +775,23 @@ def _list_numbers(text: str, match: re.Match[str], prefix: str) -> tuple[list[st
     Section 138, 15 days after the notice ...").
     """
     plural = bool(_PLURAL_MARKER_RE.match(match.group(0)))
-    tails: list[re.Match[str]] = []
+    tails: list[tuple[str, str, int]] = []
     position = match.end()
-    tail_re = _ARTICLE_LIST_TAIL_RE if prefix == "Article" else _SECTION_LIST_TAIL_RE
-    while tail := tail_re.match(text, position):
+    while (tail := _match_list_tail(text, position, prefix)) is not None:
         tails.append(tail)
-        position = tail.end()
-    closes_with_and = any(tail.group(1) not in {",", "/"} for tail in tails)
+        position = tail[2]
+    closes_with_and = any(tail[0] not in {",", "/"} for tail in tails)
     if not plural and not closes_with_and:
         # "Article 14, 19 and 21" is a list; "Section 138, 15 days ..." is not.
         # A slash always is: "u/s 406/420 IPC", "Section 302/34 IPC".
-        kept: list[re.Match[str]] = []
+        kept: list[tuple[str, str, int]] = []
         for tail in tails:
-            if tail.group(1) == ",":
+            if tail[0] == ",":
                 break
             kept.append(tail)
         tails = kept
-    numbers = [f"{prefix} {match.group(1)}"] + [f"{prefix} {tail.group(2)}" for tail in tails]
-    position = tails[-1].end() if tails else match.end()
+    numbers = [f"{prefix} {match.group(1)}"] + [f"{prefix} {tail[1]}" for tail in tails]
+    position = tails[-1][2] if tails else match.end()
     if prefix == "Section":
         numbers = [base_section(number) for number in numbers]
     return numbers, position

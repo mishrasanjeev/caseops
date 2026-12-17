@@ -260,10 +260,6 @@ _DETAILED_SUBSECTION_ACT_AFTER_RE = re.compile(
 # Quoted block patterns (>= 25 chars).
 _CURLY_QUOTE_RE = re.compile(r"“([^”]{25,2500})”")
 _STRAIGHT_QUOTE_RE = re.compile(r'"([^"\r\n]{25,2500}(?:\r?\n(?![ \t]*\r?\n)[^"\r\n]{1,2500})*)"')
-_MD_BLOCKQUOTE_RE = re.compile(r"(?:^[ \t]*>[ \t]?.+(?:\r?\n|$))+", re.MULTILINE)
-_INDENTED_BLOCKQUOTE_RE = re.compile(
-    r"(?<=:)\s*\r?\n((?:[ \t]{4,}\S.+(?:\r?\n|$))+)",
-)
 
 _ELLIPSIS_SPLIT_RE = re.compile(r"(?:\[\s*(?:\.{3,}|…)\s*\]|\.\s*\.\s*\.|\.{3,}|…)")
 
@@ -785,6 +781,84 @@ def _context_excerpt(text_body: str, start: int, end: int, radius: int = 110) ->
 # ---------------------------------------------------------------------------
 
 
+def _scan_blockquote_lines(
+    brief_text: str,
+) -> tuple[list[tuple[int, int, str]], list[tuple[int, int, str]]]:
+    """Linear-time O(N) line scan for Markdown `>` and colon-introduced indented blockquotes."""
+    line_spans: list[tuple[int, int, str]] = []
+    offset = 0
+    for raw_line in brief_text.splitlines(keepends=True):
+        end_offset = offset + len(raw_line)
+        line_spans.append((offset, end_offset, raw_line))
+        offset = end_offset
+
+    md_blocks: list[tuple[int, int, str]] = []
+    idx = 0
+    n_lines = len(line_spans)
+    while idx < n_lines:
+        l_start, l_end, raw_line = line_spans[idx]
+        no_eol = raw_line.rstrip("\r\n")
+        after_ws = no_eol.lstrip(" \t")
+        if after_ws.startswith(">") and len(after_ws) > 1:
+            block_start = l_start
+            block_end = l_end
+            parts: list[str] = []
+            while idx < n_lines:
+                _, cur_end, cur_raw = line_spans[idx]
+                cur_no_eol = cur_raw.rstrip("\r\n")
+                cur_after_ws = cur_no_eol.lstrip(" \t")
+                if not (cur_after_ws.startswith(">") and len(cur_after_ws) > 1):
+                    break
+                inner = cur_after_ws[1:]
+                if inner.startswith((" ", "\t")):
+                    inner = inner[1:]
+                cleaned = inner.strip()
+                if cleaned:
+                    parts.append(cleaned)
+                block_end = cur_end
+                idx += 1
+            body = " ".join(parts).strip().strip('"“”')
+            if len(body) >= 25:
+                md_blocks.append((block_start, block_end, body))
+            continue
+        idx += 1
+
+    indented_blocks: list[tuple[int, int, str]] = []
+    idx = 0
+    last_nonblank_ends_colon = False
+    while idx < n_lines:
+        l_start, l_end, raw_line = line_spans[idx]
+        no_eol = raw_line.rstrip("\r\n")
+        stripped = no_eol.strip(" \t")
+        if not stripped:
+            idx += 1
+            continue
+        indent_width = len(no_eol) - len(no_eol.lstrip(" \t"))
+        if last_nonblank_ends_colon and indent_width >= 4:
+            block_start = l_start
+            block_end = l_end
+            parts = []
+            while idx < n_lines:
+                _, cur_end, cur_raw = line_spans[idx]
+                cur_no_eol = cur_raw.rstrip("\r\n")
+                cur_stripped = cur_no_eol.strip(" \t")
+                cur_indent = len(cur_no_eol) - len(cur_no_eol.lstrip(" \t"))
+                if not cur_stripped or cur_indent < 4:
+                    break
+                parts.append(cur_stripped)
+                block_end = cur_end
+                idx += 1
+            body = " ".join(parts).strip('"“”')
+            if len(body) >= 25:
+                indented_blocks.append((block_start, block_end, body))
+            last_nonblank_ends_colon = parts[-1].endswith(":") if parts else False
+            continue
+        last_nonblank_ends_colon = stripped.endswith(":")
+        idx += 1
+
+    return md_blocks, indented_blocks
+
+
 def _extract_quoted_blocks(brief_text: str) -> list[tuple[int, int, str]]:
     """Return non-overlapping ``(start, end, raw_quote_body)`` for quotes >= 25 chars."""
     found: list[tuple[int, int, str]] = []
@@ -799,21 +873,13 @@ def _extract_quoted_blocks(brief_text: str) -> list[tuple[int, int, str]]:
                 continue
             found.append((s, e, body))
 
-    for m in _MD_BLOCKQUOTE_RE.finditer(brief_text):
-        lines = [re.sub(r"^[ \t]*>[ \t]?", "", ln).strip() for ln in m.group(0).splitlines()]
-        body = " ".join(ln for ln in lines if ln).strip().strip('"“”')
-        if len(body) < 25:
-            continue
-        s, e = m.start(), m.end()
+    md_blocks, indented_blocks = _scan_blockquote_lines(brief_text)
+    for s, e, body in md_blocks:
         if any(not (e <= fs or s >= fe) for fs, fe, _ in found):
             continue
         found.append((s, e, body))
 
-    for m in _INDENTED_BLOCKQUOTE_RE.finditer(brief_text):
-        body = " ".join(ln.strip() for ln in m.group(1).splitlines() if ln.strip()).strip('"“”')
-        if len(body) < 25:
-            continue
-        s, e = m.start(1), m.end(1)
+    for s, e, body in indented_blocks:
         if any(not (e <= fs or s >= fe) for fs, fe, _ in found):
             continue
         found.append((s, e, body))

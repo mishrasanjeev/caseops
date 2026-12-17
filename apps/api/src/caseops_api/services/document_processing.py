@@ -690,7 +690,9 @@ def extract_ephemeral_document(
             try:
                 raw_ocr = _extract_scanned_pdf_text(path)
             except Exception as ocr_exc:  # noqa: BLE001
-                detail = str(ocr_exc).strip() or (str(first_exc).strip() if first_exc else "")
+                detail = redact_provider_error(ocr_exc).strip() or (
+                    redact_provider_error(first_exc).strip() if first_exc else ""
+                )
                 raise ValueError(
                     f"PDF has no extractable text ({detail or 'OCR required'})."
                 ) from ocr_exc

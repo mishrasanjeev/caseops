@@ -2251,15 +2251,11 @@ _NAMED_STATUTE_SECTIONS = (
 
 
 def _asks_about_named_statute_sections(question: str) -> bool:
-    import re
-
     normalized = " ".join(question.casefold().split())
     return re.search(_NAMED_STATUTE_SECTIONS, normalized) is not None
 
 
 def _catalogue_name(value: str) -> str:
-    import re
-
     folded = value.casefold().replace("&", " and ")
     normalized = " ".join(re.sub(r"[^a-z0-9]+", " ", folded).split())
     return normalized.removeprefix("the ")
@@ -2277,8 +2273,6 @@ def _named_catalogue_acts(session: Session, question: str) -> list[Statute]:
     it ("Hindu Marriage Act, 1956") is a different Act. Overlapping matches
     keep the longest name, so "BNSS" never also resolves "BNS".
     """
-
-    import re
 
     text = _catalogue_name(question)
     matches: list[tuple[int, int, Statute]] = []
@@ -2466,8 +2460,6 @@ _WRITE_REQUEST = (
 
 
 def _record_question_kinds(question: str) -> list[str]:
-    import re
-
     from caseops_api.services.workspace_assistant_matter_modules import MODULE_QUESTION_KINDS
 
     normalized = " ".join(question.casefold().split())
@@ -2482,8 +2474,6 @@ def _record_question_kinds(question: str) -> list[str]:
 
 def _record_sentences(text: str) -> list[str]:
     """Split source text into sentences, never inside quoted record data."""
-
-    import re
 
     quoted: list[str] = []
 
@@ -2558,8 +2548,6 @@ def _record_answer(
 
 
 def _asks_for_legal_proposition(question: str) -> bool:
-    import re
-
     normalized = " ".join(question.casefold().split())
     if re.search(_NAMED_STATUTE_SECTIONS, normalized):
         return True
@@ -3261,6 +3249,7 @@ def _public_law_sources_for_question(
     from caseops_api.services.statute_selection import (
         is_selectable_statute_section,
         repealed_edition_caution,
+        repealed_status_note,
         selectable_statute_section_sql,
     )
 
@@ -3278,7 +3267,12 @@ def _public_law_sources_for_question(
     selected_statutes: dict[str, tuple[int, StatuteSection, Statute]] = {}
     keywords = _query_keywords(question)
     practice_keywords = _query_keywords(" ".join(practice_areas))
-    explicit_numbers = {m.casefold() for m in _EXPLICIT_SECTION_RE.findall(question)}
+    raw_explicit_numbers = {m.casefold() for m in _EXPLICIT_SECTION_RE.findall(question)}
+    explicit_numbers = (
+        raw_explicit_numbers
+        | {f"section {num}" for num in raw_explicit_numbers}
+        | {f"article {num}" for num in raw_explicit_numbers}
+    )
     named_acts = _named_catalogue_acts(session, question)
     named_act_ids = {act.id for act in named_acts}
 
@@ -3378,10 +3372,19 @@ def _public_law_sources_for_question(
     for _score, section, statute in ordered_statutes:
         act_name = _act_display_name(statute)
         caution = repealed_edition_caution(section.legal_status)
+        status_note = repealed_status_note(section.legal_status)
+        raw_sec_num = (section.section_number or "").strip()
+        sec_display = (
+            raw_sec_num
+            if raw_sec_num.casefold().startswith(("section ", "article ", "order ", "rule "))
+            else f"Section {raw_sec_num}"
+        )
         sec_title = f" ({section.section_label})" if section.section_label else ""
-        label = f"{act_name} · Section {section.section_number}{sec_title}"
+        label = f"{act_name} · {sec_display}{sec_title}" + (
+            f" ({status_note})" if status_note else ""
+        )
         body = (
-            f"{act_name}, Section {section.section_number}{sec_title}"
+            f"{act_name}, {sec_display}{sec_title}"
             + (f". {caution}" if caution else "")
             + f": {section.section_text or ''}"
         )
@@ -3541,7 +3544,12 @@ def _synthesize_mock_hybrid_response(
 ) -> _AssistantLLMResponse:
     """Deterministic multi-provenance synthesis for the built-in MockLLMProvider."""
     keywords = set(_query_keywords(question))
-    explicit_numbers = {m.casefold() for m in _EXPLICIT_SECTION_RE.findall(question)}
+    raw_explicit_numbers = {m.casefold() for m in _EXPLICIT_SECTION_RE.findall(question)}
+    explicit_numbers = (
+        raw_explicit_numbers
+        | {f"section {num}" for num in raw_explicit_numbers}
+        | {f"article {num}" for num in raw_explicit_numbers}
+    )
 
     def candidate_score(cand: _SourceCandidate) -> int:
         hay = f"{cand.label} {cand.text}".casefold()
