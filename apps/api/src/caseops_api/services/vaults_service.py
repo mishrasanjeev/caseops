@@ -25,11 +25,8 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-import openpyxl
 from docx import Document as DocxDocument
 from fastapi import HTTPException, status
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -3135,6 +3132,10 @@ def export_review_table_xlsx(
     table_id: str,
 ) -> tuple[bytes, str]:
     """Generate a styled 2-sheet openpyxl .xlsx Review Matrix + Citations Audit Ledger."""
+    import openpyxl
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
     matrix = get_vault_review_table_matrix(
         session,
         context=context,

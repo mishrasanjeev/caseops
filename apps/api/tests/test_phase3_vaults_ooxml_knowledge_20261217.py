@@ -335,6 +335,14 @@ def test_120k_char_spa_middle_clause_extraction_at_65k_and_xlsx_export(client: T
     table_id = matrix["table"]["id"]
     assert matrix["summary_stats"]["total_char_indexed"] >= 122_000
 
+    # Exercise explicit POST /api/vaults/{vault_id}/review-tables/{table_id}/run re-extraction
+    rerun_resp = client.post(
+        f"/api/vaults/{vault_id}/review-tables/{table_id}/run",
+        headers=_headers(token),
+    )
+    assert rerun_resp.status_code == 200, rerun_resp.text
+    matrix = rerun_resp.json()
+
     cells_by_col = {c["column_key"]: c for c in matrix["cells"]}
 
     # Verify char-65,000 clauses were extracted with exact verbatim quotes & deep page numbers!

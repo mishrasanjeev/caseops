@@ -20,14 +20,13 @@ import hmac
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.sql import Select
-from sqlalchemy.sql.elements import ColumnElement
 
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
@@ -80,7 +79,9 @@ from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_operational_guard import matter_is_operational
 from caseops_api.services.record_access_policy import (
     _grant_subject_filter,
+    _has_owner_proof_wall_table,
     _is_owner,
+    _owner_proof_walled_matter_ids_subquery,
     _team_scoping_enabled,
     _wall_subject_filter,
 )
@@ -88,51 +89,12 @@ from caseops_api.services.record_access_policy import (
     visible_ip_dockets_filter as visible_ip_dockets_filter,
 )
 from caseops_api.services.record_access_policy import (
+    visible_matters_filter as visible_matters_filter,
+)
+from caseops_api.services.record_access_policy import (
     walled_access_manager_target_ids as walled_access_manager_target_ids,
 )
 from caseops_api.services.session_context import SessionContext
-
-
-def _owner_proof_walled_matter_ids_subquery(
-    *,
-    company_id: str,
-    membership_id: str,
-    now: datetime | ColumnElement[datetime],
-) -> Select[tuple[str]]:
-    """Return Matter IDs screened by an active dual-custodian Owner-Proof wall."""
-    active_team_ids = (
-        select(TeamMembership.team_id)
-        .join(Team, Team.id == TeamMembership.team_id)
-        .where(
-            TeamMembership.membership_id == membership_id,
-            Team.is_active.is_(True),
-        )
-    )
-    return (
-        select(EthicalWall.matter_id)
-        .join(
-            EthicalWallCustodianPolicy,
-            and_(
-                EthicalWallCustodianPolicy.ethical_wall_id == EthicalWall.id,
-                EthicalWallCustodianPolicy.company_id == company_id,
-            ),
-        )
-        .where(
-            EthicalWall.company_id == company_id,
-            EthicalWall.matter_id.is_not(None),
-            or_(
-                EthicalWall.excluded_membership_id == membership_id,
-                EthicalWall.excluded_team_id.in_(active_team_ids),
-            ),
-            _record_access_policy._active_wall_window(now),
-            EthicalWallCustodianPolicy.approval_status == "active",
-            EthicalWallCustodianPolicy.enforce_on_owners.is_(True),
-            EthicalWallCustodianPolicy.primary_custodian_membership_id.is_not(None),
-            EthicalWallCustodianPolicy.secondary_custodian_membership_id.is_not(None),
-            EthicalWallCustodianPolicy.primary_custodian_membership_id
-            != EthicalWallCustodianPolicy.secondary_custodian_membership_id,
-        )
-    )
 
 
 def _is_owner_walled_by_dual_custodian(
@@ -143,6 +105,8 @@ def _is_owner_walled_by_dual_custodian(
     membership_id: str,
     now: datetime | None = None,
 ) -> bool:
+    if not _has_owner_proof_wall_table(session):
+        return False
     effective_now = now if now is not None else datetime.now(UTC)
     subq = _owner_proof_walled_matter_ids_subquery(
         company_id=company_id,
@@ -150,33 +114,6 @@ def _is_owner_walled_by_dual_custodian(
         now=effective_now,
     ).where(EthicalWall.matter_id == matter_id)
     return session.scalar(subq.limit(1)) is not None
-
-
-def visible_matters_filter(
-    session: Session,
-    *,
-    context: SessionContext,
-    statement_time: ColumnElement[datetime] | None = None,
-) -> Any:
-    """Restrict a Matter query to visible records, enforcing Owner-Proof walls."""
-    base_filter = _record_access_policy.visible_matters_filter(
-        session,
-        context=context,
-        statement_time=statement_time,
-    )
-    if not _is_owner(context):
-        return base_filter
-    now = statement_time if statement_time is not None else datetime.now(UTC)
-    return and_(
-        base_filter,
-        ~Matter.id.in_(
-            _owner_proof_walled_matter_ids_subquery(
-                company_id=context.company.id,
-                membership_id=context.membership.id,
-                now=now,
-            )
-        ),
-    )
 
 
 def _propagate_private_access_change(
@@ -3376,7 +3313,7 @@ def list_matter_ethical_wall_directory(
                 )
             )
         )
-        if wall_ids
+        if wall_ids and _has_owner_proof_wall_table(session)
         else set()
     )
     records: list[MatterEthicalWallDirectoryRecord] = []

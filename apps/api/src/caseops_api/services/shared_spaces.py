@@ -70,6 +70,7 @@ from caseops_api.services.matter_access import (
     effective_matter_access_level,
     visible_matters_filter,
 )
+from caseops_api.services.record_access_policy import visible_clients_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_today
 
@@ -423,6 +424,7 @@ def _hydrate_space_lookups(
             select(Client.id, Client.name).where(
                 Client.company_id == context.company.id,
                 Client.id.in_(client_ids),
+                visible_clients_filter(session, context=context),
             )
         ).all():
             client_names[str(cid)] = str(cname)
@@ -545,6 +547,7 @@ def create_shared_space(
             select(Client.id).where(
                 Client.id == payload.client_id,
                 Client.company_id == context.company.id,
+                visible_clients_filter(session, context=context),
             )
         )
         if client_row is None:

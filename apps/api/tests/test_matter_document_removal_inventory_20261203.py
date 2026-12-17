@@ -169,6 +169,8 @@ _HISTORY_ROUTES = {
     "/api/matters/{matter_id}/audit-events",
     "/api/matters/{matter_id}/audit-events/export",
     "/api/admin/audit/export",
+    # Enterprise SIEM audit-event stream preview exports the immutable audit trail.
+    "/api/enterprise-security/siem/preview",
 }
 # Routes taking a document id that answer for a deleted one, and why.
 _DELETED_DOCUMENT_ROUTES = {

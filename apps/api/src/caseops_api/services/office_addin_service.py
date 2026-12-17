@@ -1360,7 +1360,6 @@ def outlook_file_email_to_matter(
     comm = Communication(
         company_id=context.company.id,
         matter_id=matter.id,
-        client_id=None,
         direction=CommunicationDirection.INBOUND,
         channel="email",
         subject=subject.strip()[:400],

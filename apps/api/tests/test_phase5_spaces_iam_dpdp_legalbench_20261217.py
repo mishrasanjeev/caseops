@@ -491,13 +491,20 @@ def test_saml_metadata_xxe_blocking_domain_check_and_scim_instant_offboarding(
     assert prov_resp.json()["active"] is True
     assert prov_resp.json()["role"] == "partner"
 
-    # Filter user via SCIM 2.0 GET /Users
+    # Filter user via SCIM 2.0 GET /Users and list SCIM 2.0 GET /Groups
     filter_resp = client.get(
         '/api/enterprise-security/scim/v2/Users?filter=userName eq "scim.counsel@asterlegal.in"',
         headers=scim_headers,
     )
     assert filter_resp.status_code == 200
     assert filter_resp.json()["totalResults"] == 1
+
+    groups_resp = client.get(
+        "/api/enterprise-security/scim/v2/Groups",
+        headers=scim_headers,
+    )
+    assert groups_resp.status_code == 200, groups_resp.text
+    assert "Resources" in groups_resp.json()
 
     # Instant Offboarding via SCIM PATCH active=False
     offboard_resp = client.patch(
@@ -594,6 +601,13 @@ def test_dual_custodian_owner_proof_ethical_wall_screens_owner_and_blocks_self_c
     assert cosign_resp.status_code == 200, cosign_resp.text
     assert cosign_resp.json()["approval_status"] == "active"
     assert cosign_resp.json()["enforce_on_owners"] is True
+
+    policies_list_resp = client.get(
+        "/api/enterprise-security/ethical-walls/owner-proof",
+        headers=auth_headers(admin1_token),
+    )
+    assert policies_list_resp.status_code == 200, policies_list_resp.text
+    assert any(p["ethical_wall_id"] == wall_id for p in policies_list_resp.json()["policies"])
 
     # NOW Owner is strictly screened from both list (visible_matters_filter) and detail!
     owner_list = client.get("/api/matters/", headers=auth_headers(owner_token))

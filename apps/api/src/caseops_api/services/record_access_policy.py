@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from contextlib import suppress
 from datetime import UTC, datetime
 from itertools import islice
 from typing import Any
+from weakref import WeakKeyDictionary
 
-from sqlalchemy import DateTime, and_, exists, or_, select, tuple_
+from sqlalchemy import DateTime, Select, and_, exists, or_, select, tuple_
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -15,6 +18,7 @@ from caseops_api.db.models import (
     Company,
     CompanyMembership,
     EthicalWall,
+    EthicalWallCustodianPolicy,
     IpDocketRecord,
     Matter,
     MatterAccessGrant,
@@ -96,6 +100,67 @@ def _wall_subject_filter(membership_id: Any) -> Any:
     )
 
 
+_OWNER_PROOF_TABLE_READY: WeakKeyDictionary[Any, bool] = WeakKeyDictionary()
+
+
+def _has_owner_proof_wall_table(session: Session | None) -> bool:
+    """Return True when ``ethical_wall_custodian_policies`` exists on ``session``'s bind.
+
+    Historical pre-20261217_0002 migration tests exercise live API routes against an
+    earlier Alembic revision before upgrading to head; returning False there preserves
+    historical owner visibility without failing on the not-yet-created table.
+    """
+    if session is None:
+        return True
+    try:
+        bind = session.get_bind()
+    except Exception:
+        return True
+    engine = getattr(bind, "engine", bind)
+    with suppress(TypeError):
+        if engine in _OWNER_PROOF_TABLE_READY:
+            return True
+    try:
+        present = bool(sa_inspect(bind).has_table("ethical_wall_custodian_policies"))
+    except Exception:
+        return True
+    if present:
+        with suppress(TypeError):
+            _OWNER_PROOF_TABLE_READY[engine] = True
+    return present
+
+
+def _owner_proof_walled_matter_ids_subquery(
+    *,
+    company_id: str,
+    membership_id: str,
+    now: datetime | ColumnElement[datetime],
+) -> Select[tuple[str]]:
+    """Return Matter IDs screened by an active dual-custodian Owner-Proof wall."""
+    return (
+        select(EthicalWall.matter_id)
+        .join(
+            EthicalWallCustodianPolicy,
+            and_(
+                EthicalWallCustodianPolicy.ethical_wall_id == EthicalWall.id,
+                EthicalWallCustodianPolicy.company_id == company_id,
+            ),
+        )
+        .where(
+            EthicalWall.company_id == company_id,
+            EthicalWall.matter_id.is_not(None),
+            _wall_subject_filter(membership_id),
+            _active_wall_window(now),
+            EthicalWallCustodianPolicy.approval_status == "active",
+            EthicalWallCustodianPolicy.enforce_on_owners.is_(True),
+            EthicalWallCustodianPolicy.primary_custodian_membership_id.is_not(None),
+            EthicalWallCustodianPolicy.secondary_custodian_membership_id.is_not(None),
+            EthicalWallCustodianPolicy.primary_custodian_membership_id
+            != EthicalWallCustodianPolicy.secondary_custodian_membership_id,
+        )
+    )
+
+
 
 def visible_matters_filter(
     session: Session,
@@ -124,7 +189,16 @@ def visible_matters_filter(
     ):
         raise TypeError("Matter policy statement time must be a typed DateTime expression.")
     if _is_owner(context):
-        return and_(True)
+        if not _has_owner_proof_wall_table(session):
+            return and_(True)
+        owner_now = statement_time if statement_time is not None else datetime.now(UTC)
+        return ~Matter.id.in_(
+            _owner_proof_walled_matter_ids_subquery(
+                company_id=context.company.id,
+                membership_id=context.membership.id,
+                now=owner_now,
+            )
+        )
 
     return _matter_visibility_predicate(
         membership_id=context.membership.id,
