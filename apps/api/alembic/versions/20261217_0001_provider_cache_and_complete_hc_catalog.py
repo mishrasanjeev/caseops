@@ -26,6 +26,7 @@ import uuid
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
+
 from alembic import op
 
 revision = "20261217_0001"
@@ -190,12 +191,14 @@ def upgrade() -> None:
                 name="uq_external_provider_cache_key",
             ),
         )
+        # MIGRATION-LOCK-RISK: acknowledged: new empty external_provider_cache table (0 rows)
         op.create_index(
             "ix_external_provider_cache_provider_ref",
             "external_provider_cache",
             ["provider", "resource_kind", "canonical_ref"],
             unique=False,
         )
+        # MIGRATION-LOCK-RISK: acknowledged: new empty external_provider_cache table (0 rows)
         op.create_index(
             "ix_external_provider_cache_provider_expires",
             "external_provider_cache",
