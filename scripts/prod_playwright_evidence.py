@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 913, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 896, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 916, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 899, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -524,6 +524,16 @@ AISHWARYA_DEC16_DESKTOP_CASES = (
     (AISHWARYA_DEC16_FILE,
      "Draft body multi-entity synchronization across templates and revisions with mobile responsiveness"),
 )
+# Aishwarya Bug List (17 Dec 2026): BUG-01..BUG-08 across Research, Employees, Custom Roles, IP Portfolio, Conflict Check.
+AISHWARYA_DEC17_FILE = "aishwarya-2026-12-17-bugs.spec.ts"
+AISHWARYA_DEC17_DESKTOP_CASES = (
+    (AISHWARYA_DEC17_FILE,
+     "Find Authorities Indic OCR quality notices, number-only partial case-number classification, and High Court caption resolution"),
+    (AISHWARYA_DEC17_FILE,
+     "Employee directory Add, Edit, and CSV/XLSX bulk import field-wise validation with Custom Roles parity"),
+    (AISHWARYA_DEC17_FILE,
+     "Trademark Portfolio search clear reset, Matter Conflict Check five-record hidden scrollbar, and Smart Sentence case consistency on desktop and mobile"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -927,6 +937,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC15_DESKTOP_CASES),
     # Aishwarya Bug List Dec16.
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC16_DESKTOP_CASES),
+    # Aishwarya Bug List Dec17.
+    *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC17_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

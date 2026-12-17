@@ -237,4 +237,64 @@ describe("ConflictCheckCard historical evidence", () => {
     expect(screen.queryByTestId("conflict-hidden-match")).toBeNull();
     expect(screen.queryByTestId("conflict-review-hidden-match")).toBeNull();
   });
+
+  it("BUG-07: wraps more than 5 conflict candidates in an independent hidden-scrollbar scroll region", async () => {
+    const manyCandidates = Array.from({ length: 8 }, (_, idx) => ({
+      kind: (idx % 2 === 0 ? "client" : "matter") as "client" | "matter",
+      id: `cand-${idx + 1}`,
+      name: `Conflict Candidate ${idx + 1}`,
+      overlap_reason: `Overlap reason for candidate ${idx + 1}`,
+      similarity: Math.max(0.5, 1 - idx * 0.05),
+    }));
+
+    renderCheck(
+      checkRecord({
+        status: "pending",
+        resolved_by_membership_id: null,
+        resolved_at: null,
+        candidates: manyCandidates,
+      }),
+    );
+
+    const scrollBox = await screen.findByTestId("conflict-candidates-scroll");
+    expect(scrollBox).toHaveAttribute("role", "region");
+    expect(scrollBox).toHaveAttribute("aria-label", "Conflict check matches");
+    expect(scrollBox).toHaveAttribute("tabindex", "0");
+    expect(scrollBox).toHaveAttribute("data-overflow", "true");
+    expect(scrollBox).toHaveAttribute("data-total-candidates", "8");
+    expect(scrollBox).toHaveClass(
+      "max-h-[21rem]",
+      "overflow-y-auto",
+      "overscroll-contain",
+      "scrollbar-none",
+    );
+    expect(screen.getAllByTestId("conflict-candidate-item")).toHaveLength(8);
+    expect(screen.getByTestId("conflict-candidates-overflow-hint")).toHaveTextContent(
+      /Showing first 5 of 8 matches/i,
+    );
+  });
+
+  it("BUG-07: does not apply overflow scroll cap when 5 or fewer conflict candidates exist", async () => {
+    const fiveCandidates = Array.from({ length: 5 }, (_, idx) => ({
+      kind: "client" as const,
+      id: `small-${idx + 1}`,
+      name: `Small Candidate ${idx + 1}`,
+      overlap_reason: "Name overlap",
+      similarity: 0.9,
+    }));
+
+    renderCheck(
+      checkRecord({
+        status: "pending",
+        resolved_by_membership_id: null,
+        resolved_at: null,
+        candidates: fiveCandidates,
+      }),
+    );
+
+    const scrollBox = await screen.findByTestId("conflict-candidates-scroll");
+    expect(scrollBox).toHaveAttribute("data-overflow", "false");
+    expect(scrollBox).not.toHaveClass("overflow-y-auto");
+    expect(screen.queryByTestId("conflict-candidates-overflow-hint")).toBeNull();
+  });
 });

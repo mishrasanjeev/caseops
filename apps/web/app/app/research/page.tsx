@@ -1578,8 +1578,9 @@ function researchOutcomeCopy(
   };
 }
 
-// BUG-01 (2026-12-16): Indic/Devanagari structural OCR corruption and legacy
-// PDF ToUnicode font-swap signatures (mirrors backend retrieval.py).
+// BUG-01 (2026-12-16 / 2026-12-17): Indic/Devanagari structural OCR corruption,
+// Vedic tone noise, SUVAS Tesseract English-bleed, and legacy PDF ToUnicode
+// font-swap signatures (mirrors backend retrieval.py).
 const INDIC_EMBEDDED_ASCII_ARTIFACT_RE =
   /(?:[\u0900-\u097F\u0A80-\u0AFF][A-Za-z0-9&~^@#$%*=<>|\\][\u0900-\u097F\u0A80-\u0AFF])|(?:[\u0900-\u097F\u0A80-\u0AFF]{2,}[&~^@#$%*=<>|\\])/;
 const INDIC_LEADING_MATRA_RE =
@@ -1587,8 +1588,109 @@ const INDIC_LEADING_MATRA_RE =
 const DEVANAGARI_HALANT_MATRA_RE = /\u094D[\u093E-\u094C\u094E\u094F]/;
 const DEVANAGARI_DOUBLE_MATRA_RE =
   /(?:[\u093F-\u094C][\u093E-\u094C])|(?:\u093E[\u093E-\u0944\u0946\u0949-\u094C])/;
+const DEVANAGARI_VEDIC_TONE_RE = /[\u0951\u0952]/;
 const DEVANAGARI_LEGACY_FONT_CORRUPTION_RE =
-  /(?:लदवाणी|न्यायलनणणय|लनणणय|अधिधनयम|धलिखलिखित|परकामय|अपीिकताण|लवकासक|लनमाणण|प्रलतवादी|प्रलहृया|लवरुद्ध|के\s+िे[िल]|ठरिवात|नयायालय|आलण|अपीि|न्यायािय|लियाणदी|संदभाणत|कायणपद्धती|लवलशष्ट|लविंबाने|लवभागीय|बाजूिा|मािकाने|शाक\s+बाचाबाची|बनमाम|हररयमाणमा|रमाज्य|आपरमाधधिक|इंजीमे|ायिनणय|जस्पी5|स्थानि[5&]|जाषामभा|जनुवाध्ति)/;
+  /(?:लदवाणी|न्यायलनणणय|लनणणय|अधिधनयम|धलिखलिखित|परकामय|अपीिकताण|लवकासक|लनमाणण|प्रलतवादी|प्रलहृया|लवरुद्ध|के\s+िे[िल]|ठरिवात|नयायालय|आलण|अपीि|न्यायािय|लियाणदी|संदभाणत|कायणपद्धती|लवलशष्ट|लविंबाने|लवभागीय|बाजूिा|मािकाने|शाक\s+बाचाबाची|बनमाम|हररयमाणमा|रमाज्य|आपरमाधधिक|इंजीमे|ायिनणय|जस्पी5|स्थानि[5&]|जाषामभा|जनुवाध्ति|थाषा|अचुवादित|निर्बिधत|उद्मूत|अधिकाय्य|आढकले|आढबलले|फेटाछ|नन्\u200d्यायाधीश|न्\u200dन्यायाल|आशक्षेप|कायश्यांतर्गत|अपीलकल्य|बेकादेशीर|नह्हते|प्रयत्र|स्वातंत्रयासह|विचाराह\s+बाब|न्यायाल्याने|यूल\s+संस्करण)/;
+const DEVANAGARI_ASCII_ALLOWLIST = new Set([
+  "act", "adv", "air", "am", "anr", "app", "apr", "arb", "art", "arts", "atm",
+  "auda", "aug", "bhel", "bns", "bnss", "bsa", "ca", "cat", "cbi", "cctv",
+  "cestat", "cgst", "cid", "cit", "civ", "cj", "cji", "cma", "cmp", "cnr",
+  "co", "code", "corp", "cpc", "cr", "cra", "crl", "crpc", "cs", "cw",
+  "dda", "dec", "dna", "dr", "drat", "drt", "dt", "dw", "ed", "eg", "emi",
+  "etc", "eu", "ex", "feb", "fir", "fri", "gd", "govt", "gpa", "gps", "gst",
+  "hc", "hdfc", "http", "https", "huda", "ia", "ibc", "ibid", "icici", "id",
+  "ie", "iea", "igst", "ii", "iii", "inc", "infra", "insc", "ipc", "it",
+  "itat", "iv", "ix", "jan", "jj", "jr", "jul", "jun", "lic", "llp", "lpa",
+  "ltd", "ma", "manu", "mar", "may", "mcd", "mcoca", "misc", "mlc", "mon",
+  "mou", "mr", "mrs", "ms", "ncb", "nclat", "nclt", "nct", "ndps", "ngt",
+  "nhrc", "ni", "nia", "no", "noc", "noida", "nos", "nov", "oct", "order",
+  "ors", "os", "osa", "otp", "page", "pan", "para", "paras", "part", "pdf",
+  "per", "pin", "pm", "pmla", "poa", "pocso", "psu", "pvt", "pw", "pwd",
+  "rbi", "rd", "rfa", "rs", "rsa", "rule", "sat", "sbi", "sc", "scc", "scr",
+  "sebi", "sec", "secs", "section", "sep", "sept", "sgst", "sh", "slp", "sms",
+  "smt", "spa", "spl", "sr", "st", "sun", "supp", "supra", "tada", "tan",
+  "tds", "thu", "tue", "uapa", "uk", "un", "uoi", "url", "us", "vs", "vi",
+  "vii", "viii", "viz", "vol", "wed", "wp", "wpc", "xi", "xii", "xiii", "xiv",
+  "xv", "xx", "and", "for", "in", "of", "on", "or", "the", "to", "by", "at",
+  "from", "with",
+]);
+
+function hasDevanagariEnglishOcrBleed(text: string): boolean {
+  const devCount = (text.match(/[\u0900-\u097F]/g) ?? []).length;
+  if (devCount < 20) return false;
+  const totalLetters = (text.match(/[\p{L}\p{M}]/gu) ?? []).length;
+  if (totalLetters === 0 || devCount / totalLetters < 0.55) return false;
+
+  const rawTokens = text.split(/\s+/).filter(Boolean);
+  const stripEdge = (tok: string) =>
+    tok.replace(/^[.,;:()[\]{}"'`“”‘’—–\-|।॥]+|[.,;:()[\]{}"'`“”‘’—–\-|।॥]+$/g, "");
+  const isPureAsciiAlpha = (tok: string) => /^[A-Za-z]+$/.test(tok);
+  const isDev = (tok: string) => /[\u0900-\u097F]/.test(tok);
+
+  let idx = 0;
+  while (idx < rawTokens.length) {
+    const raw = rawTokens[idx];
+    if (raw.startsWith("(") && raw.endsWith(")")) {
+      idx += 1;
+      continue;
+    }
+    const stripped = stripEdge(raw);
+    if (!isPureAsciiAlpha(stripped)) {
+      idx += 1;
+      continue;
+    }
+    let runEnd = idx;
+    const runTokens: string[] = [];
+    const runRaws: string[] = [];
+    while (runEnd < rawTokens.length) {
+      const candRaw = rawTokens[runEnd];
+      const cand = stripEdge(candRaw);
+      if (isPureAsciiAlpha(cand)) {
+        runTokens.push(cand);
+        runRaws.push(candRaw);
+        runEnd += 1;
+      } else {
+        break;
+      }
+    }
+    const prevTok = idx > 0 ? rawTokens[idx - 1] : "";
+    const nextTok = runEnd < rawTokens.length ? rawTokens[runEnd] : "";
+    const lastRaw = runRaws[runRaws.length - 1] ?? "";
+    const nextIsDevOrEnd =
+      isDev(nextTok) ||
+      /^[०-९\d]/.test(nextTok) ||
+      nextTok === "|" ||
+      nextTok === "।" ||
+      nextTok === "॥" ||
+      /[\]|।॥’']$/.test(lastRaw);
+
+    if (isDev(prevTok) && nextIsDevOrEnd && runTokens.length >= 1 && runTokens.length <= 3) {
+      const lowerSet = new Set(runTokens.map((t) => t.toLowerCase()));
+      const isParenPhrase =
+        (runRaws[0] ?? "").startsWith("(") && lastRaw.endsWith(")");
+      const hasLegalRunWord = [
+        "v", "vs", "versus", "act", "ltd", "pvt", "court", "state", "india",
+      ].some((w) => lowerSet.has(w));
+      if (!isParenPhrase && !hasLegalRunWord) {
+        const suspicious = runTokens.some((tok) => {
+          const lower = tok.toLowerCase();
+          if (DEVANAGARI_ASCII_ALLOWLIST.has(lower) || tok.length === 1) {
+            return false;
+          }
+          if (/^[a-z]{2,8}$/.test(tok)) return true;
+          if (/^[A-Z][a-z]{1,2}$/.test(tok)) return true;
+          if (runTokens.length <= 3 && tok.length <= 4 && /^[A-Z]+$/.test(tok)) {
+            return true;
+          }
+          return /[a-z][A-Z]|[A-Z][a-z][A-Z]/.test(tok);
+        });
+        if (suspicious) return true;
+      }
+    }
+    idx = runEnd;
+  }
+  return false;
+}
 
 /**
  * BUG-021 (Ram 2026-04-26) + BUG-026 (Ram 2026-04-27 reopen): detect
@@ -1610,10 +1712,11 @@ const DEVANAGARI_LEGACY_FONT_CORRUPTION_RE =
  */
 export function isGarbledSnippet(text: string | null | undefined): boolean {
   if (!text) return false;
-  // BUG-03 (2026-12-15) + BUG-01 (2026-12-16): PDF glyph-encoding `(cid:N)`
-  // tokens, stray ASCII/digits/symbols inside Indic words, impossible matra
-  // or halant sequences, and legacy Devanagari ToUnicode font-swap glyphs
-  // are unambiguous encoding corruption even in short titles or snippets.
+  // BUG-03 (2026-12-15) + BUG-01 (2026-12-16 / 2026-12-17): PDF glyph-encoding
+  // `(cid:N)` tokens, stray ASCII/digits/symbols inside Indic words, impossible
+  // matra/halant sequences, Vedic accent OCR noise, SUVAS English-in-Devanagari
+  // bleed, and legacy Devanagari ToUnicode font-swap glyphs are unambiguous
+  // encoding corruption even in short titles or snippets.
   if (/\(cid:\s*\d+\)/i.test(text)) return true;
   if (INDIC_EMBEDDED_ASCII_ARTIFACT_RE.test(text)) return true;
   const normalized = text.normalize("NFC");
@@ -1621,7 +1724,9 @@ export function isGarbledSnippet(text: string | null | undefined): boolean {
     INDIC_LEADING_MATRA_RE.test(normalized) ||
     DEVANAGARI_HALANT_MATRA_RE.test(normalized) ||
     DEVANAGARI_DOUBLE_MATRA_RE.test(normalized) ||
-    DEVANAGARI_LEGACY_FONT_CORRUPTION_RE.test(normalized)
+    DEVANAGARI_VEDIC_TONE_RE.test(normalized) ||
+    DEVANAGARI_LEGACY_FONT_CORRUPTION_RE.test(normalized) ||
+    hasDevanagariEnglishOcrBleed(normalized)
   ) {
     return true;
   }

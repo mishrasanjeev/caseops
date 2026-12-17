@@ -6,6 +6,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from caseops_api.schemas.companies import AssignableRoleLiteral, MembershipRoleLiteral
+from caseops_api.services.field_validation import (
+    validate_employee_code,
+    validate_person_or_org_name,
+    validate_phone,
+)
 
 EmploymentStatusLiteral = Literal["invited", "active", "inactive", "offboarding"]
 EmployeeImportJobStatusLiteral = Literal[
@@ -197,6 +202,54 @@ class EmployeeCreateRequest(BaseModel):
         cleaned = value.strip()
         return cleaned or None
 
+    @field_validator("full_name")
+    @classmethod
+    def _validate_full_name(cls, value: str) -> str:
+        validated = validate_person_or_org_name(
+            value,
+            field_label="Employee name",
+            required=True,
+            min_length=2,
+            max_length=255,
+            min_letters=2,
+        )
+        assert validated is not None
+        return validated
+
+    @field_validator("department")
+    @classmethod
+    def _validate_department(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value,
+            field_label="Department",
+            required=False,
+            min_length=2,
+            max_length=160,
+            min_letters=2,
+        )
+
+    @field_validator("designation")
+    @classmethod
+    def _validate_designation(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value,
+            field_label="Designation",
+            required=False,
+            min_length=2,
+            max_length=160,
+            min_letters=2,
+        )
+
+    @field_validator("mobile")
+    @classmethod
+    def _validate_mobile(cls, value: str | None) -> str | None:
+        return validate_phone(value, field_label="Mobile", required=False)
+
+    @field_validator("employee_code")
+    @classmethod
+    def _validate_employee_code(cls, value: str | None) -> str | None:
+        return validate_employee_code(value, field_label="Employee code")
+
 
 class EmployeeUpdateRequest(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=255)
@@ -210,7 +263,6 @@ class EmployeeUpdateRequest(BaseModel):
     employment_status: EmploymentStatusLiteral | None = None
 
     @field_validator(
-        "full_name",
         "mobile",
         "designation",
         "department",
@@ -219,12 +271,72 @@ class EmployeeUpdateRequest(BaseModel):
         mode="before",
     )
     @classmethod
-    def _clean_strings(cls, value: str | None) -> str | None:
+    def _clean_optional_strings(cls, value: str | None) -> str | None:
         if value is None:
             return None
         if not isinstance(value, str):
             return value
         return _blank_to_none(value)
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def _clean_full_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Employee name is required.")
+        return cleaned
+
+    @field_validator("full_name")
+    @classmethod
+    def _validate_full_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_person_or_org_name(
+            value,
+            field_label="Employee name",
+            required=True,
+            min_length=2,
+            max_length=255,
+            min_letters=2,
+        )
+
+    @field_validator("department")
+    @classmethod
+    def _validate_department(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value,
+            field_label="Department",
+            required=False,
+            min_length=2,
+            max_length=160,
+            min_letters=2,
+        )
+
+    @field_validator("designation")
+    @classmethod
+    def _validate_designation(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value,
+            field_label="Designation",
+            required=False,
+            min_length=2,
+            max_length=160,
+            min_letters=2,
+        )
+
+    @field_validator("mobile")
+    @classmethod
+    def _validate_mobile(cls, value: str | None) -> str | None:
+        return validate_phone(value, field_label="Mobile", required=False)
+
+    @field_validator("employee_code")
+    @classmethod
+    def _validate_employee_code(cls, value: str | None) -> str | None:
+        return validate_employee_code(value, field_label="Employee code")
 
 
 class EmployeeDirectoryFilters(BaseModel):

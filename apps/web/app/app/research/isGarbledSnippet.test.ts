@@ -147,4 +147,24 @@ describe("isGarbledSnippet", () => {
       expect(isGarbledSnippet(sample), sample).toBe(false);
     }
   });
+
+  test("BUG-01 (17 Dec 2026): flags Marathi/Hindi SUVAS English OCR bleed and Vedic tone marks while preserving clean bilingual prose", () => {
+    const prodCorrupted = [
+      "अपीलकर्ता आशक्षेप घेतो की फेटाछ\u0952ला आदेश बेकादेशीर होता. Wl HM van आणि HSC MUR नोंदी आढळल्या.",
+      "निर्णय दिनांक १९८ मार्च २०२४ रोजी अधिकाय्यावर व अधिकाय्यांच्या कृतीबाबत आढकले.",
+      "यह क्षेत्रीय थाषा में अचुवादित निर्णय है जिसमें निर्बिधत तथा अग्रेजी पाठ है। Ura और We तथा Ao मिले।",
+      "उच्चतम न्यायालय का अंतिम निर्णय fest तथा quis और Re तथा Va एवं feet और weer के साथ पारित हुआ।",
+    ];
+    for (const sample of prodCorrupted) {
+      expect(isGarbledSnippet(sample), sample).toBe(true);
+    }
+
+    const cleanBilingual = [
+      "भारतीय दंड संहिता की धारा 302 एवं CrPC की धारा 439 के अंतर्गत FIR क्रमांक 145/2024 पर आदेश पारित किया।",
+      "संविधान के अनुच्छेद 21 के तहत Personal Liberty पर Supreme Court (2024) 3 SCC 1014 का संदर्भ दिया गया।",
+    ];
+    for (const sample of cleanBilingual) {
+      expect(isGarbledSnippet(sample), sample).toBe(false);
+    }
+  });
 });
