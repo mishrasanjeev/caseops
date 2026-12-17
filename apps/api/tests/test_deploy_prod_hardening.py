@@ -2707,6 +2707,11 @@ def _run_deploy_with_fakes(
     native_link_config: str | None = None,
     native_secret_state: str = "ENABLED",
     sarvam_secret_state: str = "ENABLED",
+    probe_vertex_drafting: str | None = None,
+    vertex_probe_mode: str = "ok",
+    run_missing_hc_ingest: str | None = None,
+    voyage_secret_state: str = "ENABLED",
+    sql_disk_gb: str = "200",
 ) -> subprocess.CompletedProcess[str]:
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
@@ -2856,6 +2861,25 @@ if [[ "$*" == "secrets versions describe latest --secret caseops-sarvam-api-key 
 fi
 if [[ "$*" == "secrets versions describe latest --secret caseops-native-signing-secret "* ]]; then
   printf '%s\n' "${FAKE_NATIVE_SECRET_STATE}"
+  exit 0
+fi
+if [[ "$*" == "secrets versions describe latest --secret caseops-voyage-api-key "* ]]; then
+  printf '%s\n' "${FAKE_VOYAGE_SECRET_STATE}"
+  exit 0
+fi
+if [[ "$*" == "sql instances describe caseops-db "* && "$*" == *"settings.dataDiskSizeGb"* ]]; then
+  printf '%s\n' "${FAKE_SQL_DISK_GB}"
+  exit 0
+fi
+if [[ "$*" == "sql instances describe caseops-db "* && \
+  "$*" == *"settings.storageAutoResize"* ]]; then
+  printf '%s\n' "True"
+  exit 0
+fi
+if [[ "$*" == *"run jobs execute caseops-probe-vertex-gemini"* ]]; then
+  if [[ "${FAKE_VERTEX_PROBE_MODE}" == "fail" ]]; then
+    exit 1
+  fi
   exit 0
 fi
 if [[ "$*" == "run deploy caseops-api "* ]]; then
@@ -3546,6 +3570,9 @@ exec "${FAKE_REAL_PYTHON}" "$@"
             "FAKE_NATIVE_LINK_CONFIG": native_link_config or "",
             "FAKE_NATIVE_SECRET_STATE": native_secret_state,
             "FAKE_SARVAM_SECRET_STATE": sarvam_secret_state,
+            "FAKE_VERTEX_PROBE_MODE": vertex_probe_mode,
+            "FAKE_VOYAGE_SECRET_STATE": voyage_secret_state,
+            "FAKE_SQL_DISK_GB": sql_disk_gb,
             "FAKE_A1_MIGRATION": "present" if a1_migration else "absent",
             "FAKE_REAL_GIT": _bash_path(Path(shutil.which("git") or "git")),
             "FAKE_LIVE_GOVERNANCE_FLAG": _bash_path(tmp_path / "live-governance-flag"),
@@ -3563,6 +3590,10 @@ exec "${FAKE_REAL_PYTHON}" "$@"
         )
     if private_projection_scheduler_hold is not None:
         env["CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD"] = private_projection_scheduler_hold
+    if probe_vertex_drafting is not None:
+        env["CASEOPS_PROBE_VERTEX_DRAFTING"] = probe_vertex_drafting
+    if run_missing_hc_ingest is not None:
+        env["CASEOPS_RUN_MISSING_HC_INGEST"] = run_missing_hc_ingest
     command = [
         _find_working_bash(),
         "-c",
@@ -5571,3 +5602,95 @@ def test_production_deploy_and_scripts_never_pin_retired_openai_models() -> None
                     f"scheduler-inventory job {job.get('run_job_name')} "
                     f"sets {key}={value!r} (retired OpenAI model)"
                 )
+
+
+def test_deploy_prod_vertex_probe_activates_gemini_4_neon_only_when_admitted(
+    tmp_path: Path,
+) -> None:
+    admitted_dir = tmp_path / "admitted"
+    admitted_dir.mkdir()
+    admitted = _run_deploy_with_fakes(
+        admitted_dir,
+        probe_vertex_drafting="true",
+        vertex_probe_mode="ok",
+    )
+    assert admitted.returncode == 0, admitted.stdout + admitted.stderr
+    assert "drafting LLM: gemini/gemini-4-neon (thinking=high) via Vertex AI" in admitted.stdout
+    admitted_calls = (admitted_dir / "gcloud.log").read_text(encoding="utf-8")
+    assert "services enable aiplatform.googleapis.com" in admitted_calls
+    assert "run jobs execute caseops-probe-vertex-gemini" in admitted_calls
+    admitted_api = _api_deploy_call(admitted_dir)
+    assert (
+        "|CASEOPS_LLM_GEMINI_PROJECT=perfect-period-305406"
+        "|CASEOPS_LLM_GEMINI_LOCATION=global"
+        "|CASEOPS_LLM_PROVIDER_DRAFTING=gemini"
+        "|CASEOPS_LLM_MODEL_DRAFTING=gemini-4-neon"
+        "|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
+    ) in admitted_api
+
+    denied_dir = tmp_path / "denied"
+    denied_dir.mkdir()
+    denied = _run_deploy_with_fakes(
+        denied_dir,
+        probe_vertex_drafting="true",
+        vertex_probe_mode="fail",
+    )
+    assert denied.returncode == 0, denied.stdout + denied.stderr
+    assert (
+        "Vertex AI probe did not admit gemini-4-neon; staying safely on openai/gpt-5.1"
+        in denied.stdout
+    )
+    denied_api = _api_deploy_call(denied_dir)
+    assert "CASEOPS_LLM_PROVIDER_DRAFTING=gemini" not in denied_api
+    assert "CASEOPS_LLM_GEMINI_PROJECT=" not in denied_api
+
+
+def test_deploy_prod_missing_hc_ingest_job_pins_voyage_4_large_and_launches_async(
+    tmp_path: Path,
+) -> None:
+    ok_dir = tmp_path / "ok"
+    ok_dir.mkdir()
+    result = _run_deploy_with_fakes(
+        ok_dir,
+        run_missing_hc_ingest="true",
+        sql_disk_gb="250",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "caseops-hc-missing-ingest started asynchronously" in result.stdout
+    calls = (ok_dir / "gcloud.log").read_text(encoding="utf-8")
+    assert "run jobs update caseops-hc-missing-ingest" in calls
+    assert "CASEOPS_EMBEDDING_MODEL=voyage-4-large" in calls
+    assert "CASEOPS_EMBEDDING_DIMENSIONS=1024" in calls
+    assert "--db-disk-capacity-gb|250" in calls
+    assert "run jobs execute caseops-hc-missing-ingest" in calls
+    assert "--async" in calls
+
+    # Disabled Voyage key refuses job launch cleanly.
+    no_key_dir = tmp_path / "no-key"
+    no_key_dir.mkdir()
+    missing_key = _run_deploy_with_fakes(
+        no_key_dir,
+        run_missing_hc_ingest="true",
+        voyage_secret_state="DISABLED",
+    )
+    assert missing_key.returncode == 2
+    assert "caseops-voyage-api-key" in missing_key.stdout
+
+
+@pytest.mark.parametrize(
+    ("env_kwargs", "expected_error"),
+    [
+        ({"probe_vertex_drafting": "yes"}, "CASEOPS_PROBE_VERTEX_DRAFTING must be true or false"),
+        ({"run_missing_hc_ingest": "1"}, "CASEOPS_RUN_MISSING_HC_INGEST must be true or false"),
+    ],
+)
+def test_deploy_prod_rejects_invalid_opt_in_boolean_flags_before_cloud_calls(
+    tmp_path: Path,
+    env_kwargs: dict[str, str],
+    expected_error: str,
+) -> None:
+    result = _run_deploy_with_fakes(tmp_path, **env_kwargs)
+    assert result.returncode == 2
+    assert expected_error in result.stdout
+    assert not (tmp_path / "gcloud.log").exists()
+
