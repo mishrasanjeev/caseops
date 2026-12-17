@@ -105,6 +105,10 @@ _EXEMPT_PREFIXES = (
     # in ``_portal_csrf_check`` below — which checks the paired
     # caseops_portal_csrf cookie + X-Portal-CSRF-Token header.
     "/api/portal/auth/",
+    # Zero-seat corporate business-unit intake portal: pre-auth requester
+    # submission validated by company slug + verified requester domain/token;
+    # never accepts browser session cookie authority.
+    "/api/shared-spaces/business-intake/",
 )
 
 

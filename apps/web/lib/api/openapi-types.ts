@@ -1357,6 +1357,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agentic-workflows/audio-transcripts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List speaker-diarized hearing and deposition audio transcripts visible to caller. */
+        get: operations["get_audio_transcripts_api_agentic_workflows_audio_transcripts_get"];
+        put?: never;
+        /** Ingest WebVTT/SRT/hearing transcript with Indic language tag, [MM:SS] diarization, and pleading contradiction audit. */
+        post: operations["post_audio_transcript_api_agentic_workflows_audio_transcripts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agentic-workflows/audio-transcripts/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search across diarized hearing and deposition transcripts with exact [MM:SS] timestamp pins. */
+        get: operations["get_search_audio_transcripts_api_agentic_workflows_audio_transcripts_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agentic-workflows/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the 25 pre-built legal workflow agents, supported DAG node types, and Temporal backend status. */
+        get: operations["get_workflow_catalog_api_agentic_workflows_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agentic-workflows/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List agentic workflow runs visible to the signed-in user after ethical-wall filtering. */
+        get: operations["get_workflow_runs_api_agentic_workflows_runs_get"];
+        put?: never;
+        /** Launch a pre-built or custom DAG workflow run with durable HITL Partner checkpointing. */
+        post: operations["post_workflow_run_api_agentic_workflows_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agentic-workflows/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch full step-by-step execution ledger and markdown output for a workflow run. */
+        get: operations["get_workflow_run_detail_api_agentic_workflows_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agentic-workflows/runs/{run_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Partner/Admin HITL approval or rejection to resume or halt an awaiting workflow run. */
+        post: operations["post_workflow_run_decision_api_agentic_workflows_runs__run_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agentic-workflows/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tenant-defined custom no-code workflow DAG templates. */
+        get: operations["get_workflow_templates_api_agentic_workflows_templates_get"];
+        put?: never;
+        /** Validate DAG topology (Kahn cycle detection) and save a custom no-code workflow template. */
+        post: operations["post_workflow_template_api_agentic_workflows_templates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai-feedback/product-guide": {
         parameters: {
             query?: never;
@@ -5122,6 +5244,315 @@ export interface paths {
         };
         /** List the caller's Google Drive connector status. */
         get: operations["get_google_drive_status_api_drive_google_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/access-reviews/members-cursor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Keyset cursor-paginated membership & grant access review feed (10,000+ seats) */
+        get: operations["get_access_review_members_cursor_api_enterprise_security_access_reviews_members_cursor_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/cmek/verify-envelope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run AES-256-GCM Cloud KMS CMEK envelope key-wrap & Mumbai residency check */
+        post: operations["post_verify_cmek_envelope_api_enterprise_security_cmek_verify_envelope_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/dlp/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Scan and redact/block Indian PAN, Aadhaar, GSTIN, PII, MNPI & secrets in LLM prompts */
+        post: operations["post_scan_prompt_dlp_api_enterprise_security_dlp_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/dpdp/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List India DPDP Act 2023 DSAR Export & Right-to-Erasure compliance jobs */
+        get: operations["get_dpdp_jobs_api_enterprise_security_dpdp_jobs_get"];
+        put?: never;
+        /** Create an India DPDP Act 2023 DSAR Export or Right-to-Erasure job */
+        post: operations["post_create_dpdp_job_api_enterprise_security_dpdp_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/dpdp/jobs/{job_id}/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute a DPDP compliance job (fail-closed if active LegalHold blocks erasure) */
+        post: operations["post_execute_dpdp_job_api_enterprise_security_dpdp_jobs__job_id__execute_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/ethical-walls/{wall_id}/owner-proof/cosign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Co-sign and activate Dual-Custodian Owner-Proof Ethical Wall (Custodian 2) */
+        post: operations["post_cosign_owner_proof_wall_api_enterprise_security_ethical_walls__wall_id__owner_proof_cosign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/ethical-walls/{wall_id}/owner-proof/initiate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Initiate Dual-Custodian Owner-Proof enforcement on an Ethical Wall (Custodian 1) */
+        post: operations["post_initiate_owner_proof_wall_api_enterprise_security_ethical_walls__wall_id__owner_proof_initiate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/ethical-walls/owner-proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Dual-Custodian Owner-Proof Ethical Wall policies */
+        get: operations["get_owner_proof_walls_api_enterprise_security_ethical_walls_owner_proof_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/iam-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve tenant Enterprise IAM, CMEK, DLP, IP allowlist & SIEM configuration */
+        get: operations["get_iam_policy_api_enterprise_security_iam_policy_get"];
+        /** Update tenant Enterprise IAM, CMEK, DLP, IP allowlist & SIEM configuration */
+        put: operations["put_iam_policy_api_enterprise_security_iam_policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/legalbench/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run CaseOps LegalBench evaluation suites and compute Precision/Recall/F1 scorecard */
+        post: operations["post_run_legalbench_api_enterprise_security_legalbench_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/legalbench/suites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all 6 CaseOps LegalBench substantive evaluation suites */
+        get: operations["get_legalbench_suites_api_enterprise_security_legalbench_suites_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/saml/metadata.xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download standards-compliant SAML 2.0 Service Provider Metadata XML */
+        get: operations["get_saml_metadata_xml_api_enterprise_security_saml_metadata_xml_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/saml/validate-assertion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a SAML 2.0 XML assertion (XXE-hardened) or OIDC ID-token claim set */
+        post: operations["post_validate_saml_assertion_api_enterprise_security_saml_validate_assertion_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/scim/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Issue or rotate a hashed SCIM 2.0 Bearer token (plaintext returned once) */
+        post: operations["post_issue_scim_token_api_enterprise_security_scim_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/scim/v2/Groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** RFC 7644 SCIM 2.0 list workspace Teams as Groups */
+        get: operations["get_scim_groups_api_enterprise_security_scim_v2_Groups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/scim/v2/Users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** RFC 7644 SCIM 2.0 list & filter workspace Users */
+        get: operations["get_scim_users_api_enterprise_security_scim_v2_Users_get"];
+        put?: never;
+        /** RFC 7644 SCIM 2.0 provision User and CompanyMembership */
+        post: operations["post_scim_user_api_enterprise_security_scim_v2_Users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/enterprise-security/scim/v2/Users/{membership_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** RFC 7644 SCIM 2.0 update role/status or instantly offboard (active=False) */
+        patch: operations["patch_scim_user_api_enterprise_security_scim_v2_Users__membership_id__patch"];
+        trace?: never;
+    };
+    "/api/enterprise-security/siem/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview structured CEF / JSON SIEM audit stream for Sentinel, Splunk & Datadog */
+        get: operations["get_siem_preview_api_enterprise_security_siem_preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10032,6 +10463,177 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/knowledge/clauses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List approved clauses in the tenant's Firm Clause Bank */
+        get: operations["get_clauses_api_knowledge_clauses_get"];
+        put?: never;
+        /** Add an approved clause to the Firm Clause Bank */
+        post: operations["post_create_clause_api_knowledge_clauses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/clauses/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mine and categorize deal clauses & metrics from an executed agreement */
+        post: operations["post_mine_clauses_api_knowledge_clauses_mine_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/market-standards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compute p25/p50/p75/p90 Indian deal-term Market Standards benchmarks */
+        get: operations["get_market_standards_api_knowledge_market_standards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/ooxml/import-to-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import .docx into CaseOps Drafting Studio preserving headings, numbering, defined terms, and tables */
+        post: operations["post_ooxml_import_to_draft_api_knowledge_ooxml_import_to_draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/ooxml/playbook-redline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate contract against party-stance Playbook and build native OOXML Track-Changes redline */
+        post: operations["post_ooxml_playbook_redline_api_knowledge_ooxml_playbook_redline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/ooxml/playbook-redline/download.docx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download native Microsoft Word Track-Changes & Margin-Comments .docx redline */
+        post: operations["post_ooxml_playbook_redline_download_api_knowledge_ooxml_playbook_redline_download_docx_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/ooxml/table-of-authorities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate grouped Table of Authorities (SC, HC/Tribunals, Statutes) from brief or .docx */
+        post: operations["post_ooxml_table_of_authorities_api_knowledge_ooxml_table_of_authorities_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/precedents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the 26 Indian Corporate, M&A & Commercial Precedents */
+        get: operations["get_precedents_api_knowledge_precedents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/precedents/{precedent_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a Corporate Precedent with practice notes and statutory checklist */
+        get: operations["get_single_precedent_api_knowledge_precedents__precedent_key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/knowledge/precedents/{precedent_key}/instantiate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Instantiate a Corporate Precedent into a CaseOps Draft & DraftVersion */
+        post: operations["post_instantiate_precedent_api_knowledge_precedents__precedent_key__instantiate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mailbox/attachment-candidates": {
         parameters: {
             query?: never;
@@ -13520,6 +14122,193 @@ export interface paths {
         patch: operations["patch_rule_api_notification_rules__rule_id__patch"];
         trace?: never;
     };
+    "/api/office-dms/addin/manifest.xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download unified Microsoft Word & Outlook Office Add-in XML manifest (Schema 1.1). */
+        get: operations["get_office_addin_manifest_xml_api_office_dms_addin_manifest_xml_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/addin/outlook/file-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** File an Outlook email to a CaseOps Matter and extract hearing & statutory limitation dates. */
+        post: operations["post_outlook_file_email_api_office_dms_addin_outlook_file_email_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/addin/word/proofread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run deterministic legal proofreader for undefined/unused Defined Terms, broken cross-refs, and MM/DD/YYYY dates. */
+        post: operations["post_word_proofread_api_office_dms_addin_word_proofread_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/addin/word/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Analyze Word contract selection against firm playbook rules and emit OOXML tracked changes. */
+        post: operations["post_word_playbook_review_api_office_dms_addin_word_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/addin/word/verify-citations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify case citations, verbatim quotes, and IPC->BNS statutory crosswalks inside Word. */
+        post: operations["post_word_verify_citations_api_office_dms_addin_word_verify_citations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List enterprise M365, iManage, NetDocuments, DocuSign, and Aadhaar eSign connectors for the tenant. */
+        get: operations["get_enterprise_connectors_api_office_dms_connectors_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/connectors/{provider_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or update an enterprise DMS / M365 / eSign connector with Ethical-Wall ACL Mirroring. */
+        put: operations["put_enterprise_connector_api_office_dms_connectors__provider_key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/connectors/{provider_key}/dms-checkin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a redlined .docx / OOXML version back into iManage Work, NetDocuments, SharePoint, or OneDrive with mirrored ethical walls. */
+        post: operations["post_dms_document_checkin_api_office_dms_connectors__provider_key__dms_checkin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/connectors/{provider_key}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run sync preview with Matter Ethical-Wall ACL Mirroring and Google Workspace native export mapping. */
+        post: operations["post_enterprise_connector_sync_api_office_dms_connectors__provider_key__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/esign/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a DocuSign or Aadhaar eSign (IT Act Schedule II + State e-Stamp) signing ceremony handoff. */
+        post: operations["post_esign_handoff_api_office_dms_esign_handoff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/office-dms/gdrive/export-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return native Google Docs/Sheets/Slides -> DOCX/XLSX/PDF export MIME table. */
+        get: operations["get_gdrive_export_map_api_office_dms_gdrive_export_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/outside-counsel/assignments": {
         parameters: {
             query?: never;
@@ -15778,6 +16567,210 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/research-intel/aliases/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve any parallel Indian reporter, neutral citation, or docket variant across aliases. */
+        post: operations["post_resolve_citation_alias_api_research_intel_aliases_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/aliases/sync/{authority_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extract header-only parallel aliases and populate outgoing point-of-law citations. */
+        post: operations["post_sync_authority_aliases_api_research_intel_aliases_sync__authority_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/analytics/counsel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Entity-resolved Senior Advocate, Counsel, and Law Firm litigation analytics. */
+        get: operations["get_counsel_analytics_endpoint_api_research_intel_analytics_counsel_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/analytics/judges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lexis Context & Lex Machina judge authoring/dissent, Wilson 95% CI, and doctrinal quotes. */
+        get: operations["get_judge_analytics_endpoint_api_research_intel_analytics_judges_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/analytics/motions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Grant rates, Wilson 95% CIs, and p25/p50/p75/p90 disposal quantiles across motion vehicles. */
+        get: operations["get_motion_analytics_endpoint_api_research_intel_analytics_motions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/circulars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search RBI, SEBI, MCA, CBIC-GST, and IBBI regulatory circulars and master directions. */
+        get: operations["get_regulatory_circulars_endpoint_api_research_intel_circulars_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/circulars/{circular_id}/chain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get full ancestor-to-successor supersession lineage for a regulatory circular. */
+        get: operations["get_circular_supersession_chain_endpoint_api_research_intel_circulars__circular_id__chain_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/editorial/{authority_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch or extract structured editorial headnotes, coram, counsel, and pinpoint page map. */
+        get: operations["get_editorial_metadata_endpoint_api_research_intel_editorial__authority_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/editorial/{authority_id}/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Force deterministic re-extraction of editorial metadata for an authority. */
+        post: operations["post_extract_editorial_metadata_endpoint_api_research_intel_editorial__authority_id__extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/statutes/{statute_id}/point-in-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve point-in-time statutory provision text, version timeline, and word-level redline. */
+        get: operations["get_statute_point_in_time_endpoint_api_research_intel_statutes__statute_id__point_in_time_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/tribunals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the 10 specialized Indian tribunals and regulatory adjudicatory fora. */
+        get: operations["get_tribunal_registry_api_research_intel_tribunals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research-intel/tribunals/parse-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deterministically parse an order or judgment from any of the 10 Indian tribunals. */
+        post: operations["post_parse_tribunal_order_api_research_intel_tribunals_parse_order_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/research/answers": {
         parameters: {
             query?: never;
@@ -15944,6 +16937,126 @@ export interface paths {
         put?: never;
         /** Publish a finalized review into the existing Draft lifecycle */
         post: operations["post_intelligent_review_publish_api_research_reviews__review_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-spaces/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Shared Client Spaces visible to the current membership */
+        get: operations["get_spaces_api_shared_spaces__get"];
+        put?: never;
+        /** Create a new Shared Client Space (deal room or litigation collaboration room) */
+        post: operations["post_create_space_api_shared_spaces__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-spaces/{space_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retrieve a Shared Client Space and its scoped shared items & redline threads */
+        get: operations["get_space_detail_api_shared_spaces__space_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-spaces/{space_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Space-Scoped Grounded AI Q&A strictly over items shared into this space */
+        post: operations["post_ask_space_api_shared_spaces__space_id__ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-spaces/{space_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post a bilateral clause/redline comment or stance update on a shared item */
+        post: operations["post_space_comment_api_shared_spaces__space_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-spaces/{space_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Share a scoped document, Vault Review Table snapshot, or clause redline into a space */
+        post: operations["post_space_item_api_shared_spaces__space_id__items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-spaces/business-intake/{company_slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit a zero-seat corporate business-unit legal intake request */
+        post: operations["post_zero_seat_business_intake_api_shared_spaces_business_intake__company_slug__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shared-spaces/gc-panel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cross-Firm General Counsel (GC) Panel dashboard overview */
+        get: operations["get_gc_panel_api_shared_spaces_gc_panel_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -16669,6 +17782,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/vaults/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List accessible Vaults in the current workspace */
+        get: operations["get_workspace_vaults_api_vaults__get"];
+        put?: never;
+        /** Create a new diligence Vault */
+        post: operations["post_create_vault_api_vaults__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vault details, documents, and review tables */
+        get: operations["get_single_vault_api_vaults__vault_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask a grounded multi-document question across the Vault */
+        post: operations["post_ask_vault_api_vaults__vault_id__ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}/cells/{cell_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Approve, flag, or annotate an extraction cell */
+        patch: operations["patch_vault_cell_review_api_vaults__vault_id__cells__cell_id__patch"];
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}/documents/{doc_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect extracted text and page map of a Vault document */
+        get: operations["get_single_vault_document_api_vaults__vault_id__documents__doc_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}/review-tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a diligence review table from a built-in template and/or custom columns */
+        post: operations["post_create_vault_review_table_api_vaults__vault_id__review_tables_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}/review-tables/{table_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get full Documents x Columns extraction matrix for a review table */
+        get: operations["get_single_vault_review_table_api_vaults__vault_id__review_tables__table_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}/review-tables/{table_id}/export.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export styled openpyxl .xlsx Review Matrix and Citations Audit Ledger */
+        get: operations["get_vault_review_table_xlsx_api_vaults__vault_id__review_tables__table_id__export_xlsx_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}/review-tables/{table_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run full-document hierarchical Map-Reduce extraction on a review table */
+        post: operations["post_run_vault_review_table_api_vaults__vault_id__review_tables__table_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/{vault_id}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload multiple files or .zip archives into a Vault */
+        post: operations["post_vault_upload_api_vaults__vault_id__upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/vaults/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the 15 built-in diligence review table templates */
+        get: operations["get_vault_review_templates_api_vaults_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/verify/billing-documents/{token}": {
         parameters: {
             query?: never;
@@ -17073,6 +18374,30 @@ export interface components {
             status: string;
             /** Title */
             title: string;
+        };
+        /** AccessReviewMemberRecord */
+        AccessReviewMemberRecord: {
+            /** Active Grant Count */
+            active_grant_count: number;
+            /** Active Wall Count */
+            active_wall_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Membership Id */
+            membership_id: string;
+            /** Role */
+            role: string;
+            /** User Id */
+            user_id: string;
         };
         /** AccountDeletionRequestCreate */
         AccountDeletionRequestCreate: {
@@ -17545,6 +18870,203 @@ export interface components {
              * @enum {string}
              */
             readiness_classification: "live" | "review-first" | "provider-gated" | "founder-only" | "disabled until UAT" | "planned";
+        };
+        /** AgentWorkflowCatalogResponse */
+        AgentWorkflowCatalogResponse: {
+            /** Agents */
+            agents: components["schemas"]["BuiltinAgentWorkflowItem"][];
+            /** Categories */
+            categories: string[];
+            /** Durable Backend Mode */
+            durable_backend_mode: string;
+            /** Supported Node Types */
+            supported_node_types: string[];
+            /** Temporal Workflow Type */
+            temporal_workflow_type: string;
+            /** Total Builtin Agents */
+            total_builtin_agents: number;
+        };
+        /** AgentWorkflowDecisionRequest */
+        AgentWorkflowDecisionRequest: {
+            /** Approved */
+            approved: boolean;
+            /** Note */
+            note?: string | null;
+        };
+        /** AgentWorkflowRunCreateRequest */
+        AgentWorkflowRunCreateRequest: {
+            /**
+             * Auto Approve
+             * @default false
+             */
+            auto_approve: boolean;
+            /** Builtin Template Key */
+            builtin_template_key?: string | null;
+            /** Inputs */
+            inputs?: {
+                [key: string]: unknown;
+            };
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Template Id */
+            template_id?: string | null;
+        };
+        /** AgentWorkflowRunListResponse */
+        AgentWorkflowRunListResponse: {
+            /** Runs */
+            runs: components["schemas"]["AgentWorkflowRunRecord"][];
+        };
+        /** AgentWorkflowRunRecord */
+        AgentWorkflowRunRecord: {
+            /** Approval Note */
+            approval_note: string | null;
+            /** Approved By Membership Id */
+            approved_by_membership_id: string | null;
+            /** Builtin Template Key */
+            builtin_template_key: string | null;
+            /** Company Id */
+            company_id: string;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Current Step Id */
+            current_step_id: string | null;
+            /** Durable Dispatch Mode */
+            durable_dispatch_mode: string;
+            /** Final Output Markdown */
+            final_output_markdown: string | null;
+            /** Id */
+            id: string;
+            /** Inputs Json */
+            inputs_json: {
+                [key: string]: unknown;
+            };
+            /** Matter Id */
+            matter_id: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** Status */
+            status: string;
+            /** Step Results */
+            step_results: components["schemas"]["AgentWorkflowStepResultRecord"][];
+            /** Template Id */
+            template_id: string | null;
+            /** Temporal Workflow Id */
+            temporal_workflow_id: string | null;
+            /** Triggered By Membership Id */
+            triggered_by_membership_id: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Workflow Name */
+            workflow_name: string;
+        };
+        /** AgentWorkflowStepResultRecord */
+        AgentWorkflowStepResultRecord: {
+            /** Artifacts */
+            artifacts?: {
+                [key: string]: unknown;
+            };
+            /** Executed At */
+            executed_at: string;
+            /** Node Type */
+            node_type: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "completed" | "awaiting_approval" | "skipped" | "rejected" | "approved";
+            /** Step Id */
+            step_id: string;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** AgentWorkflowStepSpec */
+        AgentWorkflowStepSpec: {
+            /** Config */
+            config?: {
+                [key: string]: unknown;
+            };
+            /** Depends On */
+            depends_on?: string[];
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Node Type
+             * @enum {string}
+             */
+            node_type: "document_ingest" | "classify" | "vault_extract" | "hybrid_research" | "shepards_verify" | "playbook_redline" | "draft_section" | "conditional_branch" | "human_approval_checkpoint";
+            /** Step Id */
+            step_id: string;
+            /** Title */
+            title: string;
+        };
+        /** AgentWorkflowTemplateCreateRequest */
+        AgentWorkflowTemplateCreateRequest: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "litigation" | "corporate_ma" | "contracting" | "ip_prosecution" | "regulatory_gc";
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug?: string | null;
+            /** Steps */
+            steps: components["schemas"]["AgentWorkflowStepSpec"][];
+        };
+        /** AgentWorkflowTemplateListResponse */
+        AgentWorkflowTemplateListResponse: {
+            /** Templates */
+            templates: components["schemas"]["AgentWorkflowTemplateRecord"][];
+        };
+        /** AgentWorkflowTemplateRecord */
+        AgentWorkflowTemplateRecord: {
+            /** Category */
+            category: string;
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id: string | null;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /** Is System Seeded */
+            is_system_seeded: boolean;
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+            /** Steps */
+            steps: components["schemas"]["AgentWorkflowStepSpec"][];
+            /** Topological Order */
+            topological_order: string[];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** AIFeedbackListResponse */
         AIFeedbackListResponse: {
@@ -18341,6 +19863,151 @@ export interface components {
             /** Renditions */
             renditions: components["schemas"]["RenditionSummary"][];
         };
+        /** AudioTranscriptContradiction */
+        AudioTranscriptContradiction: {
+            /** Conflict Type */
+            conflict_type: string;
+            /** Contradiction Id */
+            contradiction_id: string;
+            /** Explanation */
+            explanation: string;
+            /** Oral Statement */
+            oral_statement: string;
+            /** Pleading Excerpt */
+            pleading_excerpt: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "high" | "medium";
+            /** Speaker */
+            speaker: string;
+            /** Timestamp Label */
+            timestamp_label: string;
+        };
+        /** AudioTranscriptIngestRequest */
+        AudioTranscriptIngestRequest: {
+            /**
+             * Duration Seconds
+             * @default 0
+             */
+            duration_seconds: number;
+            /**
+             * Language Code
+             * @default en-IN
+             * @enum {string}
+             */
+            language_code: "en-IN" | "hi-IN" | "ta-IN" | "mr-IN" | "bn-IN" | "te-IN" | "kn-IN";
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Media Filename */
+            media_filename?: string | null;
+            /** Pleading Reference Text */
+            pleading_reference_text?: string | null;
+            /**
+             * Recording Kind
+             * @default court_hearing
+             * @enum {string}
+             */
+            recording_kind: "court_hearing" | "deposition" | "arbitration_sitting" | "witness_interview" | "client_conference";
+            /** Title */
+            title: string;
+            /** Transcript Or Caption Text */
+            transcript_or_caption_text: string;
+        };
+        /** AudioTranscriptListResponse */
+        AudioTranscriptListResponse: {
+            /** Transcripts */
+            transcripts: components["schemas"]["AudioTranscriptRecordResponse"][];
+        };
+        /** AudioTranscriptRecordResponse */
+        AudioTranscriptRecordResponse: {
+            /** Company Id */
+            company_id: string;
+            /** Contradictions */
+            contradictions: components["schemas"]["AudioTranscriptContradiction"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id: string | null;
+            /** Duration Seconds */
+            duration_seconds: number;
+            /** Full Transcript Text */
+            full_transcript_text: string;
+            /** Id */
+            id: string;
+            /** Language Code */
+            language_code: string;
+            /** Matter Id */
+            matter_id: string | null;
+            /** Media Filename */
+            media_filename: string | null;
+            /** Media Sha256 */
+            media_sha256: string | null;
+            /** Recording Kind */
+            recording_kind: string;
+            /** Segments */
+            segments: components["schemas"]["AudioTranscriptSegment"][];
+            /** Summary Markdown */
+            summary_markdown: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AudioTranscriptSearchHit */
+        AudioTranscriptSearchHit: {
+            /** Language Code */
+            language_code: string;
+            /** Matched Text */
+            matched_text: string;
+            /** Matter Id */
+            matter_id: string | null;
+            /** Recording Kind */
+            recording_kind: string;
+            /** Segment Index */
+            segment_index: number;
+            /** Speaker */
+            speaker: string;
+            /** Start Ms */
+            start_ms: number;
+            /** Timestamp Label */
+            timestamp_label: string;
+            /** Title */
+            title: string;
+            /** Transcript Id */
+            transcript_id: string;
+        };
+        /** AudioTranscriptSearchResponse */
+        AudioTranscriptSearchResponse: {
+            /** Hits */
+            hits: components["schemas"]["AudioTranscriptSearchHit"][];
+            /** Query */
+            query: string;
+            /** Total Hits */
+            total_hits: number;
+        };
+        /** AudioTranscriptSegment */
+        AudioTranscriptSegment: {
+            /** End Ms */
+            end_ms: number;
+            /** Segment Index */
+            segment_index: number;
+            /** Speaker */
+            speaker: string;
+            /** Start Ms */
+            start_ms: number;
+            /** Text */
+            text: string;
+            /** Timestamp Label */
+            timestamp_label: string;
+        };
         /**
          * AuditExportAsyncRequest
          * @example {
@@ -18765,6 +20432,73 @@ export interface components {
             text_withheld_reason?: string | null;
             /** Title */
             title: string;
+        };
+        /** AuthorityEditorialMetadataResponse */
+        AuthorityEditorialMetadataResponse: {
+            /** Author Judge Name */
+            author_judge_name?: string | null;
+            /** Authority Document Id */
+            authority_document_id: string;
+            /** Bench Type */
+            bench_type?: string | null;
+            /** Concurring Judges */
+            concurring_judges?: string[];
+            /** Coram Size */
+            coram_size?: number | null;
+            /** Counsel Appearances */
+            counsel_appearances?: {
+                [key: string]: unknown;
+            }[];
+            /** Disposal Days */
+            disposal_days?: number | null;
+            /** Disposition Code */
+            disposition_code?: string | null;
+            /** Dissenting Judges */
+            dissenting_judges?: string[];
+            /** Doctrinal Quotes */
+            doctrinal_quotes?: {
+                [key: string]: unknown;
+            }[];
+            /** Extraction Method */
+            extraction_method: string;
+            /** Filing Date */
+            filing_date?: string | null;
+            /** Headnotes */
+            headnotes?: {
+                [key: string]: unknown;
+            }[];
+            /** Id */
+            id: string;
+            /** Motion Vehicle Code */
+            motion_vehicle_code?: string | null;
+            /** Pinpoint Page Map */
+            pinpoint_page_map?: {
+                [key: string]: unknown;
+            };
+            /** Prevailing Party Side */
+            prevailing_party_side?: string | null;
+        };
+        /** AuthorityEntry */
+        AuthorityEntry: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "supreme_court" | "high_court_tribunal" | "statutes_rules";
+            /** Citation */
+            citation: string;
+            /**
+             * Occurrences
+             * @default 1
+             */
+            occurrences: number;
+            /** Pinpoints */
+            pinpoints?: string[];
+            /**
+             * Sample Context
+             * @default
+             */
+            sample_context: string;
         };
         /** AuthorityIngestionRequest */
         AuthorityIngestionRequest: {
@@ -19385,6 +21119,15 @@ export interface components {
              */
             token_type: "bearer";
             user: components["schemas"]["UserSummary"];
+        };
+        /** AvailableStatuteOption */
+        AvailableStatuteOption: {
+            /** Long Name */
+            long_name: string;
+            /** Short Name */
+            short_name: string;
+            /** Statute Id */
+            statute_id: string;
         };
         /** BenchAliasCreateRequest */
         BenchAliasCreateRequest: {
@@ -20328,6 +22071,16 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_post_vault_upload_api_vaults__vault_id__upload_post */
+        Body_post_vault_upload_api_vaults__vault_id__upload_post: {
+            /** Files */
+            files: string[];
+            /**
+             * Folder Path
+             * @default /
+             */
+            folder_path: string;
+        };
         /** Body_preview_current_company_employee_import_api_companies_current_employees_imports_preview_post */
         Body_preview_current_company_employee_import_api_companies_current_employees_imports_preview_post: {
             /** File */
@@ -20710,6 +22463,26 @@ export interface components {
             statute_id: string;
             /** Statute Short Name */
             statute_short_name: string;
+        };
+        /** BuiltinAgentWorkflowItem */
+        BuiltinAgentWorkflowItem: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "litigation" | "corporate_ma" | "contracting" | "ip_prosecution" | "regulatory_gc";
+            /** Category Label */
+            category_label: string;
+            /** Description */
+            description: string;
+            /** Has Hitl Checkpoint */
+            has_hitl_checkpoint: boolean;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: components["schemas"]["AgentWorkflowStepSpec"][];
         };
         /** BulkImportHistoryResponse */
         BulkImportHistoryResponse: {
@@ -22788,6 +24561,26 @@ export interface components {
             /** Source Url */
             source_url: string | null;
         };
+        /** CategoricalBenchmark */
+        CategoricalBenchmark: {
+            /** Distribution */
+            distribution: components["schemas"]["CategoricalDistributionItem"][];
+            /** Metric Key */
+            metric_key: string;
+            /** Metric Label */
+            metric_label: string;
+            /** Sample Size */
+            sample_size: number;
+        };
+        /** CategoricalDistributionItem */
+        CategoricalDistributionItem: {
+            /** Is Market Standard */
+            is_market_standard: boolean;
+            /** Label */
+            label: string;
+            /** Percentage */
+            percentage: number;
+        };
         /** CauseListPreviewRequest */
         CauseListPreviewRequest: {
             /** Court */
@@ -22906,6 +24699,88 @@ export interface components {
             source: "hearings" | "cause_list_entries";
             /** Source Ref */
             source_ref: string;
+        };
+        /** CircularSupersessionChainResponse */
+        CircularSupersessionChainResponse: {
+            /** Ancestors */
+            ancestors?: components["schemas"]["RegulatoryCircularRecord"][];
+            /** Chain */
+            chain?: components["schemas"]["RegulatoryCircularRecord"][];
+            currently_in_force?: components["schemas"]["RegulatoryCircularRecord"] | null;
+            focus_circular: components["schemas"]["RegulatoryCircularRecord"];
+            /** Successors */
+            successors?: components["schemas"]["RegulatoryCircularRecord"][];
+        };
+        /** CitationAliasRecord */
+        CitationAliasRecord: {
+            /** Alias Kind */
+            alias_kind: string;
+            /** Citation Display */
+            citation_display: string;
+            /**
+             * Confidence
+             * @default 100
+             */
+            confidence: number;
+            /** Court Code */
+            court_code?: string | null;
+            /** Decision Year */
+            decision_year?: number | null;
+            /**
+             * Is Primary
+             * @default false
+             */
+            is_primary: boolean;
+            /** Normalized Alias */
+            normalized_alias: string;
+            /** Reporter Code */
+            reporter_code: string;
+            /**
+             * Source
+             * @default header_extractor
+             */
+            source: string;
+        };
+        /** CitationAliasResolveRequest */
+        CitationAliasResolveRequest: {
+            /** Citation */
+            citation: string;
+        };
+        /** CitationAliasResolveResponse */
+        CitationAliasResolveResponse: {
+            /** Aliases */
+            aliases?: components["schemas"]["CitationAliasRecord"][];
+            /** Authority Document Id */
+            authority_document_id?: string | null;
+            /** Case Reference */
+            case_reference?: string | null;
+            /** Court Name */
+            court_name?: string | null;
+            /** Decision Year */
+            decision_year?: number | null;
+            /** Matched Via */
+            matched_via?: string | null;
+            /** Neutral Citation */
+            neutral_citation?: string | null;
+            /** Normalized Query */
+            normalized_query?: string | null;
+            /** Query */
+            query: string;
+            /** Resolved */
+            resolved: boolean;
+            /** Title */
+            title?: string | null;
+        };
+        /** CitationAliasSyncResponse */
+        CitationAliasSyncResponse: {
+            /** Aliases */
+            aliases?: components["schemas"]["CitationAliasRecord"][];
+            /** Authority Document Id */
+            authority_document_id: string;
+            /** Point Of Law Citations Updated */
+            point_of_law_citations_updated: number;
+            /** Synced Count */
+            synced_count: number;
         };
         /** ClauseExtractionResponse */
         ClauseExtractionResponse: {
@@ -23177,6 +25052,48 @@ export interface components {
             reviewed_document_ids?: string[] | null;
             /** Status */
             status?: ("not_required" | "required" | "requested" | "submitted" | "under_review" | "verified" | "rejected" | "expired") | null;
+        };
+        /** CmekEnvelopeVerifyRequest */
+        CmekEnvelopeVerifyRequest: {
+            /**
+             * Data Residency Region
+             * @default asia-south1
+             */
+            data_residency_region: string;
+            /** Kms Key Uri */
+            kms_key_uri?: string | null;
+        };
+        /** CmekEnvelopeVerifyResponse */
+        CmekEnvelopeVerifyResponse: {
+            /**
+             * Aad Tenant Bound
+             * @default true
+             */
+            aad_tenant_bound: boolean;
+            /**
+             * Algorithm
+             * @default AES-256-GCM
+             */
+            algorithm: string;
+            /** Ciphertext Sha256 */
+            ciphertext_sha256: string;
+            /** Data Residency Region */
+            data_residency_region: string;
+            /** Kms Key Uri */
+            kms_key_uri: string;
+            /** Mumbai Residency Compliant */
+            mumbai_residency_compliant: boolean;
+            /** Roundtrip Integrity Ok */
+            roundtrip_integrity_ok: boolean;
+            /** Verified */
+            verified: boolean;
+            /**
+             * Verified At
+             * Format: date-time
+             */
+            verified_at: string;
+            /** Wrapped Dek Sha256 */
+            wrapped_dek_sha256: string;
         };
         /**
          * CommunicationCreateRequest
@@ -24105,6 +26022,38 @@ export interface components {
         ConnectorRegistryResponse: {
             /** Connectors */
             connectors: components["schemas"]["ConnectorRecord"][];
+        };
+        /** ConnectorSyncPreviewRequest */
+        ConnectorSyncPreviewRequest: {
+            /** Folder Or Workspace Ref */
+            folder_or_workspace_ref?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Sample Mime Types */
+            sample_mime_types?: string[];
+        };
+        /** ConnectorSyncPreviewResponse */
+        ConnectorSyncPreviewResponse: {
+            /** Connector Status */
+            connector_status: string;
+            ethical_wall_acl: components["schemas"]["EthicalWallAclPayload"] | null;
+            /** Google Export Resolutions */
+            google_export_resolutions: {
+                [key: string]: string;
+            }[];
+            /** Preview Items */
+            preview_items: {
+                [key: string]: unknown;
+            }[];
+            /** Provider Key */
+            provider_key: string;
+            /**
+             * Synced At
+             * Format: date-time
+             */
+            synced_at: string;
+            /** Workspace Target */
+            workspace_target: string;
         };
         /** ConsoleAcceptedResponse */
         ConsoleAcceptedResponse: {
@@ -25675,6 +27624,113 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** CorporatePrecedentDetail */
+        CorporatePrecedentDetail: {
+            /** Attorney Practice Notes */
+            attorney_practice_notes: string[];
+            /** Contract Type Key */
+            contract_type_key: string;
+            /** Default Party Stance */
+            default_party_stance: string;
+            /** Governing Statutes */
+            governing_statutes: string[];
+            /** Practice Group */
+            practice_group: string;
+            /** Precedent Key */
+            precedent_key: string;
+            /** Rendered Template Markdown */
+            rendered_template_markdown: string;
+            /** Section Count */
+            section_count: number;
+            /** Sections */
+            sections: components["schemas"]["PrecedentClauseSection"][];
+            /** Short Code */
+            short_code: string;
+            /** Stamp Duty Summary */
+            stamp_duty_summary: string;
+            /** Statutory Checklist */
+            statutory_checklist: components["schemas"]["StatutoryChecklistItem"][];
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** CorporatePrecedentListResponse */
+        CorporatePrecedentListResponse: {
+            /** Precedents */
+            precedents: components["schemas"]["CorporatePrecedentSummary"][];
+            /** Total Count */
+            total_count: number;
+        };
+        /** CorporatePrecedentSummary */
+        CorporatePrecedentSummary: {
+            /** Contract Type Key */
+            contract_type_key: string;
+            /** Default Party Stance */
+            default_party_stance: string;
+            /** Governing Statutes */
+            governing_statutes: string[];
+            /** Practice Group */
+            practice_group: string;
+            /** Precedent Key */
+            precedent_key: string;
+            /** Section Count */
+            section_count: number;
+            /** Short Code */
+            short_code: string;
+            /** Stamp Duty Summary */
+            stamp_duty_summary: string;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+        };
+        /** CounselFirmAnalyticsResponse */
+        CounselFirmAnalyticsResponse: {
+            /** Counsel Entities */
+            counsel_entities: components["schemas"]["CounselFirmProfileRecord"][];
+            /** Total Count */
+            total_count: number;
+        };
+        /** CounselFirmProfileRecord */
+        CounselFirmProfileRecord: {
+            /** Appearances By Forum */
+            appearances_by_forum?: {
+                [key: string]: number;
+            };
+            /** Bench Familiarity */
+            bench_familiarity?: {
+                [key: string]: unknown;
+            }[];
+            /** Designation */
+            designation: string;
+            /** Display Name */
+            display_name: string;
+            /** Entity Key */
+            entity_key: string;
+            /** Grant Rate */
+            grant_rate: number;
+            /** Petitioner Appearances */
+            petitioner_appearances: number;
+            /** Petitioner Share */
+            petitioner_share: number;
+            /** Respondent Appearances */
+            respondent_appearances: number;
+            /** Respondent Share */
+            respondent_share: number;
+            /** Sample Source */
+            sample_source: string;
+            /** Top Motion Vehicles */
+            top_motion_vehicles?: string[];
+            /** Total Appearances */
+            total_appearances: number;
+            /** Wilson Ci Lower */
+            wilson_ci_lower: number;
+            /** Wilson Ci Upper */
+            wilson_ci_upper: number;
+            /** Win Count */
+            win_count: number;
+        };
         /** CourtCoverageSummary */
         CourtCoverageSummary: {
             /** Court Name */
@@ -25854,6 +27910,19 @@ export interface components {
             summary_text: string;
             /** Unchanged Word Count */
             unchanged_word_count: number;
+        };
+        /** CursorAccessReviewPageResponse */
+        CursorAccessReviewPageResponse: {
+            /** Has More */
+            has_more: boolean;
+            /** Limit */
+            limit: number;
+            /** Members */
+            members: components["schemas"]["AccessReviewMemberRecord"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Returned Count */
+            returned_count: number;
         };
         /** CustomRoleCreateRequest */
         CustomRoleCreateRequest: {
@@ -26131,6 +28200,137 @@ export interface components {
             /** Representation Description */
             representation_description?: string | null;
         };
+        /** DlpFindingRecord */
+        DlpFindingRecord: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "indian_pan" | "indian_aadhaar" | "indian_gstin" | "email_pii" | "phone_pii" | "secret_credential" | "mnpi_codename";
+            /** Count */
+            count: number;
+            /** Replacement Token */
+            replacement_token: string;
+            /** Samples Masked */
+            samples_masked?: string[];
+        };
+        /** DlpPolicyConfig */
+        DlpPolicyConfig: {
+            /**
+             * Action
+             * @default redact
+             * @enum {string}
+             */
+            action: "redact" | "block";
+            /**
+             * Detect Aadhaar
+             * @default true
+             */
+            detect_aadhaar: boolean;
+            /**
+             * Detect Contact Pii
+             * @default true
+             */
+            detect_contact_pii: boolean;
+            /**
+             * Detect Gstin
+             * @default true
+             */
+            detect_gstin: boolean;
+            /**
+             * Detect Indian Pan
+             * @default true
+             */
+            detect_indian_pan: boolean;
+            /**
+             * Detect Mnpi
+             * @default true
+             */
+            detect_mnpi: boolean;
+            /**
+             * Detect Secrets
+             * @default true
+             */
+            detect_secrets: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Mnpi Codenames */
+            mnpi_codenames?: string[];
+        };
+        /** DlpPromptScanRequest */
+        DlpPromptScanRequest: {
+            /** Action Override */
+            action_override?: ("redact" | "block") | null;
+            /** Prompt Text */
+            prompt_text: string;
+        };
+        /** DlpPromptScanResponse */
+        DlpPromptScanResponse: {
+            /**
+             * Action Applied
+             * @enum {string}
+             */
+            action_applied: "allow_clean" | "redacted" | "blocked";
+            /** Allowed */
+            allowed: boolean;
+            /** Findings */
+            findings: components["schemas"]["DlpFindingRecord"][];
+            /** Redacted Prompt */
+            redacted_prompt: string;
+            /**
+             * Risk Level
+             * @enum {string}
+             */
+            risk_level: "none" | "medium" | "high" | "critical";
+            /**
+             * Scanned At
+             * Format: date-time
+             */
+            scanned_at: string;
+            /** Total Findings */
+            total_findings: number;
+        };
+        /** DmsCheckinRequest */
+        DmsCheckinRequest: {
+            /** Cabinet Or Library Id */
+            cabinet_or_library_id?: string | null;
+            /** Content Text Or Ooxml */
+            content_text_or_ooxml: string;
+            /** Document Title */
+            document_title: string;
+            /** Filename */
+            filename: string;
+            /** Matter Id */
+            matter_id: string;
+            /**
+             * Version Comment
+             * @default Redlined in CaseOps
+             */
+            version_comment: string;
+        };
+        /** DmsCheckinResponse */
+        DmsCheckinResponse: {
+            /** Cabinet Or Library Id */
+            cabinet_or_library_id: string;
+            /** Checked In At Dmy */
+            checked_in_at_dmy: string;
+            /** Content Sha256 */
+            content_sha256: string;
+            /** Dms Document Number */
+            dms_document_number: string;
+            ethical_wall_acl: components["schemas"]["EthicalWallAclPayload"] | null;
+            /** Ethical Wall Acl Mirrored */
+            ethical_wall_acl_mirrored: boolean;
+            /** Matter Id */
+            matter_id: string;
+            /** Provider Key */
+            provider_key: string;
+            /** Version Number */
+            version_number: number;
+        };
         /** DocumentBrandingRecord */
         DocumentBrandingRecord: {
             /** Effective Watermark Text */
@@ -26240,6 +28440,65 @@ export interface components {
              */
             updated_at: string;
         };
+        /** DocxImportedParagraph */
+        DocxImportedParagraph: {
+            /** Heading Level */
+            heading_level?: number | null;
+            /** Index */
+            index: number;
+            /** Numbering Prefix */
+            numbering_prefix?: string | null;
+            /** Style Name */
+            style_name: string;
+            /** Text */
+            text: string;
+        };
+        /** DocxImportedTable */
+        DocxImportedTable: {
+            /** Rows */
+            rows: string[][];
+            /** Table Index */
+            table_index: number;
+        };
+        /** DocxImportToDraftRequest */
+        DocxImportToDraftRequest: {
+            /** Docx Base64 */
+            docx_base64: string;
+            /**
+             * Filename
+             * @default imported-agreement.docx
+             */
+            filename: string;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** DocxImportToDraftResponse */
+        DocxImportToDraftResponse: {
+            /** Defined Terms */
+            defined_terms: string[];
+            /** Draft Id */
+            draft_id: string;
+            /** Heading Count */
+            heading_count: number;
+            /** Markdown Body */
+            markdown_body: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Paragraph Count */
+            paragraph_count: number;
+            /** Paragraphs */
+            paragraphs: components["schemas"]["DocxImportedParagraph"][];
+            /** Table Count */
+            table_count: number;
+            /** Tables */
+            tables: components["schemas"]["DocxImportedTable"][];
+            /** Title */
+            title: string;
+            /** Version Id */
+            version_id: string;
+        };
         /** DomainNameFacts */
         DomainNameFacts: {
             /** Dispute Channel As Supplied */
@@ -26257,6 +28516,62 @@ export interface components {
             registrant_as_supplied: string;
             /** Registrar */
             registrar?: string | null;
+        };
+        /** DpdpComplianceJobListResponse */
+        DpdpComplianceJobListResponse: {
+            /** Jobs */
+            jobs: components["schemas"]["DpdpComplianceJobRecord"][];
+        };
+        /** DpdpComplianceJobRecord */
+        DpdpComplianceJobRecord: {
+            /** Approved By Membership Id */
+            approved_by_membership_id?: string | null;
+            /** Blocking Hold Ids */
+            blocking_hold_ids?: string[];
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Data Principal Identifier */
+            data_principal_identifier: string;
+            /** Executed At */
+            executed_at?: string | null;
+            /** Id */
+            id: string;
+            /** Job Type */
+            job_type: string;
+            /** Legal Hold Checked */
+            legal_hold_checked: boolean;
+            /** Manifest */
+            manifest?: {
+                [key: string]: unknown;
+            };
+            /** Receipt Sha256 */
+            receipt_sha256?: string | null;
+            /** Requested By Membership Id */
+            requested_by_membership_id?: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** DpdpJobCreateRequest */
+        DpdpJobCreateRequest: {
+            /** Data Principal Identifier */
+            data_principal_identifier: string;
+            /**
+             * Job Type
+             * @enum {string}
+             */
+            job_type: "dsar_export" | "subject_erasure";
+            /** Reason */
+            reason?: string | null;
         };
         /** DraftCompareRecord */
         DraftCompareRecord: {
@@ -27777,6 +30092,186 @@ export interface components {
             /** Represented Party */
             represented_party: string;
         };
+        /** EnterpriseConnectorListResponse */
+        EnterpriseConnectorListResponse: {
+            /** Connectors */
+            connectors: components["schemas"]["EnterpriseConnectorRecord"][];
+            /** Supported Providers */
+            supported_providers: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** EnterpriseConnectorRecord */
+        EnterpriseConnectorRecord: {
+            /** Company Id */
+            company_id: string;
+            /** Configured By Membership Id */
+            configured_by_membership_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Display Name */
+            display_name: string;
+            /** Endpoint Url */
+            endpoint_url: string | null;
+            /** Id */
+            id: string;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Synced At */
+            last_synced_at: string | null;
+            /** Mirror Ethical Walls */
+            mirror_ethical_walls: boolean;
+            /** Provider Category */
+            provider_category: string;
+            /** Provider Key */
+            provider_key: string;
+            /** Settings Json */
+            settings_json: {
+                [key: string]: unknown;
+            };
+            /** Status */
+            status: string;
+            /** Tenant External Id */
+            tenant_external_id: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** EnterpriseConnectorUpsertRequest */
+        EnterpriseConnectorUpsertRequest: {
+            /** Display Name */
+            display_name: string;
+            /** Endpoint Url */
+            endpoint_url?: string | null;
+            /**
+             * Mirror Ethical Walls
+             * @default true
+             */
+            mirror_ethical_walls: boolean;
+            /** Settings Json */
+            settings_json?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Status
+             * @default active
+             * @enum {string}
+             */
+            status: "configured" | "active" | "paused" | "disabled";
+            /** Tenant External Id */
+            tenant_external_id?: string | null;
+        };
+        /** EnterpriseIamPolicyResponse */
+        EnterpriseIamPolicyResponse: {
+            /** Cmek Enabled */
+            cmek_enabled: boolean;
+            /** Cmek Kms Key Uri */
+            cmek_kms_key_uri?: string | null;
+            /** Company Id */
+            company_id: string;
+            /** Company Slug */
+            company_slug: string;
+            /** Data Residency Region */
+            data_residency_region: string;
+            dlp_policy: components["schemas"]["DlpPolicyConfig"];
+            /** Enforce Sso Only */
+            enforce_sso_only: boolean;
+            /**
+             * Has Idp X509 Cert
+             * @default false
+             */
+            has_idp_x509_cert: boolean;
+            /** Has Scim Token */
+            has_scim_token: boolean;
+            /** Id */
+            id: string;
+            /** Idp Entity Id */
+            idp_entity_id?: string | null;
+            /** Idp Provider */
+            idp_provider?: string | null;
+            /** Idp Sso Url */
+            idp_sso_url?: string | null;
+            /** Ip Allowlist Cidrs */
+            ip_allowlist_cidrs: string[];
+            /** Oidc Client Id */
+            oidc_client_id?: string | null;
+            /** Oidc Issuer Url */
+            oidc_issuer_url?: string | null;
+            /** Scim Enabled */
+            scim_enabled: boolean;
+            /** Scim Last Sync At */
+            scim_last_sync_at?: string | null;
+            siem_config: components["schemas"]["SiemPolicyConfig"];
+            /** Sp Acs Url */
+            sp_acs_url: string;
+            /** Sp Entity Id */
+            sp_entity_id: string;
+            /** Sp Metadata Url */
+            sp_metadata_url: string;
+            /** Sso Protocol */
+            sso_protocol: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Verified Domains */
+            verified_domains: string[];
+        };
+        /** EnterpriseIamPolicyUpdateRequest */
+        EnterpriseIamPolicyUpdateRequest: {
+            /**
+             * Cmek Enabled
+             * @default false
+             */
+            cmek_enabled: boolean;
+            /** Cmek Kms Key Uri */
+            cmek_kms_key_uri?: string | null;
+            /**
+             * Data Residency Region
+             * @default asia-south1
+             */
+            data_residency_region: string;
+            dlp_policy?: components["schemas"]["DlpPolicyConfig"];
+            /**
+             * Enforce Sso Only
+             * @default false
+             */
+            enforce_sso_only: boolean;
+            /** Idp Entity Id */
+            idp_entity_id?: string | null;
+            /** Idp Provider */
+            idp_provider?: string | null;
+            /** Idp Sso Url */
+            idp_sso_url?: string | null;
+            /** Idp X509 Cert Pem */
+            idp_x509_cert_pem?: string | null;
+            /** Ip Allowlist Cidrs */
+            ip_allowlist_cidrs?: string[];
+            /** Oidc Client Id */
+            oidc_client_id?: string | null;
+            /** Oidc Issuer Url */
+            oidc_issuer_url?: string | null;
+            /**
+             * Scim Enabled
+             * @default false
+             */
+            scim_enabled: boolean;
+            siem_config?: components["schemas"]["SiemPolicyConfig"];
+            /**
+             * Sso Protocol
+             * @default disabled
+             * @enum {string}
+             */
+            sso_protocol: "disabled" | "saml2" | "oidc";
+            /** Verified Domains */
+            verified_domains?: string[];
+        };
         /** EnterpriseIdentityReadinessResponse */
         EnterpriseIdentityReadinessResponse: {
             /** Enabled */
@@ -27809,6 +30304,92 @@ export interface components {
             scim_status: string;
             /** Sso Enforcement Status */
             sso_enforcement_status: string;
+        };
+        /** ESignHandoffRequest */
+        ESignHandoffRequest: {
+            /** Document Sha256 */
+            document_sha256?: string | null;
+            /** Document Text */
+            document_text?: string | null;
+            /** Document Title */
+            document_title: string;
+            /**
+             * Estamp State Code
+             * @default MH
+             */
+            estamp_state_code: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /**
+             * Provider Key
+             * @enum {string}
+             */
+            provider_key: "docusign" | "aadhaar_esign";
+            /** Signers */
+            signers: components["schemas"]["ESignSignerSpec"][];
+        };
+        /** ESignHandoffResponse */
+        ESignHandoffResponse: {
+            /** Compliance Profile */
+            compliance_profile: {
+                [key: string]: unknown;
+            };
+            /** Created At Dmy */
+            created_at_dmy: string;
+            /** Document Sha256 */
+            document_sha256: string;
+            /** Document Title */
+            document_title: string;
+            /** Envelope Id */
+            envelope_id: string;
+            /** Matter Id */
+            matter_id: string | null;
+            /** Provider Key */
+            provider_key: string;
+            /** Signers */
+            signers: {
+                [key: string]: unknown;
+            }[];
+            /** Signing Ceremony Url */
+            signing_ceremony_url: string;
+            /** Status */
+            status: string;
+        };
+        /** ESignSignerSpec */
+        ESignSignerSpec: {
+            /** Aadhaar Virtual Id Last4 */
+            aadhaar_virtual_id_last4?: string | null;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /**
+             * Role Label
+             * @default Signatory
+             */
+            role_label: string;
+            /**
+             * Routing Order
+             * @default 1
+             */
+            routing_order: number;
+        };
+        /** EthicalWallAclPayload */
+        EthicalWallAclPayload: {
+            /** Excluded Membership Ids */
+            excluded_membership_ids: string[];
+            /** Excluded Team Ids */
+            excluded_team_ids: string[];
+            /** Granted Membership Ids */
+            granted_membership_ids: string[];
+            /** Granted Team Ids */
+            granted_team_ids: string[];
+            /** Matter Id */
+            matter_id: string;
+            /** Policy Digest Sha256 */
+            policy_digest_sha256: string;
+            /** Restricted Access */
+            restricted_access: boolean;
         };
         /** EthicalWallCreateRequest */
         EthicalWallCreateRequest: {
@@ -28004,6 +30585,103 @@ export interface components {
             reporting?: string | null;
             /** Royalty */
             royalty?: string | null;
+        };
+        /** FirmClauseCreateRequest */
+        FirmClauseCreateRequest: {
+            /** Clause Category */
+            clause_category: string;
+            /** Clause Text */
+            clause_text: string;
+            /** Contract Type Key */
+            contract_type_key?: string | null;
+            /** Deal Metrics Json */
+            deal_metrics_json?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Is Approved
+             * @default true
+             */
+            is_approved: boolean;
+            /**
+             * Jurisdiction
+             * @default India
+             */
+            jurisdiction: string;
+            /** Negotiation Rationale */
+            negotiation_rationale?: string | null;
+            /**
+             * Party Stance
+             * @default neutral
+             * @enum {string}
+             */
+            party_stance: "buyer" | "seller" | "customer" | "vendor" | "landlord" | "tenant" | "licensor" | "licensee" | "neutral";
+            /** Practice Note */
+            practice_note?: string | null;
+            /** Tags Json */
+            tags_json?: string[] | null;
+            /**
+             * Tier
+             * @default preferred
+             * @enum {string}
+             */
+            tier: "preferred" | "fallback_1" | "fallback_2" | "walk_away";
+            /** Title */
+            title: string;
+        };
+        /** FirmClauseListResponse */
+        FirmClauseListResponse: {
+            /** Clauses */
+            clauses: components["schemas"]["FirmClauseRecord"][];
+            /** Total Count */
+            total_count: number;
+        };
+        /** FirmClauseRecord */
+        FirmClauseRecord: {
+            /** Clause Category */
+            clause_category: string;
+            /** Clause Text */
+            clause_text: string;
+            /** Company Id */
+            company_id: string;
+            /** Contract Type Key */
+            contract_type_key?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id?: string | null;
+            /** Deal Metrics Json */
+            deal_metrics_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Id */
+            id: string;
+            /** Is Approved */
+            is_approved: boolean;
+            /** Jurisdiction */
+            jurisdiction: string;
+            /** Negotiation Rationale */
+            negotiation_rationale?: string | null;
+            /** Party Stance */
+            party_stance: string;
+            /** Practice Note */
+            practice_note?: string | null;
+            /** Tags Json */
+            tags_json?: string[] | null;
+            /** Tier */
+            tier: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Usage Count */
+            usage_count: number;
         };
         /** FirmStorageQuotaPatchRequest */
         FirmStorageQuotaPatchRequest: {
@@ -28247,6 +30925,134 @@ export interface components {
              * @default false
              */
             unverified: boolean;
+        };
+        /** GcPanelDashboardResponse */
+        GcPanelDashboardResponse: {
+            /** Active Shared Matters Count */
+            active_shared_matters_count: number;
+            /** Active Shared Spaces Count */
+            active_shared_spaces_count: number;
+            /**
+             * As Of Date
+             * Format: date
+             */
+            as_of_date: string;
+            /** Avg Redline Turnaround Hours */
+            avg_redline_turnaround_hours: number;
+            /** Company Slug */
+            company_slug: string;
+            /** Firms */
+            firms: components["schemas"]["GcPanelFirmRow"][];
+            /** On Track Sla Pct */
+            on_track_sla_pct: number;
+            /** Outside Counsel Firms Count */
+            outside_counsel_firms_count: number;
+            /** Overdue Deliverables Count */
+            overdue_deliverables_count: number;
+            /** Pending Deliverables */
+            pending_deliverables: components["schemas"]["GcPanelDeliverableRow"][];
+            /** Pending Deliverables Count */
+            pending_deliverables_count: number;
+            spend_summary: components["schemas"]["GcPanelSpendSummary"];
+        };
+        /** GcPanelDeliverableRow */
+        GcPanelDeliverableRow: {
+            /**
+             * Is Overdue
+             * @default false
+             */
+            is_overdue: boolean;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Item Type
+             * @enum {string}
+             */
+            item_type: "document" | "vault_review_table" | "clause_redline" | "deliverable";
+            /** Matter Id */
+            matter_id?: string | null;
+            /**
+             * Shared By Side
+             * @enum {string}
+             */
+            shared_by_side: "firm" | "client" | "outside_counsel";
+            /** Space Id */
+            space_id: string;
+            /** Space Name */
+            space_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "shared" | "awaiting_client_review" | "awaiting_firm_redline" | "agreed";
+            /** Title */
+            title: string;
+            /** Turnaround Due On */
+            turnaround_due_on?: string | null;
+        };
+        /** GcPanelFirmRow */
+        GcPanelFirmRow: {
+            /**
+             * Active Assignments
+             * @default 0
+             */
+            active_assignments: number;
+            /**
+             * Approved Minor
+             * @default 0
+             */
+            approved_minor: number;
+            /**
+             * Billed Minor
+             * @default 0
+             */
+            billed_minor: number;
+            /**
+             * Budget Minor
+             * @default 0
+             */
+            budget_minor: number;
+            /** Counsel Id */
+            counsel_id: string;
+            /**
+             * Currency
+             * @default INR
+             */
+            currency: string;
+            /** Firm City */
+            firm_city?: string | null;
+            /** Firm Name */
+            firm_name: string;
+            /** Panel Status */
+            panel_status: string;
+        };
+        /** GcPanelSpendSummary */
+        GcPanelSpendSummary: {
+            /**
+             * Currency
+             * @default INR
+             */
+            currency: string;
+            /**
+             * Total Approved Minor
+             * @default 0
+             */
+            total_approved_minor: number;
+            /**
+             * Total Billed Minor
+             * @default 0
+             */
+            total_billed_minor: number;
+            /**
+             * Total Budget Minor
+             * @default 0
+             */
+            total_budget_minor: number;
+            /**
+             * Utilization Pct
+             * @default 0
+             */
+            utilization_pct: number;
         };
         /** GeographicalIndicationFacts */
         GeographicalIndicationFacts: {
@@ -28523,6 +31329,22 @@ export interface components {
             drive_connection_count: number;
             /** Gmail Connection Count */
             gmail_connection_count: number;
+        };
+        /** GoogleWorkspaceExportMapItem */
+        GoogleWorkspaceExportMapItem: {
+            /** File Extension */
+            file_extension: string;
+            /** Source Mime Type */
+            source_mime_type: string;
+            /** Target Format */
+            target_format: string;
+            /** Target Mime Type */
+            target_mime_type: string;
+        };
+        /** GoogleWorkspaceExportMapResponse */
+        GoogleWorkspaceExportMapResponse: {
+            /** Exports */
+            exports: components["schemas"]["GoogleWorkspaceExportMapItem"][];
         };
         /** GoogleWorkspaceMachineReadinessControlStatus */
         GoogleWorkspaceMachineReadinessControlStatus: {
@@ -30033,6 +32855,39 @@ export interface components {
             source_category: string;
             /** Title */
             title: string;
+        };
+        /** InstantiatePrecedentRequest */
+        InstantiatePrecedentRequest: {
+            /**
+             * Governing City
+             * @default Mumbai
+             */
+            governing_city: string;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Party A Name */
+            party_a_name?: string | null;
+            /** Party B Name */
+            party_b_name?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** InstantiatePrecedentResponse */
+        InstantiatePrecedentResponse: {
+            /** Char Count */
+            char_count: number;
+            /** Draft Id */
+            draft_id: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Precedent Key */
+            precedent_key: string;
+            /** Section Count */
+            section_count: number;
+            /** Title */
+            title: string;
+            /** Version Id */
+            version_id: string;
         };
         /** IntakeRequestCreateRequest */
         IntakeRequestCreateRequest: {
@@ -41324,6 +44179,52 @@ export interface components {
             /** Total Count */
             total_count: number;
         };
+        /** JudgeContextAnalyticsResponse */
+        JudgeContextAnalyticsResponse: {
+            /** Judges */
+            judges: components["schemas"]["JudgeContextProfileRecord"][];
+            /** Total Count */
+            total_count: number;
+        };
+        /** JudgeContextProfileRecord */
+        JudgeContextProfileRecord: {
+            /** Authored Count */
+            authored_count: number;
+            /** Concurring Count */
+            concurring_count: number;
+            /** Court Name */
+            court_name: string;
+            /** Dissent Rate */
+            dissent_rate: number;
+            /** Dissenting Count */
+            dissenting_count: number;
+            /** Doctrinal Quotes */
+            doctrinal_quotes?: {
+                [key: string]: unknown;
+            }[];
+            /** Grant Count */
+            grant_count: number;
+            /** Grant Rate */
+            grant_rate: number;
+            /** Judge Name */
+            judge_name: string;
+            /** Motion Breakdown */
+            motion_breakdown?: {
+                [key: string]: number;
+            };
+            /** Sample Source */
+            sample_source: string;
+            /** Top Cited Authorities */
+            top_cited_authorities?: {
+                [key: string]: unknown;
+            }[];
+            /** Total Decisions */
+            total_decisions: number;
+            /** Wilson Ci Lower */
+            wilson_ci_lower: number;
+            /** Wilson Ci Upper */
+            wilson_ci_upper: number;
+        };
         /** JudgeIdentityRecord */
         JudgeIdentityRecord: {
             /** Court Id */
@@ -41907,6 +44808,131 @@ export interface components {
              * @enum {string}
              */
             stage: "prepared" | "filed" | "examination" | "objection" | "response" | "hearing" | "registered" | "refused" | "withdrawn";
+            /** Title */
+            title: string;
+        };
+        /** LegalBenchEvaluationReport */
+        LegalBenchEvaluationReport: {
+            /** Aggregate F1 */
+            aggregate_f1: number;
+            /** Aggregate Precision */
+            aggregate_precision: number;
+            /** Aggregate Recall */
+            aggregate_recall: number;
+            /** Aggregate Rubric Score */
+            aggregate_rubric_score: number;
+            /**
+             * Evaluated At
+             * Format: date-time
+             */
+            evaluated_at: string;
+            /** Release Gate Passed */
+            release_gate_passed: boolean;
+            /** Release Gate Threshold */
+            release_gate_threshold: number;
+            /** Run Id */
+            run_id: string;
+            /** Suites */
+            suites: components["schemas"]["LegalBenchSuiteRunResult"][];
+            /** Total Latency Ms */
+            total_latency_ms: number;
+            /** Total Passed Tasks */
+            total_passed_tasks: number;
+            /** Total Suites */
+            total_suites: number;
+            /** Total Tasks */
+            total_tasks: number;
+        };
+        /** LegalBenchRunRequest */
+        LegalBenchRunRequest: {
+            /**
+             * Release Gate Threshold
+             * @default 0.9
+             */
+            release_gate_threshold: number;
+            /** Suite Ids */
+            suite_ids?: string[] | null;
+        };
+        /** LegalBenchSuiteCatalogResponse */
+        LegalBenchSuiteCatalogResponse: {
+            /**
+             * Release Gate Threshold
+             * @default 0.9
+             */
+            release_gate_threshold: number;
+            /** Suites */
+            suites: components["schemas"]["LegalBenchSuiteInfo"][];
+            /** Total Golden Tasks */
+            total_golden_tasks: number;
+        };
+        /** LegalBenchSuiteInfo */
+        LegalBenchSuiteInfo: {
+            /** Description */
+            description: string;
+            /** Engine Under Test */
+            engine_under_test: string;
+            /** Jurisdictions */
+            jurisdictions: string[];
+            /** Suite Id */
+            suite_id: string;
+            /** Suite Number */
+            suite_number: number;
+            /** Task Count */
+            task_count: number;
+            /** Title */
+            title: string;
+        };
+        /** LegalBenchSuiteRunResult */
+        LegalBenchSuiteRunResult: {
+            /** F1 */
+            f1: number;
+            /** Jurisdictions */
+            jurisdictions: string[];
+            /** Latency Ms */
+            latency_ms: number;
+            /** Passed Count */
+            passed_count: number;
+            /** Precision */
+            precision: number;
+            /** Recall */
+            recall: number;
+            /** Rubric Score */
+            rubric_score: number;
+            /** Suite Id */
+            suite_id: string;
+            /** Suite Number */
+            suite_number: number;
+            /** Suite Passed */
+            suite_passed: boolean;
+            /** Task Count */
+            task_count: number;
+            /** Tasks */
+            tasks: components["schemas"]["LegalBenchTaskResult"][];
+            /** Title */
+            title: string;
+        };
+        /** LegalBenchTaskResult */
+        LegalBenchTaskResult: {
+            /** Actual Outcome */
+            actual_outcome: string;
+            /** Diagnostic Note */
+            diagnostic_note: string;
+            /** Expected Outcome */
+            expected_outcome: string;
+            /** F1 */
+            f1: number;
+            /** Jurisdiction */
+            jurisdiction: string;
+            /** Passed */
+            passed: boolean;
+            /** Precision */
+            precision: number;
+            /** Recall */
+            recall: number;
+            /** Rubric Score */
+            rubric_score: number;
+            /** Task Id */
+            task_id: string;
             /** Title */
             title: string;
         };
@@ -43546,6 +46572,51 @@ export interface components {
              * @default 0
              */
             whatsapp_messages: number;
+        };
+        /** MarketMetricPercentile */
+        MarketMetricPercentile: {
+            /** Firm Average */
+            firm_average?: number | null;
+            /** Market Standard Band */
+            market_standard_band: string;
+            /** Metric Key */
+            metric_key: string;
+            /** Metric Label */
+            metric_label: string;
+            /** Off Market Threshold */
+            off_market_threshold: string;
+            /** P25 */
+            p25: number;
+            /** P50 Median */
+            p50_median: number;
+            /** P75 */
+            p75: number;
+            /** P90 */
+            p90: number;
+            /** Rating Guidance */
+            rating_guidance: string;
+            /** Sample Size */
+            sample_size: number;
+            /** Unit */
+            unit: string;
+        };
+        /** MarketStandardsResponse */
+        MarketStandardsResponse: {
+            /**
+             * As Of Date
+             * Format: date
+             */
+            as_of_date: string;
+            /** Categorical Benchmarks */
+            categorical_benchmarks: components["schemas"]["CategoricalBenchmark"][];
+            /** Contract Type Key */
+            contract_type_key: string;
+            /** Firm Clause Sample Count */
+            firm_clause_sample_count: number;
+            /** Numeric Benchmarks */
+            numeric_benchmarks: components["schemas"]["MarketMetricPercentile"][];
+            /** Vault Cell Sample Count */
+            vault_cell_sample_count: number;
         };
         /** MatterAccessGrantCreateRequest */
         MatterAccessGrantCreateRequest: {
@@ -47402,6 +50473,40 @@ export interface components {
             /** Tenant Id */
             tenant_id?: string | null;
         };
+        /** MineClausesRequest */
+        MineClausesRequest: {
+            /** Contract Type Key */
+            contract_type_key?: string | null;
+            /** Document Text */
+            document_text?: string | null;
+            /** Docx Base64 */
+            docx_base64?: string | null;
+            /**
+             * Filename
+             * @default executed-agreement.docx
+             */
+            filename: string;
+            /**
+             * Party Stance
+             * @default neutral
+             * @enum {string}
+             */
+            party_stance: "buyer" | "seller" | "customer" | "vendor" | "landlord" | "tenant" | "licensor" | "licensee" | "neutral";
+            /**
+             * Persist To Bank
+             * @default true
+             */
+            persist_to_bank: boolean;
+        };
+        /** MineClausesResponse */
+        MineClausesResponse: {
+            /** Clauses */
+            clauses: components["schemas"]["FirmClauseRecord"][];
+            /** Detected Contract Type Key */
+            detected_contract_type_key: string;
+            /** Persisted Count */
+            persisted_count: number;
+        };
         /** MockHearingAffidavitSource */
         MockHearingAffidavitSource: {
             /** Attachment Id */
@@ -47710,6 +50815,52 @@ export interface components {
             mode: "client_preparation" | "counsel_practice" | "witness_preparation";
             /** Participant Label */
             participant_label?: string | null;
+        };
+        /** MotionVehicleAnalyticsRecord */
+        MotionVehicleAnalyticsRecord: {
+            /** Court Scope */
+            court_scope: string;
+            /** Dismissal Rate */
+            dismissal_rate: number;
+            /** Dismissed Count */
+            dismissed_count: number;
+            /** Duration Sample Size */
+            duration_sample_size: number;
+            /** Grant Rate */
+            grant_rate: number;
+            /** Granted Count */
+            granted_count: number;
+            /** Motion Code */
+            motion_code: string;
+            /** Motion Label */
+            motion_label: string;
+            /** P25 Days */
+            p25_days?: number | null;
+            /** P50 Median Days */
+            p50_median_days?: number | null;
+            /** P75 Days */
+            p75_days?: number | null;
+            /** P90 Days */
+            p90_days?: number | null;
+            /** Partial Grant Count */
+            partial_grant_count: number;
+            /** Partial Grant Rate */
+            partial_grant_rate: number;
+            /** Sample Source */
+            sample_source: string;
+            /** Total Decided */
+            total_decided: number;
+            /** Wilson Ci Lower */
+            wilson_ci_lower: number;
+            /** Wilson Ci Upper */
+            wilson_ci_upper: number;
+        };
+        /** MotionVehicleAnalyticsResponse */
+        MotionVehicleAnalyticsResponse: {
+            /** Motions */
+            motions: components["schemas"]["MotionVehicleAnalyticsRecord"][];
+            /** Total Count */
+            total_count: number;
         };
         /** NativeAuthorizeRequest */
         NativeAuthorizeRequest: {
@@ -48539,6 +51690,59 @@ export interface components {
             /** Year Start */
             year_start?: number | null;
         };
+        /** OoxmlCommentInspectionEntry */
+        OoxmlCommentInspectionEntry: {
+            /**
+             * Anchored Text
+             * @default
+             */
+            anchored_text: string;
+            /** Author */
+            author: string;
+            /** Comment Id */
+            comment_id: string;
+            /** Date */
+            date?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** OoxmlRedlineInspectionReport */
+        OoxmlRedlineInspectionReport: {
+            /** Comment Count */
+            comment_count: number;
+            /** Comments */
+            comments: components["schemas"]["OoxmlCommentInspectionEntry"][];
+            /** Deletion Count */
+            deletion_count: number;
+            /** Has Comments Content Type */
+            has_comments_content_type: boolean;
+            /** Has Comments Relationship */
+            has_comments_relationship: boolean;
+            /** Has Comments Xml Part */
+            has_comments_xml_part: boolean;
+            /** Insertion Count */
+            insertion_count: number;
+            /** Revisions */
+            revisions: components["schemas"]["OoxmlRevisionInspectionEntry"][];
+        };
+        /** OoxmlRevisionInspectionEntry */
+        OoxmlRevisionInspectionEntry: {
+            /** Author */
+            author: string;
+            /** Date */
+            date?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "insertion" | "deletion";
+            /** Paragraph Index */
+            paragraph_index: number;
+            /** Revision Id */
+            revision_id: string;
+            /** Text */
+            text: string;
+        };
         /** OutlookApprovalItemStatus */
         OutlookApprovalItemStatus: {
             /** Approved */
@@ -48547,6 +51751,20 @@ export interface components {
             key: string;
             /** Label */
             label: string;
+        };
+        /** OutlookAttachmentRiskItem */
+        OutlookAttachmentRiskItem: {
+            /** Extension */
+            extension: string;
+            /** Filename */
+            filename: string;
+            /** Note */
+            note: string;
+            /**
+             * Risk Flag
+             * @enum {string}
+             */
+            risk_flag: "clean_legal_format" | "macro_or_archive_caution" | "review_required";
         };
         /**
          * OutlookBulkSyncItem
@@ -48682,6 +51900,63 @@ export interface components {
             status: "processed" | "blocked";
             /** Synced */
             synced: number;
+        };
+        /** OutlookExtractedDeadlineItem */
+        OutlookExtractedDeadlineItem: {
+            /** Date Iso */
+            date_iso?: string | null;
+            /** Display Date Dmy */
+            display_date_dmy?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "hearing_date" | "statutory_limitation" | "action_item";
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "high" | "medium" | "normal";
+            /** Source Excerpt */
+            source_excerpt: string;
+            /** Title */
+            title: string;
+        };
+        /** OutlookFileEmailRequest */
+        OutlookFileEmailRequest: {
+            /** Attachment Names */
+            attachment_names?: string[];
+            /** Body Text */
+            body_text: string;
+            /** External Message Id */
+            external_message_id?: string | null;
+            /** Matter Id */
+            matter_id: string;
+            /** Received At Iso */
+            received_at_iso?: string | null;
+            /** Sender */
+            sender: string;
+            /** Subject */
+            subject: string;
+        };
+        /** OutlookFileEmailResponse */
+        OutlookFileEmailResponse: {
+            /** Action Items */
+            action_items: string[];
+            /** Attachment Summaries */
+            attachment_summaries: components["schemas"]["OutlookAttachmentRiskItem"][];
+            /** Communication Id */
+            communication_id: string;
+            /** Extracted Deadlines */
+            extracted_deadlines: components["schemas"]["OutlookExtractedDeadlineItem"][];
+            /** Filed At Dmy */
+            filed_at_dmy: string;
+            /** Filed Subject */
+            filed_subject: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Note Id */
+            matter_note_id: string;
         };
         /** OutlookMachineReadinessControlStatus */
         OutlookMachineReadinessControlStatus: {
@@ -49738,6 +53013,62 @@ export interface components {
             /** Spend Records */
             spend_records: components["schemas"]["OutsideCounselSpendRecord"][];
             summary: components["schemas"]["OutsideCounselPortfolioSummary"];
+        };
+        /** OwnerProofWallInitiateRequest */
+        OwnerProofWallInitiateRequest: {
+            /**
+             * Enforce On Owners
+             * @default true
+             */
+            enforce_on_owners: boolean;
+        };
+        /** OwnerProofWallPolicyListResponse */
+        OwnerProofWallPolicyListResponse: {
+            /** Policies */
+            policies: components["schemas"]["OwnerProofWallPolicyRecord"][];
+        };
+        /** OwnerProofWallPolicyRecord */
+        OwnerProofWallPolicyRecord: {
+            /** Approval Status */
+            approval_status: string;
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Enforce On Owners */
+            enforce_on_owners: boolean;
+            /** Ethical Wall Id */
+            ethical_wall_id: string;
+            /** Excluded Email */
+            excluded_email?: string | null;
+            /** Excluded Membership Id */
+            excluded_membership_id?: string | null;
+            /** Excluded Role */
+            excluded_role?: string | null;
+            /** Id */
+            id: string;
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Primary Custodian Membership Id */
+            primary_custodian_membership_id?: string | null;
+            /** Primary Custodian Name */
+            primary_custodian_name?: string | null;
+            /** Second Approved At */
+            second_approved_at?: string | null;
+            /** Secondary Custodian Membership Id */
+            secondary_custodian_membership_id?: string | null;
+            /** Secondary Custodian Name */
+            secondary_custodian_name?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** PartyClauseAmbiguousItem */
         PartyClauseAmbiguousItem: {
@@ -51497,12 +54828,100 @@ export interface components {
             /** Provider */
             provider: string;
         };
+        /** PlaybookDeviationFinding */
+        PlaybookDeviationFinding: {
+            /** Clause Category */
+            clause_category: string;
+            /** Comment Id */
+            comment_id?: number | null;
+            /** Finding Id */
+            finding_id: string;
+            /** Matched Paragraph Index */
+            matched_paragraph_index?: number | null;
+            /** Negotiation Rationale */
+            negotiation_rationale: string;
+            /** Original Excerpt */
+            original_excerpt: string;
+            /** Party Stance */
+            party_stance: string;
+            /** Proposed Rewrite */
+            proposed_rewrite: string;
+            /** Rule Name */
+            rule_name: string;
+            /** Section Heading */
+            section_heading?: string | null;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "low" | "medium" | "high" | "critical";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "compliant" | "deviation" | "missing_protection";
+            /** Word Diff */
+            word_diff?: components["schemas"]["WordDiffToken"][];
+        };
         /** PlaybookInstallResponse */
         PlaybookInstallResponse: {
             /** Contract Id */
             contract_id: string;
             /** Installed */
             installed: number;
+        };
+        /** PlaybookRedlineRequest */
+        PlaybookRedlineRequest: {
+            /**
+             * Author Name
+             * @default CaseOps Legal AI
+             */
+            author_name: string;
+            /** Contract Text */
+            contract_text?: string | null;
+            /**
+             * Contract Type Key
+             * @default spa
+             */
+            contract_type_key: string;
+            /** Docx Base64 */
+            docx_base64?: string | null;
+            /**
+             * Filename
+             * @default contract.docx
+             */
+            filename: string;
+            /**
+             * Party Stance
+             * @default buyer
+             * @enum {string}
+             */
+            party_stance: "buyer" | "seller" | "customer" | "vendor" | "landlord" | "tenant" | "licensor" | "licensee" | "neutral";
+            /** Playbook Id */
+            playbook_id?: string | null;
+        };
+        /** PlaybookRedlineResponse */
+        PlaybookRedlineResponse: {
+            /** Compliant Count */
+            compliant_count: number;
+            /** Contract Type Key */
+            contract_type_key: string;
+            /** Deviation Count */
+            deviation_count: number;
+            /** Filename */
+            filename: string;
+            /** Findings */
+            findings: components["schemas"]["PlaybookDeviationFinding"][];
+            /** Missing Protection Count */
+            missing_protection_count: number;
+            ooxml_inspection: components["schemas"]["OoxmlRedlineInspectionReport"];
+            /** Overall Risk Score */
+            overall_risk_score: number;
+            /** Party Stance */
+            party_stance: string;
+            /** Redlined Docx Base64 */
+            redlined_docx_base64: string;
+            table_of_authorities: components["schemas"]["TableOfAuthoritiesResponse"];
         };
         /** PortalCommunicationListResponse */
         PortalCommunicationListResponse: {
@@ -52386,6 +55805,17 @@ export interface components {
             count: number;
             /** Year */
             year: number;
+        };
+        /** PrecedentClauseSection */
+        PrecedentClauseSection: {
+            /** Body */
+            body: string;
+            /** Heading */
+            heading: string;
+            /** Practice Note */
+            practice_note: string;
+            /** Section Number */
+            section_number: string;
         };
         /** PredictionConfidence */
         PredictionConfidence: {
@@ -53937,6 +57367,19 @@ export interface components {
             /** Timestamp */
             timestamp: string | null;
         };
+        /** RedlineDiffRecord */
+        RedlineDiffRecord: {
+            /** Added Word Count */
+            added_word_count: number;
+            /** Removed Word Count */
+            removed_word_count: number;
+            /** Similarity Ratio */
+            similarity_ratio: number;
+            /** Tokens */
+            tokens: components["schemas"]["RedlineTokenRecord"][];
+            /** Unchanged Word Count */
+            unchanged_word_count: number;
+        };
         /** RedlineParseResponse */
         RedlineParseResponse: {
             /** Attachment Id */
@@ -53959,6 +57402,56 @@ export interface components {
             paragraph_count: number;
             /** Uninterpreted Revision Count */
             uninterpreted_revision_count: number;
+        };
+        /** RedlineTokenRecord */
+        RedlineTokenRecord: {
+            /** Op */
+            op: string;
+            /** Text */
+            text: string;
+        };
+        /** RegulatoryCircularListResponse */
+        RegulatoryCircularListResponse: {
+            /** Circulars */
+            circulars: components["schemas"]["RegulatoryCircularRecord"][];
+            /** Total Count */
+            total_count: number;
+        };
+        /** RegulatoryCircularRecord */
+        RegulatoryCircularRecord: {
+            /** Body Text */
+            body_text: string;
+            /** Circular Number */
+            circular_number: string;
+            /** Content Sha256 */
+            content_sha256: string;
+            /** Document Kind */
+            document_kind: string;
+            /** Effective From */
+            effective_from?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Issue Date
+             * Format: date
+             */
+            issue_date: string;
+            /** Legal Status */
+            legal_status: string;
+            /** Regulator Code */
+            regulator_code: string;
+            /** Related Statute Codes */
+            related_statute_codes?: string[];
+            /** Source Url */
+            source_url: string;
+            /** Summary */
+            summary: string;
+            /** Superseded By Ref */
+            superseded_by_ref?: string | null;
+            /** Supersedes Refs */
+            supersedes_refs?: string[];
+            /** Title */
+            title: string;
         };
         /** RenditionBlock */
         RenditionBlock: {
@@ -54525,6 +58018,27 @@ export interface components {
             /** Matched Alias */
             matched_alias: string;
         };
+        /** ReviewColumnDefinition */
+        ReviewColumnDefinition: {
+            /**
+             * Data Type
+             * @default text
+             * @enum {string}
+             */
+            data_type: "text" | "boolean" | "date" | "currency" | "enum" | "risk_rating";
+            /** Enum Options */
+            enum_options?: string[] | null;
+            /** Extraction Instructions */
+            extraction_instructions: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Risk Trigger Keywords */
+            risk_trigger_keywords?: string[] | null;
+            /** Section Hints */
+            section_hints?: string[] | null;
+        };
         /** ReviewDecision */
         ReviewDecision: {
             /**
@@ -54548,6 +58062,26 @@ export interface components {
             /** Resolution */
             resolution?: string | null;
             source: components["schemas"]["SpecialistSource"];
+        };
+        /** ReviewTableTemplateListResponse */
+        ReviewTableTemplateListResponse: {
+            /** Templates */
+            templates: components["schemas"]["ReviewTableTemplateRecord"][];
+        };
+        /** ReviewTableTemplateRecord */
+        ReviewTableTemplateRecord: {
+            /** Columns */
+            columns: components["schemas"]["ReviewColumnDefinition"][];
+            /** Default Doc Classifications */
+            default_doc_classifications: string[];
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /** Practice Type */
+            practice_type: string;
+            /** Template Key */
+            template_key: string;
         };
         /** RightsClaim */
         RightsClaim: {
@@ -54596,6 +58130,55 @@ export interface components {
             territory: string;
             /** Title */
             title: string;
+        };
+        /** SamlAssertionValidateRequest */
+        SamlAssertionValidateRequest: {
+            /** Expected Audience */
+            expected_audience?: string | null;
+            /** Oidc Id Token Claims */
+            oidc_id_token_claims?: {
+                [key: string]: unknown;
+            } | null;
+            /** Saml Response B64 */
+            saml_response_b64?: string | null;
+            /** Saml Xml */
+            saml_xml?: string | null;
+        };
+        /** SamlAssertionValidateResponse */
+        SamlAssertionValidateResponse: {
+            /** Audience */
+            audience: string;
+            /** Domain Verified */
+            domain_verified: boolean;
+            /** Email Domain */
+            email_domain: string;
+            /** Groups */
+            groups?: string[];
+            /** Issuer */
+            issuer: string;
+            /** Not Before */
+            not_before?: string | null;
+            /** Not On Or After */
+            not_on_or_after?: string | null;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            protocol: "saml2" | "oidc";
+            /** Subject Email */
+            subject_email: string;
+            /** Valid */
+            valid: boolean;
+            /**
+             * Validated At
+             * Format: date-time
+             */
+            validated_at: string;
+            /**
+             * Xxe Guard Enforced
+             * @default true
+             */
+            xxe_guard_enforced: boolean;
         };
         /** SavedAnnotationListResponse */
         SavedAnnotationListResponse: {
@@ -54671,6 +58254,148 @@ export interface components {
             items: {
                 [key: string]: boolean;
             };
+        };
+        /** ScimEmailEntry */
+        ScimEmailEntry: {
+            /**
+             * Primary
+             * @default true
+             */
+            primary: boolean;
+            /**
+             * Type
+             * @default work
+             */
+            type: string;
+            /** Value */
+            value: string;
+        };
+        /** ScimListResponse */
+        ScimListResponse: {
+            /** Itemsperpage */
+            itemsPerPage: number;
+            /** Resources */
+            Resources: {
+                [key: string]: unknown;
+            }[];
+            /** Schemas */
+            schemas?: string[];
+            /**
+             * Startindex
+             * @default 1
+             */
+            startIndex: number;
+            /** Totalresults */
+            totalResults: number;
+        };
+        /** ScimNameInput */
+        ScimNameInput: {
+            /** Familyname */
+            familyName?: string | null;
+            /** Formatted */
+            formatted?: string | null;
+            /** Givenname */
+            givenName?: string | null;
+        };
+        /** ScimPatchOperation */
+        ScimPatchOperation: {
+            /**
+             * Op
+             * @default Replace
+             */
+            op: string;
+            /** Path */
+            path?: string | null;
+            /** Value */
+            value?: unknown;
+        };
+        /** ScimRoleEntry */
+        ScimRoleEntry: {
+            /**
+             * Primary
+             * @default true
+             */
+            primary: boolean;
+            /** Value */
+            value: string;
+        };
+        /** ScimTokenIssueResponse */
+        ScimTokenIssueResponse: {
+            /**
+             * Issued At
+             * Format: date-time
+             */
+            issued_at: string;
+            /** Scim Base Url */
+            scim_base_url: string;
+            /** Token */
+            token: string;
+            /** Token Prefix */
+            token_prefix: string;
+            /** Token Sha256 */
+            token_sha256: string;
+        };
+        /** ScimUserCreateRequest */
+        ScimUserCreateRequest: {
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /** Department */
+            department?: string | null;
+            /** Displayname */
+            displayName?: string | null;
+            /** Emails */
+            emails?: components["schemas"]["ScimEmailEntry"][];
+            /** Externalid */
+            externalId?: string | null;
+            name?: components["schemas"]["ScimNameInput"] | null;
+            /** Role */
+            role?: string | null;
+            /** Roles */
+            roles?: components["schemas"]["ScimRoleEntry"][];
+            /** Schemas */
+            schemas?: string[];
+            /** Username */
+            userName: string;
+        };
+        /** ScimUserPatchRequest */
+        ScimUserPatchRequest: {
+            /** Active */
+            active?: boolean | null;
+            /** Operations */
+            Operations?: components["schemas"]["ScimPatchOperation"][];
+            /** Role */
+            role?: string | null;
+            /** Schemas */
+            schemas?: string[];
+        };
+        /** ScimUserResource */
+        ScimUserResource: {
+            /** Active */
+            active: boolean;
+            /** Displayname */
+            displayName: string;
+            /** Emails */
+            emails: components["schemas"]["ScimEmailEntry"][];
+            /** Id */
+            id: string;
+            /** Meta */
+            meta: {
+                [key: string]: unknown;
+            };
+            name: components["schemas"]["ScimNameInput"];
+            /** Role */
+            role: string;
+            /** Roles */
+            roles: components["schemas"]["ScimRoleEntry"][];
+            /** Schemas */
+            schemas?: string[];
+            /** Userid */
+            userId: string;
+            /** Username */
+            userName: string;
         };
         /** ScopeSnapshot */
         ScopeSnapshot: {
@@ -54875,6 +58600,363 @@ export interface components {
              */
             tax_minor: number;
         };
+        /** SharedClientSpaceCreateRequest */
+        SharedClientSpaceCreateRequest: {
+            /**
+             * Allow Client Uploads
+             * @default true
+             */
+            allow_client_uploads: boolean;
+            /**
+             * Allow Shared Ai Qa
+             * @default true
+             */
+            allow_shared_ai_qa: boolean;
+            /** Client Id */
+            client_id?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Name */
+            name: string;
+            /** Participants */
+            participants?: components["schemas"]["SharedSpaceParticipantRecord"][];
+            /**
+             * Require Portal Mfa
+             * @default false
+             */
+            require_portal_mfa: boolean;
+            /** Space Slug */
+            space_slug?: string | null;
+            /** Vault Id */
+            vault_id?: string | null;
+        };
+        /** SharedClientSpaceDetailResponse */
+        SharedClientSpaceDetailResponse: {
+            /** Allow Client Uploads */
+            allow_client_uploads: boolean;
+            /** Allow Shared Ai Qa */
+            allow_shared_ai_qa: boolean;
+            /** Client Id */
+            client_id?: string | null;
+            /** Client Name */
+            client_name?: string | null;
+            /**
+             * Comment Count
+             * @default 0
+             */
+            comment_count: number;
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Id */
+            id: string;
+            /** Items */
+            items?: components["schemas"]["SharedSpaceItemRecord"][];
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Matter Title */
+            matter_title?: string | null;
+            /** Name */
+            name: string;
+            /** Participants */
+            participants?: components["schemas"]["SharedSpaceParticipantRecord"][];
+            /** Require Portal Mfa */
+            require_portal_mfa: boolean;
+            /**
+             * Shared Item Count
+             * @default 0
+             */
+            shared_item_count: number;
+            /** Space Slug */
+            space_slug: string;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Vault Id */
+            vault_id?: string | null;
+            /** Vault Name */
+            vault_name?: string | null;
+        };
+        /** SharedClientSpaceListResponse */
+        SharedClientSpaceListResponse: {
+            /** Spaces */
+            spaces: components["schemas"]["SharedClientSpaceRecord"][];
+            /** Total */
+            total: number;
+        };
+        /** SharedClientSpaceRecord */
+        SharedClientSpaceRecord: {
+            /** Allow Client Uploads */
+            allow_client_uploads: boolean;
+            /** Allow Shared Ai Qa */
+            allow_shared_ai_qa: boolean;
+            /** Client Id */
+            client_id?: string | null;
+            /** Client Name */
+            client_name?: string | null;
+            /**
+             * Comment Count
+             * @default 0
+             */
+            comment_count: number;
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Id */
+            id: string;
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Matter Title */
+            matter_title?: string | null;
+            /** Name */
+            name: string;
+            /** Participants */
+            participants?: components["schemas"]["SharedSpaceParticipantRecord"][];
+            /** Require Portal Mfa */
+            require_portal_mfa: boolean;
+            /**
+             * Shared Item Count
+             * @default 0
+             */
+            shared_item_count: number;
+            /** Space Slug */
+            space_slug: string;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Vault Id */
+            vault_id?: string | null;
+            /** Vault Name */
+            vault_name?: string | null;
+        };
+        /** SharedSpaceAskRequest */
+        SharedSpaceAskRequest: {
+            /** Question */
+            question: string;
+        };
+        /** SharedSpaceAskResponse */
+        SharedSpaceAskResponse: {
+            /** Answer */
+            answer: string;
+            /** Citations */
+            citations: components["schemas"]["SharedSpaceCitation"][];
+            /**
+             * Excluded Internal Notes
+             * @default true
+             */
+            excluded_internal_notes: boolean;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Isolated To Space
+             * @default true
+             */
+            isolated_to_space: boolean;
+            /** Question */
+            question: string;
+            /** Shared Items Evaluated */
+            shared_items_evaluated: number;
+            /** Space Id */
+            space_id: string;
+        };
+        /** SharedSpaceCitation */
+        SharedSpaceCitation: {
+            /** Citation Label */
+            citation_label: string;
+            /** Excerpt */
+            excerpt: string;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Item Type
+             * @enum {string}
+             */
+            item_type: "document" | "vault_review_table" | "clause_redline" | "deliverable";
+            /** Title */
+            title: string;
+        };
+        /** SharedSpaceCommentCreateRequest */
+        SharedSpaceCommentCreateRequest: {
+            /**
+             * Author Side
+             * @default firm
+             * @enum {string}
+             */
+            author_side: "firm" | "client" | "outside_counsel";
+            /** Body */
+            body: string;
+            /** Clause Ref */
+            clause_ref?: string | null;
+            /** Item Id */
+            item_id: string;
+            /** Proposed Redline Text */
+            proposed_redline_text?: string | null;
+            /**
+             * Stance
+             * @default comment
+             * @enum {string}
+             */
+            stance: "comment" | "accept" | "counter_redline" | "escalate";
+        };
+        /** SharedSpaceCommentRecord */
+        SharedSpaceCommentRecord: {
+            /** Author Name */
+            author_name: string;
+            /**
+             * Author Side
+             * @default firm
+             * @enum {string}
+             */
+            author_side: "firm" | "client" | "outside_counsel";
+            /** Body */
+            body: string;
+            /** Clause Ref */
+            clause_ref?: string | null;
+            /** Comment Id */
+            comment_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Item Id */
+            item_id: string;
+            /** Proposed Redline Text */
+            proposed_redline_text?: string | null;
+            /**
+             * Stance
+             * @default comment
+             * @enum {string}
+             */
+            stance: "comment" | "accept" | "counter_redline" | "escalate";
+        };
+        /** SharedSpaceItemCreateRequest */
+        SharedSpaceItemCreateRequest: {
+            /** Clause Ref */
+            clause_ref?: string | null;
+            /**
+             * Content Text
+             * @default
+             */
+            content_text: string;
+            /**
+             * Item Type
+             * @default document
+             * @enum {string}
+             */
+            item_type: "document" | "vault_review_table" | "clause_redline" | "deliverable";
+            /**
+             * Shared By Side
+             * @default firm
+             * @enum {string}
+             */
+            shared_by_side: "firm" | "client" | "outside_counsel";
+            /**
+             * Status
+             * @default shared
+             * @enum {string}
+             */
+            status: "shared" | "awaiting_client_review" | "awaiting_firm_redline" | "agreed";
+            /** Title */
+            title: string;
+            /** Turnaround Due On */
+            turnaround_due_on?: string | null;
+            /** Vault Review Table Id */
+            vault_review_table_id?: string | null;
+        };
+        /** SharedSpaceItemRecord */
+        SharedSpaceItemRecord: {
+            /** Clause Ref */
+            clause_ref?: string | null;
+            /** Comments */
+            comments?: components["schemas"]["SharedSpaceCommentRecord"][];
+            /** Content Text */
+            content_text: string;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Item Type
+             * @enum {string}
+             */
+            item_type: "document" | "vault_review_table" | "clause_redline" | "deliverable";
+            /**
+             * Shared At
+             * Format: date-time
+             */
+            shared_at: string;
+            /** Shared By Name */
+            shared_by_name: string;
+            /**
+             * Shared By Side
+             * @default firm
+             * @enum {string}
+             */
+            shared_by_side: "firm" | "client" | "outside_counsel";
+            /**
+             * Status
+             * @default shared
+             * @enum {string}
+             */
+            status: "shared" | "awaiting_client_review" | "awaiting_firm_redline" | "agreed";
+            /** Table Rows Snapshot */
+            table_rows_snapshot?: {
+                [key: string]: unknown;
+            }[];
+            /** Title */
+            title: string;
+            /** Turnaround Due On */
+            turnaround_due_on?: string | null;
+            /** Vault Review Table Id */
+            vault_review_table_id?: string | null;
+        };
+        /** SharedSpaceParticipantRecord */
+        SharedSpaceParticipantRecord: {
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /** Organization */
+            organization?: string | null;
+            /**
+             * Side
+             * @default client
+             * @enum {string}
+             */
+            side: "firm" | "client" | "outside_counsel";
+        };
         /** SharedWorkFoundationContract */
         SharedWorkFoundationContract: {
             /** Contract Version */
@@ -54947,6 +59029,51 @@ export interface components {
             ready: boolean;
             /** Release Blocking */
             release_blocking: boolean;
+        };
+        /** SiemPolicyConfig */
+        SiemPolicyConfig: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Endpoint Label */
+            endpoint_label?: string | null;
+            /**
+             * Format
+             * @default cef
+             * @enum {string}
+             */
+            format: "cef" | "json";
+            /**
+             * Sink Provider
+             * @default sentinel
+             * @enum {string}
+             */
+            sink_provider: "sentinel" | "splunk" | "datadog" | "custom";
+        };
+        /** SiemPreviewResponse */
+        SiemPreviewResponse: {
+            /** Cef Lines */
+            cef_lines: string[];
+            /** Event Count */
+            event_count: number;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "cef" | "json";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Json Events */
+            json_events: {
+                [key: string]: unknown;
+            }[];
+            /** Sink Provider */
+            sink_provider: string;
         };
         /** SourceActionInspectRequest */
         SourceActionInspectRequest: {
@@ -55486,6 +59613,35 @@ export interface components {
             total_catalog_section_count: number;
             /** Total Section Count */
             total_section_count: number;
+        };
+        /** StatutePointInTimeResponse */
+        StatutePointInTimeResponse: {
+            active_version?: components["schemas"]["StatuteVersionRecord"] | null;
+            /**
+             * As Of Date
+             * Format: date
+             */
+            as_of_date: string;
+            /** Available Sections */
+            available_sections?: string[];
+            /** Available Statutes */
+            available_statutes?: components["schemas"]["AvailableStatuteOption"][];
+            /** Compare To Date */
+            compare_to_date?: string | null;
+            compared_version?: components["schemas"]["StatuteVersionRecord"] | null;
+            redline?: components["schemas"]["RedlineDiffRecord"] | null;
+            /** Resolution Status */
+            resolution_status: string;
+            /** Section Number */
+            section_number: string;
+            /** Statute Id */
+            statute_id: string;
+            /** Statute Long Name */
+            statute_long_name: string;
+            /** Statute Short Name */
+            statute_short_name: string;
+            /** Timeline */
+            timeline?: components["schemas"]["StatuteVersionRecord"][];
         };
         /** StatuteRecord */
         StatuteRecord: {
@@ -56061,6 +60217,50 @@ export interface components {
             /** Sections */
             sections: components["schemas"]["StatuteSectionRecord"][];
         };
+        /** StatuteVersionRecord */
+        StatuteVersionRecord: {
+            /** Amending Act Title */
+            amending_act_title?: string | null;
+            /** Change Summary */
+            change_summary?: string | null;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /** Effective To */
+            effective_to?: string | null;
+            /** Gazette Notification Ref */
+            gazette_notification_ref?: string | null;
+            /** Id */
+            id: string;
+            /** Is Current */
+            is_current: boolean;
+            /** Section Number */
+            section_number: string;
+            /** Section Text */
+            section_text: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Statute Id */
+            statute_id: string;
+            /** Statute Section Id */
+            statute_section_id?: string | null;
+            /** Version Label */
+            version_label: string;
+        };
+        /** StatutoryChecklistItem */
+        StatutoryChecklistItem: {
+            /**
+             * Mandatory
+             * @default true
+             */
+            mandatory: boolean;
+            /** Requirement */
+            requirement: string;
+            /** Statute Or Regulator */
+            statute_or_regulator: string;
+        };
         /** StorageArchiveCandidate */
         StorageArchiveCandidate: {
             /** Attachment Count */
@@ -56206,6 +60406,26 @@ export interface components {
             recovery_action: string;
             /** Replacement Membership Id */
             replacement_membership_id?: string | null;
+        };
+        /** TableOfAuthoritiesRequest */
+        TableOfAuthoritiesRequest: {
+            /** Docx Base64 */
+            docx_base64?: string | null;
+            /** Text */
+            text?: string | null;
+        };
+        /** TableOfAuthoritiesResponse */
+        TableOfAuthoritiesResponse: {
+            /** Formatted Markdown */
+            formatted_markdown: string;
+            /** High Court Tribunal Cases */
+            high_court_tribunal_cases: components["schemas"]["AuthorityEntry"][];
+            /** Statutes And Rules */
+            statutes_and_rules: components["schemas"]["AuthorityEntry"][];
+            /** Supreme Court Cases */
+            supreme_court_cases: components["schemas"]["AuthorityEntry"][];
+            /** Total Authorities */
+            total_authorities: number;
         };
         /** TargetOption */
         TargetOption: {
@@ -58215,6 +62435,64 @@ export interface components {
              */
             source: string;
         };
+        /** TribunalForumRecord */
+        TribunalForumRecord: {
+            /** Appellate Forum */
+            appellate_forum: string;
+            /** Benches */
+            benches: string[];
+            /** Code */
+            code: string;
+            /** Docket Prefixes */
+            docket_prefixes: string[];
+            /** Full Name */
+            full_name: string;
+            /** Member Composition */
+            member_composition: string;
+            /** Parent Statute */
+            parent_statute: string;
+            /** Practice Domain */
+            practice_domain: string;
+            /** Principal Seat */
+            principal_seat: string;
+            /** Short Label */
+            short_label: string;
+        };
+        /** TribunalOrderParseRequest */
+        TribunalOrderParseRequest: {
+            /** Order Text */
+            order_text: string;
+            /** Tribunal Hint */
+            tribunal_hint?: string | null;
+        };
+        /** TribunalOrderParseResponse */
+        TribunalOrderParseResponse: {
+            /** Bench Location */
+            bench_location?: string | null;
+            /** Coram Judicial Members */
+            coram_judicial_members?: string[];
+            /** Coram Technical Members */
+            coram_technical_members?: string[];
+            /** Disposition Code */
+            disposition_code: string;
+            /** Docket Number */
+            docket_number?: string | null;
+            /** Operative Summary */
+            operative_summary: string;
+            /** Statutory Provisions */
+            statutory_provisions?: string[];
+            /** Tribunal Code */
+            tribunal_code: string;
+            /** Tribunal Name */
+            tribunal_name: string;
+        };
+        /** TribunalRegistryListResponse */
+        TribunalRegistryListResponse: {
+            /** Total Count */
+            total_count: number;
+            /** Tribunals */
+            tribunals: components["schemas"]["TribunalForumRecord"][];
+        };
         /** UserSummary */
         UserSummary: {
             /**
@@ -58299,6 +62577,367 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** VaultAskRequest */
+        VaultAskRequest: {
+            /** Document Ids */
+            document_ids?: string[] | null;
+            /** Question */
+            question: string;
+        };
+        /** VaultAskResponse */
+        VaultAskResponse: {
+            /** Answer */
+            answer: string;
+            /** Citations */
+            citations: components["schemas"]["VaultCitationItem"][];
+            /** Question */
+            question: string;
+            /** Searched Document Count */
+            searched_document_count: number;
+            /** Total Chars Scanned */
+            total_chars_scanned: number;
+            /** Vault Id */
+            vault_id: string;
+        };
+        /** VaultCellUpdateRequest */
+        VaultCellUpdateRequest: {
+            /** Extracted Value */
+            extracted_value?: string | null;
+            /**
+             * Review Status
+             * @enum {string}
+             */
+            review_status: "pending" | "approved" | "flagged";
+            /** Reviewer Note */
+            reviewer_note?: string | null;
+        };
+        /** VaultCitationItem */
+        VaultCitationItem: {
+            /** Citation Tag */
+            citation_tag: string;
+            /** Document Id */
+            document_id: string;
+            /** Filename */
+            filename: string;
+            /** Folder Path */
+            folder_path: string;
+            /** Page Number */
+            page_number: number;
+            /** Relevance Score */
+            relevance_score: number;
+            /** Section Heading */
+            section_heading?: string | null;
+            /** Verbatim Quote */
+            verbatim_quote: string;
+        };
+        /** VaultCreateRequest */
+        VaultCreateRequest: {
+            /** Description */
+            description?: string | null;
+            /**
+             * Is Shared External
+             * @default false
+             */
+            is_shared_external: boolean;
+            /** Linked Matter Id */
+            linked_matter_id?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Practice Type
+             * @default ma_diligence
+             */
+            practice_type: string;
+            /** Vault Code */
+            vault_code?: string | null;
+        };
+        /** VaultDetailResponse */
+        VaultDetailResponse: {
+            /** Documents */
+            documents: components["schemas"]["VaultDocumentRecord"][];
+            /** Review Tables */
+            review_tables: components["schemas"]["VaultReviewTableRecord"][];
+            vault: components["schemas"]["VaultRecord"];
+        };
+        /** VaultDocumentDetailResponse */
+        VaultDocumentDetailResponse: {
+            /** Byte Size */
+            byte_size: number;
+            /** Char Count */
+            char_count: number;
+            /** Company Id */
+            company_id: string;
+            /** Content Sha256 */
+            content_sha256: string;
+            /** Content Type */
+            content_type: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Doc Classification */
+            doc_classification?: string | null;
+            /** Extracted Text */
+            extracted_text: string;
+            /** Filename */
+            filename: string;
+            /** Folder Path */
+            folder_path: string;
+            /** Id */
+            id: string;
+            /** Page Count */
+            page_count: number;
+            /** Pages */
+            pages?: components["schemas"]["VaultPageEntry"][];
+            /** Processing Status */
+            processing_status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Uploaded By Membership Id */
+            uploaded_by_membership_id?: string | null;
+            /** Vault Id */
+            vault_id: string;
+        };
+        /** VaultDocumentRecord */
+        VaultDocumentRecord: {
+            /** Byte Size */
+            byte_size: number;
+            /** Char Count */
+            char_count: number;
+            /** Company Id */
+            company_id: string;
+            /** Content Sha256 */
+            content_sha256: string;
+            /** Content Type */
+            content_type: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Doc Classification */
+            doc_classification?: string | null;
+            /** Filename */
+            filename: string;
+            /** Folder Path */
+            folder_path: string;
+            /** Id */
+            id: string;
+            /** Page Count */
+            page_count: number;
+            /** Processing Status */
+            processing_status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Uploaded By Membership Id */
+            uploaded_by_membership_id?: string | null;
+            /** Vault Id */
+            vault_id: string;
+        };
+        /** VaultExtractionCellRecord */
+        VaultExtractionCellRecord: {
+            /** Column Key */
+            column_key: string;
+            /** Company Id */
+            company_id: string;
+            /** Confidence */
+            confidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Extracted Value */
+            extracted_value?: string | null;
+            /** Id */
+            id: string;
+            /** Normalized Value Json */
+            normalized_value_json?: {
+                [key: string]: unknown;
+            } | null;
+            /** Page Number */
+            page_number?: number | null;
+            /** Review Status */
+            review_status: string;
+            /** Review Table Id */
+            review_table_id: string;
+            /** Reviewed By Membership Id */
+            reviewed_by_membership_id?: string | null;
+            /** Reviewer Note */
+            reviewer_note?: string | null;
+            /** Risk Level */
+            risk_level?: string | null;
+            /** Section Heading */
+            section_heading?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Vault Document Id */
+            vault_document_id: string;
+            /** Verbatim Quote */
+            verbatim_quote?: string | null;
+        };
+        /** VaultListResponse */
+        VaultListResponse: {
+            /** Vaults */
+            vaults: components["schemas"]["VaultRecord"][];
+        };
+        /** VaultMatrixSummaryStats */
+        VaultMatrixSummaryStats: {
+            /** Approved Cells */
+            approved_cells: number;
+            /** Flagged Cells */
+            flagged_cells: number;
+            /** High Risk Cells */
+            high_risk_cells: number;
+            /** Pending Cells */
+            pending_cells: number;
+            /** Populated Cells */
+            populated_cells: number;
+            /** Total Cells */
+            total_cells: number;
+            /** Total Char Indexed */
+            total_char_indexed: number;
+        };
+        /** VaultPageEntry */
+        VaultPageEntry: {
+            /** Char End */
+            char_end: number;
+            /** Char Start */
+            char_start: number;
+            /** Headings */
+            headings?: string[];
+            /** Page Number */
+            page_number: number;
+            /** Text */
+            text: string;
+        };
+        /** VaultRecord */
+        VaultRecord: {
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Document Count */
+            document_count: number;
+            /** Id */
+            id: string;
+            /** Is Shared External */
+            is_shared_external: boolean;
+            /** Linked Matter Code */
+            linked_matter_code?: string | null;
+            /** Linked Matter Id */
+            linked_matter_id?: string | null;
+            /** Linked Matter Title */
+            linked_matter_title?: string | null;
+            /** Name */
+            name: string;
+            /** Practice Type */
+            practice_type: string;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Vault Code */
+            vault_code: string;
+        };
+        /** VaultReviewTableCreateRequest */
+        VaultReviewTableCreateRequest: {
+            /**
+             * Auto Run
+             * @default false
+             */
+            auto_run: boolean;
+            /** Custom Columns */
+            custom_columns?: components["schemas"]["ReviewColumnDefinition"][] | null;
+            /** Name */
+            name: string;
+            /** Template Key */
+            template_key?: string | null;
+        };
+        /** VaultReviewTableMatrixResponse */
+        VaultReviewTableMatrixResponse: {
+            /** Cells */
+            cells: components["schemas"]["VaultExtractionCellRecord"][];
+            /** Documents */
+            documents: components["schemas"]["VaultDocumentRecord"][];
+            summary_stats: components["schemas"]["VaultMatrixSummaryStats"];
+            table: components["schemas"]["VaultReviewTableRecord"];
+        };
+        /** VaultReviewTableRecord */
+        VaultReviewTableRecord: {
+            /** Columns */
+            columns: components["schemas"]["ReviewColumnDefinition"][];
+            /** Company Id */
+            company_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Membership Id */
+            created_by_membership_id?: string | null;
+            /** Id */
+            id: string;
+            /** Last Run At */
+            last_run_at?: string | null;
+            /** Last Run Status */
+            last_run_status: string;
+            /** Name */
+            name: string;
+            /** Template Key */
+            template_key?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Vault Id */
+            vault_id: string;
+        };
+        /** VaultUploadResponse */
+        VaultUploadResponse: {
+            /** Deduplicated Skipped */
+            deduplicated_skipped?: components["schemas"]["VaultUploadSkippedItem"][];
+            /** Rejected */
+            rejected?: components["schemas"]["VaultUploadSkippedItem"][];
+            /** Total Vault Documents */
+            total_vault_documents: number;
+            /** Uploaded */
+            uploaded: components["schemas"]["VaultDocumentRecord"][];
+            /** Vault Id */
+            vault_id: string;
+        };
+        /** VaultUploadSkippedItem */
+        VaultUploadSkippedItem: {
+            /** Existing Document Id */
+            existing_document_id?: string | null;
+            /** Filename */
+            filename: string;
+            /** Folder Path */
+            folder_path: string;
+            /** Reason */
+            reason: string;
+        };
         /** VersionCommand */
         VersionCommand: {
             /** Expected Version */
@@ -58310,6 +62949,147 @@ export interface components {
             accepted: number;
             /** Matched */
             matched: number;
+        };
+        /** WordCitationVerificationItem */
+        WordCitationVerificationItem: {
+            /** Authority Id */
+            authority_id?: string | null;
+            /**
+             * Badge
+             * @enum {string}
+             */
+            badge: "valid_good_law" | "adverse_treatment" | "repealed_code_caution" | "unverified_quote" | "unresolved_citation";
+            /** Crosswalk Replacement */
+            crosswalk_replacement?: string | null;
+            /** Detail */
+            detail: string;
+            /** Item Id */
+            item_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "case_citation" | "statute_reference" | "quoted_passage";
+            /** Raw Reference */
+            raw_reference: string;
+            /** Resolved Title */
+            resolved_title?: string | null;
+        };
+        /** WordDiffToken */
+        WordDiffToken: {
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "equal" | "insert" | "delete";
+            /** Text */
+            text: string;
+        };
+        /** WordPlaybookRedlineFinding */
+        WordPlaybookRedlineFinding: {
+            /** Clause Heading */
+            clause_heading: string;
+            /** Clause Id */
+            clause_id: string;
+            /** Ooxml Tracked Change */
+            ooxml_tracked_change: string;
+            /** Original Excerpt */
+            original_excerpt: string;
+            /** Rationale */
+            rationale: string;
+            /** Replacement Text */
+            replacement_text: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "high" | "medium" | "low";
+        };
+        /** WordPlaybookReviewRequest */
+        WordPlaybookReviewRequest: {
+            /**
+             * Contract Type
+             * @default msa
+             */
+            contract_type: string;
+            /** Document Text */
+            document_text: string;
+            /**
+             * Party Stance
+             * @default customer
+             * @enum {string}
+             */
+            party_stance: "customer" | "vendor" | "mutual" | "licensor" | "licensee";
+        };
+        /** WordPlaybookReviewResponse */
+        WordPlaybookReviewResponse: {
+            /** Combined Package Ooxml */
+            combined_package_ooxml: string;
+            /** Contract Type */
+            contract_type: string;
+            /** Findings */
+            findings: components["schemas"]["WordPlaybookRedlineFinding"][];
+            /** Party Stance */
+            party_stance: string;
+            /** Risk Score */
+            risk_score: number;
+            /** Total Findings */
+            total_findings: number;
+        };
+        /** WordProofreadIssue */
+        WordProofreadIssue: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "undefined_defined_term" | "unused_defined_term" | "broken_cross_reference" | "ambiguous_date_format";
+            /** Issue Id */
+            issue_id: string;
+            /** Message */
+            message: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "high" | "medium" | "low";
+            /** Suggested Fix */
+            suggested_fix: string;
+            /** Token */
+            token: string;
+        };
+        /** WordProofreadRequest */
+        WordProofreadRequest: {
+            /** Document Text */
+            document_text: string;
+        };
+        /** WordProofreadResponse */
+        WordProofreadResponse: {
+            /** Auto Corrected Preview */
+            auto_corrected_preview: string;
+            /** Defined Terms Found */
+            defined_terms_found: string[];
+            /** Issues */
+            issues: components["schemas"]["WordProofreadIssue"][];
+            /** Section Numbers Found */
+            section_numbers_found: string[];
+            /** Total Issues */
+            total_issues: number;
+        };
+        /** WordVerifyCitationsRequest */
+        WordVerifyCitationsRequest: {
+            /** Document Text */
+            document_text: string;
+        };
+        /** WordVerifyCitationsResponse */
+        WordVerifyCitationsResponse: {
+            /** Badge Counts */
+            badge_counts: {
+                [key: string]: number;
+            };
+            /** Items */
+            items: components["schemas"]["WordCitationVerificationItem"][];
+            /** Total Checked */
+            total_checked: number;
         };
         /** WorkflowList */
         WorkflowList: {
@@ -58588,6 +63368,80 @@ export interface components {
              * Format: date-time
              */
             verified_at: string;
+        };
+        /** ZeroSeatBusinessIntakeRequest */
+        ZeroSeatBusinessIntakeRequest: {
+            /** Business Unit */
+            business_unit: string;
+            /**
+             * Category
+             * @default contract_review
+             * @enum {string}
+             */
+            category: "contract_review" | "vendor_onboarding" | "dispute_notice" | "regulatory_query" | "employment";
+            /** Contract Value Inr */
+            contract_value_inr?: number | null;
+            /** Counterparty Name */
+            counterparty_name?: string | null;
+            /** Description */
+            description: string;
+            /** Desired By */
+            desired_by?: string | null;
+            /** Intake Token */
+            intake_token?: string | null;
+            /** Requester Email */
+            requester_email: string;
+            /** Requester Name */
+            requester_name: string;
+            /** Title */
+            title: string;
+            /**
+             * Urgency
+             * @default medium
+             * @enum {string}
+             */
+            urgency: "low" | "medium" | "high" | "urgent";
+        };
+        /** ZeroSeatBusinessIntakeResponse */
+        ZeroSeatBusinessIntakeResponse: {
+            /** Assigned Priority */
+            assigned_priority: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "contract_review" | "vendor_onboarding" | "dispute_notice" | "regulatory_query" | "employment";
+            /** Company Name */
+            company_name: string;
+            /** Company Slug */
+            company_slug: string;
+            /**
+             * Conflict Precheck Status
+             * @enum {string}
+             */
+            conflict_precheck_status: "clear" | "potential_match_flagged_for_legal" | "not_applicable";
+            /** Conflict Precheck Summary */
+            conflict_precheck_summary: string;
+            /** Intake Request Id */
+            intake_request_id: string;
+            /** Recommended Practice Area */
+            recommended_practice_area: string;
+            /**
+             * Seat Consumed
+             * @default false
+             */
+            seat_consumed: boolean;
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+            /** Target Sla Hours */
+            target_sla_hours: number;
+            /** Title */
+            title: string;
+            /** Tracking Reference */
+            tracking_reference: string;
         };
     };
     responses: never;
@@ -61541,6 +66395,316 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceConductReportPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_audio_transcripts_api_agentic_workflows_audio_transcripts_get: {
+        parameters: {
+            query?: {
+                matter_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudioTranscriptListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_audio_transcript_api_agentic_workflows_audio_transcripts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AudioTranscriptIngestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudioTranscriptRecordResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_search_audio_transcripts_api_agentic_workflows_audio_transcripts_search_get: {
+        parameters: {
+            query: {
+                matter_id?: string | null;
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AudioTranscriptSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_catalog_api_agentic_workflows_catalog_get: {
+        parameters: {
+            query?: {
+                category?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowCatalogResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_runs_api_agentic_workflows_runs_get: {
+        parameters: {
+            query?: {
+                matter_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowRunListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_workflow_run_api_agentic_workflows_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWorkflowRunCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowRunRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_run_detail_api_agentic_workflows_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowRunRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_workflow_run_decision_api_agentic_workflows_runs__run_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWorkflowDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowRunRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_templates_api_agentic_workflows_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowTemplateListResponse"];
+                };
+            };
+        };
+    };
+    post_workflow_template_api_agentic_workflows_templates_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWorkflowTemplateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowTemplateRecord"];
                 };
             };
             /** @description Validation Error */
@@ -69091,6 +74255,606 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GoogleDriveStatusResponse"];
+                };
+            };
+        };
+    };
+    get_access_review_members_cursor_api_enterprise_security_access_reviews_members_cursor_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CursorAccessReviewPageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_verify_cmek_envelope_api_enterprise_security_cmek_verify_envelope_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CmekEnvelopeVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CmekEnvelopeVerifyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_scan_prompt_dlp_api_enterprise_security_dlp_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DlpPromptScanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DlpPromptScanResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dpdp_jobs_api_enterprise_security_dpdp_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DpdpComplianceJobListResponse"];
+                };
+            };
+        };
+    };
+    post_create_dpdp_job_api_enterprise_security_dpdp_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DpdpJobCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DpdpComplianceJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_execute_dpdp_job_api_enterprise_security_dpdp_jobs__job_id__execute_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DpdpComplianceJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_cosign_owner_proof_wall_api_enterprise_security_ethical_walls__wall_id__owner_proof_cosign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wall_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerProofWallPolicyRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_initiate_owner_proof_wall_api_enterprise_security_ethical_walls__wall_id__owner_proof_initiate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wall_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OwnerProofWallInitiateRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerProofWallPolicyRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_owner_proof_walls_api_enterprise_security_ethical_walls_owner_proof_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerProofWallPolicyListResponse"];
+                };
+            };
+        };
+    };
+    get_iam_policy_api_enterprise_security_iam_policy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnterpriseIamPolicyResponse"];
+                };
+            };
+        };
+    };
+    put_iam_policy_api_enterprise_security_iam_policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnterpriseIamPolicyUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnterpriseIamPolicyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_run_legalbench_api_enterprise_security_legalbench_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LegalBenchRunRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalBenchEvaluationReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_legalbench_suites_api_enterprise_security_legalbench_suites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalBenchSuiteCatalogResponse"];
+                };
+            };
+        };
+    };
+    get_saml_metadata_xml_api_enterprise_security_saml_metadata_xml_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    post_validate_saml_assertion_api_enterprise_security_saml_validate_assertion_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SamlAssertionValidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SamlAssertionValidateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_issue_scim_token_api_enterprise_security_scim_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScimTokenIssueResponse"];
+                };
+            };
+        };
+    };
+    get_scim_groups_api_enterprise_security_scim_v2_Groups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScimListResponse"];
+                };
+            };
+        };
+    };
+    get_scim_users_api_enterprise_security_scim_v2_Users_get: {
+        parameters: {
+            query?: {
+                count?: number;
+                filter?: string | null;
+                startIndex?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScimListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_scim_user_api_enterprise_security_scim_v2_Users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScimUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScimUserResource"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_scim_user_api_enterprise_security_scim_v2_Users__membership_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScimUserPatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScimUserResource"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_siem_preview_api_enterprise_security_siem_preview_get: {
+        parameters: {
+            query?: {
+                format?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiemPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -79749,6 +85513,368 @@ export interface operations {
             };
         };
     };
+    get_clauses_api_knowledge_clauses_get: {
+        parameters: {
+            query?: {
+                clause_category?: string | null;
+                contract_type_key?: string | null;
+                party_stance?: string | null;
+                q?: string | null;
+                tier?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FirmClauseListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_create_clause_api_knowledge_clauses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FirmClauseCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FirmClauseRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_mine_clauses_api_knowledge_clauses_mine_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MineClausesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MineClausesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_market_standards_api_knowledge_market_standards_get: {
+        parameters: {
+            query?: {
+                contract_type_key?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketStandardsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ooxml_import_to_draft_api_knowledge_ooxml_import_to_draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocxImportToDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocxImportToDraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ooxml_playbook_redline_api_knowledge_ooxml_playbook_redline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybookRedlineRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookRedlineResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ooxml_playbook_redline_download_api_knowledge_ooxml_playbook_redline_download_docx_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybookRedlineRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ooxml_table_of_authorities_api_knowledge_ooxml_table_of_authorities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableOfAuthoritiesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableOfAuthoritiesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_precedents_api_knowledge_precedents_get: {
+        parameters: {
+            query?: {
+                practice_group?: string | null;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorporatePrecedentListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_single_precedent_api_knowledge_precedents__precedent_key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precedent_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorporatePrecedentDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_instantiate_precedent_api_knowledge_precedents__precedent_key__instantiate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                precedent_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstantiatePrecedentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstantiatePrecedentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_attachment_candidates_api_mailbox_attachment_candidates_get: {
         parameters: {
             query?: {
@@ -87198,6 +93324,347 @@ export interface operations {
             };
         };
     };
+    get_office_addin_manifest_xml_api_office_dms_addin_manifest_xml_get: {
+        parameters: {
+            query?: {
+                app_base_url?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_outlook_file_email_api_office_dms_addin_outlook_file_email_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutlookFileEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutlookFileEmailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_word_proofread_api_office_dms_addin_word_proofread_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WordProofreadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordProofreadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_word_playbook_review_api_office_dms_addin_word_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WordPlaybookReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordPlaybookReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_word_verify_citations_api_office_dms_addin_word_verify_citations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WordVerifyCitationsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordVerifyCitationsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_enterprise_connectors_api_office_dms_connectors_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnterpriseConnectorListResponse"];
+                };
+            };
+        };
+    };
+    put_enterprise_connector_api_office_dms_connectors__provider_key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnterpriseConnectorUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnterpriseConnectorRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_dms_document_checkin_api_office_dms_connectors__provider_key__dms_checkin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DmsCheckinRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmsCheckinResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_enterprise_connector_sync_api_office_dms_connectors__provider_key__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorSyncPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorSyncPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_esign_handoff_api_office_dms_esign_handoff_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ESignHandoffRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ESignHandoffResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_gdrive_export_map_api_office_dms_gdrive_export_map_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoogleWorkspaceExportMapResponse"];
+                };
+            };
+        };
+    };
     post_current_company_outside_counsel_assignment_api_outside_counsel_assignments_post: {
         parameters: {
             query?: never;
@@ -91545,6 +98012,380 @@ export interface operations {
             };
         };
     };
+    post_resolve_citation_alias_api_research_intel_aliases_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CitationAliasResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitationAliasResolveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_sync_authority_aliases_api_research_intel_aliases_sync__authority_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                authority_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitationAliasSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_counsel_analytics_endpoint_api_research_intel_analytics_counsel_get: {
+        parameters: {
+            query?: {
+                court_name?: string | null;
+                query?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CounselFirmAnalyticsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_judge_analytics_endpoint_api_research_intel_analytics_judges_get: {
+        parameters: {
+            query?: {
+                court_name?: string | null;
+                judge_name?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeContextAnalyticsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_motion_analytics_endpoint_api_research_intel_analytics_motions_get: {
+        parameters: {
+            query?: {
+                court_name?: string | null;
+                motion_code?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MotionVehicleAnalyticsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_regulatory_circulars_endpoint_api_research_intel_circulars_get: {
+        parameters: {
+            query?: {
+                legal_status?: string | null;
+                query?: string | null;
+                regulator_code?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegulatoryCircularListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_circular_supersession_chain_endpoint_api_research_intel_circulars__circular_id__chain_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                circular_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CircularSupersessionChainResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_editorial_metadata_endpoint_api_research_intel_editorial__authority_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                authority_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityEditorialMetadataResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_extract_editorial_metadata_endpoint_api_research_intel_editorial__authority_id__extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                authority_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityEditorialMetadataResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_statute_point_in_time_endpoint_api_research_intel_statutes__statute_id__point_in_time_get: {
+        parameters: {
+            query?: {
+                as_of_date?: string | null;
+                compare_to_date?: string | null;
+                section_number?: string | null;
+            };
+            header?: never;
+            path: {
+                statute_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatutePointInTimeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tribunal_registry_api_research_intel_tribunals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TribunalRegistryListResponse"];
+                };
+            };
+        };
+    };
+    post_parse_tribunal_order_api_research_intel_tribunals_parse_order_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TribunalOrderParseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TribunalOrderParseResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_answers_api_research_answers_get: {
         parameters: {
             query?: {
@@ -91939,6 +98780,261 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_spaces_api_shared_spaces__get: {
+        parameters: {
+            query?: {
+                matter_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedClientSpaceListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_create_space_api_shared_spaces__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedClientSpaceCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedClientSpaceDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_space_detail_api_shared_spaces__space_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedClientSpaceDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ask_space_api_shared_spaces__space_id__ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedSpaceAskRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedSpaceAskResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_space_comment_api_shared_spaces__space_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedSpaceCommentCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedSpaceCommentRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_space_item_api_shared_spaces__space_id__items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                space_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedSpaceItemCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedSpaceItemRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_zero_seat_business_intake_api_shared_spaces_business_intake__company_slug__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZeroSeatBusinessIntakeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZeroSeatBusinessIntakeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_gc_panel_api_shared_spaces_gc_panel_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GcPanelDashboardResponse"];
                 };
             };
         };
@@ -93481,6 +100577,379 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workspace_vaults_api_vaults__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultListResponse"];
+                };
+            };
+        };
+    };
+    post_create_vault_api_vaults__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VaultCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_single_vault_api_vaults__vault_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_ask_vault_api_vaults__vault_id__ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VaultAskRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultAskResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_vault_cell_review_api_vaults__vault_id__cells__cell_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cell_id: string;
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VaultCellUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultExtractionCellRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_single_vault_document_api_vaults__vault_id__documents__doc_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doc_id: string;
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultDocumentDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_create_vault_review_table_api_vaults__vault_id__review_tables_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VaultReviewTableCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultReviewTableMatrixResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_single_vault_review_table_api_vaults__vault_id__review_tables__table_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table_id: string;
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultReviewTableMatrixResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_review_table_xlsx_api_vaults__vault_id__review_tables__table_id__export_xlsx_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table_id: string;
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_run_vault_review_table_api_vaults__vault_id__review_tables__table_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table_id: string;
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultReviewTableMatrixResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_vault_upload_api_vaults__vault_id__upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_vault_upload_api_vaults__vault_id__upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vault_review_templates_api_vaults_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewTableTemplateListResponse"];
                 };
             };
         };

@@ -1561,11 +1561,210 @@ class ExternalProviderCache(Base):
     )
 
 
+class AuthorityCitationAlias(Base):
+    __tablename__ = "authority_citation_aliases"
+    __table_args__ = (
+        UniqueConstraint(
+            "authority_document_id",
+            "normalized_alias",
+            name="uq_authority_citation_alias_doc_norm",
+        ),
+        Index("ix_authority_citation_aliases_norm", "normalized_alias"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    authority_document_id: Mapped[str] = mapped_column(
+        ForeignKey("authority_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    alias_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    reporter_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    citation_display: Mapped[str] = mapped_column(String(255), nullable=False)
+    normalized_alias: Mapped[str] = mapped_column(String(255), nullable=False)
+    court_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    decision_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    confidence: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    source: Mapped[str] = mapped_column(String(64), nullable=False, default="header_extractor")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
+class AuthorityEditorialMetadata(Base):
+    __tablename__ = "authority_editorial_metadata"
+    __table_args__ = (
+        UniqueConstraint("authority_document_id", name="uq_authority_editorial_metadata_doc"),
+        Index(
+            "ix_authority_editorial_meta_motion",
+            "motion_vehicle_code",
+            "disposition_code",
+        ),
+        Index("ix_authority_editorial_meta_author", "author_judge_name"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    authority_document_id: Mapped[str] = mapped_column(
+        ForeignKey("authority_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    coram_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bench_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    author_judge_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    concurring_judges_json: Mapped[list[str] | None] = mapped_column(jsonb_type(), nullable=True)
+    dissenting_judges_json: Mapped[list[str] | None] = mapped_column(jsonb_type(), nullable=True)
+    disposition_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    prevailing_party_side: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    motion_vehicle_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    filing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    disposal_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    headnotes_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        jsonb_type(),
+        nullable=True,
+    )
+    counsel_appearances_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        jsonb_type(),
+        nullable=True,
+    )
+    doctrinal_quotes_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        jsonb_type(),
+        nullable=True,
+    )
+    pinpoint_page_map_json: Mapped[dict[str, Any] | None] = mapped_column(
+        jsonb_type(),
+        nullable=True,
+    )
+    retained_pdf_object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    retained_pdf_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    extraction_method: Mapped[str] = mapped_column(
+        String(48),
+        nullable=False,
+        default="deterministic_layer2_v2",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
+class StatuteSectionVersion(Base):
+    __tablename__ = "statute_section_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "statute_id",
+            "section_number",
+            "effective_from",
+            name="uq_statute_section_version_point_in_time",
+        ),
+        Index("ix_statute_section_versions_section_id", "statute_section_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    statute_id: Mapped[str] = mapped_column(
+        ForeignKey("statutes.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    statute_section_id: Mapped[str | None] = mapped_column(
+        ForeignKey("statute_sections.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    section_number: Mapped[str] = mapped_column(String(64), nullable=False)
+    version_label: Mapped[str] = mapped_column(String(120), nullable=False)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    amending_act_title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    gazette_notification_ref: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    section_text: Mapped[str] = mapped_column(Text, nullable=False)
+    change_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    is_current: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
+class RegulatoryCircular(Base):
+    __tablename__ = "regulatory_circulars"
+    __table_args__ = (
+        UniqueConstraint(
+            "regulator_code",
+            "circular_number",
+            name="uq_regulatory_circular_reg_num",
+        ),
+        Index("ix_regulatory_circulars_issue_date", "issue_date", "regulator_code"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    regulator_code: Mapped[str] = mapped_column(String(24), nullable=False)
+    circular_number: Mapped[str] = mapped_column(String(160), nullable=False)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    document_kind: Mapped[str] = mapped_column(String(48), nullable=False)
+    issue_date: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    legal_status: Mapped[str] = mapped_column(String(32), nullable=False, default="in_force")
+    superseded_by_ref: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    supersedes_refs_json: Mapped[list[str] | None] = mapped_column(jsonb_type(), nullable=True)
+    related_statute_codes_json: Mapped[list[str] | None] = mapped_column(
+        jsonb_type(),
+        nullable=True,
+    )
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    body_text: Mapped[str] = mapped_column(Text, nullable=False)
+    source_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
 __all__ = [
     "AuthorityAnnotation",
     "AuthorityCitation",
+    "AuthorityCitationAlias",
     "AuthorityDocument",
     "AuthorityDocumentChunk",
+    "AuthorityEditorialMetadata",
     "AuthorityIngestionRun",
     "AuthorityResearchReport",
     "AuthorityResearchReportSource",
@@ -1578,12 +1777,14 @@ __all__ = [
     "LegalUpdateSourceRecord",
     "LegalUpdateSourceRun",
     "LegalUpdateWatchlist",
+    "RegulatoryCircular",
     "ResearchAnswer",
     "SourceLinkReport",
     "Statute",
     "StatuteChangeEvent",
     "StatuteSection",
     "StatuteSectionChunk",
+    "StatuteSectionVersion",
     "StatuteSourceConflict",
     "StatuteSourceVersion",
 ]
