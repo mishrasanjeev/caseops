@@ -826,3 +826,240 @@ def test_drafting_llm_self_corrects_unverified_inline_citation_in_one_bounded_re
     assert "[2024 INSC 120]" in draft_resp.body
     assert completion.model == "gemini-4-neon"
 
+
+def test_managed_vertex_gemini_4_neon_drafting_and_openai_fallback_provenance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caseops_api.services.llm_types import (
+        LLMResponseFormatError,
+        LLMTransientProviderError,
+    )
+
+    captured_gemini: list[dict[str, object]] = []
+
+    class _ManagedVertexGemini:
+        name = "gemini"
+
+        def __init__(self, **kwargs):
+            captured_gemini.append(kwargs)
+            self.model = str(kwargs["model"])
+            self._managed = bool(kwargs.get("project"))
+
+        def generate(self, messages, **kwargs):
+            raise LLMTransientProviderError("Vertex temporarily unavailable.")
+
+    class _RejectingOpenAIFallback:
+        name = "openai"
+
+        def __init__(self, **kwargs):
+            self.model = str(kwargs["model"])
+            self.timeout_seconds = float(kwargs.get("timeout_seconds", 60.0))
+            self._budget_retry_count = int(kwargs.get("max_retries", 0))
+
+        def generate(self, messages, **kwargs):
+            raise LLMResponseFormatError("OpenAI fallback returned malformed JSON.")
+
+    monkeypatch.setenv("CASEOPS_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("CASEOPS_LLM_API_KEY", "sk-openai-test")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL", "gpt-5.1")
+    monkeypatch.setenv("CASEOPS_LLM_PROVIDER_DRAFTING", "gemini")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL_DRAFTING", "gemini-4-neon")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_PROJECT", "perfect-period-305406")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_LOCATION", "global")
+    monkeypatch.setenv("CASEOPS_LLM_REASONING_EFFORT_DRAFTING", "high")
+    monkeypatch.delenv("CASEOPS_LLM_GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr("caseops_api.services.llm.GeminiProvider", _ManagedVertexGemini)
+    monkeypatch.setattr("caseops_api.services.llm.OpenAIProvider", _RejectingOpenAIFallback)
+    get_settings.cache_clear()
+    try:
+        drafter = build_provider(purpose=PURPOSE_DRAFTING)
+        assert isinstance(drafter, AvailabilityFallbackProvider)
+        assert drafter.fallback_provider == "openai"
+        assert drafter.fallback_model == "gpt-5.1"
+        assert captured_gemini[0]["api_key"] is None
+        assert captured_gemini[0]["project"] == "perfect-period-305406"
+        assert captured_gemini[0]["location"] == "global"
+        assert captured_gemini[0]["thinking_level"] == "high"
+
+        with pytest.raises(LLMResponseFormatError):
+            drafter.generate([LLMMessage(role="user", content="Draft petition.")])
+        # Provenance must reflect the OpenAI fallback, never hardcoded 'gemini'.
+        assert (drafter.name, drafter.model) == ("openai", "gpt-5.1")
+    finally:
+        get_settings.cache_clear()
+
+
+def test_voyage_daily_cap_exceeded_stops_corpus_ingest_immediately(
+    client: TestClient,
+    tmp_path,
+) -> None:
+    from caseops_api.services.voyage_usage import VoyageDailyCapExceeded
+    from tests.test_authority_viewer_20261203 import _PAGES, _multi_page_pdf
+
+    pdf_bytes = _multi_page_pdf(_PAGES)
+    (tmp_path / "GJHC240000012025_1_2025-01-10.pdf").write_bytes(pdf_bytes)
+    (tmp_path / "GJHC240000022025_1_2025-01-11.pdf").write_bytes(pdf_bytes)
+
+    embed_calls = 0
+
+    class _CappedEmbedder:
+        name = "voyage"
+        model = "voyage-4-large"
+        dimensions = 1024
+
+        def embed(self, texts, *, input_type="document"):
+            nonlocal embed_calls
+            embed_calls += 1
+            raise VoyageDailyCapExceeded("Voyage daily-cap exceeded: spent=$20.00 >= cap=$20.00")
+
+    with get_session_factory()() as session:
+        summary = corpus_ingest.ingest_local_directory(
+            session,
+            directory=tmp_path,
+            court="hc",
+            forum_level="high_court",
+            year=2025,
+            embedding_provider=_CappedEmbedder(),
+            court_display="Gujarat High Court",
+        )
+    assert summary.stop_reason == "voyage_daily_cap_exceeded"
+    assert embed_calls == 1
+    assert summary.inserted_documents == 0
+    assert summary.failed_files == 0
+
+
+def test_probe_vertex_gemini_handles_ok_denied_and_not_found(capsys) -> None:
+    from types import SimpleNamespace
+
+    from caseops_api.scripts import probe_vertex_gemini
+
+    class _ApiErr(RuntimeError):
+        def __init__(self, msg: str, code: int) -> None:
+            super().__init__(msg)
+            self.code = code
+
+    def _ok_client(**kwargs):
+        assert kwargs["vertexai"] is True
+        assert kwargs["project"] == "perfect-period-305406"
+        assert kwargs["location"] == "global"
+        assert kwargs["http_options"]["api_version"] == "v1"
+        return SimpleNamespace(
+            models=SimpleNamespace(
+                count_tokens=lambda *, model, contents: SimpleNamespace(total_tokens=9)
+            )
+        )
+
+    ok_result = probe_vertex_gemini.probe_vertex_model(
+        project="perfect-period-305406",
+        location="global",
+        model="gemini-4-neon",
+        client_factory=_ok_client,
+    )
+    assert ok_result["status"] == "ok"
+    assert ok_result["total_tokens"] == 9
+    assert ok_result["http_status"] == 200
+
+    def _not_found_primary_ok_fallback(**kwargs):
+        def _count(*, model, contents):
+            if model == "gemini-4-neon":
+                raise _ApiErr("Model not found", 404)
+            return SimpleNamespace(total_tokens=8)
+
+        return SimpleNamespace(models=SimpleNamespace(count_tokens=_count))
+
+    nf_result = probe_vertex_gemini.probe_vertex_model(
+        project="perfect-period-305406",
+        location="global",
+        model="gemini-4-neon",
+        client_factory=_not_found_primary_ok_fallback,
+    )
+    assert nf_result["status"] == "not_found"
+    assert nf_result["http_status"] == 404
+    assert nf_result["fallback_probe_model"] == "gemini-3.8-flash"
+    assert nf_result["fallback_probe_status"] == "ok"
+
+    def _denied_both(**kwargs):
+        def _count(*, model, contents):
+            raise _ApiErr("PERMISSION_DENIED: missing aiplatform.endpoints.predict", 403)
+
+        return SimpleNamespace(models=SimpleNamespace(count_tokens=_count))
+
+    denied_result = probe_vertex_gemini.probe_vertex_model(
+        project="perfect-period-305406",
+        location="global",
+        model="gemini-4-neon",
+        client_factory=_denied_both,
+    )
+    assert denied_result["status"] == "denied"
+    assert denied_result["http_status"] == 403
+    assert denied_result["fallback_probe_status"] == "denied"
+
+
+def test_ingest_missing_hcs_job_prioritizes_missing_courts_and_stops_on_budget_or_disk(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    from caseops_api.db.models import AuthorityDocumentType
+    from caseops_api.scripts import ingest_missing_hcs_job
+    from caseops_api.services.corpus_ingest import IngestionSummary
+    from caseops_api.services.embeddings import MockProvider
+
+    # Seed one doc for Gujarat so Kerala (0 docs) is prioritized ahead of Gujarat.
+    with get_session_factory()() as session:
+        session.add(
+            AuthorityDocument(
+                source="ecourts-hc",
+                adapter_name="corpus-ingest",
+                court_name="Gujarat High Court",
+                forum_level="high_court",
+                document_type=AuthorityDocumentType.JUDGMENT,
+                title="Seeded Gujarat Case v State",
+                canonical_key="hc|2025|seeded-gj",
+                source_reference="GJHC240000012025.pdf",
+                summary="Seeded Gujarat summary.",
+                document_text="Seeded Gujarat judgment.",
+            )
+        )
+        session.commit()
+
+    seen: list[tuple[str, int, bool]] = []
+
+    def _fake_ingest(session, *, year, hc_courts, bench_balanced, **kwargs):
+        code, display = hc_courts[0]
+        seen.append((display, year, bench_balanced))
+        if display == "Kerala High Court":
+            return IngestionSummary(inserted_documents=5, inserted_chunks=20)
+        if display == "Punjab and Haryana High Court":
+            raise RuntimeError("transient S3 error for one court")
+        return IngestionSummary(
+            inserted_documents=0,
+            inserted_chunks=0,
+            stop_reason="voyage_daily_cap_exceeded",
+        )
+
+    monkeypatch.setattr(ingest_missing_hcs_job, "ingest_hc_from_s3", _fake_ingest)
+
+    res = ingest_missing_hcs_job.run_missing_hc_ingest(
+        courts=("gujarat", "kerala", "punjab", "sikkim"),
+        wave1_years=(2025,),
+        wave1_target_docs=10,
+        wave1_limit=10,
+        wave1_only=True,
+        embedding_provider=MockProvider(dimensions=1024),
+        session_factory=get_session_factory(),
+        base_temp_root=tmp_path,
+    )
+    # 0-doc courts (Kerala, Punjab, Sikkim) run before partially-covered Gujarat;
+    # Punjab's transient error does not block Sikkim; Sikkim's cap stop halts Gujarat.
+    assert [row[0] for row in seen] == [
+        "Kerala High Court",
+        "Punjab and Haryana High Court",
+        "Sikkim High Court",
+    ]
+    assert all(row[2] is True for row in seen)
+    assert res["stop_reason"] == "voyage_daily_cap_exceeded"
+    assert res["total_inserted_documents"] == 5
+    assert res["total_failed_files"] == 1
+
+
