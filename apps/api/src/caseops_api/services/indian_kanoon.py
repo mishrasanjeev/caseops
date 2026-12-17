@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.settings import get_settings
@@ -25,6 +25,7 @@ from caseops_api.db.models import (
     BillingSubscription,
     Company,
     CompanyMembership,
+    ExternalProviderCache,
     ProviderCostCategory,
 )
 from caseops_api.schemas.indian_kanoon import (
@@ -40,6 +41,13 @@ from caseops_api.schemas.indian_kanoon import (
     IndianKanoonSourceRecord,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.external_provider_cache import (
+    CachedJsonEntry,
+    get_cached_json,
+    normalize_search_text,
+    touch_cache_validated,
+    upsert_cached_json,
+)
 from caseops_api.services.paid_provider_safety import assert_paid_provider_call_allowed
 from caseops_api.services.provider_costs import verified_actual_cost_minor
 from caseops_api.services.provider_spend import (
@@ -92,9 +100,26 @@ _cache: dict[str, _CacheEntry] = {}
 _cache_lock = threading.Lock()
 
 
-def clear_indian_kanoon_cache() -> None:
+def clear_indian_kanoon_cache(session: Session | None = None) -> None:
     with _cache_lock:
         _cache.clear()
+    if session is not None:
+        session.execute(
+            delete(ExternalProviderCache).where(ExternalProviderCache.provider == PROVIDER_KEY)
+        )
+        session.flush()
+        return
+    try:
+        from caseops_api.db.session import get_session_factory
+
+        with get_session_factory()() as db:
+            db.execute(
+                delete(ExternalProviderCache).where(ExternalProviderCache.provider == PROVIDER_KEY)
+            )
+            db.commit()
+    except Exception:
+        # Offline/unit contexts without an initialized database only have L1.
+        pass
 
 
 def _now() -> datetime:
@@ -295,8 +320,115 @@ def _validate_document_id(document_id: str) -> str:
 
 
 def _cache_key(path: str, params: dict[str, Any]) -> str:
-    pairs = "&".join(f"{key}={params[key]}" for key in sorted(params))
-    return hashlib.sha256(f"{path}?{pairs}".encode()).hexdigest()
+    normalized_pairs: list[str] = []
+    for key in sorted(params):
+        raw_val = params[key]
+        if isinstance(raw_val, str):
+            val = normalize_search_text(raw_val)
+        else:
+            val = str(raw_val)
+        normalized_pairs.append(f"{key}={val}")
+    pairs = "&".join(normalized_pairs)
+    return hashlib.sha256(f"{path.strip('/')}?{pairs}".encode()).hexdigest()
+
+
+def _resource_kind_for_path(path: str) -> str:
+    clean = path.strip("/")
+    if clean == "search":
+        return "search"
+    if clean.startswith("doc/"):
+        return "document"
+    if clean.startswith("origdoc/"):
+        return "original_document"
+    if clean.startswith("docfragment/"):
+        return "fragment"
+    if clean.startswith("docmeta/"):
+        return "docmeta"
+    return "other"
+
+
+def _ttl_for_resource_kind(settings: Any, resource_kind: str) -> int:
+    if resource_kind in {"document", "original_document"}:
+        return int(
+            getattr(
+                settings,
+                "indian_kanoon_document_cache_ttl_seconds",
+                settings.indian_kanoon_cache_ttl_seconds,
+            )
+        )
+    return int(settings.indian_kanoon_cache_ttl_seconds)
+
+
+def _max_retention_expiry(settings: Any, *, base_time: datetime) -> datetime | None:
+    retention_days = int(getattr(settings, "indian_kanoon_retention_days", 0) or 0)
+    retention_limit = base_time + timedelta(days=retention_days) if retention_days > 0 else None
+    terms_expiry = _as_utc(getattr(settings, "indian_kanoon_terms_expires_at", None))
+    if retention_limit is not None and terms_expiry is not None:
+        return min(retention_limit, terms_expiry)
+    return retention_limit or terms_expiry
+
+
+def _entry_within_retention(
+    entry: CachedJsonEntry,
+    *,
+    settings: Any,
+    now: datetime,
+) -> bool:
+    retention_days = int(getattr(settings, "indian_kanoon_retention_days", 0) or 0)
+    if retention_days > 0 and now >= entry.fetched_at + timedelta(days=retention_days):
+        return False
+    terms_expiry = _as_utc(getattr(settings, "indian_kanoon_terms_expires_at", None))
+    if terms_expiry is not None and now >= terms_expiry:
+        return False
+    return True
+
+
+_DOCMETA_SIGNAL_KEYS = (
+    "title",
+    "publishdate",
+    "publish_date",
+    "docsource",
+    "court",
+    "citation",
+    "neutral_citation",
+    "content_hash",
+    "hash",
+    "version",
+    "updated_at",
+    "numcitedby",
+    "numcites",
+    "courtcopy",
+)
+
+
+def _extract_docmeta_signals(payload: dict[str, Any]) -> dict[str, Any]:
+    signals: dict[str, Any] = {}
+    for key in _DOCMETA_SIGNAL_KEYS:
+        value = payload.get(key)
+        if value is not None and value != "":
+            signals[key] = _plain_text(value, limit=500) if isinstance(value, str) else value
+    return signals
+
+
+def _docmeta_signals_unchanged(
+    *,
+    new_meta: dict[str, Any],
+    prev_meta: dict[str, Any] | None,
+    cached_doc: dict[str, Any],
+) -> bool:
+    new_signals = _extract_docmeta_signals(new_meta)
+    if not new_signals:
+        return False
+    if prev_meta is not None:
+        prev_signals = _extract_docmeta_signals(prev_meta)
+        return bool(prev_signals) and new_signals == prev_signals
+    doc_signals = _extract_docmeta_signals(cached_doc)
+    # Require explicit version/hash match if upstream provides one and doc recorded it;
+    # otherwise compare every overlapping metadata field (title, publishdate, docsource, etc.).
+    overlapping = set(new_signals).intersection(doc_signals)
+    if not overlapping:
+        return False
+    return all(new_signals[k] == doc_signals[k] for k in overlapping)
 
 
 def _get_cache(key: str) -> tuple[dict[str, Any], int] | None:
@@ -323,6 +455,42 @@ def _period_cost(session: Session, *, company_id: str, start: datetime) -> int:
         provider_key=PROVIDER_KEY,
         period_start=start,
     )
+
+
+def _assert_configured_budgets(
+    session: Session,
+    *,
+    company_id: str,
+    unit_cost: int,
+    settings: Any,
+    now: datetime,
+) -> None:
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    month_start = day_start.replace(day=1)
+    daily_limit = int(getattr(settings, "indian_kanoon_daily_budget_minor", 0) or 0)
+    if daily_limit > 0:
+        daily_spend = _period_cost(session, company_id=company_id, start=day_start)
+        if daily_spend + unit_cost > daily_limit:
+            raise _problem(
+                http_status=status.HTTP_429_TOO_MANY_REQUESTS,
+                code="provider_budget_exhausted",
+                message=(
+                    "Workspace daily Indian Kanoon budget has been reached; "
+                    "no external request was made."
+                ),
+            )
+    monthly_limit = int(getattr(settings, "indian_kanoon_monthly_budget_minor", 0) or 0)
+    if monthly_limit > 0:
+        monthly_spend = _period_cost(session, company_id=company_id, start=month_start)
+        if monthly_spend + unit_cost > monthly_limit:
+            raise _problem(
+                http_status=status.HTTP_429_TOO_MANY_REQUESTS,
+                code="provider_budget_exhausted",
+                message=(
+                    "Workspace monthly Indian Kanoon budget has been reached; "
+                    "no external request was made."
+                ),
+            )
 
 
 def _record_provider_usage(
@@ -398,9 +566,11 @@ def _call_provider(
     category: str,
     source_id: str,
     client: httpx.Client | None = None,
+    bypass_cache: bool = False,
 ) -> tuple[dict[str, Any], IndianKanoonCallMetadata]:
     _assert_ready(session)
     settings = get_settings()
+    now = _now()
     unit_cost = verified_actual_cost_minor(session, category=category, provider=PROVIDER_KEY)
     if unit_cost is None or unit_cost <= 0:
         raise _problem(
@@ -411,22 +581,142 @@ def _call_provider(
                 "external calls; no external request was made."
             ),
         )
+    resource_kind = _resource_kind_for_path(path)
+    ttl_seconds = _ttl_for_resource_kind(settings, resource_kind)
+    shared_cache_enabled = bool(getattr(settings, "indian_kanoon_shared_cache_enabled", True))
     key = _cache_key(path, params)
-    cached = _get_cache(key)
-    if cached and cached[1] <= settings.indian_kanoon_cache_ttl_seconds:
+
+    cached = None if bypass_cache else _get_cache(key)
+    if cached and ttl_seconds > 0 and cached[1] <= ttl_seconds:
         return cached[0], IndianKanoonCallMetadata(
             cached=True,
             stale=False,
-            retrieved_at=_now() - timedelta(seconds=cached[1]),
+            retrieved_at=now - timedelta(seconds=cached[1]),
             estimated_cost_minor=0,
             cost_category=category,
             cost_basis="fresh_cache",
         )
+
+    l2_entry: CachedJsonEntry | None = None
+    l2_within_retention = False
+    if shared_cache_enabled and not bypass_cache:
+        candidate = get_cached_json(
+            session,
+            provider=PROVIDER_KEY,
+            resource_kind=resource_kind,
+            cache_key=key,
+            allow_expired=True,
+            required_license_policy_version=LICENSE_POLICY_VERSION,
+            now=now,
+        )
+        if candidate is not None and _entry_within_retention(
+            candidate, settings=settings, now=now
+        ):
+            l2_entry = candidate
+            l2_within_retention = True
+            l2_age = candidate.age_seconds(now=now)
+            if ttl_seconds > 0 and not candidate.is_expired(now=now) and l2_age <= ttl_seconds:
+                _set_cache(key, candidate.payload)
+                return copy.deepcopy(candidate.payload), IndianKanoonCallMetadata(
+                    cached=True,
+                    stale=False,
+                    retrieved_at=candidate.validated_at,
+                    estimated_cost_minor=0,
+                    cost_category=category,
+                    cost_basis="fresh_cache",
+                )
+
+    # Cheap docmeta change probe before paying ₹0.20/₹0.50 to refetch an
+    # expired-TTL document that is still within its licensed retention window.
+    if (
+        l2_entry is not None
+        and l2_within_retention
+        and resource_kind in {"document", "original_document"}
+        and bool(getattr(settings, "indian_kanoon_docmeta_revalidation_enabled", True))
+        and source_id.isdigit()
+    ):
+        docmeta_cost = verified_actual_cost_minor(
+            session,
+            category=ProviderCostCategory.LEGAL_SOURCE_METADATA,
+            provider=PROVIDER_KEY,
+        )
+        if docmeta_cost is not None and 0 < docmeta_cost < unit_cost:
+            docmeta_key = _cache_key(f"docmeta/{source_id}/", {})
+            prev_docmeta = get_cached_json(
+                session,
+                provider=PROVIDER_KEY,
+                resource_kind="docmeta",
+                cache_key=docmeta_key,
+                allow_expired=True,
+                required_license_policy_version=LICENSE_POLICY_VERSION,
+                now=now,
+            )
+            try:
+                new_meta, meta_call = _call_provider(
+                    session,
+                    context=context,
+                    path=f"docmeta/{source_id}/",
+                    params={},
+                    category=ProviderCostCategory.LEGAL_SOURCE_METADATA,
+                    source_id=source_id,
+                    client=client,
+                    bypass_cache=True,
+                )
+            except HTTPException as exc:
+                detail = exc.detail if isinstance(exc.detail, dict) else {}
+                if detail.get("code") in {
+                    "source_removed",
+                    "provider_budget_exhausted",
+                    "provider_authentication",
+                    "paid_provider_blocked_for_test",
+                }:
+                    raise
+                new_meta = None
+                meta_call = None
+            if new_meta is not None and meta_call is not None:
+                if _docmeta_signals_unchanged(
+                    new_meta=new_meta,
+                    prev_meta=prev_docmeta.payload if prev_docmeta is not None else None,
+                    cached_doc=l2_entry.payload,
+                ):
+                    refreshed_at = _now()
+                    touch_cache_validated(
+                        session,
+                        provider=PROVIDER_KEY,
+                        resource_kind=resource_kind,
+                        cache_key=key,
+                        ttl_seconds=ttl_seconds,
+                        max_expires_at=_max_retention_expiry(
+                            settings, base_time=l2_entry.fetched_at
+                        ),
+                        now=refreshed_at,
+                    )
+                    _set_cache(key, l2_entry.payload)
+                    return copy.deepcopy(l2_entry.payload), IndianKanoonCallMetadata(
+                        cached=True,
+                        stale=False,
+                        retrieved_at=refreshed_at,
+                        estimated_cost_minor=meta_call.estimated_cost_minor,
+                        cost_category=ProviderCostCategory.LEGAL_SOURCE_METADATA,
+                        cost_basis="fresh_cache",
+                    )
+                # Commit the completed docmeta probe's cache + ₹0.02 usage record
+                # before reserving spend and issuing the full-document HTTP fetch
+                # so no write transaction is held open across external I/O.
+                session.commit()
+
     assert_paid_provider_call_allowed(
         context=context,
         provider=PROVIDER_KEY,
         base_url=settings.indian_kanoon_api_base_url,
         transport_is_mocked=client is not None,
+    )
+    _assert_configured_budgets(
+        session,
+        company_id=context.company.id,
+        unit_cost=unit_cost,
+        settings=settings,
+        now=now,
     )
     reservation_id = reserve_provider_spend(
         company_id=context.company.id,
@@ -450,28 +740,43 @@ def _call_provider(
         )
     assert client is not None
     url = f"{settings.indian_kanoon_api_base_url.rstrip('/')}/{path.lstrip('/')}"
+    request_headers = {
+        "Authorization": f"Token {settings.indian_kanoon_api_token}",
+        "Accept": "application/json",
+        "User-Agent": "CaseOps/1.0 licensed-legal-research",
+    }
+    if l2_entry is not None and l2_within_retention:
+        if l2_entry.etag:
+            request_headers["If-None-Match"] = l2_entry.etag
+        if l2_entry.last_modified:
+            request_headers["If-Modified-Since"] = l2_entry.last_modified
+
+    stale_fallback: tuple[dict[str, Any], int] | None = None
+    if cached and cached[1] <= STALE_CACHE_WINDOW_SECONDS:
+        stale_fallback = cached
+    elif l2_entry is not None and l2_within_retention:
+        l2_age = l2_entry.age_seconds(now=now)
+        if l2_age <= STALE_CACHE_WINDOW_SECONDS:
+            stale_fallback = (copy.deepcopy(l2_entry.payload), l2_age)
+
     try:
         try:
             response = client.post(
                 url,
                 params=params,
-                headers={
-                    "Authorization": f"Token {settings.indian_kanoon_api_token}",
-                    "Accept": "application/json",
-                    "User-Agent": "CaseOps/1.0 licensed-legal-research",
-                },
+                headers=request_headers,
             )
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
-            if cached and cached[1] <= STALE_CACHE_WINDOW_SECONDS:
+            if stale_fallback is not None:
                 release_provider_spend(reservation_id=reservation_id)
-                return cached[0], IndianKanoonCallMetadata(
+                return stale_fallback[0], IndianKanoonCallMetadata(
                     cached=True,
                     stale=True,
                     freshness_warning=(
                         "Indian Kanoon is unavailable; showing a stale cached response. "
                         "Verify freshness before reliance."
                     ),
-                    retrieved_at=_now() - timedelta(seconds=cached[1]),
+                    retrieved_at=_now() - timedelta(seconds=stale_fallback[1]),
                     estimated_cost_minor=0,
                     cost_category=category,
                     cost_basis="stale_cache",
@@ -483,6 +788,29 @@ def _call_provider(
                 retryable=True,
             ) from exc
 
+        if response.status_code == 304 and l2_entry is not None and l2_within_retention:
+            release_provider_spend(reservation_id=reservation_id)
+            validated_at = _now()
+            touch_cache_validated(
+                session,
+                provider=PROVIDER_KEY,
+                resource_kind=resource_kind,
+                cache_key=key,
+                ttl_seconds=ttl_seconds,
+                max_expires_at=_max_retention_expiry(settings, base_time=l2_entry.fetched_at),
+                etag=response.headers.get("etag") or l2_entry.etag,
+                last_modified=response.headers.get("last-modified") or l2_entry.last_modified,
+                now=validated_at,
+            )
+            _set_cache(key, l2_entry.payload)
+            return copy.deepcopy(l2_entry.payload), IndianKanoonCallMetadata(
+                cached=True,
+                stale=False,
+                retrieved_at=validated_at,
+                estimated_cost_minor=0,
+                cost_category=category,
+                cost_basis="fresh_cache",
+            )
         if response.status_code in {301, 302, 303, 307, 308}:
             raise _problem(
                 http_status=status.HTTP_502_BAD_GATEWAY,
@@ -509,16 +837,16 @@ def _call_provider(
                 message="The requested provider source is unavailable or removed.",
             )
         if response.status_code >= 500:
-            if cached and cached[1] <= STALE_CACHE_WINDOW_SECONDS:
+            if stale_fallback is not None:
                 release_provider_spend(reservation_id=reservation_id)
-                return cached[0], IndianKanoonCallMetadata(
+                return stale_fallback[0], IndianKanoonCallMetadata(
                     cached=True,
                     stale=True,
                     freshness_warning=(
                         "Indian Kanoon is unavailable; showing a stale cached response. "
                         "Verify freshness before reliance."
                     ),
-                    retrieved_at=_now() - timedelta(seconds=cached[1]),
+                    retrieved_at=_now() - timedelta(seconds=stale_fallback[1]),
                     estimated_cost_minor=0,
                     cost_category=category,
                     cost_basis="stale_cache",
@@ -536,7 +864,23 @@ def _call_provider(
                 message="Provider rejected a request that passed the adapter contract.",
             )
         payload = _response_payload(response)
+        fetched_at = _now()
         _set_cache(key, payload)
+        if shared_cache_enabled and ttl_seconds > 0:
+            upsert_cached_json(
+                session,
+                provider=PROVIDER_KEY,
+                resource_kind=resource_kind,
+                cache_key=key,
+                canonical_ref=f"{resource_kind}:{source_id}"[:255],
+                payload=payload,
+                ttl_seconds=ttl_seconds,
+                max_expires_at=_max_retention_expiry(settings, base_time=fetched_at),
+                etag=response.headers.get("etag"),
+                last_modified=response.headers.get("last-modified"),
+                license_policy_version=LICENSE_POLICY_VERSION,
+                now=fetched_at,
+            )
         _record_provider_usage(
             session,
             context=context,
@@ -548,7 +892,7 @@ def _call_provider(
         return payload, IndianKanoonCallMetadata(
             cached=False,
             stale=False,
-            retrieved_at=_now(),
+            retrieved_at=fetched_at,
             estimated_cost_minor=unit_cost,
             cost_category=category,
             cost_basis="verified_actual",

@@ -421,6 +421,12 @@ class Settings(BaseSettings):
         pattern=r"^\d{2}:\d{2}$",
     )
     case_tracking_daily_timezone: str = Field(default="Asia/Kolkata")
+    # Shared content-aware caching for eCourtsIndia (search, CNR detail, and
+    # content-addressed order/judgment PDFs) so unchanged records are not refetched.
+    ecourtsindia_shared_cache_enabled: bool = Field(default=True)
+    ecourtsindia_search_cache_ttl_seconds: int = Field(default=21600, ge=0, le=604800)
+    ecourtsindia_case_cache_ttl_seconds: int = Field(default=86400, ge=0, le=604800)
+    ecourtsindia_order_cache_enabled: bool = Field(default=True)
 
     # IPLF-054: licensed legal-research access. The API token is server-only
     # and the provider remains fail-closed until terms, permitted uses, costs,
@@ -435,7 +441,10 @@ class Settings(BaseSettings):
     indian_kanoon_daily_budget_minor: int = Field(default=0, ge=0)
     indian_kanoon_monthly_budget_minor: int = Field(default=0, ge=0)
     indian_kanoon_request_timeout_seconds: float = Field(default=8.0, ge=1.0, le=20.0)
-    indian_kanoon_cache_ttl_seconds: int = Field(default=300, ge=0, le=3600)
+    indian_kanoon_cache_ttl_seconds: int = Field(default=300, ge=0, le=86400)
+    indian_kanoon_shared_cache_enabled: bool = Field(default=True)
+    indian_kanoon_document_cache_ttl_seconds: int = Field(default=86400, ge=0, le=2592000)
+    indian_kanoon_docmeta_revalidation_enabled: bool = Field(default=True)
 
     # Matter Documents "OCR & Translate". Keys stay server-side. Each provider
     # is off until explicitly enabled, and every paid call also needs a
@@ -522,8 +531,16 @@ class Settings(BaseSettings):
         default="2026-12", pattern=r"^\d{4}-(0[1-9]|1[0-2])$"
     )
     # Fallback model when a purpose-specific one is not set. Per-purpose
-    # routing lets operators use an OpenAI reasoning model for legal drafting
-    # and a smaller OpenAI model for bounded extraction work.
+    # routing lets operators use the best legal drafting model (e.g. Gemini 4
+    # Neon on Gemini/Vertex) for citation-grounded drafting while keeping a
+    # fast OpenAI model for bounded extraction and assistant work.
+    llm_provider_drafting: str | None = Field(default=None)
+    llm_provider_assistant: str | None = Field(default=None)
+    llm_provider_recommendations: str | None = Field(default=None)
+    llm_provider_hearing_pack: str | None = Field(default=None)
+    llm_provider_metadata_extract: str | None = Field(default=None)
+    llm_provider_research: str | None = Field(default=None)
+    llm_provider_eval: str | None = Field(default=None)
     llm_model: str = Field(default="caseops-mock-1")
     llm_model_drafting: str | None = Field(default=None)
     llm_model_assistant: str | None = Field(default=None)
@@ -533,6 +550,14 @@ class Settings(BaseSettings):
     llm_model_research: str | None = Field(default=None)
     llm_model_eval: str | None = Field(default=None)
     llm_api_key: str | None = Field(default=None)
+    llm_gemini_api_key: str | None = Field(default=None)
+    llm_reasoning_effort: str = Field(default="low")
+    llm_reasoning_effort_drafting: str | None = Field(default=None)
+    # Bounded per-authority excerpt budget injected into drafting prompts.
+    # Default stays 300 chars to keep local/unit prompt budgets deterministic;
+    # production raises this to 1800 chars so Gemini 4 / frontier drafting
+    # models receive full holdings, section quotes, and ratio decidendi.
+    draft_authority_excerpt_chars: int = Field(default=300, ge=300, le=3000)
     # OpenAI availability fallback (owner decision, 2026-11-01): one managed
     # Gemini attempt after OpenAI quota exhaustion or transient unavailability,
     # capped at INR 10,000 per IST month (services/gemini_spend_cap.py). Off by

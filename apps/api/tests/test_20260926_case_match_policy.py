@@ -16,9 +16,9 @@ from dataclasses import replace
 from datetime import date
 
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
-from caseops_api.db.models import Matter, TrackedCaseBookmark
+from caseops_api.db.models import ExternalProviderCache, Matter, TrackedCaseBookmark
 from caseops_api.db.session import get_session_factory
 from caseops_api.services.case_tracking import (
     _snapshot_matching_identity,
@@ -103,6 +103,9 @@ class _ScriptedProvider(FakeCaseTrackingProvider):
 
 
 def _use(monkeypatch, provider: FakeCaseTrackingProvider) -> None:
+    with get_session_factory()() as session:
+        session.execute(delete(ExternalProviderCache))
+        session.commit()
     monkeypatch.setattr(
         "caseops_api.services.case_tracking.get_case_tracking_provider", lambda: provider
     )

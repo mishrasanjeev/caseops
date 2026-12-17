@@ -11,7 +11,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from caseops_api.core.automated_test_context import (
     NO_PAID_PROVIDERS_HEADER,
@@ -27,6 +27,7 @@ from caseops_api.db.models import (
     CaseTrackingSupportMatrix,
     Company,
     CompanyMembership,
+    ExternalProviderCache,
     Matter,
     MatterActivity,
     MatterHearing,
@@ -1022,12 +1023,18 @@ def test_matter_case_resolution_uses_server_owned_cnr_and_rejects_conflicts(
 
     original = provider.search_cases
 
+    def _clear_provider_cache() -> None:
+        with get_session_factory()() as session:
+            session.execute(delete(ExternalProviderCache))
+            session.commit()
+
     # 2026-09-26 (BUG-032): a normalized CNR identifies the case on its own, as
     # refresh and polling always required; free-text court wording no longer
     # overrides it. A conflicting case is one with a different CNR.
     def relabelled(*, query: CaseSearchQuery) -> list[ProviderCaseSnapshot]:
         return [replace(original(query=query)[0], court_name="High Court of Delhi")]
 
+    _clear_provider_cache()
     provider.search_cases = relabelled  # type: ignore[method-assign]
     relabel = client.post(
         f"/api/case-tracking/matters/{matter_id}/resolve", headers=auth_headers(token)
@@ -1038,6 +1045,7 @@ def test_matter_case_resolution_uses_server_owned_cnr_and_rejects_conflicts(
     def conflicting(*, query: CaseSearchQuery) -> list[ProviderCaseSnapshot]:
         return [replace(original(query=query)[0], cnr_number="DLHC010099992026")]
 
+    _clear_provider_cache()
     provider.search_cases = conflicting  # type: ignore[method-assign]
     mismatch = client.post(
         f"/api/case-tracking/matters/{matter_id}/resolve", headers=auth_headers(token)
@@ -1096,6 +1104,9 @@ def test_matter_case_resolution_requires_complete_case_number_search(
             replace(first, cnr_number="DLHC010099992026", matching_identity=second_identity),
         ]
 
+    with get_session_factory()() as session:
+        session.execute(delete(ExternalProviderCache))
+        session.commit()
     provider.search_cases = two  # type: ignore[method-assign]
     ambiguous = client.post(
         f"/api/case-tracking/matters/{matter_id}/resolve", headers=auth_headers(token)
@@ -2582,6 +2593,25 @@ def test_case_tracking_source_download_uses_server_side_provider_auth(
                 )
                 is not None
             )
+
+            # Second download serves the cached PDF without hitting upstream again.
+            cached = download_case_tracking_source(
+                session,
+                context=context,
+                bookmark_id=bookmark_id,
+                update_id=update["id"],
+                transport=httpx.MockTransport(
+                    lambda request: httpx.Response(
+                        500, text="must not call upstream", request=request
+                    )
+                ),
+            )
+            assert cached.content == download.content
+            assert len(requests) == 1
+
+            # Clear cached binary so the uncached 402/403/409/503 fallback paths run.
+            session.execute(delete(ExternalProviderCache))
+            session.commit()
 
             payment_responses = [
                 {

@@ -151,6 +151,30 @@ def _build_parser() -> argparse.ArgumentParser:
             "always pass through. Default: no filter."
         ),
     )
+    parser.add_argument(
+        "--bench-balanced",
+        action="store_true",
+        help=(
+            "With --court hc --from-s3, round-robin sample PDFs across bench "
+            "subfolders (or CNR court/bench prefixes) so multi-bench High Courts "
+            "do not starve their principal seat."
+        ),
+    )
+    parser.add_argument(
+        "--min-disk-headroom-gb",
+        type=float,
+        default=0.0,
+        help=(
+            "When > 0 on PostgreSQL, abort cleanly before downloading a batch "
+            "if (db_disk_capacity_gb - pg_database_size) falls below this floor."
+        ),
+    )
+    parser.add_argument(
+        "--db-disk-capacity-gb",
+        type=float,
+        default=200.0,
+        help="Total provisioned PostgreSQL storage size in GB for headroom checks (default 200).",
+    )
     parser.add_argument("--verbose", "-v", action="store_true")
     return parser
 
@@ -303,6 +327,9 @@ def main(argv: list[str] | None = None) -> int:
                         hc_courts=hc_courts,
                         min_chars=args.min_chars,
                         language_suffixes=language_suffixes,
+                        bench_balanced=args.bench_balanced,
+                        min_disk_headroom_gb=args.min_disk_headroom_gb,
+                        db_disk_capacity_gb=args.db_disk_capacity_gb,
                     )
                 else:
                     summary = ingest_sc_from_s3(

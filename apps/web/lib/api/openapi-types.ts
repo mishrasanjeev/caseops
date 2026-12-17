@@ -2122,6 +2122,23 @@ export interface paths {
         patch: operations["patch_authority_annotation_api_authorities_annotations__annotation_id__patch"];
         trace?: never;
     };
+    "/api/authorities/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-High-Court and court-level vector corpus coverage audit */
+        get: operations["get_authority_coverage_api_authorities_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/authorities/documents/{authority_document_id}": {
         parameters: {
             query?: never;
@@ -18402,6 +18419,29 @@ export interface components {
             /** Timing Signals */
             timing_signals?: string[];
         };
+        /** AuthorityCorpusCoverageResponse */
+        AuthorityCorpusCoverageResponse: {
+            /** Chunk Counts Exact */
+            chunk_counts_exact: boolean;
+            /** Covered High Courts Count */
+            covered_high_courts_count: number;
+            /** Embedded Chunks */
+            embedded_chunks: number;
+            /** High Court Catalog Count */
+            high_court_catalog_count: number;
+            /** High Courts */
+            high_courts: components["schemas"]["HighCourtCoverageRecord"][];
+            /** Missing High Courts */
+            missing_high_courts: string[];
+            /** Missing High Courts Count */
+            missing_high_courts_count: number;
+            /** Other Courts */
+            other_courts: components["schemas"]["CourtCoverageSummary"][];
+            /** Total Chunks */
+            total_chunks: number;
+            /** Total Documents */
+            total_documents: number;
+        };
         /** AuthorityCorpusStats */
         AuthorityCorpusStats: {
             /** Chunk Count */
@@ -25168,6 +25208,17 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** CourtCoverageSummary */
+        CourtCoverageSummary: {
+            /** Court Name */
+            court_name: string;
+            /** Document Count */
+            document_count: number;
+            /** Max Decision Date */
+            max_decision_date?: string | null;
+            /** Min Decision Date */
+            min_decision_date?: string | null;
+        };
         /**
          * CourtFormatProfileResponse
          * @description One row in the PDF-export court-profile selector.
@@ -28598,6 +28649,32 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** HighCourtCoverageRecord */
+        HighCourtCoverageRecord: {
+            /** Catalog Key */
+            catalog_key: string;
+            /** Chunk Count */
+            chunk_count?: number | null;
+            /** Court Name */
+            court_name: string;
+            /**
+             * Coverage Status
+             * @enum {string}
+             */
+            coverage_status: "missing" | "indexed" | "embedded";
+            /** Document Count */
+            document_count: number;
+            /** Embedded Chunk Count */
+            embedded_chunk_count?: number | null;
+            /** Layer2 Structured Count */
+            layer2_structured_count?: number | null;
+            /** Max Decision Date */
+            max_decision_date?: string | null;
+            /** Min Decision Date */
+            min_decision_date?: string | null;
+            /** S3 Code */
+            s3_code: string;
         };
         /** HoldDraftRequest */
         HoldDraftRequest: {
@@ -62195,6 +62272,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_authority_coverage_api_authorities_coverage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityCorpusCoverageResponse"];
                 };
             };
         };

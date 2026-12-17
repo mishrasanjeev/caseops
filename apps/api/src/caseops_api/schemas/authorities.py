@@ -522,6 +522,39 @@ class AuthorityCorpusStats(BaseModel):
     last_ingested_at: datetime | None
 
 
+class HighCourtCoverageRecord(BaseModel):
+    catalog_key: str
+    s3_code: str
+    court_name: str
+    document_count: int = Field(ge=0)
+    chunk_count: int | None = Field(default=None, ge=0)
+    embedded_chunk_count: int | None = Field(default=None, ge=0)
+    layer2_structured_count: int | None = Field(default=None, ge=0)
+    min_decision_date: date | None = None
+    max_decision_date: date | None = None
+    coverage_status: Literal["missing", "indexed", "embedded"]
+
+
+class CourtCoverageSummary(BaseModel):
+    court_name: str
+    document_count: int = Field(ge=0)
+    min_decision_date: date | None = None
+    max_decision_date: date | None = None
+
+
+class AuthorityCorpusCoverageResponse(BaseModel):
+    total_documents: int = Field(ge=0)
+    total_chunks: int = Field(ge=0)
+    embedded_chunks: int = Field(ge=0)
+    high_court_catalog_count: int = Field(ge=0)
+    covered_high_courts_count: int = Field(ge=0)
+    missing_high_courts_count: int = Field(ge=0)
+    missing_high_courts: list[str]
+    high_courts: list[HighCourtCoverageRecord]
+    other_courts: list[CourtCoverageSummary]
+    chunk_counts_exact: bool
+
+
 AuthorityAnnotationKindLiteral = Literal["note", "flag", "tag"]
 
 
