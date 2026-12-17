@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useCallback, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { AccountDeviceSessions } from "../../components/AccountDeviceSessions";
@@ -7,6 +8,7 @@ import { NativeButton } from "../../components/NativeControls";
 import { Fact } from "../../components/Content";
 import { colors, styles } from "../../components/theme";
 import { cameraLicences } from "../../files/camera-notices";
+import { viewerLicences } from "../../viewer/viewer-notices";
 
 import type { MobileApplicationProps } from "../types";
 import { WorkspaceUseRulesLink } from "../WorkspaceConductGate";
@@ -17,6 +19,7 @@ export type AccountScreenProps = Pick<
 > & {
   request?: MobileApplicationProps["request"];
   localUnlock?: MobileApplicationProps["localUnlock"];
+  headerContent?: ReactNode;
 };
 
 export function AccountScreen({
@@ -24,11 +27,13 @@ export function AccountScreen({
   onSignOut,
   request,
   localUnlock,
+  headerContent,
 }: AccountScreenProps) {
   const [busy, setBusy] = useState(false),
     [sessionBusy, setSessionBusy] = useState(false),
     [privacyBusy, setPrivacyBusy] = useState(false),
     [softwareNotices, setSoftwareNotices] = useState(false),
+    [viewerNotices, setViewerNotices] = useState(false),
     [error, setError] = useState<string | null>(null);
   const signOutLock = useRef(false);
   const activity = useRef({ sessions: false, privacy: false, local: false });
@@ -67,7 +72,9 @@ export function AccountScreen({
     if (
       signOutLock.current ||
       activity.current.sessions ||
-      activity.current.privacy
+      activity.current.privacy ||
+      activity.current.local ||
+      localUnlock?.busy
     )
       return;
     signOutLock.current = true;
@@ -86,6 +93,7 @@ export function AccountScreen({
   };
   return (
     <ScrollView testID="account-screen" contentContainerStyle={styles.content}>
+      {headerContent}
       <Text accessibilityRole="header" style={styles.title}>
         Account
       </Text>
@@ -131,7 +139,7 @@ export function AccountScreen({
       <View pointerEvents={busy ? "none" : "auto"}>
         {request ? (
           <AccountDeviceSessions
-            key={`${identity.company.id}:${identity.user.id}`}
+            key={`${identity.company.id}:${identity.membership.id}:${identity.user.id}`}
             request={request}
             disabled={busy || privacyBusy}
             onCurrentSessionRevoked={onSignOut}
@@ -163,7 +171,7 @@ export function AccountScreen({
       <NativeButton
         testID="sign-out"
         label={busy ? "Signing out" : "Sign out"}
-        disabled={busy || sessionBusy || privacyBusy}
+        disabled={busy || sessionBusy || privacyBusy || !!localUnlock?.busy}
         onPress={() => {
           void signOut();
         }}
@@ -203,6 +211,21 @@ export function AccountScreen({
         {softwareNotices ? (
           <Text testID="account-camera-licences" style={styles.muted}>
             {cameraLicences}
+          </Text>
+        ) : null}
+        <NativeButton
+          testID="account-viewer-notices"
+          label={
+            viewerNotices
+              ? "Hide document viewer licences"
+              : "Document viewer licences"
+          }
+          secondary
+          onPress={() => setViewerNotices((value) => !value)}
+        />
+        {viewerNotices ? (
+          <Text testID="account-viewer-licences" style={styles.muted}>
+            {viewerLicences}
           </Text>
         ) : null}
       </View>

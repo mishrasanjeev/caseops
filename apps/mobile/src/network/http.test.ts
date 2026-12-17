@@ -891,3 +891,57 @@ test("missing body/type and unexpected partial responses fail closed without fal
     );
   }
 });
+
+test("platform-hyphenated paths are rejected before transport and RFC 7807 bare type slugs provide fallback error codes", async () => {
+  for (const blocked of [
+    "/api/platform-admin/users",
+    "/api/platform-console/overview",
+    "/api/platform/status",
+    "/api/portal/matters",
+  ]) {
+    assert.throws(() => checkedApiPath(blocked));
+  }
+  const slugTransport = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "android", version: "0.1.0" },
+    async () =>
+      Response.json(
+        {
+          type: "session_limit_reached",
+          detail: "Too many active device sessions.",
+        },
+        { status: 409 },
+      ),
+  );
+  await assert.rejects(
+    slugTransport.request("/api/matters/"),
+    (error: unknown) =>
+      error instanceof MobileApiError &&
+      error.status === 409 &&
+      error.code === "session_limit_reached" &&
+      error.message === "Too many active device sessions.",
+  );
+  const genericUriTransport = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "android", version: "0.1.0" },
+    async () =>
+      Response.json(
+        {
+          type: "https://httpstatuses.com/409",
+          detail: "Conflict.",
+        },
+        { status: 409 },
+      ),
+  );
+  await assert.rejects(
+    genericUriTransport.request("/api/matters/"),
+    (error: unknown) =>
+      error instanceof MobileApiError &&
+      error.status === 409 &&
+      error.code === "request_rejected",
+  );
+});

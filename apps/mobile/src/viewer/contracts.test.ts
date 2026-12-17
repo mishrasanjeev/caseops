@@ -90,6 +90,13 @@ test("native-viewer contracts: bytes and pixel limits reject bombs before image 
     width: 20,
     height: 10,
   });
+  const jpegWithStandalone = new Uint8Array([
+    255, 216, 255, 208, 255, 1, 255, 192, 0, 8, 8, 0, 14, 0, 28, 1,
+  ]);
+  assert.deepEqual(imageDimensions(jpegWithStandalone, "image/jpeg"), {
+    width: 28,
+    height: 14,
+  });
   assert.throws(() => imageDimensions(jpeg.subarray(0, 8), "image/jpeg"));
 });
 test("native-viewer contracts: DOCX preview binds real DTO and enforces combined text/table bounds", () => {

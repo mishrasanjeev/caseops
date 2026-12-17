@@ -1166,10 +1166,15 @@ def get_current_company_matter_tag_suggestions(
 )
 def get_current_company_matter_workspace(
     matter_id: str,
+    response: Response,
     context: CurrentContext,
     session: DbSession,
 ) -> MatterWorkspaceResponse:
-    return get_matter_workspace(session, context=context, matter_id=matter_id)
+    workspace = get_matter_workspace(session, context=context, matter_id=matter_id)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    return workspace
 
 
 @router.get(
@@ -3254,6 +3259,12 @@ def download_current_company_matter_attachment(
             detail="Attachment file is no longer available.",
         )
     media_type = content_type or "application/octet-stream"
+    if (
+        not inline
+        and filename.lower().endswith(".txt")
+        and media_type.split(";", 1)[0].strip().lower() == "application/octet-stream"
+    ):
+        media_type = "text/plain; charset=utf-8"
     disposition = "attachment"
     if inline:
         suffix = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -3294,6 +3305,7 @@ def download_current_company_matter_attachment(
 def preview_current_company_matter_attachment(
     matter_id: str,
     attachment_id: str,
+    response: Response,
     context: CurrentContext,
     session: DbSession,
 ) -> MatterAttachmentPreviewResponse:
@@ -3353,22 +3365,36 @@ def preview_current_company_matter_attachment(
     table_rows: list[list[str]] = []
     for table in document.tables:
         for row in table.rows:
+            if total_chars >= 500_000:
+                break
             cells: list[str] = []
             for cell in row.cells[:100]:
-                cell_text = " ".join(cell.text.split())[:10_000]
+                remaining = 500_000 - total_chars
+                if remaining <= 0:
+                    break
+                cell_text = " ".join(cell.text.split())[: min(10_000, remaining)]
                 cells.append(cell_text)
+                total_chars += len(cell_text)
             if cells:
                 table_rows.append(cells)
             if len(table_rows) >= 5_000:
                 break
-        if len(table_rows) >= 5_000:
+        if len(table_rows) >= 5_000 or total_chars >= 500_000:
             break
 
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    canonical_docx_mime = (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    normalized_type = (content_type or "").split(";", 1)[0].strip().lower()
     return MatterAttachmentPreviewResponse(
         attachment_id=att_id,
         filename=filename,
-        content_type=content_type
-        or "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        content_type=canonical_docx_mime
+        if normalized_type in ("", "application/octet-stream", "application/zip")
+        else (content_type or canonical_docx_mime),
         paragraphs=paragraphs,
         table_rows=table_rows,
     )

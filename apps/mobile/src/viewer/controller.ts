@@ -110,13 +110,26 @@ export class PrivateViewerController {
     this.unsubscribe = null;
     this.listeners.clear();
   };
-  rendererFailed = () => {
+  rendererFailed = (expectedRevision?: number) => {
+    if (
+      expectedRevision !== undefined &&
+      (this.state.phase !== "ready" || this.state.revision !== expectedRevision)
+    )
+      return;
     this.stop();
     this.wipe();
     this.publish(
       "unsupported",
       "This document could not be safely displayed. No external viewer or download was opened.",
     );
+  };
+  rendererExpired = (expectedRevision?: number) => {
+    if (
+      expectedRevision !== undefined &&
+      (this.state.phase !== "ready" || this.state.revision !== expectedRevision)
+    )
+      return;
+    void this.load(true);
   };
   copyContent(): ViewerContent | null {
     if (
@@ -176,17 +189,21 @@ export class PrivateViewerController {
     this.stop();
     if (!renewal) this.wipe();
     const format = viewerFormat(this.source);
+    const limit =
+      format?.kind === "text" ? VIEWER_LIMITS.textBytes : VIEWER_LIMITS.maxBytes;
     if (
       !format ||
-      this.source.sizeBytes > VIEWER_LIMITS.maxBytes ||
+      this.source.sizeBytes > limit ||
       (format.kind === "docx-text" && !this.ports.requestDocxPreview)
     ) {
       this.wipe();
       this.publish(
         "unsupported",
-        this.source.sizeBytes > VIEWER_LIMITS.maxBytes
-          ? "This file exceeds the private viewer's 20 MiB limit."
-          : "This file type is not supported in the private viewer.",
+        format?.kind === "text" && this.source.sizeBytes > VIEWER_LIMITS.textBytes
+          ? "This text file exceeds the private viewer's 1 MiB limit."
+          : this.source.sizeBytes > VIEWER_LIMITS.maxBytes
+            ? "This file exceeds the private viewer's 20 MiB limit."
+            : "This file type is not supported in the private viewer.",
       );
       return;
     }

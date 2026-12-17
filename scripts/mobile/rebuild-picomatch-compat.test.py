@@ -73,12 +73,16 @@ class Backport(unittest.TestCase):
         compat_raw = changes.pop("compat_raw", (NPM / "tar-compat/caseops-v7-compat.cjs").read_bytes())
         return builder.build_npm_tar8(self.nov22_npm(**changes), tar_raw, compat_raw)
 
-    def current_npm(self, **changes):
+    def dec06_npm(self, **changes):
         minimatch_raw = changes.pop("minimatch_fixed_raw", (NPM / "upstream/minimatch-11.0.10.tgz").read_bytes())
         glob_raw = changes.pop("glob_fixed_raw", (NPM / "upstream/glob-14.0.6-caseops.3.tgz").read_bytes())
         glob_provenance_raw = changes.pop(
             "glob_fixed_provenance_raw", (NPM / "upstream/glob-14.0.6-caseops.3.provenance.json").read_bytes())
         return builder.build_npm_minimatch(self.dec02_npm(**changes), minimatch_raw, glob_raw, glob_provenance_raw)
+
+    def current_npm(self, **changes):
+        semver_raw = changes.pop("semver_fixed_raw", (NPM / "upstream/semver-7.8.6.tgz").read_bytes())
+        return builder.build_npm_semver(self.dec06_npm(**changes), semver_raw)
 
     def test_every_committed_npm_byte_reproduces_twice(self):
         first, second = self.current_npm(), self.current_npm()
@@ -294,7 +298,7 @@ class Backport(unittest.TestCase):
 
     def test_minimatch_layer_changes_only_minimatch_glob_and_ten_parent_ranges(self):
         artifact = "npm-11.12.1-caseops-security.tgz"
-        previous, current = self.dec02_npm(), self.current_npm()
+        previous, current = self.dec02_npm(), self.dec06_npm()
         self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC02_SHA256)
         before, after = self.members(previous[artifact]), self.members(current[artifact])
         prefixes = ("package/node_modules/minimatch/", "package/node_modules/glob/")
@@ -343,14 +347,61 @@ class Backport(unittest.TestCase):
         glob_raw = (NPM / "upstream/glob-14.0.6-caseops.3.tgz").read_bytes()
         provenance_raw = (NPM / "upstream/glob-14.0.6-caseops.3.provenance.json").read_bytes()
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(minimatch_fixed_raw=(NPM / "upstream/minimatch-11.0.8.tgz").read_bytes())
+            self.dec06_npm(minimatch_fixed_raw=(NPM / "upstream/minimatch-11.0.8.tgz").read_bytes())
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(glob_fixed_raw=(NPM / "upstream/glob-14.0.6-caseops.2.tgz").read_bytes())
+            self.dec06_npm(glob_fixed_raw=(NPM / "upstream/glob-14.0.6-caseops.2.tgz").read_bytes())
         with self.assertRaisesRegex(ValueError, "EXACT_GLOB_PROVENANCE_INPUT_REQUIRED"):
-            self.current_npm(glob_fixed_provenance_raw=provenance_raw + b"\n")
+            self.dec06_npm(glob_fixed_provenance_raw=provenance_raw + b"\n")
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
             builder.build_npm_minimatch({"npm-11.12.1-caseops-security.tgz": b"not the December 2 artifact"},
                                         minimatch_raw, glob_raw, provenance_raw)
+
+    def test_committed_installer_carries_no_semver_affected_by_ghsa_rfgr_cjwv_66j6(self):
+        members = self.members((NPM / "npm-11.12.1-caseops-security.tgz").read_bytes())
+        versions = []
+        for name, (body, _) in members.items():
+            if name.endswith("/package.json") or name == "package/package.json":
+                pkg = json.loads(body)
+                if pkg.get("name") == "semver":
+                    versions.append(pkg["version"])
+        self.assertEqual(versions, ["7.8.6"])
+        for version in versions:
+            parts = tuple(int(part) for part in version.split("."))
+            # GHSA-rfgr-cjwv-66j6: >=7.0.0 <7.8.6.
+            self.assertFalse((7, 0, 0) <= parts < (7, 8, 6), version)
+
+    def test_semver_layer_changes_only_semver_and_leaves_manifests_unchanged(self):
+        artifact = "npm-11.12.1-caseops-security.tgz"
+        previous, current = self.dec06_npm(), self.current_npm()
+        self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC06_SHA256)
+        before, after = self.members(previous[artifact]), self.members(current[artifact])
+        prefix = "package/node_modules/semver/"
+        for name, value in before.items():
+            if not name.startswith(prefix):
+                self.assertEqual(after[name], value, name)
+        self.assertEqual({name for name in after if not name.startswith(prefix)},
+                         {name for name in before if not name.startswith(prefix)})
+        wanted = {prefix + member[8:]: value
+                  for member, value in self.members((NPM / "upstream/semver-7.8.6.tgz").read_bytes()).items()}
+        self.assertEqual({member: value for member, value in after.items() if member.startswith(prefix)}, wanted)
+        proof = json.loads(current["PROVENANCE.json"])
+        layer = proof["dependencySecurityLayer20261217"]
+        self.assertFalse(layer["npmOwnCodeChanged"])
+        self.assertFalse(layer["dependentCodeChanged"])
+        self.assertEqual(layer["previousArtifact"]["sha256"], builder.NPM_DEC06_SHA256)
+        self.assertEqual(layer["advisoriesResolved"], ["GHSA-rfgr-cjwv-66j6"])
+        self.assertEqual(layer["manifestEdits"], [])
+        self.assertEqual(set(layer["changedMembers"]), {name for name in after if after[name] != before.get(name)})
+        self.assertEqual(set(layer["removedMembers"]), set(before) - set(after))
+        inputs = {row["name"]: row for row in proof["upstreamInputs"]}
+        self.assertEqual(inputs["semver"]["version"], "7.8.6")
+
+    def test_semver_layer_requires_the_exact_semver_archive(self):
+        semver_raw = (NPM / "upstream/semver-7.8.6.tgz").read_bytes()
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            self.current_npm(semver_fixed_raw=semver_raw + b"x")
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            builder.build_npm_semver({"npm-11.12.1-caseops-security.tgz": b"not the December 6 artifact"}, semver_raw)
 
     def test_removed_packages_must_have_no_resolving_dependent(self):
         files = {"package/node_modules/minipass-flush/node_modules/yallist/package.json": b"{}",

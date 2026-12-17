@@ -235,9 +235,31 @@ export async function pickFile(): Promise<MatterFileAsset | null> {
         }),
       );
     }
+    const mimeExtension: Record<string, string> = {
+      "application/pdf": "pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        "docx",
+      "application/msword": "doc",
+      "text/plain": "txt",
+      "image/png": "png",
+      "image/jpeg": "jpg",
+    };
+    const normalizedMime = asset.mimeType
+      ?.split(";", 1)[0]
+      .trim()
+      .toLowerCase();
+    const rawName = (asset.name || "").trim();
+    const inferredExt =
+      normalizedMime && Object.hasOwn(mimeExtension, normalizedMime)
+        ? mimeExtension[normalizedMime]
+        : null;
+    const resolvedName =
+      rawName && rawName.lastIndexOf(".") <= 0 && inferredExt
+        ? `${rawName}.${inferredExt}`
+        : asset.name;
     return {
       uri: asset.uri,
-      name: asset.name,
+      name: resolvedName,
       mimeType: asset.mimeType,
       size: asset.size,
     };

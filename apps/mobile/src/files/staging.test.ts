@@ -122,6 +122,18 @@ test("MOB-24 picker formats and configured size/quota limits match the server al
     { ...selection.asset, size: policy.max_upload_size_bytes + 1 },
   ])
     assert.throws(() => validateAsset(asset, policy));
+  assert.ok(
+    validateAsset(
+      { ...selection.asset, uri: "content://com.android.providers.downloads/document/1?rev=2" },
+      policy,
+    ).mime,
+  );
+  assert.throws(() =>
+    validateAsset(
+      { ...selection.asset, uri: "file:///local/doc.txt?token=1" },
+      policy,
+    ),
+  );
   assert.equal(
     uploadByteLimit({ ...policy, max_upload_size_bytes: 100_000_000 }),
     50 * 1024 * 1024,

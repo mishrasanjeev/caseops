@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
   Platform,
   ScrollView,
   Text,
@@ -101,29 +102,39 @@ export function QuickWorkEditor({
   const task = target.kind === "task";
   const busy = state.phase === "loading" || state.phase === "saving";
   const editing = state.phase === "editing";
+  const technicalKeys = new Set([
+    "due_on",
+    "hearing_on",
+    "hearing_time",
+    "timezone",
+  ]);
   const field = (
     key: string,
     label: string,
     maximum = 255,
     multiline = false,
     editable = true,
-  ) => (
-    <View key={key} style={{ gap: 4 }}>
-      <Text style={styles.label}>{label}</Text>
-      <StableTextInput
-        testID={`quick-${key}`}
-        accessibilityLabel={label}
-        value={state.fields[key] || ""}
-        onChangeText={(value) => controller.change(key, value)}
-        editable={editing && editable}
-        maxLength={maximum}
-        multiline={multiline}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={[styles.field, multiline && { minHeight: 100 }]}
-      />
-    </View>
-  );
+  ) => {
+    const technical = technicalKeys.has(key);
+    return (
+      <View key={key} style={{ gap: 4 }}>
+        <Text style={styles.label}>{label}</Text>
+        <StableTextInput
+          testID={`quick-${key}`}
+          accessibilityLabel={label}
+          value={state.fields[key] || ""}
+          onChangeText={(value) => controller.change(key, value)}
+          editable={editing && editable}
+          maxLength={maximum}
+          multiline={multiline}
+          textAlignVertical={multiline ? "top" : "center"}
+          autoCapitalize={technical ? "none" : "sentences"}
+          autoCorrect={!technical}
+          style={[styles.field, multiline && { minHeight: 100 }]}
+        />
+      </View>
+    );
+  };
   const select = (key: string, label: string, values: readonly string[]) =>
     editing ? (
       <NativeSegments
@@ -141,12 +152,16 @@ export function QuickWorkEditor({
       </Text>
     );
   return (
-    <ScrollView
-      testID="quick-work-editor"
-      automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.content}
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "android" ? "height" : undefined}
     >
+      <ScrollView
+        testID="quick-work-editor"
+        automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+      >
       <Text accessibilityRole="header" style={styles.title}>
         {target.id ? "Edit" : "Add"} {task ? "task" : "hearing"}
       </Text>
@@ -292,10 +307,12 @@ export function QuickWorkEditor({
         testID="quick-close"
         onPress={() => {
           if (guard.current) guard.current(onClose);
+          else onClose();
         }}
         disabled={busy}
         secondary
       />
-    </ScrollView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }

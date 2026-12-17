@@ -36,3 +36,8 @@ December6 successor: official minimatch11.0.10 replaces minimatch11.0.8
 replaces caseops.2 with minimatch11.0.10 inside its default bundles, rebuilt by
 scripts/mobile/rebuild-glob-default-bundle.py. Only ten parent ranges change;
 npm's and its dependents' JavaScript is unchanged. The audit sees both copies.
+
+December17 successor: official semver7.8.6 replaces semver7.7.4
+(GHSA-rfgr-cjwv-66j6 affects >=7.0.0 <7.8.6). All existing ^7.x parent
+ranges already admit 7.8.6; npm's and its dependents' JavaScript and
+manifests are unchanged.

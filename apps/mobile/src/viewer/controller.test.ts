@@ -274,3 +274,35 @@ test("native-viewer controller: constructor has no subscription effects and effe
   f.controller.dispose();
   assert.equal(unsubscriptions, 2);
 });
+
+test("native-viewer controller: stale rendererFailed is ignored, rendererExpired renews lease cleanly, and >1 MiB text fails before transport", async () => {
+  const f = fixture();
+  await f.controller.open();
+  const rev1 = f.controller.getSnapshot().revision;
+  f.controller.rendererFailed(rev1 - 1);
+  assert.equal(f.controller.getSnapshot().phase, "ready");
+  f.controller.rendererExpired(rev1);
+  await settle();
+  assert.equal(f.controller.getSnapshot().phase, "renewing");
+  f.clear.resolve();
+  await settle();
+  assert.equal(f.controller.getSnapshot().phase, "ready");
+  assert.notEqual(f.controller.getSnapshot().revision, rev1);
+  f.controller.rendererFailed(rev1);
+  assert.equal(f.controller.getSnapshot().phase, "ready");
+  f.controller.dispose();
+
+  const bigTxt = fixture(
+    {},
+    {
+      ...source,
+      filename: "oversized.txt",
+      contentType: "text/plain",
+      sizeBytes: VIEWER_LIMITS.textBytes + 1,
+    },
+  );
+  await bigTxt.controller.open();
+  assert.equal(bigTxt.controller.getSnapshot().phase, "unsupported");
+  assert.deepEqual(bigTxt.calls, []);
+  bigTxt.controller.dispose();
+});

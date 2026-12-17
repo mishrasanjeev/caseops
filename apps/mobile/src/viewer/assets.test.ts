@@ -42,6 +42,8 @@ test("native-viewer assets: exact stable package, complete 194-input hash/licens
     new URL("./generated/LICENSES.txt", import.meta.url),
     "utf8",
   );
+  const { viewerLicences } = await import("./viewer-notices.ts");
+  assert.equal(viewerLicences, licenses);
   for (const path of Object.keys(pdfjsAssets).filter((path) =>
     path.includes("LICENSE"),
   )) {

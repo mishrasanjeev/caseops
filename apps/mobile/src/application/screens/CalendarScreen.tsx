@@ -205,45 +205,60 @@ export function CalendarScreen({
           return (
             <>
               {matching.length ? (
-                matching.slice(0, limit).map((event) => (
-                  <RecordRow
-                    key={event.id}
-                    testID={`event-${event.id}`}
-                    title={event.title}
-                    subtitle={`${event.matter.matter_code} · ${event.matter.title}`}
-                    meta={[
-                      displayDay(event.occurs_on),
-                      event.kind.replaceAll("_", " "),
-                      event.time_status === "exact"
-                        ? [
-                            event.hearing_time,
-                            event.timezone || "Timezone not supplied",
-                          ]
-                            .filter(Boolean)
-                            .join(" ")
-                        : event.session_label || "Time not published",
-                      event.detail,
-                      event.ip_docket_id
-                        ? openSource
-                          ? "IP docket"
-                          : "IP docket: open in web workspace"
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    onPress={
-                      event.ip_docket_id && openSource
-                        ? () =>
-                            openSource({
-                              kind: "ip_docket",
-                              id: event.ip_docket_id!,
-                            })
-                        : !event.ip_docket_id && event.matter.id
-                          ? () => openMatter(event.matter)
-                          : undefined
-                    }
-                  />
-                ))
+                matching.slice(0, limit).map((event) => {
+                  const standaloneNotice =
+                    event.source_type === "company_notice" ||
+                    event.matter.id.startsWith("notice:");
+                  const timeLabel =
+                    event.time_status === "exact"
+                      ? [
+                          event.hearing_time,
+                          event.timezone || "Timezone not supplied",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")
+                      : event.session_label
+                        ? event.session_label
+                        : event.kind === "hearing" || event.time_status !== null
+                          ? "Time not published"
+                          : null;
+                  return (
+                    <RecordRow
+                      key={event.id}
+                      testID={`event-${event.id}`}
+                      title={event.title}
+                      subtitle={`${event.matter.matter_code} · ${event.matter.title}`}
+                      meta={[
+                        displayDay(event.occurs_on),
+                        event.kind.replaceAll("_", " "),
+                        timeLabel,
+                        event.detail,
+                        event.ip_docket_id
+                          ? openSource
+                            ? "IP docket"
+                            : "IP docket: open in web workspace"
+                          : standaloneNotice
+                            ? "Notice register: open in web workspace"
+                            : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      onPress={
+                        event.ip_docket_id && openSource
+                          ? () =>
+                              openSource({
+                                kind: "ip_docket",
+                                id: event.ip_docket_id!,
+                              })
+                          : !event.ip_docket_id &&
+                              !standaloneNotice &&
+                              event.matter.id
+                            ? () => openMatter(event.matter)
+                            : undefined
+                      }
+                    />
+                  );
+                })
               ) : (
                 <Empty
                   title="No events returned"

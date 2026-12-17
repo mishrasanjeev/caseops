@@ -379,7 +379,10 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
     },
     "expo-screen-capture": { usePreventScreenCapture() {} },
     "expo-status-bar": { StatusBar: "StatusBar" },
-    "react-native-safe-area-context": { SafeAreaProvider: "SafeAreaProvider" },
+    "react-native-safe-area-context": {
+      SafeAreaProvider: "SafeAreaProvider",
+      SafeAreaView: "SafeAreaView",
+    },
     "./src/application/MobileApplication": {
       MobileApplication: "PrivateApplication",
     },
@@ -408,6 +411,7 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
     "./src/auth/secure-store": {
       credentialStore: {},
       initializeDeviceStore: async () => installationId,
+      resetDeviceStoreBinding: async () => {},
     },
     "./src/network/http": {
       checkedOrigin,

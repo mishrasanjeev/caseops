@@ -76,13 +76,19 @@ const config: ExpoConfig = {
       ? { intentFilters: links.projections.mobile.android.intentFilters }
       : {}),
     allowBackup: false,
+    softwareKeyboardLayoutMode: "resize",
     permissions: ["android.permission.CAMERA"],
     blockedPermissions: [
       "android.permission.SYSTEM_ALERT_WINDOW",
       "android.permission.READ_MEDIA_IMAGES",
+      "android.permission.READ_MEDIA_VIDEO",
+      "android.permission.READ_MEDIA_AUDIO",
+      "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+      "android.permission.ACCESS_MEDIA_LOCATION",
       "android.permission.READ_EXTERNAL_STORAGE",
       "android.permission.WRITE_EXTERNAL_STORAGE",
       "android.permission.RECORD_AUDIO",
+      "com.google.android.gms.permission.AD_ID",
     ],
     adaptiveIcon: {
       foregroundImage: "./assets/app-icon-foreground.png",
@@ -108,6 +114,7 @@ const config: ExpoConfig = {
         microphonePermission: false,
       },
     ],
+    "./plugins/with-android-security.cjs",
     "./plugins/with-local-acceptance.cjs",
     // An Android-only production link input refuses an iOS native project.
     ...(links && !links.projections.mobile.ios

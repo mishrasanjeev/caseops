@@ -61,32 +61,37 @@ export function NativeProgress() {
 export function NativeSegments(props: SegmentsProps) {
   return (
     <AdaptiveSegments {...props}>
-      <Host
-        matchContents={{ vertical: true }}
-        style={{ width: "100%", minHeight: 48 }}
-        colorScheme="light"
-        seedColor={colors.brand}
-      >
-        <SingleChoiceSegmentedButtonRow
-          modifiers={[fillMaxWidth(), defaultMinSize({ minHeight: 48 })]}
+      <View accessibilityLabel={props.label} style={{ width: "100%" }}>
+        <Host
+          matchContents={{ vertical: true }}
+          style={{ width: "100%", minHeight: 48 }}
+          colorScheme="light"
+          seedColor={colors.brand}
         >
-          {props.options.map((option) => (
-            <SegmentedButton
-              key={option.value}
-              selected={props.value === option.value}
-              onClick={() => props.onChange(option.value)}
-              modifiers={[
-                defaultMinSize({ minHeight: 48, minWidth: 48 }),
-                ...(option.testID ? [nativeTestID(option.testID)] : []),
-              ]}
-            >
-              <SegmentedButton.Label>
-                <Text>{option.label}</Text>
-              </SegmentedButton.Label>
-            </SegmentedButton>
-          ))}
-        </SingleChoiceSegmentedButtonRow>
-      </Host>
+          <SingleChoiceSegmentedButtonRow
+            modifiers={[fillMaxWidth(), defaultMinSize({ minHeight: 48 })]}
+          >
+            {props.options.map((option) => (
+              <SegmentedButton
+                key={option.value}
+                selected={props.value === option.value}
+                onClick={() => {
+                  if (option.value !== props.value)
+                    props.onChange(option.value);
+                }}
+                modifiers={[
+                  defaultMinSize({ minHeight: 48, minWidth: 48 }),
+                  ...(option.testID ? [nativeTestID(option.testID)] : []),
+                ]}
+              >
+                <SegmentedButton.Label>
+                  <Text>{option.label}</Text>
+                </SegmentedButton.Label>
+              </SegmentedButton>
+            ))}
+          </SingleChoiceSegmentedButtonRow>
+        </Host>
+      </View>
     </AdaptiveSegments>
   );
 }

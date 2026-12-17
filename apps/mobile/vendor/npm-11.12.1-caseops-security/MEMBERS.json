@@ -1,6 +1,6 @@
 {
   "kind": "exact-npm-rebundle-member-catalogue",
-  "artifactSha256": "3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8",
+  "artifactSha256": "cbca0be23e75fb69dccb8f470681eb2fafe445163f501572d6fecade37f96785",
   "members": [
     {
       "path": "package/LICENSE",
@@ -10156,14 +10156,14 @@
     },
     {
       "path": "package/node_modules/semver/README.md",
-      "sha256": "5d2d39fa26b5d8a0c49de7543a68a5deba374858f5286aa83b5a80879e0cd7a5",
-      "sizeBytes": 24811,
+      "sha256": "f1a789dcec285150be24db2ea04dd3175031554fa9834ec92fab83fb5e025a57",
+      "sizeBytes": 25669,
       "mode": 420
     },
     {
       "path": "package/node_modules/semver/bin/semver.js",
-      "sha256": "82c28f9bc9e598d255edd507d1e9b157f37b8dac0f2da25a813b5e7121600be8",
-      "sizeBytes": 4748,
+      "sha256": "bd6c871026985937dc945011fc54b74b47f5998154216d7b8d40d5ed782e4402",
+      "sizeBytes": 4957,
       "mode": 493
     },
     {
@@ -10180,14 +10180,14 @@
     },
     {
       "path": "package/node_modules/semver/classes/range.js",
-      "sha256": "cf8f8eb6934663ae2a9d04838d4d71555427a2abd3c8748ee5219507969a6b46",
-      "sizeBytes": 14977,
+      "sha256": "301811a48b055bb62a0c49240c64cc0b701cb926b67c425758df45920ff985dc",
+      "sizeBytes": 15678,
       "mode": 420
     },
     {
       "path": "package/node_modules/semver/classes/semver.js",
-      "sha256": "d5ba57e5c93f031b1d234fca4bb746746fcd1fe51be7e5ee895601e2c12e2083",
-      "sizeBytes": 9480,
+      "sha256": "813b2c185512d30c9b931c2fed8140889d9d7490ceeeedc370da30337dc8ca57",
+      "sizeBytes": 9891,
       "mode": 420
     },
     {
@@ -10329,6 +10329,12 @@
       "mode": 420
     },
     {
+      "path": "package/node_modules/semver/functions/truncate.js",
+      "sha256": "e145833a250311927c92f424f56498c52f1b7bb1271ce6afbf006db87773ff43",
+      "sizeBytes": 1021,
+      "mode": 420
+    },
+    {
       "path": "package/node_modules/semver/functions/valid.js",
       "sha256": "0de7ea736cb7807179d46dfac09c830a9338e02b6a07db12d7040cde2def6025",
       "sizeBytes": 176,
@@ -10336,14 +10342,14 @@
     },
     {
       "path": "package/node_modules/semver/index.js",
-      "sha256": "646e0b707f56dca7cb90cebc6fe687278bcc1a16fdcc83756dbe23083ff15e06",
-      "sizeBytes": 2630,
+      "sha256": "4b3e57d3d40e29e0706002eba113d09f35aea593578376bbeec83b777b9912ab",
+      "sizeBytes": 2691,
       "mode": 420
     },
     {
       "path": "package/node_modules/semver/internal/constants.js",
-      "sha256": "38a112baf27ceca0260082ff26ac2fd7a9861cab1af12dd65e720277f68e6ce9",
-      "sizeBytes": 873,
+      "sha256": "8274b2f7ce15171895c43ef98c0da88aeeda1cf937bffe3c23893f159f3cddaa",
+      "sizeBytes": 1269,
       "mode": 420
     },
     {
@@ -10372,14 +10378,20 @@
     },
     {
       "path": "package/node_modules/semver/internal/re.js",
-      "sha256": "6a47e73c279fa8c4011f670471f50830a39922b43797b2884e6cc03f65b64d6c",
-      "sizeBytes": 8138,
+      "sha256": "5833262888e2b5d843a69193f83c05e374818dbe55379b497819b5bf58e48cd8",
+      "sizeBytes": 8139,
+      "mode": 420
+    },
+    {
+      "path": "package/node_modules/semver/internal/trim-comparator-whitespace.js",
+      "sha256": "828e567bc845d9d26a04f66fc442b48be3b2d8e27161733fae15325cd7ea428b",
+      "sizeBytes": 17165,
       "mode": 420
     },
     {
       "path": "package/node_modules/semver/package.json",
-      "sha256": "ba0d1b548512e65c15b1cddbcd6caa16cc9070e8af8987d02ba929a1f06c0177",
-      "sizeBytes": 1663,
+      "sha256": "0a3f93689bb0be4e2fcdabc585da62ae24695f1abefc6974d68968c8918af381",
+      "sizeBytes": 1661,
       "mode": 420
     },
     {
@@ -10390,8 +10402,8 @@
     },
     {
       "path": "package/node_modules/semver/range.bnf",
-      "sha256": "ed628fdaff64be366d07f6cc4559eae4de109826f743ea7f5e1588c370bca49a",
-      "sizeBytes": 619,
+      "sha256": "15d0baf9b7b98e6d862c0cb9e822d2533d2bc23e136bb75314d802ca1fcb0392",
+      "sizeBytes": 702,
       "mode": 420
     },
     {
@@ -10444,8 +10456,8 @@
     },
     {
       "path": "package/node_modules/semver/ranges/subset.js",
-      "sha256": "87387952fbe154f5874d5f09dd2173e782e894a76fa8370ce23f4120e2ae7eae",
-      "sizeBytes": 7524,
+      "sha256": "ceb9eb6ed5bfc6c7ac7af7f47e5c3535444a4e66a0e2b58cdad4bd02a35d454d",
+      "sizeBytes": 7478,
       "mode": 420
     },
     {

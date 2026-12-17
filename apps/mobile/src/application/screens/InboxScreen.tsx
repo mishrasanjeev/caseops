@@ -82,12 +82,13 @@ export function InboxScreen({
       <NativeSegments
         label="Notification view"
         value={view}
-        onChange={(value) =>
+        onChange={(value) => {
+          if (value === view) return;
           navigate(() => {
             setView(value as InboxView);
             setHistory([null]);
-          })
-        }
+          });
+        }}
         options={[
           { value: "active", label: "Active" },
           { value: "dismissed", label: "Dismissed" },
@@ -124,21 +125,28 @@ export function InboxScreen({
             />
           ) : null}
           {resource.data.nextCursor ? (
-            <NativeButton
-              label="Older notification page"
-              secondary
-              onPress={() =>
-                navigate(() => {
+            <>
+              <NativeButton
+                label="Older notification page"
+                secondary
+                disabled={history.length >= 100}
+                onPress={() => {
+                  let next: (string | null)[];
                   try {
-                    setHistory(
-                      advanceInboxPage(history, resource.data.nextCursor!),
-                    );
+                    next = advanceInboxPage(history, resource.data.nextCursor!);
                   } catch {
                     setMessage("Return to the first page to continue.");
+                    return;
                   }
-                })
-              }
-            />
+                  navigate(() => setHistory(next));
+                }}
+              />
+              {history.length >= 100 ? (
+                <Text style={styles.muted}>
+                  Return to the first page to continue.
+                </Text>
+              ) : null}
+            </>
           ) : null}
           <NativeButton
             label="Reload notifications"

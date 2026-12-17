@@ -86,6 +86,14 @@ MINIMATCH_PARENT_EDGES = (
     ("package/node_modules/cacache/package.json", "glob"),
     ("package/package.json", "glob"),
 )
+# December 17 layer: official semver 7.8.6 (GHSA-rfgr-cjwv-66j6 affects
+# >=7.0.0 <7.8.6) replaces semver 7.7.4 over the exact December 6 artifact.
+NPM_DEC06_SHA256 = "3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8"
+SEMVER_ADVISORY = "GHSA-rfgr-cjwv-66j6"
+SEMVER_FIXED_VERSION = "7.8.6"
+SEMVER_FIXED_SHA256 = "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf"
+SEMVER_FIXED_INTEGRITY = "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="
+
 
 
 def _node_resolves(files, owner, name):
@@ -812,6 +820,77 @@ def build_npm_minimatch(previous, minimatch_raw, glob_raw, glob_provenance_raw):
     return result
 
 
+def build_npm_semver(previous, semver_raw):
+    """Replace semver 7.7.4 with official semver 7.8.6 over the December 6 output."""
+    if "sha512-" + base64.b64encode(hashlib.sha512(semver_raw).digest()).decode() != SEMVER_FIXED_INTEGRITY:
+        raise ValueError("EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED")
+    selected, selected_modes = _regular_package(semver_raw, SEMVER_FIXED_SHA256, "semver", SEMVER_FIXED_VERSION)
+    artifact_name = "npm-11.12.1-caseops-security.tgz"
+    files, modes = _regular_package(previous[artifact_name], NPM_DEC06_SHA256, "npm", "11.12.1")
+    original, original_modes = dict(files), dict(modes)
+    prefix = "package/node_modules/semver/"
+    manifest = json.loads(files[prefix + "package.json"])
+    if manifest.get("version") != "7.7.4" or any(m.startswith(prefix + "node_modules/") for m in files):
+        raise ValueError("EXACT_CURRENT_DEPENDENCY_REQUIRED")
+    for member in [m for m in files if m.startswith(prefix)]:
+        del files[member]
+        del modes[member]
+    for member, body in selected.items():
+        files[prefix + member[8:]], modes[prefix + member[8:]] = body, selected_modes[member]
+    after = json.loads(files[prefix + "package.json"])
+    if any(manifest.get(field) != after.get(field)
+           for field in ("dependencies", "optionalDependencies", "peerDependencies")):
+        raise ValueError("EXACT_DEPENDENCY_RANGES_REQUIRED")
+    changed = sorted(name for name in files
+                     if files[name] != original.get(name) or modes[name] != original_modes.get(name))
+    removed = sorted(set(original) - set(files))
+    if any(not name.startswith(prefix) for name in changed) or any(not name.startswith(prefix) for name in removed):
+        raise ValueError("NPM_OWN_CODE_CHANGE_REFUSED")
+    if len(files) > 4096 or sum(map(len, files.values())) > 33554432:
+        raise ValueError("CURRENT_NPM_PAYLOAD_BOUND")
+    packed = pack(files, modes)
+    provenance = json.loads(previous["PROVENANCE.json"])
+    old_artifact = provenance["artifact"]
+    provenance["artifact"] = {"file": artifact_name, "sha256": digest(packed), "sizeBytes": len(packed),
+                              "integrity": "sha512-" + base64.b64encode(hashlib.sha512(packed).digest()).decode()}
+    semver_input = {
+        "name": "semver", "version": SEMVER_FIXED_VERSION, "kind": "official",
+        "targetPrefix": prefix,
+        "archive": {"sha256": SEMVER_FIXED_SHA256, "sizeBytes": len(semver_raw)},
+        "integrity": SEMVER_FIXED_INTEGRITY,
+        "url": "https://registry.npmjs.org/semver/-/semver-" + SEMVER_FIXED_VERSION + ".tgz",
+    }
+    if any(row["name"] == "semver" for row in provenance["upstreamInputs"]):
+        raise ValueError("EXACT_CURRENT_UPSTREAM_INPUTS_REQUIRED")
+    provenance["upstreamInputs"].append(semver_input)
+    provenance["dependencySecurityLayer20261217"] = {
+        "previousArtifact": old_artifact,
+        "previousLayerReproducer": "build_npm_minimatch",
+        "npmOwnCodeChanged": False,
+        "dependentCodeChanged": False,
+        "changedMembers": changed, "removedMembers": removed, "manifestEdits": [],
+        "memberCount": len(files),
+        "replaced": [{"name": "semver", "from": "7.7.4", "to": SEMVER_FIXED_VERSION}],
+        "advisoriesResolved": [SEMVER_ADVISORY],
+        "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required.",
+    }
+    catalogue = {"kind": "exact-npm-rebundle-member-catalogue", "artifactSha256": digest(packed),
+                 "members": [{"path": name, "sha256": digest(body), "sizeBytes": len(body), "mode": modes[name]}
+                             for name, body in sorted(files.items())]}
+    result = dict(previous)
+    result.update({artifact_name: packed,
+                   "PROVENANCE.json": (json.dumps(provenance, indent=2) + "\n").encode(),
+                   "MEMBERS.json": (json.dumps(catalogue, indent=2) + "\n").encode(),
+                   "upstream/semver-" + SEMVER_FIXED_VERSION + ".tgz": semver_raw})
+    result["README.md"] += (
+        b"\nDecember17 successor: official semver7.8.6 replaces semver7.7.4\n"
+        b"(GHSA-rfgr-cjwv-66j6 affects >=7.0.0 <7.8.6). All existing ^7.x parent\n"
+        b"ranges already admit 7.8.6; npm's and its dependents' JavaScript and\n"
+        b"manifests are unchanged.\n")
+    return result
+
+
+
 def verify_output(root, expected, deadline):
     expected_entries = {"."} | set(expected)
     for name in expected:
@@ -905,6 +984,7 @@ def main():
     parser.add_argument("--minimatch-fixed-tarball", type=Path)
     parser.add_argument("--glob-fixed-tarball", type=Path)
     parser.add_argument("--glob-fixed-provenance", type=Path)
+    parser.add_argument("--semver-fixed-tarball", type=Path)
     args = parser.parse_args()
     if ((args.npm_baseline is None) != (args.npm_provenance is None)
             or (args.npm_baseline is None) != (args.arborist_tarball is None)
@@ -916,7 +996,8 @@ def main():
             or (args.npm_baseline is None) != (args.tar_compat is None)
             or (args.npm_baseline is None) != (args.minimatch_fixed_tarball is None)
             or (args.npm_baseline is None) != (args.glob_fixed_tarball is None)
-            or (args.npm_baseline is None) != (args.glob_fixed_provenance is None)):
+            or (args.npm_baseline is None) != (args.glob_fixed_provenance is None)
+            or (args.npm_baseline is None) != (args.semver_fixed_tarball is None)):
         raise ValueError("COMPLETE_NPM_INPUT_DOMAIN_REQUIRED")
     if not args.output.is_absolute() or args.output.parent.resolve() != args.output.parent:
         raise ValueError("NEW_CANONICAL_OUTPUT_REQUIRED")
@@ -936,6 +1017,8 @@ def main():
             files, read_pinned(args.minimatch_fixed_tarball, MINIMATCH_FIXED_SHA256, 1048576, MINIMATCH_FIXED_INTEGRITY),
             read_pinned(args.glob_fixed_tarball, GLOB_FIXED_SHA256, 2097152),
             read_pinned(args.glob_fixed_provenance, GLOB_FIXED_PROVENANCE_SHA256, 65536))
+        files = build_npm_semver(
+            files, read_pinned(args.semver_fixed_tarball, SEMVER_FIXED_SHA256, 1048576, SEMVER_FIXED_INTEGRITY))
         artifact_name = "npm-11.12.1-caseops-security.tgz"
     deadline = time.monotonic() + 5
     args.output.mkdir()

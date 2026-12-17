@@ -91,7 +91,7 @@ function fixture(t, extra = {}) {
     'apps/web/lib/native-link-config.cjs', 'apps/web/lib/native-link-config.d.cts',
     'scripts/mobile/prepare-viewer-assets.mjs', 'apps/mobile/src/viewer/renderer-runtime.ts',
     ...['LICENSES.txt', 'manifest.json', 'pdfjs-assets.ts', 'renderer-runtime-source.ts'].map(name => `apps/mobile/src/viewer/generated/${name}`),
-    'apps/mobile/package.json', 'apps/mobile/app.config.ts', 'apps/mobile/plugins/with-local-acceptance.cjs', 'apps/mobile/plugins/kotlin-declaration-overlay.cjs', 'apps/mobile/plugins/store-build.cjs',
+    'apps/mobile/package.json', 'apps/mobile/app.config.ts', 'apps/mobile/plugins/with-android-security.cjs', 'apps/mobile/plugins/with-local-acceptance.cjs', 'apps/mobile/plugins/kotlin-declaration-overlay.cjs', 'apps/mobile/plugins/store-build.cjs',
     'apps/mobile/plugins/privacy-policy.cjs', 'apps/mobile/plugins/with-privacy-policy.cjs', 'apps/mobile/plugins/qa-observer.cjs', 'apps/mobile/e2e/support.mjs'];
   for (const name of files) { const destination = path.join(checkout, name); mkdirSync(path.dirname(destination), { recursive: true }); copyFileSync(path.join(repo, name), destination); }
   // The producer source directory is part of the exact captured build input.
@@ -226,7 +226,7 @@ test('actual shell orchestration binds portable source/CA receipt, ARM64 ELF and
 test('actual preflight order verifies generated public renderer bytes before source snapshots, prebuild and Gradle', t => {
   const f = fixture(t), result = f.run(); assert.equal(result.status, 0, result.stdout + result.stderr);
   for (const input of ['scripts/mobile/prepare-native-links.mjs', 'scripts/mobile/prepare-store-packaging.mjs',
-    'apps/mobile/plugins/store-build.cjs', 'apps/mobile/plugins/privacy-policy.cjs', 'apps/mobile/plugins/with-privacy-policy.cjs', 'apps/mobile/metro.config.js',
+    'apps/mobile/plugins/with-android-security.cjs', 'apps/mobile/plugins/store-build.cjs', 'apps/mobile/plugins/privacy-policy.cjs', 'apps/mobile/plugins/with-privacy-policy.cjs', 'apps/mobile/metro.config.js',
     'apps/web/lib/native-link-policy.cjs', 'apps/web/lib/native-link-policy.d.cts',
     'apps/web/lib/native-link-config.cjs', 'apps/web/lib/native-link-config.d.cts'])
     assert.deepEqual(readFileSync(path.join(f.checkout, input)), readFileSync(path.join(repo, input)), 'EXACT_SHARED_NATIVE_LINK_INPUT_CLOSURE_REQUIRED');

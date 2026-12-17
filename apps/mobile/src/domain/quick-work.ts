@@ -79,15 +79,33 @@ function legalTime(value: string) {
     throw new ContractError("hearing time");
   return value.length === 5 ? `${value}:00` : value;
 }
+function canonicalInputTime(value: string) {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value))
+    throw new ContractError("hearing time");
+  return value.length === 5 ? `${value}:00` : value;
+}
+const modernCanonicalZones = new Map<string, string>([
+  ["asia/kolkata", "Asia/Kolkata"],
+  ["asia/kathmandu", "Asia/Kathmandu"],
+  ["asia/yangon", "Asia/Yangon"],
+  ["asia/ho_chi_minh", "Asia/Ho_Chi_Minh"],
+  ["europe/kyiv", "Europe/Kyiv"],
+]);
 function zone(value: string) {
   if (value.length < 3 || value.length > 64)
     throw new ContractError("hearing timezone");
   try {
-    new Intl.DateTimeFormat("en", { timeZone: value }).format(0);
+    const formatter = new Intl.DateTimeFormat("en", { timeZone: value });
+    formatter.format(0);
+    const preferred = modernCanonicalZones.get(value.toLowerCase());
+    if (preferred) return preferred;
+    const resolved = formatter.resolvedOptions().timeZone;
+    return resolved && resolved.length >= 3 && resolved.length <= 64
+      ? resolved
+      : value;
   } catch {
     throw new ContractError("hearing timezone");
   }
-  return value;
 }
 export function decodeQuickRecord(
   value: unknown,
@@ -225,10 +243,11 @@ export function decodeQuickSnapshot(
 }
 export function createQuickWorkRepository(request: AuthorizedRequest) {
   return {
-    load: async (parent: string) =>
+    load: async (parent: string, signal?: AbortSignal) =>
       decodeQuickSnapshot(
         await request<unknown>(
           `/api/matters/${encodeURIComponent(parent)}/workspace`,
+          signal ? { signal } : undefined,
         ),
         parent,
       ),
@@ -274,6 +293,13 @@ export function quickDefaults(kind: QuickKind): QuickFields {
         create_follow_up: "yes",
       };
 }
+const singleLineKeys = new Set([
+  "title",
+  "forum_name",
+  "judge_name",
+  "purpose",
+  "session_label",
+]);
 function normalized(
   kind: QuickKind,
   value: QuickFields,
@@ -281,7 +307,13 @@ function normalized(
   changed: Set<string>,
 ) {
   const fields = { ...value };
-  for (const key of Object.keys(fields)) fields[key] = fields[key].trim();
+  for (const key of Object.keys(fields)) {
+    const trimmed = fields[key].trim();
+    fields[key] =
+      singleLineKeys.has(key) && /[\r\n]/.test(trimmed)
+        ? trimmed.split(/\s+/).join(" ")
+        : trimmed;
+  }
   const validate = (key: string) => creating || changed.has(key);
   const required = (key: string, max: number) => {
     if ((fields[key]?.length ?? 0) < 2 || fields[key].length > max)
@@ -305,7 +337,7 @@ function normalized(
     if (validate("outcome_note") && fields.outcome_note.length > 4000)
       throw new ContractError("hearing outcome");
     if (validate("status")) choice(fields.status, hearingStatuses);
-    if (validate("timezone")) zone(fields.timezone);
+    if (validate("timezone")) fields.timezone = zone(fields.timezone);
     if (
       creating ||
       ["time_status", "hearing_time", "session_label"].some((key) =>
@@ -314,7 +346,9 @@ function normalized(
     ) {
       choice(fields.time_status, ["exact", "session", "time_not_published"]);
       fields.hearing_time =
-        fields.time_status === "exact" ? legalTime(fields.hearing_time) : "";
+        fields.time_status === "exact"
+          ? canonicalInputTime(fields.hearing_time)
+          : "";
       fields.session_label =
         fields.time_status === "session" ? fields.session_label : "";
       if (

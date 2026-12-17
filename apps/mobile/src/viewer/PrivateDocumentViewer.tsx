@@ -238,6 +238,7 @@ function ViewerInstance({
       {state.phase === "ready" ? (
         <Content
           key={state.revision}
+          revision={state.revision}
           controller={controller}
           position={positionRef.current}
           changed={(next) => changed(next, state.revision)}
@@ -259,6 +260,26 @@ function ViewerInstance({
           >
             {state.message || "Checking current document access"}
           </Text>
+          {state.phase === "blocked" ? (
+            <Pressable
+              testID="viewer-retry"
+              accessibilityRole="button"
+              accessibilityLabel="Try again"
+              onPress={() => {
+                void controller.open();
+              }}
+              style={{
+                marginTop: 16,
+                minHeight: target,
+                justifyContent: "center",
+                alignSelf: "flex-start",
+              }}
+            >
+              <Text style={[styles.body, { color: colors.brand, fontWeight: "600" }]}>
+                Try again
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       )}
     </View>
@@ -266,11 +287,13 @@ function ViewerInstance({
 }
 
 function Content({
+  revision,
   controller,
   position,
   changed,
   navigate,
 }: {
+  revision: number;
   controller: PrivateViewerController;
   position: Position;
   changed: (position: Position) => void;
@@ -294,6 +317,7 @@ function Content({
     />
   ) : (
     <IsolatedRenderer
+      revision={revision}
       content={content}
       controller={controller}
       position={position}
@@ -372,12 +396,14 @@ function TextReader({
   );
 }
 function IsolatedRenderer({
+  revision,
   content,
   controller,
   position,
   changed,
   navigate,
 }: {
+  revision: number;
   content: ViewerContent;
   controller: PrivateViewerController;
   position: Position;
@@ -389,7 +415,8 @@ function IsolatedRenderer({
       byte.toString(16).padStart(2, "0"),
     ).join(""),
   );
-  const html = useMemo(() => createViewerHtml(id), [id]);
+  const rendererKind = content.kind === "image" ? "image" : "pdf";
+  const html = useMemo(() => createViewerHtml(id, rendererKind), [id, rendererKind]);
   const webview = useRef<WebView<unknown>>(null);
   const transfer = useRef({
     started: false,
@@ -401,9 +428,10 @@ function IsolatedRenderer({
   latestChanged.current = changed;
   const send = (command: Record<string, unknown>) =>
     webview.current?.postMessage(JSON.stringify({ ...command, id }));
+  const failRenderer = () => controller.rendererFailed(revision);
   useEffect(() => {
     const timer = setTimeout(() => {
-      if (!rendered.current) controller.rendererFailed();
+      if (!rendered.current) failRenderer();
     }, VIEWER_LIMITS.renderMs);
     navigate.current = (page, zoom) => send({ type: "navigate", page, zoom });
     return () => {
@@ -424,26 +452,33 @@ function IsolatedRenderer({
       source={{ html, baseUrl: "about:blank" }}
       onShouldStartLoadWithRequest={allowViewerNavigation}
       onNavigationStateChange={(event) => {
-        if (event.url !== "about:blank") controller.rendererFailed();
+        if (event.url !== "about:blank") failRenderer();
       }}
-      onOpenWindow={() => controller.rendererFailed()}
-      onFileDownload={() => controller.rendererFailed()}
-      onError={() => controller.rendererFailed()}
-      onContentProcessDidTerminate={() => controller.rendererFailed()}
-      onRenderProcessGone={() => controller.rendererFailed()}
+      onOpenWindow={failRenderer}
+      onFileDownload={failRenderer}
+      onError={failRenderer}
+      onContentProcessDidTerminate={failRenderer}
+      onRenderProcessGone={failRenderer}
       onMessage={(event) => {
         try {
           const message = decodeRendererEvent(event.nativeEvent.data, id);
           const state = transfer.current;
-          if (message.type === "error" || message.type === "expired") {
-            controller.rendererFailed();
+          if (message.type === "expired") {
+            controller.rendererExpired(revision);
+            return;
+          }
+          if (message.type === "error") {
+            failRenderer();
             return;
           }
           if (message.type === "ready") {
             if (state.started) throw new Error("Repeated renderer admission");
             state.started = true;
             const ttl = controller.getSnapshot().expiresAt - Date.now();
-            if (ttl <= 0) throw new Error("Expired viewer");
+            if (ttl <= 0) {
+              controller.rendererExpired(revision);
+              return;
+            }
             send({
               type: "begin",
               kind: content.kind,
@@ -488,7 +523,7 @@ function IsolatedRenderer({
             });
           }
         } catch {
-          controller.rendererFailed();
+          failRenderer();
         }
       }}
     />

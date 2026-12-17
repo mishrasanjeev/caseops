@@ -113,6 +113,22 @@ test("explicit capture requests only camera permission, retains one private resu
   });
   assert.deepEqual(f.events, ["purge", "permission", "camera", "inspect"]);
   assert.deepEqual([...f.disk.keys()], [original, uri]);
+
+  const upper = setup({
+    launch: async () => {
+      upper.disk.set(uri, 4);
+      return {
+        canceled: false,
+        assets: [{ ...asset, mimeType: "IMAGE/JPEG; charset=binary" }],
+      };
+    },
+  });
+  assert.deepEqual(await upper.capture(), {
+    uri,
+    name: "capture.jpeg",
+    mimeType: "image/jpeg",
+    size: 4,
+  });
 });
 
 test("camera denial cleans orphans, performs no camera action and leaves file-picker fallback usable", async () => {

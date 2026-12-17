@@ -3,9 +3,9 @@
   "npmCliVersion": "11.12.1",
   "artifact": {
     "file": "npm-11.12.1-caseops-security.tgz",
-    "sha256": "3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8",
-    "sizeBytes": 4397033,
-    "integrity": "sha512-rBXlqRf6HhSP/G4j7g4DbNaDqsXnSOx9qGtFlNvUxAwKDrzVHWVdqMwpI4mYzkO+3TygyH7wLcpmc7PxP8N4wg=="
+    "sha256": "cbca0be23e75fb69dccb8f470681eb2fafe445163f501572d6fecade37f96785",
+    "sizeBytes": 4402155,
+    "integrity": "sha512-N9Xexn5Eo5+FOaU+4pgmT4gUfhCfgonOXOoNbo5Ull87kk43VsRaaggGc+ocZi0VN7AnptjcHnzr2jwoXsvwIw=="
   },
   "upstreamInputs": [
     {
@@ -212,6 +212,18 @@
       },
       "url": "https://registry.npmjs.org/tar/-/tar-8.0.5.tgz",
       "integrity": "sha512-iYroSHv/iVs5Bfy7uXCZVTye64oecqEETP3jvxksDcJlf8E3hreHYyhT+Qu7b+JgniditLaQbk4ZujNAnPEX9w=="
+    },
+    {
+      "name": "semver",
+      "version": "7.8.6",
+      "kind": "official",
+      "targetPrefix": "package/node_modules/semver/",
+      "archive": {
+        "sha256": "c6584c324e8b1e5d0403c6c16ee2b25dd61567c13f0449a58820350c21cd71bf",
+        "sizeBytes": 33566
+      },
+      "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
+      "url": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz"
     }
   ],
   "manifestEdits": [
@@ -1500,6 +1512,45 @@
       }
     ],
     "globProvenanceSha256": "b16868a80e1692c771741a8315638361adf987c46ded9d31de96d485ea8d0b46",
+    "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
+  },
+  "dependencySecurityLayer20261217": {
+    "previousArtifact": {
+      "file": "npm-11.12.1-caseops-security.tgz",
+      "sha256": "3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8",
+      "sizeBytes": 4397033,
+      "integrity": "sha512-rBXlqRf6HhSP/G4j7g4DbNaDqsXnSOx9qGtFlNvUxAwKDrzVHWVdqMwpI4mYzkO+3TygyH7wLcpmc7PxP8N4wg=="
+    },
+    "previousLayerReproducer": "build_npm_minimatch",
+    "npmOwnCodeChanged": false,
+    "dependentCodeChanged": false,
+    "changedMembers": [
+      "package/node_modules/semver/README.md",
+      "package/node_modules/semver/bin/semver.js",
+      "package/node_modules/semver/classes/range.js",
+      "package/node_modules/semver/classes/semver.js",
+      "package/node_modules/semver/functions/truncate.js",
+      "package/node_modules/semver/index.js",
+      "package/node_modules/semver/internal/constants.js",
+      "package/node_modules/semver/internal/re.js",
+      "package/node_modules/semver/internal/trim-comparator-whitespace.js",
+      "package/node_modules/semver/package.json",
+      "package/node_modules/semver/range.bnf",
+      "package/node_modules/semver/ranges/subset.js"
+    ],
+    "removedMembers": [],
+    "manifestEdits": [],
+    "memberCount": 2233,
+    "replaced": [
+      {
+        "name": "semver",
+        "from": "7.7.4",
+        "to": "7.8.6"
+      }
+    ],
+    "advisoriesResolved": [
+      "GHSA-rfgr-cjwv-66j6"
+    ],
     "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
   }
 }
