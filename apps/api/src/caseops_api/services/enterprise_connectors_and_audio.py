@@ -716,13 +716,12 @@ SUPPORTED_TRANSCRIPT_LANGUAGES: dict[str, str] = {
 }
 
 _CUE_TIMING_RE = re.compile(
-    r"^(\d{1,2}:)?(\d{2}):(\d{2})[.,](\d{3})\s*-->\s*(\d{1,2}:)?(\d{2}):(\d{2})[.,](\d{3})"
+    r"^(\d{1,2}:)?(\d{2}):(\d{2})[.,](\d{3})[\t ]{1,6}-->[\t ]{1,6}"
+    r"(\d{1,2}:)?(\d{2}):(\d{2})[.,](\d{3})"
 )
-_VTT_VOICE_TAG_RE = re.compile(r"^<v\s+([^>]{1,60})>(.*)$")
-_BRACKET_TS_LINE_RE = re.compile(
-    r"^[\[(](\d{1,2}:)?(\d{1,2}):(\d{2})[\])]\s*(?:-\s*)?(?:([A-Za-z0-9 ()./_-]{2,50}):\s*)?(.+)$"
+_SPEAKER_ALLOWED_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ()./_-"
 )
-_SPEAKER_PREFIX_RE = re.compile(r"^([A-Za-z][A-Za-z0-9 ()./_-]{1,45}):\s+(.+)$")
 
 _NEGATION_MARKERS = frozenset(
     {
@@ -815,15 +814,47 @@ def _ms_to_mmss_label(ms: int) -> str:
 
 def _extract_speaker_and_text(raw_text: str, default_speaker: str = "Speaker 1") -> tuple[str, str]:
     cleaned = raw_text.strip()
-    v_match = _VTT_VOICE_TAG_RE.match(cleaned)
-    if v_match:
-        speaker = v_match.group(1).strip()
-        body = v_match.group(2).replace("</v>", "").strip()
-        return speaker or default_speaker, body
-    s_match = _SPEAKER_PREFIX_RE.match(cleaned)
-    if s_match:
-        return s_match.group(1).strip(), s_match.group(2).strip()
+    if cleaned.startswith("<v ") and ">" in cleaned:
+        gt_idx = cleaned.find(">")
+        if 3 < gt_idx <= 64:
+            speaker = cleaned[3:gt_idx].strip()
+            body = cleaned[gt_idx + 1 :].replace("</v>", "").strip()
+            return speaker or default_speaker, body
+    if ":" in cleaned:
+        prefix, _, rest = cleaned.partition(":")
+        if (
+            2 <= len(prefix) <= 46
+            and prefix[0].isalpha()
+            and all(ch in _SPEAKER_ALLOWED_CHARS for ch in prefix)
+            and rest
+            and rest[0].isspace()
+            and rest.strip()
+        ):
+            return prefix.strip(), rest.strip()
     return default_speaker, cleaned
+
+
+def _parse_bracketed_timestamp_line(line: str) -> tuple[int, str] | None:
+    if len(line) < 6 or line[0] not in "[(":
+        return None
+    closing = "]" if line[0] == "[" else ")"
+    close_idx = line.find(closing, 1, 14)
+    if close_idx == -1:
+        return None
+    ts_inner = line[1:close_idx].strip()
+    parts = ts_inner.split(":")
+    if len(parts) == 2 and all(p.isdigit() and 1 <= len(p) <= 2 for p in parts):
+        start_ms = _hms_to_ms(None, parts[0], parts[1], "0")
+    elif len(parts) == 3 and all(p.isdigit() and 1 <= len(p) <= 2 for p in parts):
+        start_ms = _hms_to_ms(f"{parts[0]}:", parts[1], parts[2], "0")
+    else:
+        return None
+    remainder = line[close_idx + 1 :].lstrip()
+    if remainder.startswith("-"):
+        remainder = remainder[1:].lstrip()
+    if not remainder:
+        return None
+    return start_ms, remainder
 
 
 def parse_diarized_transcript_segments(
@@ -886,15 +917,10 @@ def parse_diarized_transcript_segments(
     )
     cursor_ms = 0
     for line in non_empty:
-        b_match = _BRACKET_TS_LINE_RE.match(line)
-        if b_match:
-            start_ms = _hms_to_ms(b_match.group(1), b_match.group(2), b_match.group(3), "0")
-            raw_speaker = (b_match.group(4) or "").strip()
-            raw_body = b_match.group(5).strip()
-            if raw_speaker:
-                speaker, body = raw_speaker, raw_body
-            else:
-                speaker, body = _extract_speaker_and_text(raw_body, default_speaker=last_speaker)
+        parsed_ts = _parse_bracketed_timestamp_line(line)
+        if parsed_ts is not None:
+            start_ms, raw_body = parsed_ts
+            speaker, body = _extract_speaker_and_text(raw_body, default_speaker=last_speaker)
             last_speaker = speaker
             end_ms = start_ms + step_ms
             cursor_ms = end_ms

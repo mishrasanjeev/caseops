@@ -56,24 +56,33 @@ _PARTY_VS_RE = re.compile(
     r" (?:v\.|vs\.) "
     r"([A-Z][A-Za-z0-9.&'-]{1,30}(?: [A-Z][A-Za-z0-9.&'-]{1,30}){0,3})\b"
 )
-_CRIMINAL_CODE_REF_RE = re.compile(
-    r"\b(?:Section|Sec\.?|s\.)\s*(\d{1,3}[A-Za-z]?)\s+(?:of\s+(?:the\s+)?)?"
+_CRIMINAL_SECTION_FIRST_RE = re.compile(
+    r"\b(?:Section|Sec\.|Sec|s\.)[\t ]{1,4}(\d{1,3}[A-Za-z]?)[\t ]{1,4}"
+    r"(?:of[\t ]{1,4}(?:the[\t ]{1,4})?)?"
     r"(IPC|Indian Penal Code|CrPC|Code of Criminal Procedure|IEA|Indian Evidence Act|"
-    r"BNS|BNSS|BSA)\b"
-    r"|\b(IPC|CrPC|IEA|BNS|BNSS|BSA)\s+(?:Section|Sec\.?|s\.)?\s*(\d{1,3}[A-Za-z]?)\b",
+    r"BNS|BNSS|BSA)\b",
+    re.IGNORECASE,
+)
+_CRIMINAL_CODE_FIRST_RE = re.compile(
+    r"\b(IPC|CrPC|IEA|BNS|BNSS|BSA)[\t ]{1,4}"
+    r"(?:(?:Section|Sec\.|Sec|s\.)[\t ]{1,4})?"
+    r"(\d{1,3}[A-Za-z]?)\b",
     re.IGNORECASE,
 )
 _GENERAL_STATUTE_REF_RE = re.compile(
-    r"\bSection\s+(\d{1,3}[A-Za-z]?)\s+of\s+the\s+([A-Z][A-Za-z ]{3,50}Act(?:,\s*\d{4})?)"
+    r"\bSection[\t ]{1,4}(\d{1,3}[A-Za-z]?)[\t ]{1,4}of[\t ]{1,4}the[\t ]{1,4}"
+    r"([A-Z][A-Za-z ]{3,50}Act(?:,[\t ]{0,3}\d{4})?)"
 )
 _STRAIGHT_QUOTE_RE = re.compile(r'"([^"\r\n]{25,350})"')
 _CURLY_QUOTE_RE = re.compile(r"“([^”\r\n]{25,350})”")
 
 _DEFINED_QUOTE_AFTER_RE = re.compile(
-    r'["“]([A-Z][A-Za-z0-9 -]{1,45})["”]\s+(?:means|shall\s+mean|refers\s+to|has\s+the\s+meaning)'
+    r'["“]([A-Z][A-Za-z0-9 -]{1,45})["”][\t ]{1,4}'
+    r"(?:means|shall[\t ]{1,3}mean|refers[\t ]{1,3}to|has[\t ]{1,3}the[\t ]{1,3}meaning)"
 )
 _DEFINED_PAREN_RE = re.compile(
-    r'\(\s*(?:each\s+a\s+|the\s+|hereinafter\s+)?["“]([A-Z][A-Za-z0-9 -]{1,45})["”]\s*\)'
+    r"\([\t ]{0,4}(?:each[\t ]{1,3}a[\t ]{1,3}|the[\t ]{1,3}|hereinafter[\t ]{1,3})?"
+    r'["“]([A-Z][A-Za-z0-9 -]{1,45})["”][\t ]{0,4}\)'
 )
 _CAPITALIZED_TERM_CANDIDATE_RE = re.compile(
     r"\b(?:the|any|such|each)\s+([A-Z][a-z]{2,20}(?: [A-Z][a-z]{2,20}){0,2})\b"
@@ -772,12 +781,16 @@ def word_verify_citations_and_quotes(
         "BSA": "bsa-2023",
     }
 
-    for s_idx, m in enumerate(_CRIMINAL_CODE_REF_RE.finditer(document_text), start=1):
-        sec_num = (m.group(1) or m.group(4) or "").strip()
-        code_raw = (m.group(2) or m.group(3) or "").strip()
+    criminal_matches: list[tuple[str, str, str]] = [
+        (m.group(0).strip(), m.group(1).strip(), m.group(2).strip())
+        for m in _CRIMINAL_SECTION_FIRST_RE.finditer(document_text)
+    ] + [
+        (m.group(0).strip(), m.group(2).strip(), m.group(1).strip())
+        for m in _CRIMINAL_CODE_FIRST_RE.finditer(document_text)
+    ]
+    for s_idx, (raw_statute, sec_num, code_raw) in enumerate(criminal_matches, start=1):
         if not sec_num or not code_raw:
             continue
-        raw_statute = m.group(0).strip()
         dedupe_key = f"stat:{code_raw.upper()}:{sec_num.upper()}"
         if dedupe_key in seen_refs:
             continue
@@ -1067,18 +1080,20 @@ def word_proofread_legal_document(document_text: str) -> WordProofreadResponse:
         p2 = int(m.group(2))
         yr = int(m.group(3))
 
-        if p1 <= 12 and p2 > 12 and p2 <= 31:
+        p1_is_month = 1 <= p1 <= 12
+        p2_is_month = 1 <= p2 <= 12
+        if p1_is_month and 12 < p2 <= 31:
             # Unmistakable US MM/DD/YYYY (e.g., 12/25/2026) -> 25-12-2026
             dmy = f"{p2:02d}-{p1:02d}-{yr:04d}"
             msg = f"US MM/DD/YYYY date '{raw_date}' violates Indian DD-MM-YYYY legal standard."
-        elif 1 <= p1 <= 12 and 1 <= p2 <= 12:
+        elif p1_is_month and p2_is_month:
             # Ambiguous slash date (e.g., 04/07/2026) -> standardize to DD-MM-YYYY
             dmy = f"{p1:02d}-{p2:02d}-{yr:04d}"
             msg = (
                 f"Ambiguous slash date '{raw_date}' can be misread across US/India locales; "
                 f"standardize to hyphenated DD-MM-YYYY."
             )
-        elif 12 < p1 <= 31 and 1 <= p2 <= 12:
+        elif 12 < p1 <= 31 and p2_is_month:
             dmy = f"{p1:02d}-{p2:02d}-{yr:04d}"
             msg = f"Slash date '{raw_date}' should use canonical hyphenated DD-MM-YYYY format."
         else:
@@ -1122,7 +1137,8 @@ def _parse_received_instant(received_at_iso: str | None) -> datetime:
             dt = datetime.fromisoformat(cleaned)
             return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
         except ValueError:
-            pass
+            # Fall back to current UTC timestamp if header value is malformed.
+            return utcnow()
     return utcnow()
 
 
@@ -1177,19 +1193,22 @@ def _extract_deadlines_and_actions(
             try:
                 extracted_dates.append(date(int(m.group(3)), int(m.group(2)), int(m.group(1))))
             except ValueError:
-                pass
+                # Ignore impossible calendar dates such as 31-02-2026.
+                continue
         for m in _ISO_DATE_RE.finditer(line):
             try:
                 extracted_dates.append(date(int(m.group(1)), int(m.group(2)), int(m.group(3))))
             except ValueError:
-                pass
+                # Ignore impossible ISO calendar dates.
+                continue
         for m in _SLASH_DATE_RE.finditer(line):
             p1, p2, yr = int(m.group(1)), int(m.group(2)), int(m.group(3))
             day_val, month_val = (p2, p1) if (p1 <= 12 and p2 > 12) else (p1, p2)
             try:
                 extracted_dates.append(date(yr, month_val, day_val))
             except ValueError:
-                pass
+                # Ignore out-of-range day/month pairs in slash tokens.
+                continue
         for m in _RELATIVE_DAYS_RE.finditer(line):
             days = int(m.group(1))
             extracted_dates.append(base_date + timedelta(days=days))

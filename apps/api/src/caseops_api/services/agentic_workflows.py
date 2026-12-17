@@ -111,8 +111,9 @@ def _resolve_durable_backend_mode() -> str:
         configured = (get_settings().durable_workflows_backend or "").strip().lower()
         if configured == "temporal":
             return "temporal"
-    except Exception:
-        pass
+    except (AttributeError, RuntimeError, ValueError):
+        # Fall back to local DB-checkpointed mode when settings cannot be loaded.
+        return "db_checkpointed_local"
     return "db_checkpointed_local"
 
 
@@ -238,7 +239,7 @@ def _build_standard_legal_dag(
             config={"focus": focus},
         ),
     ]
-    last_research_dep = "extract"
+    last_research_dep: str
     if include_redline:
         steps.append(
             AgentWorkflowStepSpec(
