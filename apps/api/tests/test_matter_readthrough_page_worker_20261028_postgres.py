@@ -142,10 +142,30 @@ def without_current_head_reference_seeds(engine, rows, named):
     result = without_current_head_catalog_seed(engine, rows)
     schema = inspect(engine)
     benches = _migration("20261127_0006_seed_official_court_benches")
-    seeded = {benches.bench_id(court, name) for court, name, *_ in benches.OFFICIAL_BENCHES}
-    assert seeded, "Current head must carry the 20261127_0006 bench seed"
+    hc_complete = _migration("20261217_0001_provider_cache_and_complete_hc_catalog")
+    seeded_nov27 = {benches.bench_id(court, name) for court, name, *_ in benches.OFFICIAL_BENCHES}
+    seeded_dec17_benches = {
+        hc_complete._bench_id(court, name)
+        for court, name, *_ in hc_complete._MISSING_HC_BENCHES
+    }
+    seeded_dec17_courts = {row[0] for row in hc_complete._MISSING_HCS}
+    assert seeded_nov27, "Current head must carry the 20261127_0006 bench seed"
+    assert seeded_dec17_benches and seeded_dec17_courts, (
+        "Current head must carry the 20261217_0001 25-HC court and bench seed"
+    )
     bench_id = [c["name"] for c in schema.get_columns("benches")].index("id")
-    result["benches"] = [row for row in rows["benches"] if row[bench_id] not in seeded]
+    court_id = [c["name"] for c in schema.get_columns("courts")].index("id")
+    seeded_benches = seeded_nov27 | seeded_dec17_benches
+    assert any(row[bench_id] in seeded_dec17_benches for row in rows["benches"]), (
+        "Current head must contain the 20261217_0001 official benches"
+    )
+    assert any(row[court_id] in seeded_dec17_courts for row in rows["courts"]), (
+        "Current head must contain the 20261217_0001 official High Courts"
+    )
+    result["benches"] = [row for row in rows["benches"] if row[bench_id] not in seeded_benches]
+    result["courts"] = [
+        row for row in rows["courts"] if row[court_id] not in seeded_dec17_courts
+    ]
     columns = [c["name"] for c in schema.get_columns("forum_catalog_entries")]
     url, entry_id, updated = (
         columns.index(name) for name in ("official_website_url", "id", "updated_at")

@@ -349,7 +349,8 @@ def _read_verified_file_bytes(
             try:
                 os.close(fd)
             except OSError:
-                pass
+                # Best-effort cleanup if os.fdopen failed after already taking or closing fd.
+                return None
         return None
     if len(raw) > max_bytes or not raw:
         return None

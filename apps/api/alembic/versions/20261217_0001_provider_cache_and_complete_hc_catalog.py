@@ -5,9 +5,9 @@ Revises: 20261214_0001
 DATA-GOVERNANCE-MAP: updated (external_provider_cache table added under
 public_or_licensed_legal_reference with explicit license/retention boundaries;
 courts and benches rows completed for Allahabad, Calcutta, and Gauhati HCs).
-MIGRATION-ROLLBACK: restore-forward. Downgrade drops external_provider_cache
-and deletes only the newly inserted courts/benches rows when unreferenced by
-aliases or appointments.
+MIGRATION-ROLLBACK: restore-forward - external_provider_cache and completed
+25-HC/bench catalogue rows are retained additive schema; roll forward or
+restore from backup instead of dropping schema in place.
 
 Completes two schema/catalogue foundations in one revision:
 1. Creates ``external_provider_cache`` for shared content-aware caching of
@@ -156,7 +156,14 @@ def _bench_id(court_id: str, name: str) -> str:
     return str(uuid.uuid5(_BENCH_NS, f"{court_id}:{name}"))
 
 
+def _set_postgres_timeouts() -> None:
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute(sa.text("SET LOCAL lock_timeout = '5s'"))
+        op.execute(sa.text("SET LOCAL statement_timeout = '10min'"))
+
+
 def upgrade() -> None:
+    _set_postgres_timeouts()
     bind = op.get_bind()
     inspector = sa.inspect(bind)
 
@@ -270,29 +277,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if inspector.has_table("benches"):
-        for court_id, bench_name, _seat, _ref in _MISSING_HC_BENCHES:
-            bid = _bench_id(court_id, bench_name)
-            in_use = False
-            if inspector.has_table("bench_aliases"):
-                in_use = (
-                    bind.execute(
-                        sa.text("SELECT 1 FROM bench_aliases WHERE bench_id = :id LIMIT 1"),
-                        {"id": bid},
-                    ).first()
-                    is not None
-                )
-            if not in_use:
-                bind.execute(sa.text("DELETE FROM benches WHERE id = :id"), {"id": bid})
-    if inspector.has_table("external_provider_cache"):
-        op.drop_index(
-            "ix_external_provider_cache_provider_expires",
-            table_name="external_provider_cache",
-        )
-        op.drop_index(
-            "ix_external_provider_cache_provider_ref",
-            table_name="external_provider_cache",
-        )
-        op.drop_table("external_provider_cache")
+    raise RuntimeError("This migration is restore-forward only.")

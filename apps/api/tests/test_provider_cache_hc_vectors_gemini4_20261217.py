@@ -58,7 +58,6 @@ from caseops_api.services.llm import (
     LLMCompletion,
     LLMMessage,
     LLMProviderError,
-    OpenAIProvider,
     build_provider,
 )
 from caseops_api.services.session_context import SessionContext
@@ -657,7 +656,7 @@ def test_cross_provider_drafting_routes_to_gemini_4_neon_while_keeping_openai_fo
     captured_gemini: list[dict[str, object]] = []
     captured_openai: list[dict[str, object]] = []
 
-    class _StubGemini(GeminiProvider):
+    class _StubGemini:
         def __init__(self, **kwargs):
             captured_gemini.append(kwargs)
             self.model = str(kwargs["model"])
@@ -665,7 +664,7 @@ def test_cross_provider_drafting_routes_to_gemini_4_neon_while_keeping_openai_fo
             self._thinking_level = kwargs.get("thinking_level")
             self._managed = bool(kwargs.get("project"))
 
-    class _StubOpenAI(OpenAIProvider):
+    class _StubOpenAI:
         def __init__(self, **kwargs):
             captured_openai.append(kwargs)
             self.model = str(kwargs["model"])
@@ -698,8 +697,11 @@ def test_cross_provider_drafting_routes_to_gemini_4_neon_while_keeping_openai_fo
         assert captured_openai[0]["api_key"] == "sk-openai-test"
 
         # Verify Gemini 4 request kwargs omit temperature and apply thinking_level=high
-        req = GeminiProvider._request_kwargs(
-            drafter.primary,
+        real_gemini = object.__new__(GeminiProvider)
+        real_gemini.model = "gemini-4-neon"
+        real_gemini._thinking_level = "high"
+        real_gemini._managed = False
+        req = real_gemini._request_kwargs(
             [
                 LLMMessage(role="system", content="Draft strictly from authorities."),
                 LLMMessage(role="user", content="Draft bail application."),

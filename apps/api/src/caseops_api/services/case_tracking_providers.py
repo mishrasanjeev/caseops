@@ -895,10 +895,9 @@ class EcourtsIndiaApiProvider:
                     )
                 ready: list[str] = []
                 submit: list[str] = []
-                now_utc = datetime.now(UTC)
                 today_dates = {
-                    now_utc.date(),
-                    now_utc.astimezone(ZoneInfo("Asia/Kolkata")).date(),
+                    datetime.now(UTC).date(),
+                    datetime.now(UTC).astimezone(ZoneInfo("Asia/Kolkata")).date(),
                 }
                 for cnr, row in statuses.items():
                     state = row.get("status")

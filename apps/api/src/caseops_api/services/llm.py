@@ -2284,6 +2284,7 @@ def build_provider(
     if (
         availability_fallback
         and getattr(settings, "llm_fallback_enabled", False)
+        and isinstance(OpenAIProvider, type)
         and isinstance(inner, OpenAIProvider)
     ):
         inner = AvailabilityFallbackProvider(
@@ -2294,10 +2295,11 @@ def build_provider(
         )
     elif (
         availability_fallback
-        and isinstance(inner, GeminiProvider)
         and purpose == PURPOSE_DRAFTING
         and str(getattr(settings, "llm_provider", "") or "").strip().lower() == "openai"
         and bool(getattr(settings, "llm_api_key", None))
+        and isinstance(GeminiProvider, type)
+        and isinstance(inner, GeminiProvider)
     ):
         openai_fallback_model = (getattr(settings, "llm_model", "") or "").strip() or "gpt-5.1"
         openai_api_key = str(getattr(settings, "llm_api_key", ""))

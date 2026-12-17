@@ -1854,6 +1854,7 @@ def search_cases(
             return replayed
     reservation_id: str | None = None
     served_from_cache = False
+    cost_minor = 0
     company_id, membership_id, token_issued_at = (
         context.company.id,
         context.membership.id,
@@ -1893,7 +1894,6 @@ def search_cases(
         if cached_snapshots is not None:
             snapshots = cached_snapshots
             served_from_cache = True
-            cost_minor = 0
         else:
             cost_minor, _currency = _case_tracking_call_cost(
                 session,
