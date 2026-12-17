@@ -487,6 +487,15 @@ CLIENT_READERS: dict[str, str] = {
     # is applied to what a reader is shown (see the conflict-check test above).
     "services/conflict_checks.py": "filtered",
     "services/drafting_prefill.py": "filtered",
+    # Firm-side Shared Client Space hydration and creation compose visible_clients_filter;
+    # the unauthenticated zero-seat business intake pre-check scans all firm clients on
+    # purpose without naming any client record.
+    "services/shared_spaces.py": "filtered",
+    "services/enterprise_iam_governance.py": (
+        "India DPDP Act 2023 statutory DSAR export, legal-hold check, and Right-to-Erasure "
+        "compliance jobs executed by workspace owners/admins across all tenant records for "
+        "a verified data principal."
+    ),
     "services/next_hearing.py": (
         "Reads only clients explicitly linked to the updated Matter within the same "
         "company to queue automatic next-hearing emails; never exposes Client rows to firm readers."
@@ -549,6 +558,7 @@ RULE_USES: dict[str, int] = {
     "services/ip_specialist.py": 1,
     "services/matter_tags.py": 1,
     "services/private_retrieval.py": 2,
+    "services/shared_spaces.py": 2,
     "services/workspace_assistant.py": 3,
     "services/workspace_assistant_transcript.py": 1,
 }

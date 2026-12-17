@@ -4,6 +4,7 @@ from caseops_api.api.routes import (
     access_reviews,
     account_privacy,
     admin,
+    agentic_workflows,
     ai,
     ai_feedback,
     auth,
@@ -26,6 +27,7 @@ from caseops_api.api.routes import (
     drafting,
     drive,
     email_templates,
+    enterprise_security,
     health,
     in_app_notifications,
     intake,
@@ -45,6 +47,7 @@ from caseops_api.api.routes import (
     ip_specialist_workflows,
     ip_watch,
     judge_mapping,
+    knowledge_redline,
     machine_readiness,
     mailbox,
     matter_billing,
@@ -60,8 +63,10 @@ from caseops_api.api.routes import (
     native_auth,
     notices,
     notifications,
+    office_and_dms,
     outside_counsel,
     payments,
+    phase2_research_intel,
     platform_admin,
     platform_console,
     portal,
@@ -73,9 +78,11 @@ from caseops_api.api.routes import (
     recipient_inbox,
     recommendations,
     research_answers,
+    shared_spaces,
     source_actions,
     statutes,
     teams,
+    vaults,
     workspace_assistant,
     workspace_conduct,
 )
@@ -361,4 +368,36 @@ def register_api_routes(application: FastAPI) -> None:
     application.include_router(portal_ip.admin_router, prefix="/api/admin", tags=["portal-admin"])
     application.include_router(
         portal_ip.internal_router, prefix="/api/ip", tags=["portal-ip-admin"]
+    )
+    # Phases 2-5 LexisNexis & Harvey.ai complete parity surfaces.
+    application.include_router(
+        phase2_research_intel.router,
+        prefix="/api/research-intel",
+        tags=["research-intel"],
+    )
+    application.include_router(vaults.router, prefix="/api/vaults", tags=["vaults"])
+    application.include_router(
+        knowledge_redline.router,
+        prefix="/api/knowledge",
+        tags=["knowledge"],
+    )
+    application.include_router(
+        agentic_workflows.router,
+        prefix="/api/agentic-workflows",
+        tags=["agentic-workflows"],
+    )
+    application.include_router(
+        office_and_dms.router,
+        prefix="/api/office-dms",
+        tags=["office-dms"],
+    )
+    application.include_router(
+        shared_spaces.router,
+        prefix="/api/shared-spaces",
+        tags=["shared-spaces"],
+    )
+    application.include_router(
+        enterprise_security.router,
+        prefix="/api/enterprise-security",
+        tags=["enterprise-security"],
     )

@@ -36,6 +36,7 @@ const ACKNOWLEDGED: Record<string, string> = {
   "app/app/admin/billing/usage/page.tsx#2": "read-only provider spend",
   "app/app/admin/employees/page.tsx#2": "read-only import preview",
   "app/app/admin/matter-billing/page.tsx#1": "read-only billing profiles",
+  "app/app/courts/litigation-analytics/page.tsx#1": "read-only motion outcome and disposal quantile summary",
   "app/app/ip/docket/page.tsx#1": "read-only workload and capacity",
   "app/app/ip/reports/page.tsx#1": "read-only report preview columns",
   "app/app/matters/[id]/documents/[attachment_id]/renditions/page.tsx#1": "read-only OCR and translation table cells scroll inside their own bordered region",

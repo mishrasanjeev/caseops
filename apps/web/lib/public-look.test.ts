@@ -109,7 +109,7 @@ function files(dir: string): string[] {
 }
 
 // Route folders of the product. Everything else under app/ is a public page.
-const PRODUCT_ROUTES = ["app", "sign-in", "account", "portal", "verify", "platform", "native"];
+const PRODUCT_ROUTES = ["app", "sign-in", "account", "portal", "verify", "platform", "native", "office-addin"];
 const NOT_PAGES = ["api"];
 const appDir = path.join(webRoot, "app");
 const publicSources = [

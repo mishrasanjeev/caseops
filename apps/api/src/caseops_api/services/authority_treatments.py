@@ -21,10 +21,11 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import bindparam, func, or_, select, text
 from sqlalchemy.orm import Session
 
-from caseops_api.db.models import AuthorityCitationTreatment
+from caseops_api.db.models import AuthorityCitationAlias, AuthorityCitationTreatment
+from caseops_api.services.citation_alias_graph import normalize_citation_alias_key
 from caseops_api.services.citation_treatment import (
     signal_color_for_treatment,
     summarize_signal_colors,
@@ -775,10 +776,11 @@ def find_authorities_with_adverse_treatment(
     by_text: dict[str, str] = {}
     chunk_size = 200
     stmt = text(
-        "SELECT id, neutral_citation, case_reference "
+        "SELECT id, neutral_citation, case_reference, title "
         "FROM authority_documents "
         "WHERE LOWER(TRIM(neutral_citation)) IN :cites "
-        "   OR LOWER(TRIM(case_reference)) IN :cites"
+        "   OR LOWER(TRIM(case_reference)) IN :cites "
+        "   OR LOWER(TRIM(title)) IN :cites"
     ).bindparams(bindparam("cites", expanding=True))
 
     for start in range(0, len(unique_needles), chunk_size):
@@ -786,11 +788,56 @@ def find_authorities_with_adverse_treatment(
         chunk_set = set(chunk)
         rows = session.execute(stmt, {"cites": chunk}).fetchall()
         for row in rows:
-            for col in (row[1], row[2]):
+            for col in (row[1], row[2], row[3]):
                 if col:
                     key = col.strip().lower()
                     if key in chunk_set:
                         by_text.setdefault(key, row[0])
+
+    # Crosswalk lookup via authority_citation_aliases so parallel reporters
+    # (e.g. AIR 2020 SC 450 or 2020 INSC 210 for (2020) 5 SCC 100) resolve seamlessly.
+    unresolved_needles = [n for n in unique_needles if n not in by_text]
+    if unresolved_needles:
+        needle_to_norm: dict[str, str] = {}
+        for needle in unresolved_needles:
+            norm_key = normalize_citation_alias_key(needle)
+            if norm_key:
+                needle_to_norm[needle] = norm_key
+        unique_norms = list(dict.fromkeys(needle_to_norm.values()))
+        norm_to_doc_id: dict[str, str] = {}
+        display_to_doc_id: dict[str, str] = {}
+        for start in range(0, max(len(unique_norms), len(unresolved_needles)), chunk_size):
+            norm_chunk = unique_norms[start : start + chunk_size]
+            raw_chunk = unresolved_needles[start : start + chunk_size]
+            predicates = []
+            if norm_chunk:
+                predicates.append(AuthorityCitationAlias.normalized_alias.in_(norm_chunk))
+            if raw_chunk:
+                predicates.append(
+                    func.lower(func.trim(AuthorityCitationAlias.citation_display)).in_(raw_chunk)
+                )
+            if not predicates:
+                continue
+            alias_rows = session.execute(
+                select(
+                    AuthorityCitationAlias.authority_document_id,
+                    AuthorityCitationAlias.normalized_alias,
+                    AuthorityCitationAlias.citation_display,
+                ).where(or_(*predicates))
+            ).fetchall()
+            for doc_id, norm_alias, disp in alias_rows:
+                if norm_alias:
+                    norm_to_doc_id.setdefault(str(norm_alias), str(doc_id))
+                if disp:
+                    display_to_doc_id.setdefault(str(disp).strip().lower(), str(doc_id))
+        for needle in unresolved_needles:
+            matched_id = display_to_doc_id.get(needle)
+            if matched_id is None:
+                norm_key = needle_to_norm.get(needle)
+                if norm_key:
+                    matched_id = norm_to_doc_id.get(norm_key)
+            if matched_id is not None:
+                by_text.setdefault(needle, matched_id)
 
     results: dict[str, AuthorityTreatmentSummary] = {}
     seen: set[str] = set()

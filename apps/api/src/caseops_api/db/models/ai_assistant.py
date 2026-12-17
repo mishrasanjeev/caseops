@@ -2751,17 +2751,254 @@ class AssistantActionPreview(Base):
     )
 
 
+class AgentWorkflowTemplate(Base):
+    __tablename__ = "agent_workflow_templates"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_agent_workflow_templates_id_company"),
+        UniqueConstraint(
+            "company_id",
+            "slug",
+            name="uq_agent_workflow_templates_company_slug",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_agent_wf_templates_creator_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_agent_wf_templates_creator_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    slug: Mapped[str] = mapped_column(String(96), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    steps_dag_json: Mapped[list[dict[str, Any]]] = mapped_column(jsonb_type(), nullable=False)
+    is_system_seeded: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class AgentWorkflowRun(Base):
+    __tablename__ = "agent_workflow_runs"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_agent_workflow_runs_id_company"),
+        ForeignKeyConstraint(
+            ["template_id", "company_id"],
+            ["agent_workflow_templates.id", "agent_workflow_templates.company_id"],
+            name="fk_agent_wf_runs_template_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_agent_wf_runs_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["triggered_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_agent_wf_runs_trigger_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["approved_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_agent_wf_runs_approver_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_agent_workflow_runs_company_status", "company_id", "status"),
+        Index("ix_fk_agent_wf_runs_template_company", "template_id", "company_id"),
+        Index("ix_fk_agent_wf_runs_matter_company", "matter_id", "company_id"),
+        Index(
+            "ix_fk_agent_wf_runs_trigger_company",
+            "triggered_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_agent_wf_runs_approver_company",
+            "approved_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    template_id: Mapped[str | None] = mapped_column(
+        ForeignKey("agent_workflow_templates.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    triggered_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    approved_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    workflow_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    builtin_template_key: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    temporal_workflow_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    current_step_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    inputs_json: Mapped[dict[str, Any]] = mapped_column(jsonb_type(), nullable=False)
+    step_results_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        jsonb_type(),
+        nullable=False,
+    )
+    final_output_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approval_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class AudioTranscriptRecord(Base):
+    __tablename__ = "audio_transcript_records"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_audio_transcript_records_id_company"),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_audio_transcripts_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_audio_transcripts_creator_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_audio_transcripts_company_created", "company_id", "created_at"),
+        Index("ix_fk_audio_transcripts_matter_company", "matter_id", "company_id"),
+        Index(
+            "ix_fk_audio_transcripts_creator_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    recording_kind: Mapped[str] = mapped_column(
+        String(48),
+        nullable=False,
+        default="court_hearing",
+    )
+    language_code: Mapped[str] = mapped_column(String(16), nullable=False, default="en-IN")
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    media_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    media_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    full_transcript_text: Mapped[str] = mapped_column(Text, nullable=False)
+    segments_json: Mapped[list[dict[str, Any]]] = mapped_column(jsonb_type(), nullable=False)
+    summary_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contradictions_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        jsonb_type(),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
 __all__ = [
     "AIFeedbackItem",
     "AIGovernanceApproval",
     "AgentExecution",
     "AgentGrant",
     "AgentToolCall",
+    "AgentWorkflowRun",
+    "AgentWorkflowTemplate",
     "AssistantActionPreview",
     "AssistantCitation",
     "AssistantSession",
     "AssistantSessionScope",
     "AssistantTurn",
+    "AudioTranscriptRecord",
     "Draft",
     "DraftReview",
     "DraftVersion",

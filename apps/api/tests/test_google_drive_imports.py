@@ -477,6 +477,7 @@ def test_drive_review_first_routes_do_not_introduce_uncontrolled_ingestion(
         "/api/drive/google/status",
         "/api/matters/imports/drive/provider-config",
         "/api/matters/{matter_id}/imports/drive/dry-run",
+        "/api/office-dms/gdrive/export-map",
     }, drive_paths
     for forbidden_substring in ("poll", "webhook", "commit", "auto-import", "folders/import"):
         assert not any(

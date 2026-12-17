@@ -34,6 +34,7 @@ from caseops_api.db.models import (
     Company,
     CompanyMembership,
     EthicalWall,
+    EthicalWallCustodianPolicy,
     IpDeadline,
     IpDeadlineCoverage,
     IpDocketRecord,
@@ -78,7 +79,9 @@ from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_operational_guard import matter_is_operational
 from caseops_api.services.record_access_policy import (
     _grant_subject_filter,
+    _has_owner_proof_wall_table,
     _is_owner,
+    _owner_proof_walled_matter_ids_subquery,
     _team_scoping_enabled,
     _wall_subject_filter,
 )
@@ -92,6 +95,25 @@ from caseops_api.services.record_access_policy import (
     walled_access_manager_target_ids as walled_access_manager_target_ids,
 )
 from caseops_api.services.session_context import SessionContext
+
+
+def _is_owner_walled_by_dual_custodian(
+    session: Session,
+    *,
+    company_id: str,
+    matter_id: str,
+    membership_id: str,
+    now: datetime | None = None,
+) -> bool:
+    if not _has_owner_proof_wall_table(session):
+        return False
+    effective_now = now if now is not None else datetime.now(UTC)
+    subq = _owner_proof_walled_matter_ids_subquery(
+        company_id=company_id,
+        membership_id=membership_id,
+        now=effective_now,
+    ).where(EthicalWall.matter_id == matter_id)
+    return session.scalar(subq.limit(1)) is not None
 
 
 def _propagate_private_access_change(
@@ -198,6 +220,13 @@ def effective_matter_access_level(
     if matter is None:
         return None
     if _is_owner(context):
+        if _is_owner_walled_by_dual_custodian(
+            session,
+            company_id=context.company.id,
+            matter_id=matter.id,
+            membership_id=context.membership.id,
+        ):
+            return None
         return "manage"
 
     now = datetime.now(UTC)
@@ -859,12 +888,23 @@ def _refuse_walled_matter_access_manager(
     commit_denial: bool = True,
 ) -> None:
     """Same audited "Matter not found." as a read, for a walled manager only."""
-    if not walled_access_manager_target_ids(
-        session,
-        context=context,
-        target_column=EthicalWall.matter_id,
-        target_ids={matter.id},
-    ):
+    is_walled = bool(
+        walled_access_manager_target_ids(
+            session,
+            context=context,
+            target_column=EthicalWall.matter_id,
+            target_ids={matter.id},
+        )
+    ) or (
+        _is_owner(context)
+        and _is_owner_walled_by_dual_custodian(
+            session,
+            company_id=context.company.id,
+            matter_id=matter.id,
+            membership_id=context.membership.id,
+        )
+    )
+    if not is_walled:
         return
     record_from_context(
         session,
@@ -3257,6 +3297,25 @@ def list_matter_ethical_wall_directory(
             )
         )
     } if membership_ids else {}
+    wall_ids = [wall.id for wall, _matter in rows]
+    owner_proof_wall_ids: set[str] = (
+        set(
+            session.scalars(
+                select(EthicalWallCustodianPolicy.ethical_wall_id).where(
+                    EthicalWallCustodianPolicy.company_id == context.company.id,
+                    EthicalWallCustodianPolicy.ethical_wall_id.in_(wall_ids),
+                    EthicalWallCustodianPolicy.approval_status == "active",
+                    EthicalWallCustodianPolicy.enforce_on_owners.is_(True),
+                    EthicalWallCustodianPolicy.primary_custodian_membership_id.is_not(None),
+                    EthicalWallCustodianPolicy.secondary_custodian_membership_id.is_not(None),
+                    EthicalWallCustodianPolicy.primary_custodian_membership_id
+                    != EthicalWallCustodianPolicy.secondary_custodian_membership_id,
+                )
+            )
+        )
+        if wall_ids and _has_owner_proof_wall_table(session)
+        else set()
+    )
     records: list[MatterEthicalWallDirectoryRecord] = []
     for wall, matter in rows:
         excluded = memberships.get(wall.excluded_membership_id or "")
@@ -3277,7 +3336,10 @@ def list_matter_ethical_wall_directory(
                 excluded_membership_active=bool(
                     excluded.is_active and excluded.user.is_active
                 ),
-                enforced=MembershipRole(excluded.role) != MembershipRole.OWNER,
+                enforced=(
+                    MembershipRole(excluded.role) != MembershipRole.OWNER
+                    or wall.id in owner_proof_wall_ids
+                ),
                 reason=wall.reason,
                 created_by_membership_id=wall.created_by_membership_id,
                 created_by_full_name=creator.user.full_name if creator else None,
