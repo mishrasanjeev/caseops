@@ -45,10 +45,35 @@ function screen(respond: () => unknown) {
   const common = {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
-    "react-native": { ScrollView: "ScrollView", Text: "Text", View: "View", Pressable: "Pressable" },
+    "react-native": {
+      ScrollView: "ScrollView",
+      RefreshControl: "RefreshControl",
+      Text: "Text",
+      View: "View",
+      Pressable: "Pressable",
+    },
   };
   const controls = { NativeButton: "NativeButton", NativeSegments: "NativeSegments", NativeProgress: "NativeProgress" };
   const theme = { styles: {}, colors: {}, target: 44 };
+  const boundRegister = {
+    RegisterHeader: ({ title, eyebrow, action }: any) => ({
+      type: "View",
+      props: {
+        children: [
+          eyebrow ? { type: "Text", props: { children: eyebrow } } : null,
+          { type: "Text", props: { accessibilityRole: "header", children: title } },
+          action ?? null,
+        ],
+      },
+    }),
+    SurfaceCard: ({ children, testID }: any) => ({ type: "View", props: { testID, children } }),
+    SectionRule: ({ title }: any) => ({ type: "Text", props: { accessibilityRole: "header", children: title } }),
+    StatusMarker: ({ status, label }: any) => ({ type: "Text", props: { children: label ?? status ?? "" } }),
+    ActionChip: "ActionChip",
+    FilterChipRow: "FilterChipRow",
+    eventKindColor: () => "#000",
+    formatEnumLabel: (s: string) => s,
+  };
   function load(relative: string, bindings: Record<string, any>) {
     const code = ts.transpileModule(readFileSync(new URL(relative, import.meta.url), "utf8"), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -69,7 +94,9 @@ function screen(respond: () => unknown) {
   });
   const component = load("../application/screens/MatterScreen.tsx", {
     ...common, "../../components/NativeControls": controls,
-    "../../components/Content": content, "../../components/theme": theme,
+    "../../components/Content": content,
+    "../../components/BoundRegister": boundRegister,
+    "../../components/theme": theme,
     "../../domain/contracts": contracts,
     "../../domain/quick-work": { quickEditable: () => assert.fail("Summary must not edit quick work") },
     "../useResource": {
@@ -79,6 +106,14 @@ function screen(respond: () => unknown) {
       },
     },
     "./FilesScreen": { FilesScreen: () => assert.fail("Summary must not enter file work") },
+    "./MatterExtendedTabs": {
+      MatterBillingPanel: () => assert.fail("Summary must not enter billing"),
+      MatterCommsPanel: () => assert.fail("Summary must not enter comms"),
+      MatterNoticesInline: () => assert.fail("Summary must not enter notices"),
+      MatterStatutesPanel: () => assert.fail("Summary must not enter statutes"),
+      MatterStrategyAiPanel: () => assert.fail("Summary must not enter strategy"),
+      MatterTimelinePanel: () => assert.fail("Summary must not enter timeline"),
+    },
   }).MatterScreen;
   const calls: { path: string; method?: string }[] = [];
   const repository = createRepository(async <T>(path: string, init?: RequestInit) => {

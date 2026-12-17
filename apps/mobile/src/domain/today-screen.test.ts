@@ -51,10 +51,54 @@ function render(value: ReturnType<typeof decodeToday>) {
   const jsx = (type: any, props: any) => ({ type, props });
   const bindings: Record<string, any> = {
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
-    "react-native": { ScrollView: "ScrollView", View: "View", Text: "Text" },
+    "react-native": {
+      ScrollView: "ScrollView",
+      RefreshControl: "RefreshControl",
+      View: "View",
+      Text: "Text",
+    },
     "../../components/NativeControls": { NativeButton: "NativeButton" },
     "../../components/Content": {
       ResourceView: ({ resource, children }: any) => children(resource.data),
+    },
+    "../../components/BoundRegister": {
+      RegisterHeader: ({ title, subtitle, eyebrow, testID, action }: any) => ({
+        type: "View",
+        props: {
+          children: [
+            eyebrow ? { type: "Text", props: { children: eyebrow } } : null,
+            { type: "Text", props: { testID, accessibilityRole: "header", children: title } },
+            subtitle ? { type: "Text", props: { children: subtitle } } : null,
+            action ?? null,
+          ],
+        },
+      }),
+      CounterStrip: ({ items }: any) => ({
+        type: "View",
+        props: {
+          children: items.map((item: any) => ({
+            type: "Text",
+            props: { children: `${item.label}: ${item.value}` },
+          })),
+        },
+      }),
+      SectionRule: ({ title }: any) => ({
+        type: "Text",
+        props: { accessibilityRole: "header", children: title },
+      }),
+      ActionChip: "ActionChip",
+      InlineBanner: ({ title, message, actionLabel, onAction }: any) => ({
+        type: "View",
+        props: {
+          children: [
+            title ? { type: "Text", props: { children: title } } : null,
+            { type: "Text", props: { children: message } },
+            actionLabel && onAction
+              ? { type: "ActionChip", props: { label: actionLabel, onPress: onAction } }
+              : null,
+          ],
+        },
+      }),
     },
     "../../components/theme": { styles: {}, colors: {} },
     "../../domain/contracts": { displayDay },
