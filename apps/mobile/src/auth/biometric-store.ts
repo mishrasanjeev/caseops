@@ -71,7 +71,13 @@ export function createBiometricStore(installationId: string): LocalUnlockStore {
 // Only a missing installation marker invokes this reinstall purge. Legacy "1"
 // migration preserves the healthy existing refresh/session credential.
 export async function clearRetainedBiometricInstallation(): Promise<void> {
-  const policy = await readPolicy();
+  let policy: unknown = null;
+  try {
+    policy = await readPolicy();
+  } catch {
+    await SecureStore.deleteItemAsync(POLICY, policyOptions);
+    return;
+  }
   if (
     policy &&
     typeof policy === "object" &&

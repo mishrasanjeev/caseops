@@ -161,13 +161,17 @@ export function createPhotoCapture(io: CameraCaptureIO) {
         .at(-1)!
         .toLowerCase();
       const mime = extension === "png" ? "image/png" : "image/jpeg";
+      const reportedMime =
+        asset.mimeType != null
+          ? asset.mimeType.split(";", 1)[0].trim().toLowerCase()
+          : null;
       const file = io.inspect(asset.uri);
       if (
         !file.exists ||
         !Number.isSafeInteger(file.size) ||
         file.size < 1 ||
         file.size > MAX_NATIVE_UPLOAD_BYTES ||
-        (asset.mimeType != null && asset.mimeType !== mime) ||
+        (reportedMime !== null && reportedMime !== mime) ||
         (asset.fileSize != null && asset.fileSize !== file.size)
       )
         throw new CameraCaptureError("unavailable");

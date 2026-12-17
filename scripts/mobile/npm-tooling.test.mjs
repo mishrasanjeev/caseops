@@ -60,9 +60,10 @@ function verify(v) { return verifyInstalledNpm(v.root, v.rows, v.directories, pe
 
 test('the exact pinned installer classifies every package, marker and embedded dependency', () => {
   const bytes = readPinnedArchive(archive), members = regularTarMembers(gunzipSync(bytes)), graph = npmAdvisoryInventory(members);
-  assert.equal(hash(bytes), NPM_ARTIFACT.sha256); assert.equal(members.length, 2231);
+  assert.equal(hash(bytes), NPM_ARTIFACT.sha256); assert.equal(members.length, 2233);
   assert.equal(graph.logicalPackages, 143); assert.equal(graph.ownedModuleMarkers, 36); assert.equal(graph.rows.length, 152); assert.equal(graph.names, 140);
   assert.deepEqual(graph.graph.glob, ['14.0.6', '14.0.6-caseops.3']); assert.deepEqual(graph.graph.minimatch, ['11.0.10']);
+  assert.deepEqual(graph.graph.semver, ['7.8.6']);
   // GHSA-3924-r96c-gp9w: the installed copy and the copy inside glob's default bundles.
   assert.deepEqual(graph.rows.filter(row => row.name === 'minimatch').map(row => [row.role, row.version]).sort(),
     [['embedded-default-bundle', '11.0.10'], ['installed', '11.0.10']]);
@@ -144,7 +145,7 @@ test('an incomplete installed inventory fails instead of reporting an empty succ
     () => assert.throws(() => verify(value), /NPM_TOOLING_COMPLETE_INSTALLED_INVENTORY/));
 });
 test('new staged bytes execute the unchanged npm CLI and a healthy full dependency graph', t => {
-  const root = fixture(t), result = prepareNpm({ parent: root, archive }); assert.equal(result.files, 2231); assert.equal(result.inventory.entries, 2672); assert.equal(result.inventory.observations, 8016);
+  const root = fixture(t), result = prepareNpm({ parent: root, archive }); assert.equal(result.files, 2233); assert.equal(result.inventory.entries, 2674); assert.equal(result.inventory.observations, 8022);
   assert.ok(Object.entries(result.environment).every(([name, value]) => name.length + value.length < 8191));
   assert.ok(result.environment.CASEOPS_PINNED_NPM_ENTRY.endsWith('caseops-entry.mjs'));
   assert.equal(result.environment.CASEOPS_PINNED_NPM_BOOTSTRAP.includes('\n'), false);

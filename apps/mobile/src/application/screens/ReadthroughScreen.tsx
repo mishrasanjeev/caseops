@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
@@ -47,12 +47,14 @@ export function ReadthroughScreen({
   matterId,
   target,
   guard,
+  backHandler,
 }: {
   request: AuthorizedRequest;
   companyId: string;
   matterId: string;
   target: ReadthroughTarget;
   guard: RefObject<LeaveGuard | null>;
+  backHandler?: { current: (() => boolean) | null };
 }) {
   const initial: ViewState = target;
   const repository = useMemo(
@@ -120,6 +122,24 @@ export function ReadthroughScreen({
       },
       false,
     );
+  const backState = useRef({ view, frame, initial });
+  backState.current = { view, frame, initial };
+  useEffect(() => {
+    if (!backHandler) return () => {};
+    const handleBack = () => {
+      const current = backState.current;
+      if (current.view.kind === current.initial.kind) return false;
+      lease.navigate(current.frame, () => {
+        setHistory([null]);
+        setView(current.initial);
+      });
+      return true;
+    };
+    backHandler.current = handleBack;
+    return () => {
+      if (backHandler.current === handleBack) backHandler.current = null;
+    };
+  }, [backHandler, lease]);
   useEffect(() => {
     const leave: LeaveGuard = (action) => {
       lease.dispose();
@@ -297,14 +317,17 @@ export function ReadthroughScreen({
                     disabled={
                       page.next_cursor === null || history.length >= 100
                     }
-                    onPress={() =>
-                      lease.navigate(frame, () => {
-                        if (page.next_cursor !== null)
-                          setHistory(
-                            advanceReadPage(history, page.next_cursor),
-                          );
-                      })
-                    }
+                    onPress={() => {
+                      if (page.next_cursor === null) return;
+                      let next: (string | null)[];
+                      try {
+                        next = advanceReadPage(history, page.next_cursor);
+                      } catch {
+                        lease.navigate(frame, () => setHistory([null]));
+                        return;
+                      }
+                      lease.navigate(frame, () => setHistory(next));
+                    }}
                   />
                   {history.length >= 100 && page.next_cursor !== null ? (
                     <Text style={styles.muted}>

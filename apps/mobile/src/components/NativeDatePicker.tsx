@@ -84,6 +84,7 @@ export function NativeDatePicker({
     return (
       <Host
         matchContents={{ vertical: true }}
+        ignoreSafeArea="container"
         style={{ width: "100%", minHeight: 44 }}
         colorScheme="light"
         seedColor={colors.brand}

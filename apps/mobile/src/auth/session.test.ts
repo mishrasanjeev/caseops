@@ -1097,3 +1097,87 @@ test("a stale rejection cannot notify root or clear a newer sign-in, and an ordi
     );
   }
 });
+
+test("short-TTL access tokens compute a proportional refresh margin instead of spinning in a refresh loop", async () => {
+  let now = 1_000_000;
+  let refreshes = 0;
+  let apiCalls = 0;
+  const { store } = memoryStore();
+  const session = new NativeSession(
+    new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "android", version: "0.1.0" },
+      async (url) => {
+        if (url.endsWith("/token"))
+          return Response.json({ ...fixture, expires_in: 20 });
+        if (url.endsWith("/refresh")) {
+          refreshes++;
+          return Response.json({ ...fixture, expires_in: 20 });
+        }
+        apiCalls++;
+        return Response.json({ ok: true });
+      },
+    ),
+    store,
+    () => now,
+  );
+  await session.exchange(exchange);
+  now += 5_000;
+  await session.request("/api/matters/");
+  assert.equal(apiCalls, 1);
+  assert.equal(refreshes, 0);
+  now += 6_000;
+  await session.request("/api/matters/");
+  assert.equal(refreshes, 1);
+});
+
+test("a failing earlier adopt() save cannot wipe a newer adopted session", async () => {
+  const firstWriteStarted = deferred<void>();
+  const firstSave = deferred<void>();
+  let saveCount = 0;
+  let stored: StoredCredential | null = null;
+  const store: CredentialStore = {
+    async read() {
+      return stored;
+    },
+    async write(value) {
+      const attempt = ++saveCount;
+      if (attempt === 1) {
+        firstWriteStarted.resolve();
+        await firstSave.promise;
+        throw new Error("Keystore busy");
+      }
+      stored = value;
+    },
+    async clear() {
+      stored = null;
+    },
+  };
+  let exchanges = 0;
+  const session = new NativeSession(
+    new JsonTransport(
+      "https://caseops.ai",
+      false,
+      true,
+      { platform: "android", version: "0.1.0" },
+      async () =>
+        Response.json({
+          ...fixture,
+          session_id: `session-${++exchanges}`,
+          refresh_token: `refresh-${exchanges}`,
+        }),
+    ),
+    store,
+    () => 0,
+  );
+  const first = assert.rejects(session.exchange(exchange));
+  await firstWriteStarted.promise;
+  await session.exchange(exchange);
+  assert.equal(session.localBinding?.sessionId, "session-2");
+  firstSave.resolve();
+  await first;
+  assert.equal(session.localBinding?.sessionId, "session-2");
+  assert.equal((await store.read())?.refreshToken, "refresh-2");
+});

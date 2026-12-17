@@ -10,10 +10,30 @@ const options: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
 
+const MARKER_NAME = "caseops-native-install-v1";
+function markerDirectory() {
+  return Paths.document ?? Paths.cache;
+}
 let initialization: Promise<string> | null = null;
 export function initializeDeviceStore(): Promise<string> {
   initialization ??= initializeInstallation();
   return initialization;
+}
+export async function resetDeviceStoreBinding(): Promise<void> {
+  initialization = null;
+  await SecureStore.deleteItemAsync(KEY, options);
+  await clearRetainedBiometricInstallation();
+  for (const dir of [Paths.document, Paths.cache]) {
+    if (!dir) continue;
+    const file = new File(dir, MARKER_NAME);
+    if (file.exists) {
+      try {
+        file.delete();
+      } catch {
+        // Best-effort cleanup of damaged install marker during explicit recovery.
+      }
+    }
+  }
 }
 async function initializeInstallation(): Promise<string> {
   try {
@@ -22,18 +42,8 @@ async function initializeInstallation(): Promise<string> {
     throw new Error("Local device binding is unavailable.");
   }
 }
-async function initializeInstallationInternal(): Promise<string> {
-  const installation = new File(Paths.cache, "caseops-native-install-v1");
-  // Keychain may survive reinstall. A missing app-owned marker invalidates it.
-  if (!installation.exists) {
-    await SecureStore.deleteItemAsync(KEY, options);
-    await clearRetainedBiometricInstallation();
-    installation.create({ overwrite: false });
-    const id = randomUUID();
-    installation.write(`2:${id}`);
-    return id;
-  }
-  const handle = installation.open(FileMode.ReadOnly);
+async function readBoundedMarker(file: File): Promise<string> {
+  const handle = file.open(FileMode.ReadOnly);
   let bytes: Uint8Array;
   try {
     bytes = await handle.readBytes(65);
@@ -42,12 +52,67 @@ async function initializeInstallationInternal(): Promise<string> {
   }
   if (bytes.length > 64)
     throw new Error("Local device binding is unavailable.");
-  let marker: string;
   try {
-    marker = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     throw new Error("Local device binding is unavailable.");
   }
+}
+async function initializeInstallationInternal(): Promise<string> {
+  const primaryDir = markerDirectory();
+  const installation = new File(primaryDir, MARKER_NAME);
+  const legacyCache =
+    Paths.document && Paths.cache && Paths.document !== Paths.cache
+      ? new File(Paths.cache, MARKER_NAME)
+      : null;
+  // Migrate an existing marker out of volatile OS cache so Android "Clear cache"
+  // or low-storage eviction does not wipe healthy sessions or biometric lock.
+  if (!installation.exists && legacyCache?.exists) {
+    const legacyMarker = await readBoundedMarker(legacyCache);
+    if (
+      legacyMarker === "1" ||
+      (legacyMarker.length === 38 &&
+        /^2:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(legacyMarker))
+    ) {
+      const id = legacyMarker === "1" ? randomUUID() : legacyMarker.slice(2);
+      installation.create({ overwrite: false });
+      try {
+        installation.write(`2:${id}`);
+      } catch (error) {
+        try {
+          installation.delete();
+        } catch {
+          // Best-effort cleanup of half-written marker.
+        }
+        throw error;
+      }
+      try {
+        legacyCache.delete();
+      } catch {
+        // Non-fatal: primary marker is already persisted.
+      }
+      return id;
+    }
+  }
+  // Keychain may survive reinstall. A missing app-owned marker invalidates it.
+  if (!installation.exists) {
+    await SecureStore.deleteItemAsync(KEY, options);
+    await clearRetainedBiometricInstallation();
+    installation.create({ overwrite: false });
+    const id = randomUUID();
+    try {
+      installation.write(`2:${id}`);
+    } catch (error) {
+      try {
+        installation.delete();
+      } catch {
+        // Avoid leaving an empty 0-byte marker that bricks future launches.
+      }
+      throw error;
+    }
+    return id;
+  }
+  const marker = await readBoundedMarker(installation);
   if (marker === "1") {
     const id = randomUUID();
     installation.write(`2:${id}`);

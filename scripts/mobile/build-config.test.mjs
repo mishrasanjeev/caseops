@@ -524,7 +524,7 @@ test('mobile source CI installs the renderer browser and both locked dependency 
     assert.ok(!protection.run.includes('[IO.File]::SetAccessControl'));
     assert.ok(protection.run.includes('$acl.SetAccessRuleProtection($true, $false)'));
     assert.ok(protection.run.includes("@($identity.User.Value, 'S-1-5-18', 'S-1-5-32-544')"));
-    assert.ok(protection.run.includes("'3cd38bc311b2075d416326a99d6845b8ee1aa46201d0cd01a3c643a971fbd1d8'"));
+    assert.ok(protection.run.includes("'cbca0be23e75fb69dccb8f470681eb2fafe445163f501572d6fecade37f96785'"));
     assert.equal(protection.run.match(/\$hash\.ComputeHash\(\$stream\)/g)?.length, 2);
     assert.ok(protection.run.includes('finally { $hash.Dispose(); $stream.Dispose() }'));
   }
@@ -1150,13 +1150,24 @@ test('actual Expo native manifest projection allows explicit camera capture and 
   const android = fixture(t), production = publicLinkFixture(t, false);
   const ios = { CASEOPS_MOBILE_BUILD_PROFILE: plugin.IOS_PROFILE, CASEOPS_MOBILE_AUTOMATED_TEST: '1',
     CASEOPS_MOBILE_RELEASE_SHA: sha, EXPO_PUBLIC_API_ORIGIN: 'https://127.0.0.1:8443', EXPO_PUBLIC_WEB_ORIGIN: 'https://127.0.0.1:3443' };
-  const blocked = ['android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.READ_MEDIA_IMAGES',
-    'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE',
-    'android.permission.RECORD_AUDIO'];
+  const blocked = [
+    'android.permission.SYSTEM_ALERT_WINDOW',
+    'android.permission.READ_MEDIA_IMAGES',
+    'android.permission.READ_MEDIA_VIDEO',
+    'android.permission.READ_MEDIA_AUDIO',
+    'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+    'android.permission.ACCESS_MEDIA_LOCATION',
+    'android.permission.READ_EXTERNAL_STORAGE',
+    'android.permission.WRITE_EXTERNAL_STORAGE',
+    'android.permission.RECORD_AUDIO',
+    'com.google.android.gms.permission.AD_ID',
+  ];
   for (const env of [android.env, ios, { ...production.env, NODE_ENV: 'production' }]) {
     const config = expoConfig(env, 'introspect');
     assert.deepEqual(config.android.blockedPermissions, blocked);
-    const permissions = config._internal.modResults.android.manifest.manifest['uses-permission'];
+    assert.equal(config.android.softwareKeyboardLayoutMode, 'resize');
+    const manifest = config._internal.modResults.android.manifest.manifest;
+    const permissions = manifest['uses-permission'];
     assert.deepEqual(permissions.filter(row => row.$['tools:node'] === 'remove').map(row => row.$['android:name']).sort(), [...blocked].sort());
     for (const name of blocked) {
       assert.equal(permissions.filter(row => row.$['android:name'] === name).length, 1);
@@ -1164,6 +1175,14 @@ test('actual Expo native manifest projection allows explicit camera capture and 
     }
     assert.ok(permissions.some(row => row.$['android:name'] === 'android.permission.INTERNET' && row.$['tools:node'] !== 'remove'));
     assert.ok(permissions.some(row => row.$['android:name'] === 'android.permission.CAMERA' && row.$['tools:node'] !== 'remove'));
+    const app = manifest.application[0].$;
+    assert.equal(app['android:usesCleartextTraffic'], 'false');
+    assert.equal(app['android:dataExtractionRules'], '@xml/caseops_data_extraction_rules');
+    assert.equal(app['android:fullBackupContent'], '@xml/caseops_backup_rules');
+    const features = manifest['uses-feature'] || [];
+    for (const featureName of ['android.hardware.camera', 'android.hardware.camera.autofocus']) {
+      assert.equal(features.find(row => row.$['android:name'] === featureName)?.$['android:required'], 'false');
+    }
     assert.equal(config._internal.modResults.ios.infoPlist.NSCameraUsageDescription,
       'Allow CaseOps to take a photo you choose to attach to a matter.');
     assert.equal(config._internal.modResults.ios.infoPlist.NSPhotoLibraryUsageDescription, undefined);

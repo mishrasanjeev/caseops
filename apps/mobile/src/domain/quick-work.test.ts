@@ -687,3 +687,62 @@ test("dirty-only PATCH does not normalize untouched retained fields or impose cr
     { description: null },
   );
 });
+
+test("quick-work canonicalizes HH:MM times, lowercase IANA timezones, and collapses newlines in single-line fields", () => {
+  const taskPayload = quickPayload(
+    "task",
+    {
+      title: "Prepare\nwritten\r\narguments",
+      status: "todo",
+      priority: "medium",
+      due_on: "2026-12-20",
+      description: "Line 1\nLine 2",
+    },
+    null,
+  );
+  assert.equal(taskPayload.title, "Prepare written arguments");
+  assert.equal(taskPayload.description, "Line 1\nLine 2");
+
+  const hearingPayload = quickPayload(
+    "hearing",
+    {
+      hearing_on: "2026-12-20",
+      time_status: "exact",
+      hearing_time: "10:30",
+      timezone: "asia/kolkata",
+      status: "scheduled",
+      purpose: "Final\nhearing",
+      forum_name: "High\nCourt",
+      judge_name: "Justice\nA",
+      session_label: "",
+      outcome_note: "Keep\nmultiline",
+      create_follow_up: "yes",
+    },
+    null,
+  );
+  assert.equal(hearingPayload.hearing_time, "10:30:00");
+  assert.equal(hearingPayload.timezone, "Asia/Kolkata");
+  assert.equal(hearingPayload.purpose, "Final hearing");
+  assert.equal(hearingPayload.forum_name, "High Court");
+  assert.equal(hearingPayload.judge_name, "Justice A");
+  assert.equal(hearingPayload.outcome_note, "Keep\nmultiline");
+
+  const sessionHearingPayload = quickPayload(
+    "hearing",
+    {
+      hearing_on: "2026-12-20",
+      time_status: "session",
+      hearing_time: "",
+      timezone: "Asia/Kolkata",
+      status: "scheduled",
+      purpose: "Mentioning",
+      forum_name: "High Court",
+      judge_name: "",
+      session_label: "Morning\nsession",
+      outcome_note: "",
+      create_follow_up: "yes",
+    },
+    null,
+  );
+  assert.equal(sessionHearingPayload.session_label, "Morning session");
+});

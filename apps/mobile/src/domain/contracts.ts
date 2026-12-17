@@ -404,6 +404,7 @@ export type CalendarEvent = {
   timezone: string | null;
   session_label: string | null;
   time_status: string | null;
+  source_type: string | null;
 };
 export function decodeAgenda(value: unknown, day: string): CalendarEvent[] {
   const row = object(value, "calendar");
@@ -444,6 +445,7 @@ export function decodeAgenda(value: unknown, day: string): CalendarEvent[] {
       timezone: optional(event.timezone, "event timezone"),
       session_label: optional(event.session_label, "session"),
       time_status: optional(event.time_status, "time status"),
+      source_type: optional(event.source_type, "event source"),
     };
   });
 }

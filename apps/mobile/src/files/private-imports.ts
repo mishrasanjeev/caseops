@@ -95,6 +95,7 @@ export function createPrivateImportArea(io: PrivateImportIO) {
       try {
         const file = io.file(asset.uri);
         if (file.exists) file.delete();
+        if (io.file(asset.uri).exists) throw new TempCleanupError();
       } catch { throw new TempCleanupError(); }
     },
     purge() {

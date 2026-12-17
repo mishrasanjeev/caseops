@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
   Platform,
   ScrollView,
   Text,
@@ -100,7 +101,10 @@ export function NoteEditor({
     }
   };
   return (
-    <View style={styles.fill}>
+    <KeyboardAvoidingView
+      style={styles.fill}
+      behavior={Platform.OS === "android" ? "height" : undefined}
+    >
       <ScrollView
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         keyboardShouldPersistTaps="handled"
@@ -217,6 +221,6 @@ export function NoteEditor({
           draft.
         </Text>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }

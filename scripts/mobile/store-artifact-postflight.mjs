@@ -152,7 +152,12 @@ export function elfLoadAlignments(bytes) {
     const at = offset + i * size;
     if (bytes.readUInt32LE(at) === 1) {
       const n = wide ? Number(bytes.readBigUInt64LE(at + 48)) : bytes.readUInt32LE(at + 28);
-      assert.ok(Number.isSafeInteger(n) && n > 0 && Number.isInteger(Math.log2(n)), 'STORE_ELF_ALIGNMENT_REFUSED'); values.push(n);
+      assert.ok(Number.isSafeInteger(n) && n > 0 && Number.isInteger(Math.log2(n)), 'STORE_ELF_ALIGNMENT_REFUSED');
+      if (wide && n >= 16384) {
+        const pOffset = bytes.readBigUInt64LE(at + 8), pVaddr = bytes.readBigUInt64LE(at + 16);
+        assert.equal(pOffset % 16384n, pVaddr % 16384n, 'STORE_ELF_ALIGNMENT_REFUSED');
+      }
+      values.push(n);
     }
   }
   assert.ok(values.length > 0, 'STORE_ELF_LOAD_REQUIRED'); return values;
@@ -314,7 +319,7 @@ export async function inspectDistributionArtifact({ platform, artifact, output, 
         version: await field("/manifest/application/meta-data[@android:name='ai.caseops.mobile.PRIVACY_POLICY_VERSION']/@android:value"),
         sha256: await field("/manifest/application/meta-data[@android:name='ai.caseops.mobile.PRIVACY_POLICY_SHA256']/@android:value") },
       debuggable: boolean(await field('/manifest/application/@android:debuggable'), false),
-      cleartextPermitted: boolean(await field('/manifest/application/@android:usesCleartextTraffic'), false),
+      cleartextPermitted: boolean(await field('/manifest/application/@android:usesCleartextTraffic'), true),
       allowBackup: boolean(await field('/manifest/application/@android:allowBackup'), true),
       networkSecurityConfigurationAbsent: (await field('/manifest/application/@android:networkSecurityConfig')) === '', nativeLibraries, attestation };
     verifyAndroidDistribution(observation, expected);
