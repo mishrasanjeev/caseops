@@ -147,6 +147,20 @@ def test_deploy_prod_workflow_pins_actions_matches_gcloud_version_and_forbids_in
     assert 'bash scripts/deploy-prod.sh "${EXPECTED_SHA}"' in deploy_step["run"]
     assert deploy_step["env"]["EXPECTED_SHA"] == "${{ inputs.expected_sha }}"
     assert deploy_step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert (
+        deploy_step["env"]["CASEOPS_PROBE_VERTEX_DRAFTING"]
+        == "${{ inputs.probe_vertex_gemini_drafting }}"
+    )
+    assert (
+        deploy_step["env"]["CASEOPS_RUN_MISSING_HC_INGEST"]
+        == "${{ inputs.run_missing_hc_ingest }}"
+    )
+    triggers = wf.get("on", wf.get(True))
+    inputs = triggers["workflow_dispatch"]["inputs"]
+    assert inputs["probe_vertex_gemini_drafting"]["default"] is False
+    assert inputs["probe_vertex_gemini_drafting"]["type"] == "boolean"
+    assert inputs["run_missing_hc_ingest"]["default"] is False
+    assert inputs["run_missing_hc_ingest"]["type"] == "boolean"
 
 
 def test_wif_bootstrap_script_syntax_strict_condition_and_no_static_keys() -> None:

@@ -52,6 +52,7 @@ from caseops_api.services.embeddings import (
 from caseops_api.services.matter_write_fence import require_read_only_upload_session
 from caseops_api.services.security import _as_aware
 from caseops_api.services.text_chunking import chunk_text as _chunk_text
+from caseops_api.services.voyage_usage import VoyageDailyCapExceeded
 
 if TYPE_CHECKING:
     from mypy_boto3_s3.client import S3Client  # pragma: no cover
@@ -771,6 +772,12 @@ def ingest_local_directory(
             session.rollback()
             summary.stop_reason = "ai_money_budget_denied"
             logger.warning("Corpus ingestion stopped: AI money budget denied further submission.")
+            break
+        except VoyageDailyCapExceeded as exc:
+            session.rollback()
+            summary.stop_reason = "voyage_daily_cap_exceeded"
+            summary.errors.append(str(exc))
+            logger.warning("Corpus ingestion stopped: %s", exc)
             break
         except IntegrityError as exc:
             session.rollback()

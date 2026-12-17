@@ -2074,6 +2074,7 @@ class AvailabilityFallbackProvider:
     ) -> None:
         self.primary = primary
         self.purpose = purpose
+        self.fallback_provider = "gemini"
         self.fallback_model = get_settings().llm_fallback_model
         self._budget_seconds = budget_seconds
         self._fallback_factory = fallback_factory or build_gemini_fallback
@@ -2159,9 +2160,9 @@ class AvailabilityFallbackProvider:
             log_fallback_failure(self.purpose, self.fallback_model, refusal)
             raise with_fallback_refusal(primary_error, refusal) from None
         except LLMResponseFormatError:
-            # Gemini answered but the answer was rejected: it is the provenance.
+            # Fallback answered but the answer was rejected: it is the provenance.
             # Same validation contract as the primary; never another switch.
-            self.name, self.model = "gemini", self.fallback_model
+            self.name, self.model = self.fallback_provider, self.fallback_model
             raise
         except LLMProviderError as gemini_error:
             # Gemini unavailable, misconfigured or out of time: report the
@@ -2318,6 +2319,7 @@ def build_provider(
             budget_seconds=timeout_seconds or 120.0,
             fallback_factory=_openai_drafting_fallback,
         )
+        wrapped.fallback_provider = "openai"
         wrapped.fallback_model = openai_fallback_model
         inner = wrapped
     # Cassette wrapping is opt-in (off by default). Sprint 11 offline

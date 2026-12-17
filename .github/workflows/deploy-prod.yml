@@ -29,6 +29,16 @@ on:
         required: false
         default: true
         type: boolean
+      probe_vertex_gemini_drafting:
+        description: "Enable aiplatform.googleapis.com, run zero-cost Vertex AI gemini-4-neon readiness probe as caseops-runtime, and activate managed Vertex AI drafting if admitted (default false)"
+        required: false
+        default: false
+        type: boolean
+      run_missing_hc_ingest:
+        description: "Update and asynchronously execute caseops-hc-missing-ingest Cloud Run Job to vector-ingest missing Indian High Courts with voyage-4-large (default false)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-prod
@@ -144,6 +154,8 @@ jobs:
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD: ${{ inputs.private_projection_scheduler_hold }}
+          CASEOPS_PROBE_VERTEX_DRAFTING: ${{ inputs.probe_vertex_gemini_drafting }}
+          CASEOPS_RUN_MISSING_HC_INGEST: ${{ inputs.run_missing_hc_ingest }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

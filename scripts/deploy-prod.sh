@@ -42,11 +42,13 @@ LLM_MODEL=gpt-5.1
 LLM_RECOMMENDATIONS_MODEL=gpt-5.1
 # Best legal drafting model (Dec 2026 Vals Legal Index #1: gemini-4-neon).
 # Auto-activated whenever caseops-gemini-api-key has an ENABLED version in
-# Secret Manager; otherwise drafting stays safely on openai/gpt-5.1.
+# Secret Manager, or when CASEOPS_PROBE_VERTEX_DRAFTING=true verifies live
+# Vertex AI managed access via caseops-runtime; otherwise drafting stays
+# safely on openai/gpt-5.1.
 GEMINI_API_KEY_SECRET=caseops-gemini-api-key
 LLM_DRAFTING_GEMINI_MODEL=gemini-4-neon
 DRAFT_AUTHORITY_EXCERPT_CHARS=1800
-LLM_MAX_OUTPUT_TOKENS_DRAFTING=16384
+LLM_MAX_OUTPUT_TOKENS_DRAFTING=24576
 INDIAN_KANOON_CACHE_TTL_SECONDS=21600
 INDIAN_KANOON_DOCUMENT_CACHE_TTL_SECONDS=86400
 INDIAN_KANOON_API_TOKEN_SECRET=caseops-indian-kanoon-api-token
@@ -141,6 +143,8 @@ IP_RULE_GOVERNANCE_A1_REVISION=20261031_0002
 # Scheduled verification is read-only, so normal cadence can remain enabled
 # between releases without colliding with synthetic QA mutation.
 PRIVATE_PROJECTION_SCHEDULER_HOLD="${CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD:-true}"
+PROBE_VERTEX_DRAFTING="${CASEOPS_PROBE_VERTEX_DRAFTING:-false}"
+RUN_MISSING_HC_INGEST="${CASEOPS_RUN_MISSING_HC_INGEST:-false}"
 # Only fresh admissions snapshot the versioned owner notification policy.
 # Deployments never retrofit eligibility onto historical or replayed requests.
 PUBLIC_LEAD_MAIL_ENV="CASEOPS_DEMO_NOTIFICATION_ENABLED=true|CASEOPS_DEMO_RETENTION_ENABLED=false"
@@ -167,6 +171,14 @@ if [[ "${A0_CAPTURE_RULE_GOVERNANCE_BASELINE}" == "true" ]]; then
 fi
 if [[ "${PRIVATE_PROJECTION_SCHEDULER_HOLD}" != "true" && "${PRIVATE_PROJECTION_SCHEDULER_HOLD}" != "false" ]]; then
   echo "ERROR: CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD must be true or false."
+  exit 2
+fi
+if [[ "${PROBE_VERTEX_DRAFTING}" != "true" && "${PROBE_VERTEX_DRAFTING}" != "false" ]]; then
+  echo "ERROR: CASEOPS_PROBE_VERTEX_DRAFTING must be true or false."
+  exit 2
+fi
+if [[ "${RUN_MISSING_HC_INGEST}" != "true" && "${RUN_MISSING_HC_INGEST}" != "false" ]]; then
+  echo "ERROR: CASEOPS_RUN_MISSING_HC_INGEST must be true or false."
   exit 2
 fi
 
@@ -1156,9 +1168,9 @@ python scripts/portfolio_export_release.py provision --expected-sha "${HEAD_SHA}
   --project "${PROJECT}" --region "${REGION}" > "${PORTFOLIO_EXPORT_EVIDENCE_DIR}/provisioned.json"
 assert_current_main "after-portfolio-export-queue"
 
-# Auto-detect optional Gemini drafting key (caseops-gemini-api-key) so
-# production activates gemini-4-neon for legal drafting automatically once
-# provisioned, while staying safely on openai/gpt-5.1 when absent.
+# Auto-detect optional Gemini drafting credentials so production activates
+# gemini-4-neon for legal drafting automatically once provisioned, while
+# staying safely on openai/gpt-5.1 when absent or unadmitted.
 GEMINI_DRAFTING_SECRET=""
 GEMINI_DRAFTING_ENV=""
 GEMINI_SECRET_STATE=$(gcloud secrets versions describe latest \
@@ -1168,6 +1180,51 @@ if [[ "${GEMINI_SECRET_STATE}" == "ENABLED" ]]; then
   GEMINI_DRAFTING_SECRET=",CASEOPS_LLM_GEMINI_API_KEY=${GEMINI_API_KEY_SECRET}:latest"
   GEMINI_DRAFTING_ENV="|CASEOPS_LLM_PROVIDER_DRAFTING=gemini|CASEOPS_LLM_MODEL_DRAFTING=${LLM_DRAFTING_GEMINI_MODEL}|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
   echo "  drafting LLM: gemini/${LLM_DRAFTING_GEMINI_MODEL} (thinking=high) via ${GEMINI_API_KEY_SECRET}"
+elif [[ "${PROBE_VERTEX_DRAFTING}" == "true" ]]; then
+  echo "--- zero-cost Vertex AI Gemini readiness probe (caseops-runtime) ---"
+  gcloud services enable aiplatform.googleapis.com --project "${PROJECT}" --quiet || true
+  VERTEX_PROBE_JOB=caseops-probe-vertex-gemini
+  VERTEX_PROBE_ACTION=update
+  if ! gcloud run jobs describe "${VERTEX_PROBE_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1; then
+    VERTEX_PROBE_ACTION=create
+  fi
+  gcloud run jobs "${VERTEX_PROBE_ACTION}" "${VERTEX_PROBE_JOB}" \
+    --image "${API_IMMUTABLE_IMAGE}" \
+    --command python \
+    --args "^|^-m|caseops_api.scripts.probe_vertex_gemini|--project|${PROJECT}|--location|global|--model|${LLM_DRAFTING_GEMINI_MODEL}" \
+    --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
+    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false" \
+    --cpu 1 \
+    --memory 512Mi \
+    --task-timeout 2m \
+    --tasks 1 \
+    --parallelism 1 \
+    --max-retries 0 \
+    --region "${REGION}" --project "${PROJECT}" --quiet
+  VERTEX_PROBE_IMAGE=$(gcloud run jobs describe "${VERTEX_PROBE_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  if [[ "${VERTEX_PROBE_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+    echo "ERROR: ${VERTEX_PROBE_JOB} is not pinned to the candidate API digest."
+    exit 1
+  fi
+  set +e
+  gcloud run jobs execute "${VERTEX_PROBE_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" --wait --quiet
+  VERTEX_PROBE_RC=$?
+  set -e
+  echo "  vertex probe logs (content-free):"
+  gcloud logging read \
+    "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_PROBE_JOB}" \
+    --project "${PROJECT}" --limit 5 --freshness 10m \
+    --format='value(textPayload)' 2>/dev/null || true
+  if [[ "${VERTEX_PROBE_RC}" -eq 0 ]]; then
+    GEMINI_DRAFTING_ENV="|CASEOPS_LLM_GEMINI_PROJECT=${PROJECT}|CASEOPS_LLM_GEMINI_LOCATION=global|CASEOPS_LLM_PROVIDER_DRAFTING=gemini|CASEOPS_LLM_MODEL_DRAFTING=${LLM_DRAFTING_GEMINI_MODEL}|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
+    echo "  drafting LLM: gemini/${LLM_DRAFTING_GEMINI_MODEL} (thinking=high) via Vertex AI (${PROJECT}/global)"
+  else
+    echo "  drafting LLM: ${LLM_PROVIDER}/${LLM_MODEL} (Vertex AI probe did not admit ${LLM_DRAFTING_GEMINI_MODEL}; staying safely on ${LLM_PROVIDER}/${LLM_MODEL})"
+  fi
 else
   echo "  drafting LLM: ${LLM_PROVIDER}/${LLM_MODEL} (${GEMINI_API_KEY_SECRET} not yet provisioned)"
 fi
@@ -1784,6 +1841,57 @@ gh workflow run prod-verify.yml \
 echo "  prod-verify.yml dispatched for exact release ${HEAD_SHA}."
 if [[ "${PRIVATE_PROJECTION_SCHEDULER_HOLD}" == "true" ]]; then
   echo "  private projection cadence remains paused until prod-verify succeeds, followed by one clean rebuild execution and a second no-rebuild execution."
+fi
+
+if [[ "${RUN_MISSING_HC_INGEST}" == "true" ]]; then
+  echo "--- launch missing-18 High Courts vector ingestion job (voyage-4-large, async) ---"
+  assert_current_main "pre-missing-hc-ingest-job gate"
+  VOYAGE_SECRET_STATE=$(gcloud secrets versions describe latest \
+    --secret caseops-voyage-api-key \
+    --project "${PROJECT}" --format 'value(state)' 2>/dev/null | tr -d '\r') || VOYAGE_SECRET_STATE=""
+  if [[ "${VOYAGE_SECRET_STATE}" != "ENABLED" ]]; then
+    echo "ERROR: missing-HC vector ingestion needs an enabled caseops-voyage-api-key version."
+    exit 2
+  fi
+  HC_INGEST_DISK_GB=$(gcloud sql instances describe caseops-db \
+    --project "${PROJECT}" --format='value(settings.dataDiskSizeGb)' 2>/dev/null | tr -d '\r') || HC_INGEST_DISK_GB=""
+  HC_INGEST_AUTORESIZE=$(gcloud sql instances describe caseops-db \
+    --project "${PROJECT}" --format='value(settings.storageAutoResize)' 2>/dev/null | tr -d '\r') || HC_INGEST_AUTORESIZE=""
+  if [[ ! "${HC_INGEST_DISK_GB}" =~ ^[0-9]+$ ]]; then
+    HC_INGEST_DISK_GB=200
+  fi
+  echo "  caseops-db disk capacity=${HC_INGEST_DISK_GB}GB storageAutoResize=${HC_INGEST_AUTORESIZE:-unknown}"
+  HC_INGEST_JOB=caseops-hc-missing-ingest
+  HC_INGEST_ACTION=update
+  if ! gcloud run jobs describe "${HC_INGEST_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1; then
+    HC_INGEST_ACTION=create
+  fi
+  gcloud run jobs "${HC_INGEST_ACTION}" "${HC_INGEST_JOB}" \
+    --image "${API_IMMUTABLE_IMAGE}" \
+    --command python \
+    --args "^|^-m|caseops_api.scripts.ingest_missing_hcs_job|--wave1-target-docs|40|--wave1-limit|60|--wave2-limit|150|--min-chars|2500|--batch-size|15|--min-disk-headroom-gb|30|--db-disk-capacity-gb|${HC_INGEST_DISK_GB}|--verbose" \
+    --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
+    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false,CASEOPS_EMBEDDING_PROVIDER=voyage,CASEOPS_EMBEDDING_MODEL=voyage-4-large,CASEOPS_EMBEDDING_DIMENSIONS=1024,CASEOPS_OCR_PROVIDER=none,CASEOPS_VOYAGE_DAILY_CAP_USD=20,CASEOPS_DB_STATEMENT_TIMEOUT_MS=120000,CASEOPS_DB_LOCK_TIMEOUT_MS=10000,CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=120000" \
+    --set-secrets "CASEOPS_DATABASE_URL=caseops-database-url:latest,CASEOPS_AUTH_SECRET=caseops-auth-secret:latest,CASEOPS_EMBEDDING_API_KEY=caseops-voyage-api-key:latest" \
+    --set-cloudsql-instances "${PROJECT}:${REGION}:caseops-db" \
+    --cpu 2 \
+    --memory 4Gi \
+    --task-timeout 43200s \
+    --tasks 1 \
+    --parallelism 1 \
+    --max-retries 0 \
+    --region "${REGION}" --project "${PROJECT}" --quiet
+  HC_INGEST_IMAGE=$(gcloud run jobs describe "${HC_INGEST_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  if [[ "${HC_INGEST_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+    echo "ERROR: ${HC_INGEST_JOB} is not pinned to the candidate API digest."
+    exit 1
+  fi
+  gcloud run jobs execute "${HC_INGEST_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" --async --quiet
+  echo "  ${HC_INGEST_JOB} started asynchronously from ${API_IMMUTABLE_IMAGE} (voyage-4-large, 1024 dims)."
 fi
 
 echo "=== deploy-prod.sh — DONE ${TAG} ==="
