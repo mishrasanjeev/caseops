@@ -83,6 +83,7 @@ export function createRepository(request: AuthorizedRequest) {
       query: string,
       cursor: string | null = null,
       signal?: AbortSignal,
+      status?: string | null,
     ) => {
       const normalized = query.trim();
       if (normalized.length > 200 || (cursor?.length ?? 0) > 8000)
@@ -90,6 +91,7 @@ export function createRepository(request: AuthorizedRequest) {
       const params = new URLSearchParams({ limit: "25" });
       if (normalized) params.set("q", normalized);
       if (cursor) params.set("cursor", cursor);
+      if (status && status !== "all") params.set("status", status);
       const page = decodeMatterPage(
         await get(`/api/matters/?${params}`, signal),
       );

@@ -82,6 +82,7 @@ function screen(respond: (path: string) => unknown) {
       },
     },
     ScrollView: "ScrollView",
+    RefreshControl: "RefreshControl",
     Text: "Text",
     View: "View",
     Pressable: "Pressable",
@@ -92,6 +93,36 @@ function screen(respond: (path: string) => unknown) {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": native,
+  };
+  const boundRegister = {
+    RegisterHeader: ({ title, subtitle, testID, action }: any) => ({
+      type: "View",
+      props: {
+        children: [
+          { type: "Text", props: { testID, accessibilityRole: "header", children: title } },
+          subtitle ? { type: "Text", props: { children: subtitle } } : null,
+          action ?? null,
+        ],
+      },
+    }),
+    ActionChip: "ActionChip",
+    FilterChipRow: ({ options, value, onChange }: any) => ({
+      type: "View",
+      props: {
+        children: options.map((opt: any) => ({
+          type: "Pressable",
+          props: {
+            accessibilityState: { selected: opt.value === value },
+            onPress: () => onChange(opt.value),
+            children: { type: "Text", props: { children: opt.label } },
+          },
+        })),
+      },
+    }),
+    StatusMarker: ({ status, label }: any) => ({
+      type: "Text",
+      props: { children: label ?? status ?? "" },
+    }),
   };
   const load = (name: string, imports: Record<string, unknown>) => {
     const source = readFileSync(new URL(name, import.meta.url), "utf8");
@@ -126,6 +157,7 @@ function screen(respond: (path: string) => unknown) {
   const component = load("../application/screens/MattersScreen.tsx", {
     ...common,
     "../../components/Content": content,
+    "../../components/BoundRegister": boundRegister,
     "../../components/NativeControls": controls,
     "../../components/StableTextInput": { StableTextInput: "Input" },
     "../../components/theme": theme,
@@ -133,6 +165,7 @@ function screen(respond: (path: string) => unknown) {
     "../../domain/cursor-history": cursorHistory,
     "../../domain/repository": { readFailure },
     "../useResource": resource,
+    "./MatterExtendedTabs": { CreateMatterModal: () => null },
   }).MattersScreen as (props: {
     repository: ReturnType<typeof createRepository>;
     active: boolean;

@@ -9,8 +9,10 @@ import {
   View,
 } from "react-native";
 import { NativeButton, NativeSegments } from "../../components/NativeControls";
+import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { styles } from "../../components/theme";
 import { StableTextInput } from "../../components/StableTextInput";
+import { localDay } from "../../domain/contracts";
 import type { Matter } from "../../domain/contracts";
 import {
   createQuickWorkController,
@@ -187,6 +189,13 @@ export function QuickWorkEditor({
           {field("title", "Task title")}
           {field("description", "Description", 4000, true)}
           {field("due_on", "Due date (YYYY-MM-DD, optional)", 10)}
+          {editing ? (
+            <NativeDatePicker
+              value={/^\d{4}-\d{2}-\d{2}$/.test(state.fields.due_on || "") ? state.fields.due_on : localDay()}
+              onChange={(picked) => controller.change("due_on", picked)}
+              onInvalidDate={() => {}}
+            />
+          ) : null}
           {select("status", "Task status", taskStatuses)}
           {select("priority", "Priority", ["low", "medium", "high", "urgent"])}
           <Text style={styles.muted}>
@@ -201,6 +210,13 @@ export function QuickWorkEditor({
           {field("purpose", "Hearing purpose", 255, false, !target.id)}
           {field("judge_name", "Judge (optional)", 255, false, !target.id)}
           {field("hearing_on", "Hearing date (YYYY-MM-DD)", 10)}
+          {editing ? (
+            <NativeDatePicker
+              value={/^\d{4}-\d{2}-\d{2}$/.test(state.fields.hearing_on || "") ? state.fields.hearing_on : localDay()}
+              onChange={(picked) => controller.change("hearing_on", picked)}
+              onInvalidDate={() => {}}
+            />
+          ) : null}
           {select("status", "Hearing status", hearingStatuses)}
           {field("outcome_note", "Outcome note (optional)", 4000, true)}
           {select("time_status", "Published time", [
