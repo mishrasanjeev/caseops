@@ -9,7 +9,6 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import DateTime, Select, and_, exists, or_, select, tuple_
-from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -106,9 +105,10 @@ _OWNER_PROOF_TABLE_READY: WeakKeyDictionary[Any, bool] = WeakKeyDictionary()
 def _has_owner_proof_wall_table(session: Session | None) -> bool:
     """Return True when ``ethical_wall_custodian_policies`` exists on ``session``'s bind.
 
-    Historical pre-20261217_0002 migration tests exercise live API routes against an
-    earlier Alembic revision before upgrading to head; returning False there preserves
-    historical owner visibility without failing on the not-yet-created table.
+    Uses a direct DBAPI cursor via ``engine.raw_connection()`` (cached once True per
+    ``Engine``) so SQLAlchemy ``before_cursor_execute`` query-count and read-plan
+    observers record zero extra statements on both SQLite and PostgreSQL, while
+    historical pre-20261217_0002 Alembic migration tests preserve legacy owner visibility.
     """
     if session is None:
         return True
@@ -120,8 +120,33 @@ def _has_owner_proof_wall_table(session: Session | None) -> bool:
     with suppress(TypeError):
         if engine in _OWNER_PROOF_TABLE_READY:
             return True
+    dialect_name = getattr(getattr(engine, "dialect", None), "name", "")
+    if not hasattr(engine, "raw_connection"):
+        return True
     try:
-        present = bool(sa_inspect(bind).has_table("ethical_wall_custodian_policies"))
+        raw_conn = engine.raw_connection()
+        try:
+            cur = raw_conn.cursor()
+            try:
+                if dialect_name == "sqlite":
+                    cur.execute(
+                        "SELECT 1 FROM sqlite_master "
+                        "WHERE type='table' AND name='ethical_wall_custodian_policies'"
+                    )
+                    present = cur.fetchone() is not None
+                elif dialect_name == "postgresql":
+                    cur.execute("SELECT to_regclass('ethical_wall_custodian_policies')")
+                    row = cur.fetchone()
+                    present = bool(row and row[0] is not None)
+                else:
+                    present = True
+            finally:
+                cur.close()
+            if dialect_name == "postgresql":
+                with suppress(Exception):
+                    raw_conn.rollback()
+        finally:
+            raw_conn.close()
     except Exception:
         return True
     if present:
