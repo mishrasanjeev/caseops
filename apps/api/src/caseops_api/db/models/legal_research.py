@@ -1493,6 +1493,74 @@ class AuthorityAnnotation(Base):
     )
 
 
+class ExternalProviderCache(Base):
+    """Shared content-aware cache for external legal/court provider records.
+
+    Stores canonical upstream payloads (eCourtsIndia search/case snapshots and
+    order artifact pointers; Indian Kanoon search/doc/fragment/docmeta payloads
+    within active license retention) keyed by normalized SHA-256 cache key so
+    repeated requests across replicas or tenants avoid paying for unchanged
+    records. Never stores tenant authorization decisions, ACLs, or credentials;
+    callers always enforce tenant RBAC and active provider license gates before
+    returning cached content.
+    """
+
+    __tablename__ = "external_provider_cache"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "resource_kind",
+            "cache_key",
+            name="uq_external_provider_cache_key",
+        ),
+        Index(
+            "ix_external_provider_cache_provider_ref",
+            "provider",
+            "resource_kind",
+            "canonical_ref",
+        ),
+        Index(
+            "ix_external_provider_cache_provider_expires",
+            "provider",
+            "expires_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    resource_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    cache_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_ref: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    etag: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    last_modified: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    provider_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    payload_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    storage_object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    media_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    byte_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    validated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    license_policy_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
 __all__ = [
     "AuthorityAnnotation",
     "AuthorityCitation",
@@ -1503,6 +1571,7 @@ __all__ = [
     "AuthorityResearchReportSource",
     "AuthoritySearchObservation",
     "AuthorityStatuteReference",
+    "ExternalProviderCache",
     "JudgmentAlert",
     "JudgmentAlertRule",
     "LegalUpdateAlert",

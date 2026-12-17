@@ -166,7 +166,12 @@ def is_model_allowed(
     """Return True if the caller's purpose-specific model is allowed
     under the tenant's policy. An empty allowlist means no restriction.
     """
-    normalized_purpose = "recommendations" if purpose.startswith("recommendation:") else purpose
+    if purpose.startswith("recommendation:"):
+        normalized_purpose = "recommendations"
+    elif purpose == "draft" or purpose.startswith("draft:"):
+        normalized_purpose = "drafting"
+    else:
+        normalized_purpose = purpose
     mapping: dict[str, Iterable[str]] = {
         "drafting": policy.allowed_drafting,
         "recommendations": policy.allowed_recommendations,

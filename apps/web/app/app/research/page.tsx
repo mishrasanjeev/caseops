@@ -256,6 +256,8 @@ export default function ResearchPage() {
         maxResults: 20,
       });
     },
+    staleTime: 5 * 60_000,
+    retry: 0,
     enabled:
       canSearch &&
       tool === "search" &&

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from threading import Lock
 from time import perf_counter
-from typing import get_args
+from typing import Literal, get_args
 
 from fastapi import HTTPException, status
 from sqlalchemy import (
@@ -59,6 +59,7 @@ from caseops_api.db.models import (
 )
 from caseops_api.schemas.authorities import (
     AuthorityContextualQueryPlan,
+    AuthorityCorpusCoverageResponse,
     AuthorityCorpusStats,
     AuthorityDocumentListResponse,
     AuthorityDocumentRecord,
@@ -71,6 +72,8 @@ from caseops_api.schemas.authorities import (
     AuthoritySearchResult,
     AuthoritySourceListResponse,
     AuthoritySourceRecord,
+    CourtCoverageSummary,
+    HighCourtCoverageRecord,
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.authority_search_defaults import (
@@ -1041,12 +1044,42 @@ def _build_contextual_query_plan(
     jurisdiction_terms = {
         "supreme court": "Supreme Court",
         "high court": "High Court",
-        "delhi": "Delhi",
-        "bombay": "Bombay",
-        "mumbai": "Bombay",
-        "karnataka": "Karnataka",
-        "madras": "Madras",
-        "telangana": "Telangana",
+        "allahabad": "Allahabad High Court",
+        "prayagraj": "Allahabad High Court",
+        "andhra pradesh": "Andhra Pradesh High Court",
+        "bombay": "Bombay High Court",
+        "mumbai": "Bombay High Court",
+        "calcutta": "Calcutta High Court",
+        "kolkata": "Calcutta High Court",
+        "chhattisgarh": "Chhattisgarh High Court",
+        "delhi": "Delhi High Court",
+        "gauhati": "Gauhati High Court",
+        "guwahati": "Gauhati High Court",
+        "gujarat": "Gujarat High Court",
+        "himachal": "Himachal Pradesh High Court",
+        "jammu": "Jammu & Kashmir High Court",
+        "kashmir": "Jammu & Kashmir High Court",
+        "jharkhand": "Jharkhand High Court",
+        "karnataka": "Karnataka High Court",
+        "bengaluru": "Karnataka High Court",
+        "bangalore": "Karnataka High Court",
+        "kerala": "Kerala High Court",
+        "madhya pradesh": "Madhya Pradesh High Court",
+        "madras": "Madras High Court",
+        "chennai": "Madras High Court",
+        "manipur": "Manipur High Court",
+        "meghalaya": "Meghalaya High Court",
+        "orissa": "Orissa High Court",
+        "odisha": "Orissa High Court",
+        "patna": "Patna High Court",
+        "punjab": "Punjab and Haryana High Court",
+        "haryana": "Punjab and Haryana High Court",
+        "rajasthan": "Rajasthan High Court",
+        "sikkim": "Sikkim High Court",
+        "telangana": "Telangana High Court",
+        "hyderabad": "Telangana High Court",
+        "tripura": "Tripura High Court",
+        "uttarakhand": "Uttarakhand High Court",
         "nclt": "NCLT",
         "tribunal": "Tribunal",
     }
@@ -1651,6 +1684,7 @@ def list_recent_authority_documents(
 def _invalidate_corpus_metrics_cache() -> None:
     with _CORPUS_METRICS_CACHE_LOCK:
         _CORPUS_METRICS_CACHE.clear()
+        _CORPUS_COVERAGE_CACHE.clear()
     clear_authority_search_cache()
 
 
@@ -1846,6 +1880,258 @@ def get_authority_corpus_stats(
         forum_counts=metrics.forum_counts,
         last_ingested_at=metrics.last_ingested_at,
     )
+
+
+_HC_NAME_MATCHERS: tuple[tuple[str, str], ...] = (
+    ("madhya pradesh", "Madhya Pradesh High Court"),
+    ("andhra pradesh", "Andhra Pradesh High Court"),
+    ("himachal", "Himachal Pradesh High Court"),
+    ("jammu", "Jammu & Kashmir High Court"),
+    ("kashmir", "Jammu & Kashmir High Court"),
+    ("punjab", "Punjab and Haryana High Court"),
+    ("haryana", "Punjab and Haryana High Court"),
+    ("allahabad", "Allahabad High Court"),
+    ("bombay", "Bombay High Court"),
+    ("mumbai", "Bombay High Court"),
+    ("calcutta", "Calcutta High Court"),
+    ("kolkata", "Calcutta High Court"),
+    ("chhattisgarh", "Chhattisgarh High Court"),
+    ("delhi", "Delhi High Court"),
+    ("gauhati", "Gauhati High Court"),
+    ("guwahati", "Gauhati High Court"),
+    ("gujarat", "Gujarat High Court"),
+    ("jharkhand", "Jharkhand High Court"),
+    ("karnataka", "Karnataka High Court"),
+    ("bangalore", "Karnataka High Court"),
+    ("bengaluru", "Karnataka High Court"),
+    ("kerala", "Kerala High Court"),
+    ("madras", "Madras High Court"),
+    ("chennai", "Madras High Court"),
+    ("manipur", "Manipur High Court"),
+    ("meghalaya", "Meghalaya High Court"),
+    ("orissa", "Orissa High Court"),
+    ("odisha", "Orissa High Court"),
+    ("patna", "Patna High Court"),
+    ("rajasthan", "Rajasthan High Court"),
+    ("sikkim", "Sikkim High Court"),
+    ("telangana", "Telangana High Court"),
+    ("tripura", "Tripura High Court"),
+    ("uttarakhand", "Uttarakhand High Court"),
+)
+
+_CORPUS_COVERAGE_CACHE: dict[str, tuple[float, AuthorityCorpusCoverageResponse]] = {}
+
+
+def normalize_high_court_name(court_name: str | None) -> str | None:
+    """Normalize live-scraper and bulk-S3 High Court names to canonical HC labels.
+
+    Returns ``None`` when the name is not one of India's 25 High Courts (for
+    example Supreme Court of India, tribunals, or misfiled generic rows like
+    ``"High Court of India"`` so those remain visible under ``other_courts``).
+    """
+    raw = (court_name or "").strip()
+    if not raw:
+        return None
+    lower = raw.lower()
+    if "supreme court" in lower or "tribunal" in lower:
+        return None
+    for needle, canonical in _HC_NAME_MATCHERS:
+        if needle in lower:
+            return canonical
+    return None
+
+
+def _canonical_hc_catalog_entries() -> list[tuple[str, str, str]]:
+    """Return all 25 unique Indian High Courts as ``(catalog_key, s3_code, display)``."""
+    from caseops_api.services.corpus_ingest import HC_COURT_CATALOG
+
+    alias_keys = {"mumbai", "chennai", "bangalore", "kolkata", "odisha", "guwahati"}
+    by_code: dict[str, tuple[str, str, str]] = {}
+    for key, meta in HC_COURT_CATALOG.items():
+        if key in alias_keys:
+            continue
+        code = meta["code"]
+        by_code.setdefault(code, (key, code, meta["display"]))
+    return sorted(by_code.values(), key=lambda item: item[2])
+
+
+def get_authority_corpus_coverage(
+    session: Session, *, context: SessionContext
+) -> AuthorityCorpusCoverageResponse:
+    """Audit vector corpus coverage across all 25 Indian High Courts + other forums.
+
+    On PostgreSQL this uses the index-only scan on
+    ``ix_authority_documents_court_name_decision_date`` plus planner-cached
+    chunk totals (cached 5 minutes) so it never triggers a sequential scan of
+    the multi-million-row ``authority_document_chunks`` table on small Cloud SQL
+    instances. On SQLite (local/tests) it computes exact per-court chunk and
+    Layer-2 counts.
+    """
+    del context
+    try:
+        is_pg = session.bind is not None and session.bind.dialect.name == "postgresql"
+    except Exception:
+        is_pg = False
+
+    now = perf_counter()
+    if is_pg:
+        with _CORPUS_METRICS_CACHE_LOCK:
+            cached = _CORPUS_COVERAGE_CACHE.get("coverage")
+            if cached is not None and now - cached[0] <= _AUTHORITY_COVERAGE_CACHE_TTL_SECONDS:
+                return cached[1]
+
+    metrics = _corpus_metrics(session)
+    doc_rows = session.execute(
+        select(
+            AuthorityDocument.court_name,
+            func.count(AuthorityDocument.id),
+            func.min(AuthorityDocument.decision_date),
+            func.max(AuthorityDocument.decision_date),
+        ).group_by(AuthorityDocument.court_name)
+    ).all()
+
+    exact_chunks_by_court: dict[str, tuple[int, int]] = {}
+    exact_layer2_by_court: dict[str, int] = {}
+    if not is_pg:
+        l2_rows = session.execute(
+            select(
+                AuthorityDocument.court_name,
+                func.count(AuthorityDocument.id).filter(
+                    AuthorityDocument.structured_version.is_not(None)
+                ),
+            ).group_by(AuthorityDocument.court_name)
+        ).all()
+        for court_name, l2_count in l2_rows:
+            if court_name:
+                exact_layer2_by_court[str(court_name)] = int(l2_count or 0)
+        chunk_rows = session.execute(
+            select(
+                AuthorityDocument.court_name,
+                func.count(AuthorityDocumentChunk.id),
+                func.count(AuthorityDocumentChunk.id).filter(
+                    AuthorityDocumentChunk.embedding_model.is_not(None)
+                ),
+            )
+            .join(
+                AuthorityDocumentChunk,
+                AuthorityDocumentChunk.authority_document_id == AuthorityDocument.id,
+            )
+            .group_by(AuthorityDocument.court_name)
+        ).all()
+        for court_name, c_count, e_count in chunk_rows:
+            if court_name:
+                exact_chunks_by_court[str(court_name)] = (
+                    int(c_count or 0),
+                    int(e_count or 0),
+                )
+
+    hc_agg: dict[str, dict[str, object]] = {}
+    other_agg: dict[str, dict[str, object]] = {}
+    for raw_court, doc_count, min_dt, max_dt in doc_rows:
+        court_str = str(raw_court or "").strip() or "Unspecified"
+        count_int = int(doc_count or 0)
+        canonical_hc = normalize_high_court_name(court_str)
+        bucket_map = hc_agg if canonical_hc is not None else other_agg
+        bucket_key = canonical_hc or court_str
+        acc = bucket_map.setdefault(
+            bucket_key,
+            {
+                "docs": 0,
+                "chunks": 0,
+                "embedded": 0,
+                "layer2": 0,
+                "min_date": None,
+                "max_date": None,
+            },
+        )
+        acc["docs"] = int(acc["docs"]) + count_int
+        if not is_pg:
+            c_cnt, e_cnt = exact_chunks_by_court.get(court_str, (0, 0))
+            acc["chunks"] = int(acc["chunks"]) + c_cnt
+            acc["embedded"] = int(acc["embedded"]) + e_cnt
+            acc["layer2"] = int(acc["layer2"]) + exact_layer2_by_court.get(court_str, 0)
+        if min_dt is not None:
+            prev_min = acc["min_date"]
+            acc["min_date"] = min_dt if prev_min is None else min(prev_min, min_dt)
+        if max_dt is not None:
+            prev_max = acc["max_date"]
+            acc["max_date"] = max_dt if prev_max is None else max(prev_max, max_dt)
+
+    hc_records: list[HighCourtCoverageRecord] = []
+    missing_hcs: list[str] = []
+    for catalog_key, s3_code, display_name in _canonical_hc_catalog_entries():
+        acc = hc_agg.get(display_name)
+        doc_cnt = int(acc["docs"]) if acc is not None else 0
+        if doc_cnt == 0:
+            missing_hcs.append(display_name)
+            hc_records.append(
+                HighCourtCoverageRecord(
+                    catalog_key=catalog_key,
+                    s3_code=s3_code,
+                    court_name=display_name,
+                    document_count=0,
+                    chunk_count=0,
+                    embedded_chunk_count=0,
+                    layer2_structured_count=0,
+                    min_decision_date=None,
+                    max_decision_date=None,
+                    coverage_status="missing",
+                )
+            )
+        else:
+            assert acc is not None
+            chunk_cnt: int | None = None if is_pg else int(acc["chunks"])
+            embedded_cnt: int | None = None if is_pg else int(acc["embedded"])
+            layer2_cnt: int | None = None if is_pg else int(acc["layer2"])
+            status_val: Literal["missing", "indexed", "embedded"] = (
+                "embedded"
+                if (embedded_cnt is not None and embedded_cnt > 0)
+                else "indexed"
+            )
+            hc_records.append(
+                HighCourtCoverageRecord(
+                    catalog_key=catalog_key,
+                    s3_code=s3_code,
+                    court_name=display_name,
+                    document_count=doc_cnt,
+                    chunk_count=chunk_cnt,
+                    embedded_chunk_count=embedded_cnt,
+                    layer2_structured_count=layer2_cnt,
+                    min_decision_date=acc["min_date"],  # type: ignore[arg-type]
+                    max_decision_date=acc["max_date"],  # type: ignore[arg-type]
+                    coverage_status=status_val,
+                )
+            )
+
+    other_records = [
+        CourtCoverageSummary(
+            court_name=name,
+            document_count=int(acc["docs"]),
+            min_decision_date=acc["min_date"],  # type: ignore[arg-type]
+            max_decision_date=acc["max_date"],  # type: ignore[arg-type]
+        )
+        for name, acc in sorted(
+            other_agg.items(),
+            key=lambda item: (-int(item[1]["docs"]), item[0]),
+        )
+    ]
+
+    response = AuthorityCorpusCoverageResponse(
+        total_documents=metrics.document_count,
+        total_chunks=metrics.chunk_count,
+        embedded_chunks=metrics.embedded_chunk_count,
+        high_court_catalog_count=len(hc_records),
+        covered_high_courts_count=len(hc_records) - len(missing_hcs),
+        missing_high_courts_count=len(missing_hcs),
+        missing_high_courts=missing_hcs,
+        high_courts=hc_records,
+        other_courts=other_records,
+        chunk_counts_exact=not is_pg,
+    )
+    if is_pg:
+        with _CORPUS_METRICS_CACHE_LOCK:
+            _CORPUS_COVERAGE_CACHE["coverage"] = (perf_counter(), response)
+    return response
 
 
 # ---------------------------------------------------------------------------

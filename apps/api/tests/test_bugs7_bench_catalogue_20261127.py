@@ -39,7 +39,7 @@ def _seed_module():
 
 # Written out rather than derived from the migration or from the courts that
 # happen to exist: a court whose rows are silently skipped must fail here.
-RELEASE_BENCHES: frozenset[tuple[str, str]] = frozenset(
+NOV27_RELEASE_BENCHES: frozenset[tuple[str, str]] = frozenset(
     {
         ("andhra-pradesh-hc", "Principal Seat"),
         ("bombay-hc", "Bench at Aurangabad"),
@@ -77,6 +77,23 @@ RELEASE_BENCHES: frozenset[tuple[str, str]] = frozenset(
         ("uttarakhand-hc", "Principal Seat"),
     }
 )
+# Completed in 20261217_0001_provider_cache_and_complete_hc_catalog.py so all
+# 25 Indian High Courts and their 44 official eCourts seats exist in every DB.
+DEC17_COMPLETED_HC_BENCHES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("allahabad-hc", "Principal Seat"),
+        ("allahabad-hc", "Bench at Lucknow"),
+        ("calcutta-hc", "Original Side"),
+        ("calcutta-hc", "Appellate Side"),
+        ("calcutta-hc", "Circuit Bench at Jalpaiguri"),
+        ("calcutta-hc", "Circuit Bench at Port Blair"),
+        ("gauhati-hc", "Principal Seat at Guwahati"),
+        ("gauhati-hc", "Bench at Kohima"),
+        ("gauhati-hc", "Bench at Aizawl"),
+        ("gauhati-hc", "Bench at Itanagar"),
+    }
+)
+RELEASE_BENCHES: frozenset[tuple[str, str]] = NOV27_RELEASE_BENCHES | DEC17_COMPLETED_HC_BENCHES
 # Every High Court the court migrations create has its seats catalogued; only
 # the Supreme Court (not a bench catalogue) is left without a bench row.
 COURTS_WITHOUT_RELEASE_BENCHES = frozenset({"supreme-court-india"})
@@ -100,16 +117,11 @@ def test_migrated_database_holds_exactly_the_release_benches(client: TestClient)
         stored = set(session.execute(select(Bench.court_id, Bench.name)).tuples())
     # No declared row may depend on a court the migrations never create.
     assert {court_id for court_id, _ in declared} <= courts
-    assert declared == RELEASE_BENCHES
+    assert declared == NOV27_RELEASE_BENCHES
     assert stored == RELEASE_BENCHES
     assert courts - {court_id for court_id, _ in stored} == COURTS_WITHOUT_RELEASE_BENCHES
-    # Allahabad, Calcutta and Gauhati have no court row in any migration, so
-    # their benches are documented in the revision instead of seeded.
-    assert not {court_id for court_id, _ in declared} & {
-        "allahabad-hc",
-        "calcutta-hc",
-        "gauhati-hc",
-    }
+    # All 25 Indian High Courts are now seeded across 20261127_0006 + 20261217_0001.
+    assert {"allahabad-hc", "calcutta-hc", "gauhati-hc"} <= {court_id for court_id, _ in stored}
 
 
 def test_upgrade_refuses_to_drop_benches_of_a_missing_court(client: TestClient) -> None:
@@ -141,7 +153,7 @@ def _list(client: TestClient, headers: dict[str, str], **params: object) -> dict
 def test_release_catalogue_offers_official_benches_without_a_fixture(client: TestClient) -> None:
     headers = auth_headers(str(bootstrap_company(client)["access_token"]))
     expected = _expected_release_benches()
-    assert len(expected) == 34
+    assert len(expected) == 44
 
     payload = _list(client, headers, limit=200)
     listed = {(row["court_id"], row["name"]) for row in payload["benches"]}
@@ -202,35 +214,39 @@ def test_a_searched_court_without_catalogued_benches_is_named(client: TestClient
     with get_session_factory()() as session:
         session.add(
             Court(
-                id="allahabad-hc",
-                name="Allahabad High Court",
-                short_name="Allahabad HC",
+                id="bugs7-uncatalogued-hc",
+                name="Bugs7 Uncatalogued High Court",
+                short_name="Bugs7 Uncat HC",
                 forum_level="high_court",
             )
         )
         session.add(
             Court(
                 id="bugs7-retired-hc",
-                name="Bugs7 Retired Allahabad Court",
+                name="Bugs7 Retired Uncatalogued Court",
                 short_name="Retired HC",
                 forum_level="high_court",
                 is_active=False,
             )
         )
         session.commit()
-    allahabad = _list(client, headers, q="Allahabad", limit=200)
-    assert allahabad["benches"] == [] and allahabad["total_count"] == 0
+    uncatalogued = _list(client, headers, q="Bugs7 Uncatalogued", limit=200)
+    assert uncatalogued["benches"] == [] and uncatalogued["total_count"] == 0
     # A retired court is withdrawn here exactly as its benches are.
-    assert allahabad["courts_without_benches"] == [
-        {"id": "allahabad-hc", "name": "Allahabad High Court", "short_name": "Allahabad HC"}
+    assert uncatalogued["courts_without_benches"] == [
+        {
+            "id": "bugs7-uncatalogued-hc",
+            "name": "Bugs7 Uncatalogued High Court",
+            "short_name": "Bugs7 Uncat HC",
+        }
     ]
-    assert allahabad["courts_without_benches_total"] == 1
-    by_id = _list(client, headers, court_id="allahabad-hc")
-    assert [court["id"] for court in by_id["courts_without_benches"]] == ["allahabad-hc"]
+    assert uncatalogued["courts_without_benches_total"] == 1
+    by_id = _list(client, headers, court_id="bugs7-uncatalogued-hc")
+    assert [court["id"] for court in by_id["courts_without_benches"]] == ["bugs7-uncatalogued-hc"]
     # A court with catalogued benches is never reported as uncatalogued.
     bombay = _list(client, headers, q="Bombay")
     assert bombay["courts_without_benches"] == [] and bombay["total_count"] == 5
-    # The bounded list states its exact total.
+    # The bounded list states its exact total (supreme-court-india + bugs7-uncatalogued-hc).
     capped = _list(client, headers, limit=1)
     assert len(capped["courts_without_benches"]) == 1
     assert capped["courts_without_benches_total"] == 2
@@ -414,9 +430,11 @@ def test_seed_is_idempotent_and_never_overwrites_a_reviewed_row(client: TestClie
     with engine.begin() as connection:
         module.op = Operations(MigrationContext.configure(connection))
         module.downgrade()
+    nov27_ids = {module.bench_id(court_id, name) for court_id, name in NOV27_RELEASE_BENCHES}
     with get_session_factory()() as session:
         remaining = set(session.scalars(select(Bench.id)))
-    assert remaining == {nagpur_id}
+    assert remaining & nov27_ids == {nagpur_id}
+    assert remaining - nov27_ids == set(before) - nov27_ids
     with engine.begin() as connection:
         module.op = Operations(MigrationContext.configure(connection))
         module.upgrade()
