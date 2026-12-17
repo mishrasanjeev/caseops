@@ -16,8 +16,12 @@ let sessionSequence = 0;
 export class NativeSession {
   private grant: (SessionIdentity & { access_token: string }) | null = null;
   private expiresAt = 0;
+  private refreshAt = 0;
   private serverSessionId: string | null = null;
-  private refreshInFlight: Promise<SessionIdentity> | null = null;
+  private refreshInFlight: {
+    generation: number;
+    promise: Promise<SessionIdentity>;
+  } | null = null;
   private generation = 0;
   private readonly keyPrefix = `native-session-${++sessionSequence}`;
   private readonly byteRequests = new Set<AbortController>();
@@ -42,6 +46,7 @@ export class NativeSession {
 
   private advanceGeneration(): number {
     ++this.generation;
+    this.refreshInFlight = null;
     for (const request of this.byteRequests) request.abort();
     return this.generation;
   }
@@ -51,6 +56,7 @@ export class NativeSession {
     this.grant = null;
     this.serverSessionId = null;
     this.expiresAt = 0;
+    this.refreshAt = 0;
     try {
       this.onInvalidated();
       return true;
@@ -127,11 +133,15 @@ export class NativeSession {
         refreshToken: grant.refresh_token,
         sessionId: grant.session_id,
       });
-      this.grant = null;
-      this.serverSessionId = null;
-      this.expiresAt = 0;
-      await this.store.clear();
-      this.onInvalidated();
+      // Never wipe in-memory or persisted credentials belonging to a newer generation.
+      if (generation === this.generation) {
+        this.grant = null;
+        this.serverSessionId = null;
+        this.expiresAt = 0;
+        this.refreshAt = 0;
+        await this.store.clear();
+        this.onInvalidated();
+      }
       throw new Error(
         "Secure device storage is unavailable. Sign-in was not retained.",
       );
@@ -141,9 +151,18 @@ export class NativeSession {
         refreshToken: grant.refresh_token,
         sessionId: grant.session_id,
       });
-      await this.store.clear();
+      // Only clear SecureStore if it still holds this stale session's token,
+      // never a newer session's credential written after generation advanced.
+      try {
+        const stored = await this.store.read();
+        if (stored?.sessionId === grant.session_id) await this.store.clear();
+      } catch {
+        // Avoid clobbering a newer session on read failure.
+      }
       throw new Error("The sign-in was cancelled.");
     }
+    const ttlMs = grant.expires_in * 1000;
+    const now = this.now();
     this.grant = {
       company: grant.company,
       user: grant.user,
@@ -152,7 +171,9 @@ export class NativeSession {
       access_token: grant.access_token,
     };
     this.serverSessionId = grant.session_id;
-    this.expiresAt = this.now() + grant.expires_in * 1000;
+    this.expiresAt = now + ttlMs;
+    this.refreshAt =
+      now + Math.max(1_000, ttlMs - Math.min(30_000, Math.floor(ttlMs / 2)));
     return this.identity!;
   }
 
@@ -179,49 +200,54 @@ export class NativeSession {
   private async refresh(
     credential?: StoredCredential,
   ): Promise<SessionIdentity> {
-    if (this.refreshInFlight) return this.refreshInFlight;
     const generation = this.generation;
-    this.refreshInFlight = (async () => {
-      const saved = credential || (await this.store.read());
-      if (!saved)
-        throw new MobileApiError(
-          "Sign in to this workspace again.",
-          401,
-          "native_session_missing",
-        );
-      try {
-        const response = await this.transport.request<unknown>(
-          "/api/auth/native/refresh",
-          {
-            method: "POST",
-            body: JSON.stringify({ refresh_token: saved.refreshToken }),
-          },
-        );
-        return await this.adopt(response, generation);
-      } catch (error) {
-        // An explicit compatibility rejection did not rotate the credential.
-        // Keep it for an explicit policy recheck or sign-out; never replay here.
-        if (error instanceof MobileApiError && error.status === 426)
-          throw error;
-        if (generation === this.generation) {
-          // A lost refresh acknowledgement cannot safely replay a rotating token.
-          let cleared = false;
-          try {
-            cleared = await this.invalidate(generation);
-          } finally {
-            await this.revokeCredential(saved);
+    if (this.refreshInFlight && this.refreshInFlight.generation === generation)
+      return this.refreshInFlight.promise;
+    const entry = {
+      generation,
+      promise: (async () => {
+        const saved = credential || (await this.store.read());
+        if (!saved)
+          throw new MobileApiError(
+            "Sign in to this workspace again.",
+            401,
+            "native_session_missing",
+          );
+        try {
+          const response = await this.transport.request<unknown>(
+            "/api/auth/native/refresh",
+            {
+              method: "POST",
+              body: JSON.stringify({ refresh_token: saved.refreshToken }),
+            },
+          );
+          return await this.adopt(response, generation);
+        } catch (error) {
+          // An explicit compatibility rejection did not rotate the credential.
+          // Keep it for an explicit policy recheck or sign-out; never replay here.
+          if (error instanceof MobileApiError && error.status === 426)
+            throw error;
+          if (generation === this.generation) {
+            // A lost refresh acknowledgement cannot safely replay a rotating token.
+            let cleared = false;
+            try {
+              cleared = await this.invalidate(generation);
+            } finally {
+              await this.revokeCredential(saved);
+            }
+            // Only completed cleanup may release the root sign-in surface. The
+            // refresh itself is never replayed, including a lost acknowledgement.
+            if (cleared) await this.onSessionEnded(error);
           }
-          // Only completed cleanup may release the root sign-in surface. The
-          // refresh itself is never replayed, including a lost acknowledgement.
-          if (cleared) await this.onSessionEnded(error);
+          throw error;
         }
-        throw error;
-      }
-    })();
+      })(),
+    };
+    this.refreshInFlight = entry;
     try {
-      return await this.refreshInFlight;
+      return await entry.promise;
     } finally {
-      this.refreshInFlight = null;
+      if (this.refreshInFlight === entry) this.refreshInFlight = null;
     }
   }
 
@@ -268,7 +294,7 @@ export class NativeSession {
   ): Promise<T> {
     const method = (init.method || "GET").toUpperCase();
     this.admit(path, method, purpose);
-    if (!this.grant || this.now() >= this.expiresAt - 30_000)
+    if (!this.grant || this.now() >= this.refreshAt)
       await this.refresh();
     this.admit(path, method, purpose);
     const generation = this.generation;
@@ -340,7 +366,7 @@ export class NativeSession {
     this.byteRequests.add(controller);
     let result: BytesResponse | undefined;
     try {
-      if (!this.grant || this.now() >= this.expiresAt - 30_000) {
+      if (!this.grant || this.now() >= this.refreshAt) {
         let abort!: () => void;
         const cancelled = new Promise<never>((_resolve, reject) => {
           abort = () =>

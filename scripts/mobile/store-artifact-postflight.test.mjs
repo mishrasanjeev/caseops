@@ -149,9 +149,11 @@ test('iOS simulator debug profile wrong cert origin version and undeclared sourc
     const f = ios(); mutate(f); assert.throws(() => verifyIosDistribution(f.observed, f.expected));
   }
 });
-test('actual ELF program headers establish every load alignment and reject truncation', () => {
+test('actual ELF program headers establish every load alignment and reject truncation or 16KB offset/vaddr incongruence', () => {
   const b = Buffer.alloc(120); Buffer.from([127, 69, 76, 70, 2, 1]).copy(b); b.writeBigUInt64LE(64n, 32); b.writeUInt16LE(56, 54); b.writeUInt16LE(1, 56); b.writeUInt32LE(1, 64); b.writeBigUInt64LE(16384n, 112);
   assert.deepEqual(elfLoadAlignments(b), [16384]); assert.throws(() => elfLoadAlignments(b.subarray(0, 100)), /PROGRAM_HEADERS/);
+  const incongruent = Buffer.from(b); incongruent.writeBigUInt64LE(4096n, 64 + 8); incongruent.writeBigUInt64LE(0n, 64 + 16);
+  assert.throws(() => elfLoadAlignments(incongruent), /STORE_ELF_ALIGNMENT_REFUSED/);
 });
 test('AAB contract distinguishes upload certificate from Play key and enforces all64-bit16K libraries', () => {
   const expected = { appId: 'org.contract.app', version: '1.2.3', androidVersionCode: 10, signing: { uploadCertificateSha256: 'a'.repeat(64), appSigningCertificateSha256: 'b'.repeat(64) }, androidAbis: ['arm64-v8a'], privacyPolicy, attestation };

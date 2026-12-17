@@ -1,5 +1,11 @@
 const alphabet =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const decodeTable = new Uint8Array(128).fill(255);
+for (let i = 0; i < alphabet.length; i++) {
+  decodeTable[alphabet.charCodeAt(i)] = i;
+}
+decodeTable[61] = 0; // '=' padding
+
 export function encodeBase64(bytes: Uint8Array): string {
   const parts: string[] = [];
   for (let offset = 0; offset < bytes.length; offset += 3) {
@@ -7,12 +13,12 @@ export function encodeBase64(bytes: Uint8Array): string {
       b = bytes[offset + 1],
       c = bytes[offset + 2];
     parts.push(
-      alphabet[a >> 2],
-      alphabet[((a & 3) << 4) | ((b || 0) >> 4)],
-      offset + 1 < bytes.length
-        ? alphabet[((b & 15) << 2) | ((c || 0) >> 6)]
-        : "=",
-      offset + 2 < bytes.length ? alphabet[c & 63] : "=",
+      alphabet[a >> 2] +
+        alphabet[((a & 3) << 4) | ((b || 0) >> 4)] +
+        (offset + 1 < bytes.length
+          ? alphabet[((b & 15) << 2) | ((c || 0) >> 6)]
+          : "=") +
+        (offset + 2 < bytes.length ? alphabet[c & 63] : "="),
     );
   }
   return parts.join("");
@@ -32,13 +38,13 @@ export function decodeBase64(value: string): Uint8Array {
   let cursor = 0;
   for (let i = 0; i < value.length; i += 4) {
     const n =
-      (alphabet.indexOf(value[i]) << 18) |
-      (alphabet.indexOf(value[i + 1]) << 12) |
-      (Math.max(0, alphabet.indexOf(value[i + 2])) << 6) |
-      Math.max(0, alphabet.indexOf(value[i + 3]));
-    if (cursor < size) bytes[cursor++] = n >> 16;
-    if (cursor < size) bytes[cursor++] = n >> 8;
-    if (cursor < size) bytes[cursor++] = n;
+      (decodeTable[value.charCodeAt(i)] << 18) |
+      (decodeTable[value.charCodeAt(i + 1)] << 12) |
+      (decodeTable[value.charCodeAt(i + 2)] << 6) |
+      decodeTable[value.charCodeAt(i + 3)];
+    if (cursor < size) bytes[cursor++] = (n >> 16) & 255;
+    if (cursor < size) bytes[cursor++] = (n >> 8) & 255;
+    if (cursor < size) bytes[cursor++] = n & 255;
   }
   return bytes;
 }

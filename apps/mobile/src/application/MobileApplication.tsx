@@ -17,6 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { colors, styles, target } from "../components/theme";
 import { NativeButton } from "../components/NativeControls";
+import { PrivateErrorBoundary } from "../components/PrivateErrorBoundary";
 import {
   navigateRecordLink,
   type RecordLinkInbox,
@@ -316,6 +317,7 @@ function ApplicationContent({
         })),
       );
   }, [tab, stack.length]);
+  const screenBackRef = useRef<(() => boolean) | null>(null);
   const [revision, setRevision] = useState(0);
   const today = useResource(`today:${revision}`, (signal) =>
     repository.today(signal),
@@ -324,6 +326,7 @@ function ApplicationContent({
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        if (screenBackRef.current?.()) return true;
         if (stack.length > 1) {
           pop();
           return true;
@@ -362,26 +365,45 @@ function ApplicationContent({
   const completeNote = () => {
     leaveGuard.current = null;
     setRevision((value) => value + 1);
-    setStacks((previous) => ({
-      ...previous,
-      [tab]: previous[tab]
-        .slice(0, -1)
-        .map((item) =>
-          item.type === "matter" ? { ...item, section: "Activity" } : item,
+    setStacks((previous) => {
+      const parentStack = previous[tab].slice(0, -1);
+      const lastIndex = parentStack.length - 1;
+      return {
+        ...previous,
+        [tab]: parentStack.map((item, index) =>
+          index === lastIndex && item.type === "matter"
+            ? { ...item, section: "Activity" }
+            : item,
         ),
-    }));
+      };
+    });
   };
   const completeQuickWork = () => {
     leaveGuard.current = null;
     setRevision((value) => value + 1);
-    setStacks((previous) => ({
-      ...previous,
-      [tab]: previous[tab]
-        .slice(0, -1)
-        .map((item) =>
-          item.type === "matter" ? { ...item, section: "Work" } : item,
+    setStacks((previous) => {
+      const parentStack = previous[tab].slice(0, -1);
+      const lastIndex = parentStack.length - 1;
+      return {
+        ...previous,
+        [tab]: parentStack.map((item, index) =>
+          index === lastIndex && item.type === "matter"
+            ? { ...item, section: "Work" }
+            : item,
         ),
-    }));
+      };
+    });
+  };
+  const resetToToday = () => {
+    leaveGuard.current = null;
+    screenBackRef.current = null;
+    setTab("today");
+    setStacks({
+      today: [{ type: "home" }],
+      matters: [{ type: "home" }],
+      calendar: [{ type: "home" }],
+      work: [{ type: "home" }],
+    });
   };
   return (
     <SafeAreaView
@@ -489,284 +511,297 @@ function ApplicationContent({
           </View>
         ) : null}
         <View style={styles.fill}>
-          {sourceListEntries(stacks, identity.company.id, sourceKind).map(
-            ({ entry, origin, key }) => (
-              <SourceRecordsScreen
-                key={key}
-                repository={sources}
-                kind={sourceKind}
-                onKindChange={setSourceKind}
-                active={origin === tab && entry === route}
-                openSource={(source, locator) =>
-                  push({ type: "source", source, locator })
-                }
+          <PrivateErrorBoundary
+            resetKey={`${tab}:${stack.length}:${route.type}:${revision}`}
+            onReset={resetToToday}
+            onSignOut={onSignOut}
+          >
+            {sourceListEntries(stacks, identity.company.id, sourceKind).map(
+              ({ entry, origin, key }) => (
+                <SourceRecordsScreen
+                  key={key}
+                  repository={sources}
+                  kind={sourceKind}
+                  onKindChange={setSourceKind}
+                  active={origin === tab && entry === route}
+                  openSource={(source, locator) =>
+                    push({ type: "source", source, locator })
+                  }
+                />
+              ),
+            )}
+            <View
+              style={[
+                styles.fill,
+                (route.type !== "home" || tab !== "today") && {
+                  display: "none",
+                },
+              ]}
+            >
+              <TodayScreen
+                resource={today.resource}
+                reload={today.reload}
+                openWork={openWork}
+                search={() => setTab("matters")}
               />
-            ),
-          )}
-          <View
-            style={[
-              styles.fill,
-              (route.type !== "home" || tab !== "today") && { display: "none" },
-            ]}
-          >
-            <TodayScreen
-              resource={today.resource}
-              reload={today.reload}
-              openWork={openWork}
-              search={() => setTab("matters")}
-            />
-          </View>
-          <View
-            style={[
-              styles.fill,
-              (route.type !== "home" || tab !== "matters") && {
-                display: "none",
-              },
-            ]}
-          >
-            <MattersScreen
-              repository={repository}
-              active={tab === "matters" && route.type === "home"}
-              openMatter={openMatter}
-            />
-          </View>
-          <View
-            style={[
-              styles.fill,
-              (route.type !== "home" || tab !== "calendar") && {
-                display: "none",
-              },
-            ]}
-          >
-            <CalendarScreen
-              repository={repository}
-              active={tab === "calendar" && route.type === "home"}
-              openMatter={openMatter}
-              openSource={(source) => push({ type: "source", source })}
-            />
-          </View>
-          <View
-            style={[
-              styles.fill,
-              (route.type !== "home" || tab !== "work") && { display: "none" },
-            ]}
-          >
-            <WorkScreen
-              resource={today.resource}
-              reload={today.reload}
-              openWork={openWork}
-              openMatter={(matter) => openMatter(matter, "Work")}
-              request={request}
-              memberId={identity.membership.id}
-              subjectKey={workSubject}
-              active={tab === "work" && route.type === "home"}
-              available={() => workAvailable.current}
-              deactivate={suspendWork}
-            />
-          </View>
-          {route.type === "quick-work" ? (
-            <QuickWorkEditor
-              repository={repository}
-              matter={route.matter}
-              target={route.target}
-              capabilities={identity.capabilities}
-              guard={leaveGuard}
-              onClose={completeQuickWork}
-            />
-          ) : route.type === "note" ? (
-            <WorkspaceConductGate repository={conduct} action="notes">
-              <NoteEditor
+            </View>
+            <View
+              style={[
+                styles.fill,
+                (route.type !== "home" || tab !== "matters") && {
+                  display: "none",
+                },
+              ]}
+            >
+              <MattersScreen
+                repository={repository}
+                active={tab === "matters" && route.type === "home"}
+                openMatter={openMatter}
+              />
+            </View>
+            <View
+              style={[
+                styles.fill,
+                (route.type !== "home" || tab !== "calendar") && {
+                  display: "none",
+                },
+              ]}
+            >
+              <CalendarScreen
+                repository={repository}
+                active={tab === "calendar" && route.type === "home"}
+                openMatter={openMatter}
+                openSource={(source) => push({ type: "source", source })}
+              />
+            </View>
+            <View
+              style={[
+                styles.fill,
+                (route.type !== "home" || tab !== "work") && {
+                  display: "none",
+                },
+              ]}
+            >
+              <WorkScreen
+                resource={today.resource}
+                reload={today.reload}
+                openWork={openWork}
+                openMatter={(matter) => openMatter(matter, "Work")}
+                request={request}
+                memberId={identity.membership.id}
+                subjectKey={workSubject}
+                active={tab === "work" && route.type === "home"}
+                available={() => workAvailable.current}
+                deactivate={suspendWork}
+                backHandler={screenBackRef}
+              />
+            </View>
+            {route.type === "quick-work" ? (
+              <QuickWorkEditor
                 repository={repository}
                 matter={route.matter}
+                target={route.target}
+                capabilities={identity.capabilities}
                 guard={leaveGuard}
-                onDone={completeNote}
-                onCancel={pop}
+                onClose={completeQuickWork}
               />
-            </WorkspaceConductGate>
-          ) : route.type === "workspace-report" ? (
-            <WorkspaceReportScreen
-              key={JSON.stringify(route.subject)}
-              subject={route.subject}
-              repository={conduct}
-              guard={leaveGuard}
-              onClose={pop}
-            />
-          ) : route.type === "matter" ? (
-            <MatterScreen
-              key={`${route.matterId}:${revision}`}
-              repository={repository}
-              matterId={route.matterId}
-              initialSection={route.section}
-              canWrite={identity.capabilities.includes("matters:write")}
-              currentMembershipId={identity.membership.id}
-              reportNote={(itemId) =>
-                push({
-                  type: "workspace-report",
-                  subject: {
-                    kind: "note",
-                    matter_id: route.matterId,
-                    item_id: itemId,
-                  },
-                })
-              }
-              reportAuthor={(itemId, membershipId) =>
-                push({
-                  type: "workspace-report",
-                  subject: {
-                    kind: "user",
-                    matter_id: route.matterId,
-                    item_id: itemId,
-                    source_kind: "note",
-                    membership_id: membershipId,
-                  },
-                })
-              }
-              onSectionChange={(section) =>
-                setStacks((previous) => ({
-                  ...previous,
-                  [tab]: previous[tab].map((item, index) =>
-                    index === previous[tab].length - 1 && item.type === "matter"
-                      ? { ...item, section }
-                      : item,
-                  ),
-                }))
-              }
-              files={{
-                request,
-                conduct,
-                companyId: identity.company.id,
-                userId: identity.user.id,
-                sessionKey,
-                matterId: route.matterId,
-                capabilities: identity.capabilities,
-                selectedFile,
-                cameraPermissionDeniedAtVersion:
-                  currentCameraPermissionDenial?.expectedLifecycleVersion,
-                onChooseFile: (version) =>
-                  onChooseFile(route.matterId, version),
-                onCapturePhoto: (version) =>
-                  onCapturePhoto(route.matterId, version),
-                selectingFile,
-                selectionRevision,
-                readFileSelection,
-                onClearSelectedFile,
-                onOpenFile: (source) => push({ type: "viewer", source }),
-                onReportFile: (itemId) =>
+            ) : route.type === "note" ? (
+              <WorkspaceConductGate repository={conduct} action="notes">
+                <NoteEditor
+                  repository={repository}
+                  matter={route.matter}
+                  guard={leaveGuard}
+                  onDone={completeNote}
+                  onCancel={pop}
+                />
+              </WorkspaceConductGate>
+            ) : route.type === "workspace-report" ? (
+              <WorkspaceReportScreen
+                key={JSON.stringify(route.subject)}
+                subject={route.subject}
+                repository={conduct}
+                guard={leaveGuard}
+                onClose={pop}
+              />
+            ) : route.type === "matter" ? (
+              <MatterScreen
+                key={`${route.matterId}:${revision}`}
+                repository={repository}
+                matterId={route.matterId}
+                initialSection={route.section}
+                canWrite={identity.capabilities.includes("matters:write")}
+                currentMembershipId={identity.membership.id}
+                reportNote={(itemId) =>
                   push({
                     type: "workspace-report",
                     subject: {
-                      kind: "file",
+                      kind: "note",
                       matter_id: route.matterId,
                       item_id: itemId,
                     },
-                  }),
-                onReportUploader: (itemId, membershipId) =>
+                  })
+                }
+                reportAuthor={(itemId, membershipId) =>
                   push({
                     type: "workspace-report",
                     subject: {
                       kind: "user",
                       matter_id: route.matterId,
                       item_id: itemId,
-                      source_kind: "file",
+                      source_kind: "note",
                       membership_id: membershipId,
                     },
-                  }),
-                currentMembershipId: identity.membership.id,
-                guard: leaveGuard,
-              }}
-              addNote={(matter) => push({ type: "note", matter })}
-              openQuickWork={(matter, target) =>
-                push({ type: "quick-work", matter, target })
-              }
-              openDraft={(draftId) =>
-                push({ type: "draft", matterId: route.matterId, draftId })
-              }
-              openCounsel={() =>
-                push({ type: "counsel", matterId: route.matterId })
-              }
-              openRecommendations={() =>
-                push({
-                  type: "readthrough",
+                  })
+                }
+                onSectionChange={(section) =>
+                  setStacks((previous) => ({
+                    ...previous,
+                    [tab]: previous[tab].map((item, index) =>
+                      index === previous[tab].length - 1 &&
+                      item.type === "matter"
+                        ? { ...item, section }
+                        : item,
+                    ),
+                  }))
+                }
+                files={{
+                  request,
+                  conduct,
+                  companyId: identity.company.id,
+                  userId: identity.user.id,
+                  sessionKey,
                   matterId: route.matterId,
-                  target: { kind: "recommendations" },
-                })
-              }
-              openHearingPack={(hearingId) =>
-                push({
-                  type: "readthrough",
-                  matterId: route.matterId,
-                  target: { kind: "pack", hearingId },
-                })
-              }
-            />
-          ) : route.type === "counsel" ? (
-            <CounselScreen
-              key={`${identity.company.id}:${sessionKey}:${route.matterId}`}
-              request={request}
-              companyId={identity.company.id}
-              matterId={route.matterId}
-              guard={leaveGuard}
-            />
-          ) : route.type === "readthrough" ? (
-            <ReadthroughScreen
-              key={JSON.stringify([
-                identity.company.id,
-                sessionKey,
-                route.matterId,
-                route.target,
-              ])}
-              request={request}
-              companyId={identity.company.id}
-              matterId={route.matterId}
-              target={route.target}
-              guard={leaveGuard}
-            />
-          ) : route.type === "draft" ? (
-            <DraftScreen
-              repository={repository}
-              matterId={route.matterId}
-              draftId={route.draftId}
-            />
-          ) : route.type === "inbox" ? (
-            <InboxScreen
-              request={request}
-              guard={leaveGuard}
-              openTarget={(target) =>
-                target.kind === "matter"
-                  ? push({
-                      type: "matter",
-                      matterId: target.id,
-                      section: "Summary",
-                    })
-                  : push({
-                      type: "source",
-                      source: { kind: "ip_docket", id: target.id },
-                    })
-              }
-            />
-          ) : route.type === "account" ? (
-            <View style={styles.fill}>
-              <NativeSourcesButton onPress={openSourceList} />
+                  capabilities: identity.capabilities,
+                  selectedFile,
+                  cameraPermissionDeniedAtVersion:
+                    currentCameraPermissionDenial?.expectedLifecycleVersion,
+                  onChooseFile: (version) =>
+                    onChooseFile(route.matterId, version),
+                  onCapturePhoto: (version) =>
+                    onCapturePhoto(route.matterId, version),
+                  selectingFile,
+                  selectionRevision,
+                  readFileSelection,
+                  onClearSelectedFile,
+                  onOpenFile: (source) => push({ type: "viewer", source }),
+                  onReportFile: (itemId) =>
+                    push({
+                      type: "workspace-report",
+                      subject: {
+                        kind: "file",
+                        matter_id: route.matterId,
+                        item_id: itemId,
+                      },
+                    }),
+                  onReportUploader: (itemId, membershipId) =>
+                    push({
+                      type: "workspace-report",
+                      subject: {
+                        kind: "user",
+                        matter_id: route.matterId,
+                        item_id: itemId,
+                        source_kind: "file",
+                        membership_id: membershipId,
+                      },
+                    }),
+                  currentMembershipId: identity.membership.id,
+                  guard: leaveGuard,
+                }}
+                addNote={(matter) => push({ type: "note", matter })}
+                openQuickWork={(matter, target) =>
+                  push({ type: "quick-work", matter, target })
+                }
+                openDraft={(draftId) =>
+                  push({ type: "draft", matterId: route.matterId, draftId })
+                }
+                openCounsel={() =>
+                  push({ type: "counsel", matterId: route.matterId })
+                }
+                openRecommendations={() =>
+                  push({
+                    type: "readthrough",
+                    matterId: route.matterId,
+                    target: { kind: "recommendations" },
+                  })
+                }
+                openHearingPack={(hearingId) =>
+                  push({
+                    type: "readthrough",
+                    matterId: route.matterId,
+                    target: { kind: "pack", hearingId },
+                  })
+                }
+              />
+            ) : route.type === "counsel" ? (
+              <CounselScreen
+                key={`${identity.company.id}:${sessionKey}:${route.matterId}`}
+                request={request}
+                companyId={identity.company.id}
+                matterId={route.matterId}
+                guard={leaveGuard}
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "readthrough" ? (
+              <ReadthroughScreen
+                key={JSON.stringify([
+                  identity.company.id,
+                  sessionKey,
+                  route.matterId,
+                  route.target,
+                ])}
+                request={request}
+                companyId={identity.company.id}
+                matterId={route.matterId}
+                target={route.target}
+                guard={leaveGuard}
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "draft" ? (
+              <DraftScreen
+                repository={repository}
+                matterId={route.matterId}
+                draftId={route.draftId}
+              />
+            ) : route.type === "inbox" ? (
+              <InboxScreen
+                request={request}
+                guard={leaveGuard}
+                openTarget={(target) =>
+                  target.kind === "matter"
+                    ? push({
+                        type: "matter",
+                        matterId: target.id,
+                        section: "Summary",
+                      })
+                    : push({
+                        type: "source",
+                        source: { kind: "ip_docket", id: target.id },
+                      })
+                }
+              />
+            ) : route.type === "account" ? (
               <AccountScreen
                 identity={identity}
                 request={request}
                 onSignOut={onSignOut}
                 localUnlock={localUnlock}
+                headerContent={<NativeSourcesButton onPress={openSourceList} />}
               />
-            </View>
-          ) : route.type === "source-list" ? null : route.type === "source" ? (
-            <SourceRecordDetailScreen
-              repository={sources}
-              source={route.source}
-              locator={route.locator}
-            />
-          ) : route.type === "viewer" ? (
-            <PrivateViewerRoute
-              source={route.source}
-              ports={viewerPorts}
-              onClose={pop}
-            />
-          ) : null}
+            ) : route.type === "source-list" ? null : route.type ===
+              "source" ? (
+              <SourceRecordDetailScreen
+                repository={sources}
+                source={route.source}
+                locator={route.locator}
+              />
+            ) : route.type === "viewer" ? (
+              <PrivateViewerRoute
+                source={route.source}
+                ports={viewerPorts}
+                onClose={pop}
+              />
+            ) : null}
+          </PrivateErrorBoundary>
         </View>
         {route.type !== "note" &&
         route.type !== "quick-work" &&

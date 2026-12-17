@@ -13,7 +13,7 @@ import * as WebBrowser from "expo-web-browser";
 import { fetch as expoFetch } from "expo/fetch";
 import { usePreventScreenCapture } from "expo-screen-capture";
 import { StatusBar } from "expo-status-bar";
-import { SafeAreaProvider } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { MobileApplication } from "./src/application/MobileApplication";
 import { SignInPanel } from "./src/components/SignInPanel";
 import { LocalLockPanel } from "./src/components/LocalLockPanel";
@@ -36,6 +36,7 @@ import { NativeSession } from "./src/auth/session";
 import {
   credentialStore,
   initializeDeviceStore,
+  resetDeviceStoreBinding,
 } from "./src/auth/secure-store";
 import type { LocalSessionBinding, SessionIdentity } from "./src/auth/types";
 import type { PurgeReason } from "./src/viewer/contracts";
@@ -308,13 +309,18 @@ export default function App() {
         requestBytes: session.requestBytes.bind(session),
         subscribeInvalidation: viewerEvents.subscribe,
         sha256: async (bytes: Uint8Array) => {
-          const digest = await Crypto.digest(
-            Crypto.CryptoDigestAlgorithm.SHA256,
-            bytes.slice().buffer,
-          );
-          return Array.from(new Uint8Array(digest), (byte) =>
-            byte.toString(16).padStart(2, "0"),
-          ).join("");
+          const copy = bytes.slice();
+          try {
+            const digest = await Crypto.digest(
+              Crypto.CryptoDigestAlgorithm.SHA256,
+              copy.buffer,
+            );
+            return Array.from(new Uint8Array(digest), (byte) =>
+              byte.toString(16).padStart(2, "0"),
+            ).join("");
+          } finally {
+            copy.fill(0);
+          }
         },
       },
     };
@@ -559,8 +565,13 @@ export default function App() {
       );
       if (state !== "active") {
         // SDK camera/picker ownership survives only its existing opaque intent.
-        // Normal background selections and viewer buffers are cleared.
-        void coverPrivate().catch(() =>
+        // Transient inactive transitions owned by an active biometric prompt
+        // also keep the opaque picker return lease; actual background clears it.
+        const mode =
+          state === "inactive" && localLock.current?.busy && picker.leased
+            ? "resume"
+            : "background";
+        void coverPrivate(mode).catch(() =>
           setError(
             "Private temporary-file cleanup could not be confirmed. Restart CaseOps.",
           ),
@@ -697,26 +708,55 @@ export default function App() {
     setPrivateView(null);
     setError(null);
     setBusy(true);
+    let signOutError: string | null = null;
     try {
       try {
         await runtime.session.signOut();
       } catch (cause) {
-        if (alive.current)
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Server revocation could not be confirmed.",
-          );
+        signOutError =
+          cause instanceof Error
+            ? cause.message
+            : "Server revocation could not be confirmed.";
+        if (alive.current) setError(signOutError);
       }
       try {
         await localLock.current?.reset();
+        if (localStoreFailed) {
+          await resetDeviceStoreBinding();
+          const installationId = await initializeDeviceStore();
+          if (alive.current && !localLock.current) {
+            purgeMatterFileTemps();
+            const recoveredLock = createLocalUnlock(
+              installationId,
+              createBiometricStore(installationId),
+              {
+                current: () => runtime.session.localBinding,
+                revalidate: () => runtime.session.revalidate(),
+              },
+              () => coverPrivate("resume"),
+              () => {
+                if (alive.current) setLockRevision((value) => value + 1);
+              },
+            );
+            localLock.current = recoveredLock;
+            recoveredLock.visibility(
+              AppState.currentState === "active"
+                ? "active"
+                : AppState.currentState === "inactive"
+                  ? "inactive"
+                  : "background",
+            );
+            await recoveredLock.initialize();
+            await recoveredLock.reset();
+            setLocalStoreFailed(false);
+          }
+        }
         await runtime.compatibility.refresh();
       } catch {
-        if (alive.current)
-          setError(
-            "Signed out locally, but local lock removal could not be confirmed. Restart CaseOps before signing in.",
-          );
+        signOutError =
+          "Signed out locally, but local lock removal could not be confirmed. Restart CaseOps before signing in.";
       }
+      if (signOutError && alive.current) setError(signOutError);
     } finally {
       signOutInFlight.current = false;
       if (alive.current) setBusy(false);
@@ -771,6 +811,7 @@ export default function App() {
     const loginSessionKey = runtime.session.sessionKey;
     setBusy(true);
     setError(null);
+    let signInMessage: string | null = null;
     try {
       const nativeLinkPolicy: NativeLinkPolicy =
         Constants.expoConfig?.extra?.nativeLinkPolicy ||
@@ -815,7 +856,9 @@ export default function App() {
         callback.options,
       );
       if (result.type !== "success") {
-        setError("Sign-in was cancelled. No new device session was retained.");
+        signInMessage =
+          "Sign-in was cancelled. No new device session was retained.";
+        if (alive.current) setError(signInMessage);
         return;
       }
       if (
@@ -834,33 +877,48 @@ export default function App() {
       )
         return;
       const code = parseCallback(result.url, state, nativeLinkPolicy);
+      await runtime.session.exchange({
+        code,
+        code_verifier: verifier,
+        redirect_uri: callback.redirectUri,
+        platform,
+      });
+      if (
+        !alive.current ||
+        localLock.current !== owner ||
+        signOutInFlight.current
+      )
+        return;
       const expectedEpoch = owner.commandEpoch;
       publishUnlocked(
-        await owner.resume(async () => {
-          await runtime.session.exchange({
-            code,
-            code_verifier: verifier,
-            redirect_uri: callback.redirectUri,
-            platform,
-          });
-          return runtime.session.revalidate();
-        }),
+        await owner.resume(() => runtime.session.revalidate()),
         owner,
         expectedEpoch,
       );
     } catch (cause) {
-      setError(
+      signInMessage =
         cause instanceof Error
           ? cause.message === "IOS_HTTPS_CALLBACK_REQUIRES_17_4"
             ? "Secure sign-in requires iOS 17.4 or later. Update iOS before signing in."
             : cause.message === "NATIVE_SIGN_IN_NOT_CONFIGURED"
               ? "Native sign-in is not configured for this app build."
               : cause.message
-          : "The secure sign-in could not be completed.",
-      );
+          : "The secure sign-in could not be completed.";
+      if (alive.current) setError(signInMessage);
     } finally {
       loginInFlight.current = false;
-      setBusy(false);
+      if (alive.current) setBusy(false);
+      if (
+        alive.current &&
+        foreground.current &&
+        !signOutInFlight.current &&
+        !runtime.compatibility.supported
+      ) {
+        const preserved = signInMessage;
+        void runtime.compatibility.refresh().finally(() => {
+          if (alive.current && preserved) setError(preserved);
+        });
+      }
     }
   }
 
@@ -885,13 +943,18 @@ export default function App() {
         localLock.current?.allows(runtime.session.localBinding) ? (
         <View style={{ flex: 1 }}>
           {error ? (
-            <Text
-              testID="app-operation-error"
-              accessibilityRole="alert"
-              style={{ padding: 16, color: "#a02030" }}
+            <SafeAreaView
+              edges={["top", "left", "right"]}
+              style={{ backgroundColor: "#fdfdfe" }}
             >
-              {error}
-            </Text>
+              <Text
+                testID="app-operation-error"
+                accessibilityRole="alert"
+                style={{ padding: 16, color: "#a02030" }}
+              >
+                {error}
+              </Text>
+            </SafeAreaView>
           ) : null}
           <MobileApplication
             key={`${identity.company.id}:${identity.user.id}:${identity.membership.id}`}

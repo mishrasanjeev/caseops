@@ -47,6 +47,11 @@ function harness(
         hooks[index] = { deps, value: factory() };
       return hooks[index].value;
     },
+    useRef(initial: unknown) {
+      const index = position++;
+      if (!hooks[index]) hooks[index] = { value: { current: initial } };
+      return hooks[index].value;
+    },
     useState(initial: unknown) {
       const index = position++;
       if (!hooks[index]) hooks[index] = { value: initial };

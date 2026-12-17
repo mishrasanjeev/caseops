@@ -204,13 +204,16 @@ export function imageDimensions(
   } else if (mime === "image/jpeg") {
     for (
       let cursor = 2, segments = 0;
-      cursor + 4 < bytes.length && segments < 4096;
+      cursor + 1 < bytes.length && segments < 4096;
       segments++
     ) {
       if (bytes[cursor++] !== 255) break;
-      while (bytes[cursor] === 255) cursor++;
+      while (cursor < bytes.length && bytes[cursor] === 255) cursor++;
+      if (cursor >= bytes.length) break;
       const marker = bytes[cursor++];
       if (marker === 217 || marker === 218) break;
+      if (marker === 1 || (marker >= 208 && marker <= 216)) continue;
+      if (cursor + 1 >= bytes.length) break;
       const size = (bytes[cursor] << 8) | bytes[cursor + 1];
       if (size < 2 || cursor + size > bytes.length) break;
       if (

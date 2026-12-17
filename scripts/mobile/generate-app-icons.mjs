@@ -12,7 +12,7 @@ const paths = [...logo.matchAll(/\bd="([^"]+)"/g)].map(match => match[1]);
 assert.equal(paths.length, 3, 'REVIEW_EXISTING_CASEOPS_LOGO_GEOMETRY');
 assert.ok(paths.every(value => /^[MmLlHhVvCcSsQqTtAaZz0-9., +\-]+$/.test(value)), 'SVG_PATH_GEOMETRY_ONLY');
 const glyph = paths.map(d => `<path d="${d}"/>`).join('');
-const svg = (adaptive) => `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">${adaptive ? '' : '<rect width="1024" height="1024" fill="#0b1220"/>'}<g transform="${adaptive ? 'translate(188 174.5) scale(27)' : 'translate(128 112) scale(32)'}" fill="none" stroke="#fff" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round">${glyph}</g></svg>\n`;
+const svg = (adaptive) => `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">${adaptive ? '' : '<rect width="1024" height="1024" fill="#0b1220"/>'}<g transform="${adaptive ? 'translate(236 224.5) scale(23)' : 'translate(128 112) scale(32)'}" fill="none" stroke="#fff" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round">${glyph}</g></svg>\n`;
 
 mkdirSync(directory, { recursive: true });
 const result = [];

@@ -37,6 +37,7 @@ export function WorkScreen({
   active,
   available,
   deactivate,
+  backHandler,
 }: {
   resource: Resource<Today>;
   reload: () => void;
@@ -48,6 +49,7 @@ export function WorkScreen({
   active: boolean;
   available: () => boolean;
   deactivate: { current: (() => void) | null };
+  backHandler?: { current: (() => boolean) | null };
 }) {
   const [segment, setSegment] = useState("due");
   const live = useRef({ active, available });
@@ -84,6 +86,7 @@ export function WorkScreen({
           available={current}
           deactivate={deactivate}
           openMatter={openMatter}
+          backHandler={backHandler}
         />
       ) : segment === "reviews" ? (
         <ResourceView resource={resource} reload={reload}>
@@ -142,6 +145,7 @@ function MatterTaskQueue({
   available,
   deactivate,
   openMatter,
+  backHandler,
 }: {
   request: AuthorizedRequest;
   memberId: string;
@@ -149,6 +153,7 @@ function MatterTaskQueue({
   available: () => boolean;
   deactivate: { current: (() => void) | null };
   openMatter: (matter: MatterRef) => void;
+  backHandler?: { current: (() => boolean) | null };
 }) {
   const [entry, setEntry] = useState<QueueEntry | null>(null);
   const authority = useRef({ request, subjectKey, available });
@@ -189,6 +194,7 @@ function MatterTaskQueue({
       entry={entry}
       current={() => admitted(entry)}
       openMatter={openMatter}
+      backHandler={backHandler}
     />
   ) : null;
 }
@@ -201,10 +207,12 @@ function QueuePanel({
   entry,
   current,
   openMatter,
+  backHandler,
 }: {
   entry: QueueEntry;
   current: () => boolean;
   openMatter: (matter: MatterRef) => void;
+  backHandler?: { current: (() => boolean) | null };
 }) {
   const controller = entry.controller;
   const view = useSyncExternalStore(
@@ -219,6 +227,25 @@ function QueuePanel({
     latest.current.view === view &&
     controller.current(view) &&
     latest.current.current();
+  useEffect(() => {
+    if (!backHandler) return () => {};
+    const handleBack = () => {
+      const snap = latest.current;
+      if (
+        snap.view.phase === "detail" &&
+        snap.controller.current(snap.view) &&
+        snap.current()
+      ) {
+        snap.controller.backToPage(snap.view);
+        return true;
+      }
+      return false;
+    };
+    backHandler.current = handleBack;
+    return () => {
+      if (backHandler.current === handleBack) backHandler.current = null;
+    };
+  }, [backHandler, controller]);
   const select = (
     ownership: QueueOwnership,
     dates: typeof view.filter.dates,

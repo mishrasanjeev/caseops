@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Alert, AppState, Text, View } from "react-native";
+import { Alert, AppState, Linking, Text, View } from "react-native";
 import type { RefObject } from "react";
 import type { LeaveGuard } from "../types";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -16,7 +16,11 @@ import type { AuthorizedRequest } from "../../domain/repository";
 import { createMatterFilesApi } from "../../files/api";
 import { CAMERA_PERMISSION_DENIED_MESSAGE } from "../../files/camera";
 import { matchesSelection, uploadRestriction } from "../../files/contracts";
-import type { MatterFile, MatterFileSelection } from "../../files/contracts";
+import type {
+  FilesScope,
+  MatterFile,
+  MatterFileSelection,
+} from "../../files/contracts";
 import { createFilesController } from "../../files/controller";
 import { createFilesInteractionActions } from "../../files/interaction-actions";
 import {
@@ -25,11 +29,26 @@ import {
   nativeFileMultipart,
 } from "../../files/native";
 import { uploadByteLimit, validateAsset } from "../../files/staging";
-import { viewerFormat, attachmentViewerSource } from "../../viewer/contracts";
+import {
+  VIEWER_LIMITS,
+  viewerFormat,
+  attachmentViewerSource,
+} from "../../viewer/contracts";
 import type { ViewerSource } from "../../viewer/contracts";
 import type { FileSelectionState } from "../../domain/file-picker";
 import type { WorkspaceConductRepository } from "../../domain/workspace-conduct";
 import { WorkspaceConductGate } from "../WorkspaceConductGate";
+
+function safeViewerSource(
+  scope: FilesScope,
+  file: MatterFile,
+): ViewerSource | null {
+  try {
+    return attachmentViewerSource(scope, file);
+  } catch {
+    return null;
+  }
+}
 
 export type FilesScreenProps = {
   request: AuthorizedRequest;
@@ -290,6 +309,15 @@ function ScopedFilesScreen(props: FilesScreenProps) {
             The server does not expose a separate malware-scan receipt. Text
             processing status is not a clean-scan result.
           </Text>
+          {selectedFile ? (
+            <NativeButton
+              testID="files-selection-clear"
+              label="Clear selection"
+              secondary
+              disabled={busy || selectingFile}
+              onPress={clearSelection}
+            />
+          ) : null}
           {restriction ? (
             <Text testID="files-upload-restricted" style={styles.muted}>
               {restriction}
@@ -333,23 +361,27 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                     />
                   </View>
                 ) : null}
-                {selectedFile ? (
-                  <NativeButton
-                    testID="files-selection-clear"
-                    label="Clear selection"
-                    secondary
-                    disabled={busy || selectingFile}
-                    onPress={clearSelection}
-                  />
-                ) : null}
                 {selectionError ? (
-                  <Text
-                    testID="files-selection-error"
-                    accessibilityRole="alert"
-                    style={styles.body}
-                  >
-                    {selectionError}
-                  </Text>
+                  <View style={{ gap: 8 }}>
+                    <Text
+                      testID="files-selection-error"
+                      accessibilityRole="alert"
+                      style={styles.body}
+                    >
+                      {selectionError}
+                    </Text>
+                    {selectionError === CAMERA_PERMISSION_DENIED_MESSAGE ? (
+                      <NativeButton
+                        testID="files-camera-settings"
+                        label="Open device settings"
+                        secondary
+                        disabled={busy || selectingFile}
+                        onPress={() => {
+                          void Linking.openSettings().catch(() => {});
+                        }}
+                      />
+                    ) : null}
+                  </View>
                 ) : null}
                 <NativeButton
                   testID="files-choose"
@@ -466,35 +498,45 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                 {workspace.attachments.length}{" "}
                 {workspace.attachments.length === 1 ? "file" : "files"}
               </Text>
-              {workspace.attachments.slice(0, visible).map((file) => (
-                <FileRow
-                  key={file.id}
-                  file={file}
-                  open={() =>
-                    props.onOpenFile(attachmentViewerSource(scope, file))
-                  }
-                  report={
-                    props.onReportFile
-                      ? () => props.onReportFile?.(file.id)
-                      : undefined
-                  }
-                  reportUploader={
-                    props.onReportUploader &&
-                    file.uploaded_by_membership_id &&
-                    file.uploaded_by_membership_id !== props.currentMembershipId
-                      ? () => {
-                          const uploader = file.uploaded_by_membership_id;
-                          if (uploader)
-                            props.onReportUploader?.(file.id, uploader);
-                        }
-                      : undefined
-                  }
-                  supported={["pdf", "image", "text"].includes(
-                    viewerFormat(attachmentViewerSource(scope, file))?.kind ||
-                      "",
-                  )}
-                />
-              ))}
+              {workspace.attachments.slice(0, visible).map((file) => {
+                const source = safeViewerSource(scope, file);
+                const format = source ? viewerFormat(source) : null;
+                const supported =
+                  !!source &&
+                  !!format &&
+                  ["pdf", "image", "text"].includes(format.kind) &&
+                  source.sizeBytes <=
+                    (format.kind === "text"
+                      ? VIEWER_LIMITS.textBytes
+                      : VIEWER_LIMITS.maxBytes);
+                return (
+                  <FileRow
+                    key={file.id}
+                    file={file}
+                    open={() => {
+                      if (source) props.onOpenFile(source);
+                    }}
+                    report={
+                      props.onReportFile
+                        ? () => props.onReportFile?.(file.id)
+                        : undefined
+                    }
+                    reportUploader={
+                      props.onReportUploader &&
+                      file.uploaded_by_membership_id &&
+                      file.uploaded_by_membership_id !==
+                        props.currentMembershipId
+                        ? () => {
+                            const uploader = file.uploaded_by_membership_id;
+                            if (uploader)
+                              props.onReportUploader?.(file.id, uploader);
+                          }
+                        : undefined
+                    }
+                    supported={supported}
+                  />
+                );
+              })}
               {workspace.attachments.length > visible ? (
                 <NativeButton
                   testID="files-more"

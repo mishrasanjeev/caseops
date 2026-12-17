@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeButton, NativeProgress } from "./NativeControls";
 import { colors, styles } from "./theme";
 import { useResource } from "../application/useResource";
@@ -251,7 +252,8 @@ export function AccountDeviceSessions({
             );
         }}
       >
-        <View
+        <SafeAreaView
+          edges={["top", "bottom", "left", "right"]}
           style={{
             flex: 1,
             backgroundColor: "rgba(0,0,0,0.45)",
@@ -311,7 +313,7 @@ export function AccountDeviceSessions({
               }}
             />
           </ScrollView>
-        </View>
+        </SafeAreaView>
       </Modal>
     </>
   );

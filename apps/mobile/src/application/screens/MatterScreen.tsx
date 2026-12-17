@@ -79,6 +79,7 @@ export function MatterScreen({
                 }),
               )}
               onChange={(value) => {
+                if (value === section) return;
                 const change = () => {
                   setSection(value);
                   setLimit(50);
@@ -298,7 +299,11 @@ export function MatterScreen({
             <NativeButton
               label="Reload matter"
               testID="matter-reload"
-              onPress={data.reload}
+              onPress={() => {
+                if (section === "Files" && files.guard.current)
+                  files.guard.current(data.reload);
+                else data.reload();
+              }}
               secondary
             />
           </>
@@ -322,8 +327,8 @@ function MatterQuickWork({
   openHearingPack: (hearingId: string) => void;
 }) {
   const [limit, setLimit] = useState(50);
-  const current = useResource(`quick-work:${matterId}`, () =>
-    repository.quickWork.load(matterId),
+  const current = useResource(`quick-work:${matterId}`, (signal) =>
+    repository.quickWork.load(matterId, signal),
   );
   return (
     <ResourceView resource={current.resource} reload={current.reload}>

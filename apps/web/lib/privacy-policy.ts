@@ -132,7 +132,7 @@ export const privacyPolicy = {
       "title": "9. Your choices and account deletion",
       "paragraphs": [
         "To request deletion of your CaseOps account and associated personal data, email sanjeev@orchestrum.in with the subject “CaseOps account deletion”. Include the email address associated with your account. Do not send a password, security code or confidential legal documents.",
-        "Where available in your app version, you can also use Account → Privacy and help → Request account deletion. A request receipt confirms that the request was received; it does not mean deletion has been completed.",
+        "Where available in your app version, you can also use Account → Account deletion request → Request account deletion. A request receipt confirms that the request was received; it does not mean deletion has been completed.",
         "We will review the request, use proportionate steps to verify your identity and explain the outcome. Some information may need to be retained for the specific legal, billing, security or lawful workspace-record reasons described above; we will explain relevant exceptions. Signing out, uninstalling the app or disabling access is not account deletion.",
         "Depending on applicable law, you may also request access, a copy, correction or deletion of your personal data, or withdraw consent for relevant processing. For records managed by a law firm or employer, you may contact that organisation or ask us to help direct the request. You can contact us about your own account without needing to send client files or obtain a workspace administrator’s permission."
       ],

@@ -76,10 +76,9 @@ export function validateAsset(asset: MatterFileAsset, policy: UploadPolicy) {
   const uri = new URL(asset.uri);
   if (
     !["file:", "content:"].includes(uri.protocol) ||
-    (uri.protocol === "file:" && uri.hostname) ||
+    (uri.protocol === "file:" && (uri.hostname || uri.search)) ||
     uri.username ||
     uri.password ||
-    uri.search ||
     uri.hash
   )
     throw new Error("Choose a local file from the system file picker.");
@@ -128,6 +127,7 @@ export function createStagingArea(io: StagingIO, now: () => number = Date.now) {
     try {
       const file = io.file(uri);
       if (file.exists) file.delete();
+      if (io.file(uri).exists) throw new TempCleanupError();
     } catch {
       throw new TempCleanupError();
     }

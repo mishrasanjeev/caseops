@@ -190,7 +190,7 @@ export function checkedApiPath(path: string): string {
   ) {
     throw new Error("The API path is outside the CaseOps application.");
   }
-  if (/^\/api\/(portal|platform)(\/|$)/.test(parsed.pathname)) {
+  if (/^\/api\/(portal(\/|$)|platform([/-]|$))/.test(parsed.pathname)) {
     throw new Error(
       "This app uses the tenant account, not the portal or platform realm.",
     );
@@ -532,7 +532,11 @@ export class JsonTransport {
     const forwardAbort = () => controller.abort();
     supplied?.addEventListener("abort", forwardAbort, { once: true });
     if (supplied?.aborted) controller.abort();
-    const deadline = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeout =
+      typeof FormData !== "undefined" && init.body instanceof FormData
+        ? Math.max(this.timeoutMs, 120_000)
+        : this.timeoutMs;
+    const deadline = setTimeout(() => controller.abort(), timeout);
     try {
       const response = await this.fetcher(`${this.origin}${path}`, {
         ...init,
@@ -599,11 +603,14 @@ export class JsonTransport {
               : response.status === 403
                 ? "You no longer have access to this work."
                 : "CaseOps could not complete the request.";
-        throw new MobileApiError(
-          message,
-          response.status,
-          typeof problem.code === "string" ? problem.code : "request_rejected",
-        );
+        const code =
+          typeof problem.code === "string"
+            ? problem.code
+            : typeof problem.type === "string" &&
+                /^[a-z0-9_]+$/.test(problem.type)
+              ? problem.type
+              : "request_rejected";
+        throw new MobileApiError(message, response.status, code);
       }
       this.admit(path, method, true);
       return body as T;

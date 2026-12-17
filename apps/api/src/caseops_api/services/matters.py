@@ -7172,9 +7172,14 @@ def create_matter_attachment(
     # §6.3: refuse obviously-wrong uploads before they touch disk.
     # Checks extension whitelist, content-type coherence, and magic
     # bytes; leaves the stream cursor at 0 on success.
-    from caseops_api.services.file_security import verify_upload
+    from caseops_api.services.file_security import effective_max_upload_bytes, verify_upload
 
-    verify_upload(filename=filename, content_type=content_type, stream=stream)
+    verify_upload(
+        filename=filename,
+        content_type=content_type,
+        stream=stream,
+        max_bytes=effective_max_upload_bytes(),
+    )
     attachment = MatterAttachment(
         id=str(uuid4()),
         matter_id=matter.id,
@@ -7955,23 +7960,33 @@ def get_matter_attachment_preview(
     table_rows: list[list[str]] = []
     for table in document.tables:
         for row in table.rows:
+            if total_chars >= 500_000:
+                break
             cells: list[str] = []
             for cell in row.cells[:100]:
-                cell_text = " ".join(cell.text.split())[:10_000]
+                remaining = 500_000 - total_chars
+                if remaining <= 0:
+                    break
+                cell_text = " ".join(cell.text.split())[: min(10_000, remaining)]
                 cells.append(cell_text)
+                total_chars += len(cell_text)
             if cells:
                 table_rows.append(cells)
             if len(table_rows) >= 5_000:
                 break
-        if len(table_rows) >= 5_000:
+        if len(table_rows) >= 5_000 or total_chars >= 500_000:
             break
 
+    canonical_docx_mime = (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    normalized_type = (attachment.content_type or "").split(";", 1)[0].strip().lower()
     return MatterAttachmentPreviewResponse(
         attachment_id=attachment.id,
         filename=filename,
-        content_type=attachment.content_type or (
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        ),
+        content_type=canonical_docx_mime
+        if normalized_type in ("", "application/octet-stream", "application/zip")
+        else (attachment.content_type or canonical_docx_mime),
         paragraphs=paragraphs,
         table_rows=table_rows,
     )

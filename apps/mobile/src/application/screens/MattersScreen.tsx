@@ -143,6 +143,17 @@ export function MattersScreen({
         onPress={search}
         secondary
       />
+      {query ? (
+        <NativeButton
+          label="Clear search"
+          testID="matter-search-clear"
+          onPress={() => {
+            setInput("");
+            move({ query: "", history: [null], firstPage: 1 }, true);
+          }}
+          secondary
+        />
+      ) : null}
       <ResourceView resource={page.resource} reload={() => move({})}>
         {(value) => (
           <>

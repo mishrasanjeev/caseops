@@ -6,6 +6,7 @@ export const colors = {
   ink: "#272934",
   muted: "#595E70",
   line: "#D9DCE6",
+  borderInteractive: "#767C91",
   brand: "#414FA0",
   tonal: "#ECEFFB",
   success: "#245C45",
@@ -66,7 +67,7 @@ export const styles = StyleSheet.create({
   },
   field: {
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.borderInteractive,
     borderRadius: 8,
     backgroundColor: colors.background,
     minHeight: target,

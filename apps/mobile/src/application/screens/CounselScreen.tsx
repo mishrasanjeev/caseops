@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
@@ -26,11 +26,13 @@ export function CounselScreen({
   companyId,
   matterId,
   guard,
+  backHandler,
 }: {
   request: AuthorizedRequest;
   companyId: string;
   matterId: string;
   guard: RefObject<LeaveGuard | null>;
+  backHandler?: { current: (() => boolean) | null };
 }) {
   const repository = useMemo(
     () => createCounselContextRepository(request, companyId),
@@ -65,6 +67,21 @@ export function CounselScreen({
     data.resource.state === "ready" ? data.resource.data : null,
   );
   const reload = () => lease.navigate(frame, data.reload, false);
+  const backState = useRef({ detail, frame });
+  backState.current = { detail, frame };
+  useEffect(() => {
+    if (!backHandler) return () => {};
+    const handleBack = () => {
+      const current = backState.current;
+      if (!current.detail) return false;
+      lease.navigate(current.frame, () => setDetail(null));
+      return true;
+    };
+    backHandler.current = handleBack;
+    return () => {
+      if (backHandler.current === handleBack) backHandler.current = null;
+    };
+  }, [backHandler, lease]);
   useEffect(() => {
     const leave: LeaveGuard = (action) => {
       lease.dispose();
@@ -161,9 +178,10 @@ export function CounselScreen({
                   options={["Assignments", "Spend", "Page totals"].map(
                     (value) => ({ value, label: value }),
                   )}
-                  onChange={(value) =>
-                    lease.navigate(frame, () => setView(value))
-                  }
+                  onChange={(value) => {
+                    if (value === view) return;
+                    lease.navigate(frame, () => setView(value));
+                  }}
                 />
                 {view === "Assignments" ? (
                   <>
@@ -178,16 +196,19 @@ export function CounselScreen({
                         page.assignment_next_after === null ||
                         assignments.length >= COUNSEL_PAGE_HISTORY
                       }
-                      onPress={() =>
-                        lease.navigate(frame, () =>
-                          setAssignments((history) =>
-                            advanceCounselPage(
-                              history,
-                              page.assignment_next_after,
-                            ),
-                          ),
-                        )
-                      }
+                      onPress={() => {
+                        let next: (string | null)[];
+                        try {
+                          next = advanceCounselPage(
+                            assignments,
+                            page.assignment_next_after,
+                          );
+                        } catch {
+                          lease.navigate(frame, () => setAssignments([null]));
+                          return;
+                        }
+                        lease.navigate(frame, () => setAssignments(next));
+                      }}
                     />
                     {assignments.length > 1 ? (
                       <NativeButton
@@ -243,13 +264,19 @@ export function CounselScreen({
                         page.spend_next_after === null ||
                         spend.length >= COUNSEL_PAGE_HISTORY
                       }
-                      onPress={() =>
-                        lease.navigate(frame, () =>
-                          setSpend((history) =>
-                            advanceCounselPage(history, page.spend_next_after),
-                          ),
-                        )
-                      }
+                      onPress={() => {
+                        let next: (string | null)[];
+                        try {
+                          next = advanceCounselPage(
+                            spend,
+                            page.spend_next_after,
+                          );
+                        } catch {
+                          lease.navigate(frame, () => setSpend([null]));
+                          return;
+                        }
+                        lease.navigate(frame, () => setSpend(next));
+                      }}
                     />
                     {spend.length > 1 ? (
                       <NativeButton

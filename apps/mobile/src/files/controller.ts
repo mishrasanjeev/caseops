@@ -180,7 +180,10 @@ export function createFilesController(
       }
     },
     clearOutcome() {
-      if (!busy && !uncertain) publish({ upload: idle });
+      if (!busy && !uncertain) {
+        acknowledged = null;
+        publish({ upload: idle });
+      }
     },
     recordCleanupFailure() {
       publish({ cleanupFailed: true });

@@ -17,7 +17,9 @@ export function AccessibleSegments({
           testID={option.testID}
           accessibilityRole="tab"
           accessibilityState={{ selected: value === option.value }}
-          onPress={() => onChange(option.value)}
+          onPress={() => {
+            if (option.value !== value) onChange(option.value);
+          }}
           style={{
             flexGrow: 1,
             minHeight: target,
@@ -25,7 +27,7 @@ export function AccessibleSegments({
             padding: 12,
             borderBottomWidth: 2,
             borderBottomColor:
-              value === option.value ? colors.brand : colors.line,
+              value === option.value ? colors.brand : colors.borderInteractive,
           }}
         >
           <Text

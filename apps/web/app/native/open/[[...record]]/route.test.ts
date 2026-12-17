@@ -32,4 +32,34 @@ describe('native record link browser fallback', () => {
     expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
   });
+
+  it('aligns proxy CSP and next.config Referrer-Policy with the route scrub script for /native/open paths', async () => {
+    const { proxy } = await import('@/proxy');
+    const { default: nextConfig } = await import('@/next.config');
+    const routeResponse = GET();
+    const expectedCsp = routeResponse.headers.get('content-security-policy');
+    for (const pathname of ['/native/open', '/native/open/workspaces/00000000-0000-4000-8000-000000000100/matters/00000000-0000-4000-8000-000000000101']) {
+      for (const method of ['GET', 'HEAD']) {
+        const proxied = proxy({
+          method,
+          nextUrl: new URL(`https://caseops.ai${pathname}`),
+          headers: new Headers(),
+        } as unknown as Parameters<typeof proxy>[0]);
+        expect(proxied.headers.get('content-security-policy')).toBe(expectedCsp);
+        expect(proxied.headers.get('cache-control')).toBe('private, no-store');
+        expect(proxied.headers.get('referrer-policy')).toBe('no-referrer');
+        expect(proxied.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+        expect(proxied.headers.get('x-content-type-options')).toBe('nosniff');
+      }
+    }
+    const headerRules = await nextConfig.headers!();
+    expect(headerRules).toContainEqual({
+      source: '/native/open',
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    });
+    expect(headerRules).toContainEqual({
+      source: '/native/open/:path*',
+      headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+    });
+  });
 });

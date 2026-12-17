@@ -32,7 +32,8 @@ export function rendererMain(config: {
     renderAgain = false;
   let expiry = 0,
     timer: ReturnType<typeof setTimeout>,
-    renderTimer: ReturnType<typeof setTimeout>;
+    renderTimer: ReturnType<typeof setTimeout>,
+    resizeTimer: ReturnType<typeof setTimeout>;
   let task: any = null,
     pdf: any = null,
     renderTask: any = null;
@@ -80,6 +81,7 @@ export function rendererMain(config: {
     closed = true;
     clearTimeout(timer);
     clearTimeout(renderTimer);
+    clearTimeout(resizeTimer);
     payload?.fill(0);
     payload = null;
     if (textRead) finishTextRead(textRead, true);
@@ -139,9 +141,10 @@ export function rendererMain(config: {
       return;
     }
     rendering = true;
-    renderTimer = setTimeout(fail, config.limits.renderMs);
     try {
       do {
+        clearTimeout(renderTimer);
+        renderTimer = setTimeout(fail, config.limits.renderMs);
         renderAgain = false;
         requireLive();
         root.hidden = true;
@@ -168,22 +171,29 @@ export function rendererMain(config: {
           height <= 0
         )
           throw new Error("Invalid page dimensions");
-        const scale = Math.max(
-          0.01,
-          (Math.min(window.innerWidth - 24, 1000) / width) * chosenZoom,
-        );
+        const viewportWidth = Math.max(100, Math.min(window.innerWidth - 24, 1000));
+        const scale = Math.max(0.01, (viewportWidth / width) * chosenZoom);
         const cssWidth = width * scale,
           cssHeight = height * scale;
-        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        const maxRatio = Math.min(
+          2,
+          Math.sqrt(config.limits.maxCanvasPixels / (cssWidth * cssHeight)),
+          16384 / cssWidth,
+          16384 / cssHeight,
+        );
+        const ratio = Math.min(window.devicePixelRatio || 1, maxRatio);
+        const pixelWidth = Math.max(1, Math.floor(cssWidth * ratio));
+        const pixelHeight = Math.max(1, Math.floor(cssHeight * ratio));
         if (
-          cssWidth * cssHeight * ratio * ratio >
-            config.limits.maxCanvasPixels ||
-          cssWidth * ratio > 16384 ||
-          cssHeight * ratio > 16384
+          !Number.isFinite(ratio) ||
+          ratio < 0.25 ||
+          pixelWidth * pixelHeight > config.limits.maxCanvasPixels ||
+          pixelWidth > 16384 ||
+          pixelHeight > 16384
         )
           throw new Error("Page exceeds pixel budget");
-        canvas.width = Math.ceil(cssWidth * ratio);
-        canvas.height = Math.ceil(cssHeight * ratio);
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
         canvas.style.width = `${cssWidth}px`;
         canvas.style.height = `${cssHeight}px`;
         const context = canvas.getContext("2d", { alpha: false })!;
@@ -464,6 +474,13 @@ export function rendererMain(config: {
   ])
     document.addEventListener(type, (event) => event.preventDefault(), true);
   window.addEventListener("pagehide", clear);
+  window.addEventListener("resize", () => {
+    if (closed || (!pdf && !image)) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (!closed && (pdf || image)) void render();
+    }, 150);
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) clear();
   });

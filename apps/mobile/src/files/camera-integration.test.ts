@@ -369,6 +369,7 @@ function render(
         currentState: "active",
         addEventListener: () => ({ remove() {} }),
       },
+      Linking: { openSettings: async () => {} },
       Text: "Text",
       View: "View",
     },
@@ -407,7 +408,9 @@ function render(
         return 50 * 1024 * 1024;
       },
     },
-    "../../viewer/contracts": {},
+    "../../viewer/contracts": {
+      VIEWER_LIMITS: { maxBytes: 20 * 1024 * 1024, textBytes: 1024 * 1024 },
+    },
   };
   const code = ts.transpileModule(
     readFileSync(
