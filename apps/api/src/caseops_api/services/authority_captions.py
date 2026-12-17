@@ -111,13 +111,14 @@ _BARE_PARTY_ROLE_RE = re.compile(
 _HC_DOCKET_TOKEN_PATTERN = (
     r"(?:Criminal\s+Original\s+Petition(?:\s*\([A-Z]+\))?|Criminal\s+Revision\s+Case|"
     r"Civil\s+Miscellaneous\s+Appeal|Civil\s+Revision\s+Petition|"
-    r"Tax\s+Case\s*(?:\(Appeal\))?|Habeas\s+Corpus\s+Petition|"
+    r"Tax\s+Case\s*(?:\((?:Appeal|Revision|A|R)\))?|T\.C\.?\s*\([AR]\)\.?|"
+    r"Habeas\s+Corpus\s+Petition|"
     r"Criminal\s+Appeal|Civil\s+Appeal|First\s+Appeal|Second\s+Appeal|"
     r"Writ\s+Petition|Writ\s+Appeal|"
     r"Contempt\s+Petition|Cont\.?\s*P\.?|Criminal\s+Writ\s+Petition|Criminal\s+Revision|"
     r"Civil\s+Revision|Cri\.?\s*(?:Appeal|Appl?n\.?|Revn\.?|Rev\.?)|"
-    r"C\.M\.A\.|CMA\.|C\.M\.P\.|CMP\.?|W\.P\.A\.|W\.P\.(?:\([A-Z]+\))?|WP\.?(?:\([A-Z]+\))?|"
-    r"W\.A\.|WA\.|"
+    r"C\.M\.A\.|CMA\.|C\.M\.P\.|CMP\.?|W\.M\.P\.|WMP\.|"
+    r"W\.P\.A\.|W\.P\.(?:\([A-Z]+\))?|WP\.?(?:\([A-Z]+\))?|W\.A\.|WA\.|"
     r"CRL\.?\s*(?:APPEAL|A\.|O\.?P\.?(?:\([A-Z]+\))?|R\.C\.|M\.P\.|M\.C\.|REV\.?\s*P\.?|P\.)|"
     r"C\.R\.M\.?\s*\([A-Z]+\)|CRM\s*\([A-Z]+\)|"
     r"C\.R\.A\.|C\.R\.P\.|CRP\.|C\.E\.A\.|C\.A\.|CA\b|C\.P\.|CP\.|F\.?M\.?A\.?|F\.?A\.?S\.?T\.?|"
@@ -134,9 +135,10 @@ _CAPTION_LEADING_NOISE_RE = re.compile(
     r"(?:HIGH\s*COURT|SUPREME\s+COURT)"
     r"(?:\s+(?:OF\s+(?:JUDICATURE\s+(?:AT|OF)\s+)?|AT\s+)[A-Z][A-Za-z\s,]{1,45}?)?"
     r"(?:\s+BENCH\s+AT\s+[A-Z][A-Za-z]+)?"
-    r"(?:\n|\s{2,}|\.\s+|\s+(?=(?:C\.M\.A\.|CMA\.|W\.P\.|WP\.|CRL|SLP|O\.S\.|OSA\.|S\.A\.|SA\.|"
-    r"R\.F\.A\.|FMA|C\.R\.A\.|Cont\.?P\.?|Tax\s+Case|Habeas\s+Corpus|DATED|DATE|CORAM|BEFORE|"
-    r"Present|Civil|Criminal|First\s+Appeal|Second\s+Appeal|Writ|Contempt|\()))"
+    r"(?:\n|\s{2,}|\.\s+|\s+(?=(?:C\.M\.A\.|CMA\.|W\.P\.|WP\.|W\.M\.P\.|WMP\.|CRL|SLP|"
+    r"O\.S\.|OSA\.|S\.A\.|SA\.|R\.F\.A\.|FMA|C\.R\.A\.|Cont\.?P\.?|T\.C\.|Tax\s+Case|"
+    r"Habeas\s+Corpus|DATED|DATE|CORAM|BEFORE|Present|Civil|Criminal|First\s+Appeal|"
+    r"Second\s+Appeal|Writ|Contempt|\()))"
     r"|DATED?[ \t]{0,4}(?:[:\-–—][ \t]{0,4})?[\d./\-]{1,20}[ \t]{0,4}"
     r"|(?:and|&)\s+(?:" + _HC_DOCKET_TOKEN_PATTERN + r")[,:\-]?\s*"
     r"|(?:" + _HC_DOCKET_TOKEN_PATTERN + r")"
@@ -155,7 +157,8 @@ _HC_ROLE_CHAIN = (
     + r"(?:[ \t]*/[ \t]*"
     + _HC_ROLE_WORD
     + r"){0,3}"
-    + r"(?:[ \t]+in[ \t]+[A-Za-z0-9./()-]{1,40}(?:[ \t]+No\.?[ \t]*\d{1,6}(?:/\d{4})?)?)?"
+    + r"(?:[ \t]+in[ \t]+(?:(?:all|both)[ \t]+[A-Za-z.]{2,18}"
+    + r"|[A-Za-z0-9./()-]{1,40}(?:[ \t]+No\.?[ \t]*\d{1,6}(?:/\d{4})?)?))?"
 )
 _MADURAI_RANK_TAIL = (
     r"(?:[ \t]+(?:(?:Rank[ \t]+)?Nos?\.?[ \t]*[A-Za-z0-9,&\-]{1,12}"
@@ -168,6 +171,7 @@ _CAPTION_TRAILING_NOISE_RE = re.compile(
     r"S\.A\.|SA\.|R\.F\.A\.|C\.R\.P\.|M\.A\.C\.M\.A\.|Civil[ \t]+Appeal|Criminal[ \t]+Appeal)"
     r"[ \t]{0,4}(?:No\.?|Nos\.?)?[ \t]{0,4}[\d/,-]{1,20}(?:[ \t]+of[ \t]+\d{4})?.*$"
     r"|(?:(?:\.{2,}|:|…+)[ \t]{0,4}" + _HC_ROLE_WORD + r".*$)"
+    r"|(?:\[[ \t]{0,4}" + _HC_ROLE_WORD + r"[^\]]{0,60}\].*$)"
     r"|(?:\b(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)/"
     r"(?:Sole[ \t]+)?(?:Accused|Appellant|Respondent|Petitioner|Complainant|"
     r"Defendant|Plaintiff)(?:s|\(s\))?.*$)"
@@ -195,10 +199,11 @@ _INDIC_INLINE_CAPTION_RE = re.compile(
 _DOCKET_FALLBACK_RE = re.compile(
     r"(?:Criminal\s+Original\s+Petition(?:\s*\([A-Z]+\))?|Criminal\s+Revision\s+Case|"
     r"Civil\s+Miscellaneous\s+Appeal|Civil\s+Revision\s+Petition|"
-    r"Tax\s+Case\s*(?:\(Appeal\))?|Habeas\s+Corpus\s+Petition|"
+    r"Tax\s+Case\s*(?:\((?:Appeal|Revision|A|R)\))?|T\.C\.?\s*\([AR]\)\.?|"
+    r"Habeas\s+Corpus\s+Petition|"
     r"Cri\.?\s*(?:Appeal|Appl?n\.?|Revn\.?|Rev\.?)|Cont\.?\s*P\.?|"
-    r"C\.M\.A\.|CMA\.|W\.P\.A\.|W\.P\.\([A-Z]+\)|W\.P\.|WP\.?(?:\([A-Z]+\))?|W\.A\.|WA\.|"
-    r"WRIT\s*-\s*[A-Z]|"
+    r"C\.M\.A\.|CMA\.|W\.M\.P\.|WMP\.|W\.P\.A\.|W\.P\.\([A-Z]+\)|W\.P\.|"
+    r"WP\.?(?:\([A-Z]+\))?|W\.A\.|WA\.|WRIT\s*-\s*[A-Z]|"
     r"CRL\.?\s*(?:APPEAL|M\.C\.|A\.|O\.?P\.?(?:\([A-Z]+\))?|R\.C\.|REV\.?\s*P\.?|P\.)|"
     r"C\.R\.M\.?\s*\([A-Z]+\)|CRM\s*\([A-Z]+\)|"
     r"C\.R\.A\.|C\.E\.A\.|C\.A\.|CA\b|C\.P\.|CP\.|F\.?M\.?A\.?|F\.?A\.?S\.?T\.?|"
@@ -206,8 +211,8 @@ _DOCKET_FALLBACK_RE = re.compile(
     r"SLP\([A-Z]+\)|Civil\s+Appeal|Criminal\s+Appeal|First\s+Appeal|Second\s+Appeal|"
     r"Writ\s+Petition|Writ\s+Appeal|Application|"
     r"O\.S\.A\.|OSA\.|S\.A\.|SA\.|A\.S\.|AS\.|R\.F\.A\.|RFA\.|C\.R\.P\.|CRP\.|"
-    r"M\.A\.C\.M\.A\.|M\.?C\.?A\.?|F\.?A\.?|ARB\.P\.)"
-    r"\s*(?:No\.?|Nos\.?)?\s*[-:/]?\s*[0-9]+(?:\s*(?:&|and|-|,)\s*[0-9]+)*"
+    r"M\.A\.C\.M\.A\.|M\.?C\.?A\.?|F\.?A\.?|ARB\.P\.|A\.)"
+    r"\s*(?:No\.?|Nos\.?)?\s*[-:/]?\s*[0-9]+(?:\s*(?:&|and|to|-|,)\s*[0-9]+)*"
     r"(?:\s*(?:of|/|-)\s*(?:(?:19|20)\d{2}|\d{2}))",
     re.IGNORECASE,
 )
@@ -215,13 +220,14 @@ _SQUASHED_HC_HEADER_SPLIT_RE = re.compile(
     r"(?=(?:\d{0,2}(?:IN|BEFORE)\s+THE\s+(?:MADURAI\s+BENCH\s+OF\s+(?:[A-Z]+\s+)?)?HIGH\s*COURT|"
     r"DATED?[ \t]{0,4}(?:[:\-][ \t]{0,4})?\d|CORAM\b|THE\s+HONOURABLE\b|"
     r"THE\s+HON['’`]BLE\b|PRAYER\s*:|J\s+U\s+D\s+G\s+M\s+E\s+N\s+T|JUDGMENT\b|O\s+R\s+D\s+E\s+R|"
-    r"Tax\s+Case\s*(?:\(Appeal\))?\s*No\.?|Habeas\s+Corpus\s+Petition\s*No\.?|"
+    r"Tax\s+Case\s*(?:\((?:Appeal|Revision|A|R)\))?\s*Nos?\.?|T\.C\.?\s*\([AR]\)\.?|"
+    r"Habeas\s+Corpus\s+Petition\s*No\.?|"
     r"Criminal\s+Appeal\s+(?:filed|preferred)\b|Criminal\s+appeals\s+preferred\b|"
     r"Criminal\s+Original\s+Petition\s*(?:\([A-Z]+\)\s*)?(?:No|filed)\b|"
     r"Criminal\s+Revision\s+Case\s+(?:No|filed)\b|"
     r"Civil\s+Miscellaneous\s+Appeal\s+(?:No|filed)\b|Writ\s+Petition\s+(?:No|filed)\b|"
     r"Appeal\s+(?:filed|under)\b|Petition\s+(?:filed|for)\b|Second\s+Appeal\s+No\.?|"
-    r"C\.M\.A\.|CMA\.|C\.M\.P\.|CMP\.|W\.P\.|WP\.|W\.A\.|WA\.|C\.R\.P\.|CRP\.|"
+    r"C\.M\.A\.|CMA\.|C\.M\.P\.|CMP\.|W\.M\.P\.|WMP\.|W\.P\.|WP\.|W\.A\.|WA\.|C\.R\.P\.|CRP\.|"
     r"O\.S\.A\.|OSA\.|S\.A\.|SA\.|A\.S\.|AS\.|R\.F\.A\.|RFA\.|T\.C\.A\.|TCA\.|"
     r"H\.C\.P\.|HCP\.|Cont\.?P\.?|M\.P\.\s*No\.?|MP\.?\s*NO\.?|"
     r"Criminal\s+Appeal\s+No|CRL\.?\s*(?:APPEAL|A\.|R\.C\.|O\.?P\.?)|Contempt\s+Petition\s+No))",
@@ -236,7 +242,7 @@ _SQUASHED_HC_VERSUS_RE = re.compile(
     r"(?:Sole[ \t]+)?(?:Accused|Petitioner|Appellant)(?:s|\(s\))?"
     + _MADURAI_RANK_TAIL
     + r")"
-    r"|\)|(?<=[a-z]))[ \t]*(?:(?:\.{2,}|…|\.)[ \t]*)?(?:-[ \t]*)?"
+    r"|\)|\]|(?<=[a-z]))[ \t]*(?:(?:\.{2,}|…|\.)[ \t]*)?(?:-[ \t]*)?"
     r"(?:Versus|Vs\.?)(?:[ \t]*-)?(?:[ \t]*(?:\.{2,}|…))?[ \t]*(?=[A-Z0-9])",
     re.IGNORECASE,
 )

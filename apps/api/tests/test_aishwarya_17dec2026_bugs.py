@@ -562,6 +562,29 @@ def test_bug02_number_only_case_search_classified_as_partial_not_exact(
             "Govindaraj & Ors.",
         ),
         (
+            "madras_tax_case_tca_and_in_all_appeals",
+            (
+                "IN THE HIGH COURT OF JUDICATURE AT MADRAS DATED: 22.8.2014 CORAM "
+                "THE HON'BLE MR.JUSTICE R.SUDHAKAR AND THE HON'BLE MR.JUSTICE G.M.AKBAR ALI "
+                "T.C.(A).Nos.309 to 311 of 2014 The Commissioner of Income Tax Central Circle "
+                "Salem. .. Appellant in all appeals Vs. Victory Paper Mills Ltd. .. Respondent"
+            ),
+            "The Commissioner of Income Tax",
+            "Victory Paper Mills Ltd.",
+        ),
+        (
+            "madras_wmp_bracketed_petitioner_vs",
+            (
+                "IN THE HIGH COURT OF JUDICATURE AT MADRASDated : 04.04.2016Coram"
+                "The Hon'ble Mr.Justice M.DURAISWAMYW.P.Nos.10540 to 10543 and 11236 to 11239 of "
+                "2016 andW.M.P.No.9243 to 9249 and 9753 to 9756 of 2016 M/s. Viom Networks Ltd "
+                "Rep. by its Additional Vice PresidentNo.45 Damodaran Street"
+                "[ Petitioner in all WPs ] Vs1 The Asst. Commissioner (CT) (FAC) Chennai-600 006"
+            ),
+            "M/s. Viom Networks Ltd",
+            "The Asst. Commissioner",
+        ),
+        (
             "marathi_inline_viruddha_after_banner",
             (
                 "(इंग्रजीत टंकलिखित न्यायनिर्णयाचा मराठी अनुवाद) "
