@@ -15830,6 +15830,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/research/brief-analysis/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Audit an opposing brief or pleading against the live legal corpus for citation treatments, verbatim quote discrepancies, criminal-code crosswalks, and recommended counter-authorities. */
+        post: operations["post_analyze_opposing_brief_api_research_brief_analysis_analyze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research/brief-analysis/extract-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Virus-scan and extract readable brief text from an uploaded .pdf, .docx, or .txt opposing pleading (up to 15 MB). */
+        post: operations["post_extract_brief_file_api_research_brief_analysis_extract_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/research/reviews": {
         parameters: {
             query?: never;
@@ -16061,6 +16095,40 @@ export interface paths {
         };
         /** One section detail. Includes parent + child rows when section is hierarchical (e.g. Section 173(8)). */
         get: operations["get_statute_section_api_statutes__statute_id__sections__section_number__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/statutes/{statute_id}/sections/{section_number}/crosswalk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return bidirectional old <-> new criminal code crosswalk mappings and hydrated official statutory text for a specific section. */
+        get: operations["get_statute_section_crosswalk_api_statutes__statute_id__sections__section_number__crosswalk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/statutes/crosswalk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List and search bidirectional old <-> new criminal code crosswalk mappings (IPC <-> BNS, CrPC <-> BNSS, IEA <-> BSA) hydrated with verified statutory text. */
+        get: operations["get_statutes_crosswalk_api_statutes_crosswalk_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -16653,6 +16721,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspace-assistant/extract-attachment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Scan and extract ephemeral text and page markers from an ad-hoc attachment. */
+        post: operations["post_extract_assistant_attachment_api_workspace_assistant_extract_attachment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workspace-assistant/scope-options": {
         parameters: {
             query?: never;
@@ -16768,6 +16853,23 @@ export interface paths {
         put?: never;
         /** Answer from explicit, currently permitted workspace scopes. */
         post: operations["post_assistant_question_api_workspace_assistant_sessions__session_id__ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workspace-assistant/sessions/{session_id}/ask/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stream real-time retrieval progress and verified tokens over SSE. */
+        post: operations["post_assistant_question_stream_api_workspace_assistant_sessions__session_id__ask_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17893,8 +17995,15 @@ export interface components {
         };
         /** AssistantAskRequest */
         AssistantAskRequest: {
+            /** Ephemeral Attachments */
+            ephemeral_attachments?: components["schemas"]["AssistantEphemeralAttachmentInput"][];
             /** Expected Version */
             expected_version: number;
+            /**
+             * Include Public Law
+             * @default false
+             */
+            include_public_law: boolean;
             /** Question */
             question: string;
         };
@@ -17933,6 +18042,24 @@ export interface components {
             source_version: string;
             /** Verified At */
             verified_at: string | null;
+        };
+        /** AssistantEphemeralAttachmentInput */
+        AssistantEphemeralAttachmentInput: {
+            /** Content Text */
+            content_text: string;
+            /** Filename */
+            filename: string;
+        };
+        /** AssistantExtractedAttachmentResponse */
+        AssistantExtractedAttachmentResponse: {
+            /** Char Count */
+            char_count: number;
+            /** Content Text */
+            content_text: string;
+            /** Filename */
+            filename: string;
+            /** Page Count */
+            page_count: number;
         };
         /** AssistantModelMetadata */
         AssistantModelMetadata: {
@@ -20143,6 +20270,16 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_post_extract_assistant_attachment_api_workspace_assistant_extract_attachment_post */
+        Body_post_extract_assistant_attachment_api_workspace_assistant_extract_attachment_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_post_extract_brief_file_api_research_brief_analysis_extract_file_post */
+        Body_post_extract_brief_file_api_research_brief_analysis_extract_file_post: {
+            /** File */
+            file: string;
+        };
         /** Body_post_ip_document_upload_api_ip_documents_upload_post */
         Body_post_ip_document_upload_api_ip_documents_upload_post: {
             /** Metadata Json */
@@ -20243,6 +20380,336 @@ export interface components {
             owner_full_name: string;
             /** Owner Password */
             owner_password: string;
+        };
+        /** BriefAdverseCitingSample */
+        BriefAdverseCitingSample: {
+            /** Citing Authority Id */
+            citing_authority_id: string;
+            /** Citing Citation */
+            citing_citation?: string | null;
+            /** Citing Court Name */
+            citing_court_name?: string | null;
+            /** Citing Decision Date */
+            citing_decision_date?: string | null;
+            /** Citing Title */
+            citing_title: string;
+            /** Evidence Text */
+            evidence_text?: string | null;
+            /** Treatment */
+            treatment: string;
+            /** Treatment Label */
+            treatment_label: string;
+        };
+        /** BriefAnalysisRequest */
+        BriefAnalysisRequest: {
+            /** Brief Text */
+            brief_text: string;
+            /** Court Name */
+            court_name?: string | null;
+            /** Forum Level */
+            forum_level?: ("lower_court" | "high_court" | "supreme_court" | "tribunal") | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** BriefAnalysisResponse */
+        BriefAnalysisResponse: {
+            /** Char Count */
+            char_count: number;
+            /** Cited Authorities */
+            cited_authorities?: components["schemas"]["BriefCitedAuthorityAuditItem"][];
+            /** Contested Propositions */
+            contested_propositions?: components["schemas"]["BriefContestedProposition"][];
+            /** Counter Authorities */
+            counter_authorities?: components["schemas"]["BriefCounterAuthorityItem"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Quote Audits */
+            quote_audits?: components["schemas"]["BriefQuoteAuditItem"][];
+            /** Statute References */
+            statute_references?: components["schemas"]["BriefStatuteAuditItem"][];
+            summary: components["schemas"]["BriefAnalysisSummaryKpis"];
+            /** Title */
+            title: string;
+        };
+        /** BriefAnalysisSummaryKpis */
+        BriefAnalysisSummaryKpis: {
+            /**
+             * Adverse Or Caution Signals
+             * @default 0
+             */
+            adverse_or_caution_signals: number;
+            /**
+             * Citations Audited
+             * @default 0
+             */
+            citations_audited: number;
+            /**
+             * Corpus Resolved Citations
+             * @default 0
+             */
+            corpus_resolved_citations: number;
+            /**
+             * Counter Authorities Found
+             * @default 0
+             */
+            counter_authorities_found: number;
+            /**
+             * Exact Quote Matches
+             * @default 0
+             */
+            exact_quote_matches: number;
+            /**
+             * New Code Crosswalk Matches
+             * @default 0
+             */
+            new_code_crosswalk_matches: number;
+            /**
+             * Overruled Or Adverse Count
+             * @default 0
+             */
+            overruled_or_adverse_count: number;
+            /**
+             * Quote Discrepancies
+             * @default 0
+             */
+            quote_discrepancies: number;
+            /**
+             * Quotes Audited
+             * @default 0
+             */
+            quotes_audited: number;
+            /**
+             * Statutes Extracted
+             * @default 0
+             */
+            statutes_extracted: number;
+            /**
+             * Supra Or Ibid Resolved
+             * @default 0
+             */
+            supra_or_ibid_resolved: number;
+            /**
+             * Unresolved External Citations
+             * @default 0
+             */
+            unresolved_external_citations: number;
+        };
+        /** BriefCitedAuthorityAuditItem */
+        BriefCitedAuthorityAuditItem: {
+            /** Adverse Citing Samples */
+            adverse_citing_samples?: components["schemas"]["BriefAdverseCitingSample"][];
+            /**
+             * Adverse Count
+             * @default 0
+             */
+            adverse_count: number;
+            /** Authority Document Id */
+            authority_document_id?: string | null;
+            /** Canonical Citation */
+            canonical_citation?: string | null;
+            /** Citation Key */
+            citation_key: string;
+            /** Context Excerpt */
+            context_excerpt: string;
+            /** Court Name */
+            court_name?: string | null;
+            /** Decision Date */
+            decision_date?: string | null;
+            /** Extracted Citation */
+            extracted_citation: string;
+            /** Forum Level */
+            forum_level?: ("lower_court" | "high_court" | "supreme_court" | "tribunal") | null;
+            /**
+             * Is Adverse
+             * @default false
+             */
+            is_adverse: boolean;
+            /**
+             * Is Caution
+             * @default false
+             */
+            is_caution: boolean;
+            /**
+             * Occurrence Count
+             * @default 1
+             */
+            occurrence_count: number;
+            /** Party Title */
+            party_title?: string | null;
+            /** Reporter Or Neutral */
+            reporter_or_neutral?: string | null;
+            /**
+             * Resolved In Corpus
+             * @default false
+             */
+            resolved_in_corpus: boolean;
+            /** Resolved Title */
+            resolved_title?: string | null;
+            /**
+             * Signal Color
+             * @default grey
+             * @enum {string}
+             */
+            signal_color: "red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed";
+            /**
+             * Signal Label
+             * @default Not in corpus
+             */
+            signal_label: string;
+            /**
+             * Supra Mentions Resolved
+             * @default 0
+             */
+            supra_mentions_resolved: number;
+            /**
+             * Total Incoming Citations
+             * @default 0
+             */
+            total_incoming_citations: number;
+            /** Viewer Href */
+            viewer_href?: string | null;
+            /** Worst Treatment */
+            worst_treatment?: string | null;
+        };
+        /** BriefContestedProposition */
+        BriefContestedProposition: {
+            /** Index */
+            index: number;
+            /** Proposition Text */
+            proposition_text: string;
+            /** Related Citations */
+            related_citations?: string[];
+            /** Related Statutes */
+            related_statutes?: string[];
+        };
+        /** BriefCounterAuthorityItem */
+        BriefCounterAuthorityItem: {
+            /** Addresses Proposition */
+            addresses_proposition: string;
+            /** Authority Document Id */
+            authority_document_id: string;
+            /** Citation */
+            citation?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Decision Date */
+            decision_date?: string | null;
+            /**
+             * Forum Level
+             * @enum {string}
+             */
+            forum_level: "lower_court" | "high_court" | "supreme_court" | "tribunal";
+            /**
+             * Recommendation Kind
+             * @enum {string}
+             */
+            recommendation_kind: "overrules_opponent_authority" | "questions_opponent_authority" | "distinguishes_opponent_authority" | "binding_counter_precedent";
+            /** Recommendation Label */
+            recommendation_label: string;
+            /**
+             * Signal Color
+             * @default grey
+             * @enum {string}
+             */
+            signal_color: "red" | "orange" | "yellow" | "green" | "blue_a" | "blue_i" | "grey" | "light_blue" | "mixed";
+            /**
+             * Signal Label
+             * @default Not checked
+             */
+            signal_label: string;
+            /** Targets Opponent Citation */
+            targets_opponent_citation?: string | null;
+            /** Title */
+            title: string;
+            /** Verbatim Passage */
+            verbatim_passage: string;
+            /** Viewer Href */
+            viewer_href: string;
+        };
+        /** BriefFileExtractionResponse */
+        BriefFileExtractionResponse: {
+            /** Byte Size */
+            byte_size: number;
+            /** Char Count */
+            char_count: number;
+            /** Extracted Text */
+            extracted_text: string;
+            /**
+             * File Extension
+             * @enum {string}
+             */
+            file_extension: "pdf" | "docx" | "txt";
+            /** Filename */
+            filename: string;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /** Virus Scan Status */
+            virus_scan_status: string;
+        };
+        /** BriefQuoteAuditItem */
+        BriefQuoteAuditItem: {
+            /** Actual Corpus Passage */
+            actual_corpus_passage?: string | null;
+            /** Attributed Citation */
+            attributed_citation: string;
+            /** Authority Document Id */
+            authority_document_id?: string | null;
+            /** Detected Qualifiers */
+            detected_qualifiers?: string[];
+            /** Finding Note */
+            finding_note: string;
+            /** Omitted Text */
+            omitted_text?: string | null;
+            /** Paragraph Ref */
+            paragraph_ref?: string | null;
+            /** Quote Index */
+            quote_index: number;
+            /** Quoted Text */
+            quoted_text: string;
+            /** Resolved Authority Title */
+            resolved_authority_title?: string | null;
+            /** Similarity Score */
+            similarity_score?: number | null;
+            /** Verification Label */
+            verification_label: string;
+            /**
+             * Verification Status
+             * @enum {string}
+             */
+            verification_status: "exact_match" | "ellipsis_omission_risk" | "quote_mismatch" | "source_not_in_corpus";
+            /** Viewer Href */
+            viewer_href?: string | null;
+        };
+        /** BriefStatuteAuditItem */
+        BriefStatuteAuditItem: {
+            /** Canonical Provision */
+            canonical_provision: string;
+            /** Crosswalk Entries */
+            crosswalk_entries?: components["schemas"]["StatuteCrosswalkEntry"][];
+            /**
+             * Is Repealed Code
+             * @default false
+             */
+            is_repealed_code: boolean;
+            /**
+             * Occurrence Count
+             * @default 1
+             */
+            occurrence_count: number;
+            /** Section Number */
+            section_number: string;
+            /** Statute Id */
+            statute_id: string;
+            /** Statute Short Name */
+            statute_short_name: string;
         };
         /** BulkImportHistoryResponse */
         BulkImportHistoryResponse: {
@@ -25367,6 +25834,27 @@ export interface components {
              */
             tds_adjustment_minor: number;
         };
+        /** CrosswalkWordDiffSummary */
+        CrosswalkWordDiffSummary: {
+            /** Added Terms Sample */
+            added_terms_sample?: string[];
+            /** Added Word Count */
+            added_word_count: number;
+            /** New Word Count */
+            new_word_count: number;
+            /** Old Word Count */
+            old_word_count: number;
+            /** Removed Terms Sample */
+            removed_terms_sample?: string[];
+            /** Removed Word Count */
+            removed_word_count: number;
+            /** Similarity Ratio */
+            similarity_ratio: number;
+            /** Summary Text */
+            summary_text: string;
+            /** Unchanged Word Count */
+            unchanged_word_count: number;
+        };
         /** CustomRoleCreateRequest */
         CustomRoleCreateRequest: {
             /** Base Role */
@@ -28790,6 +29278,56 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HydratedCrosswalkProvision */
+        HydratedCrosswalkProvision: {
+            /** Base Section Number */
+            base_section_number: string;
+            /** Canonical Section */
+            canonical_section: string;
+            /**
+             * Era
+             * @enum {string}
+             */
+            era: "old" | "new";
+            /** Heading */
+            heading?: string | null;
+            /**
+             * Hydrated From Parent
+             * @default false
+             */
+            hydrated_from_parent: boolean;
+            /**
+             * Is Verified Text
+             * @default false
+             */
+            is_verified_text: boolean;
+            /**
+             * Legal Status
+             * @default repealed
+             */
+            legal_status: string;
+            /** Matched Db Section Number */
+            matched_db_section_number?: string | null;
+            /** Section Id */
+            section_id?: string | null;
+            /** Section Number */
+            section_number: string;
+            /** Section Text */
+            section_text?: string | null;
+            /** Section Url */
+            section_url?: string | null;
+            /** Statute Id */
+            statute_id: string;
+            /** Statute Long Name */
+            statute_long_name: string;
+            /** Statute Short Name */
+            statute_short_name: string;
+            /**
+             * Verification Status
+             * @default not_catalogued
+             */
+            verification_status: string;
         };
         /** InAppNotificationUpdate */
         InAppNotificationUpdate: {
@@ -54837,6 +55375,62 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** StatuteCrosswalkEntry */
+        StatuteCrosswalkEntry: {
+            /**
+             * Change Category
+             * @enum {string}
+             */
+            change_category: "renumbered" | "consolidated_with_changes" | "modified_safeguards_or_penalties" | "substantively_reframed";
+            /** Change Label */
+            change_label: string;
+            /** Change Summary */
+            change_summary: string;
+            /**
+             * Code Pair
+             * @enum {string}
+             */
+            code_pair: "ipc_bns" | "crpc_bnss" | "iea_bsa";
+            /** Code Pair Label */
+            code_pair_label: string;
+            /**
+             * Effective Date
+             * Format: date
+             * @default 2024-07-01
+             */
+            effective_date: string;
+            /** Id */
+            id: string;
+            new_provision: components["schemas"]["HydratedCrosswalkProvision"];
+            old_provision: components["schemas"]["HydratedCrosswalkProvision"];
+            /** Topic */
+            topic: string;
+            word_diff?: components["schemas"]["CrosswalkWordDiffSummary"] | null;
+        };
+        /** StatuteCrosswalkListResponse */
+        StatuteCrosswalkListResponse: {
+            /**
+             * Code Pair
+             * @enum {string}
+             */
+            code_pair: "all" | "ipc_bns" | "crpc_bnss" | "iea_bsa";
+            /**
+             * Effective Date
+             * Format: date
+             * @default 2024-07-01
+             */
+            effective_date: string;
+            /** Entries */
+            entries: components["schemas"]["StatuteCrosswalkEntry"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Query */
+            query?: string | null;
+            /** Total */
+            total: number;
+        };
         /** StatuteLinkHealthRecord */
         StatuteLinkHealthRecord: {
             /**
@@ -54974,6 +55568,30 @@ export interface components {
             selection_state: "verified_selectable" | "verification_pending" | "quarantined" | "retired";
             /** Statute Id */
             statute_id: string;
+        };
+        /** StatuteSectionCrosswalkResponse */
+        StatuteSectionCrosswalkResponse: {
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "old_to_new" | "new_to_old" | "not_applicable";
+            /**
+             * Effective Date
+             * Format: date
+             * @default 2024-07-01
+             */
+            effective_date: string;
+            /** Mappings */
+            mappings: components["schemas"]["StatuteCrosswalkEntry"][];
+            /** Normalized Section Number */
+            normalized_section_number: string;
+            /** Queried Section Number */
+            queried_section_number: string;
+            /** Statute Id */
+            statute_id: string;
+            /** Statute Short Name */
+            statute_short_name: string;
         };
         /** StatuteSectionDetailResponse */
         StatuteSectionDetailResponse: {
@@ -56135,14 +56753,24 @@ export interface components {
         TenantAIPolicyPatchRequest: {
             /** Allowed Models Assistant */
             allowed_models_assistant?: string[] | null;
+            /** Allowed Models Drafting */
+            allowed_models_drafting?: string[] | null;
+            /** Allowed Models Hearing Pack */
+            allowed_models_hearing_pack?: string[] | null;
+            /** Allowed Models Recommendations */
+            allowed_models_recommendations?: string[] | null;
             /** Assistant Retention Days */
             assistant_retention_days?: number | null;
             /** Disabled Template Types */
             disabled_template_types?: string[] | null;
             /** Expected Version */
             expected_version?: number | null;
+            /** Max Tokens Per Session */
+            max_tokens_per_session?: number | null;
             /** Predictive Bench Strategy Enabled */
             predictive_bench_strategy_enabled?: boolean | null;
+            /** Training Opt In */
+            training_opt_in?: boolean | null;
             /** Workspace Assistant Enabled */
             workspace_assistant_enabled?: boolean | null;
         };
@@ -56150,18 +56778,39 @@ export interface components {
         TenantAIPolicyResponse: {
             /** Allowed Models Assistant */
             allowed_models_assistant?: string[];
+            /** Allowed Models Drafting */
+            allowed_models_drafting?: string[];
+            /** Allowed Models Hearing Pack */
+            allowed_models_hearing_pack?: string[];
+            /** Allowed Models Recommendations */
+            allowed_models_recommendations?: string[];
             /** Assistant Retention Days */
             assistant_retention_days: number;
             /** Company Id */
             company_id: string;
             /** Disabled Template Types */
             disabled_template_types?: string[];
+            /**
+             * Max Tokens Per Session
+             * @default 16384
+             */
+            max_tokens_per_session: number;
             /** Policy Version */
             policy_version: number;
             /** Predictive Bench Strategy Enabled */
             predictive_bench_strategy_enabled: boolean;
+            /**
+             * Training Opt In
+             * @default false
+             */
+            training_opt_in: boolean;
             /** Workspace Assistant Enabled */
             workspace_assistant_enabled: boolean;
+            /**
+             * Zero Data Retention Required
+             * @default true
+             */
+            zero_data_retention_required: boolean;
         };
         /** TenantConnectorRecord */
         TenantConnectorRecord: {
@@ -91026,6 +91675,72 @@ export interface operations {
             };
         };
     };
+    post_analyze_opposing_brief_api_research_brief_analysis_analyze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BriefAnalysisRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefAnalysisResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_extract_brief_file_api_research_brief_analysis_extract_file_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_extract_brief_file_api_research_brief_analysis_extract_file_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BriefFileExtractionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_intelligent_reviews_api_research_reviews_get: {
         parameters: {
             query?: {
@@ -91489,6 +92204,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatuteSectionDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_statute_section_crosswalk_api_statutes__statute_id__sections__section_number__crosswalk_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                section_number: string;
+                statute_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatuteSectionCrosswalkResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_statutes_crosswalk_api_statutes_crosswalk_get: {
+        parameters: {
+            query?: {
+                code_pair?: "all" | "ipc_bns" | "crpc_bnss" | "iea_bsa";
+                limit?: number;
+                offset?: number;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatuteCrosswalkListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -92831,6 +93612,39 @@ export interface operations {
             };
         };
     };
+    post_extract_assistant_attachment_api_workspace_assistant_extract_attachment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_extract_assistant_attachment_api_workspace_assistant_extract_attachment_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantExtractedAttachmentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_assistant_scope_options_api_workspace_assistant_scope_options_get: {
         parameters: {
             query: {
@@ -93122,6 +93936,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AssistantAskResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_assistant_question_stream_api_workspace_assistant_sessions__session_id__ask_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantAskRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

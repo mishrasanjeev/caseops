@@ -47,6 +47,118 @@ from caseops_api.services.citation_treatment import (
 logger = logging.getLogger(__name__)
 
 
+_AIR_HC_CANONICAL: dict[str, str] = {
+    "del": "Del",
+    "delhi": "Del",
+    "bom": "Bom",
+    "bombay": "Bom",
+    "mad": "Mad",
+    "madras": "Mad",
+    "cal": "Cal",
+    "calcutta": "Cal",
+    "all": "All",
+    "allahabad": "All",
+    "kar": "Kar",
+    "kant": "Kar",
+    "karnataka": "Kar",
+    "ker": "Ker",
+    "kerala": "Ker",
+    "guj": "Guj",
+    "gujarat": "Guj",
+    "pat": "Pat",
+    "patna": "Pat",
+    "p&h": "P&H",
+    "ph": "P&H",
+    "punj": "P&H",
+    "raj": "Raj",
+    "rajasthan": "Raj",
+    "mp": "MP",
+    "ori": "Ori",
+    "orissa": "Ori",
+    "odisha": "Ori",
+    "gau": "Gau",
+    "gauhati": "Gau",
+    "ap": "AP",
+    "hyd": "Tel",
+    "tel": "Tel",
+    "ts": "Tel",
+    "hp": "HP",
+    "j&k": "J&K",
+    "jk": "J&K",
+    "jhar": "Jhar",
+    "chh": "Chh",
+    "cg": "Chh",
+    "utt": "Utt",
+    "utr": "Utt",
+    "sik": "Sikk",
+    "sikk": "Sikk",
+    "tri": "Trip",
+    "trip": "Trip",
+    "mani": "Mani",
+    "megh": "Megh",
+}
+
+_SCC_ONLINE_FORUM_CANONICAL: dict[str, str] = {
+    "del": "Del",
+    "bom": "Bom",
+    "mad": "Mad",
+    "cal": "Cal",
+    "kar": "Kar",
+    "kant": "Kar",
+    "all": "All",
+    "tel": "Tel",
+    "ts": "Tel",
+    "ker": "Ker",
+    "guj": "Guj",
+    "p&h": "P&H",
+    "ph": "P&H",
+    "pat": "Pat",
+    "raj": "Raj",
+    "mp": "MP",
+    "ori": "Ori",
+    "gau": "Gau",
+    "ap": "AP",
+    "hp": "HP",
+    "j&k": "J&K",
+    "jk": "J&K",
+    "jhar": "Jhar",
+    "chh": "Chh",
+    "utt": "Utt",
+    "sikk": "Sikk",
+    "trip": "Trip",
+    "mani": "Mani",
+    "megh": "Megh",
+    "nclat": "NCLAT",
+    "nclt": "NCLT",
+    "itat": "ITAT",
+    "sat": "SAT",
+    "cci": "CCI",
+    "aptel": "APTEL",
+    "ngt": "NGT",
+    "cestat": "CESTAT",
+    "cat": "CAT",
+    "ncdrc": "NCDRC",
+    "drat": "DRAT",
+    "drt": "DRT",
+    "tdsat": "TDSAT",
+    "rera": "RERA",
+}
+
+_AIR_HC_TOKEN_PATTERN = (
+    r"(?:P\s*&\s*H|J\s*&\s*K|M\.?\s*P\.?|A\.?\s*P\.?|H\.?\s*P\.?|"
+    r"Delhi|Del|Bombay|Bom|Madras|Mad|Calcutta|Cal|Allahabad|All|"
+    r"Karnataka|Kant|Kar|Kerala|Ker|Gujarat|Guj|Patna|Pat|Punj|"
+    r"Rajasthan|Raj|Orissa|Odisha|Ori|Gauhati|Gau|Tel|TS|Hyd|"
+    r"Jhar|Chh|CG|Utt|Utr|Sikk|Sik|Trip|Tri|Mani|Megh)"
+)
+
+_SCC_ONLINE_FORUM_PATTERN = (
+    r"(?:P\s*&\s*H|J\s*&\s*K|NCLAT|NCLT|ITAT|APTEL|CESTAT|NCDRC|TDSAT|"
+    r"DRAT|DRT|RERA|SAT|CCI|NGT|CAT|Del|Bom|Mad|Cal|Kant|Kar|All|Tel|TS|"
+    r"Ker|Guj|Pat|Raj|MP|Ori|Gau|AP|HP|Jhar|Chh|Utt|Sikk|Trip|Mani|Megh)"
+)
+
+
 # Citation regexes — kept loose to capture format variations in real
 # judgments (parenthesis vs no parenthesis around year, single/double
 # spaces, comma vs no comma between volume and reporter).
@@ -56,9 +168,24 @@ _CITATION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         r"\(?\s*(\d{4})\s*\)?\s+(\d+)\s+S\.?\s*C\.?\s*C\.?\s+(\d+)",
         re.IGNORECASE,
     )),
+    # Supreme Court Neutral Citation: YYYY INSC NNN
+    ("insc", re.compile(
+        r"\b(\d{4})\s+INSC\s+(\d+)\b",
+        re.IGNORECASE,
+    )),
+    # High Court Neutral Citation: YYYY:<HC_CODE>[-<BENCH>]:NNNN
+    ("hc_neutral", re.compile(
+        r"\b(\d{4})\s*:\s*([A-Z]{2,8}(?:-[A-Z]{1,6})?)\s*:\s*(\d+)\b",
+        re.IGNORECASE,
+    )),
     # AIR YYYY SC NNN
     ("air_sc", re.compile(
-        r"AIR\s+(\d{4})\s+SC\s+(\d+)", re.IGNORECASE,
+        r"\bAIR\s+(\d{4})\s+SC\s+(\d+)\b", re.IGNORECASE,
+    )),
+    # AIR YYYY <HC> NNN (e.g., AIR 2021 Del 45, AIR 2021 P&H 30)
+    ("air_hc", re.compile(
+        rf"\bAIR\s+(\d{{4}})\s+({_AIR_HC_TOKEN_PATTERN})\s+(\d+)\b",
+        re.IGNORECASE,
     )),
     # (YYYY) N SCR NNN
     ("scr", re.compile(
@@ -67,7 +194,12 @@ _CITATION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     )),
     # YYYY SCC OnLine SC NNN
     ("scc_online_sc", re.compile(
-        r"(\d{4})\s+S\.?\s*C\.?\s*C\.?\s+On\s*Line\s+SC\s+(\d+)",
+        r"\b(\d{4})\s+S\.?\s*C\.?\s*C\.?\s+On\s*Line\s+SC\s+(\d+)\b",
+        re.IGNORECASE,
+    )),
+    # YYYY SCC OnLine <HC/Tribunal> NNN
+    ("scc_online", re.compile(
+        rf"\b(\d{{4}})\s+S\.?\s*C\.?\s*C\.?\s+On\s*Line\s+({_SCC_ONLINE_FORUM_PATTERN})\s+(\d+)\b",
         re.IGNORECASE,
     )),
     # (YYYY) N CrLJ NNN
@@ -83,6 +215,47 @@ _CITATION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # (YYYY) N JT NNN
     ("jt", re.compile(
         r"\(?\s*(\d{4})\s*\)?\s+(\d+)\s+JT\s+(\d+)",
+        re.IGNORECASE,
+    )),
+    # (YYYY) N DLT NNN or YYYY (N) DLT NNN
+    ("dlt", re.compile(
+        r"(?:\(\s*((?:19|20)\d{2})\s*\)\s+(\d{1,4})|((?:19|20)\d{2})\s+\(\s*(\d{1,4})\s*\))"
+        r"\s+D\.?\s*L\.?\s*T\.?\s+(\d+)\b",
+        re.IGNORECASE,
+    )),
+    # NNN (YYYY) DLT NNN (volume-first Delhi Law Times convention)
+    ("dlt_vol_first", re.compile(
+        r"\b(\d{1,4})\s+\(\s*((?:19|20)\d{2})\s*\)\s+D\.?\s*L\.?\s*T\.?\s+(\d+)\b",
+        re.IGNORECASE,
+    )),
+    # (YYYY) N Bom CR NNN or YYYY (N) Bom CR NNN
+    ("bom_cr", re.compile(
+        r"(?:\(\s*((?:19|20)\d{2})\s*\)\s+(\d{1,3})|((?:19|20)\d{2})\s+\(\s*(\d{1,3})\s*\))"
+        r"\s+Bom\.?\s*C\.?\s*R\.?\s+(\d+)\b",
+        re.IGNORECASE,
+    )),
+    # (YYYY) N MLJ NNN or YYYY (N) MLJ NNN
+    ("mlj", re.compile(
+        r"(?:\(\s*((?:19|20)\d{2})\s*\)\s+(\d{1,3})|((?:19|20)\d{2})\s+\(\s*(\d{1,3})\s*\))"
+        r"\s+M\.?\s*L\.?\s*J\.?\s+(\d+)\b",
+        re.IGNORECASE,
+    )),
+    # YYYY (N) KLT NNN or (YYYY) N KLT NNN
+    ("klt", re.compile(
+        r"(?:((?:19|20)\d{2})\s+\(\s*(\d{1,3})\s*\)|\(\s*((?:19|20)\d{2})\s*\)\s+(\d{1,3}))"
+        r"\s+K\.?\s*L\.?\s*T\.?\s+(\d+)\b",
+        re.IGNORECASE,
+    )),
+    # [YYYY] NNN ITR NNN or (YYYY) NNN ITR NNN
+    ("itr", re.compile(
+        r"(?:\[\s*((?:19|20)\d{2})\s*\]|\(\s*((?:19|20)\d{2})\s*\))"
+        r"\s+(\d{1,4})\s+I\.?\s*T\.?\s*R\.?\s+(\d+)\b",
+        re.IGNORECASE,
+    )),
+    # [YYYY] NNN Comp Cas NNN or (YYYY) NNN Comp Cas NNN
+    ("comp_cas", re.compile(
+        r"(?:\[\s*((?:19|20)\d{2})\s*\]|\(\s*((?:19|20)\d{2})\s*\))"
+        r"\s+(\d{1,4})\s+Comp\.?\s*Cas\.?\s+(\d+)\b",
         re.IGNORECASE,
     )),
 ]
@@ -114,43 +287,95 @@ def _format_text(reporter: str, year: str, vol: str | None, page: str) -> str:
     """Human-readable form for citation_text storage."""
     if reporter == "scc":
         return f"({year}) {vol} SCC {page}"
+    if reporter == "insc":
+        return f"{year} INSC {page}"
+    if reporter == "hc_neutral":
+        return f"{year}:{(vol or '').upper()}:{page}"
     if reporter == "air_sc":
         return f"AIR {year} SC {page}"
+    if reporter == "air_hc":
+        return f"AIR {year} {vol} {page}"
     if reporter == "scr":
         return f"({year}) {vol} SCR {page}"
     if reporter == "scc_online_sc":
         return f"{year} SCC OnLine SC {page}"
+    if reporter == "scc_online":
+        return f"{year} SCC OnLine {vol} {page}"
     if reporter == "crlj":
         return f"({year}) {vol} CrLJ {page}"
     if reporter == "scale":
         return f"{year} ({vol}) SCALE {page}"
     if reporter == "jt":
         return f"({year}) {vol} JT {page}"
+    if reporter == "dlt":
+        return f"({year}) {vol} DLT {page}"
+    if reporter == "bom_cr":
+        return f"({year}) {vol} Bom CR {page}"
+    if reporter == "mlj":
+        return f"({year}) {vol} MLJ {page}"
+    if reporter == "klt":
+        return f"{year} ({vol}) KLT {page}"
+    if reporter == "itr":
+        return f"[{year}] {vol} ITR {page}"
+    if reporter == "comp_cas":
+        return f"[{year}] {vol} Comp Cas {page}"
     return f"{year} {reporter} {page}"
 
 
-def extract_citations_from_text(text_body: str) -> list[tuple[str, str, str]]:
-    """Returns deduped list of (normalized_reference, citation_text, reporter)
-    for one document's full text."""
+def _canonical_forum_token(raw_token: str, mapping: dict[str, str]) -> str | None:
+    compact = re.sub(r"[\s.]+", "", raw_token).lower()
+    return mapping.get(compact)
+
+
+def _extract_citations_with_raw(
+    text_body: str,
+) -> list[tuple[str, str, str, str]]:
+    """Return deduped ``(normalized_reference, citation_text, reporter, raw_match)``."""
     if not text_body:
         return []
     seen: set[str] = set()
-    out: list[tuple[str, str, str]] = []
-    for reporter, pat in _CITATION_PATTERNS:
+    out: list[tuple[str, str, str, str]] = []
+    for pat_name, pat in _CITATION_PATTERNS:
         for m in pat.finditer(text_body):
             groups = m.groups()
-            if reporter in ("air_sc", "scc_online_sc"):
-                # year, page (no volume)
+            reporter = pat_name
+            vol: str | None = None
+
+            if pat_name in ("air_sc", "scc_online_sc", "insc"):
                 year, page = groups[0], groups[1]
-                vol = None
+            elif pat_name == "hc_neutral":
+                year, raw_code, page = groups[0], groups[1], groups[2]
+                vol = raw_code.strip().upper()
+            elif pat_name == "air_hc":
+                year, raw_court, page = groups[0], groups[1], groups[2]
+                canon = _canonical_forum_token(raw_court, _AIR_HC_CANONICAL)
+                if canon is None:
+                    continue
+                vol = canon
+            elif pat_name == "scc_online":
+                year, raw_forum, page = groups[0], groups[1], groups[2]
+                canon = _canonical_forum_token(raw_forum, _SCC_ONLINE_FORUM_CANONICAL)
+                if canon is None:
+                    continue
+                vol = canon
+            elif pat_name == "dlt_vol_first":
+                reporter = "dlt"
+                vol, year, page = groups[0], groups[1], groups[2]
+            elif pat_name in ("dlt", "bom_cr", "mlj", "klt"):
+                year = groups[0] or groups[2]
+                vol = groups[1] or groups[3]
+                page = groups[4]
+            elif pat_name in ("itr", "comp_cas"):
+                year = groups[0] or groups[1]
+                vol = groups[2]
+                page = groups[3]
             else:
-                # year, volume, page
                 year, vol, page = groups[0], groups[1], groups[2]
-            # Sanity bounds: year in plausible range, page > 0.
+
             try:
                 yi = int(year)
                 pi = int(page)
-            except ValueError:
+            except (TypeError, ValueError):
                 continue
             if yi < 1860 or yi > 2030:
                 continue
@@ -160,8 +385,17 @@ def extract_citations_from_text(text_body: str) -> list[tuple[str, str, str]]:
             if norm in seen:
                 continue
             seen.add(norm)
-            out.append((norm, _format_text(reporter, year, vol, page), reporter))
+            out.append((norm, _format_text(reporter, year, vol, page), reporter, m.group(0)))
     return out
+
+
+def extract_citations_from_text(text_body: str) -> list[tuple[str, str, str]]:
+    """Returns deduped list of (normalized_reference, citation_text, reporter)
+    for one document's full text."""
+    return [
+        (norm, ctext, reporter)
+        for norm, ctext, reporter, _ in _extract_citations_with_raw(text_body)
+    ]
 
 
 def _resolve_against_corpus(
@@ -209,32 +443,122 @@ def extract_for_one_document(
     Returns (n_extracted, n_resolved, reporter_counter). Idempotent on
     the (source_authority_document_id, normalized_reference) unique
     constraint via pre-flight existence check (portable across
-    SQLite + Postgres).
+    SQLite + Postgres). Re-extraction enriches ``paragraph_ref`` and
+    ``proposition_text`` and upgrades ``neutral`` rows when a judicial
+    cue fires, while NEVER overwriting an existing non-neutral treatment
+    with ``neutral``.
     """
-    cites = extract_citations_from_text(document_text)
+    cites = _extract_citations_with_raw(document_text)
     if not cites:
         return (0, 0, Counter())
 
-    # Pre-load existing normalized_references for this source so we
-    # don't re-insert.
-    existing = set(
-        row[0]
+    existing_rows = {
+        row[0]: {
+            "id": row[1],
+            "treatment": row[2],
+            "paragraph_ref": row[3],
+            "proposition_text": row[4],
+            "cited_id": row[5],
+        }
         for row in session.execute(
             text(
-                "SELECT normalized_reference FROM authority_citations "
+                "SELECT normalized_reference, id, treatment, "
+                "       paragraph_ref, proposition_text, "
+                "       cited_authority_document_id "
+                "FROM authority_citations "
                 "WHERE source_authority_document_id = :s"
             ),
             {"s": doc_id},
         ).fetchall()
-    )
+    }
 
+    doc_lower = document_text.lower()
+    neutral_val = AuthorityCitationTreatment.NEUTRAL.value
     n_resolved = 0
     n_inserted = 0
     by_reporter: Counter = Counter()
-    for norm, ctext, reporter in cites:
+    for norm, ctext, reporter, raw_match in cites:
         by_reporter[reporter] += 1
-        if norm in existing:
+        lookup_ctext = ctext if ctext.lower() in doc_lower else raw_match
+        treatment_result = classify_citation_treatment(document_text, lookup_ctext)
+        treatment_value = treatment_result.treatment.value
+        treatment_evidence = treatment_result.evidence_text
+        treatment_confidence = (
+            float(treatment_result.confidence)
+            if treatment_result.treatment != AuthorityCitationTreatment.NEUTRAL
+            else None
+        )
+        paragraph_ref = (
+            treatment_result.paragraph_ref[:64]
+            if treatment_result.paragraph_ref
+            else None
+        )
+        proposition_text = treatment_result.proposition_text
+
+        if norm in existing_rows:
+            ex = existing_rows[norm]
+            ex_treatment = (ex["treatment"] or neutral_val).strip().lower()
+            cited_id = ex["cited_id"]
+            newly_resolved = False
+            if cited_id is None:
+                resolved = _resolve_against_corpus(session, norm, ctext)
+                if resolved and resolved != doc_id:
+                    cited_id = resolved
+                    newly_resolved = True
+
+            upgrade_treatment = (
+                ex_treatment == neutral_val and treatment_value != neutral_val
+            )
+            needs_meta_backfill = (
+                (ex["paragraph_ref"] is None and paragraph_ref is not None)
+                or (ex["proposition_text"] is None and proposition_text is not None)
+                or newly_resolved
+            )
+            if upgrade_treatment:
+                session.execute(
+                    text(
+                        "UPDATE authority_citations "
+                        "SET treatment = :treatment, "
+                        "    treatment_evidence_text = :evidence, "
+                        "    treatment_confidence = :confidence, "
+                        "    treatment_classified_at = CURRENT_TIMESTAMP, "
+                        "    paragraph_ref = COALESCE(:para_ref, paragraph_ref), "
+                        "    proposition_text = COALESCE(:prop_text, proposition_text), "
+                        "    cited_authority_document_id = "
+                        "COALESCE(cited_authority_document_id, :cited) "
+                        "WHERE id = :id"
+                    ),
+                    {
+                        "id": ex["id"],
+                        "treatment": treatment_value,
+                        "evidence": treatment_evidence,
+                        "confidence": treatment_confidence,
+                        "para_ref": paragraph_ref,
+                        "prop_text": proposition_text,
+                        "cited": cited_id,
+                    },
+                )
+            elif needs_meta_backfill:
+                session.execute(
+                    text(
+                        "UPDATE authority_citations "
+                        "SET paragraph_ref = COALESCE(paragraph_ref, :para_ref), "
+                        "    proposition_text = COALESCE(proposition_text, :prop_text), "
+                        "    cited_authority_document_id = "
+                        "COALESCE(cited_authority_document_id, :cited) "
+                        "WHERE id = :id"
+                    ),
+                    {
+                        "id": ex["id"],
+                        "para_ref": paragraph_ref,
+                        "prop_text": proposition_text,
+                        "cited": cited_id,
+                    },
+                )
+            if newly_resolved:
+                n_resolved += 1
             continue
+
         cited_id = _resolve_against_corpus(session, norm, ctext)
         if cited_id == doc_id:
             # A document citing itself is almost always a parser
@@ -242,19 +566,6 @@ def extract_for_one_document(
             continue
         if cited_id:
             n_resolved += 1
-        # PG-006: classify the citing case's treatment of this
-        # authority while we still have the surrounding text loaded.
-        # Heuristic-only — zero LLM cost, neutral fallback when no cue
-        # verb fires.
-        treatment_result = classify_citation_treatment(document_text, ctext)
-        treatment_value = treatment_result.treatment.value
-        treatment_evidence = treatment_result.evidence_text
-        treatment_confidence = (
-            float(treatment_result.confidence)
-            if treatment_result.treatment
-            != AuthorityCitationTreatment.NEUTRAL
-            else None
-        )
         try:
             session.execute(
                 text(
@@ -263,9 +574,11 @@ def extract_for_one_document(
                     " cited_authority_document_id, citation_text, "
                     " normalized_reference, treatment, "
                     " treatment_evidence_text, treatment_confidence, "
+                    " paragraph_ref, proposition_text, "
                     " treatment_classified_at, created_at) "
                     "VALUES (:id, :src, :cited, :ctext, :norm, "
                     " :treatment, :evidence, :confidence, "
+                    " :para_ref, :prop_text, "
                     " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
                 ),
                 {
@@ -277,6 +590,8 @@ def extract_for_one_document(
                     "treatment": treatment_value,
                     "evidence": treatment_evidence,
                     "confidence": treatment_confidence,
+                    "para_ref": paragraph_ref,
+                    "prop_text": proposition_text,
                 },
             )
             n_inserted += 1

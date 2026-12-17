@@ -900,6 +900,7 @@
       "source_licence_limits": "Provider training, retention, residency, deletion, and permitted-use settings require approved provider and tenant policy before content transmission.",
       "implementation_refs": [
         "apps/api/src/caseops_api/services/llm.py",
+        "apps/api/src/caseops_api/services/tenant_ai_policy.py",
         "apps/api/src/caseops_api/scripts/extract_authority_metadata.py",
         "apps/api/src/caseops_api/scripts/enrich_statute_sections.py",
         "apps/api/src/caseops_api/services/embeddings.py",

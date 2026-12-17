@@ -1,9 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const request = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api/client", () => ({ apiRequest: request }));
+vi.mock("@/lib/api/client", async (load) => ({
+  ...(await load<typeof import("@/lib/api/client")>()),
+  apiRequest: request,
+}));
 
-import { listAssistantTurns, openAssistantCitation, safeAssistantCitationHref } from "@/lib/api/workspace-assistant";
+import {
+  askWorkspaceAssistant,
+  citationProvenanceBadge,
+  extractAssistantAttachment,
+  listAssistantTurns,
+  openAssistantCitation,
+  safeAssistantCitationHref,
+  streamWorkspaceAssistant,
+} from "@/lib/api/workspace-assistant";
 import { ApiError } from "@/lib/api/config";
 
 describe("assistant history and citation contracts", () => {
@@ -71,7 +82,10 @@ describe("assistant history and citation contracts", () => {
     "/app/matters/12345678-1234-1234-1234-123456789abc/hearings",
     "/app/matters/12345678-1234-1234-1234-123456789abc/tasks",
     "/app/matters/12345678-1234-1234-1234-123456789abc/documents",
+    "/app/matters/12345678-1234-1234-1234-123456789abc/documents?attachment=att-99&page=4",
     "/app/matters/12345678-1234-1234-1234-123456789abc/statutes",
+    "/app/statutes/statute-negotiable-instruments-act-1881",
+    "/app/research/authorities/12345678-1234-1234-1234-123456789abc",
     // BUG-003 (2 Dec 2026): every Matter tab a module source cites.
     ...["timeline", "notices", "drafts", "recommendations", "strategy", "predictive-intelligence",
       "litigation-intelligence", "knowledge-graph", "communications", "billing", "audit"]
@@ -130,4 +144,129 @@ describe("assistant history and citation contracts", () => {
       expect(request).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("maps source types to human-readable provenance badges without snake_case", () => {
+    expect(citationProvenanceBadge("matter")).toBe("Workspace");
+    expect(citationProvenanceBadge("matter_document")).toBe("Workspace");
+    expect(citationProvenanceBadge("authority_document")).toBe("Judgment");
+    expect(citationProvenanceBadge("statute_section")).toBe("Statute");
+    expect(citationProvenanceBadge("ephemeral_attachment")).toBe("Uploaded File");
+  });
+
+  it("sends hybrid public-law and ephemeral attachment payloads on askWorkspaceAssistant", async () => {
+    const response = { session: {}, user_turn: {}, assistant_turn: {} };
+    request.mockResolvedValue(response);
+    await askWorkspaceAssistant("session-1", 3, "How does Section 138 apply?", {
+      include_public_law: true,
+      ephemeral_attachments: [{ filename: "notice.txt", content_text: "Demand notice dated 01-04-2026." }],
+    });
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      "/api/workspace-assistant/sessions/session-1/ask",
+      {
+        method: "POST",
+        body: {
+          expected_version: 3,
+          question: "How does Section 138 apply?",
+          include_public_law: true,
+          ephemeral_attachments: [{ filename: "notice.txt", content_text: "Demand notice dated 01-04-2026." }],
+        },
+        timeoutMs: 75_000,
+      },
+    );
+  });
+
+  it("posts multipart FormData to extractAssistantAttachment", async () => {
+    const extracted = {
+      filename: "agreement.pdf",
+      char_count: 142,
+      page_count: 3,
+      content_text: "[Page 1]\nClause 1",
+    };
+    request.mockResolvedValue(extracted);
+    const file = new File(["%PDF-1.4"], "agreement.pdf", { type: "application/pdf" });
+    expect(await extractAssistantAttachment(file)).toBe(extracted);
+    expect(request).toHaveBeenCalledTimes(1);
+    const [url, init] = request.mock.calls[0] as [string, { method: string; body: FormData; timeoutMs: number }];
+    expect(url).toBe("/api/workspace-assistant/extract-attachment");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(init.body.get("file")).toBe(file);
+  });
+
+  it("parses SSE status, delta, turn, and result frames in streamWorkspaceAssistant", async () => {
+    const encoder = new TextEncoder();
+    const assistantTurn = {
+      id: "turn-2",
+      sequence: 2,
+      role: "assistant" as const,
+      status: "completed" as const,
+      render_status: "visible" as const,
+      content: "[Workspace Record] Dishonoured cheque.",
+      citations: [],
+      model: null,
+      suggested_searches: [],
+      proposed_actions: [],
+      created_at: "2026-12-17T00:00:00Z",
+    };
+    const askResult = {
+      session: {
+        id: "session-1",
+        title: "Hybrid session",
+        status: "active" as const,
+        version: 2,
+        policy_version: 1,
+        scope_state: "current" as const,
+        scopes: [],
+        retention_expires_at: "2027-01-17T00:00:00Z",
+        archived_at: null,
+        created_at: "2026-12-17T00:00:00Z",
+        updated_at: "2026-12-17T00:00:00Z",
+      },
+      user_turn: { ...assistantTurn, id: "turn-1", sequence: 1, role: "user" as const, content: "Explain Section 138" },
+      assistant_turn: assistantTurn,
+    };
+    const frames = [
+      `event: status\ndata: ${JSON.stringify({ phase: "workspace_retrieval", message: "Verifying workspace permissions & retrieving records" })}\n\n`,
+      `event: status\ndata: ${JSON.stringify({ phase: "public_law_retrieval", message: "Searching verified judgments & statutes" })}\n\n`,
+      `event: delta\ndata: ${JSON.stringify({ text: "[Workspace Record] " })}\n\n`,
+      `event: delta\ndata: ${JSON.stringify({ text: "Dishonoured cheque." })}\n\n`,
+      `event: turn\ndata: ${JSON.stringify(assistantTurn)}\n\n`,
+      `event: result\ndata: ${JSON.stringify(askResult)}\n\n`,
+    ];
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const frame of frames) {
+          controller.enqueue(encoder.encode(frame));
+        }
+        controller.close();
+      },
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
+
+    const statuses: string[] = [];
+    const deltas: string[] = [];
+    const turns: unknown[] = [];
+    try {
+      const result = await streamWorkspaceAssistant("session-1", 1, "Explain Section 138", {
+        include_public_law: true,
+        onStatus: (s) => statuses.push(s.message),
+        onDelta: (d) => deltas.push(d),
+        onTurn: (t) => turns.push(t),
+      });
+      expect(result).toEqual(askResult);
+      expect(statuses).toEqual([
+        "Verifying workspace permissions & retrieving records",
+        "Searching verified judgments & statutes",
+      ]);
+      expect(deltas.join("")).toBe("[Workspace Record] Dishonoured cheque.");
+      expect(turns).toEqual([assistantTurn]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });

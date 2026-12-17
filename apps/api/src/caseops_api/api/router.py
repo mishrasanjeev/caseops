@@ -10,6 +10,7 @@ from caseops_api.api.routes import (
     authorities,
     billing,
     bootstrap,
+    brief_analysis,
     bulk_imports,
     calendar,
     case_tracking,
@@ -236,6 +237,11 @@ def register_api_routes(application: FastAPI) -> None:
         research_answers.router,
         prefix="/api/research",
         tags=["research-answers"],
+    )
+    application.include_router(
+        brief_analysis.router,
+        prefix="/api/research/brief-analysis",
+        tags=["brief-analysis"],
     )
     application.include_router(conflicts.router, prefix="/api", tags=["conflicts"])
     application.include_router(admin.router, prefix="/api/admin", tags=["admin"])

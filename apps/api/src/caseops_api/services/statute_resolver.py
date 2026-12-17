@@ -440,6 +440,7 @@ class ParsedActSectionQuery:
     provision_kind: str | None  # "section" | "article" | "order" | "rule" | None
     provision_number: str | None  # base number e.g. "302", "21", "138", "13B"
     canonical_provision: str | None  # e.g. "Section 302", "Article 21"
+    dual_era_counterparts: tuple[tuple[str, str], ...] = ()
 
 
 def act_matches_statute_id(text: str | None, statute_id: str) -> bool:
@@ -478,6 +479,7 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
     provision_kind: str | None = None
     provision_number: str | None = None
     canonical_provision: str | None = None
+    raw_section_token: str | None = None
 
     article_match = _ARTICLE_RE.search(without_year)
     if article_match and statute_id in (None, "constitution-india"):
@@ -489,12 +491,13 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
         for pattern in (_SECTION_RE, _SECTION_SYMBOL_RE):
             sec_match = pattern.search(without_year)
             if sec_match:
-                base_match = _BASE_SECTION_RE.match(sec_match.group(1).strip())
+                raw_section_token = sec_match.group(1).strip()
+                base_match = _BASE_SECTION_RE.match(raw_section_token)
                 provision_kind = "section"
                 provision_number = (
                     base_match.group(0).upper()
                     if base_match
-                    else sec_match.group(1).strip().upper()
+                    else raw_section_token.upper()
                 )
                 canonical_provision = f"Section {provision_number}"
                 break
@@ -522,6 +525,7 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
                 if not _YEAR_LIKE_RE.match(num):
                     provision_kind = "section"
                     provision_number = num.upper()
+                    raw_section_token = provision_number
                     canonical_provision = f"Section {provision_number}"
                     break
 
@@ -534,6 +538,18 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
         if token and token not in aliases:
             aliases.append(token)
 
+    counterparts: tuple[tuple[str, str], ...] = ()
+    if (
+        statute_id is not None
+        and provision_kind == "section"
+        and (raw_section_token or provision_number)
+    ):
+        lookup_sec = raw_section_token or provision_number or ""
+        expanded = expand_dual_era_statute_references(statute_id, lookup_sec)
+        counterparts = tuple(
+            pair for pair in expanded[1:] if pair[0] != statute_id
+        )
+
     return ParsedActSectionQuery(
         raw_query=raw,
         statute_id=statute_id,
@@ -541,6 +557,7 @@ def parse_act_section_query(query: str) -> ParsedActSectionQuery:
         provision_kind=provision_kind,
         provision_number=provision_number,
         canonical_provision=canonical_provision,
+        dual_era_counterparts=counterparts,
     )
 
 
@@ -624,23 +641,105 @@ def parse_section_string(text: str) -> tuple[str, str] | None:
     return None
 
 
-# "Sections 138 and 141", "Sections 9, 34 and 37": further numbers after the first.
-_SECTION_LIST_TAIL_RE = re.compile(
-    r"\s*(,|\band\b|&|\bor\b|/)\s*(?:Sections?\s*|Secs?\.?\s*|Ss?\.\s*)?"
-    r"([0-9]+[A-Za-z]*(?:\([0-9a-z]+\))*)",
-    re.IGNORECASE,
+_SECTION_TAIL_MARKERS = (
+    "sections",
+    "section",
+    "secs.",
+    "secs",
+    "sec.",
+    "sec",
+    "ss.",
+    "s.",
 )
-# An Article list continues only with numbers or "Article"; "Article 21 and
-# Section 482" is two provisions, not Article 482.
-_ARTICLE_LIST_TAIL_RE = re.compile(
-    r"\s*(,|\band\b|&|\bor\b|/)\s*(?:Articles?\s*|Arts?\.\s*)?([0-9]+[A-Za-z]*)\b",
-    re.IGNORECASE,
+_ARTICLE_TAIL_MARKERS = (
+    "articles",
+    "article",
+    "arts.",
+    "art.",
 )
 _PLURAL_MARKER_RE = re.compile(r"^(?:Sections|Ss\.|Articles)", re.IGNORECASE)
 _BASE_SECTION_RE = re.compile(r"[0-9]+[A-Za-z]?")
 # An Act this far after a section marker still names that section's Act
 # ("Section 138 of the Negotiable Instruments Act, 1881").
 _FOLLOWING_ACT_WINDOW = 80
+
+
+def _is_word_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _match_list_tail(
+    text: str, position: int, prefix: str
+) -> tuple[str, str, int] | None:
+    """Linear-time O(N) tail matcher for 'Sections 138 and 141' / 'Articles 14, 19 and 21'."""
+    n = len(text)
+    idx = position
+    while idx < n and text[idx].isspace():
+        idx += 1
+    if idx >= n:
+        return None
+
+    connector = ""
+    if text[idx] in ",&/":
+        connector = text[idx]
+        idx += 1
+    elif (
+        text[idx : idx + 3].lower() == "and"
+        and (idx == 0 or not _is_word_char(text[idx - 1]))
+        and (idx + 3 == n or not _is_word_char(text[idx + 3]))
+    ):
+        connector = text[idx : idx + 3]
+        idx += 3
+    elif (
+        text[idx : idx + 2].lower() == "or"
+        and (idx == 0 or not _is_word_char(text[idx - 1]))
+        and (idx + 2 == n or not _is_word_char(text[idx + 2]))
+    ):
+        connector = text[idx : idx + 2]
+        idx += 2
+    else:
+        return None
+
+    while idx < n and text[idx].isspace():
+        idx += 1
+    if idx >= n:
+        return None
+
+    markers = _ARTICLE_TAIL_MARKERS if prefix == "Article" else _SECTION_TAIL_MARKERS
+    for marker in markers:
+        m_len = len(marker)
+        if text[idx : idx + m_len].lower() == marker:
+            after_m = idx + m_len
+            while after_m < n and text[after_m].isspace():
+                after_m += 1
+            if after_m < n and text[after_m].isascii() and text[after_m].isdigit():
+                idx = after_m
+                break
+
+    if idx >= n or not (text[idx].isascii() and text[idx].isdigit()):
+        return None
+
+    num_start = idx
+    while idx < n and text[idx].isascii() and text[idx].isdigit():
+        idx += 1
+    while idx < n and text[idx].isascii() and text[idx].isalpha():
+        idx += 1
+
+    if prefix == "Article":
+        if idx < n and _is_word_char(text[idx]):
+            return None
+        return connector, text[num_start:idx], idx
+
+    while idx < n and text[idx] == "(":
+        p_idx = idx + 1
+        while p_idx < n and text[p_idx].isascii() and text[p_idx].isalnum():
+            p_idx += 1
+        if p_idx > idx + 1 and p_idx < n and text[p_idx] == ")":
+            idx = p_idx + 1
+        else:
+            break
+
+    return connector, text[num_start:idx], idx
 
 
 def base_section(number: str) -> str:
@@ -676,24 +775,23 @@ def _list_numbers(text: str, match: re.Match[str], prefix: str) -> tuple[list[st
     Section 138, 15 days after the notice ...").
     """
     plural = bool(_PLURAL_MARKER_RE.match(match.group(0)))
-    tails: list[re.Match[str]] = []
+    tails: list[tuple[str, str, int]] = []
     position = match.end()
-    tail_re = _ARTICLE_LIST_TAIL_RE if prefix == "Article" else _SECTION_LIST_TAIL_RE
-    while tail := tail_re.match(text, position):
+    while (tail := _match_list_tail(text, position, prefix)) is not None:
         tails.append(tail)
-        position = tail.end()
-    closes_with_and = any(tail.group(1) not in {",", "/"} for tail in tails)
+        position = tail[2]
+    closes_with_and = any(tail[0] not in {",", "/"} for tail in tails)
     if not plural and not closes_with_and:
         # "Article 14, 19 and 21" is a list; "Section 138, 15 days ..." is not.
         # A slash always is: "u/s 406/420 IPC", "Section 302/34 IPC".
-        kept: list[re.Match[str]] = []
+        kept: list[tuple[str, str, int]] = []
         for tail in tails:
-            if tail.group(1) == ",":
+            if tail[0] == ",":
                 break
             kept.append(tail)
         tails = kept
-    numbers = [f"{prefix} {match.group(1)}"] + [f"{prefix} {tail.group(2)}" for tail in tails]
-    position = tails[-1].end() if tails else match.end()
+    numbers = [f"{prefix} {match.group(1)}"] + [f"{prefix} {tail[1]}" for tail in tails]
+    position = tails[-1][2] if tails else match.end()
     if prefix == "Section":
         numbers = [base_section(number) for number in numbers]
     return numbers, position
@@ -788,7 +886,52 @@ def bare_section_numbers(text: str) -> list[str]:
     return _resolve_references(text)[1]
 
 
-def parse_section_references(text: str) -> list[tuple[str, str]]:
+def expand_dual_era_statute_references(
+    statute_id: str,
+    section_number: str,
+) -> list[tuple[str, str]]:
+    """Expand a criminal-code ``(statute_id, section_number)`` across IPC/BNS, CrPC/BNSS, IEA/BSA.
+
+    Returns a deduplicated list beginning with the canonical input reference
+    ``(statute_id, 'Section <num>')`` (or ``'Article <num>'`` for Constitution),
+    followed by any counterpart old/new criminal-code pairs. Non-criminal Acts
+    return a single-element list containing only the input reference so exact
+    section-boundary filters for unrelated statutes remain untouched.
+    """
+    from caseops_api.services.statute_crosswalk import (
+        format_canonical_section,
+        get_counterpart_pairs,
+        normalize_crosswalk_section_key,
+    )
+
+    cleaned_sid = (statute_id or "").strip()
+    cleaned_sec = " ".join((section_number or "").split()).strip()
+    if not cleaned_sid or not cleaned_sec:
+        return []
+
+    if cleaned_sid == "constitution-india" or cleaned_sec.lower().startswith("article "):
+        art_num = re.sub(
+            r"^(?:Articles?|Arts?\.?)\s*", "", cleaned_sec, flags=re.IGNORECASE
+        ).strip()
+        canonical_self = f"Article {art_num.upper()}" if art_num else cleaned_sec
+        return [(cleaned_sid, canonical_self)]
+
+    norm_key = normalize_crosswalk_section_key(cleaned_sec)
+    if not norm_key:
+        return []
+    canonical_self = format_canonical_section(norm_key)
+    out: list[tuple[str, str]] = [(cleaned_sid, canonical_self)]
+    for counterpart in get_counterpart_pairs(cleaned_sid, norm_key, include_base_fallback=True):
+        if counterpart not in out:
+            out.append(counterpart)
+    return out
+
+
+def parse_section_references(
+    text: str,
+    *,
+    include_dual_era: bool = False,
+) -> list[tuple[str, str]]:
     """Every (statute_id, base section) a free-text question names with its Act, in order.
 
     The longest-token rule ``parse_section_string`` uses for a single citation
@@ -796,10 +939,22 @@ def parse_section_references(text: str) -> list[tuple[str, str]]:
     Evidence Act s.138. Lists keep every number ("Sections 138 and 141"),
     sub-sections reduce to their section, rupee amounts are never sections,
     and a section with no Act of its own is left to ``bare_section_numbers``.
+
+    When ``include_dual_era=True``, IPC/BNS, CrPC/BNSS, and IEA/BSA references
+    are expanded with their counterpart old/new provisions while preserving
+    exact section boundaries.
     """
     if not text or not isinstance(text, str):
         return []
-    return _resolve_references(text)[0]
+    refs = _resolve_references(text)[0]
+    if not include_dual_era or not refs:
+        return refs
+    expanded: list[tuple[str, str]] = []
+    for sid, sec in refs:
+        for pair in expand_dual_era_statute_references(sid, sec):
+            if pair not in expanded:
+                expanded.append(pair)
+    return expanded
 
 
 def parse_section_strings(items: Iterable[str]) -> list[tuple[str, str]]:

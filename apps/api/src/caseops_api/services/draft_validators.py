@@ -23,8 +23,17 @@ target the three failure modes observed on the bail-application probe
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
+
+from caseops_api.services.quote_verifier import (
+    QuoteSource,
+    check_citation_polarity_alignment,
+    coerce_quote_sources,
+    normalize_for_quote_match,
+    verify_quotes_against_sources,
+)
 
 Severity = str  # "info" | "warning" | "blocker"
 
@@ -321,11 +330,137 @@ _PROCEDURAL_ONLY_TEMPLATES: frozenset[str] = frozenset({
 })
 
 
+def _collect_fact_strings(value: Any, acc: list[str]) -> None:
+    if value is None:
+        return
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped:
+            acc.append(stripped)
+        return
+    if isinstance(value, Mapping):
+        for v in value.values():
+            _collect_fact_strings(v, acc)
+        return
+    if isinstance(value, Iterable):
+        for item in value:
+            _collect_fact_strings(item, acc)
+
+
+def _extract_manifest_sources(
+    sources: Any = None, manifest: Any = None
+) -> list[QuoteSource]:
+    raw_items: list[Any] = []
+    for candidate in (sources, manifest):
+        if candidate is None:
+            continue
+        if isinstance(candidate, str):
+            raw_items.append(candidate)
+        elif isinstance(candidate, Mapping):
+            nested_found = False
+            for key in ("sources", "authorities", "retrieved_authorities", "documents"):
+                nested = candidate.get(key)
+                if isinstance(nested, Sequence) and not isinstance(nested, (str, bytes)):
+                    raw_items.extend(nested)
+                    nested_found = True
+            if not nested_found:
+                # Could be either a single source dict or `{citation_id: text_or_dict}` map.
+                if any(
+                    k in candidate
+                    for k in ("full_text", "text", "snippet", "summary", "excerpt", "passage")
+                ):
+                    raw_items.append(candidate)
+                else:
+                    for cite_key, entry in candidate.items():
+                        if cite_key in {"facts", "client_facts"}:
+                            continue
+                        if isinstance(entry, str):
+                            raw_items.append({"identifier": str(cite_key), "full_text": entry})
+                        elif isinstance(entry, Mapping):
+                            merged = {"identifier": str(cite_key), **entry}
+                            raw_items.append(merged)
+        elif isinstance(candidate, Sequence):
+            raw_items.extend(candidate)
+        else:
+            raw_items.append(candidate)
+    return coerce_quote_sources(raw_items)
+
+
+def check_quote_and_polarity_grounding(
+    body: str,
+    *,
+    sources: Any = None,
+    manifest: Any = None,
+    facts: Any = None,
+    min_quote_chars: int = 25,
+) -> list[DraftFinding]:
+    """Verify verbatim/ellipsis quotes (>= 25 chars) and citation polarity alignment.
+
+    Runs only when supplied source objects/manifests carry substantial text
+    (at least 25 normalized characters) so stub-only metadata rows never
+    false-flag legitimate quotes. Excludes quotes grounded in user-supplied
+    ``facts`` (such as a client's demand notice or contract clause).
+    """
+    coerced_sources = _extract_manifest_sources(sources=sources, manifest=manifest)
+    if not coerced_sources:
+        return []
+
+    has_substantial_source_text = any(
+        len(normalize_for_quote_match(p)) >= 25
+        for src in coerced_sources
+        for p in src.passages()
+    )
+    if not has_substantial_source_text:
+        return []
+
+    fact_strings: list[str] = []
+    _collect_fact_strings(facts, fact_strings)
+    if isinstance(manifest, Mapping):
+        _collect_fact_strings(manifest.get("facts"), fact_strings)
+        _collect_fact_strings(manifest.get("client_facts"), fact_strings)
+
+    findings: list[DraftFinding] = []
+    quote_report = verify_quotes_against_sources(
+        body,
+        coerced_sources,
+        exempt_texts=fact_strings,
+        min_chars=min_quote_chars,
+    )
+    for issue in quote_report.unverified_checks:
+        code = (
+            "citation.ellipsis_negation_omitted"
+            if issue.status == "ellipsis_negation_omitted"
+            else "citation.unverified_quote"
+        )
+        findings.append(
+            DraftFinding(
+                code=code,
+                severity="warning",
+                message=issue.message,
+            )
+        )
+
+    polarity = check_citation_polarity_alignment(body, coerced_sources)
+    for contradiction in polarity.contradictions:
+        findings.append(
+            DraftFinding(
+                code="citation.polarity_contradiction",
+                severity="warning",
+                message=contradiction.message,
+            )
+        )
+
+    return findings
+
+
 def run_validators(
     body: str,
-    citations: Iterable[str],
+    citations: Iterable[str] = (),
     *,
     template_type: str | None = None,
+    sources: Any = None,
+    manifest: Any = None,
+    facts: Any = None,
     allowed_citations: Iterable[str] | None = None,
 ) -> list[DraftFinding]:
     """Run the full validator suite over a generated draft.
@@ -350,6 +485,15 @@ def run_validators(
             if f.code != "citation.no_inline_anchors"
         ]
     findings.extend(citation_findings)
+    if sources is not None or manifest is not None:
+        findings.extend(
+            check_quote_and_polarity_grounding(
+                body,
+                sources=sources,
+                manifest=manifest,
+                facts=facts,
+            )
+        )
     if allowed_citations is not None:
         findings.extend(check_unverified_inline_citations(body, allowed_citations))
     if template_type:
@@ -368,6 +512,28 @@ def run_validators(
                 message=finding.message,
             ))
     return findings
+
+
+def validate_draft(
+    body: str,
+    citations: Iterable[str] = (),
+    *,
+    template_type: str | None = None,
+    sources: Any = None,
+    manifest: Any = None,
+    facts: Any = None,
+    allowed_citations: Iterable[str] | None = None,
+) -> list[DraftFinding]:
+    """Validate a generated legal draft against statutory, citation, quote, and polarity rules."""
+    return run_validators(
+        body,
+        citations,
+        template_type=template_type,
+        sources=sources,
+        manifest=manifest,
+        facts=facts,
+        allowed_citations=allowed_citations,
+    )
 
 
 def check_adverse_treatment(
@@ -418,7 +584,10 @@ __all__ = [
     "DraftFinding",
     "check_adverse_treatment",
     "check_citation_coverage",
+    "check_quote_and_polarity_grounding",
     "check_statute_confusion",
+    "check_unverified_inline_citations",
     "check_uuid_leakage",
     "run_validators",
+    "validate_draft",
 ]

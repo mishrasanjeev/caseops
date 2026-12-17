@@ -176,6 +176,8 @@ class TreatmentResult:
     treatment: AuthorityCitationTreatment
     confidence: float
     evidence_text: str | None
+    paragraph_ref: str | None = None
+    proposition_text: str | None = None
 
 
 # Cue patterns — ordered by treatment priority. The first matching tier
@@ -234,7 +236,7 @@ _QUESTIONED_CUES = re.compile(
 _DISTINGUISHED_CUES = re.compile(
     r"\b(distinguish(?:ed|es|ing)?|distinguishable|"
     r"facts\s+(?:are|of\s+the\s+present\s+case)\s+(?:are\s+)?different|"
-    r"not\s+applicable\s+to\s+the\s+facts|of\s+no\s+assistance|"
+    r"not\s+applicable\s+to\s+the\s+facts|not\s+applicable\b|of\s+no\s+assistance|"
     r"has\s+no\s+application)\b",
     re.IGNORECASE,
 )
@@ -268,9 +270,18 @@ _DISSENTED_CUES = re.compile(
 # --- GREEN (Positive treatment) ---
 _FOLLOWED_CUES = re.compile(
     r"\b(follow(?:ed|s|ing)?|"
-    r"relied\s+(?:up)?on|reaffirm(?:ed|s|ing)?|in\s+line\s+with|"
+    r"rel(?:y|ied|ies|ying)\s+(?:up)?on|reaffirm(?:ed|s|ing)?|in\s+line\s+with|"
     r"(?:we\s+)?(?:respectfully\s+)?agree(?:\s+with)?|"
-    r"appl(?:y|ied|ies|ying))\b",
+    r"appl(?:y|ied|ies|ying)|"
+    r"as\s+(?:rightly\s+)?held\s+in|"
+    r"ratio\s+(?:laid\s+down\s+|enunciated\s+)?(?:in|of)\b|"
+    r"principles?\s+laid\s+down\s+in|"
+    r"law\s+(?:laid\s+down|settled|declared)\s+in|"
+    r"squarely\s+covered\s+by|"
+    r"in\s+view\s+of\s+(?!the\s+(?:facts|circumstances|record|amendment|statute|"
+    r"submissions?|arguments?|contentions?|pleadings?|evidence)\b)|"
+    r"in\s+(?:the\s+)?light\s+of\s+(?!the\s+(?:facts|circumstances|record|amendment|"
+    r"statute|submissions?|arguments?|contentions?|pleadings?|evidence)\b))",
     re.IGNORECASE,
 )
 _AFFIRMED_CUES = re.compile(
@@ -302,6 +313,451 @@ _CITED_ONLY_CUES = re.compile(
     re.IGNORECASE,
 )
 
+_TIERS: tuple[tuple[AuthorityCitationTreatment, re.Pattern[str]], ...] = (
+    (AuthorityCitationTreatment.OVERRULED, _OVERRULED_CUES),
+    (AuthorityCitationTreatment.REVERSED, _REVERSED_CUES),
+    (AuthorityCitationTreatment.SUPERSEDED, _SUPERSEDED_CUES),
+    (AuthorityCitationTreatment.REVOKED, _REVOKED_CUES),
+    (AuthorityCitationTreatment.OBSOLETE, _OBSOLETE_CUES),
+    (AuthorityCitationTreatment.RESCINDED, _RESCINDED_CUES),
+    (AuthorityCitationTreatment.DOUBTED, _DOUBTED_CUES),
+    (AuthorityCitationTreatment.QUESTIONED, _QUESTIONED_CUES),
+    (AuthorityCitationTreatment.DISTINGUISHED, _DISTINGUISHED_CUES),
+    (AuthorityCitationTreatment.LIMITED, _LIMITED_CUES),
+    (AuthorityCitationTreatment.CRITICISED, _CRITICISED_CUES),
+    (AuthorityCitationTreatment.MODIFIED, _MODIFIED_CUES),
+    (AuthorityCitationTreatment.CORRECTED, _CORRECTED_CUES),
+    (AuthorityCitationTreatment.DISSENTED, _DISSENTED_CUES),
+    (AuthorityCitationTreatment.FOLLOWED, _FOLLOWED_CUES),
+    (AuthorityCitationTreatment.AFFIRMED, _AFFIRMED_CUES),
+    (AuthorityCitationTreatment.APPROVED, _APPROVED_CUES),
+    (AuthorityCitationTreatment.EXPLAINED, _EXPLAINED_CUES),
+    (AuthorityCitationTreatment.CONSIDERED, _CONSIDERED_CUES),
+    (AuthorityCitationTreatment.CITED_ONLY, _CITED_ONLY_CUES),
+)
+
+_ADVERSE_OR_CAUTION_TREATMENTS: frozenset[AuthorityCitationTreatment] = frozenset({
+    AuthorityCitationTreatment.OVERRULED,
+    AuthorityCitationTreatment.REVERSED,
+    AuthorityCitationTreatment.SUPERSEDED,
+    AuthorityCitationTreatment.REVOKED,
+    AuthorityCitationTreatment.OBSOLETE,
+    AuthorityCitationTreatment.RESCINDED,
+    AuthorityCitationTreatment.DOUBTED,
+    AuthorityCitationTreatment.QUESTIONED,
+    AuthorityCitationTreatment.DISTINGUISHED,
+    AuthorityCitationTreatment.LIMITED,
+    AuthorityCitationTreatment.CRITICISED,
+    AuthorityCitationTreatment.MODIFIED,
+    AuthorityCitationTreatment.CORRECTED,
+    AuthorityCitationTreatment.DISSENTED,
+})
+
+_LEGAL_ABBREV_RE = re.compile(
+    r"\b(?:v|vs|no|nos|s|ss|sec|art|cl|para|paras|p|pp|vol|supp|ors|anr|"
+    r"ltd|pvt|co|corp|inc|dr|mr|mrs|ms|shri|smt|hon|j|jj|cj|cji|"
+    r"scc|scr|air|crlj|dlt|mlj|klt|itr|cr|cas|bom|del|mad|cal|kar|ker|all)\.$",
+    re.IGNORECASE,
+)
+
+_POSITIVE_RELIANCE_PREFIX_RE = re.compile(
+    r"\b(?:follow(?:ed|s|ing)|rel(?:y|ied|ies|ying)\s+(?:up)?on|"
+    r"in\s+view\s+of|in\s+(?:the\s+)?light\s+of|"
+    r"ratio\s+(?:laid\s+down\s+|enunciated\s+)?(?:in|of)|"
+    r"as\s+(?:rightly\s+)?held\s+in|"
+    r"appl(?:y|ied|ies|ying)|"
+    r"principles?\s+laid\s+down\s+in|"
+    r"law\s+(?:laid\s+down|settled|declared)\s+in|"
+    r"in\s+line\s+with|in\s+terms\s+of|squarely\s+covered\s+by|"
+    r"governed\s+by|fortified\s+by)\b",
+    re.IGNORECASE,
+)
+
+_APPEAL_DISPOSITION_SUBJECT_RE = re.compile(
+    r"\bimpugned\b|"
+    r"\b(?:order|judgment|judgement|decree|award|decision|conviction|sentence)\s+"
+    r"(?:under\s+(?:appeal|challenge|revision)|appealed\s+against|assailed|dated)\b|"
+    r"\b(?:appeal|appeals|writ\s+petition|petition|revision|application|suit)s?\s+"
+    r"(?:is|are|stands?)\s+allowed\b|"
+    r",\s*(?:and\s+|consequently[,]?\s+|accordingly[,]?\s+|therefore[,]?\s+|"
+    r"hence[,]?\s+|resultantly[,]?\s+|whereby\s+)*(?:the\s+)?(?:impugned\s+)?"
+    r"(?:order|judgment|judgement|decree|award|conviction|sentence|proceedings?|"
+    r"fir|charge[-\s]?sheet|assessment|demand|penalty|direction|notice|notification)\b|"
+    r",\s*(?:and\s+)?we\s+(?:therefore\s+|accordingly\s+|hereby\s+)?"
+    r"(?:allow|set\s+aside|reverse|quash)\b",
+    re.IGNORECASE,
+)
+
+_ANAPHORIC_PRECEDENT_SUBJECT_RE = re.compile(
+    r"^\s*(?:however[,]?\s+|subsequently[,]?\s+|later[,]?\s+)?"
+    r"(?:(?:that|the\s+said|this|such)\s+"
+    r"(?:decision|judgment|judgement|ruling|view|order|holding|ratio|authority)\b|"
+    r"it\s+(?:was|is|stands?|stood|has\s+been|had\s+been)\b)",
+    re.IGNORECASE,
+)
+
+_PASSIVE_APPEAL_TARGET_BEFORE_CUE_RE = re.compile(
+    r"\b(?:impugned\s+(?:order|judgment|judgement|decree|award|decision|conviction|sentence)|"
+    r"(?:order|judgment|judgement|decree|award)\s+"
+    r"(?:under\s+(?:appeal|challenge|revision)|of\s+the\s+"
+    r"(?:high\s+court|trial\s+court|tribunal|learned\s+single\s+judge|"
+    r"single\s+judge|division\s+bench|appellate\s+court|magistrate|sessions?\s+judge))|"
+    r"(?:appeal|writ\s+petition|petition|revision)\s+(?:is|are|stands?)\s+allowed)"
+    r"[^.;]{0,80}\b(?:is|are|was|were|stands?|be)\s+(?:hereby\s+)?$",
+    re.IGNORECASE,
+)
+
+_COUNSEL_SUBMISSION_RE = re.compile(
+    r"\b(?:learned\s+)?(?:senior\s+)?(?:counsel|advocate|asg|"
+    r"additional\s+solicitor\s+general|solicitor\s+general|attorney\s+general|"
+    r"amicus(?:\s+curiae)?|public\s+prosecutor|standing\s+counsel)\b"
+    r"[^.;]{0,140}?\b(?:submitted|submits|argued|argues|contended|contends|"
+    r"urged|urges|canvassed|pleaded|asserted|sought\s+to\s+distinguish|"
+    r"attempted\s+to\s+distinguish|would\s+(?:submit|contend|argue|urge))\b|"
+    r"\b(?:submitted|submits|argued|argues|contended|contends|urged|urges|"
+    r"canvassed|pleaded)\s+(?:by|on\s+behalf\s+of)\s+(?:the\s+)?(?:learned\s+)?"
+    r"(?:senior\s+)?(?:counsel|advocate|appellant|petitioner|respondent|"
+    r"defendant|plaintiff|applicant|accused)s?\b|"
+    r"\b(?:the\s+)?(?:appellant|petitioner|respondent|defendant|plaintiff|applicant)s?'?\s+"
+    r"(?:learned\s+)?(?:counsel\s+)?(?:submitted|argued|contended|urged|"
+    r"contention|submission|argument)\b|"
+    r"\bon\s+behalf\s+of\s+the\s+(?:appellant|petitioner|respondent|defendant|"
+    r"plaintiff|applicant)s?[^.;]{0,90}?\bit\s+(?:was|is)\s+"
+    r"(?:vehemently\s+|strenuously\s+|further\s+)?(?:submitted|argued|contended|urged)\b|"
+    r"\bit\s+(?:was|is)\s+(?:vehemently\s+|strenuously\s+|further\s+)?"
+    r"(?:submitted|argued|contended|urged)\s+(?:by\s+[^.;]{1,70}?\s+)?that\b",
+    re.IGNORECASE,
+)
+
+_JUDICIAL_PIVOT_RE = re.compile(
+    r"\b(?:however[,]?\s+(?:we|this\s+court|the\s+court)|"
+    r"but\s+(?:we|this\s+court|in\s+our)|"
+    r"in\s+our\s+(?:considered\s+)?(?:view|opinion|judgment)|"
+    r"we\s+(?:find|hold|observe|are\s+of\s+the\s+(?:considered\s+)?view|"
+    r"are\s+unable\s+to\s+accept)|"
+    r"this\s+court\s+(?:finds|holds|is\s+of\s+the\s+view))\b",
+    re.IGNORECASE,
+)
+
+_JUDICIAL_ENDORSEMENT_RE = re.compile(
+    r"\b(?:we\s+(?:respectfully\s+|fully\s+|entirely\s+)?agree\b|"
+    r"(?:rightly|correctly|justly)\s+(?:submitted|argued|contended|urged|pointed\s+out)\b|"
+    r"(?:submission|contention|argument|plea)\s+(?:of\s+[^.;]{1,50}\s+)?"
+    r"(?:has\s+(?:force|merit|substance)|is\s+(?:well[-\s]?founded|meritorious)|"
+    r"merits?\s+acceptance|deserves?\s+(?:to\s+be\s+accepted|acceptance)|must\s+prevail)\b|"
+    r"we\s+find\s+(?:force|merit|substance)\s+in\s+(?:the|this)\s+"
+    r"(?:submission|contention|argument)\b|"
+    r"we\s+accept\s+(?:the|this)\s+(?:submission|contention|argument)\b)",
+    re.IGNORECASE,
+)
+
+_PARAGRAPH_MARKER_RE = re.compile(
+    r"(?:^|\n)\s*\[(\d{1,3})\]\s*(?=\S)|"
+    r"(?:^|\n)\s*(\d{1,3}(?:\.\d{1,2})?)\.\s+(?=[A-Z\"'(\[])|"
+    r"(?<!\bat\s)(?<!\bin\s)(?<!\bof\s)(?<!\bvide\s)(?<!\bsee\s)(?<!\bon\s)"
+    r"\bPara(?:graph)?\.?\s*(?:No\.?\s*)?(\d{1,4}[A-Za-z]?)\b(?:\s*[:.\-])?",
+    re.IGNORECASE,
+)
+
+
+def _is_sentence_period(text: str, dot_idx: int) -> bool:
+    """Return True when ``text[dot_idx]`` is a real sentence boundary, not an abbreviation."""
+    ch = text[dot_idx]
+    if ch in "!?":
+        return True
+    if ch != ".":
+        return False
+    # Decimal / date / section digits like 12.10.2023 or 14.1
+    if (
+        dot_idx > 0
+        and dot_idx + 1 < len(text)
+        and text[dot_idx - 1].isdigit()
+        and text[dot_idx + 1].isdigit()
+    ):
+        return False
+    # Dotted initials like S.C.C. or A.K. Sikri
+    if dot_idx >= 1 and text[dot_idx - 1].isalpha():
+        prev_start = dot_idx - 1
+        while prev_start > 0 and text[prev_start - 1].isalpha():
+            prev_start -= 1
+        word_with_dot = text[prev_start : dot_idx + 1]
+        if len(word_with_dot) == 2 and word_with_dot[0].isupper():
+            return False
+        if _LEGAL_ABBREV_RE.search(text[max(0, dot_idx - 12) : dot_idx + 1]):
+            return False
+    # Standalone paragraph number at start of line like "14. Following..."
+    line_start = text.rfind("\n", 0, dot_idx) + 1
+    prefix_on_line = text[line_start:dot_idx].strip()
+    if prefix_on_line.isdigit() and len(prefix_on_line) <= 3:
+        return False
+    next_idx = dot_idx + 1
+    if next_idx >= len(text):
+        return True
+    return text[next_idx].isspace()
+
+
+def _has_sentence_break(span: str) -> bool:
+    if "\n\n" in span or ";" in span:
+        return True
+    for i, ch in enumerate(span):
+        if ch in ".!?" and _is_sentence_period(span, i):
+            return True
+    return False
+
+
+def _sentence_bounds(text: str, start_pos: int, end_pos: int) -> tuple[int, int]:
+    """Find clean sentence bounds around ``[start_pos, end_pos]``."""
+    s_start = 0
+    i = start_pos - 1
+    while i >= 0:
+        if text[i] == "\n" and i > 0 and text[i - 1] == "\n":
+            s_start = i + 1
+            break
+        if text[i] in ".!?" and _is_sentence_period(text, i):
+            s_start = i + 1
+            break
+        i -= 1
+
+    s_end = len(text)
+    j = end_pos
+    while j < len(text):
+        if text[j] == "\n" and j + 1 < len(text) and text[j + 1] == "\n":
+            s_end = j
+            break
+        if text[j] in ".!?" and _is_sentence_period(text, j):
+            s_end = j + 1
+            break
+        j += 1
+
+    return s_start, s_end
+
+
+def _find_citation_occurrences(
+    document_text: str, citation_text: str,
+) -> list[tuple[int, int]]:
+    """Return all ``(start, end)`` character spans of ``citation_text`` in ``document_text``."""
+    doc_lower = document_text.lower()
+    needle_lower = citation_text.lower().strip()
+    if not needle_lower:
+        return []
+
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    step = max(1, len(needle_lower))
+    while True:
+        idx = doc_lower.find(needle_lower, pos)
+        if idx == -1:
+            break
+        spans.append((idx, idx + len(needle_lower)))
+        pos = idx + step
+
+    if spans:
+        return spans
+
+    # Whitespace-flexible fallback for line-wrapped citations in PDF text.
+    tokens = citation_text.split()
+    if len(tokens) >= 2:
+        flex_re = re.compile(r"\s+".join(re.escape(t) for t in tokens), re.IGNORECASE)
+        for m in flex_re.finditer(document_text):
+            spans.append((m.start(), m.end()))
+    return spans
+
+
+def _has_local_positive_reliance(window: str, cit_start: int) -> bool:
+    """True when the clause leading into the citation introduces it via positive reliance."""
+    lookback = window[max(0, cit_start - 130) : cit_start]
+    # Trim after last sentence boundary in lookback.
+    last_break = 0
+    for i, ch in enumerate(lookback):
+        if ch == ";" or (ch in ".!?" and _is_sentence_period(lookback, i)):
+            last_break = i + 1
+    clause_prefix = lookback[last_break:]
+    m = None
+    for candidate in _POSITIVE_RELIANCE_PREFIX_RE.finditer(clause_prefix):
+        m = candidate
+    if m is None:
+        return False
+    tail_to_cite = clause_prefix[m.end() :]
+    # Ensure no adverse/negating verb intervenes before the citation.
+    if re.search(
+        r"\b(?:not|erroneously|wrongly|misplaced|overruled|reversed|distinguished)\b",
+        tail_to_cite,
+        re.IGNORECASE,
+    ):
+        return False
+    return True
+
+
+def _cue_targets_citation(
+    treatment: AuthorityCitationTreatment,
+    window: str,
+    cit_start: int,
+    cit_end: int,
+    cue_match: re.Match[str],
+) -> bool:
+    """Verify that a reversal/modification cue actually targets the cited precedent,
+    preventing GAP-16 polarity inversion when the court sets aside an impugned order
+    while following a cited precedent."""
+    m_start, m_end = cue_match.start(), cue_match.end()
+    local_positive = _has_local_positive_reliance(window, cit_start)
+
+    if treatment in (
+        AuthorityCitationTreatment.MODIFIED,
+        AuthorityCitationTreatment.CORRECTED,
+    ):
+        if local_positive and m_start >= cit_end:
+            between = window[cit_end:m_start]
+            if _APPEAL_DISPOSITION_SUBJECT_RE.search(between):
+                return False
+        return True
+
+    if treatment != AuthorityCitationTreatment.REVERSED:
+        return True
+
+    if local_positive:
+        return False
+
+    if m_start >= cit_end:
+        between = window[cit_end:m_start]
+        if _has_sentence_break(between):
+            # Different sentence: only valid if the sentence starts with an explicit
+            # anaphoric reference to the cited precedent ("That decision was reversed...").
+            sent_s, _ = _sentence_bounds(window, m_start, m_end)
+            sent_prefix = window[sent_s:m_start]
+            if not _ANAPHORIC_PRECEDENT_SUBJECT_RE.search(sent_prefix):
+                return False
+            if _APPEAL_DISPOSITION_SUBJECT_RE.search(sent_prefix):
+                return False
+            return True
+        if _APPEAL_DISPOSITION_SUBJECT_RE.search(between):
+            return False
+        return True
+
+    if m_end <= cit_start:
+        between = window[m_end:cit_start]
+        if _has_sentence_break(between):
+            return False
+        if _POSITIVE_RELIANCE_PREFIX_RE.search(between) or re.search(
+            r"\b(?:vide|see|per)\b", between, re.IGNORECASE,
+        ):
+            return False
+        sent_s, _ = _sentence_bounds(window, m_start, m_end)
+        pre_cue = window[sent_s:m_start]
+        if _PASSIVE_APPEAL_TARGET_BEFORE_CUE_RE.search(pre_cue):
+            return False
+        return True
+
+    return True
+
+
+def _is_unendorsed_counsel_submission(
+    document_text: str,
+    occ_start: int,
+    occ_end: int,
+    cue_abs_start: int,
+    cue_abs_end: int,
+) -> bool:
+    """True when a cue sits inside an unendorsed party/counsel argument sentence."""
+    sent_s, sent_e = _sentence_bounds(
+        document_text,
+        min(occ_start, cue_abs_start),
+        max(occ_end, cue_abs_end),
+    )
+    sentence = document_text[sent_s:sent_e]
+    sub_match = _COUNSEL_SUBMISSION_RE.search(sentence)
+    if sub_match is None:
+        return False
+
+    cue_rel_start = cue_abs_start - sent_s
+    # If counsel submission precedes the cue, check whether the court pivoted
+    # into its own voice ("however, we find...") before the cue verb.
+    if sub_match.end() <= cue_rel_start:
+        intervening = sentence[sub_match.end() : cue_rel_start]
+        if _JUDICIAL_PIVOT_RE.search(intervening):
+            return False
+
+    endorsement_window = document_text[
+        sent_s : min(len(document_text), sent_e + 180)
+    ]
+    if _JUDICIAL_ENDORSEMENT_RE.search(endorsement_window):
+        return False
+    return True
+
+
+def extract_citation_context_metadata(
+    document_text: str,
+    citation_text: str,
+    *,
+    occurrence_start: int | None = None,
+) -> tuple[str | None, str | None]:
+    """Return ``(paragraph_ref, proposition_text)`` for ``citation_text`` in ``document_text``.
+
+    - ``paragraph_ref``: nearest preceding paragraph marker (e.g. ``14.``, ``[14]``,
+      ``Para 14``) within 1,500 chars before the citation occurrence, normalized
+      as ``"Para <N>"``.
+    - ``proposition_text``: clean bounded sentence (``<= 400`` chars) containing
+      the citation occurrence.
+    """
+    if not document_text or not citation_text:
+        return (None, None)
+
+    if occurrence_start is not None and 0 <= occurrence_start < len(document_text):
+        occ_start = occurrence_start
+        occ_end = min(len(document_text), occ_start + len(citation_text))
+    else:
+        spans = _find_citation_occurrences(document_text, citation_text)
+        if not spans:
+            return (None, None)
+        occ_start, occ_end = spans[0]
+
+    lookback_start = max(0, occ_start - 1500)
+    prefix = document_text[lookback_start:occ_start]
+    para_num: str | None = None
+    for m in _PARAGRAPH_MARKER_RE.finditer(prefix):
+        candidate = m.group(1) or m.group(2) or m.group(3)
+        if not candidate:
+            continue
+        # Reject 4-digit reporter years like [2020] unless explicitly "Para 2020".
+        if m.group(1) and candidate.isdigit() and 1860 <= int(candidate) <= 2035:
+            continue
+        para_num = candidate.strip()
+    paragraph_ref = f"Para {para_num}" if para_num else None
+
+    sent_s, sent_e = _sentence_bounds(document_text, occ_start, occ_end)
+    raw_sentence = document_text[sent_s:sent_e].strip()
+    clean_sentence = " ".join(raw_sentence.split())
+    if not clean_sentence:
+        return (paragraph_ref, None)
+
+    if len(clean_sentence) <= 400:
+        return (paragraph_ref, clean_sentence)
+
+    # Bound to <= 400 chars centered around the citation within the cleaned sentence.
+    cit_idx = clean_sentence.lower().find(citation_text.lower().strip())
+    if cit_idx == -1:
+        bounded = clean_sentence[:397].rstrip() + "..."
+        return (paragraph_ref, bounded[:400])
+
+    half = max(40, (394 - len(citation_text)) // 2)
+    win_s = max(0, cit_idx - half)
+    win_e = min(len(clean_sentence), win_s + 394)
+    if win_e == len(clean_sentence):
+        win_s = max(0, win_e - 394)
+    if win_s > 0:
+        space_after = clean_sentence.find(" ", win_s)
+        if 0 < space_after < cit_idx:
+            win_s = space_after + 1
+    if win_e < len(clean_sentence):
+        space_before = clean_sentence.rfind(" ", cit_idx + len(citation_text), win_e)
+        if space_before != -1:
+            win_e = space_before
+    snippet = clean_sentence[win_s:win_e].strip()
+    if win_s > 0:
+        snippet = "..." + snippet
+    if win_e < len(clean_sentence):
+        snippet = snippet + "..."
+    return (paragraph_ref, snippet[:400])
+
 
 def _confidence(num_cues: int) -> float:
     """Map cue-count to a confidence in [0.5, 0.95].
@@ -326,87 +782,101 @@ def classify_citation_treatment(
     *,
     window_chars: int = CONTEXT_WINDOW_CHARS,
 ) -> TreatmentResult:
-    """Classify treatment of one citation occurrence.
+    """Classify judicial treatment across all occurrences of ``citation_text``.
 
-    `document_text` is the full citing-case text; `citation_text` is
-    the literal citation substring that was extracted (e.g. ``(2020) 7
-    SCC 1``). We look at a window of ``window_chars`` BEFORE and AFTER
-    the citation occurrence — most cue verbs ("followed", "overruled
-    in") sit before the citation in Indian judgments, but distinguishing
-    language often follows.
+    Scans every case-insensitive occurrence of ``citation_text`` in
+    ``document_text``, applies target-scoping (eliminating GAP-16 polarity
+    inversion when an impugned order is reversed while following a precedent)
+    and counsel-submission filtering, and returns the strongest target-scoped
+    judicial holding treatment along with ``(paragraph_ref, proposition_text)``.
 
-    Returns ``TreatmentResult(NEUTRAL, 0.0, None)`` when no cue fires.
+    Returns ``TreatmentResult(NEUTRAL, 0.0, None, ...)`` when no judicial cue fires.
     """
     if not document_text or not citation_text:
         return TreatmentResult(
             AuthorityCitationTreatment.NEUTRAL, 0.0, None,
         )
 
-    idx = document_text.lower().find(citation_text.lower())
-    if idx == -1:
+    occurrences = _find_citation_occurrences(document_text, citation_text)
+    if not occurrences:
         return TreatmentResult(
             AuthorityCitationTreatment.NEUTRAL, 0.0, None,
         )
 
-    start = max(0, idx - window_chars)
-    end = min(len(document_text), idx + len(citation_text) + window_chars)
-    window = document_text[start:end]
+    best_key: tuple[int, int, int, int] | None = None
+    best_result: TreatmentResult | None = None
 
-    # Tier ordering: explicit bad-law (RED) wins, then questioned (ORANGE),
-    # then caution (YELLOW), then positive (GREEN), then analysis (BLUE-A),
-    # then cited-only (BLUE-I). A window can fire multiple tiers — we
-    # keep the first hit for `treatment` but accumulate cues across
-    # tiers for the confidence score.
-    tiers: list[tuple[AuthorityCitationTreatment, re.Pattern[str]]] = [
-        (AuthorityCitationTreatment.OVERRULED, _OVERRULED_CUES),
-        (AuthorityCitationTreatment.REVERSED, _REVERSED_CUES),
-        (AuthorityCitationTreatment.SUPERSEDED, _SUPERSEDED_CUES),
-        (AuthorityCitationTreatment.REVOKED, _REVOKED_CUES),
-        (AuthorityCitationTreatment.OBSOLETE, _OBSOLETE_CUES),
-        (AuthorityCitationTreatment.RESCINDED, _RESCINDED_CUES),
-        (AuthorityCitationTreatment.DOUBTED, _DOUBTED_CUES),
-        (AuthorityCitationTreatment.QUESTIONED, _QUESTIONED_CUES),
-        (AuthorityCitationTreatment.DISTINGUISHED, _DISTINGUISHED_CUES),
-        (AuthorityCitationTreatment.LIMITED, _LIMITED_CUES),
-        (AuthorityCitationTreatment.CRITICISED, _CRITICISED_CUES),
-        (AuthorityCitationTreatment.MODIFIED, _MODIFIED_CUES),
-        (AuthorityCitationTreatment.CORRECTED, _CORRECTED_CUES),
-        (AuthorityCitationTreatment.DISSENTED, _DISSENTED_CUES),
-        (AuthorityCitationTreatment.FOLLOWED, _FOLLOWED_CUES),
-        (AuthorityCitationTreatment.AFFIRMED, _AFFIRMED_CUES),
-        (AuthorityCitationTreatment.APPROVED, _APPROVED_CUES),
-        (AuthorityCitationTreatment.EXPLAINED, _EXPLAINED_CUES),
-        (AuthorityCitationTreatment.CONSIDERED, _CONSIDERED_CUES),
-        (AuthorityCitationTreatment.CITED_ONLY, _CITED_ONLY_CUES),
-    ]
+    for occ_idx, (occ_start, occ_end) in enumerate(occurrences):
+        start = max(0, occ_start - window_chars)
+        end = min(len(document_text), occ_end + window_chars)
+        window = document_text[start:end]
+        cit_rel_start = occ_start - start
+        cit_rel_end = occ_end - start
 
-    chosen: AuthorityCitationTreatment | None = None
-    evidence_match: re.Match[str] | None = None
-    total_cue_hits = 0
-    for treatment, pattern in tiers:
-        for m in pattern.finditer(window):
-            total_cue_hits += 1
-            if chosen is None:
-                chosen = treatment
-                evidence_match = m
+        chosen: AuthorityCitationTreatment | None = None
+        chosen_rank = 999
+        evidence_match: re.Match[str] | None = None
+        total_cue_hits = 0
 
-    if chosen is None or evidence_match is None:
-        return TreatmentResult(
-            AuthorityCitationTreatment.NEUTRAL, 0.0, None,
+        for tier_rank, (treatment, pattern) in enumerate(_TIERS):
+            for m in pattern.finditer(window):
+                if not _cue_targets_citation(
+                    treatment, window, cit_rel_start, cit_rel_end, m,
+                ):
+                    continue
+                if (
+                    treatment in _ADVERSE_OR_CAUTION_TREATMENTS
+                    and _is_unendorsed_counsel_submission(
+                        document_text,
+                        occ_start,
+                        occ_end,
+                        start + m.start(),
+                        start + m.end(),
+                    )
+                ):
+                    continue
+                total_cue_hits += 1
+                if chosen is None:
+                    chosen = treatment
+                    chosen_rank = tier_rank
+                    evidence_match = m
+
+        para_ref, prop_text = extract_citation_context_metadata(
+            document_text,
+            citation_text,
+            occurrence_start=occ_start,
         )
 
-    # Trim evidence to a 120-char snippet around the cue verb.
-    cue_start = evidence_match.start()
-    cue_end = evidence_match.end()
-    snippet_start = max(0, cue_start - 40)
-    snippet_end = min(len(window), cue_end + 60)
-    evidence = window[snippet_start:snippet_end].strip()
+        if chosen is None or evidence_match is None:
+            candidate = TreatmentResult(
+                treatment=AuthorityCitationTreatment.NEUTRAL,
+                confidence=0.0,
+                evidence_text=None,
+                paragraph_ref=para_ref,
+                proposition_text=prop_text,
+            )
+            rank_key = (999, 0, 0 if para_ref else 1, occ_idx)
+        else:
+            cue_start = evidence_match.start()
+            cue_end = evidence_match.end()
+            snippet_start = max(0, cue_start - 40)
+            snippet_end = min(len(window), cue_end + 60)
+            evidence = window[snippet_start:snippet_end].strip()
+            candidate = TreatmentResult(
+                treatment=chosen,
+                confidence=_confidence(total_cue_hits),
+                evidence_text=evidence[:500] or None,
+                paragraph_ref=para_ref,
+                proposition_text=prop_text,
+            )
+            rank_key = (chosen_rank, -total_cue_hits, 0 if para_ref else 1, occ_idx)
 
-    return TreatmentResult(
-        treatment=chosen,
-        confidence=_confidence(total_cue_hits),
-        evidence_text=evidence[:500] or None,
-    )
+        if best_key is None or rank_key < best_key:
+            best_key = rank_key
+            best_result = candidate
+
+    assert best_result is not None
+    return best_result
 
 
 __all__ = [
@@ -416,6 +886,7 @@ __all__ = [
     "TREATMENT_LABELS",
     "TreatmentResult",
     "classify_citation_treatment",
+    "extract_citation_context_metadata",
     "signal_color_for_treatment",
     "summarize_signal_colors",
     "treatment_label_for_code",
