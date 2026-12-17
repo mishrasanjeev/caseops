@@ -91,13 +91,20 @@ def _reserve(*, now=_NOV, input_bytes=10_000, output_tokens=8192) -> str:
 
 def test_pinned_constants_are_the_reviewed_owner_decision():
     assert cap.GEMINI_FALLBACK_MODEL == _MODEL
+    assert cap.GEMINI_DRAFTING_MODEL == "gemini-4-neon"
+    assert cap.GEMINI_CAPPED_MODELS == frozenset({_MODEL, "gemini-4-neon"})
     assert cap.MONTHLY_CAP_MINOR == 1_000_000  # INR 10,000 in paise
-    assert cap._USD_PER_MILLION == {_MODEL: (Decimal("1.50"), Decimal("7.50"))}
+    assert cap._USD_PER_MILLION == {
+        _MODEL: (Decimal("1.50"), Decimal("7.50")),
+        "gemini-4-neon": (Decimal("3.75"), Decimal("15.00")),
+    }
     assert cap.INR_PER_USD_ALL_IN == Decimal("110.0")
     assert cap.PRICING_SOURCE_URL == (
         "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing"
     )
     assert cap.PRICING_CHECKED_ON == "2026-11-01"
+    assert cap.DRAFTING_PRICING_SOURCE_URL == "https://cloud.google.com/model-garden/pricing"
+    assert cap.DRAFTING_PRICING_CHECKED_ON == "2026-12-17"
     assert cap.CAP_REFUSAL == (
         "The monthly Gemini fallback allowance is used up. No external request was sent."
     )
@@ -120,6 +127,52 @@ def test_reservation_math_rounds_up_from_conservative_prices(input_bytes, output
         cap.worst_case_minor(model=_MODEL, input_bytes=input_bytes, output_tokens=output_tokens)
         == expected
     )
+
+
+def test_gemini_4_neon_worst_case_math_and_shared_monthly_cap(ledger):
+    # (10,000 x 3.75 + 8,192 x 15.00) / 1e6 USD x 110 x 100 = 1764.18 -> 1765 paise
+    assert (
+        cap.worst_case_minor(model="gemini-4-neon", input_bytes=10_000, output_tokens=8192)
+        == 1765
+    )
+    # Drafting worst case: 20KB prompt + 24,576 output/thinking tokens -> 4880.04 -> 4881 paise
+    assert (
+        cap.worst_case_minor(model="gemini-4-neon", input_bytes=20_000, output_tokens=24_576)
+        == 4881
+    )
+    assert (
+        cap.worst_case_minor(model="gemini-4-neon", input_bytes=1_000_000, output_tokens=0)
+        == 41_250
+    )
+    assert (
+        cap.worst_case_minor(model="gemini-4-neon", input_bytes=0, output_tokens=100_000)
+        == 16_500
+    )
+
+    # Shared INR 10,000/month ledger accounts for both gemini-4-neon and gemini-3.8-flash.
+    r1 = cap.reserve_gemini_spend(
+        model="gemini-4-neon", input_bytes=20_000, output_tokens=24_576, now=_NOV
+    )
+    r2 = _reserve()
+    limit, admitted, rows = _state(ledger)
+    assert (limit, admitted) == (1_000_000, 4881 + 841)
+    assert sorted((row[1], row[2]) for row in rows) == [
+        ("gemini-3.8-flash", 841),
+        ("gemini-4-neon", 4881),
+    ]
+    assert {row[0] for row in rows} == {r1, r2}
+
+    # Leaving 4,880 paise under the INR 10,000 cap rejects gemini-4-neon before transport.
+    with ledger() as session:
+        period = session.get(AiGeminiSpendMonth, "2026-11")
+        assert period is not None
+        period.admitted_minor = 1_000_000 - 4880
+        session.commit()
+    with pytest.raises(cap.GeminiAllowanceError, match="allowance is used up"):
+        cap.reserve_gemini_spend(
+            model="gemini-4-neon", input_bytes=20_000, output_tokens=24_576, now=_NOV
+        )
+    assert _state(ledger)[1] == 1_000_000 - 4880
 
 
 @pytest.mark.parametrize(
