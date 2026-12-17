@@ -1,7 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Keyboard, ScrollView, Text } from "react-native";
+import { Keyboard, RefreshControl, ScrollView, Text, View } from "react-native";
 import { NativeButton } from "../../components/NativeControls";
 import { Empty, RecordRow, ResourceView } from "../../components/Content";
+import {
+  ActionChip,
+  FilterChipRow,
+  RegisterHeader,
+  StatusMarker,
+} from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
 import { StableTextInput } from "../../components/StableTextInput";
 import { displayDay } from "../../domain/contracts";
@@ -12,10 +18,13 @@ import {
 } from "../../domain/cursor-history";
 import { readFailure } from "../../domain/repository";
 import type { ReadFailure, Repository } from "../../domain/repository";
+import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
+import { CreateMatterModal } from "./MatterExtendedTabs";
 
 type MatterVisit = {
   query: string;
+  status: string;
   history: readonly (string | null)[];
   firstPage: number;
   version: number;
@@ -24,16 +33,22 @@ type MatterVisit = {
 
 export function MattersScreen({
   repository,
+  parity,
+  canWrite,
   active,
   openMatter,
 }: {
   repository: Repository;
+  parity?: WorkspaceParityRepository;
+  canWrite?: boolean;
   active: boolean;
   openMatter: (matter: MatterRef) => void;
 }) {
   const [input, setInput] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
   const [visit, setVisit] = useState<MatterVisit>({
     query: "",
+    status: "all",
     history: [null],
     firstPage: 1,
     version: 0,
@@ -55,13 +70,16 @@ export function MattersScreen({
       committed.current = null;
     };
   }, [visit]);
-  const { query, history, firstPage } = visit;
+  const { query, status, history, firstPage } = visit;
   const cursor = history[history.length - 1];
   const pageNumber = firstPage + history.length - 1;
   const page = useResource(
     `matters:${visit.version}`,
     async (signal) => {
-      const result = await repository.matters(query, cursor, signal);
+      const result =
+        status === "all"
+          ? await repository.matters(query, cursor, signal)
+          : await repository.matters(query, cursor, signal, status);
       if (result.next_cursor !== null)
         continuationCursor(result.next_cursor, "matter continuation");
       return result;
@@ -69,7 +87,9 @@ export function MattersScreen({
     active && visit.active,
   );
   const move = (
-    change: Partial<Pick<MatterVisit, "query" | "history" | "firstPage">>,
+    change: Partial<
+      Pick<MatterVisit, "query" | "status" | "history" | "firstPage">
+    >,
     dismissKeyboard = false,
   ) => {
     if (!visit.active || committed.current !== visit) return;
@@ -109,51 +129,89 @@ export function MattersScreen({
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={page.resource.state === "loading"}
+          onRefresh={() => move({})}
+          tintColor={colors.brand}
+        />
+      }
       contentContainerStyle={styles.content}
     >
-      <Text
+      <RegisterHeader
         testID="screen-matters"
-        accessibilityRole="header"
-        style={styles.title}
-      >
-        Matters
-      </Text>
-      <Text style={styles.label}>
-        Search permitted matter identifiers or title
-      </Text>
-      <StableTextInput
-        testID="matter-search"
-        accessibilityLabel="Search matters"
-        value={input}
-        onChangeText={setInput}
-        maxLength={200}
-        placeholder="Matter, case, filing or CNR"
-        placeholderTextColor={colors.muted}
-        returnKeyType="search"
-        // Identifiers are codes: shift and correction would rewrite them.
-        autoCapitalize="none"
-        autoCorrect={false}
-        spellCheck={false}
-        onSubmitEditing={search}
-        style={styles.field}
+        eyebrow="Matter Portfolio"
+        title="Matters"
+        subtitle="Search permitted matter identifiers or title"
+        action={
+          parity && canWrite ? (
+            <ActionChip
+              testID="matter-create-open"
+              label="New matter"
+              icon="add"
+              variant="primary"
+              onPress={() => setCreateOpen(true)}
+            />
+          ) : undefined
+        }
       />
-      <NativeButton
-        label="Search"
-        testID="matter-search-submit"
-        onPress={search}
-        secondary
+
+      <FilterChipRow
+        value={status}
+        onChange={(nextStatus) =>
+          move({ status: nextStatus, history: [null], firstPage: 1 })
+        }
+        options={[
+          { value: "all", label: "All" },
+          { value: "active", label: "Active" },
+          { value: "intake", label: "Intake" },
+          { value: "on_hold", label: "On hold" },
+          { value: "disposed", label: "Disposed" },
+        ]}
       />
-      {query ? (
-        <NativeButton
-          label="Clear search"
-          testID="matter-search-clear"
-          onPress={() => {
-            setInput("");
-            move({ query: "", history: [null], firstPage: 1 }, true);
-          }}
-          secondary
+
+      <View style={{ gap: 8 }}>
+        <StableTextInput
+          testID="matter-search"
+          accessibilityLabel="Search matters"
+          value={input}
+          onChangeText={setInput}
+          maxLength={200}
+          placeholder="Matter, case, filing or CNR"
+          placeholderTextColor={colors.muted}
+          returnKeyType="search"
+          // Identifiers are codes: shift and correction would rewrite them.
+          autoCapitalize="none"
+          autoCorrect={false}
+          spellCheck={false}
+          onSubmitEditing={search}
+          style={styles.field}
         />
-      ) : null}
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}>
+            <NativeButton
+              label="Search"
+              testID="matter-search-submit"
+              onPress={search}
+              secondary
+            />
+          </View>
+          {query ? (
+            <View style={{ flex: 1 }}>
+              <NativeButton
+                label="Clear search"
+                testID="matter-search-clear"
+                onPress={() => {
+                  setInput("");
+                  move({ query: "", history: [null], firstPage: 1 }, true);
+                }}
+                secondary
+              />
+            </View>
+          ) : null}
+        </View>
+      </View>
+
       <ResourceView resource={page.resource} reload={() => move({})}>
         {(value) => (
           <>
@@ -167,17 +225,30 @@ export function MattersScreen({
                   testID={`matter-row-${matter.id}`}
                   title={matter.title}
                   subtitle={matter.matter_code}
-                  meta={`${matter.status} · ${matter.next_hearing_on ? `Next hearing ${displayDay(matter.next_hearing_on)}` : "Next hearing not recorded"}`}
+                  meta={
+                    matter.next_hearing_on
+                      ? `Next hearing ${displayDay(matter.next_hearing_on)}`
+                      : "Next hearing not recorded"
+                  }
+                  accentColor={
+                    matter.status === "disposed" || matter.status === "closed"
+                      ? colors.muted
+                      : matter.next_hearing_on
+                        ? colors.accent
+                        : colors.brand
+                  }
+                  badge={<StatusMarker status={matter.status} />}
                   onPress={() => openMatter(matter)}
                 />
               ))
             ) : (
               <Empty
+                icon="briefcase-outline"
                 title="No matching matters"
                 message="No permitted records matched this search."
               />
             )}
-            <Text style={styles.label}>
+            <Text style={styles.mono}>
               Page {pageNumber}. Up to 25 records per page.
             </Text>
             {refusal ? (
@@ -208,6 +279,18 @@ export function MattersScreen({
           label="First page"
           onPress={() => move({ history: [null], firstPage: 1 })}
           secondary
+        />
+      ) : null}
+
+      {parity ? (
+        <CreateMatterModal
+          visible={createOpen}
+          parity={parity}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(created) => {
+            move({ history: [null], firstPage: 1 });
+            openMatter(created);
+          }}
         />
       ) : null}
     </ScrollView>

@@ -489,9 +489,15 @@ function readerHarness(loadReader: () => unknown) {
           Platform: { OS: "ios" },
         };
       case "../components/theme":
-        return { colors: {}, styles: {} };
+        return { colors: {}, fonts: {}, styles: {} };
       case "../domain/repository":
         return { createRepository: () => ({}) };
+      case "../domain/workspace-parity":
+        return { createWorkspaceParityRepository: () => ({}) };
+      case "../domain/ai-research":
+        return { createAiResearchRepository: () => ({}) };
+      case "../domain/contracts-ip-ops":
+        return { createContractsIpOpsRepository: () => ({}) };
       case "../domain/source-records":
         return { createSourceRecordsRepository: () => ({}) };
       case "../domain/source-navigation":
