@@ -471,6 +471,83 @@ def test_bug02_number_only_case_search_classified_as_partial_not_exact(
             "शोमा कांती सेन",
             "महाराष्ट्र राज्य आणि इतर",
         ),
+        (
+            "madras_madurai_bench_sole_accused_vs_state",
+            (
+                "1BEFORE THE MADURAI BENCH OF MADRAS HIGH COURT( Criminal Jurisdiction )"
+                "Monday, the Twenty Fifth day of November Two Thousand Thirteen"
+                "PRESENTThe Hon`ble Mr.Justice C.T.SELVAMCRL OP(MD) No.21020 of 2013"
+                "PACKIYARAJ ... PETITIONER/SOLE ACCUSED VsTHE STATE REP.BY THE INSPECTOR OF POLICE "
+                "ALL WOMEN POLICE STATION, KEERANUR ... RESPONDENT/COMPLAINANT"
+            ),
+            "PACKIYARAJ",
+            "State",
+        ),
+        (
+            "madras_madurai_bench_space_numbered_multiparty",
+            (
+                "BEFORE THE MADURAI BENCH OF MADRAS HIGH COURT( Criminal Jurisdiction )"
+                "PRESENTThe Hon`ble Mr.Justice C.T.SELVAMCRL OP(MD) No.21085 of 2013"
+                "1 MAYILAMMAL 2 SARASWATHI ... PETITIONERS/ACCUSED NOS.2 & 3 Vs"
+                "THE STATE REP.BY THE SUB INSPECTOR OF POLICE ... RESPONDENT/ COMPLAINANT"
+            ),
+            "MAYILAMMAL & Ors.",
+            "State",
+        ),
+        (
+            "madras_unicode_ellipsis_and_tax_case",
+            (
+                "IN THE HIGH COURT OF JUDICATURE AT MADRASDATED: 07.11.2014CORAM"
+                "THE HONOURABLE MR. JUSTICE C.T.SELVAMCrl.R.C.No.1095 of 2008"
+                "1.Jothi2.Ammasi @ Karuppayee… Petitioners/Appellants/Accused.vs."
+                "The State of Tamil Nadurepresented by The Inspector of Police… Respondent"
+            ),
+            "Jothi & Ors.",
+            "The State of Tamil Nadu",
+        ),
+        (
+            "madras_tax_case_appeal",
+            (
+                "IN THE HIGH COURT OF JUDICATURE AT MADRASDATED: 03.12.2014CORAM"
+                "THE HONOURABLE MR.JUSTICE R.SUDHAKARANDTHE HONOURABLE MR.JUSTICE R.KARUPPIAH"
+                "Tax Case (Appeal) No.968 of 2014Commissioner of Income Tax....AppellantVs."
+                "M/s.Mark Hospitals (P) Ltd.,Chennai....Respondent"
+            ),
+            "Commissioner of Income Tax",
+            "M/s. Mark Hospitals (P) Ltd.",
+        ),
+        (
+            "bombay_aurangabad_age_address_block",
+            (
+                "Apeal286-05.odt\n\n"
+                "IN THE HIGH COURT OF JUDICATURE AT BOMBAY\nBENCH AT AURANGABAD\n"
+                "CRIMINAL APPEAL NO. 286 OF 2005\n... Appellant\n"
+                "Nivrutti s/o Ganpati Sadekar\n"
+                "Age 49 years, Occu:Service as\nJunior Assistant, Zilla Parishad\n"
+                "Education Department, Osmanabad.\nVERSUS\nState of Maharashtra\n...\nRespondent"
+            ),
+            "Nivrutti",
+            "State of Maharashtra",
+        ),
+        (
+            "bombay_lok_adalat_versis_typo",
+            (
+                "IN THE NATIONAL LOK ADALAT\nFIRST APPEAL NO. 3116 OF 2017\n"
+                "M.K.V.D.C. PUNE (WANGI JAWALA STORAGE TANK)\nVERSIS\n"
+                "SOMNATH PANDURANG SHELKE"
+            ),
+            "M.K.V.D.C. PUNE",
+            "SOMNATH PANDURANG SHELKE",
+        ),
+        (
+            "marathi_inline_viruddha_after_banner",
+            (
+                "(इंग्रजीत टंकलिखित न्यायनिर्णयाचा मराठी अनुवाद) "
+                "रामचंद्र देशमुख विरुद्ध महाराष्ट्र शासन (फौजदारी अपील क्र. 42/2018)"
+            ),
+            "रामचंद्र देशमुख",
+            "महाराष्ट्र शासन",
+        ),
     ],
 )
 def test_bug03_extracts_captions_across_indian_courts(
@@ -483,6 +560,69 @@ def test_bug03_extracts_captions_across_indian_courts(
     assert caption is not None, f"No caption extracted for {label}"
     assert expected_left in caption, f"{label}: expected {expected_left!r} in {caption!r}"
     assert expected_right in caption, f"{label}: expected {expected_right!r} in {caption!r}"
+
+
+def test_bug03_live_prod_hc_edge_cases_and_negative_guards() -> None:
+    """Verify Calcutta In Re precedence, HC banner/filename hygiene, Karnataka window, V. guard."""
+    # 1. Calcutta HC bail order: In Re: PREM CHAND YADAV must win over body precedent citation.
+    calcutta_bail = (
+        "IN THE HIGH COURT AT CALCUTTA\n"
+        "CRIMINAL MISCELLANEOUS JURISDICTION\n"
+        "CRM (NDPS) 68 of 2025\n"
+        "In Re: - An application for bail under Section 439 of the Code of Criminal Procedure\n"
+        "And\n"
+        "In the matter of: - PREM CHAND YADAV\n"
+        "Mr. Souvik Mitter ... for the petitioner.\n"
+        "1. Relying on Narcotics Control Bureau v. Kashif "
+        "passed in Criminal Appeal No. 5544 of 2024.\n"
+    )
+    assert _extract_case_caption_from_text(calcutta_bail) == "In re: PREM CHAND YADAV"
+
+    # 2. Banner / form / filename titles must be detected as broken so caption recovery runs.
+    for bad_title in [
+        "Court No. - 45",
+        "Form No. J(2)",
+        "Form No.J(2)",
+        "IN THE HIGHCOURT OF JUDICATURE AT MADRAS",
+        "BEFORE THE MADURAI BENCH OF MADRAS HIGH COURT( Criminal Jurisdiction )CRL OP(MD) No.21020",
+        "1BEFORE THE MADURAI BENCH OF MADRAS HIGH COURT( Criminal Jurisdiction )",
+        "Apeal286-05.odt",
+        "1 4538.2019wp.doc",
+        "953wp3955a3974a4797o18",
+        "1 Sr945FA1229.2017",
+    ]:
+        assert is_broken_or_nondescriptive_title(bad_title) is True, (
+            f"Missed broken title: {bad_title!r}"
+        )
+
+    # 3. Advocate middle initial "Mr.K.V. Rajarajan" must NOT be mistaken for "v." separator.
+    advocate_initial_text = (
+        "BEFORE THE MADURAI BENCH OF MADRAS HIGH COURT\n"
+        "For Petitioner : Mr. S.A.THIRUMATHY Advocate\n"
+        "For Respondent : Mr.K.V. Rajarajan, Government Advocate (Crl. Side)\n"
+        "Order passed in open court."
+    )
+    adv_caption = _extract_case_caption_from_text(advocate_initial_text)
+    assert adv_caption is None or "Rajarajan" not in adv_caption
+
+    # 4. Karnataka multi-petitioner BETWEEN...AND (>4,500 chars) + lowercase "and" rejection.
+    petitioners_block = "\n".join(
+        f"{i}. SRI. FARMER PETITIONER {i}\n"
+        "AGE: 45 YEARS, OCC: AGRICULTURE\nR/O: GULEDGUDDA, DIST: BAGALKOT\n"
+        for i in range(1, 55)
+    )
+    karnataka_large = (
+        "IN THE HIGH COURT OF KARNATAKA, DHARWAD BENCH\n"
+        "WRIT PETITION NOS.100605-100667/2020 (CS-EL/M)\n"
+        "BETWEEN:\n"
+        f"{petitioners_block}\n"
+        "and\nconnected matters dated 13.03.2020\n"
+        "AND\n"
+        "1. THE STATE OF KARNATAKA\n"
+        "2. THE DEPUTY REGISTRAR OF CO-OP SOCIETIES\n"
+    )
+    kar_caption = _extract_case_caption_from_text(karnataka_large)
+    assert kar_caption == "SRI. FARMER PETITIONER 1 & Ors. v. THE STATE OF KARNATAKA & Ors."
 
 
 def test_bug03_does_not_capture_counsel_lines_as_allahabad_caption() -> None:

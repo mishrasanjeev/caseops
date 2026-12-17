@@ -2274,11 +2274,23 @@ def _title_contradicts_parties(title: str, clean_parties: list[str]) -> bool:
 
 
 def _is_bare_docket_placeholder_title(title: str | None) -> bool:
-    """True when a stored title is only '<docket> — <court>' without party names."""
+    """True when a stored title is only a docket number (with or without '— <court>')."""
     stripped = " ".join((title or "").split()).strip()
-    if not stripped or "—" not in stripped or _PARTY_VS_SEPARATOR_RE.search(stripped):
+    if not stripped or _PARTY_VS_SEPARATOR_RE.search(stripped):
         return False
-    return bool(_DOCKET_FALLBACK_RE.match(stripped))
+    probe = re.sub(
+        r"^(?:\((?:Judgment|Order)\)\s*)?(?:\(\d{1,4}\)|\d{1,4})\s+",
+        "",
+        stripped,
+        flags=re.I,
+    )
+    m = _DOCKET_FALLBACK_RE.match(probe)
+    if not m:
+        return False
+    if "—" in probe:
+        return True
+    tail = probe[m.end() :].strip(" ,;:-()[]")
+    return len(tail) <= 45 and not re.search(r"\b(?:In\s+re|State|Union|Ltd|Pvt)\b", tail, re.I)
 
 
 def resolve_display_title(
@@ -4085,11 +4097,13 @@ def _load_opening_chunk_texts(
     *,
     document_ids: list[str],
 ) -> dict[str, str]:
-    """Load opening chunks (0 and 1) for broken-titled or regional-language documents.
+    """Load opening text (chunks 0..1 plus opening document_text slice) for title/OCR recovery.
 
     Some ingested documents place a short synthetic title header in ``chunk_index == 0``
-    and the actual opening judgment caption in ``chunk_index == 1``; loading both
-    prevents synthetic headers from shadowing real party names or OCR markers.
+    or list dozens of petitioners across several opening chunks before ``AND`` / ``Vs.``.
+    Loading chunks 0..1 and supplementing short windows with ``substr(document_text, 1, 12000)``
+    keeps search-result titles and OCR flags consistent with the full viewer without
+    transferring entire judgment bodies.
     """
     if not document_ids:
         return {}
@@ -4112,7 +4126,28 @@ def _load_opening_chunk_texts(
     for doc_id, _chunk_idx, content in rows:
         if content:
             grouped.setdefault(str(doc_id), []).append(str(content))
-    return {doc_id: "\n".join(parts) for doc_id, parts in grouped.items()}
+    result = {doc_id: "\n".join(parts) for doc_id, parts in grouped.items()}
+    need_doc_slice = [
+        doc_id
+        for doc_id in document_ids
+        if len(result.get(str(doc_id), "")) < 4000
+        or (
+            "BETWEEN" in result.get(str(doc_id), "")[:1500].upper()
+            and len(result.get(str(doc_id), "")) < 14000
+        )
+    ]
+    if need_doc_slice:
+        doc_rows = session.execute(
+            select(
+                AuthorityDocument.id,
+                func.substr(AuthorityDocument.document_text, 1, 16000),
+            ).where(AuthorityDocument.id.in_(need_doc_slice))
+        ).all()
+        for doc_id, head_text in doc_rows:
+            doc_key = str(doc_id)
+            if head_text and len(str(head_text)) > len(result.get(doc_key, "")):
+                result[doc_key] = str(head_text)
+    return result
 
 
 def search_authority_catalog(
@@ -4491,24 +4526,18 @@ def search_authority_catalog(
         doc.id
         for doc in documents
         if (
-            not any(
-                chunk.chunk_index == 1
-                for chunk in chunks_by_document.get(doc.id, [])
-            )
-            and (
+            (
                 (
-                    (
-                        is_broken_or_nondescriptive_title(doc.title)
-                        or _is_bare_docket_placeholder_title(doc.title)
-                        or _title_is_precedent_citation_for_doc(doc)
-                        or has_cid_encoding_artifacts(doc.title)
-                        or has_ocr_encoding_artifacts(doc.title)
-                    )
-                    and len(_clean_party_names(doc.parties_json)) < 2
-                    and _extract_case_caption_from_text(doc.summary) is None
+                    is_broken_or_nondescriptive_title(doc.title)
+                    or _is_bare_docket_placeholder_title(doc.title)
+                    or _title_is_precedent_citation_for_doc(doc)
+                    or has_cid_encoding_artifacts(doc.title)
+                    or has_ocr_encoding_artifacts(doc.title)
                 )
-                or specific_non_en_lang
+                and len(_clean_party_names(doc.parties_json)) < 2
+                and _extract_case_caption_from_text(doc.summary) is None
             )
+            or specific_non_en_lang
         )
     ]
     opening_chunks_by_doc = (
