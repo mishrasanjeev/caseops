@@ -5016,3 +5016,46 @@ requirements when using the fallback.
   and IP Pleadings) and subsequent revisions without mutating Master records,
   while Matters separates Active (`exclude_status=disposed`) and Disposed
   (`status=disposed`) views via accessible tabs.
+- Indic OCR quality hygiene must detect all three upstream PDF failure modes —
+  `(cid:N)`, broken `ToUnicode` matra/font-swap sequences, AND Tesseract
+  mixed-script English OCR bleed (`has_devanagari_english_ocr_bleed`) plus
+  Vedic tone noise (`\u0951`/`\u0952`) — in exact parity between backend
+  `retrieval.py` and frontend `isGarbledSnippet`, scanned over the same
+  widened window (`full_text[:24000]` + opening chunks `0, 1`) on search and
+  viewer, while leaving clean Devanagari/bilingual legal prose unflagged.
+  Never rewrite authoritative judicial text; separate word-preserving layout
+  cleanup (`clean_judgment_display_text`, stripping `judgments.ecourts.gov.in`,
+  `hcservices.ecourts.gov.in`, repeated running headers, and `Page N of M`
+  lines) from honest OCR warnings and legacy S3 re-ingest disclosure.
+- Citation Mode docket matching must emit `"exact_case_number"` /
+  `"exact case-number match"` only when `parsed.docket_type_key` is explicitly
+  supplied; number+year-only queries (`1272/2017`, `393/2014`) must classify
+  as `"partial_case_number_year"` (`"partial case-number and year match"`)
+  across both own-metadata and citation-graph branches.
+- Multi-High-Court judgment title resolution must flag generic
+  `Judgment — <Court>` and bare docket placeholders, load both `chunk_index`
+  `0` and `1`, inspect both `opening_text` and `summary` so synthetic chunk
+  `0` never shadows real cause titles, handle Madras/Calcutta/Allahabad/Bombay/
+  Karnataka and Marathi/Hindi layouts (excluding counsel lines like
+  `For Appellant:`), normalize glued initials while keeping abbreviation dots
+  (`State of U.P.`), and share the same extractor with `corpus_ingest._derive_title`.
+- Strict field validation (`field_validation.py` / `field-validation.ts`) must
+  be enforced identically across Create schemas, Edit/Update schemas, Bulk
+  CSV and XLSX imports (including whole-number Excel numeric normalization,
+  `workbook.xml` worksheet resolution, sanitized raw-cell preview fallbacks,
+  and formula-injection blocking), client inline alerts, and sibling admin
+  entities (`employees.py` + `custom_roles.py`).
+- Any search input backed by submit-deferred draft state (`queryDraft` /
+  `search` separate from committed `query`) must immediately reset the active
+  filter and pagination cursor when cleared to empty (`!next.trim()`), without
+  altering `<Input>` accessible roles (`textbox` vs `searchbox`); audit all
+  sibling search forms across IP and Admin modules whenever fixing one.
+- Long variable-length match lists in cockpit cards (`ConflictCheckCard`) must
+  display only the first 5 items initially via dynamic 5th-item DOM measurement
+  (`ResizeObserver` + `max-h-[21rem]` fallback) inside an accessible
+  `role="region"` using the canonical `.scrollbar-none overflow-y-auto
+  overscroll-contain` pattern, verified by real browser bounding-box geometry
+  on desktop and mobile (`393x851`). Never mark a declined design-system policy
+  conflict (`BUG-08` Strict Title Case vs locked Smart Sentence Case) as Fixed
+  without explicit Product Owner override.
+

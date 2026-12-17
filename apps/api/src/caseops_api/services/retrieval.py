@@ -40,22 +40,69 @@ _DEVANAGARI_HALANT_MATRA_RE = re.compile(r"\u094D[\u093E-\u094C\u094E\u094F]")
 _DEVANAGARI_DOUBLE_MATRA_RE = re.compile(
     r"(?:[\u093F-\u094C][\u093E-\u094C])|(?:\u093E[\u093E-\u0944\u0946\u0949-\u094C])"
 )
-# High-precision legacy KrutiDev/Shree-Dev/e-SCR ToUnicode font-swap signatures
-# (ि↔ल, र्→ण, नि→धि, doubled vowel/consonant OCR mangling) that never occur in
-# valid Marathi or Hindi legal prose.
+_DEVANAGARI_VEDIC_TONE_RE = re.compile(r"[\u0951\u0952]")
+# High-precision legacy KrutiDev/Shree-Dev/e-SCR/SUVAS OCR corruption signatures
+# (ि↔ल, र्→ण, नि→धि, doubled/garbled Tesseract glyphs) that never occur in valid
+# Marathi or Hindi legal prose.
 _DEVANAGARI_LEGACY_FONT_CORRUPTION_RE = re.compile(
     r"(?:लदवाणी|न्यायलनणणय|लनणणय|अधिधनयम|धलिखलिखित|परकामय|अपीिकताण|लवकासक|"
     r"लनमाणण|प्रलतवादी|प्रलहृया|लवरुद्ध|के\s+िे[िल]|ठरिवात|नयायालय|आलण|अपीि|"
     r"न्यायािय|लियाणदी|संदभाणत|कायणपद्धती|लवलशष्ट|लविंबाने|लवभागीय|बाजूिा|"
     r"मािकाने|शाक\s+बाचाबाची|बनमाम|हररयमाणमा|रमाज्य|आपरमाधधिक|इंजीमे|"
-    r"ायिनणय|जस्पी5|स्थानि[5&]|जाषामभा|जनुवाध्ति)"
+    r"ायिनणय|जस्पी5|स्थानि[5&]|जाषामभा|जनुवाध्ति|"
+    r"थाषा|अचुवादित|निर्बिधत|उद्मूत|अधिकाय्य|आढकले|आढबलले|फेटाछ|"
+    r"नन्\u200d्यायाधीश|न्\u200dन्यायाल|आशक्षेप|कायश्यांतर्गत|अपीलकल्य|"
+    r"बेकादेशीर|नह्हते|प्रयत्र|स्वातंत्रयासह|विचाराह\s+बाब|न्यायाल्याने|"
+    r"यूल\s+संस्करण)"
 )
+_DEVANAGARI_CHAR_RE = re.compile(r"[\u0900-\u097F]")
+_DEVANAGARI_ASCII_ALLOWLIST: frozenset[str] = frozenset({
+    # Legal citations, statutes, courts, procedural roles, and standard abbreviations
+    "act", "adv", "air", "am", "anr", "app", "apr", "arb", "art", "arts", "atm",
+    "auda", "aug", "bhel", "bns", "bnss", "bsa", "ca", "cat", "cbi", "cctv",
+    "cestat", "cgst", "cid", "cit", "civ", "cj", "cji", "cma", "cmp", "cnr",
+    "co", "code", "corp", "cpc", "cr", "cra", "crl", "crpc", "cs", "cw",
+    "dda", "dec", "dna", "dr", "drat", "drt", "dt", "dw", "ed", "eg", "emi",
+    "etc", "eu", "ex", "feb", "fir", "fri", "gd", "govt", "gpa", "gps", "gst",
+    "hc", "hdfc", "http", "https", "huda", "ia", "ibc", "ibid", "icici", "id",
+    "ie", "iea", "igst", "ii", "iii", "inc", "infra", "insc", "ipc", "it",
+    "itat", "iv", "ix", "jan", "jj", "jr", "jul", "jun", "lic", "llp", "lpa",
+    "ltd", "ma", "manu", "mar", "may", "mcd", "mcoca", "misc", "mlc", "mon",
+    "mou", "mr", "mrs", "ms", "ncb", "nclat", "nclt", "nct", "ndps", "ngt",
+    "nhrc", "ni", "nia", "no", "noc", "noida", "nos", "nov", "oct", "order",
+    "ors", "os", "osa", "otp", "page", "pan", "para", "paras", "part", "pdf",
+    "per", "pin", "pm", "pmla", "poa", "pocso", "psu", "pvt", "pw", "pwd",
+    "rbi", "rd", "rfa", "rs", "rsa", "rule", "sat", "sbi", "sc", "scc", "scr",
+    "sebi", "sec", "secs", "section", "sep", "sept", "sgst", "sh", "slp", "sms",
+    "smt", "spa", "spl", "sr", "st", "sun", "supp", "supra", "tada", "tan",
+    "tds", "thu", "tue", "uapa", "uk", "un", "uoi", "url", "us", "vs", "vi",
+    "vii", "viii", "viz", "vol", "wed", "wp", "wpc", "xi", "xii", "xiii", "xiv",
+    "xv", "xx",
+})
+_DEVANAGARI_COMMON_CONNECTORS: frozenset[str] = frozenset({
+    "and", "for", "in", "of", "on", "or", "the", "to", "by", "at", "from", "with",
+})
 _ECOURTS_PORTAL_URL_LINE_RE = re.compile(
-    r"(?:^|\n)[ \t]*https?://(?:hc)?services\.ecourts\.gov\.in(?:/[^\s]*)?[ \t]*(?=\n|$)",
+    r"(?:^|\n)[ \t]*https?://(?:(?:hc)?services|judgments)\.ecourts\.gov\.in"
+    r"(?:/[^\s]*)?[ \t]*(?=\n|$)",
     re.IGNORECASE,
 )
 _ECOURTS_PORTAL_URL_INLINE_RE = re.compile(
-    r"https?://(?:hc)?services\.ecourts\.gov\.in(?:/[^\s]*)?",
+    r"https?://(?:(?:hc)?services|judgments)\.ecourts\.gov\.in(?:/[^\s]*)?",
+    re.IGNORECASE,
+)
+_STANDALONE_PAGE_NUM_LINE_RE = re.compile(
+    r"^\s*(?:(?:Page|Pg\.?|पान)\s*)?(?:\d{1,4}|[०-९]{1,4})\s*$",
+    re.IGNORECASE,
+)
+_EXPLICIT_PAGE_OF_LINE_RE = re.compile(
+    r"^\s*(?:Page|Pg\.?|पान\s*(?:नंबर|क्र\.?)?)\s*(?:\d{1,4}|[०-९]{1,4})\s*(?:of|/)\s*(?:\d{1,4}|[०-९]{1,4})\s*$",
+    re.IGNORECASE,
+)
+_RUNNING_HEADER_HINT_RE = re.compile(
+    r"(?:SUPREME\s+COURT\s+REPORTS?|S\.?\s*C\.?\s*R\.?|एस\.?\s*सी\.?,?\s*आर|"
+    r"पान\s+नंबर|Page\s+\d+\s+of\s+\d+|IN\s+THE\s+(?:HIGH|SUPREME)\s+COURT|"
+    r"^\s*\[(?:19|20|[१२][०-९]{3})\d{0,2}\])",
     re.IGNORECASE,
 )
 OCR_ENCODING_ARTIFACT_WARNING = (
@@ -547,8 +594,120 @@ def has_cid_encoding_artifacts(text: str | None) -> bool:
     return bool(text and CID_ARTIFACT_RE.search(text))
 
 
+def _is_devanagari_token(token: str) -> bool:
+    return bool(_DEVANAGARI_CHAR_RE.search(token))
+
+
+def _is_pure_ascii_alpha(token: str) -> bool:
+    return bool(token) and token.isascii() and token.isalpha()
+
+
+def _is_suspicious_ascii_in_devanagari(token: str, *, run_len: int) -> bool:
+    """True when an isolated ASCII word inside Devanagari prose looks like Tesseract OCR bleed."""
+    lower = token.lower()
+    if lower in _DEVANAGARI_ASCII_ALLOWLIST or lower in _DEVANAGARI_COMMON_CONNECTORS:
+        return False
+    if len(token) == 1:
+        return False
+    # Lowercase non-legal ASCII word directly sandwiched in Devanagari prose
+    # (e.g. "ने fest धारक", "को quis कार्यवाही", "जामीन feet ४", "अग्रेजी weer प्रामाणिक").
+    if token.islower() and 2 <= len(token) <= 8:
+        return True
+    # Short Title-Case 2-3 letter non-legal OCR fragment inside Devanagari prose
+    # (e.g. "कि Re अपीलों", "में Va न्यायालय", "“Ura के", "जे, We]", "Aaa", "Baa", "Ao").
+    if 2 <= len(token) <= 3 and token[0].isupper() and token[1:].islower():
+        return True
+    # Vowel-less or non-acronym ALL-CAPS / mixed-case OCR garbage inside Devanagari
+    # (e.g. "Wl HM van", "HSC MUR", "QV", "UR", "मान्य BMI’").
+    if run_len <= 3 and len(token) <= 4 and token.isupper():
+        return True
+    if re.search(r"[a-z][A-Z]|[A-Z][a-z][A-Z]", token):
+        return True
+    return False
+
+
+def has_devanagari_english_ocr_bleed(text: str | None) -> bool:
+    """True when predominantly Devanagari prose contains stray OCR-bleed ASCII words.
+
+    Preserves clean bilingual Marathi/Hindi judgments that cite English statutes,
+    case captions (e.g. ``State of Maharashtra v. ABC Ltd.``), or legal acronyms
+    (``AIR``, ``SCC``, ``IPC``, ``CrPC``, ``BNS``), while flagging isolated
+    Tesseract English-mode hallucinations sandwiched in Devanagari sentences
+    (e.g. ``ने fest धारक``, ``को quis कार्यवाही``, ``“Ura के``, ``जे, We]``,
+    ``Wl HM van``, ``कि Re अपीलों``).
+    """
+    if not text:
+        return False
+    dev_count = len(_DEVANAGARI_CHAR_RE.findall(text))
+    if dev_count < 20:
+        return False
+    total_letters = sum(1 for ch in text if _is_letter_or_mark(ch))
+    if total_letters == 0 or (dev_count / total_letters) < 0.55:
+        return False
+
+    raw_tokens = text.split()
+    n = len(raw_tokens)
+    idx = 0
+    while idx < n:
+        raw = raw_tokens[idx]
+        # Skip parenthetical English glosses such as "(Exemption)" or "(Civil)".
+        if raw.startswith("(") and raw.endswith(")"):
+            idx += 1
+            continue
+        stripped = raw.strip(".,;:()[]{}\"'`“”‘’—–-|।॥")
+        if not _is_pure_ascii_alpha(stripped):
+            idx += 1
+            continue
+
+        # Measure contiguous ASCII alphabetic run so legitimate multi-word English
+        # case names or statute names (>= 4 words, or containing "v."/"Ltd."/"Act")
+        # are never misclassified as OCR noise.
+        run_end = idx
+        run_tokens: list[str] = []
+        run_raws: list[str] = []
+        while run_end < n:
+            cand_raw = raw_tokens[run_end]
+            cand = cand_raw.strip(".,;:()[]{}\"'`“”‘’—–-|।॥")
+            if _is_pure_ascii_alpha(cand):
+                run_tokens.append(cand)
+                run_raws.append(cand_raw)
+                run_end += 1
+            else:
+                break
+
+        prev_tok = raw_tokens[idx - 1] if idx > 0 else ""
+        next_tok = raw_tokens[run_end] if run_end < n else ""
+        prev_is_dev = _is_devanagari_token(prev_tok)
+        last_raw = run_raws[-1]
+        next_is_dev_or_clause_end = (
+            _is_devanagari_token(next_tok)
+            or bool(re.match(r"^[०-९\d]", next_tok))
+            or next_tok in {"|", "।", "॥"}
+            or any(last_raw.endswith(ch) for ch in ("]", "|", "।", "॥", "’", "'"))
+        )
+
+        # Only inspect short isolated runs (1-3 tokens) embedded inside Devanagari.
+        if prev_is_dev and next_is_dev_or_clause_end and 1 <= len(run_tokens) <= 3:
+            run_lower = {tok.lower() for tok in run_tokens}
+            # Skip parenthetical English phrases like "(Income Tax)" or "(Criminal Appeal)".
+            if run_raws[0].startswith("(") and run_raws[-1].endswith(")"):
+                idx = run_end
+                continue
+            # Skip explicit legal/citation runs such as "v. State" or "Ltd."
+            if run_lower & {"v", "vs", "versus", "act", "ltd", "pvt", "court", "state", "india"}:
+                idx = run_end
+                continue
+            if any(
+                _is_suspicious_ascii_in_devanagari(tok, run_len=len(run_tokens))
+                for tok in run_tokens
+            ):
+                return True
+        idx = run_end
+    return False
+
+
 def has_indic_ocr_encoding_artifacts(text: str | None) -> bool:
-    """True when Indic text has impossible matra/halant sequences or legacy font-swap glyphs."""
+    """True when Indic text has invalid matras, Vedic OCR noise, or font-swap glyphs."""
     if not text:
         return False
     if _INDIC_EMBEDDED_ASCII_ARTIFACT_RE.search(text):
@@ -558,10 +717,11 @@ def has_indic_ocr_encoding_artifacts(text: str | None) -> bool:
         _INDIC_LEADING_MATRA_RE.search(normalized)
         or _DEVANAGARI_HALANT_MATRA_RE.search(normalized)
         or _DEVANAGARI_DOUBLE_MATRA_RE.search(normalized)
+        or _DEVANAGARI_VEDIC_TONE_RE.search(normalized)
         or _DEVANAGARI_LEGACY_FONT_CORRUPTION_RE.search(normalized)
     ):
         return True
-    return False
+    return has_devanagari_english_ocr_bleed(normalized)
 
 
 def strip_ecourts_portal_urls(text: str | None) -> str:
@@ -575,6 +735,54 @@ def strip_ecourts_portal_urls(text: str | None) -> str:
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
+
+
+def clean_judgment_display_text(text: str | None) -> str:
+    """Clean layout-only PDF extraction noise (URLs, repeated running headers, bare page numbers)
+    without ever rewriting or mutating authoritative legal words.
+    """
+    if not text:
+        return ""
+    cleaned = unicodedata.normalize("NFC", text)
+    cleaned = strip_ecourts_portal_urls(cleaned)
+    raw_lines = cleaned.splitlines()
+
+    # Detect verbatim repeated PDF running header lines (occurring >= 3 times)
+    # that match known court-report header patterns.
+    header_counts: Counter[str] = Counter()
+    for line in raw_lines:
+        compact = " ".join(line.split()).strip()
+        if 4 <= len(compact) <= 100 and _RUNNING_HEADER_HINT_RE.search(compact):
+            header_counts[compact] += 1
+    repeated_headers = {line for line, count in header_counts.items() if count >= 3}
+
+    out_lines: list[str] = []
+    seen_repeated_once: set[str] = set()
+    total = len(raw_lines)
+    for idx, line in enumerate(raw_lines):
+        compact = " ".join(line.split()).strip()
+        if not compact:
+            out_lines.append("")
+            continue
+        if compact in repeated_headers:
+            # Retain the very first masthead occurrence, drop subsequent page-header repeats.
+            if compact in seen_repeated_once:
+                continue
+            seen_repeated_once.add(compact)
+        if _EXPLICIT_PAGE_OF_LINE_RE.match(compact):
+            continue
+        # Drop isolated bare page numbers surrounded by blank lines (never numbered paragraphs).
+        if _STANDALONE_PAGE_NUM_LINE_RE.match(compact):
+            prev_blank = idx == 0 or not raw_lines[idx - 1].strip()
+            next_blank = idx == total - 1 or not raw_lines[idx + 1].strip()
+            if prev_blank and next_blank:
+                continue
+        out_lines.append(compact)
+
+    joined = "\n".join(out_lines)
+    joined = re.sub(r"\n{3,}", "\n\n", joined)
+    return joined.strip()
+
 
 
 def has_ocr_encoding_artifacts(text: str | None) -> bool:

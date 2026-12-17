@@ -2152,31 +2152,37 @@ _DATE_STAMP_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 _PARTY_VS_SEPARATOR_RE = re.compile(
-    r"\s+(?:v\.?|vs\.?|versus|v/s|बनाम|विरुद्ध|विरूद्ध|वि\.)\s+",
+    r"(?:\s+(?:v\.?|vs\.?|versus|v/s|बनाम|विरुद्ध|विरूद्ध|विरुध्द|वि\.)\s+"
+    r"|\s+-\s*(?:v\.?|vs\.?|versus)\s*-\s+)",
     re.IGNORECASE,
 )
 _COURT_BENCH_BANNER_RE = re.compile(
     r"^\s*(?:(?:IN\s+THE\s+)?(?:HIGH|SUPREME)\s+COURT\b.*"
+    r"|(?:Judgment|Judgement|Order)\s*[—–\-]\s*.*"
     r"|BENCH\s+AT\s+[A-Z\s]+"
     r"|[A-Z]{3,20}\s+BEN\s?CH"
     r"|(?:THE\s+)?HON(?:'|’)?(?:BLE|OURABLE)\s+(?:MR\.?|MRS\.?|MS\.?|DR\.?)?\s*"
     r"(?:CHIEF\s+)?JUSTICE\b.*"
+    r"|CORAM\s*[:\-].*"
     r"|(?:REPORTABLE|NON[-\s]?REPORTABLE|JUDGMENT|JUDGEMENT|ORDER|ORAL\s+ORDER|"
-    r"ORAL\s+JUDGMENT|CORAM)"
+    r"ORAL\s+JUDGMENT|CORAM|प्रतिवेद्य|अप्रतिवेद्य|गैर[-\s]?प्रतिवेद्य|रिपोर्टेबल|"
+    r"मुकदमों\s+का\s+विवरण|निर्णय|आदेश)"
     r"|(?:page\s*)?\d+(?:\s+of\s+\d+)?)\s*$",
     re.IGNORECASE,
 )
 _TRANSLATION_BANNER_TITLE_RE = re.compile(
     r"(?:मराठी\s*(?:अनुवाद|अिुवाद|भाषांतर)|हिंदी\s*(?:अनुवाद|भाषांतर)|"
-    r"इंग्रजी(?:मध्ये|त)?\s*टंक|इंजीमे\s*टंक|न्याय(?:निर्णय|लनणणय|लिर्णय)ाच[ाे]\s*मराठी|"
-    r"ायिनणयाचे\s*मराठी|स्थानि[क5&]\s*जाषा|translated\s+judgment\s+in)",
+    r"इंग्रजी(?:मध्ये|त)?\s*टं|इंग्रजी\s+न[\u200d\u200c]*्यायनिर्णयाच|"
+    r"इंजीमे\s*टंक|न्याय(?:निर्णय|लनणणय|लिर्णय)ाच[ाे]\s*मराठी|"
+    r"ायिनणयाचे\s*मराठी|स्थानि[क5&]\s*जाषा|translated\s+judgment\s+in|"
+    r"^\s*[\[(]\s*(?:19|20|[१२][०-९]{3})\d{0,2}\s*[\]|)]\s*[0-9०-९]+\s*एस\.?\s*सी)",
     re.IGNORECASE,
 )
 _CITATION_SENTENCE_LEAD_RE = re.compile(
     r"^\s*(?:Supreme\s+Court|High\s+Court|this\s+Court|the\s+Court|as\s+held"
     r"|held|relying\s+on|following|in\s+the\s+case\s+of|see\s+also|see|vide|"
     r"referred\s+to|per|cf\.?|already\s+been\s+concluded|concluded\s+by|"
-    r"decided\s+in|laid\s+down\s+in|observed\s+in)\b",
+    r"decided\s+in|laid\s+down\s+in|observed\s+in|CORAM\s*:)\b",
     re.IGNORECASE,
 )
 _PROSE_CITATION_MID_RE = re.compile(
@@ -2212,31 +2218,47 @@ _PARTY_BOILERPLATE_PHRASE_RE = re.compile(
 )
 _BARE_PARTY_ROLE_RE = re.compile(
     r"^\s*(?:petitioner|respondent|appellant|applicant|plaintiff|defendant|"
-    r"complainant|accused|counsel|advocate|others|ors\.?|anr\.?|another|person)s?"
-    r"(?:\s*(?:no\.?\s*\d+(?:\s*(?:to|&|and|,)\s*\d+)*))?\s*$",
+    r"complainant|accused|sole\s+accused|counsel|advocate|others|ors\.?|anr\.?|another|person|"
+    r"अपीलार्थी|प्रत्यर्थी(?:गण)?|प्रतिवादी|वादी|याचिकाकर्ता|निर्णय|आदेश)s?"
+    r"(?:\s*(?:no\.?\s*\d+(?:\s*(?:to|&|and|,)\s*\d+)*|\(गण\)))?\s*$",
     re.IGNORECASE,
+)
+_HC_DOCKET_TOKEN_PATTERN = (
+    r"(?:Criminal\s+Appeal|Civil\s+Appeal|Second\s+Appeal|Writ\s+Petition|Writ\s+Appeal|"
+    r"Contempt\s+Petition|Criminal\s+Writ\s+Petition|Criminal\s+Revision|Civil\s+Revision|"
+    r"C\.M\.A\.|C\.M\.P\.|W\.P\.A\.|W\.P\.(?:\([A-Z]+\))?|W\.A\.|"
+    r"CRL\.?\s*(?:APPEAL|A\.|O\.P\.|R\.C\.|M\.P\.|M\.C\.|REV\.?\s*P\.?|P\.)|"
+    r"C\.R\.A\.|C\.R\.P\.|C\.A\.|C\.P\.|F\.?M\.?A\.?|M\.A\.T\.|R\.S\.A\.|L\.P\.A\.|"
+    r"SLP(?:\([A-Z]+\))?|O\.S\.A\.|S\.A\.|A\.S\.|R\.F\.A\.|T\.C\.A\.|H\.C\.P\.|Tr\.C\.M\.P\.|"
+    r"M\.A\.C\.M\.A\.|M\.P\.|MP|C\.S\.|O\.P\.)"
+    r"\s*(?:No\.?|Nos\.?)?\s*[\d/,\-]+(?:\s*(?:&|and|to)\s*[\d/,\-]+)*"
+    r"(?:\s*(?:of|/)\s*(?:19|20)\d{2})?(?:\s*\([A-Z\-/]+\))?"
 )
 _CAPTION_LEADING_NOISE_RE = re.compile(
     r"^(?:https?://\S+\s+"
-    r"|IN\s+THE\s+(?:HIGH|SUPREME)\s+COURT(?:\s+OF\s+(?:JUDICATURE\s+AT\s+)?[A-Z][A-Za-z\s]{1,40}?)?(?:\s+BENCH\s+AT\s+[A-Z][A-Za-z]+)?(?:\n|\s{2,}|\.\s+|\s+(?=(?:C\.M\.A\.|W\.P\.|CRL|SLP|O\.S\.|S\.A\.|R\.F\.A\.|DATED|CORAM|BEFORE|Civil|Criminal|Second\s+Appeal)))"
-    r"|DATED\s*[:\-–—]*\s*[\d./-]+\s*"
-    r"|(?:C\.M\.A\.|C\.M\.P\.|W\.P\.(?:\([A-Z]\))?|CRL\.?\s*[A-Z.]*|SLP(?:\([A-Z]\))?|O\.S\.A\.|S\.A\.|R\.F\.A\.|C\.R\.P\.|"
-    r"M\.A\.C\.M\.A\.|Civil\s+Appeal|Criminal\s+Appeal|Second\s+Appeal|M\.P\.|MP)\s*(?:No\.?|Nos\.?)?\s*"
-    r"[\d/,-]+(?:\s+of\s+\d{4})?\s*(?:and\s+)?[,:-]?\s*"
-    r"|Between\s*[:\-]?\s*)+",
+    r"|IN\s+THE\s+(?:HIGH|SUPREME)\s+COURT(?:\s+(?:OF\s+(?:JUDICATURE\s+(?:AT|OF)\s+)?|AT\s+)[A-Z][A-Za-z\s,]{1,45}?)?"
+    r"(?:\s+BENCH\s+AT\s+[A-Z][A-Za-z]+)?(?:\n|\s{2,}|\.\s+|\s+(?=(?:C\.M\.A\.|W\.P\.|CRL|SLP|O\.S\.|S\.A\.|R\.F\.A\.|FMA|C\.R\.A\.|DATED|DATE|CORAM|BEFORE|Present|Civil|Criminal|Second\s+Appeal|Writ|Contempt)))"
+    r"|DATED?\s*[:\-–—]*\s*[\d./\-]+\s*"
+    r"|(?:and\s+)?(?:" + _HC_DOCKET_TOKEN_PATTERN + r")"
+    r"\s*(?:in\s+" + _HC_DOCKET_TOKEN_PATTERN + r")?\s*(?:and\s+)?[,:\-]?\s*"
+    r"|Between\s*[:\-]?\s*"
+    r"|\*+\s*)+",
     re.IGNORECASE,
 )
 _CAPTION_TRAILING_NOISE_RE = re.compile(
     r"(?:,\s*(?:C\.M\.A\.|W\.P\.|CRL\.?\s*[A-Z.]*|SLP|O\.S\.A\.|S\.A\.|R\.F\.A\.|"
     r"C\.R\.P\.|M\.A\.C\.M\.A\.|Civil\s+Appeal|Criminal\s+Appeal)\s*(?:No\.?|Nos\.?)?\s*"
     r"[\d/,-]+(?:\s+of\s+\d{4})?.*$"
-    r"|\s*\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant)s?(?:/(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant)s?)?.*$"
+    r"|\s*\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?"
+    r"(?:\s*(?:/|in\s+[A-Za-z0-9./\s]+/?)\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?)*.*$"
+    r"|\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)/(?:Sole\s+)?(?:Accused|Appellant|Respondent|Petitioner|Complainant|Defendant|Plaintiff)s?.*$"
+    r"|\s*(?:[-–—.]\s*){3,}.*$"
     r"|\s*[-–—]\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)s?\s*$)",
     re.IGNORECASE,
 )
 _INLINE_CAPTION_RE = re.compile(
     r"(?P<left>[A-Z][A-Za-z0-9.&',()/ -]{2,110}?)\s+"
-    r"(?P<sep>v\.|vs\.?|versus|Vs\.?)\s+"
+    r"(?P<sep>v\.|vs\.?|versus|Vs\.?|-Versus-|-Vs\.?-)\s+"
     r"(?P<right>[A-Z][A-Za-z0-9.&',()/ -]{2,110}?)"
     r"(?=(?:\s*,\s*(?:C\.M\.A\.|W\.P\.|CRL\.|SLP|O\.S\.|S\.A\.|R\.F\.A\.|Civil\s+Appeal|"
     r"Criminal\s+Appeal)(?:\s|$)|\s*\.{2,}|\s*[;\n]|"
@@ -2244,53 +2266,121 @@ _INLINE_CAPTION_RE = re.compile(
     r"(?<!\bSmt)(?<!\bSt)(?<!\bNo)(?<!\bOrs)(?<!\bAnr)(?<!\b[A-Z])\.\s+[A-Z]|$))",
 )
 _DOCKET_FALLBACK_RE = re.compile(
-    r"(?:C\.M\.A\.|W\.P\.\([A-Z]+\)|W\.P\.|CRL\.?\s*(?:M\.C\.|A\.|O\.P\.|REV\.?\s*P\.?|P\.)|"
-    r"SLP\([A-Z]+\)|Civil\s+Appeal|Criminal\s+Appeal|Second\s+Appeal|O\.S\.A\.|S\.A\.|R\.F\.A\.|C\.R\.P\.|"
-    r"M\.A\.C\.M\.A\.|ARB\.P\.)\s*(?:No\.?|Nos\.?)?\s*[0-9]+(?:\s*(?:of|/|-)\s*(?:19|20)\d{2})",
+    r"(?:C\.M\.A\.|W\.P\.A\.|W\.P\.\([A-Z]+\)|W\.P\.|W\.A\.|WRIT\s*-\s*[A-Z]|"
+    r"CRL\.?\s*(?:APPEAL|M\.C\.|A\.|O\.P\.|R\.C\.|REV\.?\s*P\.?|P\.)|"
+    r"C\.R\.A\.|C\.A\.|C\.P\.|F\.?M\.?A\.?|CONTEMPT\s+PETITION|"
+    r"CRIMINAL\s+MISC\.?\s+BAIL\s+APPLICATION|"
+    r"SLP\([A-Z]+\)|Civil\s+Appeal|Criminal\s+Appeal|Second\s+Appeal|"
+    r"O\.S\.A\.|S\.A\.|A\.S\.|R\.F\.A\.|C\.R\.P\.|M\.A\.C\.M\.A\.|ARB\.P\.)"
+    r"\s*(?:No\.?|Nos\.?)?\s*[-:]?\s*[0-9]+(?:\s*(?:&|and|-)\s*[0-9]+)*"
+    r"(?:\s*(?:of|/|-)\s*(?:19|20)\d{2})",
     re.IGNORECASE,
 )
 _SQUASHED_HC_HEADER_SPLIT_RE = re.compile(
-    r"(?=(?:IN\s+THE\s+HIGH\s+COURT|DATED\s*[:\-]?\s*\d|CORAM\b|THE\s+HONOURABLE\b|"
-    r"THE\s+HON'BLE\b|PRAYER\s*:|J\s+U\s+D\s+G\s+M\s+E\s+N\s+T|JUDGMENT\b|O\s+R\s+D\s+E\s+R|"
-    r"Civil\s+Miscellaneous\s+Appeal\s+filed\b|Writ\s+Petition\s+filed\b|Second\s+Appeal\s+No\.?|"
-    r"C\.M\.A\.|C\.M\.P\.|W\.P\.|C\.R\.P\.|O\.S\.A\.|S\.A\.|R\.F\.A\.|M\.P\.\s*No\.?|MP\s+NO\.?))",
+    r"(?=(?:IN\s+THE\s+HIGH\s+COURT|DATED?\s*[:\-]?\s*\d|CORAM\b|THE\s+HONOURABLE\b|"
+    r"THE\s+HON['’]BLE\b|PRAYER\s*:|J\s+U\s+D\s+G\s+M\s+E\s+N\s+T|JUDGMENT\b|O\s+R\s+D\s+E\s+R|"
+    r"Criminal\s+Appeal\s+(?:filed|preferred)\b|Criminal\s+appeals\s+preferred\b|"
+    r"Civil\s+Miscellaneous\s+Appeal\s+filed\b|Writ\s+Petition\s+filed\b|"
+    r"Petition\s+filed\s+under\b|Second\s+Appeal\s+No\.?|"
+    r"C\.M\.A\.|C\.M\.P\.|W\.P\.|C\.R\.P\.|O\.S\.A\.|S\.A\.|R\.F\.A\.|M\.P\.\s*No\.?|MP\s+NO\.?|"
+    r"Criminal\s+Appeal\s+No|CRL\.?\s*(?:APPEAL|A\.|R\.C\.|O\.P\.)|Contempt\s+Petition\s+No))",
     re.IGNORECASE,
 )
 _SQUASHED_HC_VERSUS_RE = re.compile(
-    r"(?:(?:\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant)s?"
-    r"(?:\s*/\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant)s?)?)"
-    r"|(?<=[a-z]))\s*(?:Versus|Vs\.?|vs\.?)\s*(?=[A-Z0-9])",
+    r"(?:(?:\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?"
+    r"(?:\s*(?:/|in\s+[A-Za-z0-9./\s]+/?)\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?)*"
+    r"(?:\s*No\.?\s*\d+(?:\s*(?:&|and|to)\s*\d+)?)?)"
+    r"|(?:(?:Appellant|Petitioner|Plaintiff|Claimant)s?/(?:Sole\s+)?(?:Accused|Petitioner|Appellant)s?)"
+    r"|\)|(?<=[a-z]))\s*(?:\.{2,}\s*)?(?:Versus|Vs\.?|vs\.?)(?:\s*\.{2,})?\s*(?=[A-Z0-9])",
 )
 _HC_PARTY_REPRESENTATIVE_TAIL_RE = re.compile(
     r"(?:,\s*(?:rep(?:resented)?\.?\s+by\b|through\s+its\b|S/o\.?|D/o\.?|W/o\.?|"
-    r"residing\s+at\b|having\s+its\b|Pallavan\s+Salai\b).*$"
-    r"|(?:\bS/o\.?|\bD/o\.?|\bW/o\.?).*$"
+    r"Age\s*[:\-–—]|Occ(?:u|upation)?\s*[:\-–—]|R/o\.?|residing\s+at\b|having\s+its\b|"
+    r"Pallavan\s+Salai\b|Peroprietor\b|Proprietor\b).*$"
+    r"|(?:\b(?:rep(?:resented)?\.?\s*by|by\s*:?\s*(?:The\s+)?Inspector\s+of\s+Police|"
+    r"by\s+Inspector\s+of\s+Police|S/o\.?|D/o\.?|W/o\.?|Age\s*[:\-–—]|Occ(?:u|upation)?\s*[:\-–—]|"
+    r"R/o\.?|residing\s+at\b)).*$"
+    r"|\(cause\s+title\s+accepted.*$"
+    r"|\(C-\d+\).*$"
     r"|\.{2,}.*$)",
+    re.IGNORECASE,
+)
+_BAIL_SLIP_PREFIX_RE = re.compile(
+    r"^\s*B\s*A\s*I\s*L\s+S\s*L\s*I\s*P\b.*?(?=IN\s+THE\s+HIGH\s+COURT)",
+    re.IGNORECASE | re.DOTALL,
+)
+_PARTY_ADDRESS_OR_META_LINE_RE = re.compile(
+    r"^\s*(?:Age\s*[:\-–—]|Occ(?:u|upation)?\s*[:\-–—]|R/o\.?|Residing\s+at\b|"
+    r"Taluka\s*[:\-–—]|Tq\s*[:\-]|Dist(?:rict)?\s*[:\-–—]|Central\s+Prison|"
+    r"(?:Aurangabad|Nagpur|Mumbai|Pune|Nashik|Thane|Kolhapur|Latur|Solapur|Jalna)\s*,?\s*$|"
+    r"Through\s+|Rep(?:resented)?\.?\s+by\b|Advocate\b|\(BY\s+|"
+    r"\d+\.\s*$|[\d\s.\-–—…]+$|PETITIONER|RESPONDENTS?|APPELLANTS?|APPLICANTS?|"
+    r"OPPOSITE\s+PART(?:Y|IES)|IN\s+THE\s+HIGH\s+COURT|BENCH\s+AT\b|"
+    r"DATED\b|BEFORE\b|CORAM\b|Present\s*:|निर्णय|आदेश|अपीलार्थी|प्रत्यर्थी(?:गण)?|"
+    r"जरिए\s+प्रोपराइटर|……+|\.{3,}|-{3,})",
+    re.IGNORECASE,
+)
+_ALLAHABAD_LEFT_PARTY_RE = re.compile(
+    r"(?:^|\n|\s)(?<!For\s)(?<!for\s)(?:Petitioner|Applicant|Appellant|Revisionist|Informant|Plaintiff)\s*:-\s*"
+    r"(?P<left>[^\n]{2,140}?)(?=\s+(?:Respondent|Opposite\s+Part(?:y|ies)|Defendant)\s*:-|\n|$)",
+    re.IGNORECASE,
+)
+_ALLAHABAD_RIGHT_PARTY_RE = re.compile(
+    r"(?:^|\n|\s)(?<!For\s)(?<!for\s)(?:Respondent|Opposite\s+Part(?:y|ies)|Defendant)\s*:-\s*"
+    r"(?P<right>[^\n]{2,140}?)(?=\s+(?:Counsel\s+for|Hon['’]ble|Advocate\s+for|Date\s*:)|\n|$)",
     re.IGNORECASE,
 )
 
 
 def _clean_hc_party_segment(raw: str) -> str:
-    """Clean one squashed High Court party line into a readable party name."""
+    """Clean one High Court party segment into a readable party name."""
     text = " ".join((raw or "").split()).strip()
     if not text:
         return ""
-    text = _CAPTION_LEADING_NOISE_RE.sub("", text).strip(" ,;:-.")
-    text = re.sub(
-        r"^(?:and\s+)?(?:C\.M\.P\.|M\.P\.|MP|I\.A\.|W\.M\.P\.)\s*(?:No\.?|Nos\.?)?\s*"
-        r"[\d/,-]+(?:\s+of\s+\d{4})?\s*",
-        "",
+    text = _CAPTION_LEADING_NOISE_RE.sub("", text).strip(" ,;:-.*")
+    # Strip stacked docket/MP lines glued before the first party name.
+    for _ in range(3):
+        updated = re.sub(
+            r"^(?:and\s+|with\s+|in\s+)?(?:" + _HC_DOCKET_TOKEN_PATTERN + r")\s*",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        ).strip(" ,;:-.*")
+        if updated == text:
+            break
+        text = updated
+    text = re.sub(r"\(cause\s+title\s+accepted.*$", "", text, flags=re.IGNORECASE).strip()
+    # If numbered multiple parties are glued ("1. L.Pushpalingam2. L.Pushpa3. L.Radha"
+    # or "1.Sivalingam2.Raji"), keep the lead party and append " & Ors.".
+    numbered_multi = re.match(
+        r"^1\.\s*([A-Za-z][A-Za-z.\s'@&-]{1,80}?)(?=\s*2\.\s*[A-Za-z])",
         text,
-        flags=re.IGNORECASE,
-    ).strip()
-    text = re.sub(r"^\d+\.\s*", "", text).strip()
-    text = _HC_PARTY_REPRESENTATIVE_TAIL_RE.sub("", text).strip(" ,;:-.")
-    text = _CAPTION_TRAILING_NOISE_RE.sub("", text).strip(" ,;:-.")
-    # Insert space in squashed CamelCase / punctuation joins (e.g. "CorporationChennai").
+    )
+    has_multiple_numbered = False
+    if numbered_multi:
+        text = numbered_multi.group(1).strip()
+        has_multiple_numbered = True
+    else:
+        text = re.sub(r"^\d+\.\s*", "", text).strip()
+
+    # Insert space in squashed CamelCase / punctuation joins BEFORE representative-tail stripping
+    # so glued forms like "R.PavananS/o Ramanathan" cleanly split into "R. Pavanan S/o Ramanathan".
     text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)
     text = re.sub(r",(?=[A-Za-z])", ", ", text)
     text = re.sub(r"(?<=[A-Z])\.(?=[A-Z][a-z])", ". ", text)
+    text = _HC_PARTY_REPRESENTATIVE_TAIL_RE.sub("", text).strip(" ,;:-.")
+    text = _CAPTION_TRAILING_NOISE_RE.sub("", text).strip(" ,;:-.")
+    # Remove glued trailing role words without dots (e.g. "Samundeeswaran @ Samu Appellant").
+    text = re.sub(
+        r"(?:\s+|(?<=[a-z]))(?:Appellant|Petitioner|Respondent|Defendant|Plaintiff|Accused)s?(?:/.*)?$",
+        "",
+        text,
+    ).strip(" ,;:-.")
     text = " ".join(text.split()).strip(" ,;:-")
+    # Normalize "State rep. by..." / "State by..." / truncated "State re" cleanly to "State".
+    if re.match(r"^(?:The\s+)?State(?:\s*[,:]|\s+(?:rep|re|by|through)\b|$)", text, re.IGNORECASE):
+        if not re.match(r"^(?:The\s+)?State\s+of\s+[A-Z]", text, re.IGNORECASE):
+            text = "State"
     # Drop trailing city/district fragment after a corporate suffix like "Limited, Chennai".
     text = re.sub(
         r"(\b(?:Limited|Ltd\.?|Corporation|Corp\.?))\s*,\s*.*$",
@@ -2298,44 +2388,82 @@ def _clean_hc_party_segment(raw: str) -> str:
         text,
         flags=re.IGNORECASE,
     )
-    return text.strip(" ,;:-")
+    # Trim trailing "Petition filed under..." / "Criminal Appeal filed..." if glued to respondent.
+    text = re.sub(
+        r"\s+(?:Petition|Criminal\s+Appeal|Civil\s+Appeal|Second\s+Appeal|Writ\s+Petition|"
+        r"S\.A\.No\.|C\.M\.A\.|For\s+Appellant)\b.*$",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = text.strip(" ,;:-")
+    if (
+        has_multiple_numbered
+        and text
+        and not re.search(r"(?:&\s*Ors\.?|and\s+Others?)$", text, re.IGNORECASE)
+    ):
+        text = f"{text} & Ors."
+    return text
 
 
 def _extract_squashed_hc_caption(opening_text: str) -> str | None:
     """Extract 'Party A v. Party B' from squashed High Court PDF headers (e.g., Madras HC)."""
-    sample = strip_ecourts_portal_urls(opening_text[:3000])
+    sample = strip_ecourts_portal_urls(opening_text[:3500])
     if not sample:
         return None
-    # Split glued "Appellant/RespondentVersusPartyB" and "Appellant/RespondentvsPartyB".
+    # Strip Madras HC Bail Slip preambles so the actual judgment header is parsed first.
+    sample = _BAIL_SLIP_PREFIX_RE.sub("", sample)
+    # Split glued "Appellant/RespondentVersusPartyB", "..Appellant ..vs..State",
+    # "Petitionervs.Vanmathi", "Appellant/Accusedvs. State", "Appellants vsState".
     normalized = _SQUASHED_HC_VERSUS_RE.sub("\nVersus\n", sample)
     normalized = re.sub(
-        r"(\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)s?(?:/(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)s?)?)\s*(?:Versus|Vs\.?|vs\.?)\s*",
+        r"(\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?"
+        r"(?:\s*(?:/|in\s+[A-Za-z0-9./\s]+/?)\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?)*)"
+        r"\s*(?:\.{2,}\s*)?(?:Versus|Vs\.?|vs\.?)(?:\s*\.{2,})?\s*",
         r"\1\nVersus\n",
         normalized,
         flags=re.IGNORECASE,
     )
-    # Also split right after "C.M.P. No.1118 of 2016" when glued directly to party name.
+    # Split right after any HC docket number glued directly to the appellant/petitioner name.
     normalized = re.sub(
-        r"((?:C\.M\.A\.|C\.M\.P\.|W\.P\.|M\.P\.|MP|Second\s+Appeal|S\.A\.|O\.S\.A\.|C\.R\.P\.)"
-        r"\s*(?:No\.?|Nos\.?)?\s*[\d/,-]+\s*(?:of|/)\s*(?:19|20)\d{2})\s*(?:and\s*)?(?=[A-Z0-9])",
+        r"(" + _HC_DOCKET_TOKEN_PATTERN + r")\s*(?:and\s+)?(?=[A-Z0-9])",
         r"\1\n",
         normalized,
         flags=re.IGNORECASE,
     )
     normalized = _SQUASHED_HC_HEADER_SPLIT_RE.sub("\n", normalized)
     lines = [line.strip() for line in normalized.splitlines() if line.strip()]
-    for idx, line in enumerate(lines[:50]):
-        if re.fullmatch(r"(?:v\.?|vs\.?|versus|v/s)", line, re.IGNORECASE):
+    for idx, line in enumerate(lines[:60]):
+        if re.fullmatch(
+            r"(?:\.{2,}\s*)?(?:v\.?|vs\.?|versus|v/s)(?:\s*\.{2,})?",
+            line,
+            re.IGNORECASE,
+        ):
             if idx == 0 or idx + 1 >= len(lines):
                 continue
-            # Walk back over bare role lines to find the actual appellant/petitioner line.
+            # Walk back over bare role/cause-title lines to find the appellant/petitioner.
             left_idx = idx - 1
-            while left_idx > 0 and _BARE_PARTY_ROLE_RE.match(
-                _CAPTION_TRAILING_NOISE_RE.sub("", lines[left_idx]).strip(" .:-")
-            ):
-                left_idx -= 1
+            while left_idx > 0:
+                probe = _CAPTION_TRAILING_NOISE_RE.sub("", lines[left_idx]).strip(" .:-")
+                if (
+                    not probe
+                    or _BARE_PARTY_ROLE_RE.match(probe)
+                    or _PARTY_ADDRESS_OR_META_LINE_RE.match(probe)
+                    or re.match(
+                        r"^\(cause\s+title\b|^order\s+of\s+Court\b|^made\s+in\b",
+                        probe,
+                        re.IGNORECASE,
+                    )
+                ):
+                    left_idx -= 1
+                else:
+                    break
+            # Walk forward over bare numbering/blank lines for respondent.
+            right_idx = idx + 1
+            while right_idx < len(lines) - 1 and re.fullmatch(r"\d+\.?", lines[right_idx]):
+                right_idx += 1
             left_raw = lines[left_idx]
-            right_raw = lines[idx + 1]
+            right_raw = lines[right_idx]
             left = _clean_hc_party_segment(left_raw)
             right = _clean_hc_party_segment(right_raw)
             if (
@@ -2475,45 +2603,166 @@ def _clean_party_names(parties_json: str | None) -> list[str]:
     return out
 
 
+def _clean_multiline_party_name(raw: str) -> str:
+    """Clean one multi-line cause-title party name while preserving Indic scripts."""
+    text = " ".join((raw or "").split()).strip()
+    if not text:
+        return ""
+    text = _CAPTION_LEADING_NOISE_RE.sub("", text).strip(" ,;:-")
+    text = re.sub(r"^\d+\.\s*", "", text).strip()
+    text = re.sub(r"(?<=[A-Z])\.(?=[A-Z][a-z])", ". ", text)
+    text = _HC_PARTY_REPRESENTATIVE_TAIL_RE.sub("", text).strip(" ,;:-")
+    text = _CAPTION_TRAILING_NOISE_RE.sub("", text).strip(" ,;:-")
+    text = re.sub(r"\s*,\s*$", "", text).strip(" ,;:-")
+    # Strip dangling trailing periods except after initials or abbreviations (U.P., Ltd., Ors.).
+    if text.endswith(".") and not re.search(
+        r"(?:[A-Z]\.|Ltd\.|Pvt\.|Ors\.|Anr\.|Co\.|Corp\.|Inc\.|St\.|Dr\.|Smt\.)$",
+        text,
+    ):
+        text = text.rstrip(".").strip()
+    if re.match(r"^(?:The\s+)?State(?:\s*[,:]|\s+(?:rep|by|through)\b|$)", text, re.IGNORECASE):
+        if not re.match(r"^(?:The\s+)?State\s+of\s+[A-Z]", text, re.IGNORECASE):
+            text = "State"
+    return text.strip(" ,;:-")
+
+
+def _extract_between_and_caption(lines: list[str]) -> str | None:
+    """Extract 'Party A v. Party B' from Karnataka/Kerala/Bombay 'BETWEEN: ... AND ...' headers."""
+    between_idx: int | None = None
+    and_idx: int | None = None
+    for idx, line in enumerate(lines[:50]):
+        if between_idx is None and re.fullmatch(r"BETWEEN\s*:?", line, re.IGNORECASE):
+            between_idx = idx
+            continue
+        if between_idx is not None and re.fullmatch(r"AND\s*:?", line, re.IGNORECASE):
+            and_idx = idx
+            break
+    if between_idx is None or and_idx is None or and_idx <= between_idx + 1:
+        return None
+
+    left_candidates = lines[between_idx + 1 : and_idx]
+    right_candidates = lines[and_idx + 1 : min(len(lines), and_idx + 18)]
+
+    def _first_party(block: list[str]) -> tuple[str, bool]:
+        numbered = sum(1 for item in block if re.match(r"^\d+\.?\s*", item))
+        for item in block:
+            if _PARTY_ADDRESS_OR_META_LINE_RE.match(item) or _BARE_PARTY_ROLE_RE.match(item):
+                continue
+            cleaned = _clean_multiline_party_name(item)
+            if len(cleaned) >= 3 and not _COURT_BENCH_BANNER_RE.match(cleaned):
+                return cleaned, numbered >= 2
+        return "", False
+
+    left, left_multi = _first_party(left_candidates)
+    right, right_multi = _first_party(right_candidates)
+    if not left or not right:
+        return None
+    if left_multi and not re.search(r"(?:&\s*Ors\.?|and\s+Others?)$", left, re.IGNORECASE):
+        left = f"{left} & Ors."
+    if right_multi and not re.search(r"(?:&\s*Ors\.?|and\s+Others?)$", right, re.IGNORECASE):
+        right = f"{right} & Ors."
+    candidate = f"{left} v. {right}"[:200].strip()
+    return None if is_broken_or_nondescriptive_title(candidate) else candidate
+
+
 def _extract_case_caption_from_text(opening_text: str | None) -> str | None:
     """Best-effort extraction of ``Party A v. Party B`` from opening judgment text."""
     if not opening_text:
         return None
-    sample = strip_ecourts_portal_urls(opening_text[:3500])
+    sample = strip_ecourts_portal_urls(opening_text[:4000])
+    sample_no_bail = _BAIL_SLIP_PREFIX_RE.sub("", sample)
 
-    # 1. Multi-line Indian court cause title ("<Appellant>\nVs.\n<Respondent>" or Marathi/Hindi).
-    lines = [line.strip() for line in sample.splitlines() if line.strip()]
-    for idx, line in enumerate(lines[:40]):
-        if re.fullmatch(r"(?:v\.?|vs\.?|versus|v/s|बनाम|विरुद्ध|विरूद्ध)", line, re.IGNORECASE):
+    # 0. Allahabad HC structured key-value headers:
+    # "Petitioner :- Smt. Kamini Pachauri And Another" / "Respondent :- State Of U.P. And 2 Others"
+    # "Applicant :- Naeem" / "Opposite Party :- State of U.P."
+    head_for_kv = sample_no_bail[:1200]
+    kv_left_m = _ALLAHABAD_LEFT_PARTY_RE.search(head_for_kv)
+    kv_right_m = _ALLAHABAD_RIGHT_PARTY_RE.search(head_for_kv)
+    if kv_left_m and kv_right_m and kv_right_m.start() > kv_left_m.start():
+        left = _clean_multiline_party_name(kv_left_m.group("left"))
+        right = _clean_multiline_party_name(kv_right_m.group("right"))
+        if (
+            len(left) >= 3
+            and len(right) >= 3
+            and not _URL_TITLE_RE.search(left)
+            and not _URL_TITLE_RE.search(right)
+            and not has_cid_encoding_artifacts(left)
+            and not has_cid_encoding_artifacts(right)
+        ):
+            candidate = f"{left} v. {right}"[:200].strip()
+            if not is_broken_or_nondescriptive_title(candidate):
+                return candidate
+
+    # 1. Multi-line Indian court cause title ("<Appellant>\nVs.\n<Respondent>",
+    # Calcutta "-Versus-"/"-Vs-", Bombay multi-line with address/numbers, or Marathi/Hindi).
+    lines = [line.strip() for line in sample_no_bail.splitlines() if line.strip()]
+    for idx, line in enumerate(lines[:50]):
+        if re.fullmatch(
+            r"(?:-\s*)?(?:v\.?|vs\.?|versus|v/s|बनाम|विरुद्ध|विरूद्ध|विरुध्द)(?:\s*-)?",
+            line,
+            re.IGNORECASE,
+        ):
             if idx > 0 and idx + 1 < len(lines):
-                left_raw = lines[idx - 1]
-                right_raw = lines[idx + 1]
+                # Walk back past bare roles, age/occupation/address lines, and bare indices.
+                left_idx = idx - 1
+                while left_idx > 0 and (
+                    _BARE_PARTY_ROLE_RE.match(lines[left_idx])
+                    or _PARTY_ADDRESS_OR_META_LINE_RE.match(lines[left_idx])
+                    or _TRANSLATION_BANNER_TITLE_RE.search(lines[left_idx])
+                ):
+                    left_idx -= 1
+                # Walk forward past bare numbers ("1.", "2.") and header words ("निर्णय").
+                right_idx = idx + 1
+                while right_idx < len(lines) - 1 and (
+                    re.fullmatch(r"\d+\.?", lines[right_idx])
+                    or _BARE_PARTY_ROLE_RE.match(lines[right_idx])
+                ):
+                    right_idx += 1
+                left_raw = lines[left_idx]
+                right_raw = lines[right_idx]
                 if _TRANSLATION_BANNER_TITLE_RE.search(left_raw):
                     continue
-                left = _CAPTION_TRAILING_NOISE_RE.sub("", left_raw).strip(" ,;:-.")
-                left = _CAPTION_LEADING_NOISE_RE.sub("", left).strip(" ,;:-.")
-                right = _CAPTION_TRAILING_NOISE_RE.sub("", right_raw).strip(" ,;:-")
-                right = right.rstrip(",;:")
+                left = _clean_multiline_party_name(left_raw)
+                right = _clean_multiline_party_name(right_raw)
+                # Preserve wrapped corporate suffix line (e.g. "मध्य प्रदेश मध्य क्षेत्र विद्युत वितरण"
+                # followed by "कंपनी लिमिटेड") when the immediately following line is a short suffix.
+                if (
+                    right_idx + 1 < len(lines)
+                    and len(right) <= 60
+                    and re.match(
+                        r"^(?:कंपनी\s+लिमिटेड|लिमिटेड|Company\s+Ltd\.?|Pvt\.?\s+Ltd\.?|Limited)\b",
+                        lines[right_idx + 1],
+                        re.IGNORECASE,
+                    )
+                ):
+                    right = f"{right} {lines[right_idx + 1].strip()}"
                 if (
                     len(left) >= 3
                     and len(right) >= 3
                     and not _URL_TITLE_RE.search(left)
                     and not _URL_TITLE_RE.search(right)
+                    and not _COURT_BENCH_BANNER_RE.match(left)
+                    and not _COURT_BENCH_BANNER_RE.match(right)
                     and not has_cid_encoding_artifacts(left)
                     and not has_cid_encoding_artifacts(right)
                 ):
-                    sep = line if line in {"बनाम", "विरुद्ध", "विरूद्ध"} else "v."
+                    sep = line if line in {"बनाम", "विरुद्ध", "विरूद्ध", "विरुध्द"} else "v."
                     candidate = f"{left} {sep} {right}"[:200].strip()
                     if not is_broken_or_nondescriptive_title(candidate):
                         return candidate
 
+    # 1b. Karnataka / Kerala / Bombay "BETWEEN: ... AND ..." structured cause titles.
+    between_caption = _extract_between_and_caption(lines)
+    if between_caption:
+        return between_caption
+
     # 2. Squashed High Court headers where lines lack newlines/spaces (e.g. Madras HC PDFs).
-    squashed_caption = _extract_squashed_hc_caption(sample)
+    squashed_caption = _extract_squashed_hc_caption(sample_no_bail)
     if squashed_caption:
         return squashed_caption
 
-    # 3. Inline "Party A v. Party B" in opening lines or summary text.
-    cleaned_sample = _CAPTION_LEADING_NOISE_RE.sub("", sample.strip())
+    # 3. Inline "Party A v. Party B" / "Party A -Versus- Party B" in opening lines or summary text.
+    cleaned_sample = _CAPTION_LEADING_NOISE_RE.sub("", sample_no_bail.strip())
     for line in cleaned_sample.splitlines()[:30]:
         line_clean = _CAPTION_LEADING_NOISE_RE.sub("", line.strip())
         if not line_clean or _looks_like_citation_sentence_title(line_clean):
@@ -2522,6 +2771,13 @@ def _extract_case_caption_from_text(opening_text: str | None) -> str | None:
             left = _CAPTION_TRAILING_NOISE_RE.sub("", match.group("left").strip())
             left = _CAPTION_LEADING_NOISE_RE.sub("", left.strip()).strip(" ,;:-")
             left = left.rstrip(",;:")
+            # Trim court/judge masthead glued before the party name on single-line summaries
+            # (e.g. "Present: The Hon'ble Justice ... FMA 450 of 2009 Smt. Mamata Das and Others").
+            docket_splits = list(re.finditer(_HC_DOCKET_TOKEN_PATTERN, left, re.IGNORECASE))
+            if docket_splits:
+                after_docket = left[docket_splits[-1].end() :].strip(" ,;:-")
+                if len(after_docket) >= 3:
+                    left = after_docket
             # Trim prose lead-in before the cause title if any (e.g. "case details of X v. Y").
             lead_split = re.split(
                 r"(?:case\s+details(?:\s+of)?\s*[:\-]?\s*|matter\s+of\s+|in\s+re\s*[:\-]?\s*)",
@@ -2530,13 +2786,21 @@ def _extract_case_caption_from_text(opening_text: str | None) -> str | None:
             )
             if len(lead_split) > 1 and len(lead_split[-1].strip()) >= 3:
                 left = lead_split[-1].strip(" ,;:-")
-            right = _CAPTION_TRAILING_NOISE_RE.sub("", match.group("right").strip()).strip(" ,;:-")
-            right = right.rstrip(",;:")
+            right = _clean_hc_party_segment(match.group("right").strip())
+            left = _clean_hc_party_segment(left)
+            if re.match(
+                r"^(?:O\s+R\s+D\s+E\s+R|J\s+U\s+D\s+G\s+M\s+E\s+N\s+T)\b",
+                right,
+                re.IGNORECASE,
+            ):
+                continue
             candidate = f"{left} v. {right}".strip()
             if (
                 8 <= len(candidate) <= 200
                 and not is_broken_or_nondescriptive_title(candidate)
                 and not has_cid_encoding_artifacts(candidate)
+                and not _COURT_BENCH_BANNER_RE.match(left)
+                and not _COURT_BENCH_BANNER_RE.match(right)
                 and len(left) >= 3
                 and len(right) >= 3
             ):
@@ -2569,6 +2833,14 @@ def _title_contradicts_parties(title: str, clean_parties: list[str]) -> bool:
     return not bool(title_tokens & party_tokens)
 
 
+def _is_bare_docket_placeholder_title(title: str | None) -> bool:
+    """True when a stored title is only '<docket> — <court>' without party names."""
+    stripped = " ".join((title or "").split()).strip()
+    if not stripped or "—" not in stripped or _PARTY_VS_SEPARATOR_RE.search(stripped):
+        return False
+    return bool(_DOCKET_FALLBACK_RE.match(stripped))
+
+
 def resolve_display_title(
     document: object,
     opening_text: str | None = None,
@@ -2576,11 +2848,11 @@ def resolve_display_title(
     """Return ``(display_title, raw_title_was_broken)`` for search and viewer surfaces.
 
     Preserves clean titles verbatim. Replaces URLs, date/stamp headers,
-    court/bench/translation banners, precedent citation-sentence titles, and
-    (when a clean caption exists) OCR/CID-corrupted titles using deterministic
-    priority:
+    court/bench/translation banners, generic ``Judgment — <Court>`` placeholders,
+    precedent citation-sentence titles, and (when a clean caption exists)
+    OCR/CID-corrupted titles using deterministic priority:
       1. Cleaned ``parties_json`` (``Party A v. Party B``)
-      2. Extracted ``Party A v. Party B`` from ``opening_text`` / ``summary``
+      2. Extracted ``Party A v. Party B`` from ``opening_text`` and/or ``summary``
       3. Meaningful metadata fallback (``<case_ref> — <court_name> (<year>)``)
     """
     raw_title = " ".join((getattr(document, "title", None) or "").split()).strip()
@@ -2590,8 +2862,13 @@ def resolve_display_title(
         is_broken_or_nondescriptive_title(raw_title)
         or _title_is_precedent_citation_for_doc(document)
     )
+    raw_is_bare_docket_placeholder = (
+        not raw_broken
+        and not raw_has_ocr
+        and _is_bare_docket_placeholder_title(raw_title)
+    )
 
-    if not raw_broken and not raw_has_ocr:
+    if not raw_broken and not raw_has_ocr and not raw_is_bare_docket_placeholder:
         return raw_title, False
 
     # Priority 1: clean parties_json.
@@ -2600,11 +2877,20 @@ def resolve_display_title(
         if not is_broken_or_nondescriptive_title(derived):
             return derived, True
 
-    # Priority 2: opening text / summary cause-title extraction.
-    text_source = getattr(document, "summary", None) if opening_text is None else opening_text
-    extracted = _extract_case_caption_from_text(text_source)
-    if extracted:
-        return extracted[:220], True
+    # Priority 2: opening text and summary cause-title extraction (try both so a
+    # synthetic title chunk in opening_text never shadows a rich summary).
+    summary_text = getattr(document, "summary", None)
+    text_sources: list[str] = []
+    for candidate_src in (opening_text, summary_text):
+        if candidate_src and candidate_src not in text_sources:
+            text_sources.append(candidate_src)
+    for src in text_sources:
+        extracted = _extract_case_caption_from_text(src)
+        if extracted:
+            return extracted[:220], True
+
+    if raw_is_bare_docket_placeholder:
+        return raw_title, False
 
     # Priority 3: meaningful metadata fallback (never return a raw URL or DATED stamp).
     court_name = " ".join((getattr(document, "court_name", None) or "").split()).strip()
@@ -2626,10 +2912,12 @@ def resolve_display_title(
         ):
             clean_ref = cleaned_ref
             break
-    if clean_ref is None and text_source:
-        docket_match = _DOCKET_FALLBACK_RE.search(strip_ecourts_portal_urls(text_source)[:2500])
-        if docket_match:
-            clean_ref = " ".join(docket_match.group(0).split())
+    if clean_ref is None:
+        for src in text_sources:
+            docket_match = _DOCKET_FALLBACK_RE.search(strip_ecourts_portal_urls(src)[:2500])
+            if docket_match:
+                clean_ref = " ".join(docket_match.group(0).split())
+                break
 
     if clean_ref:
         if court_name and year_str and year_str not in clean_ref:
@@ -3553,6 +3841,7 @@ def _classify_parsed_citation_match(
 
     Match kinds:
       - ``"exact_case_number"``: complete case-type + number + year match in own metadata
+      - ``"partial_case_number_year"``: number + year only (case type omitted in query)
       - ``"exact_citation_metadata"``: complete reporter/neutral citation in own metadata
       - ``"parallel_citation_resolution"``: year- and court-verified citation-graph target
     """
@@ -3596,9 +3885,12 @@ def _classify_parsed_citation_match(
                         own_match = True
                         break
 
+    docket_match_kind = (
+        "exact_case_number" if parsed.docket_type_key else "partial_case_number_year"
+    )
     if own_match:
         return (
-            "exact_case_number"
+            docket_match_kind
             if parsed.reporter_kind == "docket"
             else "exact_citation_metadata"
         )
@@ -3607,7 +3899,7 @@ def _classify_parsed_citation_match(
         document, parsed
     ):
         return (
-            "exact_case_number"
+            docket_match_kind
             if parsed.reporter_kind == "docket"
             else "parallel_citation_resolution"
         )
@@ -4353,20 +4645,34 @@ def _load_opening_chunk_texts(
     *,
     document_ids: list[str],
 ) -> dict[str, str]:
-    """Load chunk 0 text for a small subset of broken-titled documents lacking a caption."""
+    """Load opening chunks (0 and 1) for broken-titled or regional-language documents.
+
+    Some ingested documents place a short synthetic title header in ``chunk_index == 0``
+    and the actual opening judgment caption in ``chunk_index == 1``; loading both
+    prevents synthetic headers from shadowing real party names or OCR markers.
+    """
     if not document_ids:
         return {}
     rows = session.execute(
         select(
             AuthorityDocumentChunk.authority_document_id,
+            AuthorityDocumentChunk.chunk_index,
             AuthorityDocumentChunk.content,
         )
         .where(
             AuthorityDocumentChunk.authority_document_id.in_(document_ids),
-            AuthorityDocumentChunk.chunk_index == 0,
+            AuthorityDocumentChunk.chunk_index.in_((0, 1)),
+        )
+        .order_by(
+            AuthorityDocumentChunk.authority_document_id.asc(),
+            AuthorityDocumentChunk.chunk_index.asc(),
         )
     ).all()
-    return {str(doc_id): str(content or "") for doc_id, content in rows if content}
+    grouped: dict[str, list[str]] = {}
+    for doc_id, _chunk_idx, content in rows:
+        if content:
+            grouped.setdefault(str(doc_id), []).append(str(content))
+    return {doc_id: "\n".join(parts) for doc_id, parts in grouped.items()}
 
 
 def search_authority_catalog(
@@ -4737,18 +5043,23 @@ def search_authority_catalog(
             )
         ]
 
-    # Recover opening chunk text for broken-titled documents lacking a caption
-    # in parties_json/summary AND for non-English language-filtered documents
-    # whose summary is too short to verify script membership (BUG-06, BUG-07).
+    # Recover opening chunks (0 and 1) for broken-titled documents lacking a caption
+    # in parties_json/summary AND for non-English language-filtered documents so both
+    # title recovery and OCR-artifact detection stay consistent between search and viewer
+    # (BUG-06, BUG-07, BUG-01, BUG-03).
     need_opening_chunk_ids = [
         doc.id
         for doc in documents
         if (
-            not chunks_by_document.get(doc.id)
+            not any(
+                chunk.chunk_index == 1
+                for chunk in chunks_by_document.get(doc.id, [])
+            )
             and (
                 (
                     (
                         is_broken_or_nondescriptive_title(doc.title)
+                        or _is_bare_docket_placeholder_title(doc.title)
                         or _title_is_precedent_citation_for_doc(doc)
                         or has_cid_encoding_artifacts(doc.title)
                         or has_ocr_encoding_artifacts(doc.title)
@@ -4756,13 +5067,7 @@ def search_authority_catalog(
                     and len(_clean_party_names(doc.parties_json)) < 2
                     and _extract_case_caption_from_text(doc.summary) is None
                 )
-                or (
-                    specific_non_en_lang
-                    and not _text_matches_requested_language_script(
-                        f"{doc.title or ''}\n{doc.summary or ''}",
-                        normalized_lang,
-                    )
-                )
+                or specific_non_en_lang
             )
         )
     ]
@@ -4848,11 +5153,13 @@ def search_authority_catalog(
     doc_chunks_text_by_id: dict[str, list[str]] = {}
     for document in documents:
         document_chunks = chunks_by_document.get(document.id, [])
-        opening_text = (
-            document_chunks[0].content
-            if document_chunks
-            else (opening_chunks_by_doc.get(document.id) or document.summary)
-        )
+        loaded_opening_text = opening_chunks_by_doc.get(document.id)
+        if not loaded_opening_text and document_chunks:
+            earliest_chunks = sorted(document_chunks, key=lambda item: item.chunk_index)[:2]
+            loaded_opening_text = "\n".join(
+                chunk.content for chunk in earliest_chunks if chunk.content
+            )
+        opening_text = loaded_opening_text or document.summary
         cleaned_summary = strip_ecourts_portal_urls(document.summary)
         display_title, raw_title_broken = resolve_display_title(
             document, opening_text=opening_text
@@ -5839,6 +6146,8 @@ def _explain_authority_match(
     if payload.mode == "exact_citation":
         if citation_match_kind == "exact_case_number":
             signals.append("exact case-number match")
+        elif citation_match_kind == "partial_case_number_year":
+            signals.append("partial case-number and year match")
         elif citation_match_kind == "parallel_citation_resolution":
             signals.append("verified parallel citation resolution match")
         elif citation_match_kind == "exact_citation_metadata":

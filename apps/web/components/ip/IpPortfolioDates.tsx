@@ -273,7 +273,18 @@ export function IpPortfolioRenewalTracker({ category, query = null, dateFilters 
       </div>
       <form className="flex w-full min-w-0 gap-2" onSubmit={(event) => { event.preventDefault(); onQueryChange(searchDraft.trim() || null); }}>
         <div className="min-w-0 flex-1"><Label htmlFor="ip-renewal-tracker-search" className="sr-only">Search renewal tracker</Label>
-          <Input id="ip-renewal-tracker-search" maxLength={200} value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)} />
+          <Input
+            id="ip-renewal-tracker-search"
+            maxLength={200}
+            value={searchDraft}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setSearchDraft(nextValue);
+              if (nextValue.trim() === "" && (query ?? "").trim() !== "") {
+                onQueryChange(null);
+              }
+            }}
+          />
         </div>
         <IconButton label="Search renewal tracker" type="submit" variant="outline"><Search className="h-4 w-4" aria-hidden /></IconButton>
       </form>

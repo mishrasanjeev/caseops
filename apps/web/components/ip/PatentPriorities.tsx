@@ -177,7 +177,19 @@ function PriorityForm({ record, sequence, initial, withdrawn = false, onCancel, 
       {!withdrawn && <div className="space-y-3">
         <div className="flex min-w-0 flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-48"><Label htmlFor="priority-parent-search">Parent title or exact identifier</Label>
-            <Input id="priority-parent-search" maxLength={200} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+            <Input
+              id="priority-parent-search"
+              maxLength={200}
+              value={search}
+              onChange={(event) => {
+                const next = event.target.value;
+                setSearch(next);
+                if (!next.trim() && query) {
+                  setQuery("");
+                  setCursor(undefined);
+                }
+              }}
+            /></div>
           <IconButton label="Search parent applications" type="button" variant="secondary"
             onClick={() => { setQuery(search.trim()); setCursor(undefined); }}><Search size={16} /></IconButton>
         </div>

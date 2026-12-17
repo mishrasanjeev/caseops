@@ -37,6 +37,7 @@ import {
   type CustomRoleRecord,
 } from "@/lib/api/endpoints";
 import { useCapability, useRole } from "@/lib/capabilities";
+import { meaningfulTextError, personOrOrgNameError } from "@/lib/field-validation";
 
 const BASE_ROLE_OPTIONS: Array<{ value: AssignableEmployeeRole | ""; label: string }> = [
   { value: "", label: "No base role" },
@@ -222,8 +223,18 @@ export default function RolesAdminPage() {
     updateMutation.isPending ||
     deleteMutation.isPending ||
     assignMutation.isPending;
+  const roleNameError = name.trim()
+    ? personOrOrgNameError(name, "Role name", { minLetters: 2 })
+    : null;
+  const roleDescriptionError = description.trim()
+    ? meaningfulTextError(description, "Description", { minLength: 2 })
+    : null;
   const canSubmitRole =
-    name.trim().length >= 2 && sanitizedPermissions.length > 0 && !pending;
+    name.trim().length >= 2 &&
+    !roleNameError &&
+    !roleDescriptionError &&
+    sanitizedPermissions.length > 0 &&
+    !pending;
   const canClearCustomRole = actorRole === "owner";
   const canSubmitAssignment =
     Boolean(membershipId) && (canClearCustomRole || Boolean(assignmentRoleId)) && !pending;
@@ -335,17 +346,27 @@ export default function RolesAdminPage() {
                   }}
                 >
                   <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_180px]">
-                    <label className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-1.5">
                       <Label htmlFor="custom-role-name">Role name</Label>
                       <Input
                         id="custom-role-name"
                         value={name}
                         onChange={(event) => setName(event.target.value)}
                         placeholder="Litigation reviewer"
+                        aria-invalid={Boolean(roleNameError)}
                         data-testid="custom-role-name"
                       />
-                    </label>
-                    <label className="flex flex-col gap-1.5">
+                      {roleNameError ? (
+                        <p
+                          role="alert"
+                          className="text-xs text-[var(--color-danger-500)]"
+                          data-testid="custom-role-name-error"
+                        >
+                          {roleNameError}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-col gap-1.5">
                       <Label htmlFor="custom-role-base">Base role label</Label>
                       <select
                         id="custom-role-base"
@@ -362,18 +383,28 @@ export default function RolesAdminPage() {
                           </option>
                         ))}
                       </select>
-                    </label>
+                    </div>
                   </div>
-                  <label className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-1.5">
                     <Label htmlFor="custom-role-description">Description</Label>
                     <Textarea
                       id="custom-role-description"
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
                       placeholder="Who should receive this template and why"
+                      aria-invalid={Boolean(roleDescriptionError)}
                       data-testid="custom-role-description"
                     />
-                  </label>
+                    {roleDescriptionError ? (
+                      <p
+                        role="alert"
+                        className="text-xs text-[var(--color-danger-500)]"
+                        data-testid="custom-role-description-error"
+                      >
+                        {roleDescriptionError}
+                      </p>
+                    ) : null}
+                  </div>
 
                   <div className="grid gap-3 lg:grid-cols-2">
                     {groupedCapabilities.map(([group, rows]) => (
