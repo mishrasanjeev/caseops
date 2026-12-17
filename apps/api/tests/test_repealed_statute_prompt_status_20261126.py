@@ -399,11 +399,15 @@ QUOTES_STATUTE_TEXT_TO_A_MODEL = (
     "litigation_strategy",
     "recommendations",
     "research_answers",
+    "workspace_assistant",
 )
 # Modules that read the text but send it to no generated answer.
 READS_STATUTE_TEXT_WITHOUT_AN_ANSWER_PROMPT = {
     "judgment_alerts": "a judgment's cited-section list matched against watchlist terms",
     "legal_updates": "watchlist matching and a stored feed snippet; no model call",
+    "statute_crosswalk": (
+        "serialises dual-era criminal code crosswalk pairs and word diffs; no model call"
+    ),
     "statute_enrichment": "writes the text; its model prompt names the Act and section only",
     "statute_selection": "the attachable-provision predicate and the caution itself",
     "statute_source_governance": "diffs reviewed source text; no model call",
@@ -516,3 +520,106 @@ def test_workspace_statute_answer_tells_the_reader_the_provision_is_repealed(
     assert REPEALED_ITEM.search(act_line.group(1)), content
     assert content.count(REPEALED_STATUS_NOTE) == 1
     assert "Constitution of India (1 section)" in content
+
+
+def test_workspace_assistant_public_law_prompt_labels_only_the_repealed_provision(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from caseops_api.services import workspace_assistant as assistant
+    from caseops_api.services.llm import PURPOSE_ASSISTANT, LLMCompletion
+    from tests.test_workspace_assistant_qa import _enable_assistant, _session
+
+    token, matter_id = _attach_repealed_and_current(client)
+    with get_session_factory()() as db_session:
+        repealed_id = str(_section(db_session, "crpc-1973", "Section 482").id)
+        current_id = str(_section(db_session, "constitution-india", "Article 21").id)
+
+    client.cookies.clear()
+    _enable_assistant(client, token)
+    conversation = _session(client, token, matter_id)
+    prompts: list[str] = []
+
+    class PublicLawRecordingProvider:
+        name = "custom-test"
+        model = "caseops-mock-1"
+
+        def generate(self, messages, **kwargs):
+            prompts.append("\n".join(message.content for message in messages))
+            payload = {
+                "status": "answered",
+                "answer": (
+                    "[Verified Statute] Section 482 of the Code of Criminal Procedure, 1973 "
+                    "is a retained historical repealed provision, while Article 21 of the "
+                    "Constitution of India remains in force."
+                ),
+                "used_source_ids": [
+                    f"statute_section:{repealed_id}",
+                    f"statute_section:{current_id}",
+                ],
+                "confidence": "high",
+                "suggested_searches": [],
+            }
+            return LLMCompletion(
+                text=json.dumps(payload),
+                model=self.model,
+                provider=self.name,
+                prompt_tokens=64,
+                completion_tokens=48,
+                latency_ms=1,
+            )
+
+    provider = PublicLawRecordingProvider()
+
+    def build_provider(*, purpose):
+        assert purpose == PURPOSE_ASSISTANT
+        return provider
+
+    monkeypatch.setattr(assistant, "build_provider", build_provider)
+
+    response = client.post(
+        f"/api/workspace-assistant/sessions/{conversation['id']}/ask?no_paid_providers=true",
+        json={
+            "expected_version": conversation["version"],
+            "question": (
+                "Compare Section 482 of the Code of Criminal Procedure, 1973 "
+                "and Article 21 of the Constitution of India"
+            ),
+            "include_public_law": True,
+        },
+        headers=auth_headers(token),
+    )
+    assert response.status_code == 200, response.text
+    turn = response.json()["assistant_turn"]
+    assert turn["status"] == "completed", turn
+    assert len(prompts) == 1
+
+    repealed_block = re.search(
+        rf"SOURCE_ID: statute_section:{re.escape(repealed_id)}\n(.*?)\nEND_SOURCE",
+        prompts[0],
+        re.S,
+    )
+    current_block = re.search(
+        rf"SOURCE_ID: statute_section:{re.escape(current_id)}\n(.*?)\nEND_SOURCE",
+        prompts[0],
+        re.S,
+    )
+    assert repealed_block is not None, prompts[0]
+    assert current_block is not None, prompts[0]
+    assert REPEALED_EDITION_CAUTION in repealed_block.group(1)
+    assert REPEALED_EDITION_CAUTION not in current_block.group(1)
+    with get_session_factory()() as db_session:
+        for sec_id, sec_body in re.findall(
+            r"SOURCE_ID: statute_section:([^\n]+)\n(.*?)\nEND_SOURCE",
+            prompts[0],
+            re.S,
+        ):
+            sec_row = db_session.get(StatuteSection, sec_id)
+            assert sec_row is not None
+            if sec_row.legal_status == "repealed":
+                assert REPEALED_EDITION_CAUTION in sec_body
+            else:
+                assert REPEALED_EDITION_CAUTION not in sec_body
+
+    by_id = {c["source_id"]: c for c in turn["citations"] if c["source_type"] == "statute_section"}
+    assert REPEALED_STATUS_NOTE in by_id[repealed_id]["label"]
+    assert REPEALED_STATUS_NOTE not in by_id[current_id]["label"]

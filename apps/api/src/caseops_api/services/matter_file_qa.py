@@ -39,6 +39,7 @@ from caseops_api.schemas.matter_file_qa import (
     MatterFileQATranslationStatus,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.document_processing import infer_page_number_from_chunk
 from caseops_api.services.llm import (
     LLMCallContext,
     LLMCompletion,
@@ -1666,9 +1667,23 @@ def _dedupe_structured_items(
 
 
 def _source_record(source: _RetrievedSource, *, matter_id: str) -> MatterFileQASource:
+    page_number = infer_page_number_from_chunk(source.content, source.chunk_index)
     source_reference = (
         f"/api/matters/{matter_id}/attachments/{source.attachment_id}/download"
     )
+    if page_number is not None:
+        source_reference = f"{source_reference}#page={page_number}"
+    action = inspect_source_target_action(
+        source_reference,
+        target_type="matter_attachment",
+        target_id=source.attachment_id,
+        verified=True,
+    )
+    if page_number is not None:
+        updates: dict[str, object] = {"label": f"Open source (p. {page_number})"}
+        if action.open_url:
+            updates["open_url"] = f"{action.open_url}#page={page_number}"
+        action = action.model_copy(update=updates)
     return MatterFileQASource(
         source_id=source.source_id,
         attachment_id=source.attachment_id,
@@ -1676,16 +1691,11 @@ def _source_record(source: _RetrievedSource, *, matter_id: str) -> MatterFileQAS
         chunk_id=source.chunk_id,
         chunk_index=source.chunk_index,
         document_type=source.attachment_document_type,
-        page_number=None,
+        page_number=page_number,
         snippet=_bounded_snippet(source.snippet),
         score=source.score,
         matched_terms=source.matched_terms[:8],
-        source_action=inspect_source_target_action(
-            source_reference,
-            target_type="matter_attachment",
-            target_id=source.attachment_id,
-            verified=True,
-        ),
+        source_action=action,
     )
 
 
@@ -1769,10 +1779,11 @@ def _export_note_body(entry: MatterFileQAEntry) -> str:
     if sources:
         parts.extend(["", "Source summary:"])
         for source in sources[:6]:
+            page_tag = f"page {source.page_number}, " if source.page_number is not None else ""
             parts.append(
                 "- "
                 f"{_bounded_snippet(source.attachment_name, limit=120)} "
-                f"chunk {source.chunk_index + 1}: "
+                f"({page_tag}chunk {source.chunk_index + 1}): "
                 f"{_bounded_snippet(source.snippet, limit=260)}"
             )
     if limitations:

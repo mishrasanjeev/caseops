@@ -43,6 +43,13 @@ MATTER_RECORD_SOURCE_TYPES = frozenset(
         "matter_audit",
     }
 )
+PUBLIC_AND_EPHEMERAL_SOURCE_TYPES = frozenset(
+    {
+        "statute_section",
+        "authority_document",
+        "ephemeral_attachment",
+    }
+)
 
 
 class AssistantScopeInput(BaseModel):
@@ -138,9 +145,43 @@ class AssistantScopeSearchResponse(BaseModel):
     truncated: bool
 
 
+class AssistantEphemeralAttachmentInput(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_text: str = Field(min_length=1, max_length=40_000)
+
+    @field_validator("filename")
+    @classmethod
+    def normalize_filename(cls, value: str) -> str:
+        leaf = value.replace("\\", "/").split("/")[-1]
+        normalized = " ".join(leaf.split()).strip()
+        if not normalized:
+            raise ValueError("filename cannot be blank")
+        return normalized
+
+    @field_validator("content_text")
+    @classmethod
+    def normalize_content_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("content_text cannot be blank")
+        return normalized
+
+
+class AssistantExtractedAttachmentResponse(BaseModel):
+    filename: str
+    char_count: int = Field(ge=0)
+    page_count: int = Field(ge=1)
+    content_text: str
+
+
 class AssistantAskRequest(BaseModel):
     expected_version: int = Field(ge=1)
     question: str = Field(min_length=2, max_length=2000)
+    include_public_law: bool = False
+    ephemeral_attachments: list[AssistantEphemeralAttachmentInput] = Field(
+        default_factory=list,
+        max_length=5,
+    )
 
     @field_validator("question")
     @classmethod
@@ -149,6 +190,9 @@ class AssistantAskRequest(BaseModel):
         if len(normalized) < 2:
             raise ValueError("question must contain at least two characters")
         return normalized
+
+
+AskAssistantRequest = AssistantAskRequest
 
 
 class AssistantCitationRecord(BaseModel):

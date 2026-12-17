@@ -25,7 +25,8 @@ import shutil
 import stat
 import tarfile
 import tempfile
-from collections.abc import Iterator
+from collections import deque
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -90,6 +91,7 @@ HC_COURT_CATALOG: dict[str, dict[str, str]] = {
     "gujarat":    {"code": "24_17", "display": "Gujarat High Court"},
     "kerala":     {"code": "32_4",  "display": "Kerala High Court"},
     "punjab":     {"code": "3_22",  "display": "Punjab and Haryana High Court"},
+    "punjab-haryana": {"code": "3_22", "display": "Punjab and Haryana High Court"},  # alias
     "rajasthan":  {"code": "8_9",   "display": "Rajasthan High Court"},
     "madhya-pradesh": {"code": "23_23", "display": "Madhya Pradesh High Court"},
     "jharkhand":  {"code": "20_7",  "display": "Jharkhand High Court"},
@@ -101,6 +103,7 @@ HC_COURT_CATALOG: dict[str, dict[str, str]] = {
     "uttarakhand": {"code": "5_15", "display": "Uttarakhand High Court"},
     "chhattisgarh": {"code": "22_18", "display": "Chhattisgarh High Court"},
     "himachal":   {"code": "2_5",   "display": "Himachal Pradesh High Court"},
+    "himachal-pradesh": {"code": "2_5", "display": "Himachal Pradesh High Court"},  # alias
     "jammu-kashmir": {"code": "1_12", "display": "Jammu & Kashmir High Court"},
     "orissa":     {"code": "21_11", "display": "Orissa High Court"},
     "odisha":     {"code": "21_11", "display": "Orissa High Court"},  # alias
@@ -826,6 +829,55 @@ def ingest_local_directory(
 # ---------------------------------------------------------------------------
 
 
+_BENCH_SEGMENT_RE = re.compile(r"(?:^|/)bench=([^/]+)(?:/|$)", re.IGNORECASE)
+_COURT_SUBFOLDER_RE = re.compile(
+    r"(?:^|/)court=([^/]+)/([^/]+)/[^/]+$",
+    re.IGNORECASE,
+)
+_COURT_SEGMENT_RE = re.compile(r"(?:^|/)court=([^/]+)(?:/|$)", re.IGNORECASE)
+
+
+def _bench_bucket_for_s3_key(key: str) -> str:
+    """Derive a bench/sub-forum bucket key from an S3 object key."""
+    m = _BENCH_SEGMENT_RE.search(key)
+    if m is not None:
+        return f"bench={m.group(1).lower()}"
+    m = _COURT_SUBFOLDER_RE.search(key)
+    if m is not None:
+        return f"court={m.group(1).lower()}/{m.group(2).lower()}"
+    m = _COURT_SEGMENT_RE.search(key)
+    if m is not None:
+        return f"court={m.group(1).lower()}"
+    if "/" in key:
+        return key.rsplit("/", 1)[0].lower()
+    return ""
+
+
+def interleave_s3_keys_by_bench(keys: Iterable[str]) -> list[str]:
+    """Round-robin S3 object keys across bench folders.
+
+    Prevents alphabetical sub-benches (e.g. ``hcaurdb``, Dharwad) from
+    starving principal seats when ``--limit`` is applied.
+    """
+    buckets: dict[str, deque[str]] = {}
+    for key in keys:
+        bucket = _bench_bucket_for_s3_key(key)
+        buckets.setdefault(bucket, deque()).append(key)
+    if len(buckets) <= 1:
+        return [item for queue in buckets.values() for item in queue]
+
+    active = [queue for queue in buckets.values() if queue]
+    interleaved: list[str] = []
+    while active:
+        next_round: list[deque[str]] = []
+        for queue in active:
+            interleaved.append(queue.popleft())
+            if queue:
+                next_round.append(queue)
+        active = next_round
+    return interleaved
+
+
 def _iter_s3_keys(
     client: S3Client,
     *,
@@ -1392,6 +1444,7 @@ def _safe_extract_tar(tf: tarfile.TarFile, dest: Path) -> None:
 
 __all__ = [
     "HC_BUCKET",
+    "HC_COURT_CATALOG",
     "IngestionSummary",
     "ParsedJudgment",
     "ReembedSummary",
@@ -1399,9 +1452,11 @@ __all__ = [
     "ingest_hc_from_s3",
     "ingest_local_directory",
     "ingest_sc_from_s3",
+    "interleave_s3_keys_by_bench",
     "parse_judgment_pdf",
     "persist_judgment",
     "reembed_corpus",
+    "resolve_hc_courts",
 ]
 
 

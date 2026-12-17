@@ -45,6 +45,8 @@ MAX_DOCX_EXTRACTED_CHARS = 1_000_000
 MAX_DOCX_TEXT_SEGMENTS = 10_000
 MAX_DOCX_CHUNKS = 2_000
 HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
+PAGE_MARKER_PATTERN = re.compile(r"\[Page\s+(\d+)(?:\s*[-–]\s*\d+)?\]", re.IGNORECASE)
+EPHEMERAL_ALLOWED_SUFFIXES = {".pdf", ".docx", ".txt", ".md"}
 
 
 @dataclass(slots=True)
@@ -57,6 +59,105 @@ class ParsedDocument:
 
 def _normalize_whitespace(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").splitlines()).strip()
+
+
+def infer_page_number_from_chunk(
+    content: str,
+    chunk_index: int | None = None,
+) -> int | None:
+    """Extract a 1-based PDF page number from explicit `[Page N]` or `\\f` provenance."""
+    _ = chunk_index
+    if not content:
+        return None
+    marker = PAGE_MARKER_PATTERN.search(content)
+    if marker is not None:
+        page_num = int(marker.group(1))
+        return page_num if page_num >= 1 else None
+    if "\f" in content:
+        leading_prefix = re.match(r"^[\s\f]*", content)
+        leading = leading_prefix.group(0) if leading_prefix is not None else ""
+        return leading.count("\f") + 1
+    return None
+
+
+def extract_pdf_pages_and_text(
+    raw_text: str,
+) -> tuple[list[tuple[int, str]], str, int]:
+    """Split raw PDF text into `(page_number, clean_text)` pairs, formatted text, and page count.
+
+    Single-page inputs without explicit `[Page N]` markers preserve their exact
+    legacy normalized string so single-page extraction callers remain unchanged,
+    while multi-page PDFs embed `[Page N]` markers for downstream citation and
+    chunk page inference.
+    """
+    if not raw_text:
+        return [], "", 0
+
+    if "\f" in raw_text:
+        trimmed = raw_text[:-1] if raw_text.endswith("\f") else raw_text
+        raw_pages = trimmed.split("\f")
+        page_count = max(1, len(raw_pages))
+        pages = [
+            (page_num, cleaned)
+            for page_num, page_body in enumerate(raw_pages, start=1)
+            if (cleaned := _normalize_whitespace(page_body))
+        ]
+        if not pages:
+            return [], "", 0
+        if page_count == 1 and not PAGE_MARKER_PATTERN.search(pages[0][1]):
+            return pages, pages[0][1], 1
+        formatted = "\n\n".join(f"[Page {page_num}]\n{body}" for page_num, body in pages)
+        return pages, formatted, page_count
+
+    explicit_matches = list(PAGE_MARKER_PATTERN.finditer(raw_text))
+    if explicit_matches:
+        pages = []
+        max_page = 1
+        for idx, match in enumerate(explicit_matches):
+            page_num = int(match.group(1))
+            if page_num < 1:
+                continue
+            max_page = max(max_page, page_num)
+            start = match.end()
+            end = (
+                explicit_matches[idx + 1].start()
+                if idx + 1 < len(explicit_matches)
+                else len(raw_text)
+            )
+            cleaned = _normalize_whitespace(raw_text[start:end])
+            if cleaned:
+                pages.append((page_num, cleaned))
+        if not pages:
+            return [], "", 0
+        formatted = "\n\n".join(f"[Page {page_num}]\n{body}" for page_num, body in pages)
+        return pages, formatted, max(max_page, len(pages))
+
+    cleaned = _normalize_whitespace(raw_text)
+    if not cleaned:
+        return [], "", 0
+    return [(1, cleaned)], cleaned, 1
+
+
+def _chunk_pdf_pages(
+    pages: list[tuple[int, str]],
+    *,
+    page_count: int,
+    had_explicit_markers: bool = False,
+) -> list[str]:
+    if not pages:
+        return []
+    if page_count <= 1 and not had_explicit_markers:
+        return _chunk_text(pages[0][1])
+    chunks: list[str] = []
+    for page_num, body in pages:
+        prefix = f"[Page {page_num}] "
+        page_chunks = _chunk_text(body, max_size=max(500, 4000 - len(prefix)))
+        for item in page_chunks:
+            if PAGE_MARKER_PATTERN.match(item.lstrip()):
+                chunks.append(item)
+            else:
+                chunks.append(f"{prefix}{item}")
+    return chunks
 
 
 def _load_text(path: Path, suffix: str) -> str:
@@ -234,9 +335,10 @@ def _extract_scanned_pdf_text_via_tesseract(path: Path) -> str:
     settings = get_settings()
     scale = settings.ocr_render_dpi / 72
     document = pdfium.PdfDocument(str(path))
-    page_texts: list[str] = []
+    total_pages = min(len(document), settings.ocr_max_pages)
+    page_slots: list[str] = []
     try:
-        for page_index in range(min(len(document), settings.ocr_max_pages)):
+        for page_index in range(total_pages):
             page = document.get_page(page_index)
             temp_path: Path | None = None
             try:
@@ -251,13 +353,16 @@ def _extract_scanned_pdf_text_via_tesseract(path: Path) -> str:
                     image.close()
                     if temp_path is not None:
                         temp_path.unlink(missing_ok=True)
-                if text:
-                    page_texts.append(text)
+                page_slots.append(text)
             finally:
                 page.close()
     finally:
         document.close()
-    return "\n\n".join(page_texts)
+    if not any(page_slots):
+        return ""
+    if total_pages > 1:
+        return "\f".join(page_slots)
+    return "\n\n".join(slot for slot in page_slots if slot)
 
 
 def parse_attachment(storage_key: str, content_type: str | None) -> ParsedDocument:
@@ -314,11 +419,12 @@ def parse_attachment(storage_key: str, content_type: str | None) -> ParsedDocume
             error=None,
         )
     if suffix == ".pdf" or content_type == "application/pdf":
+        raw_pdf: str = ""
         try:
-            text = _normalize_whitespace(_extract_pdf_text(path))
+            raw_pdf = _extract_pdf_text(path)
         except Exception as exc:
             try:
-                text = _normalize_whitespace(_extract_scanned_pdf_text(path))
+                raw_pdf = _extract_scanned_pdf_text(path)
             except Exception as ocr_exc:
                 return ParsedDocument(
                     status=DocumentProcessingStatus.NEEDS_OCR,
@@ -330,15 +436,21 @@ def parse_attachment(storage_key: str, content_type: str | None) -> ParsedDocume
                         f"{str(ocr_exc).strip() or str(exc).strip() or 'OCR is required.'}"
                     ),
                 )
+        had_explicit = bool(PAGE_MARKER_PATTERN.search(raw_pdf))
+        pages, text, page_count = extract_pdf_pages_and_text(raw_pdf)
         if text:
             return ParsedDocument(
                 status=DocumentProcessingStatus.INDEXED,
                 extracted_text=text,
-                chunks=_chunk_text(text),
+                chunks=_chunk_pdf_pages(
+                    pages,
+                    page_count=page_count,
+                    had_explicit_markers=had_explicit,
+                ),
                 error=None,
             )
         try:
-            text = _normalize_whitespace(_extract_scanned_pdf_text(path))
+            raw_ocr = _extract_scanned_pdf_text(path)
         except Exception as exc:
             return ParsedDocument(
                 status=DocumentProcessingStatus.NEEDS_OCR,
@@ -349,11 +461,17 @@ def parse_attachment(storage_key: str, content_type: str | None) -> ParsedDocume
                     f"{str(exc).strip() or 'OCR is required.'}"
                 ).strip(),
             )
+        had_explicit_ocr = bool(PAGE_MARKER_PATTERN.search(raw_ocr))
+        ocr_pages, text, ocr_page_count = extract_pdf_pages_and_text(raw_ocr)
         if text:
             return ParsedDocument(
                 status=DocumentProcessingStatus.INDEXED,
                 extracted_text=text,
-                chunks=_chunk_text(text),
+                chunks=_chunk_pdf_pages(
+                    ocr_pages,
+                    page_count=ocr_page_count,
+                    had_explicit_markers=had_explicit_ocr,
+                ),
                 error=None,
             )
         return ParsedDocument(
@@ -546,3 +664,56 @@ def index_ip_document_version(version: IpDocumentVersion) -> None:
     version.extraction_error = parsed.error
     version.processed_at = utcnow()
     version.ocr_quality_score = _document_text_quality_score(parsed.extracted_text)
+
+
+def extract_ephemeral_document(
+    path: Path,
+    *,
+    suffix: str | None = None,
+) -> tuple[str, int]:
+    """Extract clean text and page count from a temporary `.pdf`, `.docx`, `.txt`, or `.md` file."""
+    resolved_suffix = (suffix or path.suffix).lower()
+    if resolved_suffix not in EPHEMERAL_ALLOWED_SUFFIXES:
+        raise ValueError(
+            "Unsupported attachment format. Upload a PDF, DOCX, TXT, or Markdown file."
+        )
+
+    if resolved_suffix == ".pdf":
+        raw_pdf = ""
+        first_exc: Exception | None = None
+        try:
+            raw_pdf = _extract_pdf_text(path)
+        except Exception as exc:  # noqa: BLE001
+            first_exc = exc
+        pages, formatted, page_count = extract_pdf_pages_and_text(raw_pdf)
+        if not formatted:
+            try:
+                raw_ocr = _extract_scanned_pdf_text(path)
+            except Exception as ocr_exc:  # noqa: BLE001
+                detail = redact_provider_error(ocr_exc).strip() or (
+                    redact_provider_error(first_exc).strip() if first_exc else ""
+                )
+                raise ValueError(
+                    f"PDF has no extractable text ({detail or 'OCR required'})."
+                ) from ocr_exc
+            pages, formatted, page_count = extract_pdf_pages_and_text(raw_ocr)
+        if not formatted or not pages:
+            raise ValueError("PDF text extraction returned an empty payload.")
+        return formatted, max(1, page_count)
+
+    if resolved_suffix == ".docx":
+        text = _normalize_whitespace(_extract_docx_text(path))
+        if not text:
+            raise ValueError("DOCX text extraction returned an empty payload.")
+        return text, 1
+
+    raw_text = _load_text(path, resolved_suffix)
+    if "\f" in raw_text or PAGE_MARKER_PATTERN.search(raw_text):
+        _pages, formatted, page_count = extract_pdf_pages_and_text(raw_text)
+        if not formatted:
+            raise ValueError("Readable text extraction returned an empty payload.")
+        return formatted, max(1, page_count)
+    cleaned = _normalize_whitespace(raw_text)
+    if not cleaned:
+        raise ValueError("Readable text extraction returned an empty payload.")
+    return cleaned, 1
