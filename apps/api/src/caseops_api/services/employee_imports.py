@@ -396,8 +396,10 @@ def _resolve_first_xlsx_sheet_path(
                         return candidate
         except (ElementTree.ParseError, DefusedXmlException):
             raise
-        except Exception:
-            pass
+        except KeyError:
+            # Optional workbook metadata entries may be omitted in minimal XLSX
+            # archives; fall back to the default first worksheet path below.
+            return "xl/worksheets/sheet1.xml"
     return "xl/worksheets/sheet1.xml"
 
 

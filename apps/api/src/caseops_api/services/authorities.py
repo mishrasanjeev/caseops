@@ -2245,12 +2245,22 @@ _CAPTION_LEADING_NOISE_RE = re.compile(
     r"|\*+\s*)+",
     re.IGNORECASE,
 )
+_HC_ROLE_WORD = (
+    r"(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|"
+    r"Claimant|Complainant|Sole[ \t]+Accused|Accused)s?"
+)
+_HC_ROLE_CHAIN = (
+    _HC_ROLE_WORD
+    + r"(?:[ \t]*/[ \t]*"
+    + _HC_ROLE_WORD
+    + r"){0,3}"
+    + r"(?:[ \t]+in[ \t]+[A-Za-z0-9./()-]{1,40}(?:[ \t]+No\.?[ \t]*\d{1,6}(?:/\d{4})?)?)?"
+)
 _CAPTION_TRAILING_NOISE_RE = re.compile(
     r"(?:,\s*(?:C\.M\.A\.|W\.P\.|CRL\.?\s*[A-Z.]*|SLP|O\.S\.A\.|S\.A\.|R\.F\.A\.|"
     r"C\.R\.P\.|M\.A\.C\.M\.A\.|Civil\s+Appeal|Criminal\s+Appeal)\s*(?:No\.?|Nos\.?)?\s*"
     r"[\d/,-]+(?:\s+of\s+\d{4})?.*$"
-    r"|\s*\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?"
-    r"(?:\s*(?:/|in\s+[A-Za-z0-9./\s]+/?)\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?)*.*$"
+    r"|\s*\.{2,}\s*" + _HC_ROLE_WORD + r".*$"
     r"|\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)/(?:Sole\s+)?(?:Accused|Appellant|Respondent|Petitioner|Complainant|Defendant|Plaintiff)s?.*$"
     r"|\s*(?:[-–—.]\s*){3,}.*$"
     r"|\s*[-–—]\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff)s?\s*$)",
@@ -2287,11 +2297,13 @@ _SQUASHED_HC_HEADER_SPLIT_RE = re.compile(
     re.IGNORECASE,
 )
 _SQUASHED_HC_VERSUS_RE = re.compile(
-    r"(?:(?:\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?"
-    r"(?:\s*(?:/|in\s+[A-Za-z0-9./\s]+/?)\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?)*"
-    r"(?:\s*No\.?\s*\d+(?:\s*(?:&|and|to)\s*\d+)?)?)"
-    r"|(?:(?:Appellant|Petitioner|Plaintiff|Claimant)s?/(?:Sole\s+)?(?:Accused|Petitioner|Appellant)s?)"
-    r"|\)|(?<=[a-z]))\s*(?:\.{2,}\s*)?(?:Versus|Vs\.?|vs\.?)(?:\s*\.{2,})?\s*(?=[A-Z0-9])",
+    r"(?:(?:\.{2,}[ \t]*"
+    + _HC_ROLE_CHAIN
+    + r"(?:[ \t]*No\.?[ \t]*\d{1,4}(?:[ \t]*(?:&|and|to)[ \t]*\d{1,4})?)?)"
+    r"|(?:(?:Appellant|Petitioner|Plaintiff|Claimant)s?/"
+    r"(?:Sole[ \t]+)?(?:Accused|Petitioner|Appellant)s?)"
+    r"|\)|(?<=[a-z]))[ \t]*(?:\.{2,}[ \t]*)?"
+    r"(?:Versus|Vs\.?|vs\.?)(?:[ \t]*\.{2,})?[ \t]*(?=[A-Z0-9])",
 )
 _HC_PARTY_REPRESENTATIVE_TAIL_RE = re.compile(
     r"(?:,\s*(?:rep(?:resented)?\.?\s+by\b|through\s+its\b|S/o\.?|D/o\.?|W/o\.?|"
@@ -2417,9 +2429,9 @@ def _extract_squashed_hc_caption(opening_text: str) -> str | None:
     # "Petitionervs.Vanmathi", "Appellant/Accusedvs. State", "Appellants vsState".
     normalized = _SQUASHED_HC_VERSUS_RE.sub("\nVersus\n", sample)
     normalized = re.sub(
-        r"(\.{2,}\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?"
-        r"(?:\s*(?:/|in\s+[A-Za-z0-9./\s]+/?)\s*(?:Appellant|Respondent|Petitioner|Defendant|Plaintiff|Claimant|Complainant|Sole\s+Accused|Accused)s?)*)"
-        r"\s*(?:\.{2,}\s*)?(?:Versus|Vs\.?|vs\.?)(?:\s*\.{2,})?\s*",
+        r"(\.{2,}[ \t]*"
+        + _HC_ROLE_CHAIN
+        + r")[ \t]*(?:\.{2,}[ \t]*)?(?:Versus|Vs\.?|vs\.?)(?:[ \t]*\.{2,})?[ \t]*",
         r"\1\nVersus\n",
         normalized,
         flags=re.IGNORECASE,
