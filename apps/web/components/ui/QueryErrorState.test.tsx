@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { NetworkError } from "@/lib/api/config";
@@ -77,5 +78,26 @@ describe("QueryErrorState", () => {
   it("omits the retry button entirely when onRetry is not supplied", () => {
     render(<QueryErrorState error={new Error("boom")} />);
     expect(screen.queryByTestId("query-error-retry")).not.toBeInTheDocument();
+  });
+
+  it("formats ZodError and duck-typed ApiError without dumping raw JSON", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const parsed = z.object({ title: z.string().min(2, "Title is too short.") }).safeParse({ title: "a" });
+    expect(parsed.success).toBe(false);
+    if (parsed.success) throw new Error("expected failure");
+
+    const { rerender } = render(
+      <QueryErrorState title="Could not load patent families" error={parsed.error} />,
+    );
+    expect(screen.getByText("Title is too short.")).toBeInTheDocument();
+    expect(screen.queryByText(/"code":/)).not.toBeInTheDocument();
+
+    rerender(
+      <QueryErrorState
+        title="Could not load patent families"
+        error={{ name: "ApiError", detail: "Backend refused the request.", status: 422, problemType: null, data: null }}
+      />,
+    );
+    expect(screen.getByText("Backend refused the request.")).toBeInTheDocument();
   });
 });

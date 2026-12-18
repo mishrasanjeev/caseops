@@ -37,9 +37,7 @@ from tests.test_role_guards import MUTATING_METHODS, _is_guarded
 
 @pytest.fixture(autouse=True)
 def _ensure_phase5_routers_mounted(client: TestClient) -> None:
-    existing_paths = {
-        route.path for route in client.app.routes if isinstance(route, APIRoute)
-    }
+    existing_paths = {route.path for route in client.app.routes if isinstance(route, APIRoute)}
     if "/api/shared-spaces/gc-panel" not in existing_paths:
         client.app.include_router(
             shared_spaces.router,
@@ -112,9 +110,7 @@ def test_phase5_mutating_routes_satisfy_role_guard_lint(client: TestClient) -> N
     for route in client.app.routes:
         if not isinstance(route, APIRoute):
             continue
-        if not route.path.startswith(
-            ("/api/shared-spaces", "/api/enterprise-security")
-        ):
+        if not route.path.startswith(("/api/shared-spaces", "/api/enterprise-security")):
             continue
         for method in route.methods & MUTATING_METHODS:
             assert _is_guarded(route), f"Mutating route {method} {route.path} is unguarded"
@@ -556,9 +552,7 @@ def test_dual_custodian_owner_proof_ethical_wall_screens_owner_and_blocks_self_c
 
     # BEFORE dual-custodian policy: Owner still bypasses a single-custodian wall!
     assert (
-        client.get(
-            f"/api/matters/{walled_matter}", headers=auth_headers(owner_token)
-        ).status_code
+        client.get(f"/api/matters/{walled_matter}", headers=auth_headers(owner_token)).status_code
         == 200
     )
 
@@ -573,9 +567,7 @@ def test_dual_custodian_owner_proof_ethical_wall_screens_owner_and_blocks_self_c
 
     # Pending second custodian: Owner is STILL not screened yet!
     assert (
-        client.get(
-            f"/api/matters/{walled_matter}", headers=auth_headers(owner_token)
-        ).status_code
+        client.get(f"/api/matters/{walled_matter}", headers=auth_headers(owner_token)).status_code
         == 200
     )
 
@@ -616,9 +608,7 @@ def test_dual_custodian_owner_proof_ethical_wall_screens_owner_and_blocks_self_c
     assert walled_matter not in owner_visible_ids
     assert open_matter in owner_visible_ids
 
-    owner_detail = client.get(
-        f"/api/matters/{walled_matter}", headers=auth_headers(owner_token)
-    )
+    owner_detail = client.get(f"/api/matters/{walled_matter}", headers=auth_headers(owner_token))
     assert owner_detail.status_code == 404
 
     # Screened Owner CANNOT lift their own Owner-Proof wall either!
@@ -630,9 +620,7 @@ def test_dual_custodian_owner_proof_ethical_wall_screens_owner_and_blocks_self_c
 
     # Unwalled Admin 1 & Admin 2 still access the matter normally.
     assert (
-        client.get(
-            f"/api/matters/{walled_matter}", headers=auth_headers(admin1_token)
-        ).status_code
+        client.get(f"/api/matters/{walled_matter}", headers=auth_headers(admin1_token)).status_code
         == 200
     )
 
@@ -916,3 +904,64 @@ def test_caseops_legalbench_runs_all_6_substantive_suites_above_90_percent(
     for suite in report["suites"]:
         assert suite["f1"] >= 0.90, f"Suite {suite['suite_id']} F1 below 90%: {suite}"
         assert suite["suite_passed"] is True
+
+
+def test_siem_preview_is_read_only_and_iam_policy_get_or_create_survives_concurrent_insert(
+    client: TestClient,
+) -> None:
+    """Regression: concurrent IAM policy + SIEM preview GETs on a fresh tenant never 500."""
+    from caseops_api.db.models import EnterpriseIamPolicy
+    from caseops_api.services.enterprise_iam_governance import (
+        get_or_create_enterprise_iam_policy_row,
+    )
+
+    boot = bootstrap_company(client)
+    owner_token = str(boot["access_token"])
+    company_id = str(boot["company"]["id"])
+    factory = get_session_factory()
+
+    # 1. Pure GET endpoints on a fresh tenant succeed without inserting a policy row.
+    siem_resp = client.get(
+        "/api/enterprise-security/siem/preview?format=cef&limit=15",
+        headers=auth_headers(owner_token),
+    )
+    assert siem_resp.status_code == 200, siem_resp.text
+    meta_resp = client.get(
+        "/api/enterprise-security/saml/metadata.xml",
+        headers=auth_headers(owner_token),
+    )
+    assert meta_resp.status_code == 200, meta_resp.text
+    with factory() as session:
+        assert (
+            session.scalar(
+                select(EnterpriseIamPolicy).where(EnterpriseIamPolicy.company_id == company_id)
+            )
+            is None
+        )
+
+    # 2. First GET /iam-policy creates the policy row.
+    iam_resp = client.get(
+        "/api/enterprise-security/iam-policy",
+        headers=auth_headers(owner_token),
+    )
+    assert iam_resp.status_code == 200, iam_resp.text
+    created_id = iam_resp.json()["id"]
+
+    # 3. Simulate a concurrent race where another request inserted the row after the initial SELECT.
+    with factory() as session:
+        original_scalar = session.scalar
+        lookup_calls = {"count": 0}
+
+        def racing_scalar(stmt, *args, **kwargs):
+            lookup_calls["count"] += 1
+            if lookup_calls["count"] == 1:
+                return None
+            return original_scalar(stmt, *args, **kwargs)
+
+        session.scalar = racing_scalar  # type: ignore[method-assign]
+        recovered = get_or_create_enterprise_iam_policy_row(
+            session,
+            company_id=company_id,
+        )
+        assert recovered.id == created_id
+        assert lookup_calls["count"] == 2

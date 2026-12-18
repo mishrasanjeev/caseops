@@ -22,6 +22,7 @@ from defusedxml import ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from caseops_api.core.redaction import redact_provider_error, sanitize_audit_metadata
@@ -104,9 +105,7 @@ _ALLOWED_SCIM_ROLES = {
 # Zero-ReDoS fixed-bound patterns for Outbound Prompt DLP (GAP-42).
 _GSTIN_RE = re.compile(r"\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b")
 _PAN_RE = re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b")
-_AADHAAR_RE = re.compile(
-    r"\b[2-9][0-9]{3}[ -][0-9]{4}[ -][0-9]{4}\b|\b[2-9][0-9]{11}\b"
-)
+_AADHAAR_RE = re.compile(r"\b[2-9][0-9]{3}[ -][0-9]{4}[ -][0-9]{4}\b|\b[2-9][0-9]{11}\b")
 _IN_PHONE_RE = re.compile(
     r"(?<!\d)\+91[ -][6-9][0-9]{9}(?!\d)"
     r"|(?<!\d)\+91[6-9][0-9]{9}(?!\d)"
@@ -222,8 +221,17 @@ def get_or_create_enterprise_iam_policy_row(
         ip_allowlist_cidrs_json=[],
         siem_config_json=SiemPolicyConfig().model_dump(),
     )
-    session.add(row)
-    session.flush()
+    try:
+        with session.begin_nested():
+            session.add(row)
+            session.flush()
+    except IntegrityError:
+        existing = session.scalar(
+            select(EnterpriseIamPolicy).where(EnterpriseIamPolicy.company_id == company_id)
+        )
+        if existing is not None:
+            return existing
+        raise
     return row
 
 
@@ -240,8 +248,20 @@ def _sync_identity_readiness_row(
         )
     )
     if readiness is None:
-        readiness = TenantEnterpriseIdentityConfiguration(company_id=company_id)
-        session.add(readiness)
+        candidate = TenantEnterpriseIdentityConfiguration(company_id=company_id)
+        try:
+            with session.begin_nested():
+                session.add(candidate)
+                session.flush()
+            readiness = candidate
+        except IntegrityError:
+            readiness = session.scalar(
+                select(TenantEnterpriseIdentityConfiguration).where(
+                    TenantEnterpriseIdentityConfiguration.company_id == company_id
+                )
+            )
+            if readiness is None:
+                raise
 
     readiness.idp_label = policy.idp_provider
     readiness.saml_status = (
@@ -341,9 +361,7 @@ def update_enterprise_iam_policy(
         if f"/locations/{region}/" not in uri and region not in uri:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=(
-                    f"CMEK KMS key URI must reside in configured residency region {region!r}."
-                ),
+                detail=(f"CMEK KMS key URI must reside in configured residency region {region!r}."),
             )
 
     normalized_domains: list[str] = []
@@ -434,11 +452,7 @@ def generate_saml_sp_metadata_xml(
     context: SessionContext,
 ) -> str:
     _require_owner_or_admin(context)
-    get_or_create_enterprise_iam_policy_row(
-        session,
-        company_id=context.company.id,
-        actor_membership_id=context.membership.id,
-    )
+    _ = session
     sp_entity_id, sp_acs_url, _ = sp_urls_for_company(context.company)
     md_ns = "urn:oasis:names:tc:SAML:2.0:metadata"
     StdET.register_namespace("md", md_ns)
@@ -739,9 +753,7 @@ def validate_saml_or_oidc_assertion(
     if verified_domains and email_domain not in verified_domains:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                f"SAML subject domain {email_domain!r} is not in workspace verified_domains."
-            ),
+            detail=(f"SAML subject domain {email_domain!r} is not in workspace verified_domains."),
         )
 
     readiness = _sync_identity_readiness_row(
@@ -1012,9 +1024,7 @@ def scim_provision_user(
     payload: ScimUserCreateRequest,
     actor_membership_id: str | None = None,
 ) -> ScimUserResource:
-    primary_email_raw = (
-        payload.emails[0].value if payload.emails else payload.userName
-    )
+    primary_email_raw = payload.emails[0].value if payload.emails else payload.userName
     email, email_domain = _validate_email_linear(primary_email_raw)
 
     verified_domains = {
@@ -1086,9 +1096,7 @@ def scim_provision_user(
         )
     )
     target_emp_status = (
-        EmployeeEmploymentStatus.ACTIVE
-        if payload.active
-        else EmployeeEmploymentStatus.INACTIVE
+        EmployeeEmploymentStatus.ACTIVE if payload.active else EmployeeEmploymentStatus.INACTIVE
     )
     if emp_profile is None:
         emp_profile = EmployeeProfile(
@@ -1222,9 +1230,7 @@ def scim_patch_user(
         ),
         actor_membership_id=actor_membership_id,
         actor_label="scim_v2_patch",
-        action=(
-            "scim.user_deactivated" if desired_active is False else "scim.user_updated"
-        ),
+        action=("scim.user_deactivated" if desired_active is False else "scim.user_updated"),
         target_type="company_membership",
         target_id=membership.id,
         metadata={
@@ -1564,9 +1570,7 @@ def list_access_review_members_cursor(
         stmt = stmt.where(CompanyMembership.id > after_id)
 
     rows = list(
-        session.scalars(
-            stmt.order_by(CompanyMembership.id.asc()).limit(safe_limit + 1)
-        ).all()
+        session.scalars(stmt.order_by(CompanyMembership.id.asc()).limit(safe_limit + 1)).all()
     )
     has_more = len(rows) > safe_limit
     page_rows = rows[:safe_limit]
@@ -1849,9 +1853,7 @@ def scan_and_redact_prompt_dlp(
         if api_matches:
             working = _KNOWN_API_SECRET_RE.sub("[REDACTED:SECRET]", working)
         working, kv_samples = _redact_kv_secrets_linear(working)
-        secret_samples = (
-            pem_samples + [_mask_sample(m) for m in api_matches] + kv_samples
-        )
+        secret_samples = pem_samples + [_mask_sample(m) for m in api_matches] + kv_samples
         if secret_samples:
             findings.append(
                 DlpFindingRecord(
@@ -1981,12 +1983,14 @@ def build_siem_audit_batch(
 ) -> SiemPreviewResponse:
     """Format tenant audit trail into Sentinel/Splunk/Datadog CEF & structured JSON."""
     _require_owner_or_admin(context)
-    policy_row = get_or_create_enterprise_iam_policy_row(
-        session,
-        company_id=context.company.id,
-        actor_membership_id=context.membership.id,
+    policy_row = session.scalar(
+        select(EnterpriseIamPolicy).where(EnterpriseIamPolicy.company_id == context.company.id)
     )
-    raw_siem = policy_row.siem_config_json if isinstance(policy_row.siem_config_json, dict) else {}
+    raw_siem = (
+        policy_row.siem_config_json
+        if policy_row is not None and isinstance(policy_row.siem_config_json, dict)
+        else {}
+    )
     siem_cfg = SiemPolicyConfig(**{**SiemPolicyConfig().model_dump(), **raw_siem})
     safe_limit = max(1, min(limit, 200))
     chosen_fmt: Any = "json" if fmt.strip().lower() == "json" else "cef"

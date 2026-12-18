@@ -40907,8 +40907,76 @@ export interface components {
             /** Target Right Reference */
             target_right_reference: string;
         };
+        /** IpPostRegistrationProfileRecord */
+        IpPostRegistrationProfileRecord: {
+            /** Applicant Name */
+            applicant_name: string;
+            /** Challenged Scope */
+            challenged_scope: components["schemas"]["IpPostRegistrationScopeRecord"][];
+            /** Fee Reference */
+            fee_reference?: string | null;
+            /**
+             * Fee Status
+             * @enum {string}
+             */
+            fee_status: "required" | "paid" | "not_required" | "manual_review";
+            /** Form Key */
+            form_key: string;
+            /** Forum */
+            forum: string;
+            /** Grounds */
+            grounds: string[];
+            /**
+             * Lawyer Confirmed By Membership Id
+             * @default
+             */
+            lawyer_confirmed_by_membership_id: string;
+            /** Legal Basis */
+            legal_basis: string;
+            /**
+             * Proceeding Type
+             * @enum {string}
+             */
+            proceeding_type: "rectification" | "cancellation" | "non_use_removal";
+            /** Respondent Name */
+            respondent_name: string;
+            rule_map: components["schemas"]["IpPostRegistrationRuleMapRecord"];
+            /** Service Reference */
+            service_reference?: string | null;
+            /**
+             * Service Status
+             * @enum {string}
+             */
+            service_status: "not_started" | "prepared" | "served" | "not_required";
+            /** Target Right Reference */
+            target_right_reference: string;
+        };
         /** IpPostRegistrationRuleMap */
         IpPostRegistrationRuleMap: {
+            /** Authority Reference */
+            authority_reference: string;
+            /** Excluded Provisions */
+            excluded_provisions?: string[];
+            /** Lawyer Confirmation */
+            lawyer_confirmation?: string | null;
+            /** Mapped From Rule */
+            mapped_from_rule?: string | null;
+            /** Mapped Provisions */
+            mapped_provisions?: string[];
+            /**
+             * Mutatis Mutandis
+             * @default false
+             */
+            mutatis_mutandis: boolean;
+            /** Source Reference */
+            source_reference: string;
+            /** Template Key */
+            template_key: string;
+            /** Template Version */
+            template_version: string;
+        };
+        /** IpPostRegistrationRuleMapRecord */
+        IpPostRegistrationRuleMapRecord: {
             /** Authority Reference */
             authority_reference: string;
             /** Excluded Provisions */
@@ -40938,6 +41006,13 @@ export interface components {
             /** Goods Services Segment */
             goods_services_segment: string;
         };
+        /** IpPostRegistrationScopeRecord */
+        IpPostRegistrationScopeRecord: {
+            /** Class Number */
+            class_number: number;
+            /** Goods Services Segment */
+            goods_services_segment: string;
+        };
         /** IpPostRegistrationWorkspaceResponse */
         IpPostRegistrationWorkspaceResponse: {
             /** Action Events */
@@ -40947,7 +41022,7 @@ export interface components {
             /** Identifiers */
             identifiers: components["schemas"]["IpIdentifierResponse"][];
             proceeding: components["schemas"]["IpProceedingResponse"];
-            profile: components["schemas"]["IpPostRegistrationProfile"] | null;
+            profile: components["schemas"]["IpPostRegistrationProfileRecord"] | null;
             profile_event: components["schemas"]["IpDocketEventResponse"] | null;
             /** Profile Revision Count */
             profile_revision_count: number;

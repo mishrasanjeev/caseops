@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 const request = vi.hoisted(() => vi.fn());
 vi.mock("./client", () => ({ apiRequest: request }));
 import {
-  correctPatentApplication, createPatentApplication, fetchPatentApplication,
-  fetchPatentApplicationLifecycleHistory, fetchPatentApplications, patentApplicationFactsSchema,
-  patentApplicationSchema, patentFamilyFactsSchema, patentFamilySchema, patentSourceSchema,
-  type PatentFamily,
+  correctPatentApplication, createPatentApplication, createPatentFamily, fetchPatentApplication,
+  fetchPatentApplicationLifecycleHistory, fetchPatentApplications, fetchPatentFamilies, fetchPatentFamily,
+  patentApplicationFactsSchema, patentApplicationSchema, patentFamilyFactsSchema, patentFamilySchema,
+  patentSourceSchema, type PatentFamily,
   createPatentParty, fetchPatentParties, patentPartyFactSchema, patentPartySchema,
   createPatentPriority, fetchPatentPriorities, fetchPatentFamilyGraph, patentPrioritySchema,
   patentPriorityCommandSchema, patentFamilyGraphSchema,
@@ -218,5 +218,95 @@ describe("Source-complete patent application API contract", () => {
     request.mockResolvedValue({ events: [], next_cursor: null });
     await fetchPatentApplicationLifecycleHistory(id, 7, signal);
     expect(request).toHaveBeenLastCalledWith(`/api/ip/patents/applications/${id}/lifecycle-history?limit=25&cursor=7`, { signal });
+  });
+});
+
+describe("Persisted legacy patent record read resilience vs strict write validation", () => {
+  it("parses persisted legacy patent families with numeric titles and repeated symbols while still rejecting them on write", async () => {
+    const legacyFacts = {
+      ...facts,
+      confidentiality: "restricted" as const,
+      title: "52352435256323",
+      disclosure_narrative: "weee#@#$%%$$",
+    };
+    const legacyFamily = {
+      id, docket_id: id, asset_id: id, record_kind: "patent_family" as const,
+      version: 1, lifecycle_version: 0, lifecycle_status: "draft", is_active: true,
+      created_at: "2026-09-06T00:00:00Z", updated_at: "2026-09-06T00:00:00Z",
+      facts: legacyFacts,
+    };
+    request.mockReset();
+    request.mockResolvedValueOnce({ families: [legacyFamily], next_cursor: null });
+    const list = await fetchPatentFamilies("");
+    expect(list.families[0]?.facts.title).toBe("52352435256323");
+    expect(list.families[0]?.facts.disclosure_narrative).toBe("weee#@#$%%$$");
+
+    request.mockResolvedValueOnce(legacyFamily);
+    const detail = await fetchPatentFamily(id);
+    expect(detail.facts).toEqual(legacyFacts);
+
+    request.mockClear();
+    await expect(createPatentFamily(legacyFacts, "legacy-write-key")).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("parses persisted legacy patent applications and family graphs without failing on write-time hygiene rules", async () => {
+    const legacyAppFacts = {
+      ...applicationFacts,
+      title: "123456",
+      jurisdiction: "ZZ",
+      office: "99999",
+      identifiers: [{ identifier_kind: "application" as const, raw_value: "@@@@", source }],
+    };
+    const legacyApp = { ...application, facts: legacyAppFacts };
+    request.mockReset();
+    request.mockResolvedValueOnce({ applications: [legacyApp], next_cursor: null });
+    const list = await fetchPatentApplications(id);
+    expect(list.applications[0]?.facts.title).toBe("123456");
+
+    request.mockResolvedValueOnce(legacyApp);
+    const detail = await fetchPatentApplication(id);
+    expect(detail.facts.jurisdiction).toBe("ZZ");
+
+    request.mockResolvedValueOnce({
+      family_id: id, applications: [legacyApp], priorities: [priority],
+      applications_next_cursor: null, priorities_next_cursor: null,
+      has_more_applications: false, has_more_relationships: false,
+    });
+    const graph = await fetchPatentFamilyGraph(id);
+    expect(graph.applications[0]?.facts.office).toBe("99999");
+
+    request.mockClear();
+    await expect(createPatentApplication({ id, version: 1, lifecycle_version: 0 } as PatentFamily, legacyAppFacts, "app-key")).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("parses persisted legacy patent parties including legacy postal codes and empty optional strings while rejecting them on write", async () => {
+    const legacyPartyFact = {
+      ...partyFact,
+      name: "123456",
+      address: {
+        address_lines: ["###"],
+        city: "99999",
+        region: "",
+        postal_code: "123",
+        country_code: "ZZ",
+      },
+    };
+    const legacyParty = {
+      ...party,
+      fact: legacyPartyFact,
+      reason: "########1234",
+    };
+    request.mockReset();
+    request.mockResolvedValueOnce({ docket_id: id, collection_sequence: 1, parties: [legacyParty], next_cursor: null });
+    const page = await fetchPatentParties(id);
+    expect(page.parties[0]?.fact.name).toBe("123456");
+    expect(page.parties[0]?.fact.address.region).toBe("");
+    expect(page.parties[0]?.fact.address.postal_code).toBe("123");
+
+    request.mockClear();
+    await expect(createPatentParty(application, 0, legacyPartyFact, legacyParty.reason, null, "party-key")).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
   });
 });

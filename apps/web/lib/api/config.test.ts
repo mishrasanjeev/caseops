@@ -83,6 +83,22 @@ describe("apiErrorMessage", () => {
     );
   });
 
+  it("formats serialized ZodError JSON strings instead of leaking raw JSON arrays", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const rawJsonError = new Error(
+      JSON.stringify([
+        {
+          code: "custom",
+          message: "Invention title must contain letters.",
+          path: ["families", 3, "facts", "title"],
+        },
+      ]),
+    );
+    const formatted = apiErrorMessage(rawJsonError, "fallback");
+    expect(formatted).toContain("Invention title must contain letters.");
+    expect(formatted).not.toContain('"code"');
+  });
+
   it("returns the fallback for unknown error shapes", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(apiErrorMessage(null, "Could not generate a recommendation.")).toBe(

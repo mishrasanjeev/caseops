@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { isNetworkError } from "@/lib/api/config";
+import { apiErrorMessage, isNetworkError } from "@/lib/api/config";
 
 type QueryErrorStateProps = {
   error: unknown;
@@ -29,8 +29,7 @@ function fallbackMessage(err: unknown): string {
   if (isNetworkError(err)) {
     return err.message;
   }
-  if (err instanceof Error && err.message) return err.message;
-  return "Something went wrong. Please try again.";
+  return apiErrorMessage(err, "Something went wrong. Please try again.");
 }
 
 export function QueryErrorState({
