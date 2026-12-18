@@ -5055,9 +5055,11 @@ requirements when using the fallback.
   (`ResizeObserver` + `max-h-[21rem]` fallback) inside an accessible
   `role="region"` using the canonical `.scrollbar-none overflow-y-auto
   overscroll-contain` pattern, verified by real browser bounding-box geometry
-  on desktop and mobile (`393x851`). Never mark a declined design-system policy
-  conflict (`BUG-08` Strict Title Case vs locked Smart Sentence Case) as Fixed
-  without explicit Product Owner override.
+  on desktop and mobile (`393x851`). On 2026-12-18 UTC the Product Owner
+  formally declined `BUG-08` (blanket Strict Title Case) and reaffirmed Smart
+  Sentence Case (`display-labels.ts:sentenceCase()`) as CaseOps's official
+  capitalization standard; enforce Smart Sentence Case on all new screens and
+  never mark a declined policy conflict as Fixed.
 - Never treat synthetic unit fixtures as sufficient for High Court caption
   extraction (`authority_captions.py`) or shared-tenant live Playwright E2E:
   verify against live multi-court samples covering Allahabad `Court No. - N` /

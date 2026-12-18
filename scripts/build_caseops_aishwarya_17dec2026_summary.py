@@ -26,8 +26,8 @@ STATUS_FILLS = {
     "App Fixed + Persisted Corpus PDF Boundary Disclosed": PatternFill(
         start_color="FFF2CC", end_color="FFF2CC", fill_type="solid"
     ),
-    "Not Fixed — Design-System Policy Conflict (Pending Explicit PO Override)": PatternFill(
-        start_color="FCE4D6", end_color="FCE4D6", fill_type="solid"
+    "Won't Fix — Declined by Product Owner (Smart Sentence Case Confirmed)": PatternFill(
+        start_color="E7E6E6", end_color="E7E6E6", fill_type="solid"
     ),
 }
 
@@ -280,26 +280,29 @@ BUG_RECORDS = [
         "module": "Entire CaseOps Application — All Modules",
         "severity": "High",
         "summary": "Implement Strict Title Case Capitalization Consistently Across All Headings, Sidebar Modules, Buttons, Field Labels and UI Text Throughout the Entire CaseOps Application",
-        "classification": "Design-System Policy Conflict (Smart Sentence Case Standard Retained Pending Explicit PO Override)",
-        "status": "Not Fixed — Design-System Policy Conflict (Pending Explicit PO Override)",
+        "classification": "Design-System Policy Decision (Smart Sentence Case Confirmed by Product Owner)",
+        "status": "Won't Fix — Declined by Product Owner (Smart Sentence Case Confirmed)",
         "reproduction": (
             "Audited entire apps/web codebase and AGENTS.md: Smart Sentence Case (display-labels.ts:sentenceCase()) "
             "is the locked application-wide design standard supported by 5,000+ test assertions and frozen production "
-            "journeys. Confirmed zero residual CSS 'capitalize' utility classes remain in apps/web/app or components."
+            "journeys. Confirmed 0 residual CSS 'capitalize' utility classes and 0 uncontested Smart Sentence Case "
+            "outliers across all pre-existing CaseOps modules; flagged ~219 Title Case labels across 11 newly merged "
+            "Phase 2-5 pages (PR #816) for a separate Smart Sentence Case copy-alignment follow-up PR."
         ),
         "root_cause": (
-            "Intentional design-system specification conflict: BUG-08 requests overturning Smart Sentence Case in favor "
+            "Intentional design-system specification conflict: BUG-08 requested overturning Smart Sentence Case in favor "
             "of blanket Strict Title Case across every UI surface while explicitly requiring Product Owner approval "
-            "before migration and prohibiting marking BUG-08 Fixed if approval is not granted."
+            "and stating that if declined, the exact reason and decision must be documented and the item must not be "
+            "marked Fixed."
         ),
         "fix": (
-            "Not implemented — retained Smart Sentence Case per locked AGENTS.md policy and marked BUG-08 honestly as "
-            "'Not Fixed — Design-System Policy Conflict (Pending Explicit PO Override)'. Documented complete migration "
-            "scope (~240 TSX files, centralized strictTitleCase() formatter with acronym allowlist excluding user data, "
-            "AGENTS.md policy update, and 5,000+ test assertion updates) in docs/BUG_REOPEN_LEARNINGS_2026-12-17_AISHWARYA17DEC.md "
-            "for formal Product Owner review."
+            "Formal Product Owner Decision (2026-12-18 UTC): Product Owner formally declined blanket Strict Title Case "
+            "and confirmed Smart Sentence Case as CaseOps's official application-wide capitalization standard (preserving "
+            "standard acronyms IP/API/AI/CNR/IPC/CrPC/BNS and never mutating user-entered data). Per BUG-08 governance, "
+            "closed as 'Won't Fix — Declined by Product Owner (Smart Sentence Case Confirmed)' and recorded permanently "
+            "in AGENTS.md and docs/BUG_REOPEN_LEARNINGS_2026-12-17_AISHWARYA17DEC.md."
         ),
-        "files": "docs/BUG_REOPEN_LEARNINGS_2026-12-17_AISHWARYA17DEC.md (Policy Decision & Scope)",
+        "files": "AGENTS.md; docs/BUG_REOPEN_LEARNINGS_2026-12-17_AISHWARYA17DEC.md (Formal PO Decision)",
         "tests": "Smart Sentence Case retention verified in aishwarya-2026-12-17-bugs.spec.ts (Test 3)",
     },
 ]
@@ -383,8 +386,8 @@ LEARNINGS_ROWS = [
     (
         "Honest Governance Boundary on Locked Design-System Policies",
         "BUG-08",
-        "Blanket Strict Title Case conflicts with CaseOps's locked Smart Sentence Case policy and 5,000+ assertions; silently partially converting or marking Fixed violates governance.",
-        "Never overturn Smart Sentence Case without explicit PO approval and never mark a declined policy conflict as Fixed; document residual audits, decision rationale, and full migration scope honestly.",
+        "Blanket Strict Title Case conflicts with CaseOps's locked Smart Sentence Case policy and 5,000+ assertions; silently partially converting or marking Fixed violates governance. On 2026-12-18 UTC the Product Owner formally declined Strict Title Case and confirmed Smart Sentence Case.",
+        "Enforce Smart Sentence Case (display-labels.ts:sentenceCase()) on all new screens and PRs; never overturn Smart Sentence Case without explicit PO approval and never mark a declined policy conflict as Fixed.",
     ),
     (
         "Live Multi-Court Parity, Linear-Time ReDoS Stress-Tests & Shared-Tenant E2E Hygiene",
@@ -437,7 +440,7 @@ def build_workbook(
         ("Generated At", generated_at),
         ("Release SHA (Production)", prod_sha),
         ("Cloud Run Revisions", f"API: {prod_api_rev} | Web: {prod_web_rev}"),
-        ("Summary Breakdown", "5 Confirmed Defects Fixed & Verified | 1 App Fixed + Legacy Upstream SUVAS PDF Boundary Disclosed (BUG-01) | 1 Valid UX Enhancement Implemented & Verified (BUG-07) | 1 Design-System Policy Conflict Not Fixed Pending Explicit PO Override (BUG-08)"),
+        ("Summary Breakdown", "5 Confirmed Defects Fixed & Verified | 1 App Fixed + Legacy Upstream SUVAS PDF Boundary Disclosed (BUG-01) | 1 Valid UX Enhancement Implemented & Verified (BUG-07) | 1 Won't Fix — Declined by Product Owner, Smart Sentence Case Confirmed (BUG-08)"),
         ("Local Docker E2E", local_e2e_note),
         ("Hosted CI & Security", ci_note),
         ("Production Live Verification", prod_e2e_note),
