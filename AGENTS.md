@@ -5058,4 +5058,19 @@ requirements when using the fallback.
   on desktop and mobile (`393x851`). Never mark a declined design-system policy
   conflict (`BUG-08` Strict Title Case vs locked Smart Sentence Case) as Fixed
   without explicit Product Owner override.
+- Never treat synthetic unit fixtures as sufficient for High Court caption
+  extraction (`authority_captions.py`) or shared-tenant live Playwright E2E:
+  verify against live multi-court samples covering Allahabad `Court No. - N` /
+  `In Chamber`, Calcutta `Form No. J(2)` and iterative `In the matter of`
+  bail captions (evaluated before body inline scans so cited precedents never
+  hijack party titles), Madras Madurai Bench / un-dotted dockets (`CMA.`,
+  `SA.`, `WA.`, `W.M.P.`, `T.C.(A)`/`T.C.(R)`, `Tax Case (A)/(Revision)`,
+  `A. No.`, `to` ranges, bracketed `[ Petitioner in all WPs ] Vs` role tails,
+  while guarding against middle-initial `V.` splits like `Mr.K.V. Rajarajan`),
+  Bombay `.odt`/`.doc` `endswith()` checks and `Age:` address-block skipping,
+  and Karnataka 16KB opening slices. Stress-test every compiled caption regex
+  against adversarial inputs for linear-time ReDoS safety (no adjacent `\s*`
+  across optional punctuation or `[^\n]*` inside `^\s*(?:...)\s*$`), scope
+  Playwright title checks to heading elements (`h3`/`h1`), and choose
+  non-substring-overlapping sibling rows on shared production tenants.
 

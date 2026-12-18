@@ -126,17 +126,24 @@ BUG_RECORDS = [
             "4) corpus_ingest._derive_title did not invoke _extract_case_caption_from_text for new PDFs."
         ),
         "fix": (
-            "1) Expanded _COURT_BENCH_BANNER_RE and added _is_bare_docket_placeholder_title so generic and bare docket "
+            "1) Expanded _COURT_BENCH_BANNER_RE (plus O(1) .odt/.doc/.pdf/.rtf suffix check) and added "
+            "_is_bare_docket_placeholder_title so generic, Court No. - N, Form No. J(2), and bare docket "
             "placeholders trigger party-caption resolution without losing valid fallback titles. "
-            "2) Updated _load_opening_chunk_texts & need_opening_chunk_ids to load chunks 0 and 1 and inspect both "
-            "opening_text and summary. "
-            "3) Added multi-court extractors (Madras, Calcutta, Allahabad with For-Counsel negative lookbehind, "
-            "Bombay, Karnataka, Marathi/Hindi) + normalized glued initials ('B.Sathiyaveni' -> 'B. Sathiyaveni') "
-            "and preserved abbreviation periods ('State of U.P.'). "
-            "4) Wired _extract_case_caption_from_text into corpus_ingest._derive_title. "
-            "Live replay on the 50 prod Madras HC rows reduced generic placeholders from 48/50 to 0/50."
+            "2) Updated _load_opening_chunk_texts & need_opening_chunk_ids to load chunks 0 and 1 (plus "
+            "16KB opening slice for Karnataka multi-petitioner lists) and inspect both opening_text and summary. "
+            "3) Extracted dedicated services/authority_captions.py covering Madras (squashed/bail-slip/Madurai "
+            "Bench/un-dotted CMA./SA./W.M.P./T.C.(A)/(R)/Tax Case (A)/(Revision)/A. No./range-'to' dockets/"
+            "bracketed '[ Petitioner in all WPs ] Vs' + middle-initial 'V.' negative guard), Calcutta (Form No. J(2), "
+            "-Versus-/-Vs-, iterative 'In the matter of' ahead of body precedent scan, ': DISMISSED'), Allahabad "
+            "(Court No. - N, In Chamber, 'Applicant :- ... Opposite Party :- ...' with For-Counsel guard), Bombay "
+            "(Age: address-block skipping, '(Ori. Accused)', 'VERSIS'), Karnataka (BETWEEN:/AND), and Marathi/Hindi, "
+            "all hardened against quadratic ReDoS (0 CodeQL alerts) and wired into corpus_ingest._derive_title. "
+            "Live production replay on 0d96787 (caseops-api-00589-7pm): Madras HC 48/50 -> 0/50 generic (and 0/11 "
+            "across an 8-query contextual audit), Allahabad 15/15 -> 0/15, Bombay 0/15, Karnataka 0/15, Calcutta 0/20 "
+            "non-party and 1/20 generic."
         ),
         "files": (
+            "apps/api/src/caseops_api/services/authority_captions.py; "
             "apps/api/src/caseops_api/services/authorities.py; "
             "apps/api/src/caseops_api/services/corpus_ingest.py"
         ),
@@ -302,37 +309,37 @@ SIBLING_AUDIT_ROWS = [
         "Indic OCR bleed & eCourts watermarks (BUG-01)",
         "retrieval.py, authority_viewer.py, authorities.py, research/page.tsx",
         "Synced Vedic tone marks, SUVAS word corruptions, and Devanagari English OCR bleed across backend & frontend; expanded watermark removal to judgments.ecourts.gov.in and explicit Page N of M lines; widened viewer check window to 24,000 chars + opening chunks 0..1.",
-        "6/6 live prod Marathi & Hindi views flagged; 4/4 clean/bilingual controls unflagged.",
+        "Live prod 0d96787: Marathi 4/4 OCR-flagged, Hindi 8/10 OCR-flagged, 0 bad titles, 0 eCourts leaks; clean/bilingual controls unflagged.",
     ),
     (
         "Multi-High-Court caption resolution (BUG-03)",
-        "Madras, Calcutta, Allahabad, Bombay, Karnataka HCs + SC Marathi/Hindi + corpus_ingest._derive_title",
-        "Added structured parsers for 6 court layouts, bare docket-placeholder upgrade, chunk 0+1 opening loads, summary fallback, and ingestion-time caption extraction.",
-        "Live Madras HC 50-row sample: 48/50 -> 0/50 generic placeholders; 8-court parametrized pytest suite passes.",
+        "authority_captions.py, authorities.py, corpus_ingest._derive_title across Madras, Calcutta, Allahabad, Bombay, Karnataka HCs + SC Marathi/Hindi",
+        "Extracted dedicated ReDoS-hardened authority_captions.py supporting 6 HC layouts (Madras Madurai/un-dotted/Tax Case/W.M.P./bracketed roles + middle-initial V. guard, Calcutta Form No. J(2)/In the matter of pre-body-scan, Allahabad Court No. - N/In Chamber, Bombay .odt/.doc + Age: skip, Karnataka 16KB slice + BETWEEN:/AND, Marathi/Hindi), bare docket upgrade, chunk 0+1 loads, and ingest-time extraction.",
+        "Live prod 0d96787: Madras 48/50 -> 0/50 generic (and 0/11 on 8-query contextual audit), Allahabad 15/15 -> 0/15, Bombay 0/15, Karnataka 0/15, Calcutta 0/20 non-party (1/20 generic).",
     ),
     (
         "Admin entity input validation (BUG-04)",
         "schemas/custom_roles.py + apps/web/app/app/admin/roles/page.tsx",
         "Enforced identical validate_person_or_org_name / validate_meaningful_text backend & inline UI validation on Custom Role name and description.",
-        "Backend 422 + Vitest + Playwright Test 2 verify special-char rejection.",
+        "Live prod 0d96787: Employee & Custom Role POST return 422 on invalid input; Vitest + live Playwright Test 2 PASS.",
     ),
     (
         "Bulk upload CSV/XLSX parity (BUG-05)",
         "employee_imports.py (CSV & XLSX parsers) + BulkEmployeeImportDialog",
         "Unified Pydantic validation across CSV & XLSX, added whole-number Excel numeric normalization, resolved custom first worksheet paths via workbook.xml + .rels, added Designation/Mobile columns + sanitized raw-value fallback, retained formula-injection defense.",
-        "Mixed valid+invalid CSV & XLSX both flag row+field errors and block commit; valid XLSX commits cleanly.",
+        "Mixed valid+invalid CSV & XLSX both flag row+field errors and block commit on local Docker & live prod Playwright Test 2.",
     ),
     (
         "Search-clear filter reset (BUG-06)",
         "IpPortfolioDates.tsx, PatentFamilyWorkspace.tsx, PatentApplicationWorkspace.tsx, PatentPriorities.tsx, admin/access-reviews/page.tsx",
         "Audited all submit-deferred search inputs across apps/web and fixed all 5 siblings alongside ip/portfolio/page.tsx so clearing the input immediately resets committed query & pagination.",
-        "Vitest + Playwright Test 3 verify immediate query=null refresh on clear.",
+        "Vitest + live prod Playwright Test 3 verify immediate unfiltered restoration on clear (prefix-safe shared-tenant sibling check).",
     ),
     (
         "Hidden-scrollbar cockpit lists (BUG-07)",
         "Matters, Hearings, Documents, Notices, Contracts, Billing, IP Governance cards",
         "Verified sibling cards already use .scrollbar-none; aligned ConflictCheckCard with canonical .scrollbar-none + dynamic 5-row ResizeObserver height cap.",
-        "Vitest + Playwright Test 3 desktop & 393x851 mobile bounding-box verification.",
+        "Vitest + live prod Playwright Test 3 desktop & 393x851 mobile bounding-box geometry PASS.",
     ),
 ]
 
@@ -378,6 +385,12 @@ LEARNINGS_ROWS = [
         "BUG-08",
         "Blanket Strict Title Case conflicts with CaseOps's locked Smart Sentence Case policy and 5,000+ assertions; silently partially converting or marking Fixed violates governance.",
         "Never overturn Smart Sentence Case without explicit PO approval and never mark a declined policy conflict as Fixed; document residual audits, decision rationale, and full migration scope honestly.",
+    ),
+    (
+        "Live Multi-Court Parity, Linear-Time ReDoS Stress-Tests & Shared-Tenant E2E Hygiene",
+        "BUG-01, BUG-03, BUG-06",
+        "Synthetic unit fixtures missed live prod quirks (Allahabad Court No. - N/In Chamber, Calcutta Form No. J(2) & precedent-hijacked In the matter of bail orders, Madras un-dotted CMA./SA., T.C.(A)/(R), W.M.P., bracketed roles & V. middle-initial splits, Bombay .odt/.doc & Age: blocks, Karnataka 16KB lists), quadratic regex backtracking risks, and prefix-overlapping shared prod Trademark rows.",
+        "Always validate caption extraction against live multi-court samples, stress-test every compiled regex in authority_captions.py for linear-time ReDoS safety (0 CodeQL alerts), scope Playwright title checks to h3/h1 headings, and pick non-substring-overlapping sibling rows on shared production tenants.",
     ),
 ]
 
@@ -596,8 +609,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--also-write",
-        default=None,
-        help="Optional secondary destination path for a byte-identical copy",
+        action="append",
+        default=[],
+        help="Optional secondary destination path(s) for byte-identical copies (repeatable)",
     )
     parser.add_argument("--prod-sha", default="Pending production rollout")
     parser.add_argument("--prod-api-rev", default="Pending")
@@ -617,10 +631,11 @@ def main() -> None:
         ci_note=args.ci_note,
         prod_e2e_note=args.prod_e2e_note,
     )
-    if args.also_write:
-        secondary = Path(args.also_write)
+    payload = out.read_bytes()
+    for target in args.also_write:
+        secondary = Path(target)
         secondary.parent.mkdir(parents=True, exist_ok=True)
-        secondary.write_bytes(out.read_bytes())
+        secondary.write_bytes(payload)
 
 
 if __name__ == "__main__":
