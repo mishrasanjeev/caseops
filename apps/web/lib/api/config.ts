@@ -79,6 +79,47 @@ export function isApiErrorShape(
  * in the conditional and made BUG-020 invisible until users
  * complained.
  */
+function formatStructuredValidationIssues(
+  issues: ReadonlyArray<{ path?: Array<string | number>; message?: string }>,
+): string | null {
+  const formatted = issues
+    .map((issue) => {
+      const msg = typeof issue?.message === "string" ? issue.message.trim() : "";
+      if (!msg) return "";
+      const field =
+        Array.isArray(issue?.path) && issue.path.length > 0
+          ? humanizeApiFieldPath(issue.path)
+          : "";
+      return field && !msg.toLowerCase().includes(field.toLowerCase())
+        ? `${field}: ${msg}`
+        : msg;
+    })
+    .filter(Boolean);
+  return formatted.length > 0 ? formatted.join(" ") : null;
+}
+
+function parseSerializedZodIssues(message: string): string | null {
+  const trimmed = message.trim();
+  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    const looksLikeIssues = parsed.every(
+      (item) =>
+        item !== null &&
+        typeof item === "object" &&
+        typeof (item as { message?: unknown }).message === "string" &&
+        ("code" in item || "path" in item),
+    );
+    if (!looksLikeIssues) return null;
+    return formatStructuredValidationIssues(
+      parsed as Array<{ path?: Array<string | number>; message?: string }>,
+    );
+  } catch {
+    return null;
+  }
+}
+
 export function apiErrorMessage(err: unknown, fallback: string): string {
   // Always log the raw error so a regression to "fallback every
   // time" is debuggable from the user's devtools without us having
@@ -89,20 +130,18 @@ export function apiErrorMessage(err: unknown, fallback: string): string {
     return err.detail;
   }
   if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues?: unknown }).issues)) {
-    const issues = (err as { issues: Array<{ path?: Array<string | number>; message?: string }> }).issues;
-    const formatted = issues
-      .map((issue) => {
-        const msg = typeof issue?.message === "string" ? issue.message.trim() : "";
-        if (!msg) return "";
-        const field = Array.isArray(issue?.path) && issue.path.length > 0 ? humanizeApiFieldPath(issue.path) : "";
-        return field && !msg.toLowerCase().includes(field.toLowerCase()) ? `${field}: ${msg}` : msg;
-      })
-      .filter(Boolean);
-    if (formatted.length > 0) {
-      return formatted.join(" ");
+    const formatted = formatStructuredValidationIssues(
+      (err as { issues: Array<{ path?: Array<string | number>; message?: string }> }).issues,
+    );
+    if (formatted) {
+      return formatted;
     }
   }
   if (err instanceof Error && err.message && err.message.trim().length > 0) {
+    const formatted = parseSerializedZodIssues(err.message);
+    if (formatted) {
+      return formatted;
+    }
     return err.message;
   }
   return fallback;

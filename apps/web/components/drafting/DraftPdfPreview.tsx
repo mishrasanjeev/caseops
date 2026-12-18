@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 
 import { apiBlobDataRequest } from "@/lib/api/client";
+import { apiErrorMessage } from "@/lib/api/config";
 
 const PdfPages = dynamic(() => import("./DraftPdfPages"), { ssr: false });
 
@@ -55,7 +56,7 @@ export function useDraftPdfArtifact(source: string | null, reviewIdentity: strin
       setArtifact(owner.artifact);
     }).catch((error: unknown) => {
       if (!owner.controller.signal.aborted) setFailure({ identity,
-        message: error instanceof Error ? error.message : "PDF preview is unavailable. Try again." });
+        message: apiErrorMessage(error, "PDF preview is unavailable. Try again.") });
     });
     return () => {
       owner.controller.abort();
@@ -83,7 +84,7 @@ export function useDraftPdfArtifact(source: string | null, reviewIdentity: strin
         if (active.current === owner && !owner.controller.signal.aborted) {
           discard(owner);
           setArtifact(null);
-          setFailure({ identity, message: error instanceof Error ? error.message : "PDF download is unavailable. Try again." });
+          setFailure({ identity, message: apiErrorMessage(error, "PDF download is unavailable. Try again.") });
         }
         return null;
       } finally {

@@ -21,6 +21,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { DateInput } from "@/components/ui/DateInput";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
   deleteHearingFromGoogleCalendar,
   fetchCalendarEventDetail,
@@ -90,7 +91,7 @@ export function EventDetailSidePanel({
       queryClient.setQueryData(["calendar", "event-detail", updated.event.id], updated);
       void queryClient.invalidateQueries({ queryKey: ["calendar"] });
     },
-    onError: (err) => setSaveMessage(err instanceof Error ? err.message : String(err)),
+    onError: (err) => setSaveMessage(apiErrorMessage(err, "Could not save event changes.")),
   });
 
   const previewSyncMutation = useMutation({
@@ -103,7 +104,7 @@ export function EventDetailSidePanel({
     onSuccess: (preview, vars) => {
       setSyncConfirm({ provider: vars.provider, operation: vars.operation, preview });
     },
-    onError: (err) => setSaveMessage(err instanceof Error ? err.message : String(err)),
+    onError: (err) => setSaveMessage(apiErrorMessage(err, "Could not preview calendar sync.")),
   });
 
   const executeExternalSync = async (

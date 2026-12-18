@@ -12,6 +12,7 @@ from caseops_api.db.session import get_session_factory
 from caseops_api.schemas.ip_post_registration import (
     IpPostRegistrationActionRequest,
     IpPostRegistrationProfile,
+    IpPostRegistrationProfileRecord,
     IpPostRegistrationRuleMap,
     IpPostRegistrationWorkspaceUpsertRequest,
 )
@@ -509,3 +510,56 @@ def test_post_registration_schema_fails_closed_for_incomplete_governed_fields() 
     for invalid_action in invalid_actions:
         with pytest.raises(ValidationError):
             IpPostRegistrationActionRequest.model_validate(invalid_action)
+
+
+def test_post_registration_workspace_reads_legacy_persisted_profile_without_write_hygiene_crash(
+    client: TestClient,
+) -> None:
+    bootstrap, docket, proceeding = _fixture(client)
+    headers = auth_headers(str(bootstrap["access_token"]))
+    valid_body = _profile_body(bootstrap=bootstrap, proceeding=proceeding)
+    put_res = client.put(
+        _workspace_url(docket, proceeding),
+        headers=headers,
+        json=valid_body,
+    )
+    assert put_res.status_code == 200, put_res.text
+
+    legacy_profile = deepcopy(valid_body["profile"])
+    assert isinstance(legacy_profile, dict)
+    legacy_profile["applicant_name"] = "52352435256323"
+    legacy_profile["legal_basis"] = "weee#@#$%%$$"
+    legacy_profile["forum"] = "99999"
+
+    # Write schema MUST still reject the legacy noise payload.
+    with pytest.raises(ValidationError):
+        IpPostRegistrationProfile.model_validate(legacy_profile)
+
+    # Read schema MUST cleanly hydrate the already-persisted legacy event without HTTP 500.
+    parsed_record = IpPostRegistrationProfileRecord.model_validate(legacy_profile)
+    assert parsed_record.applicant_name == "52352435256323"
+    assert parsed_record.legal_basis == "weee#@#$%%$$"
+
+    session_factory = get_session_factory()
+    with session_factory() as db:
+        event = db.scalar(
+            select(IpDocketEvent).where(
+                IpDocketEvent.docket_id == docket["id"],
+                IpDocketEvent.proceeding_id == proceeding["id"],
+                IpDocketEvent.event_kind == "post_registration_profile",
+            )
+        )
+        assert event is not None
+        updated_payload = dict(event.payload_json)
+        updated_payload["post_registration_profile"] = legacy_profile
+        event.payload_json = updated_payload
+        db.commit()
+
+    get_res = client.get(
+        _workspace_url(docket, proceeding),
+        headers=headers,
+    )
+    assert get_res.status_code == 200, get_res.text
+    payload = get_res.json()
+    assert payload["profile"]["applicant_name"] == "52352435256323"
+    assert payload["profile"]["legal_basis"] == "weee#@#$%%$$"

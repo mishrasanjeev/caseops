@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { RecordSelect } from "@/components/ui/RecordSelect";
-import { isApiErrorShape } from "@/lib/api/config";
+import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import { listMatters } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
@@ -83,9 +83,7 @@ export function matterCaption(matter: Pick<Matter, "matter_code" | "title" | "cl
 }
 
 function errorText(error: unknown): string {
-  if (isApiErrorShape(error) && error.detail.trim()) return error.detail;
-  if (error instanceof Error && error.message.trim()) return error.message;
-  return "Request failed.";
+  return apiErrorMessage(error, "Request failed.");
 }
 
 /**
