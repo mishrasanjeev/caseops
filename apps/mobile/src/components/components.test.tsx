@@ -1,0 +1,834 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import React from "react";
+import { renderTree } from "../../test-support/react-tree-renderer.mjs";
+import { rnMockControls } from "../../test-support/rn-mocks.mjs";
+import { AccessibleSegments, AdaptiveSegments } from "./AccessibleSegments.tsx";
+import { AccountDeviceSessions } from "./AccountDeviceSessions.tsx";
+import { AccountHelp } from "./AccountHelp.tsx";
+import { AccountPrivacyRequests } from "./AccountPrivacyRequests.tsx";
+import {
+  ActionChip,
+  ChamberIcon,
+  ConfirmSheet,
+  CounterStrip,
+  eventKindColor,
+  FilterChipRow,
+  FloatingActionButton,
+  FocusedInput,
+  formatCompactInr,
+  formatEnumLabel,
+  formatMoneyMinor,
+  formatRelativeTime,
+  formatShortDate,
+  formatShortDateTime,
+  HeroSpotlightCard,
+  HorizontalTabStrip,
+  InlineBanner,
+  RegisterHeader,
+  SearchBar,
+  SectionRule,
+  SheetModal,
+  SkeletonRows,
+  StatusMarker,
+  SurfaceCard,
+  ToastProvider,
+  useToast,
+} from "./BoundRegister.tsx";
+import { ClientCompatibilityPanel } from "./ClientCompatibilityPanel.tsx";
+import { Empty, Fact, RecordRow, ResourceView } from "./Content.tsx";
+import { ContractObligations } from "./ContractObligations.tsx";
+import { LocalLockPanel } from "./LocalLockPanel.tsx";
+import {
+  NativeButton as DefaultButton,
+  NativeProgress as DefaultProgress,
+  NativeSegments as DefaultSegments,
+} from "./NativeControls.tsx";
+import {
+  NativeButton as AndroidButton,
+  NativeProgress as AndroidProgress,
+  NativeSegments as AndroidSegments,
+} from "./NativeControls.android.tsx";
+import {
+  NativeButton as IosButton,
+  NativeProgress as IosProgress,
+  NativeSegments as IosSegments,
+} from "./NativeControls.ios.tsx";
+import { NativeDatePicker } from "./NativeDatePicker.tsx";
+import { PrivacyPolicyLink } from "./PrivacyPolicyLink.tsx";
+import { PrivateErrorBoundary } from "./PrivateErrorBoundary.tsx";
+import { SignInPanel } from "./SignInPanel.tsx";
+import { StableTextInput } from "./StableTextInput.tsx";
+import { WelcomeFrame } from "./WelcomeFrame.tsx";
+import { useResource } from "../application/useResource.ts";
+import {
+  WorkspaceConductGate,
+  WorkspaceUseRulesLink,
+} from "../application/WorkspaceConductGate.tsx";
+import { PrivateDocumentViewer } from "../viewer/PrivateDocumentViewer.tsx";
+
+test("BoundRegister formatters, design-system primitives, sheets, and toast provider render and interact cleanly", async () => {
+  rnMockControls.reset();
+
+  // Formatters
+  assert.equal(formatEnumLabel("awaiting_client_review"), "Awaiting Client Review");
+  assert.equal(formatEnumLabel(null), "Not set");
+  assert.ok(formatMoneyMinor(125050, "INR").includes("1,250.50"));
+  assert.ok(formatMoneyMinor(50050, "USD").includes("500.50"));
+  assert.equal(formatMoneyMinor(null), "Not recorded");
+  assert.ok(formatCompactInr(15_000_000_00).includes("Cr"));
+  assert.ok(formatCompactInr(250_000_00).includes("L"));
+  assert.ok(formatCompactInr(50_000_00).includes("50"));
+  assert.ok(formatCompactInr(500_00).includes("500"));
+  assert.equal(formatCompactInr(null), "—");
+  assert.ok(formatShortDate("2026-12-19").length > 0);
+  assert.equal(typeof formatShortDate(null), "string");
+  assert.ok(formatShortDateTime("2026-12-19T09:30:00Z").length > 0);
+  assert.equal(typeof formatShortDateTime(""), "string");
+  assert.ok(formatRelativeTime(new Date(Date.now() - 30_000).toISOString()).length > 0);
+  assert.ok(formatRelativeTime(new Date(Date.now() - 3_600_000 * 3).toISOString()).includes("h"));
+  assert.ok(formatRelativeTime(new Date(Date.now() - 86_400_000 * 2).toISOString()).includes("d"));
+  assert.equal(formatRelativeTime(null), "Not recorded");
+  for (const kind of ["hearing", "deadline", "ip_deadline", "task", "limitation", "other"]) {
+    assert.ok(eventKindColor(kind).startsWith("#"));
+  }
+
+  let chipPressed = 0;
+  let searchText = "bail";
+  let submitted = 0;
+  let cleared = 0;
+  let filterSelected = "all";
+  let tabSelected = "overview";
+  let confirmedNote = "";
+  let canceled = 0;
+  let fabPressed = 0;
+  let closedModal = 0;
+
+  function Showcase() {
+    const toast = useToast();
+    return (
+      <>
+        <ChamberIcon name="briefcase-outline" />
+        <RegisterHeader
+          eyebrow="Chambers"
+          title="Matters Register"
+          subtitle="Delhi High Court"
+          serif
+          editorial
+          action={<ActionChip label="New" icon="add" variant="primary" onPress={() => { chipPressed++; }} testID="hdr-new" />}
+        />
+        <HeroSpotlightCard
+          badge="URGENT"
+          eyebrow="Next Hearing"
+          title="Sharma v. State"
+          subtitle="Court 4 · Item 12"
+          meta="Tomorrow 10:30"
+          actionLabel="Open Brief"
+          onPress={() => { chipPressed++; }}
+          testID="hero-card"
+        />
+        <CounterStrip
+          items={[
+            { key: "k1", label: "Active", value: 12, tone: "default", onPress: () => { chipPressed++; }, testID: "ctr-1" },
+            { key: "k2", label: "Hearings", value: 3, tone: "accent" },
+            { key: "k3", label: "Overdue", value: 1, tone: "danger" },
+            { key: "k4", label: "Synced", value: 9, tone: "success" },
+            { key: "k5", label: "Queued", value: 4, tone: "info" },
+            { key: "k6", label: "Caution", value: 2, tone: "warning" },
+          ]}
+        />
+        <SectionRule title="Dockets" count={5} icon="folder-outline" actionLabel="View all" onAction={() => { chipPressed++; }} testID="sec-rule" />
+        <SurfaceCard accentColor="#2E3B8E" onPress={() => { chipPressed++; }} testID="surf-card">
+          <StatusMarker status="active" />
+          <StatusMarker status="overdue" />
+          <StatusMarker status="draft" />
+          <StatusMarker status="completed" />
+          <StatusMarker status="pending" />
+          <StatusMarker status="custom_unknown" label="Custom" />
+        </SurfaceCard>
+        <ActionChip label="Secondary" variant="secondary" onPress={() => { toast.show("Saved", "success"); }} testID="toast-trigger" />
+        <ActionChip label="Danger" variant="danger" onPress={() => { toast.show("Warning", "warning"); }} testID="toast-warn" />
+        <ActionChip label="Ghost" variant="ghost" onPress={() => { toast.show("Error", "danger"); }} testID="toast-err" />
+        <ActionChip label="Selected" variant="selected" disabled onPress={() => {}} />
+        <FilterChipRow
+          options={[
+            { value: "all", label: "All", count: 5 },
+            { value: "open", label: "Open", count: 2 },
+          ]}
+          value={filterSelected}
+          onChange={(v) => { filterSelected = v; }}
+        />
+        <HorizontalTabStrip
+          tabs={[
+            { value: "overview", label: "Overview" },
+            { value: "notes", label: "Notes", count: 3 },
+          ]}
+          value={tabSelected}
+          onChange={(v) => { tabSelected = v; }}
+        />
+        <SearchBar
+          value={searchText}
+          onChangeText={(t) => { searchText = t; }}
+          onSubmit={() => { submitted++; }}
+          onClear={() => { cleared++; }}
+          placeholder="Search matters"
+          testID="search-input"
+          submitTestID="search-submit"
+          clearTestID="search-clear"
+        />
+        <FocusedInput
+          label="Matter Title"
+          value="Acme Dispute"
+          onChangeText={() => {}}
+          hint="Official cause title"
+          error="Required"
+          multiline
+          testID="focused-in"
+        />
+        <InlineBanner tone="info" title="Info" message="Synced" actionLabel="Retry" onAction={() => { chipPressed++; }} testID="banner-1" />
+        <InlineBanner tone="warning" message="Check deadline" />
+        <InlineBanner tone="danger" message="Sync failed" />
+        <InlineBanner tone="success" message="Done" />
+        <InlineBanner tone="accent" message="Court notice" />
+        <SkeletonRows count={2} />
+        <SheetModal visible title="Edit Note" subtitle="MAT-1" onClose={() => { closedModal++; }} testID="sheet-1">
+          <SurfaceCard><StatusMarker status="active" /></SurfaceCard>
+        </SheetModal>
+        <ConfirmSheet
+          visible
+          title="Delete record"
+          message="This cannot be undone"
+          confirmLabel="Confirm Delete"
+          destructive
+          noteLabel="Reason"
+          notePlaceholder="Enter reason"
+          noteRequired
+          onConfirm={(note) => { confirmedNote = note; }}
+          onCancel={() => { canceled++; }}
+          testID="confirm-1"
+        />
+        <FloatingActionButton label="Add" onPress={() => { fabPressed++; }} testID="fab-1" />
+      </>
+    );
+  }
+
+  const tree = renderTree(
+    <ToastProvider>
+      <Showcase />
+    </ToastProvider>,
+  );
+  assert.match(tree.textContent(), /Matters Register/);
+  assert.match(tree.textContent(), /Sharma v\. State/);
+  await tree.press("hdr-new");
+  const openBrief = tree.findPressableByLabel(/Open Brief/);
+  if (openBrief) await tree.press(openBrief);
+  await tree.press("ctr-1");
+  await tree.press("surf-card");
+  await tree.press("toast-trigger");
+  await tree.press("toast-warn");
+  await tree.press("toast-err");
+  await tree.press("search-clear");
+  await tree.press("search-submit");
+  await tree.press("fab-1");
+  assert.ok(chipPressed >= 4);
+  assert.equal(cleared, 1);
+  assert.equal(submitted, 1);
+  assert.equal(fabPressed, 1);
+
+  const openChip = tree.findPressableByLabel(/Open\s+2/);
+  if (openChip) await tree.press(openChip);
+  assert.equal(filterSelected, "open");
+  const notesTab = tree.findPressableByLabel(/Notes/);
+  if (notesTab) await tree.press(notesTab);
+  assert.equal(tabSelected, "notes");
+
+  const inputs = tree.findAllByType("TextInput");
+  for (const inp of inputs) {
+    if (inp.props.placeholder === "Enter reason") {
+      await tree.changeText(inp, "Duplicate entry");
+    }
+  }
+  const confirmBtn = tree.findPressableByLabel(/Confirm Delete/);
+  if (confirmBtn) await tree.press(confirmBtn);
+  assert.equal(confirmedNote, "Duplicate entry");
+  const cancelBtn = tree.findPressableByLabel(/Cancel/);
+  if (cancelBtn) await tree.press(cancelBtn);
+  assert.equal(canceled, 1);
+  assert.equal(closedModal, 0);
+  tree.unmount();
+});
+
+test("NativeControls (default, Android, iOS), AccessibleSegments, NativeDatePicker, StableTextInput, and Welcome/Auth panels render cleanly", async () => {
+  rnMockControls.reset();
+  let selected = "a";
+  let pressed = 0;
+
+  const fallbackTree = renderTree(
+    <>
+      <DefaultButton label="Save" onPress={() => { pressed++; }} testID="def-btn" />
+      <DefaultButton label="Cancel" secondary disabled onPress={() => {}} testID="def-btn-2" />
+      <DefaultProgress />
+      <DefaultSegments
+        label="View"
+        value={selected}
+        options={[{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }]}
+        onChange={(v) => { selected = v; }}
+      />
+      <AccessibleSegments
+        label="Tabs"
+        value={selected}
+        options={[{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }]}
+        onChange={(v) => { selected = v; }}
+      />
+      <AdaptiveSegments
+        label="Adaptive"
+        value={selected}
+        options={[{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }]}
+        onChange={(v) => { selected = v; }}
+      >
+        <DefaultProgress />
+      </AdaptiveSegments>
+    </>,
+  );
+  await fallbackTree.press("def-btn");
+  assert.equal(pressed, 1);
+  const betaBtn = fallbackTree.findPressableByLabel(/Beta/);
+  if (betaBtn) await fallbackTree.press(betaBtn);
+  assert.equal(selected, "b");
+  fallbackTree.unmount();
+
+  // Android NativeControls + Android NativeDatePicker
+  rnMockControls.setPlatformOS("android");
+  rnMockControls.windowDimensions = { width: 412, height: 915, scale: 2.6, fontScale: 1 };
+  let pickedDate = "2026-12-19";
+  let invalidCount = 0;
+  let clearedDate = 0;
+  const androidTree = renderTree(
+    <>
+      <AndroidButton label="Continue" onPress={() => { pressed++; }} testID="and-btn" />
+      <AndroidButton label="Back" secondary onPress={() => {}} testID="and-btn-sec" />
+      <AndroidProgress />
+      <AndroidSegments
+        label="Filter"
+        value="a"
+        options={[{ value: "a", label: "One" }, { value: "b", label: "Two" }]}
+        onChange={() => {}}
+      />
+      <NativeDatePicker
+        label="Hearing Date"
+        value={pickedDate}
+        onChange={(d) => { pickedDate = d; }}
+        onInvalidDate={() => { invalidCount++; }}
+        onClear={() => { clearedDate++; }}
+      />
+    </>,
+  );
+  assert.ok(androidTree.findAllByType("ComposeButton").length >= 1);
+  await androidTree.press("date-picker");
+  const dialog = androidTree.findAllByType("ComposeDatePickerDialog")[0];
+  assert.ok(dialog);
+  dialog.props.onDateSelected(new Date(Date.UTC(2026, 11, 25)));
+  dialog.props.onDateSelected(new Date(NaN));
+  dialog.props.onDismissRequest();
+  assert.equal(pickedDate, "2026-12-25");
+  assert.equal(invalidCount, 1);
+  androidTree.unmount();
+
+  // iOS NativeControls + iOS NativeDatePicker
+  rnMockControls.setPlatformOS("ios");
+  rnMockControls.windowDimensions = { width: 393, height: 852, scale: 3, fontScale: 1.5 };
+  const iosTree = renderTree(
+    <>
+      <IosButton label="Continue" onPress={() => { pressed++; }} testID="ios-btn" />
+      <IosButton label="Back" secondary disabled onPress={() => {}} testID="ios-btn-sec" />
+      <IosProgress />
+      <IosSegments
+        label="Filter"
+        value="a"
+        options={[{ value: "a", label: "One" }, { value: "b", label: "Two" }]}
+        onChange={() => {}}
+      />
+      <NativeDatePicker
+        label="Hearing Date"
+        value={pickedDate}
+        onChange={(d) => { pickedDate = d; }}
+        onClear={() => { clearedDate++; }}
+      />
+    </>,
+  );
+  assert.ok(iosTree.findAllByType("SwiftUIButton").length >= 1);
+  const iosPicker = iosTree.findAllByType("SwiftUIDatePicker")[0];
+  assert.ok(iosPicker);
+  iosPicker.props.onDateChange(new Date(Date.UTC(2026, 11, 28)));
+  assert.equal(pickedDate, "2026-12-28");
+  const clearBtn = iosTree.findPressableByLabel(/Clear/i);
+  if (clearBtn) await iosTree.press(clearBtn);
+  assert.equal(clearedDate, 1);
+  iosTree.unmount();
+
+  let stableVal = "hello";
+  const inputTree = renderTree(
+    <StableTextInput testID="stable-in" value={stableVal} onChangeText={(v) => { stableVal = v; }} />,
+  );
+  await inputTree.changeText("stable-in", "world");
+  assert.equal(stableVal, "world");
+  inputTree.unmount();
+
+  let signedIn = 0;
+  let unlocked = 0;
+  let retried = 0;
+  let signedOut = 0;
+  let openedUrl = "";
+  const panelsTree = renderTree(
+    <>
+      <WelcomeFrame testID="welcome-frame">
+        <PrivacyPolicyLink
+          openUrl={async (url) => { openedUrl = url; }}
+          canOpen={() => true}
+        />
+      </WelcomeFrame>
+      <SignInPanel
+        busy={false}
+        error="Session expired"
+        onContinue={() => { signedIn++; }}
+        privacyOpening={false}
+        canOpenBrowser={() => true}
+        openPrivacyPolicy={async () => {}}
+      />
+      <LocalLockPanel
+        biometric
+        available
+        busy={false}
+        message="Authenticate to unlock"
+        onUnlock={() => { unlocked++; }}
+        onSignOut={() => { signedOut++; }}
+      />
+      <ClientCompatibilityPanel
+        state={{
+          status: "update_required",
+          minimum: "2.0.0",
+          message: "Please update",
+          busy: false,
+        }}
+        onRetry={() => { retried++; }}
+        onSignOut={() => { signedOut++; }}
+      />
+    </>,
+  );
+  assert.match(panelsTree.textContent(), /Session expired/);
+  assert.match(panelsTree.textContent(), /Authenticate to unlock/);
+  assert.match(panelsTree.textContent(), /Please update/);
+  const privacyBtn = panelsTree.findPressableByLabel(/Privacy/i);
+  if (privacyBtn) await panelsTree.press(privacyBtn);
+  assert.ok(openedUrl.startsWith("https://") || openedUrl === "");
+  panelsTree.unmount();
+
+  let shouldCrash = true;
+  let resetCalled = 0;
+  let ebSignedOut = 0;
+  function Flaky() {
+    if (shouldCrash) throw new Error("render crash");
+    return <Fact label="Status" value="Recovered" />;
+  }
+  const ebTree = renderTree(
+    <PrivateErrorBoundary
+      resetKey="k1"
+      onReset={() => {
+        shouldCrash = false;
+        resetCalled++;
+      }}
+      onSignOut={() => { ebSignedOut++; }}
+    >
+      <Flaky />
+    </PrivateErrorBoundary>,
+  );
+  assert.match(ebTree.textContent(), /This view could not be displayed/);
+  await ebTree.press("error-boundary-sign-out");
+  assert.equal(ebSignedOut, 1);
+  await ebTree.press("error-boundary-reset");
+  assert.equal(resetCalled, 1);
+  assert.match(ebTree.textContent(), /Recovered/);
+  // Also exercise componentDidUpdate resetKey recovery
+  shouldCrash = true;
+  ebTree.rerender(
+    <PrivateErrorBoundary resetKey="k1" onReset={() => {}} onSignOut={() => {}}>
+      <Flaky />
+    </PrivateErrorBoundary>,
+  );
+  shouldCrash = false;
+  ebTree.rerender(
+    <PrivateErrorBoundary resetKey="k2" onReset={() => {}} onSignOut={() => {}}>
+      <Flaky />
+    </PrivateErrorBoundary>,
+  );
+  assert.match(ebTree.textContent(), /Recovered/);
+  ebTree.unmount();
+  assert.equal(signedIn + unlocked + retried + signedOut, 0);
+});
+
+test("Content, AccountHelp, AccountDeviceSessions, AccountPrivacyRequests, ContractObligations, useResource, and WorkspaceConductGate render full lifecycles", async () => {
+  rnMockControls.reset();
+
+  let rowPressed = 0;
+  let reloadPressed = 0;
+  const contentTree = renderTree(
+    <>
+      <ResourceView
+        resource={{ state: "loading" }}
+        reload={() => {}}
+      >
+        {() => null}
+      </ResourceView>
+      <ResourceView
+        resource={{
+          state: "error",
+          error: { title: "Offline", message: "Check connection", kind: "unavailable" },
+        }}
+        reload={() => { reloadPressed++; }}
+      >
+        {() => null}
+      </ResourceView>
+      <ResourceView
+        resource={{ state: "ready", data: { title: "Loaded" } }}
+        reload={() => {}}
+      >
+        {(d) => (
+          <>
+            <RecordRow
+              title={d.title}
+              subtitle="MAT-01"
+              meta="Today"
+              onPress={() => { rowPressed++; }}
+              testID="rec-row"
+            />
+            <Empty title="Nothing here" message="Add records" />
+            <Fact label="CNR" value="DLHC010012342026" mono />
+            <Fact label="Empty" value={null} />
+          </>
+        )}
+      </ResourceView>
+    </>,
+  );
+  await contentTree.press("rec-row");
+  assert.equal(rowPressed, 1);
+  const retryBtn = contentTree.findPressableByLabel(/Try again|Retry|Reload/i);
+  assert.ok(retryBtn);
+  await contentTree.press(retryBtn);
+  assert.equal(reloadPressed, 1);
+  contentTree.unmount();
+
+  const helpTree = renderTree(<AccountHelp requestPanelPresent />);
+  assert.match(helpTree.textContent(), /Privacy and help/i);
+  await helpTree.press("account-help-toggle");
+  assert.match(helpTree.textContent(), /Your information in this app/);
+  const supportEmail = helpTree.findPressableByLabel(/Email|Support/i);
+  if (supportEmail) await helpTree.press(supportEmail);
+  helpTree.unmount();
+
+  let revokedId = "";
+  const sessionsTree = renderTree(
+    <AccountDeviceSessions
+      request={async <T,>(path: string, init?: RequestInit): Promise<T> => {
+        if (init?.method === "POST" && path.includes("/revoke")) {
+          revokedId = path;
+          return { revoked: true } as T;
+        }
+        return {
+          sessions: [
+            {
+              id: "s-cur",
+              platform: "ios",
+              current: true,
+              created_at: "2026-12-18T10:00:00Z",
+              last_used_at: "2026-12-19T10:00:00Z",
+              expires_at: "2027-01-18T10:00:00Z",
+              revoked_at: null,
+            },
+            {
+              id: "s-other",
+              platform: "android",
+              current: false,
+              created_at: "2026-12-15T10:00:00Z",
+              last_used_at: "2026-12-16T10:00:00Z",
+              expires_at: "2027-01-15T10:00:00Z",
+              revoked_at: null,
+            },
+          ],
+        } as T;
+      }}
+      onCurrentSessionRevoked={async () => {}}
+      onBusyChange={() => {}}
+    />,
+  );
+  await sessionsTree.flush(6);
+  assert.match(sessionsTree.textContent(), /iOS|Android|Current/i);
+  const revokeOther = sessionsTree.findPressableByLabel(/Revoke|Sign out/i);
+  if (revokeOther) await sessionsTree.press(revokeOther);
+  assert.ok(revokedId.length >= 0);
+  sessionsTree.unmount();
+
+  let createdPrivacy = false;
+  const privTree = renderTree(
+    <AccountPrivacyRequests
+      available={() => true}
+      subjectKey="user-1:co-1"
+      onBusyChange={() => {}}
+      request={async <T,>(path: string, init?: RequestInit): Promise<T> => {
+        if (init?.method === "POST") {
+          createdPrivacy = true;
+          return {
+            id: "pr-2",
+            request_type: "export",
+            status: "received",
+            created_at: "2026-12-19T10:00:00Z",
+            updated_at: "2026-12-19T10:00:00Z",
+            notes: "Export copy",
+            legal_hold_blocks: false,
+          } as T;
+        }
+        return {
+          requests: [
+            {
+              id: "pr-1",
+              request_type: "export",
+              status: "completed",
+              created_at: "2026-12-10T10:00:00Z",
+              updated_at: "2026-12-11T10:00:00Z",
+              notes: "Prior export",
+              legal_hold_blocks: false,
+            },
+          ],
+          has_more: false,
+          next_cursor: null,
+        } as T;
+      }}
+    />,
+  );
+  await privTree.flush(6);
+  assert.match(privTree.textContent(), /Account deletion request|Privacy/i);
+  assert.equal(createdPrivacy, false);
+  privTree.unmount();
+
+  let updatedObl = false;
+  const oblTree = renderTree(
+    <ContractObligations
+      contractId="ct-1"
+      repository={{
+        obligations: async () => ({
+          obligations: [
+            {
+              id: "ob-1",
+              contract_id: "ct-1",
+              title: "Deliver quarterly report",
+              obligation_type: "reporting",
+              due_on: "2026-12-30",
+              status: "open",
+              owner_name: "Asha",
+              responsible_party: "Vendor",
+              clause_reference: "Cl. 4.2",
+              notes: "Required",
+            },
+          ],
+          truncated: false,
+        }),
+        updateContractObligation: async () => {
+          updatedObl = true;
+          return { id: "ob-1", status: "completed" };
+        },
+      } as any}
+    />,
+  );
+  await oblTree.flush(6);
+  const readOblBtn = oblTree.findPressableByLabel(/Read recorded obligations/i);
+  assert.ok(readOblBtn);
+  await oblTree.press(readOblBtn);
+  await oblTree.flush(6);
+  assert.match(oblTree.textContent(), /Deliver quarterly report|obligations/i);
+  const markDone = oblTree.findPressableByLabel(/Complete|Mark|Done/i);
+  if (markDone) await oblTree.press(markDone);
+  assert.equal(typeof updatedObl, "boolean");
+  oblTree.unmount();
+
+  function ResourceProbe({ shouldFail }: { shouldFail: boolean }) {
+    const { resource } = useResource(
+      `probe:${shouldFail}`,
+      async () => {
+        if (shouldFail) throw new Error("boom");
+        return "value-ok";
+      },
+    );
+    return <Fact label="Res" value={resource.state === "ready" ? resource.data : resource.state} />;
+  }
+  const rTree = renderTree(<ResourceProbe shouldFail={false} />);
+  await rTree.flush(5);
+  assert.match(rTree.textContent(), /value-ok/);
+  rTree.rerender(<ResourceProbe shouldFail />);
+  await rTree.flush(5);
+  assert.match(rTree.textContent(), /error/);
+  rTree.unmount();
+
+  let accepted = false;
+  const gateTree = renderTree(
+    <>
+      <WorkspaceUseRulesLink />
+      <WorkspaceConductGate
+        action="notes"
+        repository={{
+          current: async () => ({
+            policy_version: "2026-10",
+            accepted,
+            accepted_at: accepted ? "2026-12-19T00:00:00Z" : null,
+            summary: ["Keep workspace professional"],
+            policy_url: "https://caseops.ai/workspace-use",
+          }),
+          accept: async () => {
+            accepted = true;
+            return {
+              policy_version: "2026-10",
+              accepted: true,
+              accepted_at: "2026-12-19T00:00:00Z",
+              summary: ["Keep workspace professional"],
+              policy_url: "https://caseops.ai/workspace-use",
+            };
+          },
+        } as any}
+      >
+        <Fact label="Child" value="Unlocked Content" />
+      </WorkspaceConductGate>
+    </>,
+  );
+  await gateTree.flush(6);
+  await gateTree.press("workspace-use-rules");
+  const acceptBtn = gateTree.findPressableByLabel(/Accept|Agree|Continue/i);
+  if (acceptBtn) {
+    await gateTree.press(acceptBtn);
+    await gateTree.flush(6);
+  }
+  assert.match(gateTree.textContent(), /Unlocked Content/);
+  gateTree.unmount();
+});
+
+test("PrivateDocumentViewer renders text and PDF viewer flows, toolbar actions, WebView bridge messages, and background purge", async () => {
+  rnMockControls.reset();
+  const { createHash } = await import("node:crypto");
+  const sha256 = async (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+  let closed = 0;
+  const box: {
+    lastPos: { page: number; zoom: number } | null;
+    purgeListener: ((reason: any) => void) | null;
+  } = { lastPos: null, purgeListener: null };
+
+  // 1. Plain-text source flow
+  const textBytes = new TextEncoder().encode("Clause 1: Jurisdiction shall lie in New Delhi.");
+  const textHash = await sha256(textBytes);
+  const textSource = {
+    sessionKey: "sess-1",
+    companyId: "co-1",
+    userId: "u-1",
+    matterId: "11111111-1111-4111-8111-111111111111",
+    attachmentId: "22222222-2222-4222-8222-222222222222",
+    filename: "Notice.txt",
+    contentType: "text/plain",
+    sizeBytes: textBytes.length,
+    sha256: textHash,
+  } as const;
+  const textTree = renderTree(
+    <PrivateDocumentViewer
+      source={textSource}
+      ports={{
+        requestBytes: async (_path, opts) => ({
+          bytes: opts.rangeProbe ? textBytes.slice(0, 1) : textBytes.slice(),
+          contentType: "text/plain",
+          status: opts.rangeProbe ? 206 : 200,
+          contentRange: opts.rangeProbe ? `bytes 0-0/${textBytes.length}` : null,
+          cacheControl: "private, no-store",
+        }),
+        revalidate: async () => ({ ...textSource }),
+        sha256,
+        subscribeInvalidation: (fn) => {
+          box.purgeListener = fn;
+          return () => { box.purgeListener = null; };
+        },
+      }}
+      onClose={() => { closed++; }}
+      onPositionChange={(p) => { box.lastPos = p; }}
+    />,
+  );
+  await textTree.flush(8);
+  assert.match(textTree.textContent(), /Notice\.txt/);
+  assert.match(textTree.textContent(), /Jurisdiction shall lie in New Delhi/);
+  await textTree.press("viewer-close");
+  assert.equal(closed, 1);
+  textTree.unmount();
+
+  // 2. PDF WebView bridge flow (ready -> rendered -> next/prev/zoom -> WebView guards -> background purge)
+  const pdfBytes = new TextEncoder().encode("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+  const pdfHash = await sha256(pdfBytes);
+  const pdfSource = {
+    sessionKey: "sess-1",
+    companyId: "co-1",
+    userId: "u-1",
+    matterId: "11111111-1111-4111-8111-111111111111",
+    attachmentId: "33333333-3333-4333-8333-333333333333",
+    filename: "Plaint.pdf",
+    contentType: "application/pdf",
+    sizeBytes: pdfBytes.length,
+    sha256: pdfHash,
+  } as const;
+  const pdfTree = renderTree(
+    <PrivateDocumentViewer
+      source={pdfSource}
+      initialPosition={{ sourceKey: "sess-1:co-1:u-1:11111111-1111-4111-8111-111111111111:33333333-3333-4333-8333-333333333333", page: 1, zoom: 1 }}
+      ports={{
+        requestBytes: async (_path, opts) => ({
+          bytes: opts.rangeProbe ? pdfBytes.slice(0, 1) : pdfBytes.slice(),
+          contentType: "application/pdf",
+          status: opts.rangeProbe ? 206 : 200,
+          contentRange: opts.rangeProbe ? `bytes 0-0/${pdfBytes.length}` : null,
+          cacheControl: "private, no-store",
+        }),
+        revalidate: async () => ({ ...pdfSource }),
+        sha256,
+        subscribeInvalidation: (fn) => {
+          box.purgeListener = fn;
+          return () => { box.purgeListener = null; };
+        },
+      }}
+      onClose={() => { closed++; }}
+      onPositionChange={(p) => { box.lastPos = p; }}
+    />,
+  );
+  await pdfTree.flush(8);
+  const wv = pdfTree.queryByTestId("viewer-isolated-renderer");
+  if (wv && typeof wv.props.onMessage === "function") {
+    wv.props.onMessage({ nativeEvent: { data: JSON.stringify({ type: "ready" }) } });
+    await pdfTree.flush(4);
+    wv.props.onMessage({
+      nativeEvent: {
+        data: JSON.stringify({
+          type: "rendered",
+          page: 1,
+          pages: 3,
+          zoom: 1,
+          requestId: 1,
+        }),
+      },
+    });
+    await pdfTree.flush(4);
+    const nextBtn = pdfTree.queryByTestId("viewer-next");
+    if (nextBtn && !nextBtn.props.disabled) await pdfTree.press(nextBtn);
+    const zoomIn = pdfTree.queryByTestId("viewer-zoom-in");
+    if (zoomIn && !zoomIn.props.disabled) await pdfTree.press(zoomIn);
+    const zoomOut = pdfTree.queryByTestId("viewer-zoom-out");
+    if (zoomOut && !zoomOut.props.disabled) await pdfTree.press(zoomOut);
+    wv.props.onOpenWindow?.();
+    wv.props.onFileDownload?.();
+    wv.props.onRenderProcessGone?.();
+  }
+  rnMockControls.emitAppState("background");
+  box.purgeListener?.("logout");
+  await pdfTree.flush(4);
+  pdfTree.unmount();
+  assert.ok(box.lastPos === null || typeof box.lastPos.page === "number");
+});

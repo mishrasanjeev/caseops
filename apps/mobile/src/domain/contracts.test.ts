@@ -455,3 +455,104 @@ test("malformed or out-of-range agenda entries cannot masquerade as no events", 
     ContractError,
   );
 });
+
+test("Today decodes overdue invoices and IP coverage actions cleanly", () => {
+  const m = matterFixture();
+  const today = decodeToday(
+    todayFixture({
+      overdue_invoices: [
+        {
+          id: "inv-1",
+          invoice_number: "INV-2026-01",
+          status: "overdue",
+          due_on: "2026-10-10",
+          days_overdue: 14,
+          currency: "INR",
+          total_amount_minor: 500000,
+          matter: m,
+        },
+      ],
+      ip_coverage_actions: [
+        {
+          coverage_id: "cov-1",
+          docket_id: "ip-1",
+          docket_title: "TM 98765",
+          kind: "acknowledge",
+          critical: true,
+          due_on: "2026-10-30",
+          deadline_title: "FER Reply",
+          reason: "Unacknowledged deadline",
+        },
+      ],
+    }),
+  );
+  assert.equal(today.overdueInvoices.length, 1);
+  assert.equal(today.overdueInvoices[0].invoice_number, "INV-2026-01");
+  assert.equal(today.overdueInvoices[0].days_overdue, 14);
+  assert.equal(today.ipCoverageActions.length, 1);
+  assert.equal(today.ipCoverageActions[0].critical, true);
+  assert.equal(today.ipActions, 1);
+});
+
+test("Workspace decodes attachments, tasks, and activity rows and rejects mismatched parent ids", () => {
+  const m = matterFixture();
+  const ws = decodeWorkspace(
+    workspaceFixture({
+      matter: m,
+      attachments: [
+        {
+          id: "att-1",
+          matter_id: m.id,
+          original_filename: "Plaint.pdf",
+          processing_status: "ready",
+          created_at: "2026-10-24T10:00:00Z",
+        },
+      ],
+      tasks: [
+        {
+          id: "tsk-1",
+          matter_id: m.id,
+          title: "File rejoinder",
+          status: "todo",
+          due_on: "2026-10-29",
+          owner_name: "Asha",
+        },
+      ],
+      activity: [
+        {
+          id: "act-1",
+          title: "Note recorded",
+          detail: "Hearing adjourned",
+          created_at: "2026-10-24T11:00:00Z",
+          actor_name: "Asha",
+        },
+      ],
+    }),
+    m.id,
+  );
+  assert.equal(ws.attachments[0].filename, "Plaint.pdf");
+  assert.equal(ws.tasks[0].owner_name, "Asha");
+  assert.equal(ws.activity[0].detail, "Hearing adjourned");
+
+  assert.throws(
+    () =>
+      decodeWorkspace(
+        workspaceFixture({
+          matter: m,
+          tasks: [
+            {
+              id: "tsk-foreign",
+              matter_id: "other-matter",
+              title: "Leak",
+              status: "todo",
+              due_on: null,
+              owner_name: null,
+            },
+          ],
+        }),
+        m.id,
+      ),
+    ContractError,
+  );
+});
+

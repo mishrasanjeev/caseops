@@ -1,0 +1,334 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  CITATION_SIGNAL_META,
+  CORPUS_LANGUAGES,
+  createAiResearchRepository,
+  formatStatuteSectionHeading,
+  isStatuteSectionVerified,
+} from "./ai-research.ts";
+
+test("ai-research helpers verify statute status and format section headings cleanly", () => {
+  assert.equal(isStatuteSectionVerified("verified_official"), true);
+  assert.equal(isStatuteSectionVerified("verified_licensed"), true);
+  assert.equal(isStatuteSectionVerified("provisional"), false);
+  assert.equal(isStatuteSectionVerified(null), false);
+
+  assert.equal(formatStatuteSectionHeading("138", "Dishonour of cheque"), "Section 138 — Dishonour of cheque");
+  assert.equal(formatStatuteSectionHeading("Article 21", "Protection of life"), "Article 21 — Protection of life");
+  assert.equal(formatStatuteSectionHeading("Order 39 Rule 1"), "Order 39 Rule 1");
+  assert.equal(formatStatuteSectionHeading("482", "   "), "Section 482");
+  assert.ok(CORPUS_LANGUAGES.length >= 2);
+  assert.ok(CITATION_SIGNAL_META.red.label.length > 0);
+});
+
+test("ai-research repository covers all 18 assistant, authority, answer, statute, and court methods", async () => {
+  let answerCall = 0;
+  const calls: string[] = [];
+  const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    calls.push(`${init?.method ?? "GET"} ${path}`);
+
+    if (path.startsWith("/api/workspace-assistant/scope-options?")) {
+      return {
+        items: [{ scope_type: "matter", scope_id: "m-1", label: "M-01", secondary_text: "Acme v Beta" }],
+      } as T;
+    }
+    if (path.startsWith("/api/workspace-assistant/sessions?")) {
+      return {
+        items: [{ id: "s-1", title: "Draft prep", status: "active", version: 2, scope_state: "permission_changed", scopes: [{ scope_type: "matter", scope_id: "m-1", label: "M-01" }], created_at: "2026-12-01", updated_at: "2026-12-02" }],
+        next_cursor: "s-2",
+        has_more: true,
+      } as T;
+    }
+    if (path === "/api/workspace-assistant/sessions" && init?.method === "POST") {
+      return { id: "s-new", title: "New chat", status: "active", version: 1, scopes: [] } as T;
+    }
+    if (path === "/api/workspace-assistant/sessions/s-1") {
+      return { id: "s-1", title: "Draft prep", status: "active", version: 2, scopes: [] } as T;
+    }
+    if (path.startsWith("/api/workspace-assistant/sessions/s-1/turns?")) {
+      return {
+        items: [
+          {
+            id: "t-1",
+            sequence: 1,
+            role: "user",
+            content: "Summarize stay order",
+            citations: [],
+            suggested_searches: [],
+            proposed_actions: [],
+          },
+          {
+            id: "t-2",
+            sequence: 2,
+            role: "assistant",
+            content: "Stay granted.",
+            citations: [{ citation_id: "c-1", title: "Order.pdf", snippet: "Interim stay", kind: "matter_document" }],
+            suggested_searches: ["Section 138 NI Act"],
+            proposed_actions: [{ proposal_id: "p-1", action_type: "task", title: "Serve order", summary: "By tomorrow" }],
+          },
+        ],
+        next_cursor: "t-0",
+      } as T;
+    }
+    if (path === "/api/workspace-assistant/sessions/s-1/ask") {
+      return {
+        session: { id: "s-1", version: 3 },
+        user_turn: { id: "t-3", sequence: 3, role: "user", content: "Next?" },
+        assistant_turn: { id: "t-4", sequence: 4, role: "assistant", content: "Reply." },
+      } as T;
+    }
+    if (path === "/api/workspace-assistant/sessions/s-1/archive") {
+      return { id: "s-1", status: "archived", version: 4 } as T;
+    }
+    if (path === "/api/authorities/search") {
+      return {
+        results: [
+          {
+            authority_document_id: "auth-1",
+            title: "Dashrath Rupsingh Rathod",
+            court_name: "Supreme Court of India",
+            forum_level: "supreme_court",
+            document_type: "judgment",
+            decision_date: "2014-08-01",
+            neutral_citation: "2014 INSC 511",
+            adverse_count: 2,
+            signal_color: "red",
+            total_incoming_citations: 50,
+          },
+          {
+            authority_document_id: "auth-2",
+            title: "Uncited Order",
+            adverse_count: 0,
+            total_incoming_citations: 0,
+            signal_color: "unknown_color",
+          },
+        ],
+        total_after_filter: 2,
+        coverage_notice: "SC + 25 HCs",
+        corpus_coverage: { scope_summary: "Verified corpus" },
+      } as T;
+    }
+    if (path === "/api/authorities/documents/auth-1") {
+      return {
+        id: "auth-1",
+        title: "Dashrath Rupsingh Rathod",
+        court_name: "Supreme Court of India",
+        forum_level: "supreme_court",
+        judges: ["Justice T.S. Thakur"],
+        sections_cited: ["Section 138 NI Act"],
+        pages: [{ page_number: 1, text: "Held that..." }],
+      } as T;
+    }
+    if (path === "/api/authorities/auth-1/treatments") {
+      return {
+        authority_document_id: "auth-1",
+        total_incoming: 5,
+        adverse_count: 1,
+        has_adverse_treatment: true,
+        worst_treatment: "overruled",
+        signal_color: "mixed",
+        present_colors: ["red", "green"],
+        counts_by_treatment: { overruled: 1, followed: 4 },
+        buckets: [
+          {
+            treatment: "overruled",
+            signal_color: "red",
+            count: 1,
+            samples: [
+              {
+                citing_authority_document_id: "auth-9",
+                citing_title: "Later SC Judgment",
+                citation_text: "2015 Amendment",
+                treatment: "overruled",
+                citing_bench_strength: 3,
+                paragraph_ref: "para 12",
+              },
+            ],
+          },
+        ],
+        proposition_treatments: [
+          { proposition_text: "Territorial jurisdiction", signal_color: "red", is_mixed: true, treatments: ["overruled"], citing_count: 2 },
+        ],
+        statutory_treatments: [
+          { statute_name: "NI Act", section_number: "138", statutory_outcome: "amended", signal_color: "orange", citing_count: 3 },
+        ],
+      } as T;
+    }
+    if (path.startsWith("/api/research/answers?")) {
+      return { items: [{ id: "ans-1", status: "answered", query: "Sec 138", created_at: "2026-12-01" }] } as T;
+    }
+    if (path === "/api/research/answers" && init?.method === "POST") {
+      return {
+        id: "ans-1",
+        status: "answered",
+        query: "Sec 138 territorial jurisdiction",
+        sources: [
+          {
+            number: 1,
+            id: "auth-1",
+            kind: "judgment",
+            title: "Dashrath",
+            citation: "2014 INSC 511",
+            court: "SC",
+            decision_date: "2014-08-01",
+            repealed: false,
+            treatment_signal: { adverse_count: 1, worst_treatment: "overruled" },
+          },
+        ],
+        answer: {
+          law_checked_as_of: "2026-12-19",
+          facts_insufficient: false,
+          short_answer: { text: "Payee bank branch has jurisdiction.", citations: [1], unsupported: false },
+          key_points: ["String bullet", { text: "Cited bullet", citations: [1] }, null],
+          missing_facts: ["Cheque date"],
+          assumptions: ["Commercial cheque"],
+          coverage_gaps: [],
+          sections: [
+            {
+              heading: "Jurisdiction",
+              paragraphs: [{ text: "Under Section 142(2).", citations: [1] }],
+              steps: [{ text: "File before JMFC.", citations: [1] }],
+              timeline: [{ period: "30 days", starts: "Dishonour memo", detail: { text: "Issue statutory notice.", citations: [1] } }, { bad: true }],
+            },
+            {
+              title: "Fallback body section",
+              body: "Single text body",
+            },
+          ],
+          authorities: [
+            { source: 1, disposition: "contrary", proposition: "Old rule", relevance: "Superseded by 2015 amendment", passage: "Held...", passage_verified: true, paragraph: "14" },
+          ],
+          disclaimer: "Not legal advice.",
+        },
+        suggestions: ["Check limitation under s.142"],
+      } as T;
+    }
+    if (path === "/api/research/answers/ans-2") {
+      answerCall++;
+      return {
+        id: "ans-2",
+        status: "abstained",
+        query: "Unverified",
+        sources: [
+          { number: 1, id: "sec-1", kind: "statute_section", title: "Sec 138", repealed: true, treatment_signal: { adverse_count: 0 } },
+        ],
+        answer: { authorities: [], short_answer: "   " },
+      } as T;
+    }
+    if (path === "/api/statutes/") {
+      return {
+        statutes: [{ id: "st-1", short_name: "NI Act", long_name: "Negotiable Instruments Act, 1881", enacted_year: 1881, jurisdiction: "IN", legal_status: "in_force", section_count: 148, catalog_section_count: 148, coverage_label: "Complete" }],
+        total_section_count: 148,
+        coverage_label: "Verified",
+      } as T;
+    }
+    if (path === "/api/statutes/st-1/sections") {
+      return {
+        statute: { short_name: "NI Act", long_name: "Negotiable Instruments Act, 1881" },
+        sections: [{ id: "sec-138", section_number: "138", title: "Dishonour of cheque", chapter_title: "Chapter XVII", legal_status: "in_force", verification_status: "verified_official" }],
+      } as T;
+    }
+    if (path === "/api/statutes/st-1/sections/138") {
+      return {
+        statute: { short_name: "NI Act", long_name: "Negotiable Instruments Act, 1881" },
+        section: {
+          section_number: "138",
+          section_label: "Dishonour of cheque",
+          section_text: "Where any cheque drawn...",
+          legal_status: "in_force",
+          verification_status: "verified_official",
+          is_provisional: false,
+          source_publisher: "India Code",
+          issuing_body: "Parliament",
+          exact_source_version: "Act 26 of 1881",
+        },
+      } as T;
+    }
+    if (path.startsWith("/api/courts/?")) {
+      return { courts: [{ id: "ct-1", name: "Delhi High Court", short_name: "DHC", forum_level: "high_court", jurisdiction: "Delhi", seat_city: "New Delhi" }] } as T;
+    }
+    if (path === "/api/courts/ct-1") {
+      return {
+        court: { id: "ct-1", name: "Delhi High Court", forum_level: "high_court" },
+        judges: [
+          { id: "j-1", honorific: "Justice", full_name: "Prathiba M. Singh", status: "Sitting", mapped_authority_count: 42, is_active: true },
+          { id: "j-2", honorific: "Justice", full_name: "Justice Sanjeev Narula", current_position: "Sitting", mapped_authority_count: 35, is_active: true },
+        ],
+        portfolio_matter_count: 12,
+        authority_document_count: 5000,
+        recent_authorities: [{ authority_document_id: "auth-1", title: "Recent DHC", decision_date: "2026-12-01", neutral_citation: "2026 DHC 1" }],
+      } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  };
+
+  const repo = createAiResearchRepository(request);
+
+  const scopes = await repo.searchScopeOptions("M-01");
+  assert.equal(scopes[0].scope_id, "m-1");
+
+  const sessions = await repo.listAssistantSessions("active", "s-0");
+  assert.equal(sessions.items[0].scope_state, "permission_changed");
+  assert.equal(sessions.has_more, true);
+
+  const created = await repo.createAssistantSession("New chat", [{ scope_type: "matter", scope_id: "m-1" }]);
+  assert.equal(created.id, "s-new");
+
+  const loaded = await repo.getAssistantSession("s-1");
+  assert.equal(loaded.version, 2);
+
+  const turns = await repo.listAssistantTurns("s-1", { cursor: "t-10", limit: 20 });
+  assert.equal(turns.items[1].citations[0].label, "Order.pdf");
+  assert.equal(turns.items[1].proposed_actions[0].proposal_id, "p-1");
+  await repo.listAssistantTurns("s-1");
+
+  const asked = await repo.askAssistant("s-1", 2, "Next?");
+  assert.equal(asked.assistant_turn.content, "Reply.");
+  const archived = await repo.archiveAssistantSession("s-1", 3);
+  assert.equal(archived.status, "archived");
+
+  const search = await repo.searchAuthorities({ query: "section 138", mode: "contextual", forum_level: "supreme_court", document_type: "judgment", language: "en" });
+  assert.equal(search.results[0].signal_color, "red");
+  assert.equal(search.results[1].signal_color, "grey");
+  assert.equal(search.scope_summary, "Verified corpus");
+
+  const doc = await repo.authorityDocument("auth-1");
+  assert.equal(doc.pages[0].page_number, 1);
+
+  const tr = await repo.authorityTreatments("auth-1");
+  assert.equal(tr.is_mixed, true);
+  assert.equal(tr.buckets[0].samples[0].citing_bench_strength, 3);
+  assert.equal(tr.proposition_treatments[0].citing_count, 2);
+  assert.equal(tr.statutory_treatments[0].section_number, "138");
+
+  const ansList = await repo.listResearchAnswers("m-1");
+  assert.equal(ansList[0].id, "ans-1");
+
+  const createdAns = await repo.createResearchAnswer("Sec 138 territorial jurisdiction", "m-1");
+  assert.equal(createdAns.authorities[0].title, "Dashrath");
+  assert.equal(createdAns.authorities[0].disposition, "contrary");
+  assert.equal(createdAns.sections[0].timeline[0].period, "30 days");
+  assert.equal(createdAns.sections[1].paragraphs[0].text, "Single text body");
+
+  const ans2 = await repo.getResearchAnswer("ans-2");
+  assert.equal(answerCall, 1);
+  assert.equal(ans2.authorities[0].kind, "statute_section");
+  assert.equal(ans2.authorities[0].repealed, true);
+  assert.equal(ans2.short_answer, null);
+
+  const statutes = await repo.listStatutes();
+  assert.equal(statutes.total_section_count, 148);
+  const secs = await repo.statuteSections("st-1");
+  assert.equal(secs.sections[0].section_label, "Dishonour of cheque");
+  const secDetail = await repo.statuteSectionDetail("st-1", "138");
+  assert.equal(secDetail.source_reference, "Act 26 of 1881");
+
+  const courts = await repo.listCourts("high_court");
+  assert.equal(courts[0].short_name, "DHC");
+  const profile = await repo.courtProfile("ct-1");
+  assert.equal(profile.judges[0].display_name, "Justice Prathiba M. Singh");
+  assert.equal(profile.judges[1].display_name, "Justice Sanjeev Narula");
+  assert.equal(profile.recent_authorities[0].id, "auth-1");
+  assert.ok(calls.length >= 19);
+});

@@ -80,6 +80,7 @@ test("native-viewer integration: explicit local test-file inventory remains reco
     "integration-contract.test.ts",
     "pdf-stream.test.ts",
     "renderer-readiness.test.ts",
+    "renderer-runtime.test.ts",
     "renderer.test.ts",
     "security.test.ts",
   ]);
