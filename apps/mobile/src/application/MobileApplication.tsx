@@ -31,6 +31,7 @@ import { createWorkspaceParityRepository } from "../domain/workspace-parity";
 import { createAiResearchRepository } from "../domain/ai-research";
 import { createContractsIpOpsRepository } from "../domain/contracts-ip-ops";
 import { createLegalIntelVaultsRepository } from "../domain/legal-intel-vaults";
+import { createWorkflowsSpacesAdminRepository } from "../domain/workflows-spaces-admin";
 import { createSourceRecordsRepository } from "../domain/source-records";
 import { sourceListEntries } from "../domain/source-navigation";
 import {
@@ -103,6 +104,15 @@ import {
   LitigationAnalyticsScreen,
   PointInTimeStatutesScreen,
 } from "./screens/StatutesAnalyticsScreens";
+import {
+  AgenticWorkflowsScreen,
+  SharedSpacesScreen,
+} from "./screens/WorkflowsSpacesScreens";
+import {
+  AdminGovernanceScreen,
+  BriefAnalyzerScreen,
+  ProductGuideScreen,
+} from "./screens/BriefGuideAdminScreens";
 
 export type { MobileApplicationProps } from "./types";
 
@@ -136,6 +146,11 @@ type Route =
   | { type: "litigation-analytics" }
   | { type: "vaults" }
   | { type: "knowledge" }
+  | { type: "agentic-workflows" }
+  | { type: "shared-spaces" }
+  | { type: "brief-analyzer" }
+  | { type: "product-guide" }
+  | { type: "admin-hub" }
   | { type: "cause-list"; initialDate?: string }
   | { type: "case-tracking" }
   | { type: "clients"; initialClientId?: string }
@@ -186,6 +201,16 @@ function routeTitle(route: Route): string {
       return "Vaults";
     case "knowledge":
       return "Clause Bank & Precedents";
+    case "agentic-workflows":
+      return "Agentic Workflows";
+    case "shared-spaces":
+      return "Shared Spaces & GC Panel";
+    case "brief-analyzer":
+      return "Opposing Brief Analyzer";
+    case "product-guide":
+      return "Product Guide";
+    case "admin-hub":
+      return "Firm Admin & Governance";
     case "cause-list":
       return "Cause List";
     case "case-tracking":
@@ -306,6 +331,10 @@ function ApplicationContent({
   );
   const legalIntelVaults = useMemo(
     () => createLegalIntelVaultsRepository(request),
+    [request],
+  );
+  const workflowsSpacesAdmin = useMemo(
+    () => createWorkflowsSpacesAdminRepository(request),
     [request],
   );
   const conduct = useMemo(() => workspaceConductRepository(request), [request]);
@@ -597,6 +626,21 @@ function ApplicationContent({
         break;
       case "knowledge":
         push({ type: "knowledge" });
+        break;
+      case "brief-analyzer":
+        push({ type: "brief-analyzer" });
+        break;
+      case "agentic-workflows":
+        push({ type: "agentic-workflows" });
+        break;
+      case "shared-spaces":
+        push({ type: "shared-spaces" });
+        break;
+      case "product-guide":
+        push({ type: "product-guide" });
+        break;
+      case "admin-hub":
+        push({ type: "admin-hub" });
         break;
       case "case-tracking":
         push({ type: "case-tracking" });
@@ -1325,6 +1369,43 @@ function ApplicationContent({
                 onOpenDraft={(matterId, draftId) =>
                   push({ type: "draft", matterId, draftId })
                 }
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "agentic-workflows" ? (
+              <AgenticWorkflowsScreen
+                repo={workflowsSpacesAdmin}
+                capabilities={identity.capabilities}
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "shared-spaces" ? (
+              <SharedSpacesScreen
+                repo={workflowsSpacesAdmin}
+                capabilities={identity.capabilities}
+                onOpenMatter={(matterId) =>
+                  push({ type: "matter", matterId, section: "Summary" })
+                }
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "brief-analyzer" ? (
+              <BriefAnalyzerScreen
+                repo={workflowsSpacesAdmin}
+                onOpenAuthority={(authorityId) =>
+                  push({
+                    type: "research",
+                    initialTab: "search",
+                    initialAuthorityId: authorityId,
+                  })
+                }
+              />
+            ) : route.type === "product-guide" ? (
+              <ProductGuideScreen
+                repo={workflowsSpacesAdmin}
+                onNavigate={navigateWorkspace}
+              />
+            ) : route.type === "admin-hub" ? (
+              <AdminGovernanceScreen
+                repo={workflowsSpacesAdmin}
+                capabilities={identity.capabilities}
                 backHandler={screenBackRef}
               />
             ) : route.type === "cause-list" ? (
