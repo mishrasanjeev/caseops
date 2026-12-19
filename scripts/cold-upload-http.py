@@ -65,6 +65,7 @@ def seed():
     try:
         os.unlink(STATE)
     except FileNotFoundError:
+        # First run creates the state file cleanly; absence before O_EXCL creation is expected.
         pass
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
     fd = os.open(STATE, flags, 0o600)

@@ -301,7 +301,7 @@ def mine_clauses_from_document(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid base64 encoding for docx_base64.",
             ) from exc
-        validate_docx_archive_bytes(raw, filename=payload.source_filename or "mine_clauses.docx")
+        validate_docx_archive_bytes(raw, filename=payload.filename or "mine_clauses.docx")
         try:
             doc = DocxDocument(io.BytesIO(raw))
             text = "\n\n".join(p.text.strip() for p in doc.paragraphs if p.text.strip())

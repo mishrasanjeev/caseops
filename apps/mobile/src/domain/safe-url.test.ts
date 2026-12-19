@@ -5,11 +5,11 @@ import { isSafeRecordKey, safeHttpsUrl } from "./safe-url.ts";
 
 test("safeHttpsUrl accepts strict HTTPS URLs without credentials or backslashes", () => {
   assert.equal(
-    safeHttpsUrl("https://www.indiacode.nic.in/handle/123456789/2263"),
-    "https://www.indiacode.nic.in/handle/123456789/2263",
+    safeHttpsUrl("https://www.indiacode.gov.in/handle/123456789/2263"),
+    "https://www.indiacode.gov.in/handle/123456789/2263",
   );
   for (const bad of [
-    "http://www.indiacode.nic.in/act",
+    "http://www.indiacode.gov.in/act",
     "javascript:alert(1)",
     "https://user:secret@example.com/act",
     "https://evil.example\\@trusted.example/act",

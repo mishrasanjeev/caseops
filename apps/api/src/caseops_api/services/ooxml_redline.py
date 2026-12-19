@@ -93,6 +93,7 @@ def scan_bytes_for_viruses(raw: bytes, *, filename: str = "upload.bin") -> None:
         try:
             os.unlink(tmp_path)
         except OSError:
+            # Best-effort cleanup of ephemeral virus-scan temp file; already unlinked.
             pass
 
 
