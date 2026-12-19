@@ -46,11 +46,24 @@ export function externalHref(value: unknown): string | null {
   return checkExternalHref(value).href;
 }
 
+function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === "127.0.0.1" || lower === "localhost" || lower === "[::1]";
+}
+
 /**
  * Accept only an absolute HTTPS URL (with valid host, no embedded credentials,
  * and no ASCII control characters) for programmatic OAuth/payment navigations.
+ *
+ * When the application itself is served from a local loopback HTTP origin
+ * (`http://127.0.0.1` / `http://localhost` during local dev or CI E2E),
+ * loopback HTTP emulator targets are also permitted; non-loopback HTTP and any
+ * HTTP target from an HTTPS page are always rejected.
  */
-export function safeExternalHttpsUrl(value: unknown): string | null {
+export function safeExternalHttpsUrl(
+  value: unknown,
+  currentOrigin?: { protocol: string; hostname: string } | null,
+): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   const raw = value.trim();
   for (const ch of raw) {
@@ -63,10 +76,23 @@ export function safeExternalHttpsUrl(value: unknown): string | null {
   } catch {
     return null;
   }
-  if (parsed.protocol !== "https:") return null;
   if (!parsed.hostname) return null;
   if (parsed.username || parsed.password) return null;
-  return parsed.toString();
+  if (parsed.protocol === "https:") {
+    return parsed.toString();
+  }
+  if (parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname)) {
+    const origin =
+      currentOrigin !== undefined
+        ? currentOrigin
+        : typeof window !== "undefined"
+          ? window.location
+          : null;
+    if (origin && origin.protocol === "http:" && isLoopbackHostname(origin.hostname)) {
+      return parsed.toString();
+    }
+  }
+  return null;
 }
 
 /**

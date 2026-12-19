@@ -117,12 +117,18 @@ describe("authorityViewerHref", () => {
 });
 
 describe("safeExternalHttpsUrl", () => {
-  it("accepts only absolute https URLs without credentials or control chars", () => {
-    expect(safeExternalHttpsUrl("https://accounts.google.com/o/oauth2/v2/auth?client_id=1")).toBe(
-      "https://accounts.google.com/o/oauth2/v2/auth?client_id=1",
-    );
+  it("accepts only absolute https URLs without credentials or control chars on HTTPS origins", () => {
+    const prodOrigin = { protocol: "https:", hostname: "app.caseops.ai" };
+    expect(
+      safeExternalHttpsUrl(
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id=1",
+        prodOrigin,
+      ),
+    ).toBe("https://accounts.google.com/o/oauth2/v2/auth?client_id=1");
     for (const bad of [
       "http://accounts.google.com/auth",
+      "http://127.0.0.1:8000/_e2e/calendar-oauth/authorize?state=1",
+      "http://localhost:3000/callback",
       "javascript:alert(1)",
       "data:text/html,hi",
       "//evil.example/oauth",
@@ -131,8 +137,21 @@ describe("safeExternalHttpsUrl", () => {
       "",
       null,
     ]) {
-      expect(safeExternalHttpsUrl(bad), String(bad)).toBeNull();
+      expect(safeExternalHttpsUrl(bad, prodOrigin), String(bad)).toBeNull();
     }
+  });
+
+  it("permits loopback http emulator targets only when the active origin is loopback http", () => {
+    const loopbackOrigin = { protocol: "http:", hostname: "127.0.0.1" };
+    expect(
+      safeExternalHttpsUrl(
+        "http://127.0.0.1:8000/_e2e/calendar-oauth/authorize?state=1",
+        loopbackOrigin,
+      ),
+    ).toBe("http://127.0.0.1:8000/_e2e/calendar-oauth/authorize?state=1");
+    expect(safeExternalHttpsUrl("http://accounts.google.com/auth", loopbackOrigin)).toBeNull();
+    expect(safeExternalHttpsUrl("http://user:pass@127.0.0.1:8000/auth", loopbackOrigin)).toBeNull();
+    expect(safeExternalHttpsUrl("javascript:alert(1)", loopbackOrigin)).toBeNull();
   });
 });
 
