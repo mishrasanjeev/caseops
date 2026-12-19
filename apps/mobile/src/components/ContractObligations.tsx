@@ -89,7 +89,8 @@ function ObligationList({
     (signal) => repository.obligations(contractId, frame.after, signal),
   );
   return (
-    <View testID="source-obligations" style={{ gap: 12 }}>
+    <View testID="source-obligations" style={[styles.card, { gap: 12 }]}>
+      <Text style={styles.sectionLabel}>CONTRACT OBLIGATIONS</Text>
       <Text accessibilityRole="header" style={styles.heading}>
         Recorded obligations
       </Text>
@@ -133,12 +134,13 @@ function ObligationList({
               {selected ? (
                 <View
                   testID={`obligation-detail-${selected.id}`}
-                  style={{ gap: 8 }}
+                  style={[styles.surfaceInset, { gap: 8 }]}
                 >
                   <Fact
                     testID="obligation-id"
                     label="Recorded obligation ID"
                     value={selected.id}
+                    mono
                   />
                   <Fact
                     testID="obligation-due"
@@ -154,6 +156,7 @@ function ObligationList({
                     testID="obligation-owner-id"
                     label="Responsible membership ID"
                     value={selected.owner_membership_id}
+                    mono
                   />
                   <Fact
                     testID="obligation-status"
@@ -178,11 +181,13 @@ function ObligationList({
                     testID="obligation-created"
                     label="Created"
                     value={selected.created_at}
+                    mono
                   />
                   <Fact
                     testID="obligation-completed"
                     label="Completed at"
                     value={selected.completed_at}
+                    mono
                   />
                 </View>
               ) : null}

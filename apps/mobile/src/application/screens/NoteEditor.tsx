@@ -103,39 +103,58 @@ export function NoteEditor({
   return (
     <KeyboardAvoidingView
       style={styles.fill}
-      behavior={Platform.OS === "android" ? "height" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
-        <Text accessibilityRole="header" style={styles.title}>
-          Add note
-        </Text>
-        {restricted ? (
-          <Text style={styles.heading}>Matter access changed</Text>
-        ) : (
-          <>
-            <Text style={styles.label}>{matter.matter_code}</Text>
-            <Text style={styles.heading}>{matter.title}</Text>
-          </>
-        )}
-        <Text style={styles.label}>Internal note</Text>
-        <StableTextInput
-          testID="note-input"
-          accessibilityLabel="Internal note"
-          value={body}
-          onChangeText={setBody}
-          editable={!blocked}
-          multiline
-          maxLength={4000}
-          textAlignVertical="top"
-          style={[styles.field, { minHeight: 200 }]}
-        />
-        <Text style={styles.label}>{body.length}/4000</Text>
+        <View style={{ gap: 4 }}>
+          <Text style={styles.sectionLabel}>MATTER ACTIVITY</Text>
+          <Text accessibilityRole="header" style={styles.title}>
+            Add note
+          </Text>
+        </View>
+        <View style={styles.card}>
+          {restricted ? (
+            <Text style={styles.heading}>Matter access changed</Text>
+          ) : (
+            <>
+              <Text style={styles.mono}>{matter.matter_code}</Text>
+              <Text style={styles.heading}>{matter.title}</Text>
+            </>
+          )}
+        </View>
+        <View style={[styles.card, { gap: 10 }]}>
+          <View style={[styles.row, { justifyContent: "space-between" }]}>
+            <Text style={styles.fieldLabel}>Internal note</Text>
+            <Text style={styles.mono}>{body.length}/4000</Text>
+          </View>
+          <StableTextInput
+            testID="note-input"
+            accessibilityLabel="Internal note"
+            value={body}
+            onChangeText={setBody}
+            editable={!blocked}
+            multiline
+            maxLength={4000}
+            textAlignVertical="top"
+            placeholder="Record factual updates, hearing remarks, or next steps…"
+            placeholderTextColor={colors.muted}
+            style={[styles.field, { minHeight: 200 }]}
+          />
+        </View>
         {result ? (
-          <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+          <View
+            accessibilityLiveRegion="polite"
+            style={[
+              result.state === "confirmed" || result.state === "acknowledged"
+                ? styles.alertSuccessBox
+                : styles.alertBox,
+              { gap: 10 },
+            ]}
+          >
             <Text
               testID={
                 result.state === "confirmed" ? "note-confirmed" : "note-outcome"
@@ -168,7 +187,7 @@ export function NoteEditor({
             {!restricted &&
             (result.state === "confirmed" ||
               result.state === "acknowledged") ? (
-              <Text style={styles.label}>Saved note ID: {result.note.id}</Text>
+              <Text style={styles.mono}>Saved note ID: {result.note.id}</Text>
             ) : null}
             {result.state === "acknowledged" ? (
               <NativeButton
@@ -216,10 +235,12 @@ export function NoteEditor({
           disabled={busy}
           secondary
         />
-        <Text style={styles.label}>
-          Unsaved text is held only while this app is open. It is not an offline
-          draft.
-        </Text>
+        <View style={styles.surfaceInset}>
+          <Text style={styles.label}>
+            Unsaved text is held only while this app is open. It is not an
+            offline draft.
+          </Text>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );

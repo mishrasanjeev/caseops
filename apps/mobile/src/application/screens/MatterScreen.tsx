@@ -4,15 +4,17 @@ import { NativeButton, NativeSegments } from "../../components/NativeControls";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import {
   ActionChip,
-  FilterChipRow,
+  ChamberIcon,
   RegisterHeader,
   SectionRule,
+  SheetModal,
   StatusMarker,
   SurfaceCard,
   eventKindColor,
   formatEnumLabel,
+  type IconName,
 } from "../../components/BoundRegister";
-import { colors, styles } from "../../components/theme";
+import { colors, fonts, radii, styles } from "../../components/theme";
 import { canAddNote, displayDay } from "../../domain/contracts";
 import type { Matter, MatterRef } from "../../domain/contracts";
 import { quickEditable } from "../../domain/quick-work";
@@ -42,12 +44,64 @@ type ExtendedSection =
   | "statutes"
   | "strategy";
 
+const EXTENDED_MODULES: {
+  key: Exclude<ExtendedSection, "none">;
+  label: string;
+  subtitle: string;
+  icon: IconName;
+  accent: string;
+}[] = [
+  {
+    key: "billing",
+    label: "Billing & Time",
+    subtitle: "Time entries, logged hours & matter invoices",
+    icon: "time-outline",
+    accent: colors.brand,
+  },
+  {
+    key: "notices",
+    label: "Notices",
+    subtitle: "Received & sent notices linked to this matter",
+    icon: "mail-unread-outline",
+    accent: colors.warning,
+  },
+  {
+    key: "comms",
+    label: "Communications",
+    subtitle: "Client calls, conferences, emails & counsel notes",
+    icon: "chatbox-ellipses-outline",
+    accent: colors.info,
+  },
+  {
+    key: "timeline",
+    label: "Timeline",
+    subtitle: "Chronological court orders, hearings & filings",
+    icon: "git-commit-outline",
+    accent: colors.accent,
+  },
+  {
+    key: "statutes",
+    label: "Statutes",
+    subtitle: "Linked bare act provisions & relevance notes",
+    icon: "book-outline",
+    accent: colors.info,
+  },
+  {
+    key: "strategy",
+    label: "Strategy & AI",
+    subtitle: "Litigation plan & grounded AI recommendations",
+    icon: "compass-outline",
+    accent: colors.brand,
+  },
+];
+
 export function MatterScreen({
   repository,
   parity,
   matterId,
   initialSection,
   canWrite,
+  capabilities,
   addNote,
   reportNote,
   reportAuthor,
@@ -67,6 +121,7 @@ export function MatterScreen({
   matterId: string;
   initialSection: MatterSection;
   canWrite: boolean;
+  capabilities?: string[];
   addNote: (matter: Matter) => void;
   reportNote?: (id: string) => void;
   reportAuthor?: (id: string, membershipId: string) => void;
@@ -83,10 +138,28 @@ export function MatterScreen({
 }) {
   const [section, setSection] = useState<string>(initialSection),
     [extended, setExtended] = useState<ExtendedSection>("none"),
+    [moreOpen, setMoreOpen] = useState(false),
     [limit, setLimit] = useState(50);
   const data = useResource(`workspace:${matterId}`, (signal) =>
     repository.workspace(matterId, signal),
   );
+
+  const activeExtendedMeta =
+    extended === "none"
+      ? null
+      : (EXTENDED_MODULES.find((m) => m.key === extended) ?? null);
+
+  const selectExtended = (next: ExtendedSection) => {
+    const apply = () => {
+      setExtended(next);
+      setMoreOpen(false);
+      if (next !== "none") files.onClearSelectedFile();
+    };
+    if (section === "Files" && files.guard.current)
+      files.guard.current(apply);
+    else apply();
+  };
+
   return (
     <ScrollView
       testID="matter-detail"
@@ -108,13 +181,14 @@ export function MatterScreen({
         {(workspace) => (
           <>
             <RegisterHeader
-              eyebrow={workspace.matter.matter_code}
+              eyebrow={workspace.matter.court_name || "Matter"}
               title={workspace.matter.title}
+              editorial
               action={
                 openAssistantForMatter ? (
                   <ActionChip
                     label="Ask AI"
-                    icon="sparkles-outline"
+                    icon="chatbubbles-outline"
                     variant="secondary"
                     onPress={() =>
                       openAssistantForMatter({
@@ -126,78 +200,132 @@ export function MatterScreen({
                 ) : undefined
               }
             />
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <Text testID="matter-code" style={styles.mono}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <Text
+                testID="matter-code"
+                style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}
+              >
                 {workspace.matter.matter_code}
               </Text>
               <StatusMarker status={workspace.matter.status} />
             </View>
 
-            <NativeSegments
-              label="Matter view"
-              value={section}
-              options={["Summary", "Activity", "Files", "Work"].map(
-                (value) => ({
-                  value,
-                  label: value,
-                  testID: `matter-${value.toLowerCase()}`,
-                }),
-              )}
-              onChange={(value) => {
-                const change = () => {
-                  setExtended("none");
-                  setSection(value);
-                  setLimit(50);
-                  onSectionChange(value as MatterSection);
-                  if (value !== "Files") files.onClearSelectedFile();
-                };
-                if (section === "Files" && files.guard.current)
-                  files.guard.current(change);
-                else change();
-              }}
-            />
-
-            {parity ? (
-              <FilterChipRow<ExtendedSection>
-                accessibilityLabel="More matter modules"
-                value={extended}
-                onChange={(next) => {
-                  const apply = () => {
-                    setExtended(next === extended ? "none" : next);
-                    if (next !== "none") files.onClearSelectedFile();
-                  };
-                  if (section === "Files" && files.guard.current)
-                    files.guard.current(apply);
-                  else apply();
-                }}
-                options={[
-                  { value: "billing", label: "Billing & Time" },
-                  { value: "comms", label: "Comms" },
-                  { value: "notices", label: "Notices" },
-                  { value: "timeline", label: "Timeline" },
-                  { value: "statutes", label: "Statutes" },
-                  { value: "strategy", label: "Strategy & AI" },
-                ]}
-              />
-            ) : null}
+            {extended === "none" ? (
+              <View style={{ gap: 10 }}>
+                <NativeSegments
+                  label="Matter view"
+                  value={section}
+                  options={["Summary", "Activity", "Files", "Work"].map(
+                    (value) => ({
+                      value,
+                      label: value,
+                      testID: `matter-${value.toLowerCase()}`,
+                    }),
+                  )}
+                  onChange={(value) => {
+                    const change = () => {
+                      setExtended("none");
+                      setSection(value);
+                      setLimit(50);
+                      onSectionChange(value as MatterSection);
+                      if (value !== "Files") files.onClearSelectedFile();
+                    };
+                    if (section === "Files" && files.guard.current)
+                      files.guard.current(change);
+                    else change();
+                  }}
+                />
+                {parity ? (
+                  <ActionChip
+                    testID="matter-more-modules"
+                    label="More modules (Billing, Notices, Timeline, Statutes, AI)"
+                    icon="grid-outline"
+                    variant="outline"
+                    fullWidth
+                    onPress={() => setMoreOpen(true)}
+                  />
+                ) : null}
+              </View>
+            ) : (
+              <SurfaceCard padding={11}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <ActionChip
+                    label="Back to Matter"
+                    icon="arrow-back-outline"
+                    variant="outline"
+                    onPress={() => selectExtended("none")}
+                  />
+                  <Text
+                    style={{
+                      color: colors.ink,
+                      fontFamily: fonts.sansSemiBold,
+                      fontSize: 14.5,
+                      flex: 1,
+                      textAlign: "center",
+                    }}
+                    numberOfLines={1}
+                  >
+                    {activeExtendedMeta?.label}
+                  </Text>
+                  <ActionChip
+                    label="Modules"
+                    icon="chevron-down"
+                    variant="secondary"
+                    onPress={() => setMoreOpen(true)}
+                  />
+                </View>
+              </SurfaceCard>
+            )}
 
             {extended !== "none" && parity ? (
               extended === "billing" ? (
-                <MatterBillingPanel matterId={matterId} parity={parity} />
+                <MatterBillingPanel
+                  matterId={matterId}
+                  parity={parity}
+                  canWrite={canWrite}
+                />
               ) : extended === "comms" ? (
-                <MatterCommsPanel matterId={matterId} parity={parity} />
+                <MatterCommsPanel
+                  matterId={matterId}
+                  parity={parity}
+                  canWrite={canWrite}
+                />
               ) : extended === "notices" ? (
                 <MatterNoticesInline
                   matterId={matterId}
                   parity={parity}
+                  capabilities={capabilities}
                   onOpenMatter={(m) => openMatter?.(m)}
                 />
               ) : extended === "timeline" ? (
                 <MatterTimelinePanel matterId={matterId} parity={parity} />
               ) : extended === "statutes" ? (
-                <MatterStatutesPanel matterId={matterId} parity={parity} />
+                <MatterStatutesPanel
+                  matterId={matterId}
+                  parity={parity}
+                  canWrite={canWrite}
+                />
               ) : (
-                <MatterStrategyAiPanel matterId={matterId} parity={parity} />
+                <MatterStrategyAiPanel
+                  matterId={matterId}
+                  parity={parity}
+                  canWrite={canWrite}
+                />
               )
             ) : section === "Summary" ? (
               <>
@@ -225,7 +353,7 @@ export function MatterScreen({
                   />
                   <View
                     testID="matter-tags"
-                    style={[styles.divider, { gap: 4, paddingVertical: 10 }]}
+                    style={[styles.divider, { gap: 6, paddingVertical: 10 }]}
                   >
                     <Text style={styles.label}>Tags</Text>
                     {workspace.matter.tags === null ? (
@@ -238,12 +366,19 @@ export function MatterScreen({
                           <Text
                             key={tag.id}
                             selectable
-                            style={[styles.body, {
-                              backgroundColor: colors.tonal,
-                              paddingHorizontal: 8,
-                              paddingVertical: 2,
-                              borderRadius: 4,
-                            }]}
+                            style={[
+                              styles.body,
+                              {
+                                backgroundColor: colors.tonal,
+                                color: colors.brand,
+                                fontFamily: fonts.sansMedium,
+                                fontSize: 13,
+                                paddingHorizontal: 10,
+                                paddingVertical: 3,
+                                borderRadius: radii.pill,
+                                overflow: "hidden",
+                              },
+                            ]}
                           >
                             {tag.name}
                           </Text>
@@ -452,6 +587,94 @@ export function MatterScreen({
               }}
               secondary
             />
+
+            {parity ? (
+              <SheetModal
+                visible={moreOpen}
+                title="Matter modules"
+                subtitle="Jump to any module in this matter cockpit."
+                onClose={() => setMoreOpen(false)}
+              >
+                {EXTENDED_MODULES.map((mod) => (
+                  <SurfaceCard
+                    key={mod.key}
+                    accentColor={extended === mod.key ? colors.brand : mod.accent}
+                    padding={13}
+                    onPress={() => selectExtended(mod.key)}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                      <View
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: radii.md,
+                          backgroundColor: colors.surfaceMuted,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <ChamberIcon name={mod.icon} size={18} color={mod.accent} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                        <Text
+                          style={{
+                            color: colors.ink,
+                            fontFamily: fonts.sansSemiBold,
+                            fontSize: 15,
+                          }}
+                        >
+                          {mod.label}
+                        </Text>
+                        <Text style={styles.label}>{mod.subtitle}</Text>
+                      </View>
+                      {extended === mod.key ? (
+                        <StatusMarker status="active" label="Open" />
+                      ) : (
+                        <ChamberIcon name="chevron-forward" size={17} color={colors.muted} />
+                      )}
+                    </View>
+                  </SurfaceCard>
+                ))}
+                <SurfaceCard
+                  accentColor={colors.inkSecondary}
+                  padding={13}
+                  onPress={() => {
+                    setMoreOpen(false);
+                    openCounsel();
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    <View
+                      style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: radii.md,
+                        backgroundColor: colors.surfaceMuted,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <ChamberIcon name="person-add-outline" size={18} color={colors.brand} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text
+                        style={{
+                          color: colors.ink,
+                          fontFamily: fonts.sansSemiBold,
+                          fontSize: 15,
+                        }}
+                      >
+                        Outside Counsel & Spend
+                      </Text>
+                      <Text style={styles.label}>
+                        Assigned external advocates & fee records
+                      </Text>
+                    </View>
+                    <ChamberIcon name="chevron-forward" size={17} color={colors.muted} />
+                  </View>
+                </SurfaceCard>
+              </SheetModal>
+            ) : null}
           </>
         )}
       </ResourceView>

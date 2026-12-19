@@ -334,7 +334,11 @@ export class NativeSession {
         );
       return result;
     } catch (error) {
-      if (error instanceof MobileApiError && error.status === 401) {
+      if (
+        error instanceof MobileApiError &&
+        (error.status === 401 ||
+          (error.status === 403 && error.code === "native_mfa_required"))
+      ) {
         if (await this.invalidate(generation)) await this.onSessionEnded(error);
       }
       throw error;

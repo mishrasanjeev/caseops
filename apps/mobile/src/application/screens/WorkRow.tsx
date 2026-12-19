@@ -17,7 +17,7 @@ function kindIcon(kind: WorkItem["kind"]): IconName {
     case "draft":
       return "document-text-outline";
     default:
-      return "alarm-outline";
+      return "time-outline";
   }
 }
 

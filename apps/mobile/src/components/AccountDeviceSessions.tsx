@@ -146,44 +146,49 @@ export function AccountDeviceSessions({
               <View
                 key={session.id}
                 testID={`account-session-${index}`}
-                style={{
-                  gap: 8,
-                  paddingBottom: 16,
-                  borderBottomWidth: StyleSheet.hairlineWidth,
-                  borderBottomColor: colors.line,
-                }}
+                style={[styles.surfaceInset, { gap: 8 }]}
               >
-                <Text
-                  testID={`account-session-${index}-platform`}
-                  style={styles.body}
-                >
-                  {platformName(session)} session
-                </Text>
-                <Text
-                  testID={
-                    session.current
-                      ? "account-session-current"
-                      : `account-session-${index}-other`
-                  }
-                  style={styles.status}
-                >
-                  {session.current ? "Current session" : "Other session"}
-                </Text>
+                <View style={[styles.row, { justifyContent: "space-between" }]}>
+                  <Text
+                    testID={`account-session-${index}-platform`}
+                    style={styles.heading}
+                  >
+                    {platformName(session)} session
+                  </Text>
+                  <Text
+                    testID={
+                      session.current
+                        ? "account-session-current"
+                        : `account-session-${index}-other`
+                    }
+                    style={[
+                      styles.status,
+                      session.current
+                        ? {
+                            backgroundColor: colors.successSurface,
+                            color: colors.success,
+                          }
+                        : null,
+                    ]}
+                  >
+                    {session.current ? "Current session" : "Other session"}
+                  </Text>
+                </View>
                 <Text
                   testID={`account-session-${index}-created`}
-                  style={styles.muted}
+                  style={styles.mono}
                 >
                   Signed in: {displayTime(session.created_at)}
                 </Text>
                 <Text
                   testID={`account-session-${index}-last-used`}
-                  style={styles.muted}
+                  style={styles.mono}
                 >
                   Last used: {displayTime(session.last_used_at)}
                 </Text>
                 <Text
                   testID={`account-session-${index}-expires`}
-                  style={styles.muted}
+                  style={styles.mono}
                 >
                   Expires: {displayTime(session.expires_at)}
                 </Text>
@@ -256,7 +261,7 @@ export function AccountDeviceSessions({
           edges={["top", "bottom", "left", "right"]}
           style={{
             flex: 1,
-            backgroundColor: "rgba(0,0,0,0.45)",
+            backgroundColor: colors.overlay,
             padding: 20,
             justifyContent: "center",
           }}
@@ -269,7 +274,9 @@ export function AccountDeviceSessions({
               maxWidth: 480,
               alignSelf: "center",
               backgroundColor: colors.surface,
-              borderRadius: 8,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: colors.line,
             }}
             contentContainerStyle={{ padding: 20, gap: 16 }}
             accessibilityViewIsModal

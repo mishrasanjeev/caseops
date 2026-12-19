@@ -57,13 +57,16 @@ export function WorkScreen({
   const current = () => live.current.active && live.current.available();
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <Text
-        testID="screen-work"
-        accessibilityRole="header"
-        style={styles.title}
-      >
-        Work
-      </Text>
+      <View style={{ gap: 4 }}>
+        <Text style={styles.sectionLabel}>CHAMBERS QUEUE</Text>
+        <Text
+          testID="screen-work"
+          accessibilityRole="header"
+          style={styles.title}
+        >
+          Work
+        </Text>
+      </View>
       <NativeSegments
         label="Work view"
         value={segment}
@@ -96,7 +99,7 @@ export function WorkScreen({
             )!;
             return (
               <>
-                <Text style={styles.muted}>Visible draft reviews</Text>
+                <Text style={styles.sectionLabel}>VISIBLE DRAFT REVIEWS</Text>
                 {stream.items.length ? (
                   stream.items.map((item) => (
                     <WorkRow
@@ -114,15 +117,19 @@ export function WorkScreen({
                   />
                 )}
                 {stream.truncated ? (
-                  <Text style={[styles.body, { color: colors.warning }]}>
-                    More items exist than this feed returns. Open their matter
-                    in the web workspace.
-                  </Text>
+                  <View style={styles.alertBox}>
+                    <Text style={[styles.body, { color: colors.warning }]}>
+                      More items exist than this feed returns. Open their matter
+                      in the web workspace.
+                    </Text>
+                  </View>
                 ) : null}
-                <Text style={styles.label}>
-                  Drafts open at the exact server-owned current version. Formal
-                  review and legal decisions remain in the web workspace.
-                </Text>
+                <View style={styles.surfaceInset}>
+                  <Text style={styles.label}>
+                    Drafts open at the exact server-owned current version. Formal
+                    review and legal decisions remain in the web workspace.
+                  </Text>
+                </View>
                 <NativeButton
                   label="Reload work"
                   onPress={() => {
@@ -254,51 +261,53 @@ function QueuePanel({
   };
   return (
     <View testID="matter-task-queue" style={{ gap: 12 }}>
-      <Text style={styles.muted}>
-        Open Matter tasks. IP work and hearing schedules have separate views.
-      </Text>
-      <NativeSegments
-        label="Task ownership"
-        value={view.filter.ownership}
-        onChange={(value) => {
-          if (
-            ["mine", "team", "unassigned"].includes(value) &&
-            value !== view.filter.ownership
-          )
-            select(value as QueueOwnership, view.filter.dates);
-        }}
-        options={[
-          { value: "mine", label: "Mine" },
-          { value: "team", label: "Team" },
-          { value: "unassigned", label: "Unassigned" },
-        ]}
-      />
-      <Text testID="queue-ownership-meaning" style={styles.label}>
-        {view.filter.ownership === "team"
-          ? "Tasks assigned to other members of your active teams. Your own and unassigned tasks are excluded. Matter access is still required."
-          : ownershipLabel[view.filter.ownership]}
-      </Text>
-      <NativeSegments
-        label="Task dates"
-        value={view.filter.dates}
-        onChange={(value) => {
-          if (
-            ["all", "dated", "undated"].includes(value) &&
-            value !== view.filter.dates
-          )
-            select(view.filter.ownership, value as typeof view.filter.dates);
-        }}
-        options={[
-          { value: "all", label: "All dates" },
-          { value: "dated", label: "Dated" },
-          { value: "undated", label: "Undated" },
-        ]}
-      />
+      <View style={[styles.card, { gap: 10 }]}>
+        <Text style={styles.muted}>
+          Open Matter tasks. IP work and hearing schedules have separate views.
+        </Text>
+        <NativeSegments
+          label="Task ownership"
+          value={view.filter.ownership}
+          onChange={(value) => {
+            if (
+              ["mine", "team", "unassigned"].includes(value) &&
+              value !== view.filter.ownership
+            )
+              select(value as QueueOwnership, view.filter.dates);
+          }}
+          options={[
+            { value: "mine", label: "Mine" },
+            { value: "team", label: "Team" },
+            { value: "unassigned", label: "Unassigned" },
+          ]}
+        />
+        <Text testID="queue-ownership-meaning" style={styles.label}>
+          {view.filter.ownership === "team"
+            ? "Tasks assigned to other members of your active teams. Your own and unassigned tasks are excluded. Matter access is still required."
+            : ownershipLabel[view.filter.ownership]}
+        </Text>
+        <NativeSegments
+          label="Task dates"
+          value={view.filter.dates}
+          onChange={(value) => {
+            if (
+              ["all", "dated", "undated"].includes(value) &&
+              value !== view.filter.dates
+            )
+              select(view.filter.ownership, value as typeof view.filter.dates);
+          }}
+          options={[
+            { value: "all", label: "All dates" },
+            { value: "dated", label: "Dated" },
+            { value: "undated", label: "Undated" },
+          ]}
+        />
+      </View>
       {view.phase === "loading" ? (
-        <>
+        <View style={[styles.card, { gap: 10 }]}>
           <NativeProgress />
           <Text style={styles.muted}>Loading current work</Text>
-        </>
+        </View>
       ) : null}
       {view.phase === "ready" && view.page ? (
         <>
@@ -321,10 +330,12 @@ function QueuePanel({
               message="The current server page contains no open Matter tasks for this ownership and date view."
             />
           )}
-          <Text style={styles.label}>
-            This page reflects current work when loaded. Reload the first page
-            to include work added or moved earlier.
-          </Text>
+          <View style={styles.surfaceInset}>
+            <Text style={styles.label}>
+              This page reflects current work when loaded. Reload the first page
+              to include work added or moved earlier.
+            </Text>
+          </View>
           {view.page.next_cursor ? (
             <NativeButton
               label="Next page"
@@ -340,7 +351,8 @@ function QueuePanel({
         </>
       ) : null}
       {view.phase === "detail" && view.selected ? (
-        <View testID="queue-task-detail" style={{ gap: 12 }}>
+        <View testID="queue-task-detail" style={[styles.card, { gap: 10 }]}>
+          <Text style={styles.sectionLabel}>TASK RECORD</Text>
           <Text
             testID="queue-task-title"
             accessibilityRole="header"
@@ -348,6 +360,12 @@ function QueuePanel({
           >
             {view.selected.title}
           </Text>
+          <View style={styles.row}>
+            <Text style={styles.status}>
+              {view.selected.status.replaceAll("_", " ")}
+            </Text>
+            <Text style={styles.status}>{view.selected.priority} priority</Text>
+          </View>
           <Fact
             testID="queue-task-matter"
             label="Matter"
@@ -357,6 +375,7 @@ function QueuePanel({
             testID="queue-task-id"
             label="Task ID"
             value={view.selected.id}
+            mono
           />
           <Fact
             testID="queue-task-status"
@@ -386,16 +405,19 @@ function QueuePanel({
             testID="queue-task-created"
             label="Created (UTC)"
             value={view.selected.created_at}
+            mono
           />
           <Fact
             testID="queue-task-updated"
             label="As loaded: updated (UTC)"
             value={view.selected.updated_at}
+            mono
           />
           <Fact
             testID="queue-task-lifecycle"
             label="Matter lifecycle version as loaded"
             value={String(view.selected.matter.lifecycle_version)}
+            mono
           />
           <Text style={styles.label}>
             These are the task facts returned by a fresh read of this queue
@@ -421,18 +443,22 @@ function QueuePanel({
         </View>
       ) : null}
       {view.phase === "stale" ? (
-        <Text
-          testID="queue-stale"
-          accessibilityRole="alert"
-          style={styles.body}
-        >
-          Work or access changed. The old page and task have been cleared. Load
-          the first page to continue.
-        </Text>
+        <View style={styles.alertBox}>
+          <Text
+            testID="queue-stale"
+            accessibilityRole="alert"
+            style={styles.body}
+          >
+            Work or access changed. The old page and task have been cleared. Load
+            the first page to continue.
+          </Text>
+        </View>
       ) : null}
       {view.failure ? (
-        <View accessibilityRole="alert">
-          <Text style={styles.heading}>{view.failure.title}</Text>
+        <View style={styles.alertDangerBox} accessibilityRole="alert">
+          <Text style={[styles.heading, { color: colors.danger }]}>
+            {view.failure.title}
+          </Text>
           <Text style={styles.body}>{view.failure.message}</Text>
         </View>
       ) : null}

@@ -583,7 +583,9 @@ def complete_step_up(
             membership_id=context.membership.id,
             purpose=purpose if purpose in STEP_UP_PURPOSES else "step_up",
             method="recovery_code" if used_recovery else "totp",
-            source_token_issued_at=context.token_issued_at,
+            source_token_issued_at=(
+                None if context.native_session_id is not None else context.token_issued_at
+            ),
             completed_at=now,
             expires_at=expires_at,
         )

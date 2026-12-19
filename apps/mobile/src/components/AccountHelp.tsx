@@ -52,7 +52,7 @@ export function AccountHelp({
         onPress={() => setExpanded((value) => !value)}
       />
       {expanded ? (
-        <View style={{ gap: 12 }}>
+        <View style={[styles.surfaceInset, { gap: 12 }]}>
           <Text accessibilityRole="header" style={styles.heading}>
             Your information in this app
           </Text>

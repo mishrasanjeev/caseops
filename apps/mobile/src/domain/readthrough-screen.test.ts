@@ -489,7 +489,7 @@ function readerHarness(loadReader: () => unknown) {
           Platform: { OS: "ios" },
         };
       case "../components/theme":
-        return { colors: {}, fonts: {}, styles: {} };
+        return { colors: {}, fonts: {}, radii: {}, styles: {}, target: 44 };
       case "../domain/repository":
         return { createRepository: () => ({}) };
       case "../domain/workspace-parity":
@@ -500,6 +500,21 @@ function readerHarness(loadReader: () => unknown) {
         return { createContractsIpOpsRepository: () => ({}) };
       case "../domain/source-records":
         return { createSourceRecordsRepository: () => ({}) };
+      case "../domain/recipient-inbox":
+        return {
+          createInboxRepository: () => ({
+            page: async () => ({
+              items: [],
+              nextCursor: null,
+              historyExhausted: true,
+            }),
+          }),
+        };
+      case "../components/BoundRegister":
+        return {
+          ToastProvider: "ToastProvider",
+          ChamberIcon: "ChamberIcon",
+        };
       case "../domain/source-navigation":
         return { sourceListEntries };
       case "../domain/workspace-conduct":

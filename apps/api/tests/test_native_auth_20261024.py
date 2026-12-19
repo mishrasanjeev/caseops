@@ -849,3 +849,80 @@ def test_refresh_family_has_non_sliding_expiry(client):
         BASE + "/refresh", json={"refresh_token": response.json()["refresh_token"]}
     )
     assert expired_family_refresh.status_code == 401
+
+
+def test_native_mfa_device_survives_browser_step_up_ttl_and_supports_purpose_step_up(client):
+    import time
+
+    from caseops_api.services.security import TOTP_PERIOD_SECONDS, _hotp, require_step_up_always
+
+    auth, browser = _browser(client)
+    enrollment = client.post("/api/auth/mfa/enroll", headers=browser)
+    assert enrollment.status_code == 200, enrollment.text
+    secret = enrollment.json()["secret"]
+    verified = client.post(
+        "/api/auth/mfa/enroll/verify",
+        headers=browser,
+        json={"code": _hotp(secret, int(time.time()) // TOTP_PERIOD_SECONDS)},
+    )
+    assert verified.status_code == 200, verified.text
+
+    device = _device(client, browser)
+    with get_session_factory()() as session:
+        family = session.get(NativeDeviceSession, device["session_id"])
+        assert family is not None
+        assert family.mfa_verified_at is not None
+        assert family.mfa_expires_at is not None
+        # Device MFA lifetime is decoupled from the 15-minute browser step-up TTL.
+        expected_floor = native_auth._aware(family.mfa_verified_at) + timedelta(
+            hours=get_settings().native_mfa_session_ttl_hours - 1
+        )
+        assert native_auth._aware(family.mfa_expires_at) >= expected_floor
+
+    # Native sessions can perform purpose-scoped MFA step-up in-app.
+    step_up = client.post(
+        "/api/auth/mfa/step-up",
+        headers=_headers(device),
+        json={
+            "code": _hotp(secret, int(time.time()) // TOTP_PERIOD_SECONDS),
+            "purpose": "legal_hold_change",
+        },
+    )
+    assert step_up.status_code == 200, step_up.text
+    assert step_up.json()["status"] == "verified"
+
+    with get_session_factory()() as session:
+        rows = list(
+            session.scalars(
+                select(UserMFAStepUp).where(UserMFAStepUp.purpose == "legal_hold_change")
+            )
+        )
+        assert len(rows) == 1
+        # Native step-up never carries browser source_token_issued_at so it cannot
+        # satisfy browser PKCE authorization proofs.
+        assert rows[0].source_token_issued_at is None
+        context = native_auth.native_context(
+            session, decode_native_access_token(device["access_token"])
+        )
+        require_step_up_always(session, context=context, purpose="legal_hold_change")
+
+    # An expired native MFA session still rejects /api/auth/me and /api/auth/mfa/step-up
+    # with typed native_mfa_required 403.
+    with get_session_factory()() as session:
+        family = session.get(NativeDeviceSession, device["session_id"])
+        family.mfa_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        session.commit()
+    me_expired = client.get("/api/auth/me", headers=_headers(device))
+    assert me_expired.status_code == 403
+    assert me_expired.json()["type"] == "native_mfa_required"
+    step_expired = client.post(
+        "/api/auth/mfa/step-up",
+        headers=_headers(device),
+        json={
+            "code": _hotp(secret, int(time.time()) // TOTP_PERIOD_SECONDS),
+            "purpose": "legal_hold_change",
+        },
+    )
+    assert step_expired.status_code == 403
+    assert step_expired.json()["type"] == "native_mfa_required"
+

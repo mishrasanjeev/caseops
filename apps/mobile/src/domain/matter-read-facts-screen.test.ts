@@ -54,7 +54,14 @@ function screen(respond: () => unknown) {
     },
   };
   const controls = { NativeButton: "NativeButton", NativeSegments: "NativeSegments", NativeProgress: "NativeProgress" };
-  const theme = { styles: {}, colors: {}, target: 44 };
+  const theme = {
+    styles: {},
+    colors: {},
+    fonts: {},
+    radii: {},
+    cardShadow: {},
+    target: 44,
+  };
   const boundRegister = {
     RegisterHeader: ({ title, eyebrow, action }: any) => ({
       type: "View",
@@ -71,6 +78,9 @@ function screen(respond: () => unknown) {
     StatusMarker: ({ status, label }: any) => ({ type: "Text", props: { children: label ?? status ?? "" } }),
     ActionChip: "ActionChip",
     FilterChipRow: "FilterChipRow",
+    ChamberIcon: "ChamberIcon",
+    SkeletonRows: "SkeletonRows",
+    SheetModal: ({ visible, children }: any) => (visible ? { type: "View", props: { children } } : null),
     eventKindColor: () => "#000",
     formatEnumLabel: (s: string) => s,
   };
@@ -87,7 +97,7 @@ function screen(respond: () => unknown) {
   }
   const content = load("../components/Content.tsx", {
     ...common, "@expo/vector-icons/Ionicons": "Icon",
-    "./NativeControls": controls, "./theme": theme,
+    "./NativeControls": controls, "./BoundRegister": boundRegister, "./theme": theme,
   });
   const realResource = load("../application/useResource.ts", {
     react, "../domain/repository": { readFailure },

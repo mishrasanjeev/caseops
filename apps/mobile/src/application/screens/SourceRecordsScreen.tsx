@@ -420,71 +420,91 @@ function ContractDetail({
 }) {
   return (
     <>
-      <Text testID="source-kind" style={styles.label}>
-        Contract
-      </Text>
-      <Heading>{record.title}</Heading>
-      <Text testID="source-status" style={styles.status}>
-        {record.status}
-      </Text>
-      <Fact
-        label="Contract code"
-        value={record.contract_code}
-        testID="source-contract-code"
-      />
-      <Fact label="Source contract ID" value={record.id} testID="source-id" />
-      <Fact label="Counterparty" value={record.counterparty_name} />
-      <Fact label="Contract type" value={record.contract_type} />
-      <DateFact
-        label="Effective date"
-        value={record.effective_on}
-        testID="source-effective-date"
-      />
-      <DateFact
-        label="Expiry date"
-        value={record.expires_on}
-        testID="source-expiry-date"
-      />
-      <DateFact
-        label="Renewal date"
-        value={record.renewal_on}
-        testID="source-renewal-date"
-      />
-      <Fact
-        label="Auto-renewal recorded"
-        value={record.auto_renewal ? "Yes" : "No"}
-      />
-      <Fact
-        label="Date verification"
-        value="Not supplied by the contract API"
-        testID="source-verification"
-      />
-      <Fact
-        label="Recorded value"
-        value={formatSourceValue(record.total_value_minor, record.currency)}
-        testID="source-value"
-      />
-      <Fact label="Currency" value={record.currency} testID="source-currency" />
-      <Fact
-        label="Responsible membership ID"
-        value={record.owner_membership_id}
-        testID="source-owner-id"
-      />
-      <Text style={styles.muted}>
-        Responsible-person name not supplied by this read.
-      </Text>
-      <Fact label="Linked Matter ID" value={record.linked_matter_id} />
-      <Fact label="Jurisdiction" value={record.jurisdiction} />
-      <Fact label="Summary" value={record.summary} />
-      <Fact
-        label="Source record updated"
-        value={record.updated_at}
-        testID="source-updated"
-      />
-      <Text testID="source-provenance" style={styles.muted}>
-        Recorded contract metadata; source verification and check time not
-        supplied.
-      </Text>
+      <View style={styles.card}>
+        <View style={[styles.row, { justifyContent: "space-between" }]}>
+          <Text testID="source-kind" style={styles.sectionLabel}>
+            Contract
+          </Text>
+          <Text testID="source-status" style={styles.status}>
+            {record.status}
+          </Text>
+        </View>
+        <Heading>{record.title}</Heading>
+        <Fact
+          label="Contract code"
+          value={record.contract_code}
+          testID="source-contract-code"
+          mono
+        />
+        <Fact
+          label="Source contract ID"
+          value={record.id}
+          testID="source-id"
+          mono
+        />
+        <Fact label="Counterparty" value={record.counterparty_name} />
+        <Fact label="Contract type" value={record.contract_type} />
+        <DateFact
+          label="Effective date"
+          value={record.effective_on}
+          testID="source-effective-date"
+        />
+        <DateFact
+          label="Expiry date"
+          value={record.expires_on}
+          testID="source-expiry-date"
+        />
+        <DateFact
+          label="Renewal date"
+          value={record.renewal_on}
+          testID="source-renewal-date"
+        />
+        <Fact
+          label="Auto-renewal recorded"
+          value={record.auto_renewal ? "Yes" : "No"}
+        />
+        <Fact
+          label="Date verification"
+          value="Not supplied by the contract API"
+          testID="source-verification"
+        />
+        <Fact
+          label="Recorded value"
+          value={formatSourceValue(record.total_value_minor, record.currency)}
+          testID="source-value"
+          mono
+        />
+        <Fact
+          label="Currency"
+          value={record.currency}
+          testID="source-currency"
+          mono
+        />
+        <Fact
+          label="Responsible membership ID"
+          value={record.owner_membership_id}
+          testID="source-owner-id"
+          mono
+        />
+        <Text style={styles.muted}>
+          Responsible-person name not supplied by this read.
+        </Text>
+        <Fact label="Linked Matter ID" value={record.linked_matter_id} mono />
+        <Fact label="Jurisdiction" value={record.jurisdiction} />
+        <Fact label="Summary" value={record.summary} />
+        <Fact
+          label="Source record updated"
+          value={record.updated_at}
+          testID="source-updated"
+          mono
+        />
+        <View style={styles.surfaceInset}>
+          <Text testID="source-provenance" style={styles.muted}>
+            Recorded contract metadata; source verification and check time not
+            supplied.
+          </Text>
+        </View>
+      </View>
       <ContractObligations repository={repository} contractId={record.id} />
     </>
   );
@@ -492,51 +512,68 @@ function ContractDetail({
 
 function IpDocketDetail({ record }: { record: IpDocketSource }) {
   return (
-    <>
-      <Text testID="source-kind" style={styles.label}>
-        IP docket · {record.record_type}
-      </Text>
+    <View style={styles.card}>
+      <View style={[styles.row, { justifyContent: "space-between" }]}>
+        <Text testID="source-kind" style={styles.sectionLabel}>
+          IP docket · {record.record_type}
+        </Text>
+        <Text testID="source-status" style={styles.status}>
+          {record.status}
+        </Text>
+      </View>
       <Heading>{record.title}</Heading>
-      <Text testID="source-status" style={styles.status}>
-        {record.status}
-      </Text>
-      <Fact label="Source docket ID" value={record.id} testID="source-id" />
-      <Fact label="Recorded identifier" value={record.primary_identifier} />
-      <Fact label="Linked Matter ID" value={record.matter_id} />
+      <Fact label="Source docket ID" value={record.id} testID="source-id" mono />
+      <Fact
+        label="Recorded identifier"
+        value={record.primary_identifier}
+        mono
+      />
+      <Fact label="Linked Matter ID" value={record.matter_id} mono />
       <Fact
         label="Lifecycle version"
         value={String(record.lifecycle_version)}
+        mono
       />
-      <Fact label="Record version" value={String(record.current_version)} />
+      <Fact
+        label="Record version"
+        value={String(record.current_version)}
+        mono
+      />
       <Fact
         label="Source record updated"
         value={record.updated_at}
         testID="source-updated"
+        mono
       />
-      <Text testID="source-provenance" style={styles.muted}>
-        Current docket metadata. This summary does not supply application,
-        renewal or verification dates; no dates are inferred from the Calendar
-        event.
-      </Text>
-    </>
+      <View style={styles.surfaceInset}>
+        <Text testID="source-provenance" style={styles.muted}>
+          Current docket metadata. This summary does not supply application,
+          renewal or verification dates; no dates are inferred from the Calendar
+          event.
+        </Text>
+      </View>
+    </View>
   );
 }
 
 function IpDetail({ record }: { record: IpPortfolioSource }) {
   return (
-    <>
-      <Text testID="source-kind" style={styles.label}>
-        Trademark application
-      </Text>
+    <View style={styles.card}>
+      <View style={[styles.row, { justifyContent: "space-between" }]}>
+        <Text testID="source-kind" style={styles.sectionLabel}>
+          Trademark application
+        </Text>
+        <Text testID="source-status" style={styles.status}>
+          {record.docket_status}
+        </Text>
+      </View>
       <Heading>{record.docket_title}</Heading>
-      <Text testID="source-status" style={styles.status}>
-        {record.docket_status}
-      </Text>
-      <Fact label="Source docket ID" value={record.id} testID="source-id" />
+      <Fact label="Source docket ID" value={record.id} testID="source-id" mono />
       <Fact
         label="Application ID"
         value={record.application_id}
         testID="source-application-id"
+        mono
       />
       <Fact
         label="Application number"
@@ -545,14 +582,17 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
           (record.pending_identifier_allocation ? "Pending allocation" : null)
         }
         testID="source-application-number"
+        mono
       />
       <Fact
         label="Application numbers"
         value={record.application_numbers.join("\n")}
+        mono
       />
       <Fact
         label="Opposition numbers"
         value={record.opposition_numbers.join("\n")}
+        mono
       />
       <Fact label="Office" value={record.office} />
       <Fact label="Jurisdiction" value={record.jurisdiction} />
@@ -584,10 +624,12 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
         label="Source version"
         value={String(record.current_version)}
         testID="source-version"
+        mono
       />
       <Fact
         label="Application lifecycle version"
         value={String(record.lifecycle_version)}
+        mono
       />
       <Fact
         label="Record completeness"
@@ -613,6 +655,7 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
         label="Responsible membership ID"
         value={record.responsible_membership_id}
         testID="source-owner-id"
+        mono
       />
       <Fact label="Team" value={record.team_name} />
       <Fact
@@ -623,6 +666,7 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
       <Fact
         label="Registry last success"
         value={record.registry_last_success_at}
+        mono
       />
       <Fact
         label="Source provenance"
@@ -633,13 +677,18 @@ function IpDetail({ record }: { record: IpPortfolioSource }) {
         label="Source record updated"
         value={record.updated_at}
         testID="source-updated"
+        mono
       />
       <Fact
         label="Renewal alert state"
         value={record.source_renewal_alert_status}
       />
-      <Fact label="Renewal alert time" value={record.source_renewal_alert_at} />
-    </>
+      <Fact
+        label="Renewal alert time"
+        value={record.source_renewal_alert_at}
+        mono
+      />
+    </View>
   );
 }
 

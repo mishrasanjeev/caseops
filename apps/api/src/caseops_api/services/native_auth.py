@@ -180,7 +180,11 @@ def _check_mfa(
         )
         or (credential.mfa_verified_at is not None and not enrolled)
     ):
-        raise HTTPException(403, "Native MFA authorization has expired or changed. Sign in again.")
+        raise ProblemHTTPException(
+            403,
+            problem_type="native_mfa_required",
+            detail="Native MFA authorization has expired or changed. Sign in again.",
+        )
 
 
 def authorize(
@@ -326,15 +330,26 @@ def exchange(session: Session, payload: NativeTokenRequest) -> NativeTokenRespon
         raise HTTPException(409, "Revoke an existing native session before signing in again.")
     now = _now()
     code.consumed_at = now
+    settings = get_settings()
+    device_expires_at = now + timedelta(days=settings.native_session_ttl_days)
+    device_mfa_expires_at = (
+        min(
+            device_expires_at,
+            _aware(code.mfa_verified_at)
+            + timedelta(hours=settings.native_mfa_session_ttl_hours),
+        )
+        if code.mfa_verified_at is not None
+        else None
+    )
     device = NativeDeviceSession(
         membership_id=context.membership.id,
         platform=code.platform,
         source_issued_at=code.source_issued_at,
         mfa_verified_at=code.mfa_verified_at,
-        mfa_expires_at=code.mfa_expires_at,
+        mfa_expires_at=device_mfa_expires_at,
         created_at=now,
         last_used_at=now,
-        expires_at=now + timedelta(days=get_settings().native_session_ttl_days),
+        expires_at=device_expires_at,
     )
     session.add(device)
     session.flush()

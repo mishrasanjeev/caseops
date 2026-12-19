@@ -9,9 +9,16 @@ import { Fact } from "../../components/Content";
 import { colors, styles } from "../../components/theme";
 import { cameraLicences } from "../../files/camera-notices";
 import { viewerLicences } from "../../viewer/viewer-notices";
+import { FONT_LICENSE_NOTICE } from "../../components/font-notices";
 
 import type { MobileApplicationProps } from "../types";
 import { WorkspaceUseRulesLink } from "../WorkspaceConductGate";
+
+function formatRoleLabel(role: string): string {
+  return role
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 export type AccountScreenProps = Pick<
   MobileApplicationProps,
@@ -34,6 +41,7 @@ export function AccountScreen({
     [privacyBusy, setPrivacyBusy] = useState(false),
     [softwareNotices, setSoftwareNotices] = useState(false),
     [viewerNotices, setViewerNotices] = useState(false),
+    [fontNotices, setFontNotices] = useState(false),
     [error, setError] = useState<string | null>(null);
   const signOutLock = useRef(false);
   const activity = useRef({ sessions: false, privacy: false, local: false });
@@ -91,38 +99,80 @@ export function AccountScreen({
       setBusy(false);
     }
   };
+  const displayName = identity.user.full_name || identity.user.email;
+  const initials = displayName
+    .split(/[\s@._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
   return (
     <ScrollView testID="account-screen" contentContainerStyle={styles.content}>
       {headerContent}
-      <Text accessibilityRole="header" style={styles.title}>
-        Account
-      </Text>
-      <Fact
-        label="Signed in as"
-        testID="account-principal"
-        value={identity.user.full_name || identity.user.email}
-      />
-      <Fact label="Email" value={identity.user.email} />
-      <Fact
-        testID="account-workspace"
-        label="Workspace"
-        value={identity.company.name}
-      />
-      <Fact label="Workspace address" value={identity.company.slug} />
+      <View style={{ gap: 4 }}>
+        <Text style={styles.sectionLabel}>CHAMBERS PROFILE</Text>
+        <Text accessibilityRole="header" style={styles.title}>
+          Account
+        </Text>
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <View
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+            style={[
+              styles.monogramBadge,
+              { width: 44, height: 44, borderRadius: 22 },
+            ]}
+          >
+            <Text style={[styles.monogramText, { fontSize: 18, lineHeight: 22 }]}>
+              {initials || "C"}
+            </Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={styles.heading}>{displayName}</Text>
+            <Text style={styles.status}>
+              {formatRoleLabel(identity.membership.role)}
+            </Text>
+          </View>
+        </View>
+        <Fact
+          label="Signed in as"
+          testID="account-principal"
+          value={displayName}
+        />
+        <Fact label="Email" value={identity.user.email} />
+        <Fact
+          testID="account-workspace"
+          label="Workspace"
+          value={identity.company.name}
+        />
+        <Fact label="Workspace address" value={identity.company.slug} mono />
+      </View>
+
       {localUnlock ? (
-        <View testID="account-local-lock" style={{ gap: 12 }}>
-          <Text accessibilityRole="header" style={styles.heading}>
-            Biometric screen lock
-          </Text>
+        <View testID="account-local-lock" style={[styles.card, { gap: 12 }]}>
+          <View style={[styles.row, { justifyContent: "space-between" }]}>
+            <Text accessibilityRole="header" style={styles.heading}>
+              Biometric screen lock
+            </Text>
+            <Text style={styles.status}>
+              {localUnlock.enabled ? "Enabled" : "Optional"}
+            </Text>
+          </View>
           <Text style={styles.muted}>
             {localUnlock.enabled
               ? "Enabled for this sign-in on this installation. Sign out to turn it off."
               : "Optional: require biometrics before reopening private screens. Server sign-in and MFA still apply. Changing biometric enrollment can make the local marker unavailable; sign out and use secure sign-in if that happens."}
           </Text>
           {localUnlock.message ? (
-            <Text accessibilityRole="alert" style={styles.body}>
-              {localUnlock.message}
-            </Text>
+            <View style={styles.alertBox}>
+              <Text accessibilityRole="alert" style={styles.body}>
+                {localUnlock.message}
+              </Text>
+            </View>
           ) : null}
           {!localUnlock.enabled ? (
             <NativeButton
@@ -136,7 +186,8 @@ export function AccountScreen({
           ) : null}
         </View>
       ) : null}
-      <View pointerEvents={busy ? "none" : "auto"}>
+
+      <View style={styles.card} pointerEvents={busy ? "none" : "auto"}>
         {request ? (
           <AccountDeviceSessions
             key={`${identity.company.id}:${identity.membership.id}:${identity.user.id}`}
@@ -151,50 +202,65 @@ export function AccountScreen({
           </Text>
         )}
       </View>
-      <Text style={styles.muted}>
-        Changing workspace requires sign-out and a new secure sign-in. For
-        workspace and organization records, contact your organization
-        administrator.{" "}
-        {request
-          ? "The panel below records a self account deletion request when the configured service supports it."
-          : "Account request intake is unavailable in this app build."}
-      </Text>
-      {error ? (
-        <Text
-          testID="account-sign-out-error"
-          accessibilityRole="alert"
-          style={[styles.body, { color: colors.danger }]}
-        >
-          {error}
+
+      <View style={[styles.card, { gap: 12 }]}>
+        <Text style={styles.sectionLabel}>SESSION</Text>
+        <Text style={styles.muted}>
+          Changing workspace requires sign-out and a new secure sign-in. For
+          workspace and organization records, contact your organization
+          administrator.{" "}
+          {request
+            ? "The panel below records a self account deletion request when the configured service supports it."
+            : "Account request intake is unavailable in this app build."}
         </Text>
-      ) : null}
-      <NativeButton
-        testID="sign-out"
-        label={busy ? "Signing out" : "Sign out"}
-        disabled={busy || sessionBusy || privacyBusy || !!localUnlock?.busy}
-        onPress={() => {
-          void signOut();
-        }}
-      />
-      {request ? (
-        <AccountPrivacyRequests
-          request={request}
-          subjectKey={JSON.stringify([
-            identity.company.id,
-            identity.membership.id,
-            identity.user.id,
-          ])}
-          disabled={busy || sessionBusy}
-          available={privacyAvailable}
-          onBusyChange={markPrivacyBusy}
+        {error ? (
+          <View style={styles.alertDangerBox}>
+            <Text
+              testID="account-sign-out-error"
+              accessibilityRole="alert"
+              style={[styles.body, { color: colors.danger }]}
+            >
+              {error}
+            </Text>
+          </View>
+        ) : null}
+        <NativeButton
+          testID="sign-out"
+          label={busy ? "Signing out" : "Sign out"}
+          disabled={busy || sessionBusy || privacyBusy || !!localUnlock?.busy}
+          onPress={() => {
+            void signOut();
+          }}
         />
+      </View>
+
+      {request ? (
+        <View style={styles.card}>
+          <AccountPrivacyRequests
+            request={request}
+            subjectKey={JSON.stringify([
+              identity.company.id,
+              identity.membership.id,
+              identity.user.id,
+            ])}
+            disabled={busy || sessionBusy}
+            available={privacyAvailable}
+            onBusyChange={markPrivacyBusy}
+          />
+        </View>
       ) : null}
-      <AccountHelp
-        disabled={busy || sessionBusy || privacyBusy}
-        requestPanelPresent={!!request}
-      />
-      <WorkspaceUseRulesLink disabled={busy || sessionBusy || privacyBusy} />
-      <View testID="account-software" style={{ gap: 12 }}>
+
+      <View style={[styles.card, { gap: 12 }]}>
+        <Text style={styles.sectionLabel}>SUPPORT &amp; GOVERNANCE</Text>
+        <AccountHelp
+          disabled={busy || sessionBusy || privacyBusy}
+          requestPanelPresent={!!request}
+        />
+        <WorkspaceUseRulesLink disabled={busy || sessionBusy || privacyBusy} />
+      </View>
+
+      <View testID="account-software" style={[styles.card, { gap: 12 }]}>
+        <Text style={styles.sectionLabel}>OPEN-SOURCE LICENCES</Text>
         <Text accessibilityRole="header" style={styles.heading}>
           About this software
         </Text>
@@ -209,9 +275,11 @@ export function AccountScreen({
           onPress={() => setSoftwareNotices((value) => !value)}
         />
         {softwareNotices ? (
-          <Text testID="account-camera-licences" style={styles.muted}>
-            {cameraLicences}
-          </Text>
+          <View style={styles.surfaceInset}>
+            <Text testID="account-camera-licences" style={styles.muted}>
+              {cameraLicences}
+            </Text>
+          </View>
         ) : null}
         <NativeButton
           testID="account-viewer-notices"
@@ -224,9 +292,24 @@ export function AccountScreen({
           onPress={() => setViewerNotices((value) => !value)}
         />
         {viewerNotices ? (
-          <Text testID="account-viewer-licences" style={styles.muted}>
-            {viewerLicences}
-          </Text>
+          <View style={styles.surfaceInset}>
+            <Text testID="account-viewer-licences" style={styles.muted}>
+              {viewerLicences}
+            </Text>
+          </View>
+        ) : null}
+        <NativeButton
+          testID="account-font-notices"
+          label={fontNotices ? "Hide font licences" : "Font licences"}
+          secondary
+          onPress={() => setFontNotices((value) => !value)}
+        />
+        {fontNotices ? (
+          <View style={styles.surfaceInset}>
+            <Text testID="account-font-licences" style={styles.muted}>
+              {FONT_LICENSE_NOTICE}
+            </Text>
+          </View>
         ) : null}
       </View>
     </ScrollView>

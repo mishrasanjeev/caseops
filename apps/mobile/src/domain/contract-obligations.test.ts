@@ -436,7 +436,18 @@ function componentHost() {
       NativeButton: "NativeButton",
       NativeProgress: "NativeProgress",
     },
-    "./theme": { styles: {}, colors: {}, target: 44 },
+    "./BoundRegister": {
+      ChamberIcon: "ChamberIcon",
+      SkeletonRows: "SkeletonRows",
+    },
+    "./theme": {
+      styles: {},
+      colors: {},
+      fonts: {},
+      radii: {},
+      cardShadow: {},
+      target: 44,
+    },
   });
   const resource = load("../application/useResource.ts", {
     react,

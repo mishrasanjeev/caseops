@@ -16,51 +16,72 @@ export function LocalLockPanel(props: {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { flexGrow: 1, justifyContent: "center", gap: 24 },
+          { flexGrow: 1, justifyContent: "center", maxWidth: 520 },
         ]}
       >
-        <Text style={styles.title}>CaseOps locked</Text>
-        <Text style={styles.body}>
-          {props.biometric
-            ? "Unlock with biometrics, then CaseOps will check your current server session."
-            : "Your workspace must be checked again before private information is shown."}
-        </Text>
-        {props.message ? (
-          <Text
-            testID="local-lock-message"
-            accessibilityRole="alert"
-            style={styles.body}
-          >
-            {props.message}
+        <View style={[styles.card, { padding: 22, gap: 18 }]}>
+          <View style={[styles.row, { gap: 14 }]}>
+            <View
+              accessible={false}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+              style={styles.monogramBadge}
+            >
+              <Text style={styles.monogramText}>C</Text>
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={styles.sectionLabel}>PROTECTED WORKSPACE</Text>
+              <Text style={styles.title}>CaseOps locked</Text>
+            </View>
+          </View>
+          <Text style={styles.body}>
+            {props.biometric
+              ? "Unlock with biometrics, then CaseOps will check your current server session."
+              : "Your workspace must be checked again before private information is shown."}
           </Text>
-        ) : null}
-        {props.busy ? (
-          <View>
-            <NativeProgress />
+          {props.message ? (
+            <View style={styles.alertBox}>
+              <Text
+                testID="local-lock-message"
+                accessibilityRole="alert"
+                style={styles.body}
+              >
+                {props.message}
+              </Text>
+            </View>
+          ) : null}
+          {props.busy ? (
+            <View style={[styles.surfaceInset, { gap: 8 }]}>
+              <NativeProgress />
+              <Text style={styles.muted}>
+                Checking access. Finish or cancel any device prompt before
+                trying again.
+              </Text>
+            </View>
+          ) : null}
+          <View style={{ gap: 10 }}>
+            <NativeButton
+              testID="local-unlock"
+              label={
+                props.biometric ? "Unlock with biometrics" : "Recheck workspace"
+              }
+              disabled={props.busy || !props.available}
+              onPress={props.onUnlock}
+            />
+            <NativeButton
+              testID="local-lock-sign-out"
+              label="Sign out and use secure sign-in"
+              secondary
+              onPress={props.onSignOut}
+            />
+          </View>
+          <View style={styles.surfaceInset}>
             <Text style={styles.muted}>
-              Checking access. Finish or cancel any device prompt before trying
-              again.
+              Biometrics protect this device's local screen access. They do not
+              replace server sign-in or multi-factor authentication.
             </Text>
           </View>
-        ) : null}
-        <NativeButton
-          testID="local-unlock"
-          label={
-            props.biometric ? "Unlock with biometrics" : "Recheck workspace"
-          }
-          disabled={props.busy || !props.available}
-          onPress={props.onUnlock}
-        />
-        <NativeButton
-          testID="local-lock-sign-out"
-          label="Sign out and use secure sign-in"
-          secondary
-          onPress={props.onSignOut}
-        />
-        <Text style={styles.muted}>
-          Biometrics protect this device's local screen access. They do not
-          replace server sign-in or multi-factor authentication.
-        </Text>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );

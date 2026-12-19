@@ -4,14 +4,20 @@ import { ResourceView } from "../../components/Content";
 import {
   ActionChip,
   CounterStrip,
+  HeroSpotlightCard,
   InlineBanner,
   RegisterHeader,
   SectionRule,
+  StatusMarker,
+  SurfaceCard,
+  formatEnumLabel,
+  formatMoneyMinor,
+  formatShortDate,
   type IconName,
 } from "../../components/BoundRegister";
-import { colors, styles } from "../../components/theme";
+import { colors, fonts, styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
-import type { Today, WorkItem } from "../../domain/contracts";
+import type { MatterRef, Today, WorkItem } from "../../domain/contracts";
 import type { Resource } from "../useResource";
 
 import { WorkRow } from "./WorkRow";
@@ -35,11 +41,14 @@ export function TodayScreen({
   reload,
   openWork,
   search,
-  openGlobalSearch,
   openAssistant,
   openResearch,
   openCauseList,
   openIpHub,
+  openCalendar,
+  openWorkTab,
+  openMatter,
+  openIpDocket,
 }: {
   resource: Resource<Today>;
   reload: () => void;
@@ -50,6 +59,10 @@ export function TodayScreen({
   openResearch?: () => void;
   openCauseList?: () => void;
   openIpHub?: () => void;
+  openCalendar?: () => void;
+  openWorkTab?: () => void;
+  openMatter?: (matter: MatterRef) => void;
+  openIpDocket?: (docketId: string) => void;
 }) {
   return (
     <ScrollView
@@ -67,16 +80,6 @@ export function TodayScreen({
         eyebrow="Morning Brief"
         title="Today"
         subtitle="Visible work"
-        action={
-          openGlobalSearch ? (
-            <ActionChip
-              label="Find"
-              icon="search-outline"
-              variant="outline"
-              onPress={openGlobalSearch}
-            />
-          ) : undefined
-        }
       />
 
       {openAssistant || openResearch || openCauseList ? (
@@ -89,7 +92,7 @@ export function TodayScreen({
             <ActionChip
               testID="today-quick-assistant"
               label="Ask Workspace"
-              icon="sparkles-outline"
+              icon="chatbubbles-outline"
               variant="primary"
               onPress={openAssistant}
             />
@@ -115,40 +118,74 @@ export function TodayScreen({
         </ScrollView>
       ) : null}
 
-      <NativeButton label="Search matters" onPress={search} secondary />
-
       <ResourceView resource={resource} reload={reload}>
         {(value) => {
           const byKey = Object.fromEntries(
             value.streams.map((s) => [s.key, s]),
           ) as Record<keyof typeof streamLabels, (typeof value.streams)[number]>;
+          const hearings = byKey.hearings_next_7d;
+          const tasks = byKey.tasks_due_or_overdue;
+          const drafts = byKey.drafts_in_review;
+          const deadlines = byKey.deadlines_next_7d;
+          const nextHearing = hearings?.items[0] ?? null;
+
+          const countDisplay = (stream: (typeof value.streams)[number] | undefined) => {
+            if (!stream) return 0;
+            return stream.truncated === true
+              ? `${stream.items.length}+`
+              : stream.items.length;
+          };
+
           return (
             <>
               <Text style={styles.mono}>{displayDay(value.today)}</Text>
+
+              {nextHearing ? (
+                <HeroSpotlightCard
+                  testID="today-next-hearing-hero"
+                  eyebrow="Next Upcoming Hearing"
+                  title={nextHearing.matter.title}
+                  subtitle={nextHearing.title}
+                  meta={[
+                    nextHearing.due_on ? displayDay(nextHearing.due_on) : null,
+                    nextHearing.detail,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  badgeLabel={nextHearing.matter.matter_code}
+                  ctaLabel="Open matter brief"
+                  onPress={() => openWork(nextHearing)}
+                />
+              ) : null}
+
               <CounterStrip
                 items={[
                   {
                     key: "hearings",
                     label: "Hearings",
-                    value: byKey.hearings_next_7d?.items.length ?? 0,
+                    value: countDisplay(hearings),
                     tone: "accent",
+                    onPress: openCalendar,
                   },
                   {
                     key: "tasks",
                     label: "Tasks",
-                    value: byKey.tasks_due_or_overdue?.items.length ?? 0,
+                    value: countDisplay(tasks),
                     tone: "info",
+                    onPress: openWorkTab,
                   },
                   {
                     key: "drafts",
                     label: "Drafts",
-                    value: byKey.drafts_in_review?.items.length ?? 0,
+                    value: countDisplay(drafts),
+                    onPress: openWorkTab,
                   },
                   {
                     key: "deadlines",
                     label: "Deadlines",
-                    value: byKey.deadlines_next_7d?.items.length ?? 0,
+                    value: countDisplay(deadlines),
                     tone: "danger",
+                    onPress: openCalendar,
                   },
                 ]}
               />
@@ -192,19 +229,130 @@ export function TodayScreen({
                   ) : null}
                 </View>
               ))}
-              {value.ipActions > 0 ? (
-                <InlineBanner
-                  tone="info"
-                  message="IP coverage actions require the web workspace."
-                  actionLabel={openIpHub ? "Open IP & Trademarks" : undefined}
-                  onAction={openIpHub}
-                />
+
+              {value.overdueInvoices.length > 0 ? (
+                <View style={{ gap: 8 }}>
+                  <SectionRule
+                    title="Overdue invoices"
+                    count={value.overdueInvoices.length}
+                    icon="receipt-outline"
+                  />
+                  {value.overdueInvoices.map((inv) => (
+                    <SurfaceCard
+                      key={inv.id}
+                      accentColor={colors.danger}
+                      onPress={
+                        openMatter ? () => openMatter(inv.matter) : undefined
+                      }
+                    >
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          alignItems: "center",
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.mono,
+                            { color: colors.brand, fontFamily: fonts.monoBold },
+                          ]}
+                        >
+                          {inv.invoice_number || inv.matter.matter_code}
+                        </Text>
+                        <StatusMarker
+                          status="overdue"
+                          label={`${inv.days_overdue}d overdue`}
+                        />
+                      </View>
+                      <Text
+                        style={{
+                          color: colors.ink,
+                          fontFamily: fonts.sansSemiBold,
+                          fontSize: 15,
+                        }}
+                      >
+                        {inv.matter.title}
+                      </Text>
+                      <Text style={styles.mono}>
+                        {[
+                          formatMoneyMinor(inv.total_amount_minor, inv.currency),
+                          `Due ${formatShortDate(inv.due_on)}`,
+                        ].join(" · ")}
+                      </Text>
+                    </SurfaceCard>
+                  ))}
+                </View>
               ) : null}
+
+              {value.ipCoverageActions.length > 0 ? (
+                <View style={{ gap: 8 }}>
+                  <SectionRule
+                    title="IP coverage actions"
+                    count={value.ipCoverageActions.length}
+                    icon="ribbon-outline"
+                    action={
+                      openIpHub ? (
+                        <ActionChip
+                          label="Open IP Hub"
+                          variant="ghost"
+                          onPress={openIpHub}
+                        />
+                      ) : undefined
+                    }
+                  />
+                  {value.ipCoverageActions.map((act, idx) => (
+                    <SurfaceCard
+                      key={`${act.coverage_id || act.docket_id}-${idx}`}
+                      accentColor={act.critical ? colors.danger : colors.warning}
+                      onPress={
+                        act.docket_id && openIpDocket
+                          ? () => openIpDocket(act.docket_id)
+                          : openIpHub
+                      }
+                    >
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          alignItems: "center",
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: colors.ink,
+                            fontFamily: fonts.sansSemiBold,
+                            fontSize: 15,
+                            flex: 1,
+                          }}
+                        >
+                          {act.docket_title}
+                        </Text>
+                        <StatusMarker
+                          status={act.critical ? "critical" : "warning"}
+                          label={formatEnumLabel(act.kind)}
+                        />
+                      </View>
+                      <Text style={styles.muted}>
+                        {[
+                          act.deadline_title,
+                          act.due_on ? `Due ${formatShortDate(act.due_on)}` : null,
+                          act.reason,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                    </SurfaceCard>
+                  ))}
+                </View>
+              ) : null}
+
               <Text style={styles.label}>
                 Hearing source freshness is not supplied by this feed. Contract
                 obligations and the full assignment queue are not included.
               </Text>
-              <NativeButton label="Reload Today" onPress={reload} secondary />
             </>
           );
         }}

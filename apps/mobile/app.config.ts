@@ -48,6 +48,7 @@ const config: ExpoConfig = {
   slug: "caseops-mobile",
   version: storeBuild?.version || "0.1.0",
   icon: "./assets/app-icon.png",
+  primaryColor: "#2E3B8E",
   orientation: "default",
   scheme: acceptance ? "caseops" : undefined,
   userInterfaceStyle: "light",
@@ -93,7 +94,7 @@ const config: ExpoConfig = {
     adaptiveIcon: {
       foregroundImage: "./assets/app-icon-foreground.png",
       monochromeImage: "./assets/app-icon-foreground.png",
-      backgroundColor: "#0b1220",
+      backgroundColor: "#1B2344",
     },
   },
   plugins: [

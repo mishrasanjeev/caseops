@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { NativeButton, NativeSegments } from "../../components/NativeControls";
 import { Empty, ResourceView } from "../../components/Content";
-import { styles } from "../../components/theme";
+import {
+  InlineBanner,
+  RegisterHeader,
+  StatusMarker,
+  SurfaceCard,
+} from "../../components/BoundRegister";
+import { colors, styles } from "../../components/theme";
 import {
   advanceInboxPage,
   createInboxAction,
@@ -67,18 +73,28 @@ export function InboxScreen({
     });
   };
   return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text
+    <ScrollView
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl
+          refreshing={resource.state === "loading"}
+          onRefresh={() =>
+            navigate(() => {
+              setHistory([null]);
+              reload();
+            })
+          }
+          tintColor={colors.brand}
+          colors={[colors.brand]}
+        />
+      }
+    >
+      <RegisterHeader
+        eyebrow="ALERTS & REMINDERS"
+        title="Notifications"
+        subtitle="Delivered hearing and IP renewal alerts you can currently open."
         testID="screen-inbox"
-        accessibilityRole="header"
-        style={styles.title}
-      >
-        Notifications
-      </Text>
-      <Text style={styles.muted}>
-        Delivered hearing and IP renewal alerts that you can currently open.
-        This view does not include every email or background job.
-      </Text>
+      />
       <NativeSegments
         label="Notification view"
         value={view}
@@ -94,11 +110,7 @@ export function InboxScreen({
           { value: "dismissed", label: "Dismissed" },
         ]}
       />
-      {message ? (
-        <Text accessibilityRole="alert" style={styles.body}>
-          {message}
-        </Text>
-      ) : null}
+      {message ? <InlineBanner tone="info" message={message} /> : null}
       <ResourceView resource={resource} reload={() => navigate(reload)}>
         {(page) => (
           <InboxPageContent
@@ -114,39 +126,43 @@ export function InboxScreen({
         )}
       </ResourceView>
       {resource.state === "ready" ? (
-        <>
-          {history.length > 1 ? (
-            <NativeButton
-              label="Newer notification page"
-              secondary
-              onPress={() =>
-                navigate(() => setHistory((current) => current.slice(0, -1)))
-              }
-            />
-          ) : null}
-          {resource.data.nextCursor ? (
-            <>
-              <NativeButton
-                label="Older notification page"
-                secondary
-                disabled={history.length >= 100}
-                onPress={() => {
-                  let next: (string | null)[];
-                  try {
-                    next = advanceInboxPage(history, resource.data.nextCursor!);
-                  } catch {
-                    setMessage("Return to the first page to continue.");
-                    return;
+        <View style={{ gap: 10 }}>
+          <View style={styles.row}>
+            {history.length > 1 ? (
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Newer notification page"
+                  secondary
+                  onPress={() =>
+                    navigate(() => setHistory((current) => current.slice(0, -1)))
                   }
-                  navigate(() => setHistory(next));
-                }}
-              />
-              {history.length >= 100 ? (
-                <Text style={styles.muted}>
-                  Return to the first page to continue.
-                </Text>
-              ) : null}
-            </>
+                />
+              </View>
+            ) : null}
+            {resource.data.nextCursor ? (
+              <View style={{ flex: 1 }}>
+                <NativeButton
+                  label="Older notification page"
+                  secondary
+                  disabled={history.length >= 100}
+                  onPress={() => {
+                    let next: (string | null)[];
+                    try {
+                      next = advanceInboxPage(history, resource.data.nextCursor!);
+                    } catch {
+                      setMessage("Return to the first page to continue.");
+                      return;
+                    }
+                    navigate(() => setHistory(next));
+                  }}
+                />
+              </View>
+            ) : null}
+          </View>
+          {resource.data.nextCursor && history.length >= 100 ? (
+            <Text style={styles.muted}>
+              Return to the first page to continue.
+            </Text>
           ) : null}
           <NativeButton
             label="Reload notifications"
@@ -158,12 +174,14 @@ export function InboxScreen({
               })
             }
           />
-        </>
+        </View>
       ) : null}
-      <Text style={styles.label}>
-        Notifications are reminders. Open the current source record to confirm
-        its dates and status. Push notifications are not enabled in this build.
-      </Text>
+      <View style={styles.surfaceInset}>
+        <Text style={styles.label}>
+          Notifications are reminders. Open the current source record to confirm
+          its dates and status. Push notifications are not enabled in this build.
+        </Text>
+      </View>
     </ScrollView>
   );
 }
@@ -225,6 +243,7 @@ function InboxPageContent({
     <>
       {!page.items.length ? (
         <Empty
+          icon="notifications-outline"
           title={
             page.historyExhausted
               ? "No current alerts on this page"
@@ -237,57 +256,76 @@ function InboxPageContent({
           }
         />
       ) : null}
-      {page.items.map((record) => (
-        <View
-          key={record.id}
-          testID={`notification-${record.id}`}
-          style={[styles.divider, { gap: 12, paddingBottom: 16 }]}
-        >
-          <Text accessibilityRole="header" style={styles.heading}>
-            {record.title}
-          </Text>
-          <Text style={styles.body}>
-            {record.targetLabel || "Source title not recorded"}
-          </Text>
-          {record.body ? <Text style={styles.body}>{record.body}</Text> : null}
-          <Text style={styles.label}>
-            {record.status} · {new Date(record.createdAt).toLocaleString()}
-          </Text>
-          <NativeButton
-            testID={`notification-${record.id}-open-source`}
-            label="Open source record"
-            secondary
-            disabled={busy}
-            onPress={() => openTarget(record.target)}
-          />
-          {record.status !== "read" ? (
-            <NativeButton
-              testID={`notification-${record.id}-mark-read`}
-              label="Mark as read"
-              secondary
-              disabled={busy || blocked}
-              onPress={() => void change(record, "read")}
-            />
-          ) : null}
-          {record.status !== "dismissed" ? (
-            <NativeButton
-              testID={`notification-${record.id}-dismiss`}
-              label="Dismiss notification"
-              secondary
-              disabled={busy || blocked}
-              onPress={() => void change(record, "dismissed")}
-            />
-          ) : (
-            <NativeButton
-              testID={`notification-${record.id}-restore`}
-              label="Restore notification"
-              secondary
-              disabled={busy || blocked}
-              onPress={() => void change(record, "unread")}
-            />
-          )}
-        </View>
-      ))}
+      {page.items.map((record) => {
+        const unread = record.status === "unread";
+        return (
+          <SurfaceCard
+            key={record.id}
+            testID={`notification-${record.id}`}
+            accentColor={unread ? colors.brand : undefined}
+          >
+            <View style={[styles.row, { justifyContent: "space-between" }]}>
+              <Text
+                accessibilityRole="header"
+                style={[styles.heading, { flex: 1 }]}
+              >
+                {record.title}
+              </Text>
+              <StatusMarker status={record.status} />
+            </View>
+            <Text style={styles.fieldLabel}>
+              {record.targetLabel || "Source title not recorded"}
+            </Text>
+            {record.body ? <Text style={styles.body}>{record.body}</Text> : null}
+            <Text style={styles.mono}>
+              {new Date(record.createdAt).toLocaleString()}
+            </Text>
+            <View style={{ gap: 8, marginTop: 4 }}>
+              <NativeButton
+                testID={`notification-${record.id}-open-source`}
+                label="Open source record"
+                secondary
+                disabled={busy}
+                onPress={() => openTarget(record.target)}
+              />
+              <View style={styles.row}>
+                {record.status !== "read" ? (
+                  <View style={{ flex: 1 }}>
+                    <NativeButton
+                      testID={`notification-${record.id}-mark-read`}
+                      label="Mark as read"
+                      secondary
+                      disabled={busy || blocked}
+                      onPress={() => void change(record, "read")}
+                    />
+                  </View>
+                ) : null}
+                {record.status !== "dismissed" ? (
+                  <View style={{ flex: 1 }}>
+                    <NativeButton
+                      testID={`notification-${record.id}-dismiss`}
+                      label="Dismiss notification"
+                      secondary
+                      disabled={busy || blocked}
+                      onPress={() => void change(record, "dismissed")}
+                    />
+                  </View>
+                ) : (
+                  <View style={{ flex: 1 }}>
+                    <NativeButton
+                      testID={`notification-${record.id}-restore`}
+                      label="Restore notification"
+                      secondary
+                      disabled={busy || blocked}
+                      onPress={() => void change(record, "unread")}
+                    />
+                  </View>
+                )}
+              </View>
+            </View>
+          </SurfaceCard>
+        );
+      })}
     </>
   );
 }

@@ -19,24 +19,28 @@ export function ClientCompatibilityPanel(props: {
             : "Check app compatibility"}
         </Text>
         {busy ? <NativeProgress /> : null}
-        <Text accessibilityRole="alert" style={styles.body}>
-          {busy
-            ? "Checking whether this app can use the service."
-            : props.state.message}
-        </Text>
-        {props.state.minimum ? (
-          <Text style={styles.muted}>
-            Required app version: {props.state.minimum} or later.
+        <View style={styles.alertBox}>
+          <Text accessibilityRole="alert" style={styles.body}>
+            {busy
+              ? "Checking whether this app can use the service."
+              : props.state.message}
           </Text>
-        ) : null}
-        <Text style={styles.muted}>
-          Private screens and work actions stay closed until compatibility is
-          confirmed. Use your organization's approved installation method to
-          obtain an update. You can sign out here, or revoke this device from
-          another signed-in device.
-        </Text>
+          {props.state.minimum ? (
+            <Text style={styles.muted}>
+              Required app version: {props.state.minimum} or later.
+            </Text>
+          ) : null}
+        </View>
+        <View style={styles.surfaceInset}>
+          <Text style={styles.muted}>
+            Private screens and work actions stay closed until compatibility is
+            confirmed. Use your organization's approved installation method to
+            obtain an update. You can sign out here, or revoke this device from
+            another signed-in device.
+          </Text>
+        </View>
       </View>
-      <View style={{ gap: 8 }}>
+      <View style={{ gap: 10 }}>
         <NativeButton
           testID="compatibility-retry"
           label="Check again"

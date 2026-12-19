@@ -150,21 +150,27 @@ function RequestPanel({
                     : "Request receipt unavailable"}
       </Text>
       {view.receipt ? (
-        <View testID="privacy-request-receipt" style={{ gap: 8 }}>
+        <View
+          testID="privacy-request-receipt"
+          style={[styles.surfaceInset, { gap: 4 }]}
+        >
           <Fact
             testID="privacy-request-id"
             label="Request ID"
             value={view.receipt.id}
+            mono
           />
           <Fact
             testID="privacy-request-operation"
             label="Operation ID"
             value={view.receipt.operation_id}
+            mono
           />
           <Fact
             testID="privacy-request-requested-at"
             label="Received at (UTC)"
             value={view.receipt.requested_at}
+            mono
           />
           <Fact
             testID="privacy-request-status"

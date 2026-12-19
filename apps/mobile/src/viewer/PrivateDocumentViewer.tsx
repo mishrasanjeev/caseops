@@ -17,7 +17,7 @@ import {
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { getRandomBytes } from "expo-crypto";
 import { WebView } from "react-native-webview";
-import { colors, styles, target } from "../components/theme";
+import { colors, fonts, radii, styles, target } from "../components/theme";
 import { displayAcknowledged, PrivateViewerController } from "./controller.ts";
 import type { RendererAcknowledgement } from "./controller.ts";
 import { VIEWER_LIMITS, sourceKey, viewerFormat } from "./contracts.ts";
@@ -194,7 +194,7 @@ function ViewerInstance({
           onPress={() => navigate.current(position.page - 1, position.zoom)}
         />
         <Text
-          style={styles.label}
+          style={local.readout}
           testID="viewer-position"
           accessibilityLiveRegion="polite"
         >
@@ -221,7 +221,7 @@ function ViewerInstance({
               navigate.current(position.page, ZOOMS[zoomIndex - 1])
             }
           />
-          <Text testID="viewer-zoom" style={styles.label}>
+          <Text testID="viewer-zoom" style={local.zoomReadout}>
             {Math.round(position.zoom * 100)}%
           </Text>
           <IconButton
@@ -250,36 +250,34 @@ function ViewerInstance({
           testID={`viewer-${state.phase}`}
           accessibilityLiveRegion="polite"
         >
-          <Text
-            style={styles.body}
-            accessibilityRole={
-              ["blocked", "unsupported"].includes(state.phase)
-                ? "alert"
-                : undefined
-            }
-          >
-            {state.message || "Checking current document access"}
-          </Text>
-          {state.phase === "blocked" ? (
-            <Pressable
-              testID="viewer-retry"
-              accessibilityRole="button"
-              accessibilityLabel="Try again"
-              onPress={() => {
-                void controller.open();
-              }}
-              style={{
-                marginTop: 16,
-                minHeight: target,
-                justifyContent: "center",
-                alignSelf: "flex-start",
-              }}
+          <View style={styles.card}>
+            <Text
+              style={styles.body}
+              accessibilityRole={
+                ["blocked", "unsupported"].includes(state.phase)
+                  ? "alert"
+                  : undefined
+              }
             >
-              <Text style={[styles.body, { color: colors.brand, fontWeight: "600" }]}>
-                Try again
-              </Text>
-            </Pressable>
-          ) : null}
+              {state.message || "Checking current document access"}
+            </Text>
+            {state.phase === "blocked" ? (
+              <Pressable
+                testID="viewer-retry"
+                accessibilityRole="button"
+                accessibilityLabel="Try again"
+                onPress={() => {
+                  void controller.open();
+                }}
+                style={({ pressed }) => [
+                  local.retryButton,
+                  { opacity: pressed ? 0.78 : 1 },
+                ]}
+              >
+                <Text style={local.retryText}>Try again</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       )}
     </View>
@@ -543,27 +541,74 @@ const local = StyleSheet.create({
     minWidth: 0,
     borderBottomWidth: 1,
     borderColor: colors.line,
-    padding: 8,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 8,
+    paddingVertical: 8,
     gap: 8,
   },
-  filename: { flex: 1, minWidth: 0, fontSize: 18, lineHeight: 24 },
+  filename: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 22 },
   toolbar: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
-    padding: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
     minWidth: 0,
+    backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderColor: colors.line,
   },
+  readout: {
+    color: colors.inkSecondary,
+    fontFamily: fonts.mono,
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontVariant: ["tabular-nums"],
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    backgroundColor: colors.paper,
+    overflow: "hidden",
+  },
   zoom: { flexDirection: "row", alignItems: "center", marginLeft: "auto" },
+  zoomReadout: {
+    color: colors.inkSecondary,
+    fontFamily: fonts.monoMedium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontVariant: ["tabular-nums"],
+    minWidth: 44,
+    textAlign: "center",
+  },
   button: {
     width: target,
     height: target,
     alignItems: "center",
     justifyContent: "center",
+    borderRadius: radii.md,
   },
-  message: { flex: 1, padding: 20, justifyContent: "center" },
+  retryButton: {
+    marginTop: 12,
+    minHeight: target,
+    paddingHorizontal: 18,
+    borderRadius: radii.md,
+    backgroundColor: colors.brand,
+    justifyContent: "center",
+    alignItems: "center",
+    alignSelf: "flex-start",
+  },
+  retryText: {
+    color: colors.surface,
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  message: {
+    flex: 1,
+    padding: 20,
+    justifyContent: "center",
+    backgroundColor: colors.paper,
+  },
   reader: { flex: 1, minWidth: 0, backgroundColor: colors.background },
-  textContent: { padding: 16, gap: 16 },
+  textContent: { padding: 18, gap: 16 },
 });

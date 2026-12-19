@@ -15,7 +15,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { colors, fonts, styles, target } from "../components/theme";
+import { colors, fonts, radii, styles, target } from "../components/theme";
+import { ChamberIcon, ToastProvider } from "../components/BoundRegister";
 import { NativeButton } from "../components/NativeControls";
 import { PrivateErrorBoundary } from "../components/PrivateErrorBoundary";
 import {
@@ -23,6 +24,7 @@ import {
   type RecordLinkInbox,
 } from "../domain/record-links";
 import { selectTab } from "../domain/tab-selection";
+import { createInboxRepository } from "../domain/recipient-inbox";
 import type { Matter, MatterRef, WorkItem } from "../domain/contracts";
 import { createRepository } from "../domain/repository";
 import { createWorkspaceParityRepository } from "../domain/workspace-parity";
@@ -130,6 +132,73 @@ type Route =
   | { type: "ip-hub" }
   | { type: "outside-counsel-hub" }
   | { type: "notification-prefs" };
+
+function routeTitle(route: Route): string {
+  switch (route.type) {
+    case "matter":
+      return "Matter";
+    case "note":
+      return "Add Note";
+    case "quick-work":
+      return "Add Work";
+    case "draft":
+      return "Draft";
+    case "source-list":
+      return "Source Records";
+    case "source":
+      return "Source Record";
+    case "inbox":
+      return "Notifications";
+    case "counsel":
+      return "Outside Counsel";
+    case "readthrough":
+      return route.target.kind === "recommendations"
+        ? "Recommendations"
+        : "Hearing Pack";
+    case "workspace-report":
+      return "Report Issue";
+    case "account":
+      return "Account";
+    case "global-search":
+      return "Search";
+    case "assistant":
+      return "Ask Workspace";
+    case "research":
+      return "Legal Research";
+    case "cause-list":
+      return "Cause List";
+    case "case-tracking":
+      return "Case Tracking";
+    case "clients":
+      return "Clients";
+    case "notices":
+      return "Notices";
+    case "intake":
+      return "Intake";
+    case "contracts-hub":
+      return "Contracts";
+    case "ip-hub":
+      return "IP & Trademarks";
+    case "outside-counsel-hub":
+      return "Outside Counsel";
+    case "notification-prefs":
+      return "Notification Preferences";
+    default:
+      return "CaseOps";
+  }
+}
+
+function userInitials(
+  fullName: string | null | undefined,
+  email: string | null | undefined,
+): string {
+  const source = (fullName || "").trim() || (email || "").split("@")[0] || "U";
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
 
 const tabs: {
   key: Tab;
@@ -379,15 +448,47 @@ function ApplicationContent({
   }, [recordLinks?.inbox, linkState?.pending?.id]);
   const pop = useCallback(() => {
     if (stack.length > 1)
-      guarded(() =>
+      guarded(() => {
+        screenBackRef.current = null;
         setStacks((previous) => ({
           ...previous,
           [tab]: previous[tab].slice(0, -1),
-        })),
-      );
+        }));
+      });
   }, [tab, stack.length]);
   const screenBackRef = useRef<(() => boolean) | null>(null);
+  const handleBack = useCallback(() => {
+    if (screenBackRef.current?.()) return;
+    pop();
+  }, [pop]);
   const [revision, setRevision] = useState(0);
+  const [createMatterSignal, setCreateMatterSignal] = useState(0);
+  const [assistantChatOpen, setAssistantChatOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const inboxRepo = useMemo(() => createInboxRepository(request), [request]);
+  const prevRouteType = useRef(route.type);
+  useEffect(() => {
+    if (route.type !== "assistant") setAssistantChatOpen(false);
+  }, [route.type]);
+  useEffect(() => {
+    const returningFromInbox =
+      prevRouteType.current === "inbox" && route.type !== "inbox";
+    prevRouteType.current = route.type;
+    if (route.type === "inbox") return;
+    if (!returningFromInbox && revision === 0 && unreadCount > 0) return;
+    const controller = new AbortController();
+    void inboxRepo
+      .page("active", null, controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        const count = page.items.filter((i) => i.status === "unread").length;
+        setUnreadCount(count);
+      })
+      .catch(() => {
+        // Unread badge is advisory; never surface background poll errors.
+      });
+    return () => controller.abort();
+  }, [inboxRepo, route.type, revision]);
   const today = useResource(`today:${revision}`, (signal) =>
     repository.today(signal),
   );
@@ -409,8 +510,8 @@ function ApplicationContent({
     );
     return () => subscription.remove();
   }, [pop, stack.length, tab]);
-  const backRef = useRef(pop);
-  backRef.current = pop;
+  const backRef = useRef(handleBack);
+  backRef.current = handleBack;
   const swipe = useMemo(
     () =>
       PanResponder.create({
@@ -531,11 +632,14 @@ function ApplicationContent({
     });
   };
   const canWriteMatters = identity.capabilities.includes("matters:write");
+  const isSubRoute = stack.length > 1;
+  const initials = userInitials(identity.user.full_name, identity.user.email);
   return (
-    <SafeAreaView
-      style={[styles.fill, { backgroundColor: colors.sidebar }]}
-      edges={["top", "left", "right", "bottom"]}
-    >
+    <ToastProvider>
+      <SafeAreaView
+        style={[styles.fill, { backgroundColor: colors.surface }]}
+        edges={["top", "left", "right", "bottom"]}
+      >
       <View style={styles.fill} {...swipe.panHandlers}>
         {linkState?.pending || linkState?.message ? (
           <View
@@ -562,19 +666,19 @@ function ApplicationContent({
         {route.type !== "viewer" ? (
           <View
             style={{
-              backgroundColor: colors.sidebar,
+              backgroundColor: colors.surface,
               borderBottomWidth: 1,
-              borderBottomColor: colors.sidebarLine,
-              paddingHorizontal: 14,
+              borderBottomColor: colors.line,
+              paddingHorizontal: 12,
               paddingVertical: 8,
               flexDirection: "row",
               alignItems: "center",
               gap: 6,
             }}
           >
-            {stack.length > 1 ? (
+            {isSubRoute ? (
               <Pressable
-                onPress={pop}
+                onPress={handleBack}
                 accessibilityRole="button"
                 accessibilityLabel="Back"
                 testID="back"
@@ -583,35 +687,71 @@ function ApplicationContent({
                   minHeight: target,
                   justifyContent: "center",
                   alignItems: "center",
-                  opacity: pressed ? 0.65 : 1,
+                  borderRadius: radii.md,
+                  backgroundColor: pressed ? colors.surfaceMuted : "transparent",
                 })}
               >
-                <Ionicons
+                <ChamberIcon
                   name="chevron-back"
-                  size={24}
-                  color={colors.sidebarText}
+                  size={22}
+                  color={colors.ink}
                 />
               </Pressable>
-            ) : null}
+            ) : (
+              <View
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 9,
+                  backgroundColor: colors.sidebar,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginLeft: 4,
+                  marginRight: 2,
+                }}
+              >
+                <Text
+                  style={{
+                    color: "#FFFFFF",
+                    fontFamily: fonts.serifSemiBold,
+                    fontSize: 17,
+                    lineHeight: 20,
+                  }}
+                >
+                  C
+                </Text>
+              </View>
+            )}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 numberOfLines={1}
-                style={{
-                  color: colors.sidebarText,
-                  fontFamily: fonts.serif,
-                  fontSize: 19,
-                  lineHeight: 23,
-                  fontWeight: "700",
-                }}
+                style={
+                  isSubRoute
+                    ? {
+                        color: colors.ink,
+                        fontFamily: fonts.sansBold,
+                        fontSize: 16.5,
+                        lineHeight: 21,
+                        letterSpacing: -0.2,
+                      }
+                    : {
+                        color: colors.ink,
+                        fontFamily: fonts.serifSemiBold,
+                        fontSize: 20,
+                        lineHeight: 24,
+                        letterSpacing: -0.2,
+                      }
+                }
               >
-                CaseOps
+                {isSubRoute ? routeTitle(route) : "CaseOps"}
               </Text>
               <Text
                 numberOfLines={1}
                 style={{
-                  color: colors.sidebarMuted,
-                  fontSize: 12,
-                  lineHeight: 16,
+                  color: colors.muted,
+                  fontFamily: fonts.sans,
+                  fontSize: 11.5,
+                  lineHeight: 15,
                 }}
               >
                 {identity.company.name}
@@ -628,14 +768,14 @@ function ApplicationContent({
                   minHeight: target,
                   alignItems: "center",
                   justifyContent: "center",
-                  borderRadius: 6,
-                  backgroundColor: pressed ? colors.sidebarActive : "transparent",
+                  borderRadius: radii.md,
+                  backgroundColor: pressed ? colors.surfaceMuted : "transparent",
                 })}
               >
-                <Ionicons
+                <ChamberIcon
                   name="search-outline"
-                  size={21}
-                  color={colors.sidebarText}
+                  size={20}
+                  color={colors.inkSecondary}
                 />
               </Pressable>
             ) : null}
@@ -644,21 +784,57 @@ function ApplicationContent({
                 testID="notifications-open"
                 onPress={() => push({ type: "inbox" })}
                 accessibilityRole="button"
-                accessibilityLabel="Notifications"
+                accessibilityLabel={
+                  unreadCount > 0
+                    ? `Notifications, ${unreadCount} unread`
+                    : "Notifications"
+                }
                 style={({ pressed }) => ({
                   minWidth: target,
                   minHeight: target,
                   alignItems: "center",
                   justifyContent: "center",
-                  borderRadius: 6,
-                  backgroundColor: pressed ? colors.sidebarActive : "transparent",
+                  borderRadius: radii.md,
+                  backgroundColor: pressed ? colors.surfaceMuted : "transparent",
                 })}
               >
-                <Ionicons
-                  name="notifications-outline"
-                  size={21}
-                  color={colors.sidebarText}
-                />
+                <View>
+                  <ChamberIcon
+                    name="notifications-outline"
+                    size={20}
+                    color={colors.inkSecondary}
+                  />
+                  {unreadCount > 0 ? (
+                    <View
+                      testID="notifications-unread-badge"
+                      style={{
+                        position: "absolute",
+                        top: -4,
+                        right: -6,
+                        minWidth: 16,
+                        height: 16,
+                        borderRadius: 8,
+                        backgroundColor: colors.danger,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        paddingHorizontal: 3,
+                        borderWidth: 1.5,
+                        borderColor: colors.surface,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: "#FFFFFF",
+                          fontFamily: fonts.monoBold,
+                          fontSize: 9,
+                          lineHeight: 11,
+                        }}
+                      >
+                        {unreadCount > 9 ? "9+" : String(unreadCount)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               </Pressable>
             ) : null}
             {route.type !== "account" ? (
@@ -672,15 +848,33 @@ function ApplicationContent({
                   minHeight: target,
                   alignItems: "center",
                   justifyContent: "center",
-                  borderRadius: 6,
-                  backgroundColor: pressed ? colors.sidebarActive : "transparent",
+                  borderRadius: radii.md,
+                  backgroundColor: pressed ? colors.surfaceMuted : "transparent",
                 })}
               >
-                <Ionicons
-                  name="person-circle-outline"
-                  size={23}
-                  color={colors.sidebarText}
-                />
+                <View
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 15,
+                    backgroundColor: colors.tonal,
+                    borderWidth: 1,
+                    borderColor: colors.line,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: colors.brand,
+                      fontFamily: fonts.sansBold,
+                      fontSize: 11.5,
+                      lineHeight: 14,
+                    }}
+                  >
+                    {initials}
+                  </Text>
+                </View>
               </Pressable>
             ) : null}
           </View>
@@ -723,6 +917,12 @@ function ApplicationContent({
                 openResearch={() => push({ type: "research", initialTab: "search" })}
                 openCauseList={() => push({ type: "cause-list" })}
                 openIpHub={() => push({ type: "ip-hub" })}
+                openCalendar={() => setTab("calendar")}
+                openWorkTab={() => setTab("work")}
+                openMatter={openMatter}
+                openIpDocket={(id) =>
+                  push({ type: "source", source: { kind: "ip_docket", id } })
+                }
               />
             </View>
             <View
@@ -739,6 +939,7 @@ function ApplicationContent({
                 canWrite={canWriteMatters}
                 active={tab === "matters" && route.type === "home"}
                 openMatter={openMatter}
+                createTrigger={createMatterSignal}
               />
             </View>
             <View
@@ -796,6 +997,7 @@ function ApplicationContent({
                 companyName={identity.company.name}
                 userName={identity.user.full_name}
                 role={identity.membership.role}
+                capabilities={identity.capabilities}
                 onNavigate={navigateWorkspace}
               />
             </View>
@@ -834,6 +1036,7 @@ function ApplicationContent({
                 matterId={route.matterId}
                 initialSection={route.section}
                 canWrite={canWriteMatters}
+                capabilities={identity.capabilities}
                 currentMembershipId={identity.membership.id}
                 reportNote={(itemId) =>
                   push({
@@ -976,6 +1179,7 @@ function ApplicationContent({
                 repository={repository}
                 parity={parity}
                 canWrite={canWriteMatters}
+                capabilities={identity.capabilities}
                 matterId={route.matterId}
                 draftId={route.draftId}
               />
@@ -1007,6 +1211,7 @@ function ApplicationContent({
             ) : route.type === "global-search" ? (
               <GlobalSearchScreen
                 parity={parity}
+                canCreateMatter={canWriteMatters}
                 onOpenMatter={(m) => openMatter(m)}
                 onOpenClient={(id) => push({ type: "clients", initialClientId: id })}
                 onOpenContract={(id) =>
@@ -1025,6 +1230,7 @@ function ApplicationContent({
                     case "new-matter":
                       setTab("matters");
                       setStacks((prev) => ({ ...prev, matters: [{ type: "home" }] }));
+                      setCreateMatterSignal((n) => n + 1);
                       break;
                     case "assistant":
                       push({ type: "assistant" });
@@ -1049,49 +1255,74 @@ function ApplicationContent({
                 repo={aiResearch}
                 companyId={identity.company.id}
                 companyName={identity.company.name}
+                capabilities={identity.capabilities}
                 initialScope={route.initialScope}
+                backHandler={screenBackRef}
+                onActiveChatChange={setAssistantChatOpen}
               />
             ) : route.type === "research" ? (
               <ResearchScreen
                 repo={aiResearch}
+                capabilities={identity.capabilities}
                 initialTab={route.initialTab}
                 initialAuthorityId={route.initialAuthorityId}
+                backHandler={screenBackRef}
               />
             ) : route.type === "cause-list" ? (
               <CauseListScreen
                 parity={parity}
                 initialDate={route.initialDate}
+                onOpenMatter={openMatter}
               />
             ) : route.type === "case-tracking" ? (
-              <CaseTrackingScreen parity={parity} onOpenMatter={openMatter} />
+              <CaseTrackingScreen
+                parity={parity}
+                onOpenMatter={openMatter}
+                backHandler={screenBackRef}
+              />
             ) : route.type === "clients" ? (
               <ClientsScreen
                 parity={parity}
+                capabilities={identity.capabilities}
                 initialClientId={route.initialClientId}
                 onOpenMatter={openMatter}
+                backHandler={screenBackRef}
               />
             ) : route.type === "notices" ? (
               <NoticesScreen
                 parity={parity}
+                capabilities={identity.capabilities}
                 initialNoticeId={route.initialNoticeId}
                 onOpenMatter={openMatter}
+                backHandler={screenBackRef}
               />
             ) : route.type === "intake" ? (
-              <IntakeScreen parity={parity} onOpenMatter={openMatter} />
+              <IntakeScreen
+                parity={parity}
+                capabilities={identity.capabilities}
+                onOpenMatter={openMatter}
+                backHandler={screenBackRef}
+              />
             ) : route.type === "contracts-hub" ? (
               <ContractsHubScreen
                 repo={contractsIp}
+                capabilities={identity.capabilities}
                 initialContractId={route.initialContractId}
+                backHandler={screenBackRef}
               />
             ) : route.type === "ip-hub" ? (
               <IpSuiteScreen
                 repo={contractsIp}
+                capabilities={identity.capabilities}
                 onOpenIpDocket={(id) =>
                   push({ type: "source", source: { kind: "ip_docket", id } })
                 }
               />
             ) : route.type === "outside-counsel-hub" ? (
-              <OutsideCounselHubScreen repo={contractsIp} />
+              <OutsideCounselHubScreen
+                repo={contractsIp}
+                capabilities={identity.capabilities}
+              />
             ) : route.type === "notification-prefs" ? (
               <NotificationPrefsScreen repo={contractsIp} />
             ) : route.type === "source-list" ? null : route.type ===
@@ -1113,14 +1344,16 @@ function ApplicationContent({
         {route.type !== "note" &&
         route.type !== "quick-work" &&
         route.type !== "workspace-report" &&
-        route.type !== "viewer" ? (
+        route.type !== "viewer" &&
+        !(route.type === "assistant" && assistantChatOpen) ? (
           <View
             style={{
               flexDirection: "row",
               borderTopWidth: 1,
               borderTopColor: colors.line,
               backgroundColor: colors.surface,
-              paddingTop: 2,
+              paddingTop: 4,
+              paddingBottom: 2,
             }}
           >
             {tabs.map((item) => {
@@ -1131,31 +1364,44 @@ function ApplicationContent({
                   key={item.key}
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}
-                  onPress={() => selectTab(tab, item.key, guarded, setTab)}
-                  style={{
+                  onPress={() => {
+                    if (item.key === tab) {
+                      if (stack.length > 1) {
+                        guarded(() => {
+                          screenBackRef.current = null;
+                          setStacks((prev) => ({
+                            ...prev,
+                            [tab]: [{ type: "home" }],
+                          }));
+                        });
+                      }
+                      return;
+                    }
+                    selectTab(tab, item.key, guarded, setTab);
+                  }}
+                  style={({ pressed }) => ({
                     flex: 1,
                     minWidth: 0,
-                    minHeight: 64,
+                    minHeight: 56,
                     paddingHorizontal: 2,
                     paddingVertical: 6,
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: 3,
-                    borderTopWidth: 2,
-                    borderTopColor: selected ? colors.brand : "transparent",
-                  }}
+                    gap: 4,
+                    opacity: pressed ? 0.72 : 1,
+                  })}
                 >
                   <View
                     style={{
-                      width: 48,
-                      height: 26,
-                      borderRadius: Platform.OS === "android" ? 13 : 6,
+                      width: 44,
+                      height: 28,
+                      borderRadius: radii.pill,
                       alignItems: "center",
                       justifyContent: "center",
                       backgroundColor: selected ? colors.tonal : "transparent",
                     }}
                   >
-                    <Ionicons
+                    <ChamberIcon
                       name={selected ? item.activeIcon : item.icon}
                       size={20}
                       color={selected ? colors.brand : colors.muted}
@@ -1165,10 +1411,10 @@ function ApplicationContent({
                     numberOfLines={1}
                     style={{
                       color: selected ? colors.brand : colors.muted,
+                      fontFamily: selected ? fonts.sansSemiBold : fonts.sansMedium,
                       fontSize: 11,
-                      lineHeight: 15,
+                      lineHeight: 14,
                       textAlign: "center",
-                      fontWeight: selected ? "700" : "500",
                       letterSpacing: 0,
                     }}
                   >
@@ -1181,6 +1427,7 @@ function ApplicationContent({
         ) : null}
       </View>
     </SafeAreaView>
+    </ToastProvider>
   );
 }
 
@@ -1243,21 +1490,51 @@ function NativeSourcesButton({ onPress }: { onPress: () => void }) {
       accessibilityRole="button"
       accessibilityLabel="Source records"
       onPress={onPress}
-      style={{
-        minHeight: target,
-        padding: 16,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-      }}
+      style={({ pressed }) => [
+        styles.card,
+        {
+          minHeight: target,
+          paddingVertical: 13,
+          paddingHorizontal: 14,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
+        },
+      ]}
     >
-      <Ionicons
-        name="shield-checkmark-outline"
-        color={colors.brand}
-        size={22}
-      />
-      <Text style={styles.body}>Source records</Text>
-      <Ionicons name="chevron-forward" color={colors.brand} size={18} />
+      <View
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: radii.md,
+          backgroundColor: colors.tonal,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <ChamberIcon
+          name="shield-checkmark-outline"
+          color={colors.brand}
+          size={18}
+        />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          style={{
+            color: colors.ink,
+            fontFamily: fonts.sansSemiBold,
+            fontSize: 15,
+            lineHeight: 20,
+          }}
+        >
+          Source records
+        </Text>
+        <Text style={styles.label}>
+          IP dockets, court orders & official filings
+        </Text>
+      </View>
+      <ChamberIcon name="chevron-forward" color={colors.muted} size={18} />
     </Pressable>
   );
 }

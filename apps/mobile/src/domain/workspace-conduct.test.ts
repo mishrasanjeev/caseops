@@ -168,6 +168,7 @@ test("the real report screen suppresses stale taps, preserves a lost acknowledge
     "react/jsx-runtime": { jsx: node, jsxs: node, Fragment: "Fragment" },
     "react-native": {
       Text: "Text",
+      View: "View",
       Pressable: "Pressable",
       ScrollView: "ScrollView",
     },
