@@ -66,7 +66,7 @@ describe("ScheduleHearingDialog phone reminders", () => {
     );
   });
 
-  it("adds SMS to the reminder channels by default and lets the user skip it", async () => {
+  it("adds SMS to the reminder channels by default and lets the user skip and re-enable it", async () => {
     const user = userEvent.setup();
     fetchNotificationPreferencesMock.mockResolvedValue(
       preferences({ enabled: true, provider_configured: true }),
@@ -76,9 +76,53 @@ describe("ScheduleHearingDialog phone reminders", () => {
     await fillAndSubmit(user);
     const sms = await screen.findByRole("checkbox", { name: "Text message (SMS)" });
     expect(sms).toBeChecked();
+    await user.click(sms);
+    expect(sms).not.toBeChecked();
+    await user.click(sms);
+    expect(sms).toBeChecked();
+    await user.type(screen.getByLabelText("Judge name (optional)"), "Justice Khanna");
     await user.click(screen.getByTestId("schedule-hearing-submit"));
     expect(createMatterHearingMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ reminder_channels: ["in_app", "email", "sms"] }),
+      expect.objectContaining({
+        judge_name: "Justice Khanna",
+        reminder_channels: ["in_app", "email", "sms"],
+      }),
     );
+  });
+
+  it("validates forum, purpose, and optional judge name, handles mutation error, and closes on Cancel", async () => {
+    const user = userEvent.setup();
+    fetchNotificationPreferencesMock.mockResolvedValue(
+      preferences({ enabled: false, provider_configured: false }),
+    );
+    createMatterHearingMock.mockRejectedValueOnce(new Error("Calendar busy"));
+    render(withClient(<ScheduleHearingDialog matterId="matter-1" />));
+    await user.click(screen.getByTestId("schedule-hearing-open"));
+
+    await user.type(screen.getByLabelText("Hearing date"), "01-12-2026");
+    await user.type(screen.getByLabelText("Forum / bench"), "---");
+    await user.type(screen.getByLabelText("Purpose / stage"), "Arguments");
+    await user.click(screen.getByTestId("schedule-hearing-submit"));
+    expect(screen.getByTestId("schedule-hearing-error")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Forum / bench"));
+    await user.type(screen.getByLabelText("Forum / bench"), "Delhi High Court");
+    await user.clear(screen.getByLabelText("Purpose / stage"));
+    await user.type(screen.getByLabelText("Purpose / stage"), "---");
+    await user.click(screen.getByTestId("schedule-hearing-submit"));
+    expect(screen.getByTestId("schedule-hearing-error")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Purpose / stage"));
+    await user.type(screen.getByLabelText("Purpose / stage"), "Arguments");
+    await user.type(screen.getByLabelText("Judge name (optional)"), "-");
+    await user.click(screen.getByTestId("schedule-hearing-submit"));
+    expect(screen.getByTestId("schedule-hearing-error")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Judge name (optional)"));
+    await user.click(screen.getByTestId("schedule-hearing-submit"));
+    expect(createMatterHearingMock).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

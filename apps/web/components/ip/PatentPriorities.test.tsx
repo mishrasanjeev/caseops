@@ -196,4 +196,114 @@ describe("Patent priorities and family graph", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open Documents tab" }));
     expect(onOpenDocuments).toHaveBeenCalledOnce();
   });
+
+  it("renders review flags, toggles relationship history, paginates lists, searches parents, cancels and reloads on error", async () => {
+    const flagged: PatentPriority = {
+      ...priority,
+      review_flags: ["office_names_differ", "priority_date_precedes_parent_filing"],
+    };
+    mocks.list.mockResolvedValueOnce({ ...page, priorities: [flagged], next_cursor: 2 });
+    mocks.list.mockResolvedValueOnce({ ...page, priorities: [flagged], next_cursor: null });
+    mocks.list.mockResolvedValue({ ...page, priorities: [flagged], next_cursor: null });
+    mocks.parents.mockResolvedValue({ applications: [child, parent], next_cursor: "next-p-1" });
+
+    mount();
+    expect(await screen.findByText("Recorded office names differ")).toBeVisible();
+    expect(screen.getByText("Priority date precedes the recorded parent filing")).toBeVisible();
+
+    // Paginate relationships: Older -> Latest, and retry after error with active continuation
+    const olderBtn = await screen.findByRole("button", { name: "Older relationships" });
+    await waitFor(() => expect(olderBtn).toBeEnabled());
+    fireEvent.click(olderBtn);
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith(child.id, false, { cursor: 2, sequence: 1 }, expect.any(AbortSignal)),
+    );
+    const latestBtn = await screen.findByRole("button", { name: "Latest relationships" });
+    await waitFor(() => expect(latestBtn).toBeEnabled());
+    fireEvent.click(latestBtn);
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith(child.id, false, undefined, expect.any(AbortSignal)),
+    );
+
+    // Toggle history checkbox
+    fireEvent.click(screen.getByLabelText("Include relationship history"));
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenCalledWith(child.id, true, undefined, expect.any(AbortSignal)),
+    );
+
+    // Open Add relationship form, search parents, clear search, paginate parents, change kind/parent/source, handle save error + Reload records + Cancel
+    const addBtn = screen.getByRole("button", { name: "Add relationship" });
+    await waitFor(() => expect(addBtn).toBeEnabled());
+    fireEvent.click(addBtn);
+    const searchInput = await screen.findByLabelText("Parent title or exact identifier");
+    fireEvent.change(searchInput, { target: { value: "Recorded parent" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search parent applications" }));
+    await waitFor(() =>
+      expect(mocks.parents).toHaveBeenCalledWith("", undefined, expect.any(AbortSignal), "active", "Recorded parent"),
+    );
+    fireEvent.change(searchInput, { target: { value: "" } });
+    await waitFor(() =>
+      expect(mocks.parents).toHaveBeenCalledWith("", undefined, expect.any(AbortSignal), "active", ""),
+    );
+
+    const nextParentsBtn = await screen.findByRole("button", { name: "Next parents" });
+    await waitFor(() => expect(nextParentsBtn).toBeEnabled());
+    fireEvent.click(nextParentsBtn);
+    await waitFor(() =>
+      expect(mocks.parents).toHaveBeenCalledWith("", "next-p-1", expect.any(AbortSignal), "active", ""),
+    );
+    const firstParentsBtn = await screen.findByRole("button", { name: "First parents" });
+    await waitFor(() => expect(firstParentsBtn).toBeEnabled());
+    fireEvent.click(firstParentsBtn);
+
+    fireEvent.change(screen.getByLabelText("Parent application"), { target: { value: parent.id } });
+    fireEvent.change(screen.getByLabelText("Relationship type"), { target: { value: "divisional_parent" } });
+    fireEvent.change(screen.getByLabelText("Recorded priority date"), { target: { value: "2026-09-05" } });
+    fireEvent.change(screen.getByLabelText("Relationship source version"), { target: { value: source.document_version_id } });
+    fireEvent.change(screen.getByLabelText("Relationship change reason"), { target: { value: "Divisional claim recorded." } });
+
+    mocks.create.mockRejectedValueOnce(new Error("Stale priority sequence"));
+    const saveBtn = screen.getByRole("button", { name: "Save relationship" });
+    await waitFor(() => expect(saveBtn).toBeEnabled());
+    fireEvent.click(saveBtn);
+    expect(await screen.findByText("Stale priority sequence")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Reload records" }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+
+    // Open again and click Cancel
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add relationship" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Add relationship" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+
+    // List error retry when continuation is active vs unset
+    mocks.list.mockRejectedValueOnce(new Error("List error"));
+    fireEvent.click(screen.getByLabelText("Include relationship history"));
+    expect(await screen.findByText("Could not load priority records")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Recorded office names differ");
+  });
+
+  it("resets graph pagination and retries after graph errors", async () => {
+    mocks.graph.mockRejectedValueOnce(new Error("Graph failed"));
+    mount(child, true);
+    expect(await screen.findByText("Could not load family relationships")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("list", { name: "Family graph links" });
+
+    const nextApps = screen.getByRole("button", { name: "Next applications" });
+    await waitFor(() => expect(nextApps).toBeEnabled());
+    fireEvent.click(nextApps);
+    const firstApps = await screen.findByRole("button", { name: "First applications" });
+    await waitFor(() => expect(firstApps).toBeEnabled());
+    fireEvent.click(firstApps);
+
+    const olderLinks = await screen.findByRole("button", { name: "Older links" });
+    await waitFor(() => expect(olderLinks).toBeEnabled());
+    fireEvent.click(olderLinks);
+    const latestLinks = await screen.findByRole("button", { name: "Latest links" });
+    await waitFor(() => expect(latestLinks).toBeEnabled());
+    fireEvent.click(latestLinks);
+  });
 });
+

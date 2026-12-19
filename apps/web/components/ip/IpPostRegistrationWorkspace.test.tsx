@@ -464,4 +464,122 @@ describe("IpPostRegistrationWorkspace", () => {
     expect(saveMock).not.toHaveBeenCalled();
     expect(actionMock).not.toHaveBeenCalled();
   });
+
+  it("creates proceedings, handles workspace retry, edits mutatis mutandis profile fields, exercises disposition/closure actions, and shows error toasts", async () => {
+    const { toast } = await import("sonner");
+    const candidateEvent = {
+      ...profileEvent,
+      id: "cand-evt-1",
+      event_kind: "post_registration_action",
+      payload_json: { action_kind: "disposition_candidate", candidate_disposition: "rectification_allowed" },
+    };
+    fetchWorkspaceMock.mockRejectedValueOnce(new Error("Workspace offline"));
+    fetchWorkspaceMock.mockResolvedValue({
+      ...workspace,
+      active_stay: true,
+      action_events: [candidateEvent],
+    });
+
+    render(withClient(<IpPostRegistrationWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />));
+    expect(await screen.findByText("Workspace offline")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Interim stay")).toBeVisible();
+    expect(screen.getByText("Proceeding history")).toBeVisible();
+
+    // Create proceeding form: change all fields, blur, submit success + submit error toast
+    const createForm = screen.getByTestId("ip-post-registration-create-form");
+    fireEvent.change(within(createForm).getByLabelText("Proceeding type"), { target: { value: "non_use_removal" } });
+    fireEvent.change(within(createForm).getByLabelText("Represented side"), { target: { value: "respondent" } });
+    const officeInput = within(createForm).getByLabelText("Office");
+    fireEvent.change(officeInput, { target: { value: "Trade Marks Registry Mumbai" } });
+    fireEvent.blur(officeInput);
+    const numInput = within(createForm).getByLabelText("Proceeding number");
+    fireEvent.change(numInput, { target: { value: "NONUSE-2026-1" } });
+    fireEvent.blur(numInput);
+    const numSrc = within(createForm).getByLabelText("Number source");
+    fireEvent.change(numSrc, { target: { value: "Registry filing receipt" } });
+    fireEvent.blur(numSrc);
+    fireEvent.click(within(createForm).getByRole("button", { name: "Create proceeding" }));
+    await waitFor(() => expect(createMock).toHaveBeenCalledOnce());
+
+    createMock.mockRejectedValueOnce(new Error("Create failed"));
+    fireEvent.click(within(createForm).getByRole("button", { name: "Create proceeding" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Create failed"));
+
+    // Profile form: exercise every field blur/change + mutatis mutandis mapping fields
+    const profileForm = screen.getByTestId("ip-post-registration-profile-form");
+    const editAndBlur = (label: string, value: string) => {
+      const el = within(profileForm).getByLabelText(label);
+      fireEvent.change(el, { target: { value } });
+      fireEvent.blur(el);
+    };
+    editAndBlur("Legal basis", "Section 47 non-use basis");
+    editAndBlur("Target right", "registration:200");
+    editAndBlur("Applicant", "Claimant Co Ltd");
+    editAndBlur("Respondent", "Respondent Co Ltd");
+    editAndBlur("Challenged scope", "Computer software services");
+    editAndBlur("Grounds", "Continuous non-use for 5 years");
+    editAndBlur("Forum", "Trade Marks Registry Mumbai");
+    editAndBlur("Form", "TM-O");
+    fireEvent.change(within(profileForm).getByLabelText("Fee status"), { target: { value: "paid" } });
+    editAndBlur("Fee reference", "fee:2026");
+    fireEvent.change(within(profileForm).getByLabelText("Service status"), { target: { value: "served" } });
+    editAndBlur("Service reference", "service:2026");
+    editAndBlur("Rule version", "tm-rules-2017");
+    editAndBlur("Legal authority", "Trade Marks Act s. 47");
+    editAndBlur("Legal source", "legal-source:47");
+    fireEvent.click(within(profileForm).getByLabelText(/Mutatis mutandis mapping/i));
+    editAndBlur("Mapped from rule", "Rule 42 opposition");
+    editAndBlur("Mapped provisions", "Rule 43, Rule 44");
+    editAndBlur("Excluded provisions", "Rule 45");
+    editAndBlur("Lawyer confirmation", "Counsel reviewed rule mapping");
+    editAndBlur("Record source", "registry:nonuse:200");
+    editAndBlur("Source documents", "document:nonuse-petition");
+    editAndBlur("Reason", "Updated profile with mutatis mapping");
+
+    // Action form: stage_update -> disposition_candidate -> disposition_review -> closure + error toast
+    const actionForm = screen.getByTestId("ip-post-registration-action-form");
+    const actionSelect = within(actionForm).getByLabelText("Action");
+    fireEvent.change(actionSelect, { target: { value: "stage_update" } });
+    fireEvent.change(within(actionForm).getByLabelText("Stage"), { target: { value: "hearing" } });
+
+    fireEvent.change(actionSelect, { target: { value: "disposition_candidate" } });
+    const candDisp = within(actionForm).getByLabelText("Candidate disposition");
+    fireEvent.change(candDisp, { target: { value: (candDisp as HTMLSelectElement).options[0].value } });
+    const legalEffect = within(actionForm).getByLabelText("Legal effect");
+    fireEvent.change(legalEffect, { target: { value: "Mark removed for Class 9" } });
+    fireEvent.blur(legalEffect);
+
+    fireEvent.change(actionSelect, { target: { value: "disposition_review" } });
+    const candSelect = within(actionForm).getByLabelText("Disposition candidate");
+    fireEvent.change(candSelect, { target: { value: "cand-evt-1" } });
+    fireEvent.blur(candSelect);
+    fireEvent.change(within(actionForm).getByLabelText("Review decision"), { target: { value: "rejected" } });
+
+    fireEvent.change(actionSelect, { target: { value: "closure" } });
+    fireEvent.change(within(actionForm).getByLabelText("Stage"), { target: { value: "closed" } });
+    const effDate = within(actionForm).getByLabelText("Legal effect date");
+    fireEvent.change(effDate, { target: { value: "2026-08-30" } });
+    fireEvent.blur(effDate);
+    const authConf = within(actionForm).getByLabelText("Authorized confirmation");
+    fireEvent.change(authConf, { target: { value: "Partner confirmed final closure order" } });
+    fireEvent.blur(authConf);
+    const srcRef = within(actionForm).getByLabelText("Source reference");
+    fireEvent.change(srcRef, { target: { value: "order:closure:1" } });
+    fireEvent.blur(srcRef);
+    const srcDocs = within(actionForm).getByLabelText("Source documents");
+    fireEvent.change(srcDocs, { target: { value: "document:closure-order" } });
+    fireEvent.blur(srcDocs);
+    const authRef = within(actionForm).getByLabelText("Authority reference");
+    fireEvent.change(authRef, { target: { value: "Registrar final order" } });
+    fireEvent.blur(authRef);
+    const actReason = within(actionForm).getByLabelText("Reason");
+    fireEvent.change(actReason, { target: { value: "Proceeding closed per final order" } });
+    fireEvent.blur(actReason);
+
+    actionMock.mockRejectedValueOnce(new Error("Action rejected"));
+    fireEvent.click(within(actionForm).getByRole("button", { name: "Record action" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Action rejected"));
+  });
 });
+

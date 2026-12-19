@@ -1,0 +1,131 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  fetchHearingPackMock,
+  generateHearingPackMock,
+  reviewHearingPackMock,
+  toastSuccessMock,
+  toastErrorMock,
+} = vi.hoisted(() => ({
+  fetchHearingPackMock: vi.fn(),
+  generateHearingPackMock: vi.fn(),
+  reviewHearingPackMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: toastSuccessMock,
+    error: toastErrorMock,
+  },
+}));
+
+vi.mock("@/lib/api/endpoints", () => ({
+  fetchHearingPack: fetchHearingPackMock,
+  generateHearingPack: generateHearingPackMock,
+  reviewHearingPack: reviewHearingPackMock,
+}));
+
+import { HearingPackDialog } from "./HearingPackDialog";
+
+function renderDialog(label?: string) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={qc}>
+      <HearingPackDialog matterId="m-1" hearingId="h-1" label={label} />
+    </QueryClientProvider>,
+  );
+}
+
+const draftPack = {
+  id: "pack-1",
+  matter_id: "m-1",
+  hearing_id: "h-1",
+  status: "review_required" as const,
+  summary: "Brief for admission hearing on Section 34 petition.",
+  generated_at: "2026-12-10T09:00:00Z",
+  items: [
+    {
+      id: "i-1",
+      item_type: "chronology" as const,
+      title: "Award passed",
+      body: "Arbitral award rendered on 01-10-2026.",
+      source_ref: "doc:award-1",
+    },
+    {
+      id: "i-2",
+      item_type: "oral_point" as const,
+      title: "Patent illegality",
+      body: "Highlight paragraph 42 contradiction.",
+      source_ref: null,
+    },
+  ],
+};
+
+describe("HearingPackDialog", () => {
+  beforeEach(() => {
+    fetchHearingPackMock.mockReset();
+    generateHearingPackMock.mockReset();
+    reviewHearingPackMock.mockReset();
+    toastSuccessMock.mockReset();
+    toastErrorMock.mockReset();
+  });
+
+  it("handles empty state, generating a pack, reviewing it, regenerating, and closing", async () => {
+    fetchHearingPackMock.mockResolvedValueOnce(null);
+    generateHearingPackMock.mockResolvedValueOnce(draftPack);
+    reviewHearingPackMock.mockResolvedValueOnce({ ...draftPack, status: "reviewed" });
+
+    renderDialog("Prepare brief");
+    fireEvent.click(screen.getByTestId("hearing-pack-trigger"));
+
+    expect(await screen.findByText("No pack generated yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("generate-hearing-pack"));
+
+    expect(await screen.findByText("Review required")).toBeInTheDocument();
+    expect(screen.getByText("Chronology")).toBeInTheDocument();
+    expect(screen.getByText("doc:award-1")).toBeInTheDocument();
+    expect(screen.getByText("Oral points")).toBeInTheDocument();
+    expect(toastSuccessMock).toHaveBeenCalledWith("Hearing pack drafted — review before sharing.");
+
+    fireEvent.click(screen.getByTestId("mark-pack-reviewed"));
+
+    expect(await screen.findByText("Reviewed")).toBeInTheDocument();
+    expect(screen.queryByTestId("mark-pack-reviewed")).not.toBeInTheDocument();
+    expect(toastSuccessMock).toHaveBeenCalledWith("Pack marked reviewed.");
+
+    generateHearingPackMock.mockRejectedValueOnce(new Error("AI timeout"));
+    fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalled();
+    });
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows query error state and review error toast on failure", async () => {
+    fetchHearingPackMock.mockRejectedValueOnce(new Error("Network error"));
+    renderDialog();
+
+    fireEvent.click(screen.getByTestId("hearing-pack-trigger"));
+    expect(await screen.findByText("Could not load the pack")).toBeInTheDocument();
+
+    fetchHearingPackMock.mockResolvedValueOnce(draftPack);
+    reviewHearingPackMock.mockRejectedValueOnce(new Error("Conflict"));
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByTestId("mark-pack-reviewed")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("mark-pack-reviewed"));
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalled();
+    });
+  });
+});
