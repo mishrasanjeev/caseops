@@ -500,6 +500,8 @@ function readerHarness(loadReader: () => unknown) {
         return { createContractsIpOpsRepository: () => ({}) };
       case "../domain/legal-intel-vaults":
         return { createLegalIntelVaultsRepository: () => ({}) };
+      case "../domain/workflows-spaces-admin":
+        return { createWorkflowsSpacesAdminRepository: () => ({}) };
       case "../domain/source-records":
         return { createSourceRecordsRepository: () => ({}) };
       case "../domain/recipient-inbox":

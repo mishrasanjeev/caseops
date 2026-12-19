@@ -13,12 +13,15 @@ export type WorkspaceDestination =
   | "search"
   | "assistant"
   | "research"
+  | "brief-analyzer"
   | "statutes"
   | "pit-statutes"
   | "courts"
   | "litigation-analytics"
   | "vaults"
   | "knowledge"
+  | "agentic-workflows"
+  | "shared-spaces"
   | "clients"
   | "notices"
   | "intake"
@@ -29,6 +32,8 @@ export type WorkspaceDestination =
   | "outside-counsel"
   | "inbox"
   | "notification-prefs"
+  | "product-guide"
+  | "admin-hub"
   | "source-records"
   | "account";
 
@@ -64,6 +69,14 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         anyCapability: ["authorities:search", "matters:read"],
       },
       {
+        key: "brief-analyzer",
+        title: "Opposing Brief Analyzer",
+        subtitle: "Audit opponent citations, quotes, IPC↔BNS & counters",
+        icon: "shield-checkmark-outline",
+        accent: colors.danger,
+        anyCapability: ["authorities:search", "matters:read"],
+      },
+      {
         key: "statutes",
         title: "Bare Acts & Statutes",
         subtitle: "Verified sections & statutory text",
@@ -96,7 +109,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
     ],
   },
   {
-    title: "Vaults & Firm Knowledge",
+    title: "Vaults, Workflows & Collaboration",
     icon: "folder-open-outline",
     items: [
       {
@@ -114,6 +127,22 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         icon: "bookmarks-outline",
         accent: colors.accent,
         anyCapability: ["matters:read", "drafts:read"],
+      },
+      {
+        key: "agentic-workflows",
+        title: "Agentic Workflows & Audio",
+        subtitle: "25 legal agents, Partner HITL checkpoints & hearing audio",
+        icon: "git-branch-outline",
+        accent: colors.brand,
+        anyCapability: ["authorities:search", "ai:generate", "drafts:review"],
+      },
+      {
+        key: "shared-spaces",
+        title: "Shared Spaces & GC Panel",
+        subtitle: "Bilateral client deal rooms, redlines & panel spend",
+        icon: "people-outline",
+        accent: colors.info,
+        anyCapability: ["matters:read", "matters:write"],
       },
     ],
   },
@@ -195,9 +224,30 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
     ],
   },
   {
-    title: "Alerts & Settings",
+    title: "Governance, Help & Settings",
     icon: "settings-outline",
     items: [
+      {
+        key: "admin-hub",
+        title: "Firm Admin & Governance",
+        subtitle: "People, teams, ethical walls, legal holds & AI health",
+        icon: "shield-outline",
+        accent: colors.accent,
+        anyCapability: [
+          "workspace:admin",
+          "company:manage_users",
+          "teams:manage",
+          "matter_access:manage",
+          "legal_holds:manage",
+        ],
+      },
+      {
+        key: "product-guide",
+        title: "Product Guide & Commands",
+        subtitle: "Search verified workflows & quick navigation commands",
+        icon: "book-outline",
+        accent: colors.info,
+      },
       {
         key: "inbox",
         title: "Alerts & Inbox",
