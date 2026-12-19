@@ -187,7 +187,7 @@ export default function DashboardPage() {
         aria-label="Needs you"
         data-testid="home-needs-you"
         style={{ "--tiles": tiles.length } as CSSProperties}
-        className="grid grid-cols-2 gap-px border-y border-[var(--color-rule)] bg-[var(--color-line)] lg:grid-cols-[repeat(var(--tiles),minmax(0,1fr))]"
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-line)] bg-[var(--color-line)] shadow-[var(--shadow-soft)] lg:grid-cols-[repeat(var(--tiles),minmax(0,1fr))]"
       >
         {tiles.map(({ key, ...tile }) => (
           <StatCard key={key} testId={`home-tile-${key}`} {...tile} />
@@ -415,10 +415,10 @@ function StatCard({
     <Link
       href={href}
       data-testid={testId}
-      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-0.5 bg-[var(--color-bg)] px-3 py-3 transition-colors last:odd:col-span-2 hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-brand-500)] lg:last:odd:col-span-1"
+      className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-0.5 bg-[var(--color-surface)] px-4 py-3.5 transition-colors last:odd:col-span-2 hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-brand-500)] lg:last:odd:col-span-1"
     >
       <span className="col-start-2 row-start-1 text-sm font-semibold text-[var(--color-ink)]">{label}</span>
-      <span className="col-start-1 row-start-1 font-mono text-xl font-medium tabular text-[var(--color-ink)]">{value}</span>
+      <span className="col-start-1 row-start-1 font-mono text-xl font-semibold tabular text-[var(--color-brand-700)]">{value}</span>
       <span className="col-start-2 row-start-2 text-xs text-[var(--color-mute)]">{hint}</span>
     </Link>
   );

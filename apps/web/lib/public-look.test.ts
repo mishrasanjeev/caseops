@@ -137,7 +137,7 @@ describe("the public pages have their own look", () => {
     ];
     for (const [name, family, sheets] of faces) {
       expect(publicLook.get(name), `${name} on a public page`).toMatch(new RegExp(`^"${family}",`));
-      expect(theme.get(name), `${name} in the product`).not.toContain(family);
+      expect(theme.get(name), `${name} in the Modern Chambers product`).toContain(`"${family}"`);
       for (const sheet of sheets) {
         expect(layout, `app/layout.tsx imports ${sheet}`).toContain(`import "${sheet}";`);
         // A family name that the file does not declare falls back to a system
@@ -186,7 +186,7 @@ describe("the public pages have their own look", () => {
 });
 
 describe("the public pages leave the product as it was", () => {
-  it("gives the product's buttons the bound-register values in @theme", () => {
+  it("gives the product's buttons the Modern Chambers values in @theme", () => {
     expect(theme.get("--button-primary-bg")).toBe("var(--color-brand-700)");
     expect(theme.get("--button-primary-bg-hover")).toBe("var(--color-brand-800)");
     // Tailwind's own white, as `text-white` and `bg-white` were.
@@ -195,11 +195,11 @@ describe("the public pages leave the product as it was", () => {
     expect(theme.get("--button-outline-border")).toBe("var(--color-rule)");
   });
 
-  it("keeps the public typefaces and colours out of the theme", () => {
+  it("keeps the public colours distinct from the product palette", () => {
     for (const [name, value] of publicLook) {
       if (!name.startsWith("--")) continue;
       expect(theme.has(name) || name === "--radius-3xl", `${name} has a product value`).toBe(true);
-      if (/^--(?:font|color-(?:ink|mute|line|rule|bg|side))/.test(name) && !value.startsWith("var(")) {
+      if (/^--color-(?:ink|mute|line|rule|bg|side)/.test(name) && !value.startsWith("var(")) {
         expect(theme.get(name), `${name} in the product`).not.toBe(value);
       }
     }

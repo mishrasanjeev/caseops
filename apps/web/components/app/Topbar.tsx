@@ -62,14 +62,14 @@ export function Topbar() {
   }
 
   return (
-    <header className="relative flex h-13 items-center gap-3 border-b border-[var(--color-line)] bg-[var(--color-bg)] px-4 md:px-7">
+    <header className="relative flex h-13 items-center gap-3 border-b border-[var(--color-line)] bg-[var(--color-surface)]/95 px-4 backdrop-blur-sm md:px-7">
       <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <DialogTrigger asChild>
           <Tooltip label="Open navigation menu">
             <button
               type="button"
               data-testid="mobile-nav-trigger"
-              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+              className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
             >
               <Menu className="h-5 w-5" aria-hidden />
             </button>
@@ -112,7 +112,7 @@ export function Topbar() {
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger
             aria-label="Open user menu"
-            className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+            className="rounded-full ring-1 ring-[var(--color-line)] transition-shadow hover:ring-[var(--color-rule)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
           >
             <Avatar>
               <AvatarFallback>{initialsFrom(user?.full_name ?? "?")}</AvatarFallback>

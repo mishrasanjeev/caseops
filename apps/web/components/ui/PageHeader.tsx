@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 /** The page title face and size, for the few pages that lay out their own
  * header (a calendar toolbar, a matter's facts) around the same title. */
 export const pageTitleClass =
-  "font-display text-[1.625rem] leading-tight text-[var(--color-ink)] md:text-[1.875rem]";
+  "font-display text-[1.75rem] font-medium leading-[1.18] tracking-[-0.02em] text-[var(--color-ink)] md:text-[2rem]";
 
 type PageHeaderProps = {
   eyebrow?: string;

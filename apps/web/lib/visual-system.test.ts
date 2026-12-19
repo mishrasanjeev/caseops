@@ -37,22 +37,24 @@ const theme = block("@theme");
 const PUBLIC_RULE = "body:not(:has([data-product-surface]))";
 const publicLook = block(PUBLIC_RULE);
 
-// Public pages adopted their own modern editorial look on 10 December 2026
-// (guarded in full by lib/public-look.test.ts). Product screens keep the
-// bound-register tokens in @theme. These checks verify the bound-register
-// tokens stay cleanly separated from the public-page override rule.
-const PRODUCT_BOUND_REGISTER_TOKENS: Record<string, string> = {
-  "--color-line": "oklch(0.875 0.012 265)",
-  "--color-line-1": "oklch(0.91 0.01 265)",
-  "--color-line-2": "oklch(0.925 0.008 265)",
-  "--color-bg": "oklch(0.992 0.003 265)",
-  "--color-bg-2": "oklch(0.966 0.008 265)",
-  "--radius-xs": "2px",
-  "--radius-sm": "3px",
-  "--radius-md": "4px",
-  "--radius-lg": "4px",
-  "--radius-xl": "6px",
-  "--radius-2xl": "6px",
+// Public pages keep their own editorial look (guarded in full by
+// lib/public-look.test.ts). Signed-in product screens adopted the Modern
+// Chambers product tokens on 19 December 2026 (Geist Variable, Newsreader
+// Variable, warm alabaster paper, deep courtroom ink, judicial indigo, antique
+// brass). These checks verify the product tokens stay pinned and cleanly
+// separated from the public-page override rule.
+const PRODUCT_MODERN_CHAMBERS_TOKENS: Record<string, string> = {
+  "--color-line": "oklch(0.882 0.008 82)",
+  "--color-line-1": "oklch(0.912 0.006 82)",
+  "--color-line-2": "oklch(0.932 0.005 82)",
+  "--color-bg": "oklch(0.978 0.005 85)",
+  "--color-bg-2": "oklch(0.952 0.007 85)",
+  "--radius-xs": "4px",
+  "--radius-sm": "5px",
+  "--radius-md": "7px",
+  "--radius-lg": "9px",
+  "--radius-xl": "11px",
+  "--radius-2xl": "14px",
   "--button-primary-bg": "var(--color-brand-700)",
   "--button-primary-bg-hover": "var(--color-brand-800)",
   "--button-secondary-bg": "var(--color-surface)",
@@ -61,9 +63,9 @@ const PRODUCT_BOUND_REGISTER_TOKENS: Record<string, string> = {
   "--button-secondary-border-width": "1px",
   "--button-outline-border": "var(--color-rule)",
   "--button-text": "0.875rem",
-  "--button-weight": "700",
+  "--button-weight": "600",
   "--badge-radius": "var(--radius-sm)",
-  "--badge-px": "0.375rem",
+  "--badge-px": "0.4375rem",
   "--badge-py": "0.125rem",
 };
 
@@ -124,9 +126,9 @@ const publicSources = [
   ...files(path.join(webRoot, "components", "marketing")),
 ].map((file) => ({ file: path.relative(webRoot, file).split(path.sep).join("/"), text: readFileSync(file, "utf8") }));
 
-describe("visual system: the public pages stay separate from the bound register", () => {
-  it("keeps the bound-register product tokens in @theme and overrides them on public pages", () => {
-    for (const [name, expected] of Object.entries(PRODUCT_BOUND_REGISTER_TOKENS)) {
+describe("visual system: the public pages stay separate from the signed-in product", () => {
+  it("keeps the Modern Chambers product tokens in @theme and overrides them on public pages", () => {
+    for (const [name, expected] of Object.entries(PRODUCT_MODERN_CHAMBERS_TOKENS)) {
       expect(theme.get(name), `${name} in @theme`).toBe(expected);
       expect(publicLook.has(name), `${name} overridden in public rule`).toBe(true);
       if (!expected.startsWith("var(--color-rule)")) {
