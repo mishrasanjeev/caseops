@@ -21,7 +21,7 @@ export const DialogOverlay = forwardRef<
     <DialogPrimitive.Overlay
       ref={ref}
       className={cn(
-        "fixed inset-0 z-50 bg-[oklch(0.22_0.03_265/0.5)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+        "fixed inset-0 z-50 bg-[oklch(0.20_0.025_262/0.46)] backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
         className,
       )}
       {...props}
@@ -50,7 +50,7 @@ export const DialogContent = forwardRef<
           // - mx-4 (mobile) → centered (sm:): on tiny screens, hug
           //   the edges with safe gutters; from sm: revert to centered
           //   translate-x-1/2 layout via the translate utilities
-          "fixed left-1/2 top-1/2 z-50 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--color-rule)] bg-white p-5 shadow-[var(--shadow-lifted)] max-h-[90vh]",
+          "fixed left-1/2 top-1/2 z-50 flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-[var(--radius-xl)] border border-[var(--color-line)] bg-[var(--color-surface)] p-5 shadow-[var(--shadow-lifted)] max-h-[90vh]",
           className,
         )}
         {...props}

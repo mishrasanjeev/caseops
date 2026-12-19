@@ -249,7 +249,7 @@ export function SidebarBody({
                 onClick={() => toggleGroup(group.key)}
                 data-testid={`sidebar-group-${group.key}`}
                 className={cn(
-                  "flex min-h-8 items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-[13px] font-medium hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-11",
+                  "flex min-h-8 items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-[11px] font-semibold uppercase tracking-[0.11em] transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-11",
                   // A closed group that holds the current page reads as
                   // current; the others stay in the sidebar's muted tone.
                   holdsActive && !expanded ? "text-white" : "text-[var(--color-side-mute)]",
@@ -275,7 +275,7 @@ export function SidebarBody({
             </div>
           );
         })}
-        <div className="mt-auto rounded-lg border border-[var(--color-side-line)] p-3">
+        <div className="mt-auto rounded-lg border border-[var(--color-side-line)] bg-[var(--color-side-2)]/40 p-3">
           <div className="text-xs font-semibold text-white">Early access</div>
           <p className="mt-1 text-xs leading-relaxed text-[var(--color-side-mute)]">
             Pilot build. Tell us what we should ship next.
@@ -297,7 +297,7 @@ export function Sidebar() {
       <aside
         aria-label="Primary navigation"
         data-testid="app-sidebar"
-        className="fixed inset-y-0 left-0 z-30 hidden h-dvh w-56 flex-col bg-[var(--color-side)] text-[var(--color-side-text)] md:flex"
+        className="fixed inset-y-0 left-0 z-30 hidden h-dvh w-56 flex-col border-r border-[var(--color-side-line)] bg-[var(--color-side)] text-[var(--color-side-text)] md:flex"
       >
         <SidebarBody pathname={pathname} />
       </aside>
@@ -322,9 +322,9 @@ function NavLink({
       aria-current={active ? "page" : undefined}
       onClick={onNavigate}
       className={cn(
-        "group flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-[var(--color-brand-300)] max-md:min-h-11",
+        "group relative flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-[var(--color-brand-300)] max-md:min-h-11",
         active
-          ? "bg-[var(--color-side-2)] font-semibold text-white"
+          ? "bg-[var(--color-side-2)] font-semibold text-white before:absolute before:bottom-1.5 before:left-0 before:top-1.5 before:w-0.5 before:rounded-full before:bg-[var(--color-accent-500)]"
           : "font-medium text-[var(--color-side-text)] hover:bg-[var(--color-side-2)] hover:text-white",
       )}
     >

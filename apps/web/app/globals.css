@@ -2,25 +2,23 @@
 
 /* CaseOps design tokens.
  *
- * Typography: see .impeccable.md and app/layout.tsx for the font pair
- * (Atkinson Hyperlegible body, Libre Caslon Text display, JetBrains Mono
- * for tabular). Font faces are loaded via next/font and exposed as
- * --font-sans-loaded / --font-serif-loaded / --font-mono-loaded so the
- * @theme below can reference them.
+ * Typography: Modern Chambers editorial pairing shared across Web and Mobile —
+ * Geist Variable for crisp UI/body, Newsreader Variable (optical size) for
+ * display headings, and JetBrains Mono for tabular codes, citations, and
+ * monetary figures. Font faces are vendored offline via @fontsource in
+ * app/layout.tsx and exposed as --font-sans-loaded / --font-serif-loaded /
+ * --font-mono-loaded.
  *
- * Colour: OKLCH only. Neutrals are tinted toward the indigo brand hue
- * (~265°) at chroma 0.008 so brand and UI feel of a piece. Accent is
- * rare by design (60-30-10) — overuse kills its power.
- *
- * Look (2026-12-10): the product (signed-in app, sign-in, account pages and
- * portals) uses the bound-register tokens in @theme. The public pages have
- * their own modern editorial look and typefaces; see the "Public pages" block
- * below.
+ * Colour: OKLCH only. Warm alabaster paper (~85° hue) meets deep courtroom
+ * ink (~262° hue), judicial indigo primary actions (~265°), and antique brass
+ * accents (~68°). Public marketing pages keep their own editorial black-button
+ * and pill-badge override below whenever a page carries no
+ * `data-product-surface` mark.
  */
 
 @theme {
   --font-sans:
-    var(--font-sans-loaded, "Atkinson Hyperlegible"),
+    var(--font-sans-loaded, "Geist Variable"),
     ui-sans-serif,
     system-ui,
     -apple-system,
@@ -28,7 +26,7 @@
     Roboto,
     sans-serif;
   --font-serif:
-    var(--font-serif-loaded, "Libre Caslon Text"),
+    var(--font-serif-loaded, "Newsreader Variable"),
     ui-serif,
     Georgia,
     "Cambria",
@@ -41,52 +39,52 @@
     Menlo,
     monospace;
 
-  /* Neutrals — tinted indigo (~265° hue) at low chroma for cohesion. */
-  --color-ink: oklch(0.22 0.024 265);
-  --color-ink-2: oklch(0.30 0.022 265);
-  --color-ink-3: oklch(0.40 0.018 265);
-  /* Darkened to satisfy WCAG 2.1 AA 4.5:1 contrast against the default
-   * --color-bg. --color-mute is the workhorse muted body colour;
-   * --color-mute-2 is for eyebrow labels and tertiary meta. Both are
-   * verified against axe-core in tests/e2e/a11y.spec.ts. */
-  --color-mute: oklch(0.48 0.016 265);
-  --color-mute-2: oklch(0.55 0.014 265);
+  /* Neutrals — deep courtroom ink over warm alabaster paper and stone rules. */
+  --color-ink: oklch(0.20 0.022 262);
+  --color-ink-2: oklch(0.29 0.020 262);
+  --color-ink-3: oklch(0.40 0.016 262);
+  /* Darkened to satisfy WCAG 2.1 AA 4.5:1 contrast against --color-bg and
+   * --color-bg-2. --color-mute is muted body copy; --color-mute-2 is eyebrow
+   * labels and tertiary metadata. Verified against axe-core and unit audits. */
+  --color-mute: oklch(0.46 0.012 80);
+  --color-mute-2: oklch(0.52 0.010 80);
   /* --color-line rules sections and boxes fields; --color-line-2 separates
    * rows inside a table or list; --color-rule is the heavier rule under a
    * table header and around an outline button. */
-  --color-line: oklch(0.875 0.012 265);
-  --color-line-2: oklch(0.925 0.008 265);
-  --color-rule: oklch(0.78 0.016 265);
-  --color-bg: oklch(0.992 0.003 265);
-  --color-bg-2: oklch(0.966 0.008 265);
-  /* A deeper tint: the stage a drawn product screen stands on. */
-  --color-bg-3: oklch(0.94 0.008 265);
+  --color-line: oklch(0.882 0.008 82);
+  --color-line-2: oklch(0.932 0.005 82);
+  --color-rule: oklch(0.805 0.012 80);
+  --color-bg: oklch(0.978 0.005 85);
+  --color-bg-2: oklch(0.952 0.007 85);
+  /* A deeper stone tint for recessed stages and secondary strips. */
+  --color-bg-3: oklch(0.922 0.009 82);
   --color-surface: oklch(1 0 0);
 
-  /* The app sidebar: indigo ink, the one dark surface in the product. Text
-   * and muted text keep 4.5:1 or better on both the sidebar and the tint
-   * behind its current link. */
-  --color-side: oklch(0.235 0.045 265);
-  --color-side-2: oklch(0.32 0.065 265);
-  --color-side-line: oklch(0.34 0.045 265);
-  --color-side-text: oklch(0.90 0.018 265);
-  --color-side-mute: oklch(0.76 0.03 265);
+  /* The Chambers sidebar: deep midnight-indigo ink, the one dark surface in
+   * the signed-in workspace. Text and muted text keep 4.5:1 or better on both
+   * the sidebar and the active-link highlight. */
+  --color-side: oklch(0.215 0.040 262);
+  --color-side-2: oklch(0.300 0.056 262);
+  --color-side-line: oklch(0.320 0.036 262);
+  --color-side-text: oklch(0.930 0.010 85);
+  --color-side-mute: oklch(0.785 0.016 85);
 
-  /* Brand scale — indigo anchored around oklch(0.55 0.18 265). */
-  --color-brand-50:  oklch(0.97 0.018 265);
-  --color-brand-100: oklch(0.93 0.042 265);
-  --color-brand-200: oklch(0.87 0.075 265);
-  --color-brand-300: oklch(0.78 0.115 265);
-  --color-brand-400: oklch(0.68 0.155 265);
-  --color-brand-500: oklch(0.58 0.185 265);
-  --color-brand-600: oklch(0.50 0.180 265);
-  --color-brand-700: oklch(0.42 0.155 265);
-  --color-brand-800: oklch(0.34 0.120 265);
-  --color-brand-900: oklch(0.24 0.080 265);
+  /* Brand scale — judicial indigo anchored around --color-brand-700 (#2E3B8E). */
+  --color-brand-50:  oklch(0.968 0.016 265);
+  --color-brand-100: oklch(0.928 0.040 265);
+  --color-brand-200: oklch(0.865 0.072 265);
+  --color-brand-300: oklch(0.775 0.112 265);
+  --color-brand-400: oklch(0.665 0.150 265);
+  --color-brand-500: oklch(0.555 0.175 265);
+  --color-brand-600: oklch(0.475 0.170 265);
+  --color-brand-700: oklch(0.395 0.150 265);
+  --color-brand-800: oklch(0.325 0.125 265);
+  --color-brand-900: oklch(0.235 0.085 265);
 
-  /* Secondary accent — muted walnut, for citation pills and rare flourishes. */
-  --color-accent-500: oklch(0.62 0.080 55);
-  --color-accent-600: oklch(0.52 0.090 55);
+  /* Secondary accent — antique brass, for hearing markers, active rails, and
+   * rare editorial flourishes. */
+  --color-accent-500: oklch(0.60 0.105 72);
+  --color-accent-600: oklch(0.50 0.105 68);
 
   /* Status colours — kept restrained, no neon. Shades 600/700 carry text and
    * stay at or above WCAG AA 4.5:1 on white; 50-300 are tints and borders. */
@@ -107,7 +105,7 @@
   --color-danger-700:  oklch(0.44 0.140 25);
 
   /* Information — a steel blue, kept clear of the indigo brand hue so a task
-   * reads apart from a brand action and from the walnut hearing marker. */
+   * reads apart from a brand action and from the brass hearing marker. */
   --color-info-500: oklch(0.56 0.130 240);
 
   /* Names pages already use. Each one was undefined, and in Tailwind v4 an
@@ -115,14 +113,14 @@
    * markers and the today highlight painted transparent in production.
    * Every name resolves to the scales above; lib/design-tokens.test.ts guards it. */
   --color-ink-1: var(--color-ink);
-  --color-line-1: oklch(0.91 0.01 265);
+  --color-line-1: oklch(0.912 0.006 82);
   --color-border: var(--color-line);
   --color-bg-subtle: var(--color-bg-2);
   --color-surface-muted: var(--color-bg-2);
   --color-surface-raised: var(--color-surface);
   --color-primary: var(--color-brand-700);
   --color-accent: var(--color-accent-600);
-  --color-accent-bg: oklch(0.96 0.020 55);
+  --color-accent-bg: oklch(0.965 0.022 75);
   --color-danger: var(--color-danger-600);
   --color-danger-bg: var(--color-danger-50);
   --color-danger-border: var(--color-danger-200);
@@ -135,26 +133,23 @@
   --color-warn-border: var(--color-warning-300);
   --color-warn-text: var(--color-warning-700);
 
-  /* Corners are close to square: 4px on a control or a panel, 6px on a
-   * dialog. Every rounded-* utility reads these. */
-  --radius-xs: 2px;
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 4px;
-  --radius-xl: 6px;
-  --radius-2xl: 6px;
+  /* Modern Chambers corners: crisp editorial rounding without bubbly softness. */
+  --radius-xs: 4px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 9px;
+  --radius-xl: 11px;
+  --radius-2xl: 14px;
 
-  /* Panels and buttons sit flat on the page. --shadow-soft is a zero-size
-   * shadow, not `none`: a utility that composes it with a focus ring would
-   * otherwise lose the ring. Only what floats over the page (a menu, a
-   * dialog) casts a shadow. */
-  --shadow-soft: 0 0 0 0 oklch(0.15 0.024 265 / 0);
+  /* Whisper-subtle tactile depth on controls; floating menus and dialogs lift
+   * cleanly over warm alabaster without muddying focus rings. */
+  --shadow-soft: 0 1px 2px 0 oklch(0.20 0.015 80 / 0.05);
   --shadow-raised:
-    0 0 0 1px oklch(0.15 0.024 265 / 0.04),
-    0 8px 20px -8px oklch(0.15 0.024 265 / 0.22);
+    0 0 0 1px oklch(0.20 0.015 80 / 0.06),
+    0 8px 24px -8px oklch(0.20 0.018 262 / 0.18);
   --shadow-lifted:
-    0 0 0 1px oklch(0.15 0.024 265 / 0.06),
-    0 20px 48px -16px oklch(0.15 0.024 265 / 0.40);
+    0 0 0 1px oklch(0.20 0.015 80 / 0.08),
+    0 24px 56px -18px oklch(0.20 0.018 262 / 0.34);
 
   /* Shared button and badge values. They are tokens so that public pages, and
    * dark bands on them, can set their own. */
@@ -168,9 +163,9 @@
   --button-outline-bg: var(--color-white);
   --button-outline-border: var(--color-rule);
   --button-text: 0.875rem;
-  --button-weight: 700;
+  --button-weight: 600;
   --badge-radius: var(--radius-sm);
-  --badge-px: 0.375rem;
+  --badge-px: 0.4375rem;
   --badge-py: 0.125rem;
 }
 
@@ -269,7 +264,8 @@
     font-family: var(--font-sans);
     color: var(--color-ink);
     background: var(--color-bg);
-    font-feature-settings: "ss01", "ss02", "liga", "kern";
+    font-feature-settings: "liga", "kern";
+    letter-spacing: -0.005em;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -413,13 +409,14 @@
 
 @utility font-display {
   font-family: var(--font-serif);
-  letter-spacing: -0.01em;
+  font-optical-sizing: auto;
+  letter-spacing: -0.02em;
 }
 
-/* The double rule under a page or record title: the one flourish the look
- * allows, taken from the head of a printed law report. */
+/* The double rule under a page or record title: the one editorial flourish
+ * carried forward from printed law reports, softened to warm stone. */
 @utility rule-double {
-  border-bottom: 3px double var(--color-ink);
+  border-bottom: 3px double var(--color-rule);
 }
 
 /* A table whose container is narrower than the table needs renders each row

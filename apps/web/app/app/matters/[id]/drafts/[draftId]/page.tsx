@@ -1065,7 +1065,7 @@ function DraftBody({
                     maxLength={4000}
                     disabled={busyGenerating || busyTransitioning}
                     rows={3}
-                    className="w-full min-w-0 resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
+                    className="w-full min-w-0 resize-y scroll-my-6 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                 </div>
               ) : null}
