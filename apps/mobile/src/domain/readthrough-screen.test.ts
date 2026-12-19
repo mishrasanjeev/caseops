@@ -498,6 +498,8 @@ function readerHarness(loadReader: () => unknown) {
         return { createAiResearchRepository: () => ({}) };
       case "../domain/contracts-ip-ops":
         return { createContractsIpOpsRepository: () => ({}) };
+      case "../domain/legal-intel-vaults":
+        return { createLegalIntelVaultsRepository: () => ({}) };
       case "../domain/source-records":
         return { createSourceRecordsRepository: () => ({}) };
       case "../domain/recipient-inbox":
