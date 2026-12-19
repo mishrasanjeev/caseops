@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -21,8 +21,9 @@ class CheckResult:
 
 def _base_url(value: str) -> str:
     cleaned = value.strip()
-    if not cleaned:
-        raise argparse.ArgumentTypeError("Base URL cannot be blank.")
+    parsed = urlsplit(cleaned)
+    if not cleaned or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise argparse.ArgumentTypeError("Base URL must be a valid http(s) URL.")
     return cleaned.rstrip("/") + "/"
 
 
@@ -31,6 +32,9 @@ def _url(base: str, path: str) -> str:
 
 
 def _get(url: str, *, timeout: float) -> tuple[int, bytes, str]:
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("Request URL must use http(s).")
     request = Request(
         url,
         method="GET",
@@ -41,7 +45,7 @@ def _get(url: str, *, timeout: float) -> tuple[int, bytes, str]:
         },
     )
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with urlopen(request, timeout=timeout) as response:  # noqa: S310 - scheme validated above
             return response.status, response.read(1_000_000), response.headers.get(
                 "content-type",
                 "",

@@ -30,8 +30,6 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: read
-  security-events: write
 
 jobs:
   npm-audit:
@@ -43,6 +41,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.4"
@@ -69,6 +69,8 @@ jobs:
       # npm advisory service remains unreachable, a digest-pinned official
       # OSV Scanner must return a clean package-lock scan; vulnerability and
       # all other npm failures remain immediately release-blocking.
+      # Audit all three tracked lockfiles (root, apps/mobile, and
+      # scripts/mobile/appium-tooling) so no tooling lockfile can drift unseen.
       - name: Run strict npm audit
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
@@ -81,37 +83,50 @@ jobs:
           NPM_CONFIG_STRICT_SSL: ${{ steps.node_trust.outputs.NPM_CONFIG_STRICT_SSL }}
           NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
         run: |
-          for attempt in 1 2 3; do
-            set +e
-            npx --yes --prefer-offline npm@11.6.2 audit \
-              --audit-level=high \
-              --fetch-timeout=120000 \
-              --fetch-retries=1 2>&1 | tee npm-audit.log
-            audit_status=${PIPESTATUS[0]}
-            set -e
-
-            if [ "$audit_status" -eq 0 ]; then
-              exit 0
+          audit_lockfile() {
+            local lock_dir="$1"
+            local lock_rel="$2"
+            local prefix_args=()
+            if [ "$lock_dir" != "." ]; then
+              prefix_args=(--prefix "$lock_dir")
             fi
+            for attempt in 1 2 3; do
+              set +e
+              npx --yes --prefer-offline npm@11.6.2 audit \
+                "${prefix_args[@]}" \
+                --audit-level=high \
+                --fetch-timeout=120000 \
+                --fetch-retries=1 2>&1 | tee npm-audit.log
+              audit_status=${PIPESTATUS[0]}
+              set -e
 
-            if ! grep -Eqi \
-              'audit endpoint returned an error|network timeout|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|ETIMEDOUT' \
-              npm-audit.log; then
-              echo "npm audit returned a non-network failure; refusing fallback."
-              exit "$audit_status"
-            fi
+              if [ "$audit_status" -eq 0 ]; then
+                return 0
+              fi
 
-            if [ "$attempt" -eq 3 ]; then
-              break
-            fi
-            sleep $((attempt * 10))
-          done
+              if ! grep -Eqi \
+                'audit endpoint returned an error|network timeout|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|ETIMEDOUT' \
+                npm-audit.log; then
+                echo "npm audit returned a non-network failure for $lock_rel; refusing fallback."
+                return "$audit_status"
+              fi
 
-          echo "npm advisory transport unavailable; running strict OSV lockfile fallback."
-          docker run --rm \
-            -v "$PWD:/src" \
-            ghcr.io/google/osv-scanner:v2.5.0@sha256:5b8b38e45bb2c5c4976f0f1f07860551ea6e1f235f642cf215f74d266fec2c1b \
-            scan source --lockfile=/src/package-lock.json
+              if [ "$attempt" -eq 3 ]; then
+                break
+              fi
+              sleep $((attempt * 10))
+            done
+
+            echo "npm advisory transport unavailable for $lock_rel; running strict OSV lockfile fallback."
+            docker run --rm \
+              -v "$PWD:/src" \
+              ghcr.io/google/osv-scanner:v2.5.0@sha256:5b8b38e45bb2c5c4976f0f1f07860551ea6e1f235f642cf215f74d266fec2c1b \
+              scan source --lockfile="/src/$lock_rel"
+          }
+
+          audit_lockfile "." "package-lock.json"
+          audit_lockfile "apps/mobile" "apps/mobile/package-lock.json"
+          audit_lockfile "scripts/mobile/appium-tooling" "scripts/mobile/appium-tooling/package-lock.json"
 
       - name: Verify bounded matcher controls and the installed web graph
         env:
@@ -133,6 +148,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install uv
         uses: ./.github/actions/verified-linux-uv
       - name: Set up Python
@@ -166,6 +183,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       # The action's --no-merges --first-parent range can scan zero bytes after
       # a normal main merge. Scan immutable tracked blobs plus all side-parent
       # history, including merge-resolution diffs, and retain nonempty receipts.
@@ -201,6 +219,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.4"
@@ -323,6 +343,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.4"
@@ -339,7 +361,7 @@ jobs:
         working-directory: apps/api
         run: uv sync --frozen --no-install-project
       - name: Dump current OpenAPI from FastAPI app
-        run: uv --directory apps/api run --no-sync python ../../scripts/dump_openapi.py /tmp/openapi.json
+        run: uv --directory apps/api run --no-sync python ../../scripts/dump_openapi.py "$RUNNER_TEMP/openapi.json"
       - name: Regenerate web/lib/api/openapi-types.ts
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
@@ -353,7 +375,7 @@ jobs:
           NPM_CONFIG_REGISTRY: ${{ steps.node_trust.outputs.NPM_CONFIG_REGISTRY }}
         run: >-
           npx --yes openapi-typescript@7.13.0 --alphabetize
-          /tmp/openapi.json --output apps/web/lib/api/openapi-types.ts
+          "$RUNNER_TEMP/openapi.json" --output apps/web/lib/api/openapi-types.ts
       - name: Fail if regenerated types differ from committed types
         env:
           NODE_OPTIONS: ${{ steps.node_trust.outputs.NODE_OPTIONS }}
@@ -378,6 +400,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a
         with:
           version: "latest"
@@ -397,6 +421,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22.23.4"
@@ -477,6 +503,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f
         with:
           version: "568.0.0"

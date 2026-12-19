@@ -625,6 +625,7 @@ def _xlsx_cell_exact_text(
             try:
                 return (epoch + timedelta(days=int(serial.partition(".")[0]))).isoformat()
             except (OverflowError, ValueError):
+                # Out-of-range Excel serial numbers fall back to the raw string below.
                 pass
         return f"date {value.text}"
     return claim_amount_number_text(value.text)
@@ -1915,6 +1916,7 @@ def _parse_import_date(value: str | None) -> tuple[date | None, str | None]:
     try:
         return datetime.fromisoformat(cleaned.replace("Z", "+00:00")).date(), None
     except ValueError:
+        # Non-ISO date strings fall through to the explicit format loop below.
         pass
     for date_format in (
         "%Y/%m/%d",

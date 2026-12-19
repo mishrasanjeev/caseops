@@ -46,6 +46,73 @@ export function externalHref(value: unknown): string | null {
   return checkExternalHref(value).href;
 }
 
+function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === "127.0.0.1" || lower === "localhost" || lower === "[::1]";
+}
+
+/**
+ * Accept only an absolute HTTPS URL (with valid host, no embedded credentials,
+ * and no ASCII control characters) for programmatic OAuth/payment navigations.
+ *
+ * When the application itself is served from a local loopback HTTP origin
+ * (`http://127.0.0.1` / `http://localhost` during local dev or CI E2E),
+ * loopback HTTP emulator targets are also permitted; non-loopback HTTP and any
+ * HTTP target from an HTTPS page are always rejected.
+ */
+export function safeExternalHttpsUrl(
+  value: unknown,
+  currentOrigin?: { protocol: string; hostname: string } | null,
+): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim();
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed.hostname) return null;
+  if (parsed.username || parsed.password) return null;
+  if (parsed.protocol === "https:") {
+    return parsed.toString();
+  }
+  if (parsed.protocol === "http:" && isLoopbackHostname(parsed.hostname)) {
+    const origin =
+      currentOrigin !== undefined
+        ? currentOrigin
+        : typeof window !== "undefined"
+          ? window.location
+          : null;
+    if (origin && origin.protocol === "http:" && isLoopbackHostname(origin.hostname)) {
+      return parsed.toString();
+    }
+  }
+  return null;
+}
+
+/**
+ * Build a safe `mailto:` href only when the email value contains no query,
+ * fragment, whitespace, or control characters that could inject mail headers.
+ */
+export function safeMailtoHref(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const raw = value.trim();
+  if (!raw || raw.length > 320) return null;
+  if (!/^[^\s@/?#&"'<>\\]+@[^\s@/?#&"'<>\\]+\.[^\s@/?#&"'<>\\]+$/.test(raw)) {
+    return null;
+  }
+  for (const ch of raw) {
+    const code = ch.charCodeAt(0);
+    if (code < 0x21 || code === 0x7f) return null;
+  }
+  return `mailto:${raw}`;
+}
+
 /**
  * A server-built path inside this app (for example "/app/matters/42"). Rejects
  * protocol-relative ("//host"), backslash, scheme and bare relative values so

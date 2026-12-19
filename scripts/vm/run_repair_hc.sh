@@ -123,7 +123,8 @@ details_done() { grep -qxF "DETAILS-DONE-$1" "$PROGRESS_FILE"; }
 log "HC REPAIR START (ceiling=\$$CEILING_USD since=$SINCE min_chars=$MIN_CHARS floor=$FLOOR limit=${LIMIT:-none} courts=${#COURTS[@]})"
 
 for court in "${COURTS[@]}"; do
-  slug=$(echo "$court" | tr 'A-Z ' 'a-z-')
+  slug=$(printf '%s' "$court" | tr 'A-Z ' 'a-z-' | tr -cd 'a-z0-9-')
+  [[ -n "$slug" ]] || refuse "invalid court name '$court' produced empty slug"
   if court_done "$court"; then
     log "RESUME-SKIP $court (marked done in $PROGRESS_FILE)"
     continue

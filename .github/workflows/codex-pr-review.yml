@@ -9,10 +9,13 @@ concurrency:
   group: codex-pr-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
   codex_review:
     name: Codex review
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: read
@@ -23,8 +26,10 @@ jobs:
       - name: Guard on OpenAI key availability
         id: guard
         shell: bash
+        env:
+          OPENAI_API_KEY_PRESENT: ${{ secrets.OPENAI_API_KEY != '' }}
         run: |
-          if [ -z "${{ secrets.OPENAI_API_KEY }}" ]; then
+          if [ "$OPENAI_API_KEY_PRESENT" != "true" ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             echo "OPENAI_API_KEY is not configured; skipping Codex review."
           else
@@ -60,6 +65,7 @@ jobs:
   post_feedback:
     name: Post Codex feedback
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: codex_review
     if: needs.codex_review.outputs.enabled == 'true' && needs.codex_review.outputs.final_message != ''
     permissions:

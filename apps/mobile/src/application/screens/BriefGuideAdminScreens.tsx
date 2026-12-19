@@ -10,7 +10,6 @@ import {
   ActionChip,
   ConfirmSheet,
   CounterStrip,
-  FilterChipRow,
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
@@ -22,7 +21,6 @@ import {
   SurfaceCard,
   formatEnumLabel,
   formatShortDate,
-  formatShortDateTime,
   useToast,
 } from "../../components/BoundRegister";
 import { Empty, ResourceView } from "../../components/Content";
@@ -40,7 +38,7 @@ import { useResource } from "../useResource";
 import type { WorkspaceDestination } from "./WorkspaceHubScreen";
 
 function hasCap(capabilities: string[] | undefined, cap: string): boolean {
-  if (!capabilities) return true;
+  if (!capabilities || capabilities.length === 0) return false;
   return capabilities.includes(cap);
 }
 

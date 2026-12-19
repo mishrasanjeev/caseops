@@ -294,7 +294,7 @@ export function MattersScreen({
           )}
         </ResourceView>
         {/* Outside the resource so a failed page can still be left. */}
-        {hasPrevious || pageNumber > (hasPrevious ? 2 : 1) ? (
+        {hasPrevious || pageNumber > 1 ? (
           <View style={styles.row}>
             {hasPrevious ? (
               <View style={{ flex: 1 }}>

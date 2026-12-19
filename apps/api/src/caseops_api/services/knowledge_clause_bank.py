@@ -13,7 +13,7 @@ from typing import Any
 
 from docx import Document as DocxDocument
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.redaction import redact_provider_error
@@ -23,7 +23,10 @@ from caseops_api.db.models import (
     DraftType,
     DraftVersion,
     FirmClause,
+    Matter,
+    Vault,
     VaultExtractionCell,
+    VaultReviewTable,
 )
 from caseops_api.schemas.vaults_and_knowledge import (
     CategoricalBenchmark,
@@ -44,7 +47,11 @@ from caseops_api.schemas.vaults_and_knowledge import (
     StatutoryChecklistItem,
 )
 from caseops_api.services.audit import record_from_context
-from caseops_api.services.ooxml_redline import resolve_or_create_drafting_matter
+from caseops_api.services.matter_access import visible_matters_filter
+from caseops_api.services.ooxml_redline import (
+    resolve_or_create_drafting_matter,
+    validate_docx_archive_bytes,
+)
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_today
 
@@ -289,6 +296,13 @@ def mine_clauses_from_document(
     if payload.docx_base64:
         try:
             raw = base64.b64decode(payload.docx_base64, validate=True)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid base64 encoding for docx_base64.",
+            ) from exc
+        validate_docx_archive_bytes(raw, filename=payload.filename or "mine_clauses.docx")
+        try:
             doc = DocxDocument(io.BytesIO(raw))
             text = "\n\n".join(p.text.strip() for p in doc.paragraphs if p.text.strip())
         except Exception as exc:
@@ -3023,10 +3037,26 @@ def get_market_standards_benchmarks(
             elif "deductible" in b_type.lower():
                 basket_type_counts["True Deductible Basket"] += 3
 
-    # Also harvest quantitative extraction cells from the tenant's Vaults
+    # Also harvest quantitative extraction cells from the tenant's accessible Vaults
+    # (honoring Matter Ethical Walls and Owner-Proof walls via visible_matters_filter).
+    visible_matter_ids = select(Matter.id).where(
+        Matter.company_id == context.company.id,
+        visible_matters_filter(session, context=context),
+    )
     vault_cells = list(
         session.scalars(
-            select(VaultExtractionCell).where(
+            select(VaultExtractionCell)
+            .join(
+                VaultReviewTable,
+                (VaultReviewTable.id == VaultExtractionCell.review_table_id)
+                & (VaultReviewTable.company_id == VaultExtractionCell.company_id),
+            )
+            .join(
+                Vault,
+                (Vault.id == VaultReviewTable.vault_id)
+                & (Vault.company_id == VaultReviewTable.company_id),
+            )
+            .where(
                 VaultExtractionCell.company_id == context.company.id,
                 VaultExtractionCell.column_key.in_(
                     (
@@ -3036,6 +3066,10 @@ def get_market_standards_benchmarks(
                         "governing_law_seat",
                         "basket_de_minimis",
                     )
+                ),
+                or_(
+                    Vault.linked_matter_id.is_(None),
+                    Vault.linked_matter_id.in_(visible_matter_ids),
                 ),
             )
         )

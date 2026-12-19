@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ipaddress
+import socket
 from datetime import UTC, datetime
 from difflib import unified_diff
 from hashlib import sha256
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException, status
@@ -36,6 +39,76 @@ ALLOWED_SOURCE_CATEGORIES = {
     "office_direction",
 }
 ALLOWED_LEGAL_STATUSES = {"enacted", "advisory", "draft", "repealed"}
+_BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".localdomain")
+
+
+def _is_non_public_ip(raw_ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(raw_ip)
+    except ValueError:
+        return False
+    return (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+        or (
+            isinstance(addr, ipaddress.IPv4Address)
+            and addr in ipaddress.ip_network("100.64.0.0/10")
+        )
+    )
+
+
+def _validate_licensed_source_url(source_url: str, *, resolve_dns: bool = False) -> None:
+    cleaned = (source_url or "").strip()
+    if not cleaned or any(ord(ch) < 33 or ord(ch) == 127 for ch in cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A licensed source must use a valid public HTTPS URL.",
+        )
+    parsed = urlsplit(cleaned)
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if (
+        parsed.scheme.lower() != "https"
+        or not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or host == "localhost"
+        or host == "metadata.google.internal"
+        or any(host.endswith(suffix) for suffix in _BLOCKED_HOST_SUFFIXES)
+        or _is_non_public_ip(host)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "A licensed source must use a public HTTPS host "
+                "(private/internal targets are blocked)."
+            ),
+        )
+    if "." not in host:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A licensed source must use a fully qualified public HTTPS hostname.",
+        )
+    if resolve_dns:
+        port = parsed.port or 443
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Licensed source hostname could not be resolved.",
+            ) from exc
+        for info in infos:
+            sockaddr = info[4]
+            if sockaddr and _is_non_public_ip(str(sockaddr[0])):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Licensed source resolved to a private or link-local address.",
+                )
 
 
 def _release_read_only_tx_before_io(session: Session) -> None:
@@ -80,6 +153,7 @@ def _validate_source_policy(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Statutory text approval requires an official or licensed source.",
         )
+    _validate_licensed_source_url(source_url, resolve_dns=False)
     required = {"fetch", "cache", "display", "ai_retrieval", "retention", "deletion"}
     permitted = {
         str(value) for value in source_policy.get("permitted_uses", []) if value
@@ -132,6 +206,8 @@ def probe_statute_source(
     if source_status == "licensed" and not source_policy.get("link_check_approved"):
         return "manual_required", "licensed_link_check_not_approved"
     owns_client = client is None
+    if owns_client and source_status == "licensed":
+        _validate_licensed_source_url(source_url, resolve_dns=True)
     http_client = client or httpx.Client(timeout=8.0, follow_redirects=False)
     try:
         response = _probe_response(http_client, source_url)

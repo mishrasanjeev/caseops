@@ -972,6 +972,7 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
       const counts: Record<string, number> = {};
       if (raw.counts_by_treatment && typeof raw.counts_by_treatment === "object") {
         for (const [k, v] of Object.entries(raw.counts_by_treatment as Record<string, unknown>)) {
+          if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
           if (typeof v === "number") counts[k] = v;
         }
       }

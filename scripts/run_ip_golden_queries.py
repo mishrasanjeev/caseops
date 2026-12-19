@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from urllib import error, request
+from urllib import error, parse, request
 
 
 ALLOWED_MODES = {
@@ -48,6 +48,9 @@ def _validate(rows: object, *, require_approved: bool) -> list[dict]:
 
 
 def _execute(base_url: str, token: str, rows: list[dict], timeout: float) -> list[dict]:
+    parsed_base = parse.urlsplit(base_url.strip())
+    if parsed_base.scheme not in {"http", "https"} or not parsed_base.netloc:
+        raise ValueError("base_url must be a valid http(s) URL.")
     results: list[dict] = []
     for row in rows:
         payload = json.dumps(
@@ -73,7 +76,7 @@ def _execute(base_url: str, token: str, rows: list[dict], timeout: float) -> lis
             },
         )
         try:
-            with request.urlopen(http_request, timeout=timeout) as response:
+            with request.urlopen(http_request, timeout=timeout) as response:  # noqa: S310 - scheme validated above
                 body = json.loads(response.read().decode("utf-8"))
         except error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]

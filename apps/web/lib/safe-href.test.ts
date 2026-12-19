@@ -8,6 +8,8 @@ import {
   checkExternalHref,
   externalHref,
   internalAppHref,
+  safeExternalHttpsUrl,
+  safeMailtoHref,
   viewerBackHref,
 } from "@/lib/safe-href";
 
@@ -111,5 +113,60 @@ describe("authorityViewerHref", () => {
     expect(viewerBackHref("/app/research?next=https://evil")).toBeNull();
     expect(viewerBackHref("/app/research?q=https://evil.example")).toBeNull();
     expect(viewerBackHref("//evil.example")).toBeNull();
+  });
+});
+
+describe("safeExternalHttpsUrl", () => {
+  it("accepts only absolute https URLs without credentials or control chars on HTTPS origins", () => {
+    const prodOrigin = { protocol: "https:", hostname: "app.caseops.ai" };
+    expect(
+      safeExternalHttpsUrl(
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id=1",
+        prodOrigin,
+      ),
+    ).toBe("https://accounts.google.com/o/oauth2/v2/auth?client_id=1");
+    for (const bad of [
+      "http://accounts.google.com/auth",
+      "http://127.0.0.1:8000/_e2e/calendar-oauth/authorize?state=1",
+      "http://localhost:3000/callback",
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "//evil.example/oauth",
+      "https://user:pass@checkout.example/pay",
+      "https://checkout.example/\nSet-Cookie:a=1",
+      "",
+      null,
+    ]) {
+      expect(safeExternalHttpsUrl(bad, prodOrigin), String(bad)).toBeNull();
+    }
+  });
+
+  it("permits loopback http emulator targets only when the active origin is loopback http", () => {
+    const loopbackOrigin = { protocol: "http:", hostname: "127.0.0.1" };
+    expect(
+      safeExternalHttpsUrl(
+        "http://127.0.0.1:8000/_e2e/calendar-oauth/authorize?state=1",
+        loopbackOrigin,
+      ),
+    ).toBe("http://127.0.0.1:8000/_e2e/calendar-oauth/authorize?state=1");
+    expect(safeExternalHttpsUrl("http://accounts.google.com/auth", loopbackOrigin)).toBeNull();
+    expect(safeExternalHttpsUrl("http://user:pass@127.0.0.1:8000/auth", loopbackOrigin)).toBeNull();
+    expect(safeExternalHttpsUrl("javascript:alert(1)", loopbackOrigin)).toBeNull();
+  });
+});
+
+describe("safeMailtoHref", () => {
+  it("accepts plain emails and blocks header-injection characters", () => {
+    expect(safeMailtoHref("counsel@asterlegal.in")).toBe("mailto:counsel@asterlegal.in");
+    for (const bad of [
+      "counsel@asterlegal.in?bcc=evil@attacker.test&subject=phish",
+      "counsel@asterlegal.in#frag",
+      "counsel@asterlegal.in\r\nBcc:evil@test.com",
+      "not-an-email",
+      "",
+      null,
+    ]) {
+      expect(safeMailtoHref(bad), String(bad)).toBeNull();
+    }
   });
 });

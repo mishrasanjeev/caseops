@@ -88,18 +88,6 @@ _EMBEDDED_REPORTER_YEAR_RE = re.compile(
     r"|(?:\bAIR\s+(?P<year2>(?:19|20)\d{2})\s+(?:SC|[A-Z]{2,5})\s+\d+\b)",
     re.IGNORECASE,
 )
-_PARTY_BOILERPLATE_PHRASE_RE = re.compile(
-    r"(?:(?:\([ \t]{0,4}|\b)(?:petitioner|respondent|appellant|applicant|plaintiff|defendant|"
-    r"complainant|accused|party)s?"
-    r"(?:[ \t]{1,4}no\.?[ \t]{0,3}\d{1,4}"
-    r"(?:[ \t]{0,2}(?:to|&|and|,)[ \t]{0,2}\d{1,4}){0,5})?"
-    r"[ \t]{1,4}in[-\s]{1,3}person[ \t]{0,4}\)?)"
-    r"|(?:(?:\([ \t]{0,4}|\b)party[-\s]{1,3}in[-\s]{1,3}person[ \t]{0,4}\)?)"
-    r"|(?:(?:\([ \t]{0,4}|\b)in[ \t]{1,4}person\b[ \t]{0,4}\)?)"
-    r"|(?:\bthrough[ \t]{1,4}(?:learned[ \t]{1,4})?"
-    r"(?:counsel|advocate|mr\.?|mrs\.?|ms\.?|shri|smt\.?)[^,;()]{0,120})",
-    re.IGNORECASE,
-)
 _BARE_PARTY_ROLE_RE = re.compile(
     r"^\s*(?:\([ \t]{0,3}(?:ori\.?|original)[ \t]+|(?:ori\.?|original)[ \t]+)?"
     r"(?:petitioner|respondent|appellant|applicant|plaintiff|defendant|"
@@ -184,10 +172,10 @@ _INLINE_CAPTION_RE = re.compile(
     r"(?P<left>[A-Z][A-Za-z0-9.&',()/ -]{2,110}?)[ \t]{1,4}"
     r"(?P<sep>v\.|vs\.?|versus|Vs\.?|-Versus-|-Vs\.?-)[ \t]{1,4}"
     r"(?P<right>[A-Z][A-Za-z0-9.&',()/ -]{2,110}?)"
-    r"(?=(?:[ \t]{0,4},[ \t]{0,4}(?:C\.M\.A\.|CMA\.|W\.P\.|CRL\.|SLP|O\.S\.|S\.A\.|SA\.|R\.F\.A\.|"
-    r"Civil[ \t]+Appeal|Criminal[ \t]+Appeal)(?:\s|$)|[ \t]{0,4}\.{2,}|[ \t]{0,4}[;\n]|"
+    r"(?:(?=[ \t]{0,4},[ \t]{0,4}(?:C\.M\.A\.|CMA\.|W\.P\.|CRL\.|SLP|O\.S\.|S\.A\.|SA\.|R\.F\.A\.|"
+    r"Civil[ \t]+Appeal|Criminal[ \t]+Appeal)(?!\S)|[ \t]{0,4}\.{2,}|[ \t]{0,4}[;\n]|"
     r"(?<!\bCo)(?<!\bPvt)(?<!\bLtd)(?<!\bDr)(?<!\bMr)(?<!\bMrs)(?<!\bMs)"
-    r"(?<!\bSmt)(?<!\bSt)(?<!\bNo)(?<!\bOrs)(?<!\bAnr)(?<!\b[A-Z])\.[ \t]{1,4}[A-Z]|$))",
+    r"(?<!\bSmt)(?<!\bSt)(?<!\bNo)(?<!\bOrs)(?<!\bAnr)(?<!\b[A-Z])\.[ \t]{1,4}[A-Z])|$)",
 )
 _INDIC_INLINE_CAPTION_RE = re.compile(
     r"(?P<left>[\u0900-\u097F][\u0900-\u097F0-9A-Za-z.\s'\"()\-–—,/&]{2,95}?)[ \t]{1,4}"
@@ -272,7 +260,7 @@ _PARTY_ADDRESS_OR_META_LINE_RE = re.compile(
     r"(?:Aurangabad|Ahmednagar|Nagpur|Mumbai|Pune|Nashik|Thane|Kolhapur|Latur|"
     r"Solapur|Jalna|Beed|Nanded|Parbhani|Osmanabad)\s*[.,]?\s*$|"
     r"Through\s+|Rep(?:resented)?\.?\s+by\b|Advocate\b|\(BY\s+|"
-    r"\d+[.)]\s*$|[\d\s.\-–—…]+$|PETITIONER|RESPONDENTS?|APPELLANTS?|APPLICANTS?|"
+    r"\d+[.)]\s*$|[\d.\-–—…][\d\s.\-–—…]*$|PETITIONER|RESPONDENTS?|APPELLANTS?|APPLICANTS?|"
     r"OPPOSITE\s+PART(?:Y|IES)|IN\s+THE\s+HIGH\s*COURT|BEFORE\s+THE\s+MADURAI\s+BENCH|"
     r"BENCH\s+AT\b|DATED\b|BEFORE\b|CORAM\b|Present\s*:|निर्णय|आदेश|अपीलार्थी|प्रत्यर्थी(?:गण)?|"
     r"जरिए\s+प्रोपराइटर|……+|\.{3,}|-{3,})",

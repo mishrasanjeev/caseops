@@ -68,13 +68,17 @@ export default function ZeroSeatBusinessIntakePortalPage() {
     const params = new URLSearchParams(window.location.search);
     const workspace = params.get("workspace");
     const tok = params.get("token");
-    if (workspace && !companySlug) {
-      setCompanySlug(workspace);
+    if (workspace) {
+      setCompanySlug((prev) => prev || workspace);
     }
-    if (tok && !intakeToken) {
-      setIntakeToken(tok);
+    if (tok) {
+      setIntakeToken((prev) => prev || tok);
+      params.delete("token");
+      const cleanQuery = params.toString();
+      const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
+      window.history.replaceState(window.history.state, "", cleanUrl);
     }
-  }, [companySlug, intakeToken]);
+  }, []);
 
   const submitMutation = useMutation({
     mutationFn: () =>

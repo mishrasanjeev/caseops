@@ -58,7 +58,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Grounded AI Q&A over matters & files",
         icon: "chatbubbles-outline",
         accent: colors.brand,
-        anyCapability: ["ai:use", "matters:read"],
+        anyCapability: ["ai:generate"],
       },
       {
         key: "research",
@@ -66,7 +66,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Corpus search, 9-signal citator & AI memos",
         icon: "library-outline",
         accent: colors.accent,
-        anyCapability: ["authorities:search", "matters:read"],
+        anyCapability: ["authorities:search"],
       },
       {
         key: "brief-analyzer",
@@ -74,7 +74,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Audit opponent citations, quotes, IPC↔BNS & counters",
         icon: "shield-checkmark-outline",
         accent: colors.danger,
-        anyCapability: ["authorities:search", "matters:read"],
+        anyCapability: ["authorities:search"],
       },
       {
         key: "statutes",
@@ -89,7 +89,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Historical statute redlines & RBI/SEBI/MCA chains",
         icon: "time-outline",
         accent: colors.accent,
-        anyCapability: ["authorities:search", "matters:read"],
+        anyCapability: ["authorities:search"],
       },
       {
         key: "courts",
@@ -104,7 +104,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Judge grant rates, counsel records & tribunals",
         icon: "stats-chart-outline",
         accent: colors.brand,
-        anyCapability: ["authorities:search", "matters:read"],
+        anyCapability: ["authorities:search"],
       },
     ],
   },
@@ -118,7 +118,6 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Due diligence rooms, AI extraction & vault Q&A",
         icon: "folder-open-outline",
         accent: colors.brand,
-        anyCapability: ["matters:read", "documents:read"],
       },
       {
         key: "knowledge",
@@ -126,7 +125,6 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Firm clauses, 26 Indian precedents & market benchmarks",
         icon: "bookmarks-outline",
         accent: colors.accent,
-        anyCapability: ["matters:read", "drafts:read"],
       },
       {
         key: "agentic-workflows",
@@ -142,7 +140,6 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Bilateral client deal rooms, redlines & panel spend",
         icon: "people-outline",
         accent: colors.info,
-        anyCapability: ["matters:read", "matters:write"],
       },
     ],
   },
@@ -156,7 +153,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Directory, contacts, PAN/GSTIN & matters",
         icon: "people-outline",
         accent: colors.info,
-        anyCapability: ["clients:view", "matters:read"],
+        anyCapability: ["clients:view"],
       },
       {
         key: "notices",
@@ -192,7 +189,6 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Empanelled counsel directory & spend log",
         icon: "person-add-outline",
         accent: colors.brand,
-        anyCapability: ["matters:read", "outside_counsel:read"],
       },
     ],
   },

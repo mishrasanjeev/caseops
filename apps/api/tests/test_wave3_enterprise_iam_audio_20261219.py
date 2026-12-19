@@ -91,7 +91,7 @@ def test_enterprise_iam_oidc_and_saml_validation_guards(
     session = _FakeSession()
     now_ts = datetime.now(UTC).timestamp()
 
-    # OIDC: email_verified=False -> 400
+    # OIDC: email_verified=False or omitted -> 400 (fail-closed)
     with pytest.raises(HTTPException, match="email_verified"):
         iam_svc.validate_saml_or_oidc_assertion(
             session,  # type: ignore[arg-type]
@@ -100,13 +100,21 @@ def test_enterprise_iam_oidc_and_saml_validation_guards(
                 oidc_id_token_claims={"email": "a@acme.in", "email_verified": False}
             ),
         )
+    with pytest.raises(HTTPException, match="email_verified"):
+        iam_svc.validate_saml_or_oidc_assertion(
+            session,  # type: ignore[arg-type]
+            context=ctx,  # type: ignore[arg-type]
+            payload=SamlAssertionValidateRequest(oidc_id_token_claims={"email": "a@acme.in"}),
+        )
 
     # OIDC: missing iss -> 400
     with pytest.raises(HTTPException, match="iss claim is required"):
         iam_svc.validate_saml_or_oidc_assertion(
             session,  # type: ignore[arg-type]
             context=ctx,  # type: ignore[arg-type]
-            payload=SamlAssertionValidateRequest(oidc_id_token_claims={"email": "a@acme.in"}),
+            payload=SamlAssertionValidateRequest(
+                oidc_id_token_claims={"email": "a@acme.in", "email_verified": True}
+            ),
         )
 
     # OIDC: issuer mismatch -> 400
@@ -115,7 +123,11 @@ def test_enterprise_iam_oidc_and_saml_validation_guards(
             session,  # type: ignore[arg-type]
             context=ctx,  # type: ignore[arg-type]
             payload=SamlAssertionValidateRequest(
-                oidc_id_token_claims={"email": "a@acme.in", "iss": "https://evil.example"}
+                oidc_id_token_claims={
+                    "email": "a@acme.in",
+                    "email_verified": True,
+                    "iss": "https://evil.example",
+                }
             ),
         )
 
@@ -127,6 +139,7 @@ def test_enterprise_iam_oidc_and_saml_validation_guards(
             payload=SamlAssertionValidateRequest(
                 oidc_id_token_claims={
                     "email": "a@acme.in",
+                    "email_verified": True,
                     "iss": "https://idp.acme.in",
                     "aud": ["wrong-aud"],
                 }
@@ -141,6 +154,7 @@ def test_enterprise_iam_oidc_and_saml_validation_guards(
             payload=SamlAssertionValidateRequest(
                 oidc_id_token_claims={
                     "email": "a@acme.in",
+                    "email_verified": True,
                     "iss": "https://idp.acme.in",
                     "aud": "caseops-client",
                     "exp": now_ts - 60,
@@ -156,6 +170,7 @@ def test_enterprise_iam_oidc_and_saml_validation_guards(
             payload=SamlAssertionValidateRequest(
                 oidc_id_token_claims={
                     "email": "a@acme.in",
+                    "email_verified": True,
                     "iss": "https://idp.acme.in",
                     "aud": "caseops-client",
                     "exp": now_ts + 3600,
@@ -172,6 +187,7 @@ def test_enterprise_iam_oidc_and_saml_validation_guards(
             payload=SamlAssertionValidateRequest(
                 oidc_id_token_claims={
                     "email": "outsider@other.org",
+                    "email_verified": True,
                     "iss": "https://idp.acme.in",
                     "aud": "caseops-client",
                     "exp": now_ts + 3600,
@@ -187,6 +203,7 @@ def test_enterprise_iam_oidc_and_saml_validation_guards(
         payload=SamlAssertionValidateRequest(
             oidc_id_token_claims={
                 "email": "partner@acme.in",
+                "email_verified": True,
                 "iss": "https://idp.acme.in",
                 "aud": ["caseops-client"],
                 "exp": (datetime.now(UTC) + timedelta(minutes=10)).timestamp(),

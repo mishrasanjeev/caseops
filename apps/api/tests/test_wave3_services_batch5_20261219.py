@@ -239,7 +239,9 @@ def test_brief_analysis_reporters_clusters_quotes_and_statutes(
 # ---------------------------------------------------------------------------
 
 
-def test_knowledge_clause_bank_mining_categorization_and_benchmarks() -> None:
+def test_knowledge_clause_bank_mining_categorization_and_benchmarks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # _categorize_mined_block across all 11 categories & all 3 tiers
     cases = [
         (
@@ -333,15 +335,25 @@ def test_knowledge_clause_bank_mining_categorization_and_benchmarks() -> None:
 
     ctx = SimpleNamespace(
         company=SimpleNamespace(id="co-1", name="Acme Legal", timezone="Asia/Kolkata"),
-        membership=SimpleNamespace(id="mem-1"),
+        membership=SimpleNamespace(id="mem-1", role="member"),
     )
 
-    # Invalid docx_base64 -> 422; empty text -> 422
-    with pytest.raises(HTTPException, match="Cannot parse .docx"):
+    # Invalid docx_base64 -> 400; non-DOCX archive -> 422; empty text -> 422
+    monkeypatch.setenv("CASEOPS_ENV", "local")
+    with pytest.raises(HTTPException, match="Invalid base64"):
         knowledge_clause_bank.mine_clauses_from_document(
             SimpleNamespace(),  # type: ignore[arg-type]
             context=ctx,  # type: ignore[arg-type]
             payload=MineClausesRequest(docx_base64="!!!bad-base64!!!", filename="bad.docx"),
+        )
+    with pytest.raises(HTTPException, match="Invalid DOCX zip structure"):
+        knowledge_clause_bank.mine_clauses_from_document(
+            SimpleNamespace(),  # type: ignore[arg-type]
+            context=ctx,  # type: ignore[arg-type]
+            payload=MineClausesRequest(
+                docx_base64=base64.b64encode(b"not-a-zip-docx").decode("ascii"),
+                filename="bad.docx",
+            ),
         )
     with pytest.raises(HTTPException, match="Provide document_text"):
         knowledge_clause_bank.mine_clauses_from_document(

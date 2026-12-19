@@ -225,6 +225,7 @@ export type ZeroSeatBusinessIntakeResponse = {
   conflict_precheck_status:
     | "clear"
     | "potential_match_flagged_for_legal"
+    | "pending_legal_review"
     | "not_applicable";
   conflict_precheck_summary: string;
   seat_consumed: boolean;

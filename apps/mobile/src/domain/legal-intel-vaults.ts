@@ -70,6 +70,7 @@ function asNumMap(v: unknown, max = 50): Record<string, number> {
   if (!row) return {};
   const out: Record<string, number> = {};
   for (const [key, val] of Object.entries(row).slice(0, max)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     if (typeof val === "number" && Number.isFinite(val)) {
       out[key] = val;
     }

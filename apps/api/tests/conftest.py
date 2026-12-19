@@ -78,6 +78,29 @@ def _reset_settings_and_engine_caches_after_test() -> Generator[None]:
     clear_voyage_client_cache()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _prime_frozen_schema_coverage_disposition() -> None:
+    """Prime coverage.py's trace cache for frozen v1 schema helper files.
+
+    Closed Alembic migrations ``20261027_0006`` and ``20261027_0008`` verify
+    and ``exec(compile(source, str(path), "exec"))`` these files under
+    synthetic ``__name__`` values outside ``caseops_api.*``. Under
+    ``pytest-cov --cov=caseops_api`` (``source_pkgs=["caseops_api"]``), if a
+    worker executes those migrations before any in-package function of those
+    modules runs, coverage's CTracer permanently caches
+    ``should_trace_cache[path] = None`` for the worker and drops real coverage
+    from later unit tests. Calling one already-covered pure helper per module
+    at session start records the authentic ``caseops_api.db.*`` disposition
+    before any migration can run.
+    """
+    from sqlalchemy import MetaData
+
+    from caseops_api.db import matter_readthrough_page_schema_v1, task_queue_page_schema_v1
+
+    matter_readthrough_page_schema_v1.define_tables(MetaData())
+    task_queue_page_schema_v1.sqlite_statements()
+
+
 # AQ-005 (2026-04-25): Postgres-backed validation. Tests carrying
 # @pytest.mark.postgres need a live Postgres + pgvector. The
 # `postgres-validation` CI job (.github/workflows/ci.yml) sets

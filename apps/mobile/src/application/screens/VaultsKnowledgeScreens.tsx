@@ -74,11 +74,15 @@ export function VaultsScreen({
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
-  const canWrite =
-    !capabilities ||
-    capabilities.includes("matters:write") ||
-    capabilities.includes("documents:write") ||
-    capabilities.includes("vaults:write");
+  const canWrite = Boolean(
+    capabilities?.some(
+      (cap) =>
+        cap === "contracts:edit" ||
+        cap === "contracts:create" ||
+        cap === "documents:upload" ||
+        cap === "matters:write",
+    ),
+  );
 
   const [query, setQuery] = useState("");
   const [selectedVaultId, setSelectedVaultId] = useState<string | null>(null);
@@ -1052,10 +1056,15 @@ export function KnowledgeScreen({
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
-  const canWrite =
-    !capabilities ||
-    capabilities.includes("matters:write") ||
-    capabilities.includes("drafts:write");
+  const canWrite = Boolean(
+    capabilities?.some(
+      (cap) =>
+        cap === "contracts:edit" ||
+        cap === "drafts:create" ||
+        cap === "drafts:edit" ||
+        cap === "matters:write",
+    ),
+  );
 
   const [tab, setTab] = useState<"clauses" | "precedents" | "benchmarks">(
     "clauses",

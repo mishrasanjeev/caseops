@@ -216,12 +216,16 @@ def _extract_pdf_text(path: Path) -> str:
 
 
 def _run_tesseract(command: str, path: Path) -> str:
-    completed = subprocess.run(
-        [command, str(path), "stdout"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        completed = subprocess.run(
+            [command, str(path), "stdout"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Tesseract OCR timed out.") from exc
     if completed.returncode != 0:
         message = completed.stderr.strip() or completed.stdout.strip() or "Tesseract OCR failed."
         raise RuntimeError(message)

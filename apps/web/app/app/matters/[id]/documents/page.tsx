@@ -90,6 +90,7 @@ import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
 import { nameWithExtension, saveBlob } from "@/lib/download";
 import { validCalendarDateError } from "@/lib/field-validation";
+import { safeExternalHttpsUrl } from "@/lib/safe-href";
 import {
   isRenditionActive,
   isRenditionEligible,
@@ -804,8 +805,9 @@ export default function MatterDocumentsPage() {
   const startGoogleDriveMutation = useMutation({
     mutationFn: startGoogleDriveConnection,
     onSuccess: (result) => {
-      if (result.auth_url) {
-        window.location.assign(result.auth_url);
+      const safeUrl = safeExternalHttpsUrl(result.auth_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
         return;
       }
       setGoogleDriveMessage(

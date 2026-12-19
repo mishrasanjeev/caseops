@@ -319,7 +319,9 @@ def main() -> None:
             }
         )
     web_path = EVIDENCE / f"{args.web_run}.xml"
-    web_cases = ET.parse(web_path).findall(".//testcase")
+    web_xml = web_path.read_bytes()
+    assert b"<!DOCTYPE" not in web_xml.upper() and b"<!ENTITY" not in web_xml.upper()
+    web_cases = ET.fromstring(web_xml).findall(".//testcase")
     assert web_cases and all(
         case.find("failure") is None
         and case.find("error") is None
