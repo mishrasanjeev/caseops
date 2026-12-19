@@ -68,7 +68,19 @@ export function PatentFamilyIndex() {
       event.preventDefault(); setQuery(search.trim()); setCursor(undefined);
     }}>
       <div className="min-w-0 flex-1 basis-48"><Label htmlFor="patent-search">Family title</Label>
-        <Input id="patent-search" value={search} maxLength={200} onChange={(event) => setSearch(event.target.value)} /></div>
+        <Input
+          id="patent-search"
+          value={search}
+          maxLength={200}
+          onChange={(event) => {
+            const next = event.target.value;
+            setSearch(next);
+            if (!next.trim() && query) {
+              setQuery("");
+              setCursor(undefined);
+            }
+          }}
+        /></div>
       <IconButton label="Search patent families" type="submit" variant="secondary"><Search size={16} /></IconButton>
       <div className="min-w-0 basis-40"><Label htmlFor="patent-lifecycle-filter">Lifecycle</Label>
         <select id="patent-lifecycle-filter" className={selectClass} value={statusScope} onChange={(event) => {

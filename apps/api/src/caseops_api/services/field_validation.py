@@ -354,6 +354,38 @@ def validate_sac_hsn(value: str | None) -> str | None:
     return cleaned
 
 
+_EMPLOYEE_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-_./ ]{0,79}$")
+_REPEATED_CODE_PUNCT_RE = re.compile(r"[\-_./]{3,}")
+
+
+def validate_employee_code(
+    value: str | None,
+    *,
+    field_label: str = "Employee code",
+) -> str | None:
+    """Validate optional employee identifier (alphanumeric with - _ . / separators)."""
+
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if _CONTROL_CHAR_RE.search(cleaned):
+        raise ValueError(f"{field_label} contains unsupported control characters.")
+    if len(cleaned) > 80:
+        raise ValueError(f"{field_label} must be at most 80 characters.")
+    if (
+        not _EMPLOYEE_CODE_RE.match(cleaned)
+        or not any(ch.isalnum() for ch in cleaned)
+        or _REPEATED_CODE_PUNCT_RE.search(cleaned)
+    ):
+        raise ValueError(
+            f"{field_label} must start with a letter or digit and use only letters, digits, "
+            "spaces, hyphens, underscores, dots, or slashes."
+        )
+    return cleaned
+
+
 def validate_team_name(value: str) -> str:
     """Team name: >=2 chars, contains at least one letter, not digits/symbols/spaces only."""
 

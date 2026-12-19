@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { RecordSelect } from "@/components/ui/RecordSelect";
-import { isApiErrorShape } from "@/lib/api/config";
+import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
 import {
   fetchIpDocket,
   fetchIpDockets,
@@ -79,9 +79,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 type DocketPages = UseInfiniteQueryResult<InfiniteData<IpDocketListPage, unknown>, Error>;
 
 function errorText(error: unknown): string {
-  if (isApiErrorShape(error) && error.detail.trim()) return error.detail;
-  if (error instanceof Error && error.message.trim()) return error.message;
-  return "Request failed.";
+  return apiErrorMessage(error, "Request failed.");
 }
 
 function isHidden(error: unknown): boolean {

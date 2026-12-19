@@ -1884,6 +1884,166 @@ class TenantDataDispositionCheckpoint(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class EnterpriseIamPolicy(Base):
+    __tablename__ = "enterprise_iam_policies"
+    __table_args__ = (
+        UniqueConstraint("company_id", name="uq_enterprise_iam_policies_company"),
+        ForeignKeyConstraint(
+            ["updated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_enterprise_iam_updater_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_enterprise_iam_updater_company",
+            "updated_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    updated_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    sso_protocol: Mapped[str] = mapped_column(String(24), nullable=False, default="disabled")
+    idp_provider: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    idp_entity_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    idp_sso_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    idp_x509_cert_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oidc_issuer_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    oidc_client_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    verified_domains_json: Mapped[list[str]] = mapped_column(jsonb_type(), nullable=False)
+    enforce_sso_only: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    scim_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    scim_token_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    scim_last_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    cmek_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    cmek_kms_key_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    data_residency_region: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="asia-south1",
+    )
+    dlp_policy_json: Mapped[dict[str, Any]] = mapped_column(jsonb_type(), nullable=False)
+    ip_allowlist_cidrs_json: Mapped[list[str]] = mapped_column(jsonb_type(), nullable=False)
+    siem_config_json: Mapped[dict[str, Any]] = mapped_column(jsonb_type(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class DpdpComplianceJob(Base):
+    __tablename__ = "dpdp_compliance_jobs"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_dpdp_compliance_jobs_id_company"),
+        ForeignKeyConstraint(
+            ["requested_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_dpdp_jobs_requester_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["approved_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_dpdp_jobs_approver_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_dpdp_compliance_jobs_company_status", "company_id", "status"),
+        Index(
+            "ix_fk_dpdp_jobs_requester_company",
+            "requested_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_dpdp_jobs_approver_company",
+            "approved_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    requested_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    approved_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    job_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    data_principal_identifier: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="pending_approval",
+    )
+    legal_hold_checked: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    blocking_hold_ids_json: Mapped[list[str] | None] = mapped_column(
+        jsonb_type(),
+        nullable=True,
+    )
+    manifest_json: Mapped[dict[str, Any]] = mapped_column(jsonb_type(), nullable=False)
+    receipt_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
 __all__ = [
     "AccessReviewCampaign",
     "AccessReviewDecision",
@@ -1894,9 +2054,11 @@ __all__ = [
     "CustomRole",
     "DataRetentionPolicy",
     "DataRetentionPolicyVersion",
+    "DpdpComplianceJob",
     "EmployeeBulkImportJob",
     "EmployeeBulkImportRow",
     "EmployeeProfile",
+    "EnterpriseIamPolicy",
     "LegalHold",
     "LegalHoldItem",
     "LegalHoldReleaseRequest",

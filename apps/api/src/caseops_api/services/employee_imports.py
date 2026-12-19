@@ -318,6 +318,25 @@ def _parse_csv(content: bytes) -> list[ParsedImportRow]:
     return rows
 
 
+def _normalize_numeric_xlsx_value(raw: str) -> str:
+    """Convert whole-number Excel strings (e.g. '9876543210.0') to plain digits."""
+    cleaned = _clean_cell(raw)
+    if not cleaned:
+        return ""
+    if re.fullmatch(r"\d+\.0+", cleaned):
+        return cleaned.split(".", 1)[0]
+    if re.fullmatch(r"\d+(?:\.\d+)?[eE]\+?\d+", cleaned):
+        try:
+            from decimal import Decimal
+
+            dec = Decimal(cleaned)
+            if dec == dec.to_integral_value():
+                return format(dec.to_integral_value(), "f")
+        except Exception:
+            return cleaned
+    return cleaned
+
+
 def _cell_text(
     cell: ElementTree.Element,
     *,
@@ -337,6 +356,8 @@ def _cell_text(
             return _clean_cell(shared_strings[int(value.text)]), has_formula
         except (IndexError, ValueError):
             return "", has_formula
+    if cell_type in (None, "", "n"):
+        return _normalize_numeric_xlsx_value(value.text), has_formula
     return _clean_cell(value.text), has_formula
 
 
@@ -346,6 +367,40 @@ def _xlsx_cell_col(ref: str) -> int:
     for char in letters:
         index = index * 26 + ord(char) - 64
     return max(index - 1, 0)
+
+
+def _resolve_first_xlsx_sheet_path(
+    archive: zipfile.ZipFile,
+    *,
+    namespace: dict[str, str],
+) -> str:
+    names = set(archive.namelist())
+    if "xl/workbook.xml" in names and "xl/_rels/workbook.xml.rels" in names:
+        try:
+            wb_root = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+            rels_root = ElementTree.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+            rel_targets = {
+                rel.attrib.get("Id", ""): rel.attrib.get("Target", "")
+                for rel in rels_root
+            }
+            first_sheet = wb_root.find(".//m:sheet", namespace)
+            if first_sheet is not None:
+                rel_id = first_sheet.attrib.get(
+                    "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id",
+                    "",
+                )
+                target = rel_targets.get(rel_id, "").lstrip("/")
+                if target:
+                    candidate = target if target.startswith("xl/") else f"xl/{target}"
+                    if candidate in names:
+                        return candidate
+        except (ElementTree.ParseError, DefusedXmlException):
+            raise
+        except KeyError:
+            # Optional workbook metadata entries may be omitted in minimal XLSX
+            # archives; fall back to the default first worksheet path below.
+            return "xl/worksheets/sheet1.xml"
+    return "xl/worksheets/sheet1.xml"
 
 
 def _parse_xlsx(content: bytes) -> list[ParsedImportRow]:
@@ -359,7 +414,8 @@ def _parse_xlsx(content: bytes) -> list[ParsedImportRow]:
                     shared_strings.append(
                         "".join(node.text or "" for node in item.findall(".//m:t", namespace))
                     )
-            sheet_root = ElementTree.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+            sheet_path = _resolve_first_xlsx_sheet_path(archive, namespace=namespace)
+            sheet_root = ElementTree.fromstring(archive.read(sheet_path))
     except (KeyError, zipfile.BadZipFile, ElementTree.ParseError, DefusedXmlException) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -602,10 +658,32 @@ def _validate_rows(
                 }
             )
         except ValidationError as exc:
+            field_labels = {
+                "full_name": "Name",
+                "email": "Email",
+                "role": "Role",
+                "mobile": "Mobile",
+                "designation": "Designation",
+                "department": "Department",
+                "employee_code": "EmployeeCode",
+                "manager_membership_id": "ManagerEmail",
+            }
             for item in exc.errors():
-                loc = ".".join(str(part) for part in item.get("loc", ()))
+                loc_parts = [str(part) for part in item.get("loc", ())]
+                loc_key = loc_parts[0] if loc_parts else ""
+                # Avoid redundant Pydantic type/literal errors when we already emitted
+                # explicit required/allowed-role errors above.
+                if loc_key == "full_name" and not full_name:
+                    continue
+                if loc_key == "email" and not email:
+                    continue
+                if loc_key == "role" and (not role or role not in ROLE_VALUES):
+                    continue
+                label = field_labels.get(loc_key, ".".join(loc_parts))
                 message = str(item.get("msg", "Invalid value."))
-                errors.append(f"{loc}: {message}" if loc else message)
+                if message.startswith("Value error, "):
+                    message = message[len("Value error, ") :]
+                errors.append(f"{label}: {message}" if label else message)
         validated.append(
             ValidatedImportRow(
                 row_number=parsed.row_number,

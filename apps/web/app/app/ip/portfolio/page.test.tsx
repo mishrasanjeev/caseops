@@ -557,4 +557,30 @@ describe("IpPortfolioPage", () => {
       ),
     );
   });
+
+  it("BUG-06: clearing Trademark Portfolio search immediately resets query to null and refreshes full listing", async () => {
+    const user = userEvent.setup();
+    render(withClient(<IpPortfolioPage />));
+    await screen.findAllByText("Aster Device");
+
+    const searchInput = screen.getByLabelText("Search marks and registry numbers");
+    await user.type(searchInput, "GREENLEAF ORGANICS");
+    await user.click(screen.getByRole("button", { name: "Search portfolio" }));
+
+    await waitFor(() =>
+      expect(fetchPortfolioMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ query: "GREENLEAF ORGANICS" }),
+        expect.anything(),
+      ),
+    );
+
+    // Clearing the input must immediately re-fetch with query: null without requiring re-submit.
+    await user.clear(searchInput);
+    await waitFor(() =>
+      expect(fetchPortfolioMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ query: null }),
+        expect.anything(),
+      ),
+    );
+  });
 });

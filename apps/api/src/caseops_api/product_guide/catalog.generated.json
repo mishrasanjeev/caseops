@@ -874,6 +874,65 @@
       "required_capabilities": []
     },
     {
+      "id": "vaults",
+      "label": "Vaults",
+      "href": "/app/vaults",
+      "icon": "Database",
+      "group": "more",
+      "summary": "Open bulk diligence vaults, review matrices, and grounded vault Q&A.",
+      "keywords": [
+        "diligence",
+        "data room",
+        "review table",
+        "extraction matrix"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "firm-knowledge",
+      "label": "Knowledge & Clauses",
+      "href": "/app/knowledge",
+      "icon": "LibraryBig",
+      "group": "more",
+      "summary": "Browse the firm clause bank, corporate precedents, market standards, and OOXML redliner.",
+      "keywords": [
+        "clause bank",
+        "precedents",
+        "market standards",
+        "ooxml redline"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "agentic-workflows",
+      "label": "Workflows",
+      "href": "/app/workflows",
+      "icon": "Sparkles",
+      "group": "more",
+      "summary": "Run multi-step legal workflow agents, build custom DAGs, and inspect hearing transcripts.",
+      "keywords": [
+        "workflow builder",
+        "agentic workflow",
+        "deposition transcript"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "shared-spaces",
+      "label": "Shared spaces",
+      "href": "/app/shared-spaces",
+      "icon": "Users",
+      "group": "more",
+      "summary": "Collaborate with clients and outside counsel in shared deal and litigation rooms.",
+      "keywords": [
+        "client room",
+        "gc panel",
+        "shared vault",
+        "client collaboration"
+      ],
+      "required_capabilities": []
+    },
+    {
       "id": "outside-counsel",
       "label": "Outside Counsel",
       "href": "/app/outside-counsel",
@@ -992,6 +1051,21 @@
       "required_capabilities": []
     },
     {
+      "id": "litigation-analytics",
+      "label": "Litigation analytics",
+      "href": "/app/courts/litigation-analytics",
+      "icon": "FileChartColumn",
+      "group": "more",
+      "summary": "Inspect judge doctrinal context, counsel profiles, motion grant rates, and tribunals.",
+      "keywords": [
+        "lex machina",
+        "counsel analytics",
+        "motion outcomes",
+        "tribunals"
+      ],
+      "required_capabilities": []
+    },
+    {
       "id": "statutes",
       "label": "Statutes",
       "href": "/app/statutes",
@@ -1002,6 +1076,21 @@
         "bareacts",
         "law text",
         "provision"
+      ],
+      "required_capabilities": []
+    },
+    {
+      "id": "statutes-point-in-time",
+      "label": "Point-in-time & circulars",
+      "href": "/app/statutes/point-in-time",
+      "icon": "History",
+      "group": "more",
+      "summary": "Compare historical statute amendments and search RBI, SEBI, MCA, GST, and IBBI circulars.",
+      "keywords": [
+        "amendment redline",
+        "historical statute",
+        "rbi circular",
+        "sebi circular"
       ],
       "required_capabilities": []
     },
@@ -1108,6 +1197,43 @@
         "outlook",
         "office 365",
         "microsoft"
+      ],
+      "required_capabilities": [
+        "workspace:admin"
+      ]
+    },
+    {
+      "id": "enterprise-connectors",
+      "label": "DMS & Word Add-in",
+      "href": "/app/admin/enterprise-connectors",
+      "icon": "PlugZap",
+      "group": "admin",
+      "summary": "Configure iManage, NetDocuments, SharePoint, eSign, and the Word & Outlook Add-in.",
+      "keywords": [
+        "imanage",
+        "netdocuments",
+        "word addin",
+        "docusign",
+        "aadhaar esign"
+      ],
+      "required_capabilities": [
+        "workspace:admin"
+      ]
+    },
+    {
+      "id": "enterprise-security",
+      "label": "Enterprise IAM & DPDP",
+      "href": "/app/admin/enterprise-security",
+      "icon": "ShieldCheck",
+      "group": "admin",
+      "summary": "Manage SAML/OIDC SSO, SCIM 2.0, owner-proof ethical walls, CMEK, DLP, DPDP, and LegalBench.",
+      "keywords": [
+        "saml sso",
+        "scim",
+        "cmek",
+        "dlp",
+        "dpdp erasure",
+        "legalbench"
       ],
       "required_capabilities": [
         "workspace:admin"

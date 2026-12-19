@@ -1063,3 +1063,177 @@ def test_ingest_missing_hcs_job_prioritizes_missing_courts_and_stops_on_budget_o
     assert res["total_failed_files"] == 1
 
 
+def test_gemini_4_neon_reserves_hard_cap_and_falls_back_to_openai_when_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    import asyncio
+
+    from google import genai
+    from google.auth.credentials import AnonymousCredentials
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import NullPool
+
+    from caseops_api.core.automated_test_context import (
+        reset_automated_test_request,
+        set_automated_test_request,
+    )
+    from caseops_api.db.ai_spend_models import AiGeminiSpendAdmission, AiGeminiSpendMonth
+    from caseops_api.db.session import CaseOpsSession
+    from caseops_api.services import gemini_spend_cap, llm
+    from caseops_api.services.ai_money_budget import AiMoneyBudgetError
+
+    ledger = create_engine(
+        "sqlite+pysqlite:///" + str(tmp_path / "gemini4-cap.sqlite"), poolclass=NullPool
+    )
+    AiGeminiSpendMonth.__table__.create(ledger)
+    AiGeminiSpendAdmission.__table__.create(ledger)
+    ledger_factory = sessionmaker(bind=ledger, class_=CaseOpsSession, expire_on_commit=False)
+    monkeypatch.setattr(gemini_spend_cap, "get_session_factory", lambda: ledger_factory)
+
+    gemini_requests: list[httpx.Request] = []
+    openai_calls: list[dict[str, object]] = []
+    clients: list[object] = []
+
+    def _transport(request: httpx.Request) -> httpx.Response:
+        gemini_requests.append(request)
+        text = '{"body":"Draft text","citations":[],"summary":"ok"}'
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "role": "model",
+                            "parts": [{"text": text}],
+                        },
+                        "finishReason": "STOP",
+                    }
+                ],
+                "usageMetadata": {
+                    "promptTokenCount": 20,
+                    "candidatesTokenCount": 15,
+                    "thoughtsTokenCount": 10,
+                },
+            },
+        )
+
+    mock_transport = httpx.MockTransport(_transport)
+    http_client = httpx.Client(transport=mock_transport, trust_env=False)
+    async_http = httpx.AsyncClient(transport=mock_transport, trust_env=False)
+    real_client = genai.Client
+
+    def _client_factory(**kwargs):
+        options = dict(kwargs.pop("http_options", {}))
+        options.update(
+            base_url="https://caseops-gemini4-cap.invalid",
+            httpx_client=http_client,
+            httpx_async_client=async_http,
+        )
+        kwargs.setdefault("vertexai", False)
+        if kwargs["vertexai"]:
+            creds = AnonymousCredentials()
+            creds.token = "offline-token"
+            kwargs["credentials"] = creds
+        c = real_client(**kwargs, http_options=options)
+        clients.append(c)
+        return c
+
+    class _StubOpenAI:
+        name = "openai"
+
+        def __init__(self, **kwargs):
+            self.model = str(kwargs["model"])
+            self.timeout_seconds = float(kwargs.get("timeout_seconds", 60.0))
+            self._budget_retry_count = int(kwargs.get("max_retries", 0))
+
+        def generate(self, messages, **kwargs):
+            openai_calls.append({"model": self.model, "count": len(messages)})
+            return LLMCompletion(
+                text='{"body":"Fallback OpenAI draft","citations":[],"summary":"ok"}',
+                provider="openai",
+                model=self.model,
+                prompt_tokens=12,
+                completion_tokens=18,
+                latency_ms=5,
+            )
+
+    monkeypatch.setattr(genai, "Client", _client_factory)
+    monkeypatch.setattr(llm, "OpenAIProvider", _StubOpenAI)
+    monkeypatch.setenv("CASEOPS_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("CASEOPS_LLM_API_KEY", "sk-openai-prepaid")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL", "gpt-5.1")
+    monkeypatch.setenv("CASEOPS_LLM_PROVIDER_DRAFTING", "gemini")
+    monkeypatch.setenv("CASEOPS_LLM_MODEL_DRAFTING", "gemini-4-neon")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_PROJECT", "perfect-period-305406")
+    monkeypatch.setenv("CASEOPS_LLM_GEMINI_LOCATION", "global")
+    monkeypatch.setenv("CASEOPS_LLM_REASONING_EFFORT_DRAFTING", "high")
+    monkeypatch.delenv("CASEOPS_LLM_GEMINI_API_KEY", raising=False)
+    get_settings.cache_clear()
+
+    token = set_automated_test_request(None)
+    try:
+        # 1. Under the INR 10,000/month cap, gemini-4-neon reserves before transport and answers.
+        drafter = build_provider(purpose=PURPOSE_DRAFTING)
+        assert isinstance(drafter, AvailabilityFallbackProvider)
+        comp = drafter.generate(
+            [LLMMessage(role="user", content="Draft a bail petition.")], max_tokens=2048
+        )
+        assert (comp.provider, comp.model) == ("gemini", "gemini-4-neon")
+        assert len(gemini_requests) == 1
+        assert len(openai_calls) == 0
+        with ledger_factory() as session:
+            admissions = session.scalars(select(AiGeminiSpendAdmission)).all()
+            assert len(admissions) == 1
+            assert admissions[0].model == "gemini-4-neon"
+            assert admissions[0].upper_bound_minor > 0
+
+        # 2. Exhaust INR 10,000 monthly Gemini ledger -> zero Gemini HTTP, auto OpenAI fallback.
+        with ledger_factory() as session:
+            month_row = session.scalars(select(AiGeminiSpendMonth)).one()
+            month_row.admitted_minor = gemini_spend_cap.MONTHLY_CAP_MINOR
+            session.commit()
+
+        drafter_capped = build_provider(purpose=PURPOSE_DRAFTING)
+        fallback_comp = drafter_capped.generate(
+            [LLMMessage(role="user", content="Draft a writ petition.")], max_tokens=2048
+        )
+        assert (fallback_comp.provider, fallback_comp.model) == ("openai", "gpt-5.1")
+        assert (drafter_capped.name, drafter_capped.model) == ("openai", "gpt-5.1")
+        assert len(gemini_requests) == 1  # No Gemini network call was sent after cap hit!
+        assert len(openai_calls) == 1
+
+        # 3. Tenant policy disallowing OpenAI fallback must not be bypassed on Gemini cap hit.
+        policy_token = llm._fallback_policy_permits.set(False)
+        try:
+            drafter_policy_blocked = build_provider(purpose=PURPOSE_DRAFTING)
+            with pytest.raises(gemini_spend_cap.GeminiAllowanceError, match="allowance is used up"):
+                drafter_policy_blocked.generate(
+                    [LLMMessage(role="user", content="Draft a reply.")], max_tokens=2048
+                )
+        finally:
+            llm._fallback_policy_permits.reset(policy_token)
+        assert len(openai_calls) == 1
+
+        # 4. Non-allowance AiMoneyBudgetError (ledger unavailable) fails closed without fallback.
+        def _broken_factory():
+            raise AiMoneyBudgetError("Gemini spending controls are unavailable.")
+
+        monkeypatch.setattr(gemini_spend_cap, "get_session_factory", _broken_factory)
+        drafter_ledger_err = build_provider(purpose=PURPOSE_DRAFTING)
+        with pytest.raises(AiMoneyBudgetError, match="unavailable"):
+            drafter_ledger_err.generate(
+                [LLMMessage(role="user", content="Draft notice.")], max_tokens=2048
+            )
+        assert len(openai_calls) == 1
+    finally:
+        reset_automated_test_request(token)
+        get_settings.cache_clear()
+        for c in clients:
+            c.close()
+        http_client.close()
+        asyncio.run(async_http.aclose())
+        ledger.dispose()
+
+

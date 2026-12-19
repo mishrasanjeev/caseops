@@ -6491,6 +6491,196 @@ class UserMatterRecentView(Base):
     )
 
 
+class SharedClientSpace(Base):
+    __tablename__ = "shared_client_spaces"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_shared_client_spaces_id_company"),
+        UniqueConstraint(
+            "company_id",
+            "space_slug",
+            name="uq_shared_client_spaces_company_slug",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_shared_spaces_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["vault_id", "company_id"],
+            ["vaults.id", "vaults.company_id"],
+            name="fk_shared_spaces_vault_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["client_id", "company_id"],
+            ["clients.id", "clients.company_id"],
+            name="fk_shared_spaces_client_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_shared_spaces_creator_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_fk_shared_spaces_matter_company", "matter_id", "company_id"),
+        Index("ix_fk_shared_spaces_vault_company", "vault_id", "company_id"),
+        Index("ix_fk_shared_spaces_client_company", "client_id", "company_id"),
+        Index(
+            "ix_fk_shared_spaces_creator_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    vault_id: Mapped[str | None] = mapped_column(
+        ForeignKey("vaults.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    client_id: Mapped[str | None] = mapped_column(
+        ForeignKey("clients.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    space_slug: Mapped[str] = mapped_column(String(96), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    allow_client_uploads: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    allow_shared_ai_qa: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    require_portal_mfa: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    shared_items_json: Mapped[dict[str, Any]] = mapped_column(jsonb_type(), nullable=False)
+    participants_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        jsonb_type(),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class EthicalWallCustodianPolicy(Base):
+    __tablename__ = "ethical_wall_custodian_policies"
+    __table_args__ = (
+        UniqueConstraint("ethical_wall_id", name="uq_ethical_wall_custodian_wall"),
+        ForeignKeyConstraint(
+            ["primary_custodian_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_wall_custodian_primary_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["secondary_custodian_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_wall_custodian_secondary_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_ethical_wall_custodian_company", "company_id", "approval_status"),
+        Index(
+            "ix_fk_wall_custodian_primary_company",
+            "primary_custodian_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_wall_custodian_secondary_company",
+            "secondary_custodian_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    ethical_wall_id: Mapped[str] = mapped_column(
+        ForeignKey("ethical_walls.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    primary_custodian_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    secondary_custodian_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    enforce_on_owners: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    approval_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="pending_second_custodian",
+    )
+    second_approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
 __all__ = [
     "AffidavitIntelligenceRun",
     "AffidavitQuestion",
@@ -6502,6 +6692,7 @@ __all__ = [
     "Court",
     "DocumentProcessingJob",
     "EthicalWall",
+    "EthicalWallCustodianPolicy",
     "ForumCatalogAlias",
     "ForumCatalogEntry",
     "HearingPack",
@@ -6563,6 +6754,7 @@ __all__ = [
     "PortalPublication",
     "PortalPublicationTarget",
     "PortalUser",
+    "SharedClientSpace",
     "TrackedCase",
     "TrackedCaseBackfillCursor",
     "TrackedCaseBookmark",

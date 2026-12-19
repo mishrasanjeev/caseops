@@ -95,6 +95,12 @@ import { useCapability, useRole } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 import { saveBlob } from "@/lib/download";
+import {
+  emailError,
+  employeeCodeError,
+  personOrOrgNameError,
+  phoneError,
+} from "@/lib/field-validation";
 
 const ROLE_OPTIONS: Array<{ value: AssignableEmployeeRole; label: string }> = [
   { value: "admin", label: "Admin" },
@@ -1086,6 +1092,8 @@ function BulkEmployeeImportDialog() {
                         <th className="px-3 py-2">Email</th>
                         <th className="px-3 py-2">Role</th>
                         <th className="px-3 py-2">Department</th>
+                        <th className="px-3 py-2">Designation</th>
+                        <th className="px-3 py-2">Mobile</th>
                         <th className="px-3 py-2">Errors</th>
                       </tr>
                     </thead>
@@ -1190,19 +1198,48 @@ function ImportMetric({
   );
 }
 
+function rawCellValue(
+  raw: Record<string, unknown> | undefined,
+  ...keys: string[]
+): unknown {
+  if (!raw) return undefined;
+  for (const key of keys) {
+    const val = raw[key];
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      return val;
+    }
+  }
+  return undefined;
+}
+
 function ImportRow({ row }: { row: EmployeeImportRowPreview }) {
   const hasErrors = row.errors.length > 0;
   return (
-    <tr className={hasErrors ? "bg-[var(--color-danger-500)]/[0.04]" : undefined}>
+    <tr
+      data-testid={`employee-import-row-${row.row_number}`}
+      className={hasErrors ? "bg-[var(--color-danger-500)]/[0.04]" : undefined}
+    >
       <td className="px-3 py-2 align-top font-mono text-xs">{row.row_number}</td>
-      <td className="px-3 py-2 align-top">{textCell(row.normalized.full_name)}</td>
-      <td className="px-3 py-2 align-top">{textCell(row.normalized.email)}</td>
+      <td className="px-3 py-2 align-top">
+        {textCell(row.normalized.full_name ?? rawCellValue(row.raw, "Name", "Full Name", "full_name"))}
+      </td>
+      <td className="px-3 py-2 align-top">
+        {textCell(row.normalized.email ?? rawCellValue(row.raw, "Email", "email"))}
+      </td>
       <td className="px-3 py-2 align-top">
         <Badge tone={hasErrors ? "neutral" : "brand"}>
-          {textCell(row.normalized.role)}
+          {textCell(row.normalized.role ?? rawCellValue(row.raw, "Role", "role"))}
         </Badge>
       </td>
-      <td className="px-3 py-2 align-top">{textCell(row.normalized.department)}</td>
+      <td className="px-3 py-2 align-top">
+        {textCell(row.normalized.department ?? rawCellValue(row.raw, "Department", "department"))}
+      </td>
+      <td className="px-3 py-2 align-top">
+        {textCell(row.normalized.designation ?? rawCellValue(row.raw, "Designation", "designation"))}
+      </td>
+      <td className="px-3 py-2 align-top">
+        {textCell(row.normalized.mobile ?? rawCellValue(row.raw, "Mobile", "Phone", "mobile"))}
+      </td>
       <td className="px-3 py-2 align-top">
         {hasErrors ? (
           <div className="flex flex-col gap-1 text-xs text-[var(--color-danger-500)]">
@@ -1224,6 +1261,42 @@ function ImportRow({ row }: { row: EmployeeImportRowPreview }) {
   );
 }
 
+function validateEmployeeFormFields(values: {
+  fullName: string;
+  email?: string;
+  requireEmail: boolean;
+  department: string;
+  designation: string;
+  mobile: string;
+  employeeCode: string;
+}) {
+  return {
+    fullName: personOrOrgNameError(values.fullName, "Employee name", {
+      required: true,
+      minLength: 2,
+      maxLength: 255,
+      minLetters: 2,
+    }),
+    email: values.requireEmail
+      ? emailError(values.email, "Email", true)
+      : null,
+    department: personOrOrgNameError(values.department, "Department", {
+      required: false,
+      minLength: 2,
+      maxLength: 160,
+      minLetters: 2,
+    }),
+    designation: personOrOrgNameError(values.designation, "Designation", {
+      required: false,
+      minLength: 2,
+      maxLength: 160,
+      minLetters: 2,
+    }),
+    mobile: phoneError(values.mobile, "Mobile", false),
+    employeeCode: employeeCodeError(values.employeeCode, "Employee code"),
+  };
+}
+
 function NewEmployeeDialog() {
   const [open, setOpen] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -1235,7 +1308,27 @@ function NewEmployeeDialog() {
   const [employeeCode, setEmployeeCode] = useState("");
   const [managerMembershipId, setManagerMembershipId] = useState("");
   const [joinedOn, setJoinedOn] = useState("");
+  const [submitted, setSubmitted] = useState(false);
   const queryClient = useQueryClient();
+
+  const fieldErrors = validateEmployeeFormFields({
+    fullName,
+    email,
+    requireEmail: true,
+    department,
+    designation,
+    mobile,
+    employeeCode,
+  });
+  const visibleErrors = {
+    fullName: submitted || fullName.trim().length > 0 ? fieldErrors.fullName : null,
+    email: submitted || email.trim().length > 0 ? fieldErrors.email : null,
+    department: submitted || department.trim().length > 0 ? fieldErrors.department : null,
+    designation: submitted || designation.trim().length > 0 ? fieldErrors.designation : null,
+    mobile: submitted || mobile.trim().length > 0 ? fieldErrors.mobile : null,
+    employeeCode: submitted || employeeCode.trim().length > 0 ? fieldErrors.employeeCode : null,
+  };
+  const hasAnyError = Object.values(fieldErrors).some(Boolean);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -1266,19 +1359,21 @@ function NewEmployeeDialog() {
       setEmployeeCode("");
       setManagerMembershipId("");
       setJoinedOn("");
+      setSubmitted(false);
       setOpen(false);
     },
     onError: (err) =>
       toast.error(apiErrorMessage(err, "Could not create employee.")),
   });
 
-  const ready =
-    fullName.trim().length >= 2 &&
-    email.includes("@") &&
-    !mutation.isPending;
-
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSubmitted(false);
+      }}
+    >
       <DialogTrigger asChild>
         <Button size="sm" data-testid="new-employee-trigger">
           <Plus className="h-4 w-4" aria-hidden /> Add employee
@@ -1292,21 +1387,37 @@ function NewEmployeeDialog() {
           </DialogDescription>
         </DialogHeader>
         <form
+          noValidate
           className="grid gap-4 md:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!ready) {
-              toast.error("Name and a valid email are required.");
+            setSubmitted(true);
+            if (hasAnyError) {
+              const firstError = Object.values(fieldErrors).find(Boolean);
+              toast.error(firstError || "Please fix the highlighted employee fields.");
               return;
             }
             mutation.mutate();
           }}
         >
-          <Field label="Full name" id="employee-name">
-            <Input id="employee-name" value={fullName} onChange={(event) => setFullName(event.target.value)} data-testid="employee-name" />
+          <Field label="Full name" id="employee-name" error={visibleErrors.fullName} errorTestId="employee-name-error">
+            <Input
+              id="employee-name"
+              value={fullName}
+              onChange={(event) => setFullName(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.fullName)}
+              data-testid="employee-name"
+            />
           </Field>
-          <Field label="Email" id="employee-email">
-            <Input id="employee-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} data-testid="employee-email" />
+          <Field label="Email" id="employee-email" error={visibleErrors.email} errorTestId="employee-email-error">
+            <Input
+              id="employee-email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.email)}
+              data-testid="employee-email"
+            />
           </Field>
           <Field label="Role" id="employee-role">
             <select id="employee-role" value={role} onChange={(event) => setRole(event.target.value as AssignableEmployeeRole)} className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm" data-testid="employee-role">
@@ -1315,17 +1426,41 @@ function NewEmployeeDialog() {
               ))}
             </select>
           </Field>
-          <Field label="Department" id="employee-department">
-            <Input id="employee-department" value={department} onChange={(event) => setDepartment(event.target.value)} data-testid="employee-department" />
+          <Field label="Department" id="employee-department" error={visibleErrors.department} errorTestId="employee-department-error">
+            <Input
+              id="employee-department"
+              value={department}
+              onChange={(event) => setDepartment(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.department)}
+              data-testid="employee-department"
+            />
           </Field>
-          <Field label="Designation" id="employee-designation">
-            <Input id="employee-designation" value={designation} onChange={(event) => setDesignation(event.target.value)} />
+          <Field label="Designation" id="employee-designation" error={visibleErrors.designation} errorTestId="employee-designation-error">
+            <Input
+              id="employee-designation"
+              value={designation}
+              onChange={(event) => setDesignation(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.designation)}
+              data-testid="employee-designation"
+            />
           </Field>
-          <Field label="Mobile" id="employee-mobile">
-            <Input id="employee-mobile" value={mobile} onChange={(event) => setMobile(event.target.value)} />
+          <Field label="Mobile" id="employee-mobile" error={visibleErrors.mobile} errorTestId="employee-mobile-error">
+            <Input
+              id="employee-mobile"
+              value={mobile}
+              onChange={(event) => setMobile(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.mobile)}
+              data-testid="employee-mobile"
+            />
           </Field>
-          <Field label="Employee code" id="employee-code">
-            <Input id="employee-code" value={employeeCode} onChange={(event) => setEmployeeCode(event.target.value)} />
+          <Field label="Employee code" id="employee-code" error={visibleErrors.employeeCode} errorTestId="employee-code-error">
+            <Input
+              id="employee-code"
+              value={employeeCode}
+              onChange={(event) => setEmployeeCode(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.employeeCode)}
+              data-testid="employee-code"
+            />
           </Field>
           <Field label="Joined on" id="employee-joined">
             <Input id="employee-joined" type="date" value={joinedOn} onChange={(event) => setJoinedOn(event.target.value)} />
@@ -1337,7 +1472,7 @@ function NewEmployeeDialog() {
             <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={mutation.isPending}>
               Cancel
             </Button>
-            <Button type="submit" disabled={!ready} data-testid="new-employee-submit">
+            <Button type="submit" disabled={mutation.isPending} data-testid="new-employee-submit">
               {mutation.isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Creating
@@ -1376,6 +1511,24 @@ function EditEmployeeDialog({
     employee.manager_membership_id ?? "",
   );
   const [joinedOn, setJoinedOn] = useState(employee.joined_on ?? "");
+  const [submitted, setSubmitted] = useState(false);
+
+  const fieldErrors = validateEmployeeFormFields({
+    fullName,
+    requireEmail: false,
+    department,
+    designation,
+    mobile,
+    employeeCode,
+  });
+  const visibleErrors = {
+    fullName: submitted || fullName !== employee.full_name ? fieldErrors.fullName : null,
+    department: submitted || department !== (employee.department ?? "") ? fieldErrors.department : null,
+    designation: submitted || designation !== (employee.designation ?? "") ? fieldErrors.designation : null,
+    mobile: submitted || mobile !== (employee.mobile ?? "") ? fieldErrors.mobile : null,
+    employeeCode: submitted || employeeCode !== (employee.employee_code ?? "") ? fieldErrors.employeeCode : null,
+  };
+  const hasAnyError = Object.values(fieldErrors).some(Boolean);
 
   const auditQuery = useQuery({
     queryKey: ["admin", "employees", employee.membership_id, "audit"],
@@ -1419,14 +1572,27 @@ function EditEmployeeDialog({
           </DialogDescription>
         </DialogHeader>
         <form
+          noValidate
           className="grid gap-4 md:grid-cols-2"
           onSubmit={(event) => {
             event.preventDefault();
+            setSubmitted(true);
+            if (hasAnyError) {
+              const firstError = Object.values(fieldErrors).find(Boolean);
+              toast.error(firstError || "Please fix the highlighted employee fields.");
+              return;
+            }
             mutation.mutate();
           }}
         >
-          <Field label="Full name" id="edit-employee-name">
-            <Input id="edit-employee-name" value={fullName} onChange={(event) => setFullName(event.target.value)} data-testid="edit-employee-name" />
+          <Field label="Full name" id="edit-employee-name" error={visibleErrors.fullName} errorTestId="edit-employee-name-error">
+            <Input
+              id="edit-employee-name"
+              value={fullName}
+              onChange={(event) => setFullName(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.fullName)}
+              data-testid="edit-employee-name"
+            />
           </Field>
           <Field label="Email" id="edit-employee-email">
             <Input id="edit-employee-email" value={employee.email} disabled />
@@ -1449,17 +1615,41 @@ function EditEmployeeDialog({
               ))}
             </select>
           </Field>
-          <Field label="Department" id="edit-employee-department">
-            <Input id="edit-employee-department" value={department} onChange={(event) => setDepartment(event.target.value)} data-testid="edit-employee-department" />
+          <Field label="Department" id="edit-employee-department" error={visibleErrors.department} errorTestId="edit-employee-department-error">
+            <Input
+              id="edit-employee-department"
+              value={department}
+              onChange={(event) => setDepartment(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.department)}
+              data-testid="edit-employee-department"
+            />
           </Field>
-          <Field label="Designation" id="edit-employee-designation">
-            <Input id="edit-employee-designation" value={designation} onChange={(event) => setDesignation(event.target.value)} />
+          <Field label="Designation" id="edit-employee-designation" error={visibleErrors.designation} errorTestId="edit-employee-designation-error">
+            <Input
+              id="edit-employee-designation"
+              value={designation}
+              onChange={(event) => setDesignation(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.designation)}
+              data-testid="edit-employee-designation"
+            />
           </Field>
-          <Field label="Mobile" id="edit-employee-mobile">
-            <Input id="edit-employee-mobile" value={mobile} onChange={(event) => setMobile(event.target.value)} />
+          <Field label="Mobile" id="edit-employee-mobile" error={visibleErrors.mobile} errorTestId="edit-employee-mobile-error">
+            <Input
+              id="edit-employee-mobile"
+              value={mobile}
+              onChange={(event) => setMobile(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.mobile)}
+              data-testid="edit-employee-mobile"
+            />
           </Field>
-          <Field label="Employee code" id="edit-employee-code">
-            <Input id="edit-employee-code" value={employeeCode} onChange={(event) => setEmployeeCode(event.target.value)} />
+          <Field label="Employee code" id="edit-employee-code" error={visibleErrors.employeeCode} errorTestId="edit-employee-code-error">
+            <Input
+              id="edit-employee-code"
+              value={employeeCode}
+              onChange={(event) => setEmployeeCode(event.target.value)}
+              aria-invalid={Boolean(visibleErrors.employeeCode)}
+              data-testid="edit-employee-code"
+            />
           </Field>
           <Field label="Joined on" id="edit-employee-joined">
             <Input id="edit-employee-joined" type="date" value={joinedOn} onChange={(event) => setJoinedOn(event.target.value)} />
@@ -1890,16 +2080,29 @@ function EmployeeHistoryPanel({
 function Field({
   label,
   id,
+  error,
+  errorTestId,
   children,
 }: {
   label: string;
   id: string;
+  error?: string | null;
+  errorTestId?: string;
   children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
       {children}
+      {error ? (
+        <p
+          role="alert"
+          data-testid={errorTestId}
+          className="text-xs text-[var(--color-danger-500)]"
+        >
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -3061,6 +3061,70 @@ class DomainConsumerEffect(Base):
     )
 
 
+class EnterpriseConnectorConfig(Base):
+    __tablename__ = "enterprise_connector_configs"
+    __table_args__ = (
+        UniqueConstraint(
+            "id",
+            "company_id",
+            name="uq_enterprise_connector_configs_id_company",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "provider_key",
+            name="uq_enterprise_connector_company_provider",
+        ),
+        ForeignKeyConstraint(
+            ["configured_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_ent_connector_configurer_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_ent_connector_configurer_company",
+            "configured_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    configured_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    provider_key: Mapped[str] = mapped_column(String(48), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="configured")
+    endpoint_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    tenant_external_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    mirror_ethical_walls: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    settings_json: Mapped[dict[str, Any]] = mapped_column(jsonb_type(), nullable=False)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
 __all__ = [
     "CalendarEventCandidate",
     "CalendarEventSync",
@@ -3076,6 +3140,7 @@ __all__ = [
     "EmailCalendarCandidate",
     "EmailSuppression",
     "EmailTemplate",
+    "EnterpriseConnectorConfig",
     "InAppNotification",
     "InboundEmailAlias",
     "InboundEmailEvent",

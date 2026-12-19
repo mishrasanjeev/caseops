@@ -1218,7 +1218,7 @@ elif [[ "${PROBE_VERTEX_DRAFTING}" == "true" ]]; then
   gcloud logging read \
     "resource.type=cloud_run_job AND resource.labels.job_name=${VERTEX_PROBE_JOB}" \
     --project "${PROJECT}" --limit 5 --freshness 10m \
-    --format='value(textPayload)' 2>/dev/null || true
+    --format='json(timestamp,textPayload,jsonPayload)' 2>/dev/null || true
   if [[ "${VERTEX_PROBE_RC}" -eq 0 ]]; then
     GEMINI_DRAFTING_ENV="|CASEOPS_LLM_GEMINI_PROJECT=${PROJECT}|CASEOPS_LLM_GEMINI_LOCATION=global|CASEOPS_LLM_PROVIDER_DRAFTING=gemini|CASEOPS_LLM_MODEL_DRAFTING=${LLM_DRAFTING_GEMINI_MODEL}|CASEOPS_LLM_REASONING_EFFORT_DRAFTING=high"
     echo "  drafting LLM: gemini/${LLM_DRAFTING_GEMINI_MODEL} (thinking=high) via Vertex AI (${PROJECT}/global)"

@@ -10,7 +10,10 @@ import {
 import { apiRequest } from "./client";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/, "Source content hash is invalid.");
+const isoCodeFormat = z.string().regex(/^[A-Z]{2}$/);
 const text = (max: number) => z.string().min(1).max(max).regex(/\S/)
+  .refine((value) => !value.includes("\0"), "Text cannot contain a null character.");
+const optionalPersistedText = (max: number) => z.string().max(max)
   .refine((value) => !value.includes("\0"), "Text cannot contain a null character.");
 const meaningfulText = (label: string, minLength: number, maxLength: number) =>
   z.string().superRefine((value, ctx) => {
@@ -51,6 +54,14 @@ const registrySource = z.object({
   raw_sha256: hash, normalized_sha256: hash,
 }).strict();
 export const patentSourceSchema = z.discriminatedUnion("kind", [documentSource, registrySource]);
+const persistedPatentFamilyFactsSchema = z.object({
+  title: text(255),
+  client_id: z.string().uuid("Select a valid client."),
+  disclosure_date: z.string().date("Enter a valid disclosure date."),
+  disclosure_narrative: text(30_000),
+  confidentiality: z.literal("restricted"),
+  source: patentSourceSchema.nullable().optional(),
+}).strict();
 export const patentFamilyFactsSchema = z.object({
   title: meaningfulText("Invention title", 2, 255),
   client_id: z.string().uuid("Select a valid client."),
@@ -64,7 +75,7 @@ export const patentFamilySchema = z.object({
   record_kind: z.literal("patent_family"), version: z.number().int().positive(),
   lifecycle_version: z.number().int().nonnegative(), lifecycle_status: z.string().max(32),
   is_active: z.boolean(), created_at: z.string().datetime({ offset: true }),
-  updated_at: z.string().datetime({ offset: true }), facts: patentFamilyFactsSchema,
+  updated_at: z.string().datetime({ offset: true }), facts: persistedPatentFamilyFactsSchema,
 }).strict();
 const familyListSchema = z.object({
   families: z.array(patentFamilySchema).max(100), next_cursor: z.string().max(512).nullable(),
@@ -130,10 +141,35 @@ export const patentApplicationKinds = [
   "provisional", "complete", "convention", "pct_international", "national_phase",
   "divisional", "patent_of_addition",
 ] as const;
+const persistedPatentIdentifierSchema = z.object({
+  identifier_kind: z.enum(["application", "publication", "grant"]),
+  raw_value: text(120), source: patentSourceSchema,
+}).strict();
 export const patentIdentifierSchema = z.object({
   identifier_kind: z.enum(["application", "publication", "grant"]),
   raw_value: identifierText, source: patentSourceSchema,
 }).strict();
+const persistedPatentApplicationFactsSchema = z.object({
+  title: text(255),
+  application_kind: z.enum(patentApplicationKinds),
+  jurisdiction: isoCodeFormat,
+  office: text(80),
+  filing_date: z.string().date("Enter a valid filing date.").nullable(),
+  publication_date: z.string().date("Enter a valid publication date.").nullable(),
+  identifiers: z.array(persistedPatentIdentifierSchema).max(20, "At most 20 identifiers can be recorded."),
+  source_pending_identifier_allocation: z.boolean(),
+  source: patentSourceSchema,
+}).strict().superRefine((facts, context) => {
+  if (facts.filing_date && facts.publication_date && facts.publication_date < facts.filing_date) {
+    context.addIssue({ code: "custom", path: ["publication_date"], message: "Recorded publication date cannot be earlier than Recorded filing date." });
+  }
+  if (facts.source_pending_identifier_allocation && facts.identifiers.some((row) => row.identifier_kind === "application")) {
+    context.addIssue({ code: "custom", path: ["identifiers"], message: "An allocated application number cannot also be pending allocation." });
+  }
+  if (new Set(facts.identifiers.map((row) => JSON.stringify([row.identifier_kind, row.raw_value]))).size !== facts.identifiers.length) {
+    context.addIssue({ code: "custom", path: ["identifiers"], message: "An identifier fact may appear only once." });
+  }
+});
 export const patentApplicationFactsSchema = z.object({
   title: meaningfulText("Application title", 2, 255),
   application_kind: z.enum(patentApplicationKinds),
@@ -162,7 +198,7 @@ export const patentApplicationSchema = z.object({
   created_at: z.string().datetime({ offset: true }), updated_at: z.string().datetime({ offset: true }),
   prosecution_phase: z.enum(["disclosure", "filing_preparation", "filed", "published", "examination_requested",
     "examination", "response_filed", "hearing", "granted", "refused", "withdrawn", "abandoned", "closed"]),
-  facts: patentApplicationFactsSchema,
+  facts: persistedPatentApplicationFactsSchema,
 }).strict();
 const applicationListSchema = z.object({
   applications: z.array(patentApplicationSchema).max(100), next_cursor: z.string().max(512).nullable(),
@@ -214,6 +250,29 @@ export async function fetchPatentApplicationLifecycleHistory(id: string, cursor?
 }
 
 export const patentPartyRoles = ["inventor", "applicant", "proprietor", "agent", "licensee"] as const;
+const persistedPatentPartyFactSchema = z.object({
+  role: z.enum(patentPartyRoles),
+  name: text(255),
+  client_id: z.string().uuid("Select a valid client.").nullable(),
+  address: z.object({
+    address_lines: z.array(text(255)).min(1, "At least one address line is required.").max(5, "Address can have at most 5 lines."),
+    city: text(120),
+    region: optionalPersistedText(120).nullable(),
+    postal_code: optionalPersistedText(40).nullable(),
+    country_code: isoCodeFormat,
+  }).strict(),
+  effective_from: z.string().date("Enter a valid effective start date."),
+  effective_until: z.string().date("Enter a valid effective end date.").nullable(),
+  source: patentSourceSchema,
+}).strict().superRefine((fact, context) => {
+  if (fact.effective_until && fact.effective_until < fact.effective_from) {
+    context.addIssue({
+      code: "custom",
+      path: ["effective_until"],
+      message: "Effective until cannot be earlier than Effective from.",
+    });
+  }
+});
 export const patentPartyFactSchema = z.object({
   role: z.enum(patentPartyRoles),
   name: meaningfulText("Party name", 2, 255),
@@ -247,7 +306,7 @@ export const patentPartySchema = z.object({
   id: z.string().uuid(), docket_id: z.string().uuid(), sequence: z.number().int().positive(),
   anchor_version: z.number().int().positive(), lifecycle_version: z.number().int().nonnegative(),
   supersedes_party_id: z.string().uuid().nullable(), is_current: z.boolean(),
-  fact: patentPartyFactSchema, reason: meaningfulText("Party change reason", 8, 1000),
+  fact: persistedPatentPartyFactSchema, reason: text(1000).refine((value) => value.length >= 8),
   created_at: z.string().datetime({ offset: true }),
 }).strict();
 export const patentPartyPageSchema = z.object({

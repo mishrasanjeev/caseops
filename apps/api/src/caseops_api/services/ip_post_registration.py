@@ -10,7 +10,7 @@ from caseops_api.db.models import IpDocketEvent, IpIdentifier, IpProceeding
 from caseops_api.schemas.ip_lifecycle import IpDocketEventCreateRequest, IpDocketEventResponse
 from caseops_api.schemas.ip_post_registration import (
     IpPostRegistrationActionRequest,
-    IpPostRegistrationProfile,
+    IpPostRegistrationProfileRecord,
     IpPostRegistrationWorkspaceResponse,
     IpPostRegistrationWorkspaceUpsertRequest,
 )
@@ -109,11 +109,11 @@ def _active_stay(events: list[IpDocketEvent]) -> bool:
     return active
 
 
-def _profile_from_event(event: IpDocketEvent | None) -> IpPostRegistrationProfile | None:
+def _profile_from_event(event: IpDocketEvent | None) -> IpPostRegistrationProfileRecord | None:
     if event is None:
         return None
     raw = event.payload_json.get("post_registration_profile")
-    return IpPostRegistrationProfile.model_validate(raw) if isinstance(raw, dict) else None
+    return IpPostRegistrationProfileRecord.model_validate(raw) if isinstance(raw, dict) else None
 
 
 def _workspace_response(

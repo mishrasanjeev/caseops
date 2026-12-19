@@ -1,0 +1,457 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ClipboardCheck,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState, type FormEvent } from "react";
+
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Label } from "@/components/ui/Label";
+import { Textarea } from "@/components/ui/Textarea";
+import { apiErrorMessage } from "@/lib/api/config";
+import {
+  submitZeroSeatBusinessIntake,
+  type BusinessIntakeCategory,
+  type BusinessIntakeUrgency,
+  type ZeroSeatBusinessIntakeResponse,
+} from "@/lib/api/enterprise-spaces";
+import { formatLegalDateTime } from "@/lib/dates";
+
+const CATEGORY_OPTIONS: Array<{
+  value: BusinessIntakeCategory;
+  label: string;
+}> = [
+  { value: "contract_review", label: "Contract Review & Commercial Redline" },
+  { value: "vendor_onboarding", label: "Vendor Onboarding & DPA Review" },
+  { value: "dispute_notice", label: "Dispute, Legal Notice or Summons" },
+  { value: "regulatory_query", label: "Regulatory / Statutory Advisory" },
+  { value: "employment", label: "Employment & HR Legal Request" },
+];
+
+export default function ZeroSeatBusinessIntakePortalPage() {
+  const [companySlug, setCompanySlug] = useState("");
+  const [requesterName, setRequesterName] = useState("");
+  const [requesterEmail, setRequesterEmail] = useState("");
+  const [businessUnit, setBusinessUnit] = useState("");
+  const [category, setCategory] =
+    useState<BusinessIntakeCategory>("contract_review");
+  const [title, setTitle] = useState("");
+  const [counterpartyName, setCounterpartyName] = useState("");
+  const [urgency, setUrgency] = useState<BusinessIntakeUrgency>("medium");
+  const [desiredBy, setDesiredBy] = useState("");
+  const [contractValueInr, setContractValueInr] = useState("");
+  const [intakeToken, setIntakeToken] = useState("");
+  const [description, setDescription] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ZeroSeatBusinessIntakeResponse | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const workspace = params.get("workspace");
+    const tok = params.get("token");
+    if (workspace && !companySlug) {
+      setCompanySlug(workspace);
+    }
+    if (tok && !intakeToken) {
+      setIntakeToken(tok);
+    }
+  }, [companySlug, intakeToken]);
+
+  const submitMutation = useMutation({
+    mutationFn: () =>
+      submitZeroSeatBusinessIntake(companySlug, {
+        requester_name: requesterName.trim(),
+        requester_email: requesterEmail.trim().toLowerCase(),
+        business_unit: businessUnit.trim(),
+        category,
+        title: title.trim(),
+        counterparty_name: counterpartyName.trim() || null,
+        urgency,
+        desired_by: desiredBy || null,
+        contract_value_inr: contractValueInr
+          ? Number.parseInt(contractValueInr, 10)
+          : null,
+        description: description.trim(),
+        intake_token: intakeToken.trim() || null,
+      }),
+    onSuccess: (result) => {
+      setErrorMessage(null);
+      setReceipt(result);
+    },
+    onError: (err) => {
+      setErrorMessage(
+        apiErrorMessage(err, "Could not submit business legal intake request."),
+      );
+    },
+  });
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (
+      companySlug.trim().length < 2 ||
+      requesterName.trim().length < 2 ||
+      !requesterEmail.includes("@") ||
+      businessUnit.trim().length < 2 ||
+      title.trim().length < 3 ||
+      description.trim().length < 10
+    ) {
+      setErrorMessage(
+        "Please fill workspace handle, corporate email, department, request title, and description (at least 10 characters).",
+      );
+      return;
+    }
+    submitMutation.mutate();
+  };
+
+  const resetForm = () => {
+    setReceipt(null);
+    setTitle("");
+    setCounterpartyName("");
+    setDescription("");
+    setContractValueInr("");
+    setErrorMessage(null);
+  };
+
+  return (
+    <main className="flex min-h-screen flex-col bg-[var(--color-bg)]">
+      <header className="flex items-center justify-between border-b border-[var(--color-line)] px-6 py-4 md:px-10">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold tracking-tight text-[var(--color-ink)]">
+            CaseOps · Corporate Legal Front-Door
+          </span>
+          <Badge tone="brand">Zero-Seat Business Intake</Badge>
+        </div>
+        <Link
+          href="/portal/sign-in"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden /> Client Portal Sign-In
+        </Link>
+      </header>
+
+      <section className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-6 py-10">
+        {receipt ? (
+          <Card boxed data-testid="intake-triage-receipt">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2
+                    className="h-5 w-5 text-green-700"
+                    aria-hidden
+                  />
+                  <CardTitle as="h1" className="text-lg">
+                    Legal Request Submitted & Triaged
+                  </CardTitle>
+                </div>
+                <Badge tone="success">Zero Lawyer Seats Consumed</Badge>
+              </div>
+              <CardDescription>
+                Routed directly to {receipt.company_name}&apos;s General Counsel
+                intake queue on {formatLegalDateTime(receipt.submitted_at)}.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 sm:grid-cols-2">
+                <div>
+                  <div className="text-xs uppercase text-[var(--color-mute)]">
+                    Tracking Reference
+                  </div>
+                  <div
+                    className="mt-0.5 font-mono text-base font-bold text-[var(--color-ink)]"
+                    data-testid="intake-tracking-reference"
+                  >
+                    {receipt.tracking_reference}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs uppercase text-[var(--color-mute)]">
+                    Routed Practice Area
+                  </div>
+                  <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
+                    {receipt.recommended_practice_area}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs uppercase text-[var(--color-mute)]">
+                    Automated Triage Priority
+                  </div>
+                  <div className="mt-1">
+                    <Badge
+                      tone={
+                        receipt.assigned_priority === "urgent" ||
+                        receipt.assigned_priority === "high"
+                          ? "warning"
+                          : "brand"
+                      }
+                    >
+                      {receipt.assigned_priority.toUpperCase()}
+                    </Badge>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs uppercase text-[var(--color-mute)]">
+                    First-Response Target SLA
+                  </div>
+                  <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
+                    Within {receipt.target_sla_hours} hours
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-md border border-[var(--color-line)] p-3.5 text-sm">
+                <div className="flex items-center gap-2 font-semibold text-[var(--color-ink)]">
+                  {receipt.conflict_precheck_status ===
+                  "potential_match_flagged_for_legal" ? (
+                    <ShieldAlert
+                      className="h-4 w-4 text-amber-600"
+                      aria-hidden
+                    />
+                  ) : (
+                    <ShieldCheck
+                      className="h-4 w-4 text-green-700"
+                      aria-hidden
+                    />
+                  )}
+                  Conflict-of-Interest Party Pre-Check
+                </div>
+                <p
+                  className="mt-1 text-xs text-[var(--color-ink-2)]"
+                  data-testid="intake-conflict-summary"
+                >
+                  {receipt.conflict_precheck_summary}
+                </p>
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={resetForm}
+                data-testid="intake-submit-another"
+              >
+                <ClipboardCheck className="h-4 w-4" aria-hidden />
+                Submit Another Business Request
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card boxed>
+            <CardHeader>
+              <CardTitle as="h1" className="text-xl">
+                Business-Unit Legal Intake Request
+              </CardTitle>
+              <CardDescription>
+                Submit contract reviews, vendor onboarding, regulatory queries,
+                or dispute notices directly to your legal team — no CaseOps
+                seat required.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {errorMessage ? (
+                <div
+                  role="alert"
+                  className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+                >
+                  {errorMessage}
+                </div>
+              ) : null}
+
+              <form className="space-y-4" onSubmit={handleSubmit}>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="intake-company-slug">
+                      Workspace Handle
+                    </Label>
+                    <Input
+                      id="intake-company-slug"
+                      data-testid="intake-company-slug"
+                      placeholder="e.g. aster-legal"
+                      value={companySlug}
+                      onChange={(e) => setCompanySlug(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="intake-business-unit">
+                      Business Unit / Department
+                    </Label>
+                    <Input
+                      id="intake-business-unit"
+                      data-testid="intake-business-unit"
+                      placeholder="e.g. Enterprise Sales APAC"
+                      value={businessUnit}
+                      onChange={(e) => setBusinessUnit(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="intake-requester-name">Your Full Name</Label>
+                    <Input
+                      id="intake-requester-name"
+                      data-testid="intake-requester-name"
+                      placeholder="e.g. Rohan Mehta"
+                      value={requesterName}
+                      onChange={(e) => setRequesterName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="intake-requester-email">
+                      Corporate Email
+                    </Label>
+                    <Input
+                      id="intake-requester-email"
+                      data-testid="intake-requester-email"
+                      type="email"
+                      placeholder="rohan.mehta@company.in"
+                      value={requesterEmail}
+                      onChange={(e) => setRequesterEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="intake-category">Request Category</Label>
+                    <select
+                      id="intake-category"
+                      data-testid="intake-category"
+                      className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                      value={category}
+                      onChange={(e) =>
+                        setCategory(e.target.value as BusinessIntakeCategory)
+                      }
+                    >
+                      {CATEGORY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <Label htmlFor="intake-urgency">Business Urgency</Label>
+                    <select
+                      id="intake-urgency"
+                      data-testid="intake-urgency"
+                      className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                      value={urgency}
+                      onChange={(e) =>
+                        setUrgency(e.target.value as BusinessIntakeUrgency)
+                      }
+                    >
+                      <option value="low">Low — Standard Queue</option>
+                      <option value="medium">Medium — This Week</option>
+                      <option value="high">High — Quarter-End / Priority</option>
+                      <option value="urgent">
+                        Urgent — Statutory Notice / Escalation
+                      </option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="intake-title">Request Title</Label>
+                  <Input
+                    id="intake-title"
+                    data-testid="intake-title"
+                    placeholder="e.g. Master CloudMSA Review with Zenith FinTech Pvt Ltd"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <Label htmlFor="intake-counterparty">
+                      Counterparty (Pre-Conflict Check)
+                    </Label>
+                    <Input
+                      id="intake-counterparty"
+                      data-testid="intake-counterparty"
+                      placeholder="e.g. Zenith FinTech Pvt Ltd"
+                      value={counterpartyName}
+                      onChange={(e) => setCounterpartyName(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="intake-value-inr">
+                      Deal Value (INR, optional)
+                    </Label>
+                    <Input
+                      id="intake-value-inr"
+                      type="number"
+                      min={0}
+                      placeholder="e.g. 25000000"
+                      value={contractValueInr}
+                      onChange={(e) => setContractValueInr(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="intake-desired-by">
+                      Target Completion Date
+                    </Label>
+                    <Input
+                      id="intake-desired-by"
+                      type="date"
+                      value={desiredBy}
+                      onChange={(e) => setDesiredBy(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="intake-description">
+                    Background, Key Commercial Terms & Specific Questions
+                  </Label>
+                  <Textarea
+                    id="intake-description"
+                    data-testid="intake-description"
+                    rows={4}
+                    placeholder="Describe commercial context, data sharing scope, liability posture, or statutory deadline..."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={submitMutation.isPending}
+                  data-testid="intake-submit-button"
+                >
+                  <Send className="h-4 w-4" aria-hidden />
+                  Submit Request to Legal Intake Desk
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        )}
+      </section>
+    </main>
+  );
+}

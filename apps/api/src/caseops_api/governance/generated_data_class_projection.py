@@ -24,16 +24,16 @@ from caseops_api.governance.types import ReviewedDataClass
 PROJECTION_SCHEMA_VERSION = 1
 
 # Fingerprints of the exact artifacts this projection was rendered from.
-MAP_DOCUMENT_FINGERPRINT = "433002f3279eaba03e7109b8d70f398cbfffe835439bc66ca1c159e5ca89c4f7"
-MAP_SCHEMA_FINGERPRINT = "559ff468ffb10b3afa55f00050b6b6382d99b3d95da661212c88de363aa60956"
+MAP_DOCUMENT_FINGERPRINT = "1f4a6f79fcf7023c6359eee22dcbc63fb6c4bc98bf2291859ca5f098c80c4a26"
+MAP_SCHEMA_FINGERPRINT = "c151166bb4b47cea0182ae5796515e42cdfa32e589ed78bdf5cb44c4f2bee2ae"
 REGISTRY_028A_FINGERPRINT = "dd3c30cf69a9b498cea3820acb485a0368a72bf6d9348c2f0d430b5efa99802d"
 REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646ef907f40e1ad96"
 # The ORM schema at render time. Compared against the live models at runtime, so
 # an image whose models moved after this file was rendered reports stale rather
 # than answering from a projection that no longer describes it.
-ORM_SCHEMA_FINGERPRINT = "7d3e7ab5837b9035abf6ecd813c92aa419cb47a1cff6589a7db16aa7b948e106"
+ORM_SCHEMA_FINGERPRINT = "cc4e755f403b04e78674a75b4855f0ffbd266f1d615ee717e6f19fb4490f727f"
 
-PROJECTION_ID = "e075a6f65b543097e37f66dc635d04fd067a618e462ed7fb7a01ca334b933146"
+PROJECTION_ID = "186cf01a2455dd6ed9a74f1e5a87709f01555ab7b75ea76cb3caa3427729312d"
 
 # Every SQL table the repository-wide map inventories. Membership here is what
 # separates "inventoried but never reviewed" from "no such data class", which
@@ -50,6 +50,8 @@ INVENTORIED_SQL_TABLES = frozenset(
         "agent_executions",
         "agent_grants",
         "agent_tool_calls",
+        "agent_workflow_runs",
+        "agent_workflow_templates",
         "ai_feedback_items",
         "ai_gemini_spend_admissions",
         "ai_gemini_spend_months",
@@ -62,12 +64,15 @@ INVENTORIED_SQL_TABLES = frozenset(
         "assistant_session_scopes",
         "assistant_sessions",
         "assistant_turns",
+        "audio_transcript_records",
         "audit_events",
         "audit_export_jobs",
         "authority_annotations",
+        "authority_citation_aliases",
         "authority_citations",
         "authority_document_chunks",
         "authority_documents",
+        "authority_editorial_metadata",
         "authority_ingestion_runs",
         "authority_research_report_sources",
         "authority_research_reports",
@@ -142,6 +147,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "document_processing_jobs",
         "domain_consumer_effects",
         "domain_outbox_events",
+        "dpdp_compliance_jobs",
         "draft_reviews",
         "draft_versions",
         "drafting_data_extraction_fields",
@@ -154,10 +160,14 @@ INVENTORIED_SQL_TABLES = frozenset(
         "employee_bulk_import_jobs",
         "employee_bulk_import_rows",
         "employee_profiles",
+        "enterprise_connector_configs",
+        "enterprise_iam_policies",
+        "ethical_wall_custodian_policies",
         "ethical_walls",
         "evaluation_cases",
         "evaluation_runs",
         "external_provider_cache",
+        "firm_clauses",
         "forum_catalog_aliases",
         "forum_catalog_entries",
         "hearing_pack_items",
@@ -378,11 +388,14 @@ INVENTORIED_SQL_TABLES = frozenset(
         "recommendation_decisions",
         "recommendation_options",
         "recommendations",
+        "regulatory_circulars",
         "report_artifacts",
         "research_answers",
+        "shared_client_spaces",
         "source_link_reports",
         "statute_change_events",
         "statute_section_chunks",
+        "statute_section_versions",
         "statute_sections",
         "statute_source_conflicts",
         "statute_source_versions",
@@ -421,6 +434,10 @@ INVENTORIED_SQL_TABLES = frozenset(
         "user_mfa_step_ups",
         "user_notification_preferences",
         "users",
+        "vault_documents",
+        "vault_extraction_cells",
+        "vault_review_tables",
+        "vaults",
         "voyage_usage",
         "workspace_conduct_acceptances",
         "workspace_conduct_reports",

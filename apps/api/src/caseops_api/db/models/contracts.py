@@ -23,8 +23,10 @@ from caseops_api.db.models._common import (
     date,
     datetime,
     false,
+    jsonb_type,
     mapped_column,
     relationship,
+    true,
     utcnow,
     uuid4,
 )
@@ -746,6 +748,335 @@ class TenantContractPlaybookRule(Base):
     playbook: Mapped[TenantContractPlaybook] = relationship(back_populates="rules")
 
 
+class Vault(Base):
+    __tablename__ = "vaults"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_vaults_id_company"),
+        UniqueConstraint("company_id", "vault_code", name="uq_vaults_company_code"),
+        ForeignKeyConstraint(
+            ["linked_matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_vaults_linked_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_vaults_created_by_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_fk_vaults_linked_matter_company", "linked_matter_id", "company_id"),
+        Index(
+            "ix_fk_vaults_created_by_membership_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    linked_matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    vault_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    practice_type: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="ma_diligence",
+    )
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="active")
+    document_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_shared_external: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class VaultDocument(Base):
+    __tablename__ = "vault_documents"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_vault_documents_id_company"),
+        ForeignKeyConstraint(
+            ["vault_id", "company_id"],
+            ["vaults.id", "vaults.company_id"],
+            name="fk_vault_documents_vault_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["uploaded_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_vault_documents_uploader_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_vault_documents_vault_company", "vault_id", "company_id"),
+        Index("ix_vault_documents_company_sha", "company_id", "content_sha256"),
+        Index(
+            "ix_fk_vault_documents_uploader_company",
+            "uploaded_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    vault_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    uploaded_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    folder_path: Mapped[str] = mapped_column(String(512), nullable=False, default="/")
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    byte_size: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    page_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    char_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    extracted_text: Mapped[str] = mapped_column(Text, nullable=False)
+    pages_json: Mapped[list[dict[str, Any]] | None] = mapped_column(jsonb_type(), nullable=True)
+    doc_classification: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    processing_status: Mapped[str] = mapped_column(String(32), nullable=False, default="ready")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class VaultReviewTable(Base):
+    __tablename__ = "vault_review_tables"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_vault_review_tables_id_company"),
+        ForeignKeyConstraint(
+            ["vault_id", "company_id"],
+            ["vaults.id", "vaults.company_id"],
+            name="fk_vault_review_tables_vault_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_vault_review_tables_creator_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_vault_review_tables_vault_company", "vault_id", "company_id"),
+        Index("ix_vault_review_tables_company_created", "company_id", "created_at"),
+        Index(
+            "ix_fk_vault_review_tables_creator_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    vault_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    template_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    columns_json: Mapped[list[dict[str, Any]]] = mapped_column(jsonb_type(), nullable=False)
+    last_run_status: Mapped[str] = mapped_column(String(32), nullable=False, default="idle")
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class VaultExtractionCell(Base):
+    __tablename__ = "vault_extraction_cells"
+    __table_args__ = (
+        UniqueConstraint(
+            "review_table_id",
+            "vault_document_id",
+            "column_key",
+            name="uq_vault_cell_table_doc_col",
+        ),
+        ForeignKeyConstraint(
+            ["review_table_id", "company_id"],
+            ["vault_review_tables.id", "vault_review_tables.company_id"],
+            name="fk_vault_cells_table_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["vault_document_id", "company_id"],
+            ["vault_documents.id", "vault_documents.company_id"],
+            name="fk_vault_cells_doc_company",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["reviewed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_vault_cells_reviewer_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_vault_cells_table_company", "review_table_id", "company_id"),
+        Index("ix_vault_cells_doc_company", "vault_document_id", "company_id"),
+        Index("ix_vault_cells_company_status", "company_id", "review_status"),
+        Index(
+            "ix_fk_vault_cells_reviewer_company",
+            "reviewed_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    review_table_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    vault_document_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    reviewed_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    column_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    extracted_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    normalized_value_json: Mapped[dict[str, Any] | None] = mapped_column(
+        jsonb_type(),
+        nullable=True,
+    )
+    verbatim_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    section_heading: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    confidence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    risk_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    review_status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    reviewer_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
+class FirmClause(Base):
+    __tablename__ = "firm_clauses"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_firm_clauses_id_company"),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_firm_clauses_creator_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_firm_clauses_company_cat_stance",
+            "company_id",
+            "clause_category",
+            "party_stance",
+        ),
+        Index(
+            "ix_fk_firm_clauses_creator_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    clause_category: Mapped[str] = mapped_column(String(80), nullable=False)
+    contract_type_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    party_stance: Mapped[str] = mapped_column(String(32), nullable=False, default="neutral")
+    tier: Mapped[str] = mapped_column(String(24), nullable=False, default="preferred")
+    jurisdiction: Mapped[str] = mapped_column(String(120), nullable=False, default="India")
+    clause_text: Mapped[str] = mapped_column(Text, nullable=False)
+    practice_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    negotiation_rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deal_metrics_json: Mapped[dict[str, Any] | None] = mapped_column(jsonb_type(), nullable=True)
+    tags_json: Mapped[list[str] | None] = mapped_column(jsonb_type(), nullable=True)
+    usage_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_approved: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
 __all__ = [
     "Contract",
     "ContractActivity",
@@ -756,6 +1087,11 @@ __all__ = [
     "ContractObligation",
     "ContractPlaybookRule",
     "ContractTermSuggestion",
+    "FirmClause",
     "TenantContractPlaybook",
     "TenantContractPlaybookRule",
+    "Vault",
+    "VaultDocument",
+    "VaultExtractionCell",
+    "VaultReviewTable",
 ]

@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { CappedList } from "@/components/ui/CappedList";
 import { DateInput } from "@/components/ui/DateInput";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
   extractCalendarDateSuggestions,
   reviewCalendarDateSuggestion,
@@ -55,7 +56,7 @@ export function DateSuggestionsPanel({
       void queryClient.invalidateQueries({ queryKey: ["calendar", "date-suggestions"] });
       void queryClient.invalidateQueries({ queryKey: ["calendar", "email-invitation-candidates"] });
     },
-    onError: (err) => setMessage(err instanceof Error ? err.message : String(err)),
+    onError: (err) => setMessage(apiErrorMessage(err, "Could not scan date suggestions.")),
   });
 
   const reviewMutation = useMutation({
@@ -69,7 +70,7 @@ export function DateSuggestionsPanel({
       );
       void queryClient.invalidateQueries({ queryKey: ["calendar"] });
     },
-    onError: (err) => setMessage(err instanceof Error ? err.message : String(err)),
+    onError: (err) => setMessage(apiErrorMessage(err, "Could not update date suggestion.")),
   });
 
   const filtered =

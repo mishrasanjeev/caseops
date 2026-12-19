@@ -31,8 +31,12 @@ def _strip_optional(value: object) -> object:
     return value
 
 
-class IpPostRegistrationScope(BaseModel):
+class IpPostRegistrationScopeRecord(BaseModel):
     class_number: int = Field(ge=1, le=45)
+    goods_services_segment: str = Field(min_length=1, max_length=4000)
+
+
+class IpPostRegistrationScope(IpPostRegistrationScopeRecord):
     goods_services_segment: str = Field(min_length=3, max_length=4000)
 
     @field_validator("class_number", mode="before")
@@ -60,16 +64,23 @@ class IpPostRegistrationScope(BaseModel):
         return result
 
 
-class IpPostRegistrationRuleMap(BaseModel):
-    template_key: str = Field(min_length=5, max_length=120)
+class IpPostRegistrationRuleMapRecord(BaseModel):
+    template_key: str = Field(min_length=1, max_length=120)
     template_version: str = Field(min_length=1, max_length=80)
-    authority_reference: str = Field(min_length=3, max_length=500)
-    source_reference: str = Field(min_length=3, max_length=500)
+    authority_reference: str = Field(min_length=1, max_length=500)
+    source_reference: str = Field(min_length=1, max_length=500)
     mutatis_mutandis: bool = False
     mapped_from_rule: str | None = Field(default=None, max_length=500)
     mapped_provisions: list[str] = Field(default_factory=list, max_length=100)
     excluded_provisions: list[str] = Field(default_factory=list, max_length=100)
     lawyer_confirmation: str | None = Field(default=None, max_length=1000)
+
+
+class IpPostRegistrationRuleMap(IpPostRegistrationRuleMapRecord):
+    template_key: str = Field(min_length=5, max_length=120)
+    template_version: str = Field(min_length=1, max_length=80)
+    authority_reference: str = Field(min_length=3, max_length=500)
+    source_reference: str = Field(min_length=3, max_length=500)
 
     @field_validator(
         "template_key",
@@ -208,8 +219,25 @@ class IpPostRegistrationRuleMap(BaseModel):
         return self
 
 
-class IpPostRegistrationProfile(BaseModel):
+class IpPostRegistrationProfileRecord(BaseModel):
     proceeding_type: PostRegistrationKind
+    legal_basis: str = Field(min_length=1, max_length=2000)
+    target_right_reference: str = Field(min_length=1, max_length=500)
+    applicant_name: str = Field(min_length=1, max_length=500)
+    respondent_name: str = Field(min_length=1, max_length=500)
+    challenged_scope: list[IpPostRegistrationScopeRecord] = Field(min_length=1, max_length=45)
+    grounds: list[str] = Field(min_length=1, max_length=100)
+    forum: str = Field(min_length=1, max_length=500)
+    form_key: str = Field(min_length=1, max_length=80)
+    fee_status: Literal["required", "paid", "not_required", "manual_review"]
+    fee_reference: str | None = Field(default=None, max_length=500)
+    service_status: Literal["not_started", "prepared", "served", "not_required"]
+    service_reference: str | None = Field(default=None, max_length=500)
+    rule_map: IpPostRegistrationRuleMapRecord
+    lawyer_confirmed_by_membership_id: str = ""
+
+
+class IpPostRegistrationProfile(IpPostRegistrationProfileRecord):
     legal_basis: str = Field(min_length=5, max_length=2000)
     target_right_reference: str = Field(min_length=2, max_length=500)
     applicant_name: str = Field(min_length=2, max_length=500)
@@ -218,12 +246,7 @@ class IpPostRegistrationProfile(BaseModel):
     grounds: list[str] = Field(min_length=1, max_length=100)
     forum: str = Field(min_length=2, max_length=500)
     form_key: str = Field(min_length=2, max_length=80)
-    fee_status: Literal["required", "paid", "not_required", "manual_review"]
-    fee_reference: str | None = Field(default=None, max_length=500)
-    service_status: Literal["not_started", "prepared", "served", "not_required"]
-    service_reference: str | None = Field(default=None, max_length=500)
     rule_map: IpPostRegistrationRuleMap
-    lawyer_confirmed_by_membership_id: str = ""
 
     @field_validator(
         "legal_basis",
@@ -652,7 +675,7 @@ class IpPostRegistrationActionRequest(BaseModel):
 
 class IpPostRegistrationWorkspaceResponse(BaseModel):
     proceeding: IpProceedingResponse
-    profile: IpPostRegistrationProfile | None
+    profile: IpPostRegistrationProfileRecord | None
     profile_event: IpDocketEventResponse | None
     profile_revision_count: int
     identifiers: list[IpIdentifierResponse]

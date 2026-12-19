@@ -73,7 +73,7 @@ export function meaningfulTextError(
 export function personOrOrgNameError(
   value: string | null | undefined,
   label: string,
-  opts: { required?: boolean; minLength?: number; maxLength?: number } = {},
+  opts: { required?: boolean; minLength?: number; maxLength?: number; minLetters?: number } = {},
 ): string | null {
   const baseErr = meaningfulTextError(value, label, {
     required: opts.required ?? false,
@@ -86,6 +86,38 @@ export function personOrOrgNameError(
   if (!trimmed) return null;
   if (DISALLOWED_NAME_SYMBOL_RE.test(trimmed) || REPEATED_NAME_PUNCT_RE.test(trimmed)) {
     return `${label} contains unsupported special characters; use letters, spaces, and standard name punctuation.`;
+  }
+  const minLetters = opts.minLetters ?? 1;
+  if (minLetters > 1) {
+    const letterCount = (trimmed.match(/\p{L}/gu) ?? []).length;
+    if (letterCount < minLetters) {
+      return `${label} must contain at least ${minLetters} letters and cannot be only numbers or special characters.`;
+    }
+  }
+  return null;
+}
+
+const EMPLOYEE_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9\-_./ ]{0,79}$/;
+const REPEATED_CODE_PUNCT_RE = /[\-_./]{3,}/;
+
+export function employeeCodeError(
+  value: string | null | undefined,
+  label = "Employee code",
+): string | null {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return null;
+  if (CONTROL_CHAR_RE.test(trimmed)) {
+    return `${label} contains unsupported control characters.`;
+  }
+  if (trimmed.length > 80) {
+    return `${label} must be at most 80 characters.`;
+  }
+  if (
+    !EMPLOYEE_CODE_RE.test(trimmed) ||
+    !ALNUM_RE.test(trimmed) ||
+    REPEATED_CODE_PUNCT_RE.test(trimmed)
+  ) {
+    return `${label} must start with a letter or digit and use only letters, digits, spaces, hyphens, underscores, dots, or slashes.`;
   }
   return null;
 }

@@ -1,0 +1,1094 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  BarChart3,
+  BookMarked,
+  CheckCircle2,
+  Download,
+  FileCode2,
+  FileText,
+  Gavel,
+  Library,
+  MessageSquareWarning,
+  Pickaxe,
+  Plus,
+  Scale,
+  Sparkles,
+} from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Input } from "@/components/ui/Input";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { QueryErrorState } from "@/components/ui/QueryErrorState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
+import { Textarea } from "@/components/ui/Textarea";
+import { saveBlob } from "@/lib/download";
+import {
+  type ClauseTier,
+  createFirmClause,
+  generateTableOfAuthorities,
+  getCorporatePrecedentDetail,
+  getMarketStandardsBenchmarks,
+  importDocxToDraft,
+  type InstantiatePrecedentResponse,
+  instantiatePrecedentToDraft,
+  listCorporatePrecedents,
+  listFirmClauses,
+  mineClausesFromDocument,
+  type PartyStance,
+  type PlaybookRedlineResponse,
+  runOoxmlPlaybookRedline,
+  type TableOfAuthoritiesResponse,
+} from "@/lib/api/vaults-knowledge";
+import { useCapability } from "@/lib/capabilities";
+import { formatLegalDate } from "@/lib/dates";
+
+const SAMPLE_COUNTERPARTY_DRAFT = `INDEMNIFICATION: The Seller shall indemnify and hold harmless the Buyer against all losses whatsoever without limitation and on an unlimited, uncapped basis.
+
+TERMINATION: The Buyer may terminate this Agreement immediately upon written notice in its sole discretion without cure period.
+
+DISPUTE RESOLUTION & GOVERNING LAW: This Agreement shall be governed by English law and any dispute shall be referred to LCIA arbitration seated in London before a sole arbitrator appointed by the Seller, notwithstanding Perkins Eastman Architects DPC v. HSCC (India) Ltd., (2020) 20 SCC 760 and Section 12(5) of the Arbitration and Conciliation Act, 1996.
+
+DATA BREACH NOTICE: Vendor shall use commercially reasonable efforts to notify Customer within 72 hours of a confirmed data breach under the Digital Personal Data Protection Act, 2023.
+
+CONFIDENTIALITY: Receiving Party may freely use any Confidential Information retained in the unaided memory and residuals of its personnel.`;
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = typeof reader.result === "string" ? reader.result : "";
+      const commaIdx = res.indexOf(",");
+      resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function downloadBase64Docx(base64Data: string, filename: string) {
+  const binary = atob(base64Data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+  saveBlob(blob, filename.endsWith(".docx") ? filename : `${filename}.docx`);
+}
+
+export default function FirmKnowledgeStudioPage() {
+  const queryClient = useQueryClient();
+  const canEditKnowledge = useCapability("contracts:edit");
+  const canCreateDraft = useCapability("drafts:create");
+
+  const [activeTab, setActiveTab] = useState("clauses");
+
+  // --- Tab 1: Clause Bank & Deal Miner state ---
+  const [clauseSearch, setClauseSearch] = useState("");
+  const [filterCategory, setFilterCategory] = useState("");
+  const [filterStance, setFilterStance] = useState("");
+  const [filterTier, setFilterTier] = useState("");
+
+  const [showAddClause, setShowAddClause] = useState(false);
+  const [newClauseTitle, setNewClauseTitle] = useState("");
+  const [newClauseCat, setNewClauseCat] = useState("indemnification");
+  const [newClauseStance, setNewClauseStance] = useState<PartyStance>("buyer");
+  const [newClauseTier, setNewClauseTier] = useState<ClauseTier>("preferred");
+  const [newClauseText, setNewClauseText] = useState("");
+  const [newClauseNote, setNewClauseNote] = useState("");
+
+  const [minerText, setMinerText] = useState("");
+  const [minerStance, setMinerStance] = useState<PartyStance>("buyer");
+  const [minerResultMsg, setMinerResultMsg] = useState<string | null>(null);
+
+  // --- Tab 2: 26 Corporate Precedents state ---
+  const [precedentQuery, setPrecedentQuery] = useState("");
+  const [selectedPrecedentKey, setSelectedPrecedentKey] = useState<string>("sha");
+  const [partyAInput, setPartyAInput] = useState("");
+  const [partyBInput, setPartyBInput] = useState("");
+  const [cityInput, setCityInput] = useState("Mumbai");
+  const [instantiatedDraft, setInstantiatedDraft] =
+    useState<InstantiatePrecedentResponse | null>(null);
+
+  // --- Tab 3: Native OOXML Word Playbook Redliner & TOA state ---
+  const [redlineStance, setRedlineStance] = useState<PartyStance>("seller");
+  const [redlineContractType, setRedlineContractType] = useState("spa");
+  const [redlineText, setRedlineText] = useState(SAMPLE_COUNTERPARTY_DRAFT);
+  const [uploadedDocxBase64, setUploadedDocxBase64] = useState<string | null>(null);
+  const [uploadedDocxName, setUploadedDocxName] = useState("counterparty_spa.docx");
+  const [redlineReport, setRedlineReport] = useState<PlaybookRedlineResponse | null>(null);
+  const [standaloneToa, setStandaloneToa] = useState<TableOfAuthoritiesResponse | null>(null);
+  const [importedDraftBanner, setImportedDraftBanner] = useState<string | null>(null);
+
+  // --- Tab 4: Market Standards state ---
+  const [benchmarkTypeKey, setBenchmarkTypeKey] = useState("all");
+
+  // Queries
+  const clausesQuery = useQuery({
+    queryKey: [
+      "knowledge",
+      "clauses",
+      { filterCategory, filterStance, filterTier, clauseSearch },
+    ],
+    queryFn: () =>
+      listFirmClauses({
+        clause_category: filterCategory || undefined,
+        party_stance: filterStance || undefined,
+        tier: filterTier || undefined,
+        q: clauseSearch.trim() || undefined,
+      }),
+  });
+
+  const precedentsQuery = useQuery({
+    queryKey: ["knowledge", "precedents", { precedentQuery }],
+    queryFn: () => listCorporatePrecedents({ q: precedentQuery.trim() || undefined }),
+  });
+
+  useEffect(() => {
+    const list = precedentsQuery.data?.precedents ?? [];
+    if (list.length > 0 && !list.some((p) => p.precedent_key === selectedPrecedentKey)) {
+      setSelectedPrecedentKey(list[0].precedent_key);
+    }
+  }, [precedentsQuery.data?.precedents, selectedPrecedentKey]);
+
+  const precedentDetailQuery = useQuery({
+    queryKey: ["knowledge", "precedent-detail", selectedPrecedentKey],
+    queryFn: () => getCorporatePrecedentDetail(selectedPrecedentKey),
+    enabled: Boolean(selectedPrecedentKey),
+  });
+
+  const benchmarksQuery = useQuery({
+    queryKey: ["knowledge", "market-standards", benchmarkTypeKey],
+    queryFn: () =>
+      getMarketStandardsBenchmarks(benchmarkTypeKey === "all" ? undefined : benchmarkTypeKey),
+  });
+
+  // Mutations
+  const createClauseMut = useMutation({
+    mutationFn: () =>
+      createFirmClause({
+        title: newClauseTitle.trim(),
+        clause_category: newClauseCat,
+        party_stance: newClauseStance,
+        tier: newClauseTier,
+        clause_text: newClauseText.trim(),
+        practice_note: newClauseNote.trim() || null,
+      }),
+    onSuccess: () => {
+      setNewClauseTitle("");
+      setNewClauseText("");
+      setNewClauseNote("");
+      setShowAddClause(false);
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "clauses"] });
+    },
+  });
+
+  const mineClausesMut = useMutation({
+    mutationFn: () =>
+      mineClausesFromDocument({
+        document_text: minerText.trim(),
+        party_stance: minerStance,
+        persist_to_bank: true,
+      }),
+    onSuccess: (res) => {
+      setMinerResultMsg(
+        `Mined and stored ${res.persisted_count} clause(s) (detected ${res.detected_contract_type_key.toUpperCase()}).`,
+      );
+      setMinerText("");
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "clauses"] });
+      void queryClient.invalidateQueries({ queryKey: ["knowledge", "market-standards"] });
+    },
+  });
+
+  const instantiateMut = useMutation({
+    mutationFn: () =>
+      instantiatePrecedentToDraft(selectedPrecedentKey, {
+        party_a_name: partyAInput.trim() || null,
+        party_b_name: partyBInput.trim() || null,
+        governing_city: cityInput.trim() || "Mumbai",
+      }),
+    onSuccess: (res) => {
+      setInstantiatedDraft(res);
+    },
+  });
+
+  const runRedlineMut = useMutation({
+    mutationFn: () =>
+      runOoxmlPlaybookRedline({
+        contract_text: uploadedDocxBase64 ? null : redlineText,
+        docx_base64: uploadedDocxBase64,
+        filename: uploadedDocxName,
+        party_stance: redlineStance,
+        contract_type_key: redlineContractType,
+      }),
+    onSuccess: (res) => {
+      setRedlineReport(res);
+      setStandaloneToa(res.table_of_authorities);
+    },
+  });
+
+  const runToaMut = useMutation({
+    mutationFn: () =>
+      generateTableOfAuthorities({
+        text: uploadedDocxBase64 ? null : redlineText,
+        docx_base64: uploadedDocxBase64,
+      }),
+    onSuccess: (res) => {
+      setStandaloneToa(res);
+    },
+  });
+
+  const importDocxMut = useMutation({
+    mutationFn: () =>
+      importDocxToDraft({
+        docx_base64: uploadedDocxBase64 ?? redlineReport?.redlined_docx_base64 ?? "",
+        filename: uploadedDocxName,
+      }),
+    onSuccess: (res) => {
+      setImportedDraftBanner(
+        `Imported "${res.title}" (${res.paragraph_count} paragraphs, ${res.defined_terms.length} defined terms) into Draft ${res.draft_id.slice(0, 8)}.`,
+      );
+    },
+  });
+
+  const clauses = clausesQuery.data?.clauses ?? [];
+  const precedents = precedentsQuery.data?.precedents ?? [];
+  const precedentDetail = precedentDetailQuery.data;
+  const benchmarks = benchmarksQuery.data;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow="Phase 3 · Institutional Knowledge & Native Word OOXML"
+        title="Firm Knowledge, Precedents & Word Playbook Redliner"
+        description="Curate approved Preferred / Fallback / Walk-Away clauses, instantiate 26 statutory-checked Indian Corporate & M&A precedents, benchmark deal percentiles, and generate genuine Microsoft Word Track-Changes (.docx) redlines with lawyer margin rationale comments."
+      />
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList aria-label="Firm Knowledge Studio Tabs">
+          <TabsTrigger value="clauses">
+            <BookMarked className="mr-1.5 h-4 w-4" />
+            Clause Bank &amp; Deal Miner
+          </TabsTrigger>
+          <TabsTrigger value="precedents">
+            <Library className="mr-1.5 h-4 w-4" />
+            26 Corporate &amp; M&amp;A Precedents
+          </TabsTrigger>
+          <TabsTrigger value="redliner">
+            <FileCode2 className="mr-1.5 h-4 w-4" />
+            Native OOXML Word Redliner
+          </TabsTrigger>
+          <TabsTrigger value="benchmarks">
+            <BarChart3 className="mr-1.5 h-4 w-4" />
+            Market Standards Benchmarks
+          </TabsTrigger>
+        </TabsList>
+
+        {/* TAB 1: CLAUSE BANK & DEAL MINER */}
+        <TabsContent value="clauses" className="flex flex-col gap-6">
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="flex flex-col gap-4 lg:col-span-8">
+              <Card boxed>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <CardTitle>Approved Firm Clause Bank ({clauses.length})</CardTitle>
+                      <CardDescription>
+                        Filter by category, party stance, and Preferred / Fallback / Walk-Away negotiation tier.
+                      </CardDescription>
+                    </div>
+                    {canEditKnowledge ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setShowAddClause((p) => !p)}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add Approved Clause
+                      </Button>
+                    ) : null}
+                  </div>
+                </CardHeader>
+
+                {showAddClause ? (
+                  <CardContent className="flex flex-col gap-3 border-b border-[var(--color-line)] bg-[var(--color-bg-2)]">
+                    <div className="grid gap-2 md:grid-cols-3">
+                      <Input
+                        aria-label="New clause title"
+                        placeholder="Buyer Preferred 35% Indemnity Cap"
+                        value={newClauseTitle}
+                        onChange={(e) => setNewClauseTitle(e.target.value)}
+                      />
+                      <select
+                        aria-label="New clause stance"
+                        className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
+                        value={newClauseStance}
+                        onChange={(e) => setNewClauseStance(e.target.value as PartyStance)}
+                      >
+                        <option value="buyer">Buyer</option>
+                        <option value="seller">Seller</option>
+                        <option value="customer">Customer</option>
+                        <option value="vendor">Vendor</option>
+                        <option value="tenant">Tenant</option>
+                        <option value="landlord">Landlord</option>
+                        <option value="neutral">Neutral</option>
+                      </select>
+                      <select
+                        aria-label="New clause tier"
+                        className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
+                        value={newClauseTier}
+                        onChange={(e) => setNewClauseTier(e.target.value as ClauseTier)}
+                      >
+                        <option value="preferred">Preferred Position</option>
+                        <option value="fallback_1">Fallback 1</option>
+                        <option value="fallback_2">Fallback 2</option>
+                        <option value="walk_away">Walk-Away Floor</option>
+                      </select>
+                    </div>
+                    <Input
+                      aria-label="New clause category"
+                      placeholder="indemnification / limitation_of_liability / dispute_resolution"
+                      value={newClauseCat}
+                      onChange={(e) => setNewClauseCat(e.target.value)}
+                    />
+                    <Textarea
+                      aria-label="New clause text"
+                      placeholder="Operative legal text..."
+                      value={newClauseText}
+                      onChange={(e) => setNewClauseText(e.target.value)}
+                    />
+                    <Input
+                      aria-label="Practice note"
+                      placeholder="Attorney practice guidance & statutory carve-out note..."
+                      value={newClauseNote}
+                      onChange={(e) => setNewClauseNote(e.target.value)}
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setShowAddClause(false)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={!newClauseTitle.trim() || !newClauseText.trim()}
+                        onClick={() => createClauseMut.mutate()}
+                      >
+                        Save Clause
+                      </Button>
+                    </div>
+                  </CardContent>
+                ) : null}
+
+                <CardContent className="flex flex-col gap-3">
+                  <div className="grid gap-2 md:grid-cols-4">
+                    <Input
+                      aria-label="Search clauses"
+                      placeholder="Search clauses..."
+                      value={clauseSearch}
+                      onChange={(e) => setClauseSearch(e.target.value)}
+                    />
+                    <select
+                      aria-label="Filter category"
+                      className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
+                      value={filterCategory}
+                      onChange={(e) => setFilterCategory(e.target.value)}
+                    >
+                      <option value="">All Categories</option>
+                      <option value="indemnification">Indemnification</option>
+                      <option value="limitation_of_liability">Limitation of Liability</option>
+                      <option value="dispute_resolution">Dispute Resolution</option>
+                      <option value="termination">Termination</option>
+                      <option value="data_protection">Data Protection (DPDP)</option>
+                      <option value="confidentiality">Confidentiality</option>
+                    </select>
+                    <select
+                      aria-label="Filter stance"
+                      className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
+                      value={filterStance}
+                      onChange={(e) => setFilterStance(e.target.value)}
+                    >
+                      <option value="">All Stances</option>
+                      <option value="buyer">Buyer</option>
+                      <option value="seller">Seller</option>
+                      <option value="customer">Customer</option>
+                      <option value="vendor">Vendor</option>
+                      <option value="neutral">Neutral</option>
+                    </select>
+                    <select
+                      aria-label="Filter tier"
+                      className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
+                      value={filterTier}
+                      onChange={(e) => setFilterTier(e.target.value)}
+                    >
+                      <option value="">All Tiers</option>
+                      <option value="preferred">Preferred</option>
+                      <option value="fallback_1">Fallback 1</option>
+                      <option value="fallback_2">Fallback 2</option>
+                      <option value="walk_away">Walk-Away</option>
+                    </select>
+                  </div>
+
+                  {clausesQuery.isPending ? (
+                    <Skeleton className="h-40 w-full" />
+                  ) : clausesQuery.isError ? (
+                    <QueryErrorState
+                      title="Could not load Firm Clause Bank"
+                      error={clausesQuery.error}
+                      onRetry={() => void clausesQuery.refetch()}
+                    />
+                  ) : clauses.length === 0 ? (
+                    <EmptyState
+                      icon={BookMarked}
+                      title="No clauses in this filter"
+                      description="Add an approved clause or paste an executed agreement into the Deal Clause Miner on the right."
+                    />
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      {clauses.map((cl) => (
+                        <div
+                          key={cl.id}
+                          className="flex flex-col gap-2 rounded-md border border-[var(--color-line)] p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-[var(--color-ink)]">
+                              {cl.title}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge tone="brand">{cl.clause_category}</Badge>
+                              <Badge tone="neutral">{cl.party_stance.toUpperCase()}</Badge>
+                              <Badge
+                                tone={
+                                  cl.tier === "preferred"
+                                    ? "success"
+                                    : cl.tier === "walk_away"
+                                      ? "warning"
+                                      : "neutral"
+                                }
+                              >
+                                {cl.tier.replace("_", " ").toUpperCase()}
+                              </Badge>
+                            </div>
+                          </div>
+                          <p className="text-xs leading-relaxed text-[var(--color-ink-2)]">
+                            {cl.clause_text}
+                          </p>
+                          <div className="flex items-center justify-between text-[11px] text-[var(--color-mute)]">
+                            <span>{cl.practice_note ?? cl.jurisdiction}</span>
+                            <span>Updated {formatLegalDate(cl.updated_at)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="flex flex-col gap-4 lg:col-span-4">
+              <Card boxed>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <Pickaxe className="h-4 w-4" />
+                    Deal Clause Miner
+                  </CardTitle>
+                  <CardDescription>
+                    Paste an executed agreement to auto-segment clauses, classify tiers, and harvest deal metrics into Market Standards.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3">
+                  <select
+                    aria-label="Miner party stance"
+                    className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
+                    value={minerStance}
+                    onChange={(e) => setMinerStance(e.target.value as PartyStance)}
+                  >
+                    <option value="buyer">Mined as Buyer Position</option>
+                    <option value="seller">Mined as Seller Position</option>
+                    <option value="customer">Mined as Customer Position</option>
+                    <option value="vendor">Mined as Vendor Position</option>
+                    <option value="neutral">Mined as Neutral Precedent</option>
+                  </select>
+                  <Textarea
+                    aria-label="Executed agreement text to mine"
+                    rows={7}
+                    placeholder="Paste executed SPA / SHA / MSA clauses here..."
+                    value={minerText}
+                    onChange={(e) => setMinerText(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    disabled={!minerText.trim() || !canEditKnowledge || mineClausesMut.isPending}
+                    onClick={() => mineClausesMut.mutate()}
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    Mine &amp; Bank Clauses
+                  </Button>
+                  {minerResultMsg ? (
+                    <p className="text-xs font-medium text-green-800">{minerResultMsg}</p>
+                  ) : null}
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* TAB 2: 26 INDIAN CORPORATE & M&A PRECEDENTS */}
+        <TabsContent value="precedents" className="flex flex-col gap-6">
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="flex flex-col gap-3 lg:col-span-4">
+              <Card boxed>
+                <CardHeader>
+                  <CardTitle>26 Corporate &amp; M&amp;A Precedents ({precedents.length})</CardTitle>
+                  <CardDescription>
+                    Companies Act 2013, FEMA, DPDP 2023 &amp; Stamp Duty checked
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2.5">
+                  <Input
+                    aria-label="Search 26 precedents"
+                    placeholder="Search SHA, SPA, Slump Sale, DPDP DPA..."
+                    value={precedentQuery}
+                    onChange={(e) => setPrecedentQuery(e.target.value)}
+                  />
+                  <div className="flex max-h-[540px] flex-col gap-1.5 overflow-y-auto">
+                    {precedents.map((prec) => (
+                      <button
+                        key={prec.precedent_key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPrecedentKey(prec.precedent_key);
+                          setInstantiatedDraft(null);
+                        }}
+                        className={`flex flex-col gap-1 rounded-md border p-2.5 text-left transition ${
+                          selectedPrecedentKey === prec.precedent_key
+                            ? "border-[var(--color-ink)] bg-[var(--color-bg-2)]"
+                            : "border-[var(--color-line)] hover:border-[var(--color-ink-3)]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] font-semibold text-[var(--color-brand-700)]">
+                            {prec.short_code}
+                          </span>
+                          <Badge tone="neutral">{prec.practice_group}</Badge>
+                        </div>
+                        <span className="text-sm font-semibold text-[var(--color-ink)]">
+                          {prec.title}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="flex flex-col gap-4 lg:col-span-8">
+              {precedentDetail ? (
+                <Card boxed>
+                  <CardHeader>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <span className="font-mono text-xs font-semibold text-[var(--color-brand-700)]">
+                          {precedentDetail.short_code} · {precedentDetail.practice_group}
+                        </span>
+                        <CardTitle as="h2" className="text-lg">
+                          {precedentDetail.title}
+                        </CardTitle>
+                        <CardDescription>{precedentDetail.summary}</CardDescription>
+                      </div>
+                      <Badge tone="brand">
+                        Stance: {precedentDetail.default_party_stance.toUpperCase()}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-4">
+                    {/* 1-Click Instantiate into Draft */}
+                    <div className="grid gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 md:grid-cols-4">
+                      <Input
+                        aria-label="Party A name"
+                        placeholder="Party A (Acquirer / Customer)"
+                        value={partyAInput}
+                        onChange={(e) => setPartyAInput(e.target.value)}
+                      />
+                      <Input
+                        aria-label="Party B name"
+                        placeholder="Party B (Target / Counterparty)"
+                        value={partyBInput}
+                        onChange={(e) => setPartyBInput(e.target.value)}
+                      />
+                      <Input
+                        aria-label="Governing city"
+                        placeholder="Mumbai / New Delhi / Bengaluru"
+                        value={cityInput}
+                        onChange={(e) => setCityInput(e.target.value)}
+                      />
+                      <Button
+                        type="button"
+                        disabled={!canCreateDraft || instantiateMut.isPending}
+                        onClick={() => instantiateMut.mutate()}
+                        data-testid="instantiate-precedent-btn"
+                      >
+                        <FileText className="h-4 w-4" />
+                        Open in Drafting
+                      </Button>
+                    </div>
+
+                    {instantiatedDraft ? (
+                      <div className="flex items-center justify-between rounded-md border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-900">
+                        <span>
+                          Instantiated <strong>{instantiatedDraft.title}</strong> ({instantiatedDraft.char_count.toLocaleString()} chars) into CaseOps Drafting Studio.
+                        </span>
+                        <Link
+                          href="/app/drafting"
+                          className="font-semibold underline"
+                        >
+                          Go to Drafting Studio
+                        </Link>
+                      </div>
+                    ) : null}
+
+                    {/* Stamp Duty & Statutory Checklist */}
+                    <div className="rounded-md border border-[var(--color-line)] p-3 text-xs">
+                      <div className="mb-1.5 font-semibold text-[var(--color-ink)]">
+                        Stamp Duty &amp; Statutory Compliance Checklist
+                      </div>
+                      <p className="mb-2 text-[var(--color-mute)]">
+                        <strong>Stamp Duty:</strong> {precedentDetail.stamp_duty_summary}
+                      </p>
+                      <ul className="flex flex-col gap-1.5">
+                        {precedentDetail.statutory_checklist.map((item, idx) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-green-700" />
+                            <span>
+                              <strong>{item.statute_or_regulator}:</strong> {item.requirement}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* Attorney Practice Notes */}
+                    <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
+                      <div className="mb-1 font-semibold">Attorney Practice Notes</div>
+                      <ul className="list-disc space-y-1 pl-4">
+                        {precedentDetail.attorney_practice_notes.map((note, i) => (
+                          <li key={i}>{note}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {/* Operative Clause Sections */}
+                    <div className="flex flex-col gap-2.5">
+                      {precedentDetail.sections.map((sec) => (
+                        <div
+                          key={sec.section_number}
+                          className="rounded-md border border-[var(--color-line)] p-3 text-xs"
+                        >
+                          <div className="mb-1 font-semibold text-[var(--color-ink)]">
+                            Clause {sec.section_number}. {sec.heading}
+                          </div>
+                          <p className="mb-1.5 leading-relaxed text-[var(--color-ink-2)]">
+                            {sec.body}
+                          </p>
+                          <p className="italic text-[var(--color-mute)]">
+                            Practice Note: {sec.practice_note}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : (
+                <Skeleton className="h-80 w-full" />
+              )}
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* TAB 3: NATIVE OOXML WORD TRACK-CHANGES REDLINER & TABLE OF AUTHORITIES */}
+        <TabsContent value="redliner" className="flex flex-col gap-6">
+          <Card boxed>
+            <CardHeader>
+              <CardTitle>Native Microsoft Word OOXML Playbook Redliner</CardTitle>
+              <CardDescription>
+                Evaluates counterparty drafts against your party stance, renders live word-level redlines + margin rationale comments, and exports a genuine Word Track-Changes (.docx) with &lt;w:ins&gt;, &lt;w:del&gt;, and word/comments.xml.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <div className="grid gap-3 md:grid-cols-4">
+                <select
+                  aria-label="Party stance for redline"
+                  className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                  value={redlineStance}
+                  onChange={(e) => setRedlineStance(e.target.value as PartyStance)}
+                >
+                  <option value="buyer">Representing Buyer / Acquirer</option>
+                  <option value="seller">Representing Seller / Promoter</option>
+                  <option value="customer">Representing Enterprise Customer</option>
+                  <option value="vendor">Representing SaaS / IT Vendor</option>
+                  <option value="tenant">Representing Lessee / Tenant</option>
+                  <option value="landlord">Representing Lessor / Landlord</option>
+                </select>
+                <select
+                  aria-label="Contract type for redline"
+                  className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                  value={redlineContractType}
+                  onChange={(e) => setRedlineContractType(e.target.value)}
+                >
+                  <option value="spa">Share Purchase Agreement (SPA)</option>
+                  <option value="sha">Shareholders&apos; Agreement (SHA)</option>
+                  <option value="msa">Enterprise MSA / SaaS</option>
+                  <option value="lease">Commercial Lease Deed</option>
+                  <option value="nda">Non-Disclosure Agreement</option>
+                </select>
+                <div className="flex items-center md:col-span-2">
+                  <input
+                    aria-label="Upload counterparty docx"
+                    type="file"
+                    accept=".docx"
+                    className="text-xs"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const b64 = await fileToBase64(f);
+                      setUploadedDocxBase64(b64);
+                      setUploadedDocxName(f.name);
+                    }}
+                  />
+                </div>
+              </div>
+
+              <Textarea
+                aria-label="Counterparty contract text"
+                rows={7}
+                value={redlineText}
+                onChange={(e) => {
+                  setRedlineText(e.target.value);
+                  setUploadedDocxBase64(null);
+                }}
+              />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  disabled={!canEditKnowledge || runRedlineMut.isPending}
+                  onClick={() => runRedlineMut.mutate()}
+                  data-testid="run-ooxml-redline-btn"
+                >
+                  <Scale className="h-4 w-4" />
+                  Run Playbook &amp; Build OOXML Redline
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={runToaMut.isPending}
+                  onClick={() => runToaMut.mutate()}
+                >
+                  <Gavel className="h-4 w-4" />
+                  Generate Table of Authorities
+                </Button>
+                {redlineReport ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() =>
+                      downloadBase64Docx(
+                        redlineReport.redlined_docx_base64,
+                        `${redlineReport.filename.replace(/\.docx$/i, "")}_${redlineReport.party_stance}_track_changes.docx`,
+                      )
+                    }
+                    data-testid="download-ooxml-docx-btn"
+                  >
+                    <Download className="h-4 w-4" />
+                    Download Native Word Track-Changes (.docx)
+                  </Button>
+                ) : null}
+                {(uploadedDocxBase64 || redlineReport?.redlined_docx_base64) && canCreateDraft ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={importDocxMut.isPending}
+                    onClick={() => importDocxMut.mutate()}
+                  >
+                    Import .docx to Drafting Studio
+                  </Button>
+                ) : null}
+              </div>
+
+              {importedDraftBanner ? (
+                <p className="text-xs font-medium text-green-800">{importedDraftBanner}</p>
+              ) : null}
+
+              {redlineReport ? (
+                <div className="flex flex-col gap-4" data-testid="ooxml-redline-preview">
+                  {/* OOXML Round-Trip Verification Summary */}
+                  <div className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-xs">
+                    <Badge tone="warning">
+                      Risk Score: {redlineReport.overall_risk_score}/100
+                    </Badge>
+                    <Badge tone="brand">
+                      Deviations: {redlineReport.deviation_count} · Missing Protections:{" "}
+                      {redlineReport.missing_protection_count}
+                    </Badge>
+                    <Badge tone="success">
+                      OOXML Verified: {redlineReport.ooxml_inspection.insertion_count} &lt;w:ins&gt; ·{" "}
+                      {redlineReport.ooxml_inspection.deletion_count} &lt;w:del&gt; ·{" "}
+                      {redlineReport.ooxml_inspection.comment_count} Margin Comments
+                    </Badge>
+                  </div>
+
+                  {/* Live Word-Level Redlines + Right-Margin Lawyer Rationale Bubbles */}
+                  <div className="flex flex-col gap-3">
+                    {redlineReport.findings.map((finding) => (
+                      <div
+                        key={finding.finding_id}
+                        className="grid gap-4 rounded-md border border-[var(--color-line)] p-4 lg:grid-cols-12"
+                      >
+                        <div className="flex flex-col gap-2 lg:col-span-8">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[var(--color-ink)]">
+                              {finding.rule_name}
+                            </span>
+                            <Badge
+                              tone={
+                                finding.status === "compliant"
+                                  ? "success"
+                                  : finding.severity === "critical" || finding.severity === "high"
+                                    ? "warning"
+                                    : "brand"
+                              }
+                            >
+                              {finding.status.replace("_", " ").toUpperCase()}
+                            </Badge>
+                          </div>
+                          <div className="rounded border border-[var(--color-line)] bg-white p-3 text-xs leading-relaxed">
+                            {finding.word_diff.map((tok, idx) =>
+                              tok.op === "delete" ? (
+                                <del
+                                  key={idx}
+                                  className="bg-red-100 text-red-900 line-through"
+                                >
+                                  {tok.text}
+                                </del>
+                              ) : tok.op === "insert" ? (
+                                <ins
+                                  key={idx}
+                                  className="bg-green-100 font-medium text-green-950 underline"
+                                >
+                                  {tok.text}
+                                </ins>
+                              ) : (
+                                <span key={idx}>{tok.text}</span>
+                              ),
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Right-Margin Rationale Comment Bubble */}
+                        <div className="flex flex-col justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 lg:col-span-4">
+                          <div className="flex items-center gap-1.5 font-semibold">
+                            <MessageSquareWarning className="h-3.5 w-3.5" />
+                            {finding.comment_id
+                              ? `Word Comment #${finding.comment_id} · CaseOps Legal AI`
+                              : "Playbook Compliance Note"}
+                          </div>
+                          <p className="leading-relaxed">{finding.negotiation_rationale}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {standaloneToa ? (
+                <Card boxed>
+                  <CardHeader>
+                    <CardTitle>
+                      Automatic Table of Authorities ({standaloneToa.total_authorities} cited)
+                    </CardTitle>
+                    <CardDescription>
+                      Grouped into Supreme Court Judgments, High Court / Tribunal Decisions, and Statutes &amp; Rules.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="grid gap-4 text-xs md:grid-cols-3">
+                    <div>
+                      <h4 className="mb-1.5 font-semibold text-[var(--color-ink)]">
+                        Supreme Court ({standaloneToa.supreme_court_cases.length})
+                      </h4>
+                      <ul className="space-y-1">
+                        {standaloneToa.supreme_court_cases.map((a) => (
+                          <li key={a.citation}>
+                            <strong>{a.citation}</strong> — {a.pinpoints.join(", ")}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h4 className="mb-1.5 font-semibold text-[var(--color-ink)]">
+                        High Courts &amp; Tribunals ({standaloneToa.high_court_tribunal_cases.length})
+                      </h4>
+                      <ul className="space-y-1">
+                        {standaloneToa.high_court_tribunal_cases.map((a) => (
+                          <li key={a.citation}>
+                            <strong>{a.citation}</strong> — {a.pinpoints.join(", ")}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h4 className="mb-1.5 font-semibold text-[var(--color-ink)]">
+                        Statutes &amp; Rules ({standaloneToa.statutes_and_rules.length})
+                      </h4>
+                      <ul className="space-y-1">
+                        {standaloneToa.statutes_and_rules.map((a) => (
+                          <li key={a.citation}>
+                            <strong>{a.citation}</strong> — {a.pinpoints.join(", ")}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 4: MARKET STANDARDS DEAL-TERM BENCHMARKS */}
+        <TabsContent value="benchmarks" className="flex flex-col gap-6">
+          <Card boxed>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle>Indian Deal-Term Market Standards &amp; Percentiles</CardTitle>
+                  <CardDescription>
+                    Calibrated p25 / p50 (Market Median) / p75 / p90 benchmarks combining Indian corporate deal norms with your firm&apos;s Clause Bank &amp; Vault matrices
+                    {benchmarks ? ` · As of ${formatLegalDate(benchmarks.as_of_date)}` : ""}.
+                  </CardDescription>
+                </div>
+                <select
+                  aria-label="Benchmark contract cohort"
+                  className="h-9 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                  value={benchmarkTypeKey}
+                  onChange={(e) => setBenchmarkTypeKey(e.target.value)}
+                >
+                  <option value="all">All M&amp;A &amp; Commercial Cohorts</option>
+                  <option value="spa">M&amp;A Share Purchase (SPA)</option>
+                  <option value="msa">Enterprise MSA &amp; SaaS</option>
+                </select>
+              </div>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-6">
+              {benchmarksQuery.isPending ? (
+                <Skeleton className="h-56 w-full" />
+              ) : benchmarks ? (
+                <>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {benchmarks.numeric_benchmarks.map((m) => {
+                      const maxScale = Math.max(m.p90 * 1.15, 1);
+                      const leftPct = Math.min(85, Math.round((m.p25 / maxScale) * 100));
+                      const widthPct = Math.max(
+                        10,
+                        Math.min(100 - leftPct, Math.round(((m.p75 - m.p25) / maxScale) * 100)),
+                      );
+                      const medianPct = Math.min(96, Math.round((m.p50_median / maxScale) * 100));
+                      return (
+                        <div
+                          key={m.metric_key}
+                          className="flex flex-col gap-2 rounded-md border border-[var(--color-line)] p-3.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-[var(--color-ink)]">
+                              {m.metric_label}
+                            </span>
+                            <Badge tone="brand">
+                              Median (p50): {m.p50_median} {m.unit}
+                            </Badge>
+                          </div>
+
+                          {/* Visual Percentile Band Bar */}
+                          <div className="relative h-3 w-full rounded-full bg-[var(--color-bg-2)]">
+                            <div
+                              className="absolute top-0 h-3 rounded-full bg-[var(--color-brand-100)]"
+                              style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                            />
+                            <div
+                              className="absolute top-0 h-3 w-1 rounded bg-[var(--color-brand-700)]"
+                              style={{ left: `${medianPct}%` }}
+                            />
+                          </div>
+
+                          <div className="flex justify-between font-mono text-[11px] text-[var(--color-mute)]">
+                            <span>p25: {m.p25}</span>
+                            <span>p50: {m.p50_median}</span>
+                            <span>p75: {m.p75}</span>
+                            <span>p90: {m.p90}</span>
+                          </div>
+                          <div className="flex flex-wrap justify-between gap-1 pt-1 text-[11px]">
+                            <span className="text-green-800">
+                              <strong>Market Standard:</strong> {m.market_standard_band}
+                            </span>
+                            <span className="text-amber-800">
+                              <strong>Off-Market:</strong> {m.off_market_threshold}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[var(--color-mute)]">
+                            {m.rating_guidance}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-3">
+                    {benchmarks.categorical_benchmarks.map((cat) => (
+                      <div
+                        key={cat.metric_key}
+                        className="flex flex-col gap-2 rounded-md border border-[var(--color-line)] p-3.5 text-xs"
+                      >
+                        <span className="text-sm font-semibold text-[var(--color-ink)]">
+                          {cat.metric_label}
+                        </span>
+                        {cat.distribution.map((item) => (
+                          <div key={item.label} className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between">
+                              <span>{item.label}</span>
+                              <span className="font-mono font-semibold">{item.percentage}%</span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-[var(--color-bg-2)]">
+                              <div
+                                className="h-2 rounded-full bg-[var(--color-ink)]"
+                                style={{ width: `${Math.min(100, item.percentage)}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

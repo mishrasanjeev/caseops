@@ -110,7 +110,7 @@ function files(dir: string): string[] {
 }
 
 // Route folders of the product. Everything else under app/ is a public page.
-const PRODUCT_ROUTES = ["app", "sign-in", "account", "portal", "verify", "platform", "native"];
+const PRODUCT_ROUTES = ["app", "sign-in", "account", "portal", "verify", "platform", "native", "office-addin"];
 const NOT_PAGES = ["api"];
 const appDir = path.join(webRoot, "app");
 const publicSources = [
@@ -163,7 +163,7 @@ describe("visual system: every product screen carries the mark", () => {
   });
 
   it("covers each product route folder", () => {
-    for (const route of ["app", "sign-in", "account", "portal", "verify"]) {
+    for (const route of ["app", "sign-in", "account", "portal", "verify", "office-addin"]) {
       expect(read("app", route, "layout.tsx"), `app/${route}/layout.tsx`).toMatch(/<AppProviders[\s>]/);
     }
     // These two do not mount the product providers, so they carry the mark themselves.

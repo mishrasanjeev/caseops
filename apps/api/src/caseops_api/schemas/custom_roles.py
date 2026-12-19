@@ -70,6 +70,36 @@ class CustomRoleCreateRequest(BaseModel):
         cleaned = value.strip()
         return cleaned or None
 
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        from caseops_api.services.field_validation import validate_person_or_org_name
+
+        validated = validate_person_or_org_name(
+            value,
+            field_label="Role name",
+            required=True,
+            min_length=2,
+            max_length=120,
+            min_letters=2,
+        )
+        assert validated is not None
+        return validated
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        from caseops_api.services.field_validation import validate_meaningful_text
+
+        return validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=False,
+            min_length=2,
+            max_length=1000,
+            allow_multiline=True,
+        )
+
 
 class CustomRoleUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
@@ -87,6 +117,36 @@ class CustomRoleUpdateRequest(BaseModel):
             return value
         cleaned = value.strip()
         return cleaned or None
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from caseops_api.services.field_validation import validate_person_or_org_name
+
+        return validate_person_or_org_name(
+            value,
+            field_label="Role name",
+            required=False,
+            min_length=2,
+            max_length=120,
+            min_letters=2,
+        )
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        from caseops_api.services.field_validation import validate_meaningful_text
+
+        return validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=False,
+            min_length=2,
+            max_length=1000,
+            allow_multiline=True,
+        )
 
 
 class EmployeeCustomRoleAssignRequest(BaseModel):

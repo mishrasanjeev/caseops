@@ -32,9 +32,9 @@ from caseops_api.services.audit import record_from_context
 from caseops_api.services.authorities import resolve_display_title
 from caseops_api.services.retrieval import (
     OCR_ENCODING_ARTIFACT_WARNING,
+    clean_judgment_display_text,
     has_cid_encoding_artifacts,
     has_ocr_encoding_artifacts,
-    strip_ecourts_portal_urls,
 )
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.source_actions import (
@@ -317,14 +317,14 @@ def read_authority_document_view(
         pages = [
             AuthorityDocumentPage(
                 page_number=number,
-                text=strip_ecourts_portal_urls(body),
+                text=clean_judgment_display_text(body),
             )
             for number, body in split
         ]
 
-    # Recover clean display title without touching withheld summary/body text (BUG-08 / BUG-06).
+    # Recover clean display title without touching withheld summary/body (BUG-08/06/03).
     opening_for_title = (
-        (full_text[:4000] or document.summary or "")
+        (full_text[:4500] or document.summary or "")
         if text_state == "available"
         else ""
     )
@@ -336,7 +336,7 @@ def read_authority_document_view(
         has_ocr_artifacts = (
             has_ocr_encoding_artifacts(document.summary)
             or has_cid_encoding_artifacts(full_text)
-            or has_ocr_encoding_artifacts(full_text[:12000])
+            or has_ocr_encoding_artifacts(full_text[:24000])
             or any(has_ocr_encoding_artifacts(page.text) for page in pages[:10])
         )
     text_quality_warning = OCR_ENCODING_ARTIFACT_WARNING if has_ocr_artifacts else None
@@ -344,7 +344,7 @@ def read_authority_document_view(
     source_label = _source_label(document.source)
     file_name = _bare_file_name(document.source_reference)
     cleaned_summary = (
-        strip_ecourts_portal_urls(document.summary)
+        clean_judgment_display_text(document.summary)
         if text_state != "withheld" and document.summary
         else None
     )

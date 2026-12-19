@@ -33,6 +33,10 @@ from caseops_api.services.ai_money_budget import AiMoneyBudgetError
 _IST = timezone(timedelta(hours=5, minutes=30))
 
 GEMINI_FALLBACK_MODEL = "gemini-3.8-flash"
+GEMINI_DRAFTING_MODEL = "gemini-4-neon"
+# Managed Gemini models guarded by the hard INR 10,000/month PostgreSQL ledger
+# (owner decisions 2026-11-01 for fallback, 2026-12-17 for legal drafting).
+GEMINI_CAPPED_MODELS = frozenset({GEMINI_FALLBACK_MODEL, GEMINI_DRAFTING_MODEL})
 # Owner-authorized fresh Gemini spend per IST month, in paise (INR 10,000).
 MONTHLY_CAP_MINOR = 1_000_000
 
@@ -46,8 +50,16 @@ PRICING_SOURCE_URL = (
     "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing"
 )
 PRICING_CHECKED_ON = "2026-11-01"
+# Standard-PayGo Global worst-case pricing for gemini-4-neon, checked on
+# 2026-12-17 at https://cloud.google.com/model-garden/pricing:
+# Input is $3.00/1M base and $3.75/1M cache-write (effective 2027-01-12); we
+# reserve at the $3.75/1M conservative upper bound so implicit cache writes can
+# never undercount. Output (response and reasoning/thinking) is $15.00/1M.
+DRAFTING_PRICING_SOURCE_URL = "https://cloud.google.com/model-garden/pricing"
+DRAFTING_PRICING_CHECKED_ON = "2026-12-17"
 _USD_PER_MILLION = {
     GEMINI_FALLBACK_MODEL: (Decimal("1.50"), Decimal("7.50")),
+    GEMINI_DRAFTING_MODEL: (Decimal("3.75"), Decimal("15.00")),
 }
 # Reviewed all-in INR per USD multiplier: an assumed market-rate ceiling of
 # about INR 88 per USD x 1.18 (18% GST on Google Cloud services) = ~INR 104,
@@ -181,6 +193,10 @@ def reserve_gemini_spend(
 
 __all__ = [
     "CAP_REFUSAL",
+    "DRAFTING_PRICING_CHECKED_ON",
+    "DRAFTING_PRICING_SOURCE_URL",
+    "GEMINI_CAPPED_MODELS",
+    "GEMINI_DRAFTING_MODEL",
     "GEMINI_FALLBACK_MODEL",
     "INR_PER_USD_ALL_IN",
     "MONTHLY_CAP_MINOR",

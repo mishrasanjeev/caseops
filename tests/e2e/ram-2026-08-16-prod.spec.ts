@@ -257,7 +257,7 @@ const NAV_GROUPS: ReadonlyArray<{
       {
         label: "IP client portal",
         href: "/app/ip/client-portal",
-        capability: "ip:read",
+        capability: "portal:manage_grants",
       },
     ],
   },
@@ -268,6 +268,10 @@ const NAV_GROUPS: ReadonlyArray<{
       { label: "Cause list", href: "/app/cause-list" },
       { label: "Intake", href: "/app/intake", capability: "intake:submit" },
       { label: "Contracts", href: "/app/contracts" },
+      { label: "Vaults", href: "/app/vaults" },
+      { label: "Knowledge & Clauses", href: "/app/knowledge" },
+      { label: "Workflows", href: "/app/workflows" },
+      { label: "Shared spaces", href: "/app/shared-spaces" },
       { label: "Outside Counsel", href: "/app/outside-counsel" },
       { label: "Mailbox", href: "/app/mailbox" },
       { label: "Drive", href: "/app/drive" },
@@ -280,7 +284,15 @@ const NAV_GROUPS: ReadonlyArray<{
       { label: "Recommendations", href: "/app/recommendations" },
       { label: "Portfolio", href: "/app/portfolio" },
       { label: "Courts", href: "/app/courts" },
+      {
+        label: "Litigation analytics",
+        href: "/app/courts/litigation-analytics",
+      },
       { label: "Statutes", href: "/app/statutes" },
+      {
+        label: "Point-in-time & circulars",
+        href: "/app/statutes/point-in-time",
+      },
       {
         label: "Case tracking",
         href: "/app/case-tracking",
@@ -310,6 +322,16 @@ const NAV_GROUPS: ReadonlyArray<{
         capability: "workspace:admin",
       },
       {
+        label: "DMS & Word Add-in",
+        href: "/app/admin/enterprise-connectors",
+        capability: "workspace:admin",
+      },
+      {
+        label: "Enterprise IAM & DPDP",
+        href: "/app/admin/enterprise-security",
+        capability: "workspace:admin",
+      },
+      {
         label: "Inbound email",
         href: "/app/admin/inbound-email",
         capability: "workspace:admin",
@@ -328,6 +350,11 @@ const NAV_GROUPS: ReadonlyArray<{
         label: "Platform admin",
         href: "/app/platform-admin",
         capability: "platform:admin",
+      },
+      {
+        label: "Forum aliases",
+        href: "/app/platform-admin/forum-aliases",
+        capability: "platform:catalog_manage",
       },
       {
         label: "Platform costs",
