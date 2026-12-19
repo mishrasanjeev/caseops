@@ -257,7 +257,7 @@ class TableOfAuthoritiesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str | None = Field(default=None, max_length=500_000)
-    docx_base64: str | None = None
+    docx_base64: str | None = Field(default=None, max_length=20_000_000)
 
 
 class TableOfAuthoritiesResponse(BaseModel):
@@ -316,7 +316,7 @@ class PlaybookRedlineRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     contract_text: str | None = Field(default=None, max_length=500_000)
-    docx_base64: str | None = None
+    docx_base64: str | None = Field(default=None, max_length=20_000_000)
     filename: str = Field(default="contract.docx", max_length=255)
     party_stance: PartyStanceLiteral = "buyer"
     contract_type_key: str = Field(default="spa", max_length=64)
@@ -354,7 +354,7 @@ class DocxImportedTable(BaseModel):
 class DocxImportToDraftRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    docx_base64: str
+    docx_base64: str = Field(min_length=4, max_length=20_000_000)
     filename: str = Field(default="imported-agreement.docx", max_length=255)
     title: str | None = Field(default=None, max_length=255)
     matter_id: str | None = Field(default=None, max_length=36)
@@ -426,7 +426,7 @@ class MineClausesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     document_text: str | None = Field(default=None, max_length=500_000)
-    docx_base64: str | None = None
+    docx_base64: str | None = Field(default=None, max_length=20_000_000)
     filename: str = Field(default="executed-agreement.docx", max_length=255)
     contract_type_key: str | None = Field(default=None, max_length=64)
     party_stance: PartyStanceLiteral = "neutral"

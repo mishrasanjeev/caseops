@@ -1343,6 +1343,11 @@ def review_licensed_authority_source(
         )
     now = _now()
     if decision == "reject":
+        if row.legal_review_status == "verified":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Verified global authority records cannot be rejected via workspace review.",
+            )
         row.legal_review_status = "rejected"
         row.legal_review_note = note
     elif row.legal_review_status in {"unreviewed", "rejected"}:

@@ -13,6 +13,7 @@ from caseops_api.api.dependencies import (
     require_capability,
     require_role,
 )
+from caseops_api.core.rate_limit import limiter
 from caseops_api.db.models import MembershipRole
 from caseops_api.schemas.enterprise_spaces_eval import (
     GcPanelDashboardResponse,
@@ -53,14 +54,13 @@ SpaceCommenter = Annotated[
             MembershipRole.PARTNER,
             MembershipRole.MEMBER,
             MembershipRole.PARALEGAL,
-            MembershipRole.VIEWER,
         )
     ),
 ]
 
 
 def require_zero_seat_intake_gate() -> Callable[..., str | None]:
-    """Extract optional zero-seat intake token for domain/token verification."""
+    """Extract zero-seat intake token for authenticated corporate front-door verification."""
     allowed = frozenset({"zero_seat_verified_domain", "zero_seat_intake_token"})
 
     def _dep(request: Request) -> str | None:
@@ -124,12 +124,15 @@ def get_gc_panel(
     response_model=ZeroSeatBusinessIntakeResponse,
     summary="Submit a zero-seat corporate business-unit legal intake request",
 )
+@limiter.limit("20/minute")
 def post_zero_seat_business_intake(
+    request: Request,
     company_slug: str,
     payload: ZeroSeatBusinessIntakeRequest,
     gate_token: ZeroSeatGateToken,
     session: DbSession,
 ) -> ZeroSeatBusinessIntakeResponse:
+    _ = request
     effective_payload = (
         payload
         if payload.intake_token

@@ -189,10 +189,12 @@ _REPORTER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 # Party-title pattern: Capitalized Party A v. / vs. / versus Capitalized Party B.
+# Negative lookbehind prevents O(n^2) re-anchoring inside dot-delimited runs like "A.A.A...".
 _PARTY_CITATION_RE = re.compile(
-    r"\b([A-Z][A-Za-z0-9.&'/-]*(?:\s+(?:[A-Z][A-Za-z0-9.&'/-]*|of|and|&|the|for|in|on|at|to)){0,7})"
+    r"(?<![A-Za-z0-9.&'/-])"
+    r"([A-Z][A-Za-z0-9.&'/-]{0,40}(?:\s+(?:[A-Z][A-Za-z0-9.&'/-]{0,40}|of|and|&|the|for|in|on|at|to)){0,7})"
     r"\s+(?:v\.|vs\.?|versus)\s+"
-    r"([A-Z][A-Za-z0-9.&'/-]*(?:\s+(?:[A-Z][A-Za-z0-9.&'/-]*|of|and|&|the|for|in|Anr\.?|Ors\.?)){0,7})"
+    r"([A-Z][A-Za-z0-9.&'/-]{0,40}(?:\s+(?:[A-Z][A-Za-z0-9.&'/-]{0,40}|of|and|&|the|for|in|Anr\.?|Ors\.?)){0,7})"
 )
 
 _LEADING_CONNECTOR_RE = re.compile(
@@ -205,14 +207,15 @@ _LEADING_CONNECTOR_RE = re.compile(
 )
 
 _TRAILING_PROSE_FROM_PARTY_B_RE = re.compile(
-    r"\s+(?:wherein|where|that|this|the\s+Hon|the\s+Supreme|the\s+High|the\s+Court|"
+    r"(?<!\s)\s+(?:wherein|where|that|this|the\s+Hon|the\s+Supreme|the\s+High|the\s+Court|"
     r"it\s+was|held|observed|decided|reported|at\s+para|para\b).*$",
     re.IGNORECASE,
 )
 
 _SUPRA_RE = re.compile(
-    r"\b([A-Z][A-Za-z0-9.&'-]*(?:\s+(?:[A-Z][A-Za-z0-9.&'-]*|of|and|&)){0,4})"
-    r"\s*(?:,\s*supra\b|\(\s*supra\s*\)|\bsupra\b)",
+    r"(?<![A-Za-z0-9.&'-])"
+    r"([A-Z][A-Za-z0-9.&'-]{0,40}(?:\s+(?:[A-Z][A-Za-z0-9.&'-]{0,40}|of|and|&)){0,4})"
+    r"[ \t]{0,4}(?:,[ \t]{0,4}supra\b|\([ \t]{0,4}supra[ \t]{0,4}\)|\bsupra\b)",
     re.IGNORECASE,
 )
 

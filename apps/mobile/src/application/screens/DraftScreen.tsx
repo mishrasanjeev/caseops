@@ -41,8 +41,10 @@ export function DraftScreen({
   draftId: string;
 }) {
   const toast = useToast();
-  const canEditDraft = hasCap(capabilities, "drafts:write", Boolean(canWrite));
-  const canApproveDraft = hasCap(capabilities, "drafts:approve", Boolean(canWrite));
+  const canEditDraft =
+    hasCap(capabilities, "drafts:edit", Boolean(canWrite)) ||
+    hasCap(capabilities, "drafts:create", false);
+  const canApproveDraft = hasCap(capabilities, "drafts:review", Boolean(canWrite));
   const canFinalizeDraft = hasCap(capabilities, "drafts:finalize", Boolean(canWrite));
 
   const [editOpen, setEditOpen] = useState(false);

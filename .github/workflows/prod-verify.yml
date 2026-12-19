@@ -91,10 +91,14 @@ jobs:
           python scripts/verify_deployed_release.py "${args[@]}"
 
       - name: Record exact serving identity
+        env:
+          RELEASE_SHA: ${{ steps.deployed-release.outputs.release_sha }}
+          API_REVISION: ${{ steps.deployed-release.outputs.api_revision }}
+          WEB_REVISION: ${{ steps.deployed-release.outputs.web_revision }}
         run: |
-          echo "release_sha=${{ steps.deployed-release.outputs.release_sha }}"
-          echo "api_revision=${{ steps.deployed-release.outputs.api_revision }}"
-          echo "web_revision=${{ steps.deployed-release.outputs.web_revision }}"
+          printf 'release_sha=%s\n' "$RELEASE_SHA"
+          printf 'api_revision=%s\n' "$API_REVISION"
+          printf 'web_revision=%s\n' "$WEB_REVISION"
 
   prod-playwright-shards:
     name: Prod Playwright (${{ matrix.suite }})

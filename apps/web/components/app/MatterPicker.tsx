@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { RecordSelect } from "@/components/ui/RecordSelect";
-import { apiErrorMessage, isApiErrorShape } from "@/lib/api/config";
+import { apiErrorMessage } from "@/lib/api/config";
 import { listMatters } from "@/lib/api/endpoints";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";

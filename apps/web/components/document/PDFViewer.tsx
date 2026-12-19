@@ -301,6 +301,7 @@ export function PDFViewer({
       <div className="flex-1 overflow-auto bg-[var(--color-surface-raised)] p-4">
         <Document
           file={docOpts}
+          options={PDF_DOCUMENT_OPTIONS}
           onLoadSuccess={onDocumentLoadSuccess}
           loading={<p className="text-sm text-[var(--color-mute)]">Loading PDF…</p>}
           error={
@@ -317,19 +318,23 @@ export function PDFViewer({
                 pageNumber={page}
                 scale={zoom}
                 renderTextLayer
-                renderAnnotationLayer
-                customTextRenderer={({ str }: { str: string }) => {
-                  if (!query) return str;
-                  // react-pdf v10 customTextRenderer returns JSX/HTML;
-                  // we mark the match so browser-native Ctrl-F and our
-                  // Next button both feel consistent.
-                  const parts = str.split(new RegExp(`(${escapeRegex(query)})`, "ig"));
-                  return parts
-                    .map((p, i) =>
-                      i % 2 === 1 ? `<mark>${escapeHtml(p)}</mark>` : escapeHtml(p),
-                    )
-                    .join("");
-                }}
+                renderAnnotationLayer={false}
+                customTextRenderer={
+                  query
+                    ? ({ str }: { str: string }) => {
+                        const parts = str.split(
+                          new RegExp(`(${escapeRegex(query)})`, "ig"),
+                        );
+                        return parts
+                          .map((p, i) =>
+                            i % 2 === 1
+                              ? `<mark>${escapeHtml(p)}</mark>`
+                              : escapeHtml(p),
+                          )
+                          .join("");
+                      }
+                    : undefined
+                }
               />
               {/* Sprint Q10 — annotation overlay. Each annotation
                   is painted as an absolute-positioned div sitting
@@ -378,6 +383,12 @@ export function PDFViewer({
     </div>
   );
 }
+
+const PDF_DOCUMENT_OPTIONS = {
+  isEvalSupported: false,
+  enableScripting: false,
+  enableXfa: false,
+} as const;
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

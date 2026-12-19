@@ -3702,6 +3702,22 @@ def remove_ethical_wall(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Wall not found."
         )
+    active_owner_proof = session.scalar(
+        select(EthicalWallCustodianPolicy).where(
+            EthicalWallCustodianPolicy.company_id == matter.company_id,
+            EthicalWallCustodianPolicy.ethical_wall_id == wall.id,
+            EthicalWallCustodianPolicy.enforce_on_owners.is_(True),
+            EthicalWallCustodianPolicy.approval_status == "active",
+        )
+    )
+    if active_owner_proof is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Cannot unilaterally delete an ethical wall protected by an active "
+                "dual-custodian Owner-Proof policy."
+            ),
+        )
     excluded = wall.excluded_membership_id
     session.delete(wall)
     matter.access_policy_version += 1

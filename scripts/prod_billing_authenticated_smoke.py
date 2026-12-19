@@ -4,7 +4,7 @@ import os
 import sys
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 FORBIDDEN_TENANT_STRINGS = (
@@ -42,6 +42,9 @@ CHECKS = (
 
 def _base_url() -> str:
     value = os.environ.get("CASEOPS_SMOKE_API_BASE", "http://localhost:8000").strip()
+    parsed = urlsplit(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("CASEOPS_SMOKE_API_BASE must be a valid http(s) URL.")
     return value.rstrip("/") + "/"
 
 
@@ -66,7 +69,7 @@ def _request(method: str, path: str) -> tuple[int, bytes]:
         headers=_headers(),
     )
     try:
-        with urlopen(request, timeout=20) as response:
+        with urlopen(request, timeout=20) as response:  # noqa: S310 - scheme validated above
             return response.status, response.read(1_000_000)
     except HTTPError as exc:
         return exc.code, exc.read(100_000)

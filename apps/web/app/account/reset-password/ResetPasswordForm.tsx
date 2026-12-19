@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -37,7 +38,17 @@ type FormValues = z.infer<typeof schema>;
 export function ResetPasswordForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const token = (params.get("token") ?? "").trim();
+  const [token] = useState(() => (params.get("token") ?? "").trim());
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !token) return;
+    const current = new URLSearchParams(window.location.search);
+    if (!current.has("token")) return;
+    current.delete("token");
+    const cleanQuery = current.toString();
+    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", cleanUrl);
+  }, [token]);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),

@@ -43,6 +43,7 @@ import {
   type StatuteSectionSummary,
 } from "../../domain/ai-research";
 import { mutationFailureMessage, readFailure } from "../../domain/repository";
+import { safeHttpsUrl } from "../../domain/safe-url";
 import { useResource } from "../useResource";
 
 export type ResearchTab = "search" | "answers" | "statutes" | "courts";
@@ -125,7 +126,7 @@ export function ResearchScreen({
   initialAuthorityId?: string;
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
-  const canUseAiAnswers = !capabilities || capabilities.includes("ai:use") || capabilities.includes("matters:read");
+  const canUseAiAnswers = Boolean(capabilities?.includes("ai:generate"));
   const [tab, setTab] = useState<ResearchTab>(initialTab);
 
   // --- Authority reader sub-view ---
@@ -714,16 +715,19 @@ export function ResearchScreen({
           {sectionDetail.source_reference ? (
             <Text style={styles.label}>Source: {sectionDetail.source_reference}</Text>
           ) : null}
-          {sectionDetail.section_url && sectionDetail.section_url.startsWith("https://") ? (
-            <ActionChip
-              label="Open official publication"
-              icon="open-outline"
-              variant="outline"
-              onPress={() => {
-                void Linking.openURL(sectionDetail.section_url!).catch(() => {});
-              }}
-            />
-          ) : null}
+          {(() => {
+            const safeSectionUrl = safeHttpsUrl(sectionDetail.section_url);
+            return safeSectionUrl ? (
+              <ActionChip
+                label="Open official publication"
+                icon="open-outline"
+                variant="outline"
+                onPress={() => {
+                  void Linking.openURL(safeSectionUrl).catch(() => {});
+                }}
+              />
+            ) : null;
+          })()}
         </SurfaceCard>
       </ScrollView>
     );

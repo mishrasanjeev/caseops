@@ -48,6 +48,7 @@ from caseops_api.db.models import (
     MembershipRole,
     PortalUser,
     Team,
+    TeamMembership,
     TenantEnterpriseIdentityConfiguration,
     User,
 )
@@ -94,7 +95,6 @@ _APPROVED_RESIDENCY_REGIONS = frozenset(
 )
 
 _ALLOWED_SCIM_ROLES = {
-    "owner": MembershipRole.OWNER.value,
     "admin": MembershipRole.ADMIN.value,
     "partner": MembershipRole.PARTNER.value,
     "member": MembershipRole.MEMBER.value,
@@ -538,10 +538,10 @@ def validate_saml_or_oidc_assertion(
         claims = payload.oidc_id_token_claims
         raw_email = str(claims.get("email") or "").strip()
         subject_email, email_domain = _validate_email_linear(raw_email)
-        if claims.get("email_verified") is False:
+        if claims.get("email_verified") is not True:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="OIDC email_verified claim must not be false.",
+                detail="OIDC email_verified claim must be explicitly true.",
             )
         issuer = str(claims.get("iss") or "").strip()
         if not issuer:
@@ -571,14 +571,17 @@ def validate_saml_or_oidc_assertion(
                 detail="OIDC aud claim does not match expected client audience.",
             )
         exp_val = claims.get("exp")
-        not_after_dt: datetime | None = None
-        if exp_val is not None:
-            not_after_dt = datetime.fromtimestamp(float(exp_val), tz=UTC)
-            if now >= not_after_dt:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="OIDC ID token has expired.",
-                )
+        if exp_val is None or isinstance(exp_val, bool):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="OIDC exp claim is required.",
+            )
+        not_after_dt = datetime.fromtimestamp(float(exp_val), tz=UTC)
+        if now >= not_after_dt:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="OIDC ID token has expired.",
+            )
         nbf_val = claims.get("nbf")
         not_before_dt: datetime | None = None
         if nbf_val is not None:
@@ -665,16 +668,29 @@ def validate_saml_or_oidc_assertion(
             detail="Malformed SAML 2.0 XML payload.",
         ) from exc
 
-    assertion_el = xml_root if _local_tag(xml_root.tag) == "Assertion" else None
-    if assertion_el is None:
-        for elem in xml_root.iter():
-            if _local_tag(elem.tag) == "Assertion":
-                assertion_el = elem
-                break
-    if assertion_el is None:
+    all_assertions = [elem for elem in xml_root.iter() if _local_tag(elem.tag) == "Assertion"]
+    if len(all_assertions) != 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="SAML XML does not contain a <saml:Assertion> element.",
+            detail="SAML XML must contain exactly one <saml:Assertion> element.",
+        )
+    root_local = _local_tag(xml_root.tag)
+    if root_local == "Assertion":
+        assertion_el = xml_root
+    elif root_local == "Response":
+        direct_assertions = [
+            child for child in list(xml_root) if _local_tag(child.tag) == "Assertion"
+        ]
+        if len(direct_assertions) != 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="SAML <Response> must contain exactly one direct <saml:Assertion> child.",
+            )
+        assertion_el = direct_assertions[0]
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="SAML XML root element must be <saml:Assertion> or <samlp:Response>.",
         )
 
     issuer_text = ""
@@ -858,19 +874,19 @@ def authenticate_scim_bearer_token(
             detail="Missing SCIM bearer token.",
         )
     candidate_sha = hashlib.sha256(token_clean.encode("utf-8")).hexdigest()
-    policies = list(
-        session.scalars(
-            select(EnterpriseIamPolicy).where(
-                EnterpriseIamPolicy.scim_enabled.is_(True),
-                EnterpriseIamPolicy.scim_token_sha256.is_not(None),
-            )
-        ).all()
+    pol = session.scalar(
+        select(EnterpriseIamPolicy).where(
+            EnterpriseIamPolicy.scim_enabled.is_(True),
+            EnterpriseIamPolicy.scim_token_sha256 == candidate_sha,
+        )
     )
-    matched_policy: EnterpriseIamPolicy | None = None
-    for pol in policies:
-        if pol.scim_token_sha256 and hmac.compare_digest(pol.scim_token_sha256, candidate_sha):
-            matched_policy = pol
-            break
+    matched_policy: EnterpriseIamPolicy | None = (
+        pol
+        if pol is not None
+        and pol.scim_token_sha256 is not None
+        and hmac.compare_digest(pol.scim_token_sha256, candidate_sha)
+        else None
+    )
 
     if matched_policy is None:
         raise HTTPException(
@@ -890,6 +906,23 @@ def authenticate_scim_bearer_token(
             detail="SCIM workspace is inactive.",
         )
     return company, matched_policy
+
+
+def _user_belongs_to_other_company(
+    session: Session,
+    *,
+    user_id: str,
+    company_id: str,
+) -> bool:
+    other = session.scalar(
+        select(CompanyMembership.id)
+        .where(
+            CompanyMembership.user_id == user_id,
+            CompanyMembership.company_id != company_id,
+        )
+        .limit(1)
+    )
+    return other is not None
 
 
 def _serialize_scim_user(membership: CompanyMembership, user: User) -> ScimUserResource:
@@ -1007,6 +1040,11 @@ def _resolve_scim_role(raw_role: str | None, roles_list: list[ScimRoleEntry]) ->
         candidate = roles_list[0].value.strip().lower()
     if not candidate:
         return MembershipRole.MEMBER.value
+    if candidate == MembershipRole.OWNER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="SCIM provisioning cannot assign the workspace owner role.",
+        )
     mapped = _ALLOWED_SCIM_ROLES.get(candidate)
     if mapped is None:
         raise HTTPException(
@@ -1030,7 +1068,12 @@ def scim_provision_user(
     verified_domains = {
         str(d).strip().lower() for d in (policy.verified_domains_json or []) if str(d).strip()
     }
-    if verified_domains and email_domain not in verified_domains:
+    if not verified_domains:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="SCIM provisioning requires at least one verified workspace domain.",
+        )
+    if email_domain not in verified_domains:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"SCIM user domain {email_domain!r} is outside workspace verified_domains.",
@@ -1061,7 +1104,11 @@ def scim_provision_user(
         )
         session.add(user)
         session.flush()
-    elif full_name and user.full_name != full_name:
+    elif (
+        full_name
+        and user.full_name != full_name
+        and not _user_belongs_to_other_company(session, user_id=user.id, company_id=company.id)
+    ):
         user.full_name = full_name
         session.add(user)
 
@@ -1082,6 +1129,11 @@ def scim_provision_user(
         session.add(membership)
         session.flush()
     else:
+        if membership.role == MembershipRole.OWNER.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="SCIM provisioning cannot modify or deactivate a workspace owner.",
+            )
         membership.role = mapped_role
         membership.is_active = payload.active
         if not payload.active:
@@ -1162,6 +1214,11 @@ def scim_patch_user(
             detail="SCIM User membership not found.",
         )
     membership, user = row
+    if membership.role == MembershipRole.OWNER.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="SCIM PATCH cannot modify, demote, or deactivate a workspace owner.",
+        )
 
     desired_active: bool | None = payload.active
     desired_role: str | None = payload.role
@@ -1194,7 +1251,9 @@ def scim_patch_user(
     if desired_role is not None and desired_role.strip():
         membership.role = _resolve_scim_role(desired_role, [])
 
-    if desired_display_name:
+    if desired_display_name and not _user_belongs_to_other_company(
+        session, user_id=user.id, company_id=company.id
+    ):
         user.full_name = desired_display_name
         session.add(user)
 
@@ -1316,6 +1375,31 @@ def _serialize_owner_proof_policy(
     )
 
 
+def _is_excluded_by_wall(
+    session: Session,
+    *,
+    company_id: str,
+    wall: EthicalWall,
+    membership_id: str,
+) -> bool:
+    if wall.excluded_membership_id == membership_id:
+        return True
+    if wall.excluded_team_id is not None:
+        team_member_id = session.scalar(
+            select(TeamMembership.id)
+            .join(Team, Team.id == TeamMembership.team_id)
+            .where(
+                Team.company_id == company_id,
+                TeamMembership.team_id == wall.excluded_team_id,
+                TeamMembership.membership_id == membership_id,
+            )
+            .limit(1)
+        )
+        if team_member_id is not None:
+            return True
+    return False
+
+
 def initiate_owner_proof_wall_policy(
     session: Session,
     *,
@@ -1336,7 +1420,12 @@ def initiate_owner_proof_wall_policy(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Active ethical wall not found.",
         )
-    if wall.excluded_membership_id == context.membership.id:
+    if _is_excluded_by_wall(
+        session,
+        company_id=context.company.id,
+        wall=wall,
+        membership_id=context.membership.id,
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Excluded subject cannot act as primary custodian on their own ethical wall.",
@@ -1348,6 +1437,14 @@ def initiate_owner_proof_wall_policy(
             EthicalWallCustodianPolicy.company_id == context.company.id,
         )
     )
+    if policy is not None and policy.approval_status == "active":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "An active dual-custodian Owner-Proof policy cannot be unilaterally reset "
+                "by re-initiating."
+            ),
+        )
     if policy is None:
         policy = EthicalWallCustodianPolicy(
             company_id=context.company.id,
@@ -1435,7 +1532,12 @@ def cosign_owner_proof_wall_policy(
                 "admin or owner from the primary custodian."
             ),
         )
-    if wall.excluded_membership_id == context.membership.id:
+    if _is_excluded_by_wall(
+        session,
+        company_id=context.company.id,
+        wall=wall,
+        membership_id=context.membership.id,
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Excluded subject cannot co-sign an ethical wall screening themselves.",

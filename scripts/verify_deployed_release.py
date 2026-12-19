@@ -10,9 +10,11 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 EXACT_SHA = re.compile(r"^[0-9a-f]{40}$")
+SAFE_REVISION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 FETCH_TIMEOUT_SECONDS = 5
 
 
@@ -45,10 +47,17 @@ def parse_identity(payload: object, *, expected_service: str) -> ReleaseIdentity
         raise ReleaseIdentityError(
             f"{expected_service} does not expose a deployed runtime revision"
         )
+    if not SAFE_REVISION.fullmatch(revision):
+        raise ReleaseIdentityError(
+            f"{expected_service} returned a malformed runtime revision identifier"
+        )
     return ReleaseIdentity(service, release_sha, revision)
 
 
 def fetch_identity(url: str, *, expected_service: str) -> ReleaseIdentity:
+    parsed = urlsplit(url)
+    if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+        raise ReleaseIdentityError(f"{expected_service} build URL must use http(s)")
     request = Request(
         url,
         headers={
@@ -56,7 +65,7 @@ def fetch_identity(url: str, *, expected_service: str) -> ReleaseIdentity:
             "X-CaseOps-Automated-Test": "no-paid-providers",
         },
     )
-    with urlopen(  # noqa: S310 - fixed operator URLs
+    with urlopen(  # noqa: S310 - scheme validated above
         request, timeout=FETCH_TIMEOUT_SECONDS
     ) as response:
         if response.status != 200:
@@ -164,6 +173,8 @@ def main() -> int:
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8", newline="\n") as handle:
             for key, value in payload.items():
+                if "\n" in value or "\r" in value:
+                    raise ReleaseIdentityError(f"unsafe newline in output {key}")
                 handle.write(f"{key}={value}\n")
     return 0
 

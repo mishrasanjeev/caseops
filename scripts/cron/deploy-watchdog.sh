@@ -72,26 +72,14 @@ if ! gcloud iam service-accounts list --project "${PROJECT}" --format='value(ema
       echo "  WARN create returned non-zero; continuing (likely race)"
     }
 fi
-# roles/compute.osLogin — required for the SA's SSH probe to be
-# accepted by the VM's google_authorized_keys helper. Without it,
-# every SSH probe fails with "OS Login user does not have login
-# permission" and the watchdog falls into a false-positive reset loop.
 # roles/logging.viewer — required for the watchdog's doc_count-delta
-# gate (2026-04-29). The script reads its own prior log entries via
-# `gcloud logging read` to compare current doc_count against the most-
-# recent OK/ACTION entry; without this role the read returns empty
-# and the gate silently degrades to "always reset on stale".
-for role in roles/compute.instanceAdmin.v1 roles/compute.osLogin roles/iap.tunnelResourceAccessor roles/logging.logWriter roles/logging.viewer; do
+# gate (2026-04-29). Unused SSH/IAP/Secret Manager grants were trimmed
+# after switching to unauthenticated /api/health/ingest + VM reset only.
+for role in roles/compute.instanceAdmin.v1 roles/logging.logWriter roles/logging.viewer; do
   gcloud projects add-iam-policy-binding "${PROJECT}" \
     --member="serviceAccount:${WATCHDOG_SA_EMAIL}" \
     --role="${role}" --condition=None --quiet >/dev/null
 done
-# Allow the watchdog SA to act-as the VM's runtime SA (required for
-# gcloud-ssh to attach the watchdog's identity to the SSH session).
-gcloud iam service-accounts add-iam-policy-binding "${VM_RUNTIME_SA_EMAIL}" \
-  --member="serviceAccount:${WATCHDOG_SA_EMAIL}" \
-  --role=roles/iam.serviceAccountUser \
-  --project "${PROJECT}" --quiet >/dev/null
 echo "  watchdog SA ready: ${WATCHDOG_SA_EMAIL}"
 
 # ---- 2/6 scheduler SA + role ----
@@ -103,33 +91,13 @@ if ! gcloud iam service-accounts list --project "${PROJECT}" --format='value(ema
 fi
 echo "  scheduler SA ready: ${SCHEDULER_SA_EMAIL} (run.invoker bound after Job exists)"
 
-# ---- 3/6 QA cookie secret ----
-echo "--- 3/6 QA cookie secret ---"
-if [[ ! -f "${QA_STATE_FILE}" ]]; then
-  echo "ERROR ${QA_STATE_FILE} missing — generate via npx playwright test --project=qa-auth-setup first"
-  exit 1
-fi
-if ! gcloud secrets list --project "${PROJECT}" --format='value(name)' 2>/dev/null | grep -qx "${SECRET_NAME}"; then
-  gcloud secrets create "${SECRET_NAME}" \
-    --replication-policy=automatic \
-    --project "${PROJECT}" || echo "  WARN create returned non-zero; continuing"
-fi
-gcloud secrets versions add "${SECRET_NAME}" \
-  --data-file="${QA_STATE_FILE}" \
-  --project "${PROJECT}" >/dev/null
-gcloud secrets add-iam-policy-binding "${SECRET_NAME}" \
-  --member="serviceAccount:${WATCHDOG_SA_EMAIL}" \
-  --role=roles/secretmanager.secretAccessor \
-  --project "${PROJECT}" --quiet >/dev/null
-echo "  secret ${SECRET_NAME} (latest) accessible to watchdog SA"
-
-# ---- 4/6 build container image ----
-echo "--- 4/6 build watchdog image ${IMAGE} ---"
+# ---- 3/6 build container image ----
+echo "--- 3/6 build watchdog image ${IMAGE} ---"
 gcloud builds submit scripts/cron \
   --tag "${IMAGE}" --project "${PROJECT}"
 
-# ---- 5/6 Cloud Run Job ----
-echo "--- 5/6 Cloud Run Job ${JOB_NAME} ---"
+# ---- 4/6 Cloud Run Job ----
+echo "--- 4/6 Cloud Run Job ${JOB_NAME} ---"
 JOB_ARGS=(
   --image "${IMAGE}"
   --region "${REGION}"
@@ -150,8 +118,8 @@ gcloud run jobs add-iam-policy-binding "${JOB_NAME}" \
   --role=roles/run.invoker --quiet >/dev/null
 echo "  Job ${JOB_NAME} on tag ${TAG}, scheduler can invoke"
 
-# ---- 6/6 Cloud Scheduler trigger ----
-echo "--- 6/6 Cloud Scheduler ${SCHEDULER_NAME} ---"
+# ---- 5/6 Cloud Scheduler trigger ----
+echo "--- 5/6 Cloud Scheduler ${SCHEDULER_NAME} ---"
 RUN_URI="https://${REGION}-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/${PROJECT}/jobs/${JOB_NAME}:run"
 SCHED_ARGS=(
   --location "${REGION}"
@@ -162,13 +130,15 @@ SCHED_ARGS=(
   --oauth-service-account-email "${SCHEDULER_SA_EMAIL}"
   --project "${PROJECT}"
 )
+SCHED_ERR_FILE="$(mktemp)"
+trap 'rm -f "$SCHED_ERR_FILE"' EXIT
 # Try update first, fall back to create — robust against list-permission
 # differences and gcloud format drift.
-gcloud scheduler jobs update http "${SCHEDULER_NAME}" "${SCHED_ARGS[@]}" --quiet 2>/tmp/sched.err || {
-  if grep -q "NOT_FOUND\|does not exist" /tmp/sched.err; then
+gcloud scheduler jobs update http "${SCHEDULER_NAME}" "${SCHED_ARGS[@]}" --quiet 2>"$SCHED_ERR_FILE" || {
+  if grep -q "NOT_FOUND\|does not exist" "$SCHED_ERR_FILE"; then
     gcloud scheduler jobs create http "${SCHEDULER_NAME}" "${SCHED_ARGS[@]}" --quiet
   else
-    cat /tmp/sched.err >&2
+    cat "$SCHED_ERR_FILE" >&2
     exit 1
   fi
 }

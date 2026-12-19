@@ -10,15 +10,28 @@ describe("buildContentSecurityPolicy", () => {
       appUrl: "https://caseops.ai",
     });
 
+    expect(csp).toContain("script-src 'self' 'nonce-abc123'");
+    expect(csp).not.toContain("googletagmanager.com");
+    expect(csp).not.toContain("google-analytics.com");
+    expect(csp).not.toContain("analytics.google.com");
     expect(csp).toContain(
-      "script-src 'self' 'nonce-abc123' https://www.googletagmanager.com",
-    );
-    expect(csp).toContain(
-      "img-src 'self' data: blob: https://www.googletagmanager.com https://api.indiankanoon.org",
+      "img-src 'self' data: blob: https://api.indiankanoon.org",
     );
     expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
     expect(csp).toContain("style-src 'self' 'unsafe-inline'");
     expect(csp).toContain("upgrade-insecure-requests");
+  });
+
+  it("canonicalizes API and App origins to block CSP directive injection", () => {
+    const csp = buildContentSecurityPolicy({
+      nonce: "n1",
+      apiBaseUrl: "https://api.caseops.ai/v1; script-src 'unsafe-inline'",
+      appUrl: "javascript:alert(1)",
+    });
+
+    expect(csp).toContain("connect-src 'self' https://api.caseops.ai http://localhost:3000");
+    expect(csp).not.toContain("javascript:");
+    expect(csp).not.toContain("script-src 'unsafe-inline'");
   });
 
   it("does not upgrade local http development traffic", () => {

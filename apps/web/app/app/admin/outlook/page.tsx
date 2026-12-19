@@ -32,6 +32,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import { useCapability } from "@/lib/capabilities";
 import { enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
+import { safeExternalHttpsUrl } from "@/lib/safe-href";
 
 const APPROVED_SCOPES = ["offline_access", "User.Read", "Calendars.ReadWrite"];
 
@@ -105,8 +106,9 @@ export default function AdminOutlookConfigurationPage() {
   const connectMutation = useMutation({
     mutationFn: startOutlookCalendarConnection,
     onSuccess: (result) => {
-      if (result.auth_url) {
-        window.location.assign(result.auth_url);
+      const safeUrl = safeExternalHttpsUrl(result.auth_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
         return;
       }
       toast.error(result.unavailable_reason ?? "Outlook is not ready.");

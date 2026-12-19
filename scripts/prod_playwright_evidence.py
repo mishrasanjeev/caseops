@@ -1862,7 +1862,7 @@ def _safe(value, env) -> str:
         return "[redacted structured annotation]"
     result = re.sub(r"https?://\S+", "[url-redacted]", result)
     result = re.sub(
-        r"\S*\?\S+|\bBearer\s+\S+", "[query-or-token-redacted]", result, flags=re.I
+        r"[^\s?]*\?[^\s]+|\bBearer\s+\S+", "[query-or-token-redacted]", result, flags=re.I
     )
     result = re.sub(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", "[email-redacted]", result)
     return result
@@ -2193,23 +2193,28 @@ def _reconcile(discovery, result):
 def _junit(raw: Path, output: Path | None, env, result):
     if not raw.is_file() or raw.stat().st_size > LIMIT:
         raise EvidenceError("missing_or_oversized_junit")
+    raw_bytes = raw.read_bytes()
+    if len(raw_bytes) > LIMIT:
+        raise EvidenceError("missing_or_oversized_junit")
+    if b"<!DOCTYPE" in raw_bytes.upper() or b"<!ENTITY" in raw_bytes.upper():
+        raise EvidenceError("invalid_junit")
     try:
-        tree = ET.parse(raw)
+        root = ET.fromstring(raw_bytes)
     except ET.ParseError:
         raise EvidenceError("invalid_junit") from None
-    cases = list(tree.iter("testcase"))
+    tree = ET.ElementTree(root)
+    cases = list(root.iter("testcase"))
     if len(cases) != len(result["tests"]):
         raise EvidenceError("junit_inventory_mismatch")
-    if len(list(tree.iter("skipped"))) != result["stats"]["skipped"]:
+    if len(list(root.iter("skipped"))) != result["stats"]["skipped"]:
         raise EvidenceError("junit_skipped_mismatch")
     if (
-        len(list(tree.iter("failure"))) + len(list(tree.iter("error")))
+        len(list(root.iter("failure"))) + len(list(root.iter("error")))
         != result["stats"]["unexpected"]
     ):
         raise EvidenceError("junit_failed_mismatch")
     actual = []
     by_identity = {_identity(row): row for row in result["tests"]}
-    root = tree.getroot()
     if root.tag != "testsuites" or any(s.tag != "testsuite" for s in root):
         raise EvidenceError("junit_structure_mismatch")
     for suite in root:

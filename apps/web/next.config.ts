@@ -54,6 +54,19 @@ const nextConfig: NextConfig = {
         source: `${NATIVE_OPEN_PATH}/:path*`,
         headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
       },
+      ...[
+        "/account/setup",
+        "/account/reset-password",
+        "/portal/verify",
+        "/portal/intake",
+      ].map((source) => ({
+        source,
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store, max-age=0, must-revalidate" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+        ],
+      })),
     ];
   },
   async redirects() {

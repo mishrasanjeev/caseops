@@ -1027,6 +1027,7 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       };
       const categories: Record<string, boolean> = {};
       for (const [k, v] of Object.entries(cats)) {
+        if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
         if (typeof v === "boolean") categories[k] = v;
       }
       return {

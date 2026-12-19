@@ -45,11 +45,12 @@ import type {
   PhoneChannel,
   PhoneContactStatus,
 } from "../../domain/contracts-ip-ops";
-import { mutationFailureMessage, readFailure } from "../../domain/repository";
+import { mutationFailureMessage } from "../../domain/repository";
+import { safeHttpsUrl } from "../../domain/safe-url";
 import { useResource } from "../useResource";
 
 function hasAnyCap(capabilities: string[] | undefined, required: string[]): boolean {
-  if (!capabilities) return true;
+  if (!capabilities || capabilities.length === 0) return false;
   return required.some((cap) => capabilities.includes(cap));
 }
 
@@ -92,8 +93,12 @@ export function ContractsHubScreen({
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
-  const canEditContracts = hasAnyCap(capabilities, ["contracts:write", "matters:write"]);
-  const canUseAi = hasAnyCap(capabilities, ["ai:use", "contracts:write", "matters:write"]);
+  const canEditContracts = hasAnyCap(capabilities, [
+    "contracts:edit",
+    "contracts:create",
+    "matters:write",
+  ]);
+  const canUseAi = hasAnyCap(capabilities, ["ai:generate", "contracts:edit", "matters:write"]);
 
   const [searchText, setSearchText] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
@@ -877,7 +882,7 @@ export function IpSuiteScreen({
   onOpenIpDocket: (docketId: string) => void;
 }) {
   const toast = useToast();
-  const canDecideWatch = hasAnyCap(capabilities, ["ip:write", "matters:write"]);
+  const canDecideWatch = hasAnyCap(capabilities, ["ip:watch_manage", "ip:write", "matters:write"]);
   const [tab, setTab] = useState<"portfolio" | "renewals" | "docket" | "patents" | "watch">("portfolio");
 
   // Portfolio search & pagination
@@ -1622,18 +1627,21 @@ export function IpSuiteScreen({
                   status={reviewHit.source_status === "available" ? "verified" : reviewHit.source_status}
                   label={`Source ${formatEnumLabel(reviewHit.source_status)}`}
                 />
-                {reviewHit.source_url && reviewHit.source_url.startsWith("https://") ? (
-                  <ActionChip
-                    label="Inspect official source"
-                    icon="open-outline"
-                    variant="outline"
-                    onPress={() => {
-                      void Linking.openURL(reviewHit.source_url!).catch(() => {
-                        setWatchErr("Could not open the source link on this device.");
-                      });
-                    }}
-                  />
-                ) : null}
+                {(() => {
+                  const safeSourceUrl = safeHttpsUrl(reviewHit.source_url);
+                  return safeSourceUrl ? (
+                    <ActionChip
+                      label="Inspect official source"
+                      icon="open-outline"
+                      variant="outline"
+                      onPress={() => {
+                        void Linking.openURL(safeSourceUrl).catch(() => {
+                          setWatchErr("Could not open the source link on this device.");
+                        });
+                      }}
+                    />
+                  ) : null;
+                })()}
               </View>
             </SurfaceCard>
 
@@ -1736,7 +1744,7 @@ export function OutsideCounselHubScreen({
   capabilities?: string[];
 }) {
   const toast = useToast();
-  const canWrite = hasAnyCap(capabilities, ["matters:write", "outside_counsel:write"]);
+  const canWrite = hasAnyCap(capabilities, ["matters:write", "outside_counsel:manage"]);
   const [tab, setTab] = useState<"directory" | "spend">("directory");
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState("");

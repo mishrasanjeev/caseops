@@ -56,7 +56,7 @@ import type {
   TenantConnectorRecord,
 } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
-import { internalAppHref } from "@/lib/safe-href";
+import { internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 import { codeLabel, enumLabel } from "@/lib/display-labels";
 import { formatLegalDateTime } from "@/lib/dates";
 
@@ -948,8 +948,9 @@ export default function TenantIntegrationsPage() {
   const startDriveMutation = useMutation({
     mutationFn: startGoogleDriveConnection,
     onSuccess: (result) => {
-      if (result.auth_url) {
-        window.location.assign(result.auth_url);
+      const safeUrl = safeExternalHttpsUrl(result.auth_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
         return;
       }
       setDriveMessage(

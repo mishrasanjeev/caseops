@@ -57,6 +57,8 @@ PROJECT=${INGEST_VM_PROJECT:-perfect-period-305406}
 # watchdog OK entry — if doc_count moved, ingest is alive.
 STALE_HOURS=${INGEST_STALE_HOURS:-12}
 ANTILOOP_MIN=${INGEST_ANTILOOP_MIN:-60}
+[[ "$STALE_HOURS" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "Invalid INGEST_STALE_HOURS" >&2; exit 2; }
+[[ "$ANTILOOP_MIN" =~ ^[0-9]+$ ]] || { echo "Invalid INGEST_ANTILOOP_MIN" >&2; exit 2; }
 
 mkdir -p "$(dirname "$LOG")"
 
@@ -70,7 +72,7 @@ log() { echo "$(stamp) $*" >> "$LOG"; }
 FALLTHROUGH=""
 STATS=""
 LAST_INGESTED=""
-DOC_COUNT="?"
+DOC_COUNT="0"
 AGE_HOURS="?"
 
 STATS=$(curl -sS -m 60 --header 'X-CaseOps-Automated-Test:no-paid-providers' "https://api.caseops.ai/api/health/ingest" 2>/dev/null) || STATS=""
@@ -78,9 +80,9 @@ if [[ -z "$STATS" ]]; then
   FALLTHROUGH="api_unreachable"
 else
   LAST_INGESTED=$(echo "$STATS" | python -c "import json,sys; print(json.load(sys.stdin).get('last_ingested_at',''))" 2>/dev/null)
-  DOC_COUNT=$(echo "$STATS" | python -c "import json,sys; print(json.load(sys.stdin).get('document_count',0))" 2>/dev/null)
-  if [[ -z "$LAST_INGESTED" || "$LAST_INGESTED" == "None" ]]; then
-    FALLTHROUGH="no_last_ingested_at_field"
+  DOC_COUNT=$(echo "$STATS" | python -c "import json,sys; print(int(json.load(sys.stdin).get('document_count',0)))" 2>/dev/null)
+  if [[ -z "$LAST_INGESTED" || "$LAST_INGESTED" == "None" || ! "$DOC_COUNT" =~ ^[0-9]+$ ]]; then
+    FALLTHROUGH="invalid_health_payload"
   fi
 fi
 
@@ -122,6 +124,11 @@ else:
     print(f'{delta.total_seconds() / 3600.0:.2f}')
 " "$LAST_INGESTED")
 
+if [[ ! "$AGE_HOURS" =~ ^-?[0-9]+([.][0-9]+)?$ ]]; then
+  log "WARN invalid_age_hours — exiting without action"
+  exit 0
+fi
+
 if (( $(echo "$AGE_HOURS < $STALE_HOURS" | bc -l) )); then
   log "OK age=${AGE_HOURS}h doc_count=$DOC_COUNT — ingest healthy"
   exit 0
@@ -140,13 +147,13 @@ PRIOR_DOC_COUNT=$(gcloud logging read \
   --format='value(textPayload)' 2>/dev/null \
   | grep -oE "doc_count=[0-9]+" | head -1 | cut -d= -f2)
 
-if [[ -n "$PRIOR_DOC_COUNT" ]] && [[ "$DOC_COUNT" -gt "$PRIOR_DOC_COUNT" ]]; then
+if [[ "$PRIOR_DOC_COUNT" =~ ^[0-9]+$ ]] && [[ "$DOC_COUNT" -gt "$PRIOR_DOC_COUNT" ]]; then
   delta=$((DOC_COUNT - PRIOR_DOC_COUNT))
   log "OK age=${AGE_HOURS}h doc_count=${DOC_COUNT} (delta=+${delta} since last fire) — sweep alive on a converged bucket, deferring reset"
   exit 0
 fi
 
-if [[ -n "$PRIOR_DOC_COUNT" ]]; then
+if [[ "$PRIOR_DOC_COUNT" =~ ^[0-9]+$ ]]; then
   log "STALE age=${AGE_HOURS}h doc_count=${DOC_COUNT} prior=${PRIOR_DOC_COUNT} (no growth) — proceeding to reset"
 else
   log "STALE age=${AGE_HOURS}h doc_count=${DOC_COUNT} prior=unknown (no prior watchdog entry) — proceeding to reset"
@@ -161,8 +168,8 @@ import sys
 t = datetime.fromisoformat(sys.argv[1].rstrip('Z')).replace(tzinfo=timezone.utc)
 delta = datetime.now(timezone.utc) - t
 print(f'{delta.total_seconds() / 60.0:.0f}')
-" "$RECENT_RESET")
-  if (( RESET_AGE_MIN < ANTILOOP_MIN )); then
+" "$RECENT_RESET" 2>/dev/null || echo "")
+  if [[ "$RESET_AGE_MIN" =~ ^[0-9]+$ ]] && (( RESET_AGE_MIN < ANTILOOP_MIN )); then
     log "DEFER age=${AGE_HOURS}h doc_count=$DOC_COUNT — recent reset ${RESET_AGE_MIN}m ago, skipping"
     exit 0
   fi

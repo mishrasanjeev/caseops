@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import html
 import json
 import logging
@@ -1848,6 +1849,7 @@ def _scan_ephemeral_mailbox_bytes(content: bytes, *, filename: str) -> None:
             try:
                 os.unlink(tmp_path)
             except OSError:
+                # Best-effort cleanup of the ephemeral AV-scan tempfile.
                 pass
 
 
@@ -3296,7 +3298,11 @@ def ingest_gmail_webhook(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Gmail webhook configuration is incomplete.",
         )
-    if verification_token != config.webhook_verification_token:
+    if (
+        not verification_token
+        or not config.webhook_verification_token
+        or not hmac.compare_digest(verification_token, config.webhook_verification_token)
+    ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid webhook token.")
     decoded = _decode_pubsub_payload(payload)
     history_id = str(decoded.get("historyId") or "")

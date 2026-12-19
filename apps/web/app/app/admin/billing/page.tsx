@@ -61,6 +61,7 @@ import {
 } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel, enumLabel, INVOICE_STATUS_LABELS } from "@/lib/display-labels";
+import { safeExternalHttpsUrl } from "@/lib/safe-href";
 
 function statusTone(status: string): "neutral" | "brand" | "success" | "warning" {
   if (["active", "paid", "manual_active", "completed", "succeeded"].includes(status)) {
@@ -289,8 +290,9 @@ export default function TenantBillingPage() {
     onSuccess: (checkout) => {
       setLastCheckout(checkout);
       toast.success("Checkout created.");
-      if (checkout.provider_checkout_url) {
-        window.location.assign(checkout.provider_checkout_url);
+      const safeCheckoutUrl = safeExternalHttpsUrl(checkout.provider_checkout_url);
+      if (safeCheckoutUrl) {
+        window.location.assign(safeCheckoutUrl);
       }
     },
     onError: (err) => toast.error(apiErrorMessage(err, "Could not start checkout.")),
@@ -313,8 +315,9 @@ export default function TenantBillingPage() {
     onSuccess: (checkout) => {
       setLastCheckout(checkout);
       toast.success("Add-on checkout created.");
-      if (checkout.provider_checkout_url) {
-        window.location.assign(checkout.provider_checkout_url);
+      const safeCheckoutUrl = safeExternalHttpsUrl(checkout.provider_checkout_url);
+      if (safeCheckoutUrl) {
+        window.location.assign(safeCheckoutUrl);
       }
     },
     onError: (err) => toast.error(apiErrorMessage(err, "Could not start add-on checkout.")),

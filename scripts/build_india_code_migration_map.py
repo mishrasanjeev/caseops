@@ -101,10 +101,13 @@ def _wait() -> None:
 
 
 def _open(url: str, *, accept: str = "application/json", redirect: bool = True):
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+        raise ValueError(f"Unsupported URL scheme for India Code fetch: {url!r}")
     _wait()
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
     if redirect:
-        return urllib.request.urlopen(request, timeout=90)
+        return urllib.request.urlopen(request, timeout=90)  # noqa: S310 - scheme validated above
     opener = urllib.request.build_opener(_NoRedirect)
     return opener.open(request, timeout=90)
 
