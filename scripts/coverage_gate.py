@@ -35,39 +35,39 @@ from pathlib import Path
 # last-measured % so future drops are obvious in the diff.
 THRESHOLDS: dict[str, tuple[float, float, str]] = {
     # Security-critical core (must stay high)
-    "src/caseops_api/core/cookies.py": (88.0, 91.0, "2026-04-24 89bf4b3"),
-    "src/caseops_api/core/csrf.py": (95.0, 100.0, "2026-04-24 89bf4b3"),
-    "src/caseops_api/core/security.py": (80.0, 87.0, "2026-04-24 89bf4b3"),
-    "src/caseops_api/core/settings.py": (90.0, 95.0, "2026-04-24 89bf4b3"),
-    "src/caseops_api/core/problem_details.py": (88.0, 92.0, "2026-04-24 15084ee"),
+    "src/caseops_api/core/cookies.py": (98.0, 100.0, "2026-12-19 wave3"),
+    "src/caseops_api/core/csrf.py": (98.0, 100.0, "2026-12-19 wave3"),
+    "src/caseops_api/core/security.py": (98.0, 100.0, "2026-12-19 wave3"),
+    "src/caseops_api/core/settings.py": (98.0, 100.0, "2026-12-19 wave3"),
+    "src/caseops_api/core/problem_details.py": (97.5, 99.5, "2026-12-19 wave3"),
     # Audit / portal / file security
-    "src/caseops_api/services/audit.py": (90.0, 96.0, "2026-04-24 89bf4b3"),
-    "src/caseops_api/services/file_security.py": (88.0, 95.0, "2026-04-24 550a4be"),
-    "src/caseops_api/services/portal_auth.py": (75.0, 82.0, "2026-04-24 e7c8fb7"),
-    "src/caseops_api/services/virus_scan.py": (85.0, 90.0, "2026-04-24 89bf4b3"),
+    "src/caseops_api/services/audit.py": (98.0, 100.0, "2026-12-19 wave3"),
+    "src/caseops_api/services/file_security.py": (98.0, 100.0, "2026-12-19 wave3"),
+    "src/caseops_api/services/portal_auth.py": (98.0, 100.0, "2026-12-19 wave3"),
+    "src/caseops_api/services/virus_scan.py": (98.0, 100.0, "2026-12-19 wave3"),
 }
 
 # AQ-001 (2026-04-25) — per-bucket ratchet. Each bucket = first dir
-# under src/caseops_api/. Floors are set ~0.5–2.0 pts under the
-# 2026-04-25 baseline so flaky test exclusion doesn't break the gate
-# but a real coverage regression in a bucket trips it. Branch floor is
-# `None` where the bucket has no branches (e.g. pure schemas).
+# under src/caseops_api/. Floors are set ~1.0–2.5 pts under the
+# 2026-12-19 Wave 3 baseline so normal variance doesn't break the gate
+# while any real coverage regression in a bucket trips it. Branch floor is
+# `None` where the bucket has no branch gate (`schemas`).
 # Tuple: (min_line%, min_branch% or None, last_measured_line%,
 #         last_measured_branch%, anchor).
 BUCKET_THRESHOLDS: dict[str, tuple[float, float | None, float, float, str]] = {
-    "api": (70.0, 28.0, 71.6, 29.6, "2026-04-25 729b7e1"),
-    "core": (82.0, 60.0, 83.3, 63.2, "2026-04-25 729b7e1"),
-    "db": (98.0, 68.0, 99.4, 70.0, "2026-04-25 729b7e1"),
-    "schemas": (98.0, None, 99.5, 0.0, "2026-04-25 729b7e1"),
-    "services": (25.0, 6.0, 25.8, 7.1, "2026-04-25 729b7e1"),
+    "api": (96.0, 79.0, 97.7, 81.1, "2026-12-19 wave3"),
+    "core": (98.5, 95.5, 99.9, 97.8, "2026-12-19 wave3"),
+    "db": (99.0, 92.0, 99.9, 94.7, "2026-12-19 wave3"),
+    "schemas": (98.0, None, 98.4, 80.4, "2026-12-19 wave3"),
+    "services": (87.0, 74.0, 88.6, 75.6, "2026-12-19 wave3"),
 }
 
-# AQ-001 — overall totals floor. Headroom under the 2026-04-25
-# baseline (line 41.54%, branch 9.99%). Raise these as broad coverage
-# improves; never lower them to make CI green.
-TOTAL_LINE_MIN = 41.0
-TOTAL_BRANCH_MIN = 9.5
-TOTAL_LAST_MEASURED = "line 41.54%, branch 9.99% — 2026-04-25 729b7e1"
+# AQ-001 — overall totals floor. Headroom under the 2026-12-19 Wave 3
+# baseline (combined 88.15%, line 91.52%, branch 76.21%). Raise these as
+# broad coverage improves; never lower them to make CI green.
+TOTAL_LINE_MIN = 86.5
+TOTAL_BRANCH_MIN = 74.5
+TOTAL_LAST_MEASURED = "combined 88.15% (line 91.52%), branch 76.21% — 2026-12-19 wave3"
 
 
 def _normalise(path: str) -> str:
