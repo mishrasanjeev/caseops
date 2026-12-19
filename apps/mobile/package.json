@@ -8,7 +8,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --test src/network/*.test.ts src/auth/*.test.ts src/domain/*.test.ts src/files/*.test.ts src/viewer/*.test.ts",
+    "test": "node test-support/run-tests-with-coverage.mjs",
     "export:android": "expo export --platform android --output-dir dist/android",
     "export:ios": "expo export --platform ios --output-dir dist/ios"
   },

@@ -501,3 +501,97 @@ test("defensive decoders reject malformed inputs and readFailure never reflects 
   assert.equal(failure.kind, "unavailable");
   assert.ok(!failure.message.includes("SENSITIVE_TENANT_SECRET_BODY"));
 });
+
+test("createLegalIntelVaultsRepository covers all 23 endpoints across vaults, knowledge, statutes, circulars, analytics, and tribunals", async () => {
+  const { createLegalIntelVaultsRepository } = await import("./legal-intel-vaults.ts");
+  const calls: string[] = [];
+  const vault = { id: "v-1", name: "M&A Room", practice_type: "corporate", status: "active", document_count: 1, review_table_count: 1, created_at: "2026-12-19" };
+  const doc = {
+    id: "d-1",
+    title: "SPA.pdf",
+    filename: "SPA.pdf",
+    content_type: "application/pdf",
+    page_count: 20,
+    status: "ready",
+    extracted_text: "Clause 1",
+    pages: [{ page_number: 1, text: "Clause 1 body", headings: ["1. Definitions"] }],
+    created_at: "2026-12-19",
+  };
+  const cell = { id: "c-1", vault_document_id: "d-1", column_key: "cap", extracted_value: "100%", review_status: "verified", confidence: 0.9 };
+  const matrix = { table: { id: "rt-1", name: "Diligence", status: "ready", columns: [{ key: "cap", label: "Cap", prompt: "Find cap" }] }, documents: [doc], cells: [cell] };
+  const clause = { id: "cl-1", title: "Indemnity", clause_category: "indemnity", party_stance: "balanced", tier: "gold", clause_text: "Indemnify...", usage_count: 3, updated_at: "2026-12-19" };
+  const precSummary = { precedent_key: "spa-in", title: "Indian SPA", practice_group: "corporate", summary: "Standard SPA", section_count: 10 };
+  const circular = { id: "cir-1", regulator_code: "RBI", circular_number: "RBI/2026/1", title: "KYC", document_kind: "circular", issue_date: "2026-01-01", legal_status: "in_force", summary: "KYC", body_text: "Text" };
+
+  const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+    calls.push(`${init?.method ?? "GET"} ${path}`);
+    if (path === "/api/vaults/templates") return { templates: [{ template_key: "ma-dd", name: "M&A Due Diligence", practice_type: "corporate", description: "Checks CoC", columns: [{ key: "coc", label: "Change of Control", extraction_instructions: "Check CoC" }] }] } as T;
+    if (path === "/api/vaults/" && !init?.method) return { vaults: [vault] } as T;
+    if (path === "/api/vaults/" && init?.method === "POST") return vault as T;
+    if (path === "/api/vaults/v-1") return { vault, documents: [doc], review_tables: [matrix.table] } as T;
+    if (path === "/api/vaults/v-1/documents/d-1") return doc as T;
+    if (path.includes("/review-tables")) return matrix as T;
+    if (path === "/api/vaults/v-1/cells/c-1") return cell as T;
+    if (path === "/api/vaults/v-1/ask") return { answer: "Cap is 100%", citations: [{ document_id: "d-1", title: "SPA.pdf", excerpt: "100%" }] } as T;
+    if (path.startsWith("/api/knowledge/clauses") && !init?.method) return { total_count: 1, clauses: [clause] } as T;
+    if (path === "/api/knowledge/clauses" && init?.method === "POST") return clause as T;
+    if (path.startsWith("/api/knowledge/precedents") && !path.includes("/spa-in")) return { total_count: 1, precedents: [precSummary] } as T;
+    if (path === "/api/knowledge/precedents/spa-in") return { ...precSummary, statutory_checklist: [{ statute_or_regulator: "CA 2013", requirement: "Board resolution", mandatory: true }], sections: [{ section_number: "1", heading: "Definitions", body: "Defined terms", practice_note: "Check" }] } as T;
+    if (path === "/api/knowledge/precedents/spa-in/instantiate") return { draft_id: "dr-1", version_id: "v-1", matter_id: "m-1", precedent_key: "spa-in", title: "SPA Draft", section_count: 10 } as T;
+    if (path.startsWith("/api/knowledge/market-standards")) {
+      return {
+        contract_type_key: "spa",
+        numeric_benchmarks: [{ metric_key: "cap", metric_label: "Liability Cap", unit: "%", p25: 10, p50_median: 20, p75: 30, p90: 50, sample_size: 10 }],
+        categorical_benchmarks: [{ metric_key: "law", metric_label: "Governing Law", sample_size: 10, distribution: [{ label: "India", percentage: 90, is_market_standard: true }] }],
+      } as T;
+    }
+    if (path.includes("/point-in-time")) {
+      return {
+        statute_id: "st-1",
+        statute_short_name: "IPC",
+        as_of_date: "2024-06-01",
+        available_statutes: [{ statute_id: "st-1", short_name: "IPC", long_name: "Indian Penal Code" }],
+        redline: { tokens: [{ kind: "added", text: "BNS" }], added_word_count: 1, removed_word_count: 0, unchanged_word_count: 5, similarity_ratio: 0.9 },
+        timeline: [{ id: "ver-1", effective_from: "2024-07-01", status: "in_force", section_number: "420", text: "Text" }],
+      } as T;
+    }
+    if (path.startsWith("/api/research-intel/circulars") && !path.endsWith("/chain")) return { total_count: 1, circulars: [circular] } as T;
+    if (path.endsWith("/chain")) return { focus_circular: circular, ancestors: [], successors: [], currently_in_force: circular, chain: [circular] } as T;
+    if (path.startsWith("/api/research-intel/analytics/judges")) return { total_count: 1, judges: [{ judge_name: "Justice A", court_name: "DHC", total_decisions: 10, grant_rate: 0.5, top_cited_authorities: [{ citation_text: "2020 SCC 1", title: "Case A", cite_count: 3 }], doctrinal_quotes: [{ doctrine_tag: "Arbitration", quote_text: "Minimal interference", pinpoint_label: "p. 12", case_title: "Case A" }] }] } as T;
+    if (path.startsWith("/api/research-intel/analytics/counsel")) return { total_count: 1, counsel_entities: [{ display_name: "Sr Adv B", total_appearances: 5, bench_familiarity: [{ judge_name: "Justice A", appearances: 3 }] }] } as T;
+    if (path.startsWith("/api/research-intel/analytics/motions")) return { total_count: 1, motions: [{ motion_code: "sec_9", motion_label: "Sec 9", total_decided: 10 }] } as T;
+    if (path === "/api/research-intel/tribunals") return { total_count: 1, tribunals: [{ code: "NCLT", full_name: "National Company Law Tribunal" }] } as T;
+    if (path === "/api/research-intel/tribunals/parse-order") return { tribunal_code: "NCLT", tribunal_name: "NCLT", disposition_code: "admitted", operative_summary: "Admitted" } as T;
+    throw new Error(`Unexpected path: ${path}`);
+  };
+
+  const repo = createLegalIntelVaultsRepository(request);
+  assert.equal((await repo.listVaultTemplates())[0].template_key, "ma-dd");
+  assert.equal((await repo.listVaults())[0].id, "v-1");
+  await repo.createVault({ name: "M&A Room", practice_type: "corporate" });
+  await repo.vaultDetail("v-1");
+  const vaultDoc = await repo.vaultDocument("v-1", "d-1");
+  assert.equal(vaultDoc.extracted_text, "Clause 1");
+  assert.equal(vaultDoc.pages.length, 1);
+  await repo.createReviewTable("v-1", { name: "Diligence", template_key: "ma-dd", auto_run: true });
+  await repo.reviewTableMatrix("v-1", "rt-1");
+  await repo.runReviewTable("v-1", "rt-1");
+  await repo.updateCellReview("v-1", "c-1", { review_status: "approved", reviewer_note: "Checked" });
+  await repo.askVault("v-1", "What is the liability cap?");
+  await repo.listClauses({ tier: "gold", q: "indemnity" });
+  await repo.createClause({ title: "Indemnity", clause_category: "indemnity", clause_text: "Text" });
+  await repo.listPrecedents({ practice_group: "corporate", q: "SPA" });
+  await repo.precedentDetail("spa-in");
+  await repo.instantiatePrecedent("spa-in", { title: "SPA Draft", governing_city: "Mumbai" });
+  await repo.marketStandards("spa");
+  await repo.statutePointInTime({ statuteId: "st-1", asOfDate: "2024-06-01", compareToDate: "2024-07-01", sectionNumber: "420" });
+  await repo.listCirculars({ regulatorCode: "RBI", query: "KYC", legalStatus: "in_force" });
+  await repo.circularChain("cir-1");
+  await repo.judgeAnalytics({ judgeName: "Justice A", courtName: "DHC" });
+  await repo.counselAnalytics({ query: "Sr Adv", courtName: "DHC" });
+  await repo.motionAnalytics({ courtName: "DHC", motionCode: "sec_9" });
+  await repo.listTribunals();
+  await repo.parseTribunalOrder({ order_text: "CP (IB) admitted", tribunal_hint: "NCLT" });
+  assert.equal(calls.length, 24);
+});
+
