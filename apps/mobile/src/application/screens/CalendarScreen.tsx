@@ -7,24 +7,24 @@ import {
   Text,
   View,
 } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   NativeButton,
-  NativeProgress,
   NativeSegments,
 } from "../../components/NativeControls";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { Empty, RecordRow } from "../../components/Content";
 import {
   ActionChip,
-  FilterChipRow,
+  ChamberIcon,
+  InlineBanner,
   RegisterHeader,
+  SkeletonRows,
   StatusMarker,
   SurfaceCard,
   eventKindColor,
   formatEnumLabel,
 } from "../../components/BoundRegister";
-import { colors, fonts, styles } from "../../components/theme";
+import { colors, fonts, radii, styles, target } from "../../components/theme";
 import { StableTextInput } from "../../components/StableTextInput";
 import { dateOnly, displayDay, localDay } from "../../domain/contracts";
 import { adjacentCalendarDay } from "../../domain/calendar-date";
@@ -57,6 +57,20 @@ function toIsoDay(date: Date): string {
   const m = String(date.getUTCMonth() + 1).padStart(2, "0");
   const d = String(date.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function shiftMonth(day: string, deltaMonths: number): string | null {
+  try {
+    const dt = parseUtcDate(day);
+    const y = dt.getUTCFullYear();
+    const m = dt.getUTCMonth() + deltaMonths;
+    const d = dt.getUTCDate();
+    const lastOfTarget = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const clamped = new Date(Date.UTC(y, m, Math.min(d, lastOfTarget)));
+    return dateOnly(toIsoDay(clamped));
+  } catch {
+    return null;
+  }
 }
 
 function weekDaysAround(day: string): string[] {
@@ -116,7 +130,6 @@ export function CalendarScreen({
     [error, setError] = useState<string | null>(null),
     [kind, setKind] = useState("all"),
     [viewMode, setViewMode] = useState<"week" | "month">("week"),
-    [showJumpTools, setShowJumpTools] = useState(false),
     [limit, setLimit] = useState(50);
 
   const todayIso = localDay();
@@ -163,8 +176,10 @@ export function CalendarScreen({
   };
   const previousDay = adjacentCalendarDay(day, -1);
   const nextDay = adjacentCalendarDay(day, 1);
-  const previousWeek = adjacentCalendarDay(day, -7);
-  const nextWeek = adjacentCalendarDay(day, 7);
+  const previousJump =
+    viewMode === "month" ? shiftMonth(day, -1) : adjacentCalendarDay(day, -7);
+  const nextJump =
+    viewMode === "month" ? shiftMonth(day, 1) : adjacentCalendarDay(day, 7);
   const goToDate = () => {
     Keyboard.dismiss();
     try {
@@ -235,26 +250,27 @@ export function CalendarScreen({
             onPress={openCaseTracking}
           />
         ) : null}
-        <ActionChip
-          label={showJumpTools ? "Hide date tools" : "Date tools"}
-          icon="options-outline"
-          variant="ghost"
-          onPress={() => setShowJumpTools((v) => !v)}
-        />
       </ScrollView>
 
-      {/* Interactive Week Strip or Month Grid */}
-      <SurfaceCard padding={10}>
+      {/* Interactive Week Strip or Month Grid with >=44pt targets and real Month navigation */}
+      <SurfaceCard padding={12}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <Pressable
             testID="previous-week"
             accessibilityRole="button"
-            accessibilityLabel="Previous week"
-            disabled={!active || !previousWeek}
-            onPress={() => previousWeek && select(previousWeek)}
-            style={{ minWidth: 40, minHeight: 38, alignItems: "center", justifyContent: "center" }}
+            accessibilityLabel={viewMode === "month" ? "Previous month" : "Previous week"}
+            disabled={!active || !previousJump}
+            onPress={() => previousJump && select(previousJump)}
+            style={({ pressed }) => ({
+              minWidth: target,
+              minHeight: target,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: radii.md,
+              backgroundColor: pressed ? colors.surfaceMuted : "transparent",
+            })}
           >
-            <Ionicons name="play-back-outline" size={16} color={colors.brand} />
+            <ChamberIcon name="play-back-outline" size={18} color={colors.brand} />
           </Pressable>
           <Pressable
             testID="previous-day"
@@ -262,23 +278,31 @@ export function CalendarScreen({
             accessibilityLabel="Previous day"
             disabled={!active || !previousDay}
             onPress={() => previousDay && select(previousDay)}
-            style={{ minWidth: 40, minHeight: 38, alignItems: "center", justifyContent: "center" }}
+            style={({ pressed }) => ({
+              minWidth: target,
+              minHeight: target,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: radii.md,
+              backgroundColor: pressed ? colors.surfaceMuted : "transparent",
+            })}
           >
-            <Ionicons name="chevron-back" size={20} color={colors.brand} />
+            <ChamberIcon name="chevron-back" size={20} color={colors.brand} />
           </Pressable>
           <Text
             testID="calendar-selected-day"
             accessibilityRole="header"
             accessibilityLiveRegion="polite"
+            numberOfLines={1}
             style={{
               flex: 1,
               textAlign: "center",
               color: colors.ink,
-              fontSize: 15,
-              fontWeight: "700",
+              fontFamily: fonts.sansSemiBold,
+              fontSize: 14.5,
             }}
           >
-            {displayDay(day)}
+            {viewMode === "month" ? monthInfo.monthLabel : displayDay(day)}
           </Text>
           <Pressable
             testID="next-day"
@@ -286,19 +310,33 @@ export function CalendarScreen({
             accessibilityLabel="Next day"
             disabled={!active || !nextDay}
             onPress={() => nextDay && select(nextDay)}
-            style={{ minWidth: 40, minHeight: 38, alignItems: "center", justifyContent: "center" }}
+            style={({ pressed }) => ({
+              minWidth: target,
+              minHeight: target,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: radii.md,
+              backgroundColor: pressed ? colors.surfaceMuted : "transparent",
+            })}
           >
-            <Ionicons name="chevron-forward" size={20} color={colors.brand} />
+            <ChamberIcon name="chevron-forward" size={20} color={colors.brand} />
           </Pressable>
           <Pressable
             testID="next-week"
             accessibilityRole="button"
-            accessibilityLabel="Next week"
-            disabled={!active || !nextWeek}
-            onPress={() => nextWeek && select(nextWeek)}
-            style={{ minWidth: 40, minHeight: 38, alignItems: "center", justifyContent: "center" }}
+            accessibilityLabel={viewMode === "month" ? "Next month" : "Next week"}
+            disabled={!active || !nextJump}
+            onPress={() => nextJump && select(nextJump)}
+            style={({ pressed }) => ({
+              minWidth: target,
+              minHeight: target,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: radii.md,
+              backgroundColor: pressed ? colors.surfaceMuted : "transparent",
+            })}
           >
-            <Ionicons name="play-forward-outline" size={16} color={colors.brand} />
+            <ChamberIcon name="play-forward-outline" size={18} color={colors.brand} />
           </Pressable>
         </View>
 
@@ -309,8 +347,8 @@ export function CalendarScreen({
               style={{
                 flex: 1,
                 textAlign: "center",
+                fontFamily: fonts.sansSemiBold,
                 fontSize: 11,
-                fontWeight: "700",
                 color: colors.muted,
               }}
             >
@@ -334,11 +372,13 @@ export function CalendarScreen({
                   onPress={() => select(iso)}
                   style={{
                     flex: 1,
+                    minHeight: 46,
                     alignItems: "center",
-                    paddingVertical: 7,
-                    borderRadius: 5,
+                    justifyContent: "center",
+                    paddingVertical: 6,
+                    borderRadius: radii.md,
                     backgroundColor: selected
-                      ? colors.ink
+                      ? colors.brand
                       : isToday
                         ? colors.tonal
                         : "transparent",
@@ -347,11 +387,11 @@ export function CalendarScreen({
                 >
                   <Text
                     style={{
-                      fontFamily: fonts.mono,
+                      fontFamily: fonts.monoBold,
                       fontSize: 14,
-                      fontWeight: "700",
+                      fontVariant: ["tabular-nums"],
                       color: selected
-                        ? colors.surface
+                        ? "#FFFFFF"
                         : isToday
                           ? colors.brand
                           : colors.ink,
@@ -366,8 +406,8 @@ export function CalendarScreen({
                         style={{
                           width: 5,
                           height: 5,
-                          borderRadius: 1,
-                          backgroundColor: selected ? colors.surface : c,
+                          borderRadius: 3,
+                          backgroundColor: selected ? "#FFFFFF" : c,
                         }}
                       />
                     ))}
@@ -381,7 +421,7 @@ export function CalendarScreen({
             {Array.from({ length: monthInfo.cells.length / 7 }, (_, rowIdx) => (
               <View key={rowIdx} style={{ flexDirection: "row" }}>
                 {monthInfo.cells.slice(rowIdx * 7, rowIdx * 7 + 7).map((iso, colIdx) => {
-                  if (!iso) return <View key={colIdx} style={{ flex: 1, height: 42 }} />;
+                  if (!iso) return <View key={colIdx} style={{ flex: 1, height: 44 }} />;
                   const selected = iso === day;
                   const isToday = iso === todayIso;
                   const num = Number(iso.slice(8, 10));
@@ -394,12 +434,12 @@ export function CalendarScreen({
                       onPress={() => select(iso)}
                       style={{
                         flex: 1,
-                        height: 42,
+                        height: 44,
                         alignItems: "center",
                         justifyContent: "center",
-                        borderRadius: 5,
+                        borderRadius: radii.md,
                         backgroundColor: selected
-                          ? colors.ink
+                          ? colors.brand
                           : isToday
                             ? colors.tonal
                             : "transparent",
@@ -408,11 +448,11 @@ export function CalendarScreen({
                     >
                       <Text
                         style={{
-                          fontFamily: fonts.mono,
+                          fontFamily: selected || isToday ? fonts.monoBold : fonts.mono,
                           fontSize: 13,
-                          fontWeight: selected || isToday ? "700" : "500",
+                          fontVariant: ["tabular-nums"],
                           color: selected
-                            ? colors.surface
+                            ? "#FFFFFF"
                             : isToday
                               ? colors.brand
                               : colors.ink,
@@ -427,8 +467,8 @@ export function CalendarScreen({
                             style={{
                               width: 4.5,
                               height: 4.5,
-                              borderRadius: 1,
-                              backgroundColor: selected ? colors.surface : c,
+                              borderRadius: 2.5,
+                              backgroundColor: selected ? "#FFFFFF" : c,
                             }}
                           />
                         ))}
@@ -458,17 +498,15 @@ export function CalendarScreen({
       />
 
       {agenda.resource.state === "loading" ? (
-        <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
-          <NativeProgress />
-          <Text style={styles.muted}>Loading agenda</Text>
-        </View>
+        <SkeletonRows count={3} />
       ) : agenda.resource.state === "error" ? (
-        <View style={{ gap: 8 }}>
-          <Text accessibilityRole="alert" style={styles.heading}>
-            {agenda.resource.error.title}
-          </Text>
-          <Text style={styles.body}>{agenda.resource.error.message}</Text>
-        </View>
+        <InlineBanner
+          tone="danger"
+          title={agenda.resource.error.title}
+          message={agenda.resource.error.message}
+          actionLabel="Retry"
+          onAction={agenda.reload}
+        />
       ) : (
         (() => {
           const events = agenda.resource.data;
@@ -569,12 +607,14 @@ export function CalendarScreen({
         })()
       )}
 
-      {/* Date jump tools stay cleanly tucked below events (and keep all stable testIDs) */}
+      {/* Date jump tools tucked cleanly below events (preserves stable testIDs) */}
       <SurfaceCard padding={12}>
         <Text style={styles.sectionLabel}>Jump to date</Text>
         <NativeDatePicker
           value={day}
           onChange={select}
+          label="Pick agenda date"
+          confirmLabel="Open date"
           disabled={!active}
           onInvalidDate={() =>
             setError(
@@ -606,11 +646,6 @@ export function CalendarScreen({
             onPress={goToDate}
           />
         </View>
-        {showJumpTools ? (
-          <Text style={styles.label}>
-            Enter an ISO date (YYYY-MM-DD) or tap any day in the calendar above.
-          </Text>
-        ) : null}
         {error ? (
           <Text
             accessibilityRole="alert"

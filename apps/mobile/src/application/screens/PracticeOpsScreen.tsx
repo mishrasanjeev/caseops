@@ -1,9 +1,12 @@
-import React, { useState } from "react";
-import { RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import type { MutableRefObject } from "react";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
 import {
   ActionChip,
+  ConfirmSheet,
   CounterStrip,
   FilterChipRow,
+  FocusedInput,
   InlineBanner,
   RegisterHeader,
   SearchBar,
@@ -15,12 +18,13 @@ import {
   formatEnumLabel,
   formatMoneyMinor,
   formatShortDate,
+  useToast,
 } from "../../components/BoundRegister";
 import { Empty, Fact } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
-import { colors, styles } from "../../components/theme";
+import { colors, fonts, styles } from "../../components/theme";
 import { localDay } from "../../domain/contracts";
-import { readFailure } from "../../domain/repository";
+import { mutationFailureMessage } from "../../domain/repository";
 import type {
   ClientRecord,
   IntakeRequest,
@@ -29,20 +33,54 @@ import type {
 } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
 
+function hasAnyCap(capabilities: string[] | undefined, required: string[]): boolean {
+  if (!capabilities) return true;
+  return required.some((cap) => capabilities.includes(cap));
+}
+
+const NOTICE_TYPES = [
+  "Legal Notice",
+  "Demand Notice",
+  "Show Cause Notice",
+  "Statutory Notice",
+  "Arbitration Notice",
+  "Regulatory Notice",
+  "Other",
+] as const;
+
+type ForumLevel =
+  | "lower_court"
+  | "high_court"
+  | "supreme_court"
+  | "tribunal"
+  | "arbitration"
+  | "advisory";
+
 // ============================================================================
 // CLIENTS & KYC SCREEN
 // ============================================================================
 export function ClientsScreen({
   parity,
+  capabilities,
   initialClientId,
   onOpenMatter,
+  backHandler,
 }: {
   parity: WorkspaceParityRepository;
+  capabilities?: string[];
   initialClientId?: string;
   onOpenMatter: (matter: { id: string; matter_code: string; title: string }) => void;
+  backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
+  const toast = useToast();
+  const canCreateClient = hasAnyCap(capabilities, ["clients:write", "matters:write"]);
+
   const [searchText, setSearchText] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
+  const [extraClients, setExtraClients] = useState<ClientRecord[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+
   const [selectedClientId, setSelectedClientId] = useState<string | null>(
     initialClientId ?? null,
   );
@@ -58,11 +96,32 @@ export function ClientsScreen({
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!backHandler) return;
+    if (selectedClientId && !initialClientId) {
+      backHandler.current = () => {
+        setSelectedClientId(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    backHandler.current = null;
+  }, [backHandler, selectedClientId, initialClientId]);
+
   const list = useResource(
     `clients:${appliedQuery}`,
     (signal) => parity.listClients(appliedQuery || undefined, null, signal),
     !selectedClientId,
   );
+  useEffect(() => {
+    if (list.resource.state === "ready") {
+      setExtraClients([]);
+      setNextCursor(list.resource.data.next_cursor);
+    }
+  }, [list.resource]);
+
   const detail = useResource(
     `client-detail:${selectedClientId ?? ""}`,
     (signal) => parity.getClient(selectedClientId!, signal),
@@ -95,10 +154,11 @@ export function ClientsScreen({
       setCity("");
       setPan("");
       setGstin("");
+      toast.show("Client saved.", "success");
       list.reload();
       setSelectedClientId(created.id);
     } catch (err) {
-      setFormErr(readFailure(err).message);
+      setFormErr(mutationFailureMessage(err));
     } finally {
       setSaving(false);
     }
@@ -116,12 +176,6 @@ export function ClientsScreen({
         }
         contentContainerStyle={styles.content}
       >
-        <ActionChip
-          label="All clients"
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => setSelectedClientId(null)}
-        />
         {detail.resource.state === "loading" ? (
           <SkeletonRows count={4} />
         ) : detail.resource.state === "error" ? (
@@ -187,12 +241,12 @@ export function ClientsScreen({
                       }
                     >
                       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                        <Text style={[styles.mono, { color: colors.brand, fontWeight: "700" }]}>
+                        <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
                           {m.matter_code}
                         </Text>
                         <StatusMarker status={m.status} />
                       </View>
-                      <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                         {m.matter_title}
                       </Text>
                     </SurfaceCard>
@@ -205,6 +259,11 @@ export function ClientsScreen({
       </ScrollView>
     );
   }
+
+  const allClients =
+    list.resource.state === "ready"
+      ? [...list.resource.data.clients, ...extraClients]
+      : [];
 
   return (
     <ScrollView
@@ -224,12 +283,17 @@ export function ClientsScreen({
         title="Clients"
         subtitle="Manage client entities, contacts, KYC status, and linked matters."
         action={
-          <ActionChip
-            label="Add client"
-            icon="add"
-            variant="primary"
-            onPress={() => setCreateOpen(true)}
-          />
+          canCreateClient ? (
+            <ActionChip
+              label="Add client"
+              icon="add"
+              variant="primary"
+              onPress={() => {
+                setFormErr(null);
+                setCreateOpen(true);
+              }}
+            />
+          ) : undefined
         }
       />
 
@@ -254,35 +318,37 @@ export function ClientsScreen({
           actionLabel="Retry"
           onAction={list.reload}
         />
-      ) : list.resource.data.clients.length === 0 ? (
+      ) : allClients.length === 0 ? (
         <Empty
           icon="people-outline"
           title="No clients found"
           message="Add a client or adjust your search filter."
           action={
-            <ActionChip
-              label="Add client"
-              icon="add"
-              variant="primary"
-              onPress={() => setCreateOpen(true)}
-            />
+            canCreateClient ? (
+              <ActionChip
+                label="Add client"
+                icon="add"
+                variant="primary"
+                onPress={() => setCreateOpen(true)}
+              />
+            ) : undefined
           }
         />
       ) : (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 10 }}>
           <SectionRule
             title="Client directory"
-            count={list.resource.data.clients.length}
+            count={allClients.length}
             icon="people-outline"
           />
-          {list.resource.data.clients.map((client) => (
+          {allClients.map((client) => (
             <SurfaceCard
               key={client.id}
               accentColor={colors.info}
               onPress={() => setSelectedClientId(client.id)}
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
                   {client.name}
                 </Text>
                 <StatusMarker status={client.kyc_status} />
@@ -305,6 +371,30 @@ export function ClientsScreen({
               ) : null}
             </SurfaceCard>
           ))}
+          {nextCursor ? (
+            <ActionChip
+              label={loadingMore ? "Loading..." : "Load more clients"}
+              variant="outline"
+              fullWidth
+              disabled={loadingMore}
+              onPress={async () => {
+                if (!nextCursor || loadingMore) return;
+                setLoadingMore(true);
+                try {
+                  const page = await parity.listClients(
+                    appliedQuery || undefined,
+                    nextCursor,
+                  );
+                  setExtraClients((prev) => [...prev, ...page.clients]);
+                  setNextCursor(page.next_cursor);
+                } catch (err) {
+                  toast.show(mutationFailureMessage(err), "danger");
+                } finally {
+                  setLoadingMore(false);
+                }
+              }}
+            />
+          ) : null}
         </View>
       )}
 
@@ -312,18 +402,16 @@ export function ClientsScreen({
         visible={createOpen}
         title="Add a client"
         subtitle="Record client identity and primary contact details."
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          if (!saving) setCreateOpen(false);
+        }}
       >
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Client name *</Text>
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder="Full legal name or company name"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
+        <FocusedInput
+          label="Client name *"
+          value={name}
+          onChangeText={setName}
+          placeholder="Full legal name or company name"
+        />
         <View style={{ gap: 6 }}>
           <Text style={styles.fieldLabel}>Client type</Text>
           <FilterChipRow
@@ -337,72 +425,52 @@ export function ClientsScreen({
             ]}
           />
         </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Primary contact</Text>
-          <TextInput
-            value={contactName}
-            onChangeText={setContactName}
-            placeholder="Contact person name"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Email</Text>
-          <TextInput
-            value={contactEmail}
-            onChangeText={setContactEmail}
-            placeholder="counsel@client.example"
-            placeholderTextColor={colors.muted}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Phone</Text>
-          <TextInput
-            value={contactPhone}
-            onChangeText={setContactPhone}
-            placeholder="+91 ..."
-            placeholderTextColor={colors.muted}
-            keyboardType="phone-pad"
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>City</Text>
-          <TextInput
-            value={city}
-            onChangeText={setCity}
-            placeholder="Mumbai / New Delhi / Bengaluru"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
+        <FocusedInput
+          label="Primary contact"
+          value={contactName}
+          onChangeText={setContactName}
+          placeholder="Contact person name"
+        />
+        <FocusedInput
+          label="Email"
+          value={contactEmail}
+          onChangeText={setContactEmail}
+          placeholder="counsel@client.example"
+          autoCapitalize="none"
+          keyboardType="email-address"
+        />
+        <FocusedInput
+          label="Phone"
+          value={contactPhone}
+          onChangeText={setContactPhone}
+          placeholder="+91 ..."
+          keyboardType="phone-pad"
+        />
+        <FocusedInput
+          label="City"
+          value={city}
+          onChangeText={setCity}
+          placeholder="Mumbai / New Delhi / Bengaluru"
+        />
         <View style={{ flexDirection: "row", gap: 10 }}>
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={styles.fieldLabel}>PAN (optional)</Text>
-            <TextInput
+          <View style={{ flex: 1 }}>
+            <FocusedInput
+              label="PAN (optional)"
               value={pan}
               onChangeText={setPan}
               placeholder="ABCDE1234F"
-              placeholderTextColor={colors.muted}
               autoCapitalize="characters"
               maxLength={10}
-              style={styles.field}
             />
           </View>
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={styles.fieldLabel}>GSTIN (optional)</Text>
-            <TextInput
+          <View style={{ flex: 1 }}>
+            <FocusedInput
+              label="GSTIN (optional)"
               value={gstin}
               onChangeText={setGstin}
               placeholder="27ABCDE1234F1Z5"
-              placeholderTextColor={colors.muted}
               autoCapitalize="characters"
               maxLength={15}
-              style={styles.field}
             />
           </View>
         </View>
@@ -413,7 +481,7 @@ export function ClientsScreen({
           variant="primary"
           fullWidth
           disabled={saving}
-          onPress={handleCreate}
+          onPress={() => void handleCreate()}
         />
       </SheetModal>
     </ScrollView>
@@ -421,35 +489,66 @@ export function ClientsScreen({
 }
 
 // ============================================================================
-// NOTICES REGISTER SCREEN
+// NOTICES REGISTER SCREEN (supports both full-screen and embedded inside Matter)
 // ============================================================================
 export function NoticesScreen({
   parity,
+  capabilities,
   initialNoticeId,
   matterId,
+  embedded = false,
   onOpenMatter,
+  backHandler,
 }: {
   parity: WorkspaceParityRepository;
+  capabilities?: string[];
   initialNoticeId?: string;
   matterId?: string;
+  embedded?: boolean;
   onOpenMatter: (matter: { id: string; matter_code: string; title: string }) => void;
+  backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
+  const toast = useToast();
+  const canManageNotices = hasAnyCap(capabilities, ["documents:manage", "matters:write"]);
+
   const [filter, setFilter] = useState<"all" | "received" | "sent" | "reply_pending">("all");
   const [searchText, setSearchText] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
+  const [extraNotices, setExtraNotices] = useState<NoticeRecord[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+
   const [selectedNoticeId, setSelectedNoticeId] = useState<string | null>(
     initialNoticeId ?? null,
   );
   const [createOpen, setCreateOpen] = useState(false);
   const [subject, setSubject] = useState("");
+  const [noticeType, setNoticeType] = useState<string>("Legal Notice");
   const [direction, setDirection] = useState<"received" | "sent">("received");
+  const [eventDate, setEventDate] = useState<string>(localDay());
   const [authority, setAuthority] = useState("");
   const [receivedFrom, setReceivedFrom] = useState("");
-  const [replyDueOn, setReplyDueOn] = useState("");
+  const [replyDueOn, setReplyDueOn] = useState<string | null>(null);
   const [summaryText, setSummaryText] = useState("");
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
   const [updatingNotice, setUpdatingNotice] = useState(false);
+  const [detailErr, setDetailErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!backHandler || embedded) return;
+    if (selectedNoticeId && !initialNoticeId) {
+      backHandler.current = () => {
+        setSelectedNoticeId(null);
+        setDetailErr(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    backHandler.current = null;
+  }, [backHandler, selectedNoticeId, initialNoticeId, embedded]);
 
   const summary = useResource(
     `notices-summary:${matterId ?? "all"}`,
@@ -470,6 +569,13 @@ export function NoticesScreen({
       ),
     !selectedNoticeId,
   );
+  useEffect(() => {
+    if (list.resource.state === "ready") {
+      setExtraNotices([]);
+      setNextCursor(list.resource.data.next_cursor);
+    }
+  }, [list.resource]);
+
   const detail = useResource(
     `notice-detail:${selectedNoticeId ?? ""}`,
     (signal) => parity.getNotice(selectedNoticeId!, signal),
@@ -486,11 +592,12 @@ export function NoticesScreen({
     try {
       const created = await parity.createNotice({
         subject: subject.trim(),
+        type: noticeType,
         direction,
         authority: authority.trim() || null,
         received_from: direction === "received" ? receivedFrom.trim() || null : null,
-        received_on: direction === "received" ? localDay() : null,
-        sent_on: direction === "sent" ? localDay() : null,
+        received_on: direction === "received" ? eventDate || localDay() : null,
+        sent_on: direction === "sent" ? eventDate || localDay() : null,
         reply_due_on: direction === "received" && replyDueOn ? replyDueOn : null,
         reply_required: direction === "received" && Boolean(replyDueOn),
         summary: summaryText.trim() || null,
@@ -500,36 +607,34 @@ export function NoticesScreen({
       setSubject("");
       setAuthority("");
       setReceivedFrom("");
-      setReplyDueOn("");
+      setReplyDueOn(null);
       setSummaryText("");
+      setEventDate(localDay());
+      toast.show("Legal notice recorded.", "success");
       list.reload();
       summary.reload();
-      setSelectedNoticeId(created.id);
+      if (!embedded) setSelectedNoticeId(created.id);
     } catch (err) {
-      setFormErr(readFailure(err).message);
+      setFormErr(mutationFailureMessage(err));
     } finally {
       setSaving(false);
     }
   };
 
   if (selectedNoticeId) {
-    return (
-      <ScrollView
-        refreshControl={
-          <RefreshControl
-            refreshing={detail.resource.state === "loading"}
-            onRefresh={detail.reload}
-            tintColor={colors.brand}
+    const detailBody = (
+      <View style={embedded ? { gap: 12 } : styles.content}>
+        {embedded ? (
+          <ActionChip
+            label="All matter notices"
+            icon="arrow-back-outline"
+            variant="outline"
+            onPress={() => {
+              setSelectedNoticeId(null);
+              setDetailErr(null);
+            }}
           />
-        }
-        contentContainerStyle={styles.content}
-      >
-        <ActionChip
-          label="All notices"
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => setSelectedNoticeId(null)}
-        />
+        ) : null}
         {detail.resource.state === "loading" ? (
           <SkeletonRows count={4} />
         ) : detail.resource.state === "error" ? (
@@ -545,7 +650,7 @@ export function NoticesScreen({
             return (
               <>
                 <RegisterHeader
-                  eyebrow={`${formatEnumLabel(n.direction)} Notice`}
+                  eyebrow={[formatEnumLabel(n.direction), n.type].filter(Boolean).join(" · ")}
                   title={n.subject}
                   subtitle={[n.authority, n.received_from].filter(Boolean).join(" · ") || undefined}
                 />
@@ -559,7 +664,13 @@ export function NoticesScreen({
                   ) : null}
                 </View>
 
-                {!n.read_only && n.direction === "received" && n.reply_required && !n.reply_sent ? (
+                {detailErr ? <InlineBanner tone="danger" message={detailErr} /> : null}
+
+                {canManageNotices &&
+                !n.read_only &&
+                n.direction === "received" &&
+                n.reply_required &&
+                !n.reply_sent ? (
                   <ActionChip
                     label={updatingNotice ? "Updating..." : "Mark reply sent"}
                     icon="checkmark-done-outline"
@@ -567,15 +678,20 @@ export function NoticesScreen({
                     disabled={updatingNotice}
                     onPress={async () => {
                       setUpdatingNotice(true);
+                      setDetailErr(null);
                       try {
                         await parity.updateNotice(n.id, {
                           expected_updated_at: n.updated_at,
                           reply_sent: true,
-                          status: "Replied",
+                          reply_sent_on: localDay(),
+                          status: "Responded",
                         });
+                        toast.show("Notice marked Responded.", "success");
                         detail.reload();
                         list.reload();
                         summary.reload();
+                      } catch (err) {
+                        setDetailErr(mutationFailureMessage(err));
                       } finally {
                         setUpdatingNotice(false);
                       }
@@ -585,6 +701,7 @@ export function NoticesScreen({
 
                 <SurfaceCard>
                   <Fact label="Direction" value={formatEnumLabel(n.direction)} />
+                  <Fact label="Notice type" value={n.type} />
                   <Fact label="Authority / Sender" value={n.authority || n.received_from} />
                   <Fact
                     label={n.direction === "received" ? "Received on" : "Sent on"}
@@ -618,10 +735,10 @@ export function NoticesScreen({
                           })
                         }
                       >
-                        <Text style={[styles.mono, { color: colors.brand, fontWeight: "700" }]}>
+                        <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
                           {m.matter_code}
                         </Text>
-                        <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                           {m.matter_title}
                         </Text>
                       </SurfaceCard>
@@ -632,25 +749,32 @@ export function NoticesScreen({
             );
           })()
         )}
+      </View>
+    );
+
+    if (embedded) return detailBody;
+    return (
+      <ScrollView
+        refreshControl={
+          <RefreshControl
+            refreshing={detail.resource.state === "loading"}
+            onRefresh={detail.reload}
+            tintColor={colors.brand}
+          />
+        }
+      >
+        {detailBody}
       </ScrollView>
     );
   }
 
-  return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl
-          refreshing={list.resource.state === "loading"}
-          onRefresh={() => {
-            list.reload();
-            summary.reload();
-          }}
-          tintColor={colors.brand}
-        />
-      }
-      contentContainerStyle={styles.content}
-    >
+  const allNotices =
+    list.resource.state === "ready"
+      ? [...list.resource.data.notices, ...extraNotices]
+      : [];
+
+  const listBody = (
+    <View style={embedded ? { gap: 12 } : styles.content}>
       {!matterId ? (
         <RegisterHeader
           testID="screen-notices"
@@ -658,23 +782,33 @@ export function NoticesScreen({
           title="Notices Register"
           subtitle="Track received and sent notices, authorities, and reply deadlines."
           action={
-            <ActionChip
-              label="New notice"
-              icon="add"
-              variant="primary"
-              onPress={() => setCreateOpen(true)}
-            />
+            canManageNotices ? (
+              <ActionChip
+                label="New notice"
+                icon="add"
+                variant="primary"
+                onPress={() => {
+                  setFormErr(null);
+                  setCreateOpen(true);
+                }}
+              />
+            ) : undefined
           }
         />
       ) : (
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
           <Text style={styles.heading}>Matter Notices</Text>
-          <ActionChip
-            label="Add notice"
-            icon="add"
-            variant="primary"
-            onPress={() => setCreateOpen(true)}
-          />
+          {canManageNotices ? (
+            <ActionChip
+              label="Add notice"
+              icon="add"
+              variant="primary"
+              onPress={() => {
+                setFormErr(null);
+                setCreateOpen(true);
+              }}
+            />
+          ) : null}
         </View>
       )}
 
@@ -720,28 +854,30 @@ export function NoticesScreen({
           actionLabel="Retry"
           onAction={list.reload}
         />
-      ) : list.resource.data.notices.length === 0 ? (
+      ) : allNotices.length === 0 ? (
         <Empty
           icon="mail-unread-outline"
           title="No notices recorded"
           message="Record received or sent legal notices here to track reply deadlines."
           action={
-            <ActionChip
-              label="New notice"
-              icon="add"
-              variant="primary"
-              onPress={() => setCreateOpen(true)}
-            />
+            canManageNotices ? (
+              <ActionChip
+                label="New notice"
+                icon="add"
+                variant="primary"
+                onPress={() => setCreateOpen(true)}
+              />
+            ) : undefined
           }
         />
       ) : (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 10 }}>
           <SectionRule
             title="Notices"
-            count={list.resource.data.total ?? list.resource.data.notices.length}
+            count={list.resource.data.total ?? allNotices.length}
             icon="mail-unread-outline"
           />
-          {list.resource.data.notices.map((n) => (
+          {allNotices.map((n) => (
             <SurfaceCard
               key={n.id}
               accentColor={
@@ -751,11 +887,11 @@ export function NoticesScreen({
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <Text style={[styles.sectionLabel, { color: colors.warning }]}>
-                  {formatEnumLabel(n.direction)}
+                  {[formatEnumLabel(n.direction), n.type].filter(Boolean).join(" · ")}
                 </Text>
                 <StatusMarker status={n.status} />
               </View>
-              <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                 {n.subject}
               </Text>
               <Text style={styles.muted}>
@@ -768,6 +904,33 @@ export function NoticesScreen({
               </Text>
             </SurfaceCard>
           ))}
+          {nextCursor ? (
+            <ActionChip
+              label={loadingMore ? "Loading..." : "Load more notices"}
+              variant="outline"
+              fullWidth
+              disabled={loadingMore}
+              onPress={async () => {
+                if (!nextCursor || loadingMore) return;
+                setLoadingMore(true);
+                try {
+                  const page = await parity.listNotices({
+                    matter_id: matterId,
+                    query: appliedQuery || undefined,
+                    direction: filter === "received" || filter === "sent" ? filter : undefined,
+                    reply_status: filter === "reply_pending" ? "reply_pending" : undefined,
+                    cursor: nextCursor,
+                  });
+                  setExtraNotices((prev) => [...prev, ...page.notices]);
+                  setNextCursor(page.next_cursor);
+                } catch (err) {
+                  toast.show(mutationFailureMessage(err), "danger");
+                } finally {
+                  setLoadingMore(false);
+                }
+              }}
+            />
+          ) : null}
         </View>
       )}
 
@@ -775,7 +938,9 @@ export function NoticesScreen({
         visible={createOpen}
         title="Record legal notice"
         subtitle="Log a received or sent legal notice and optional reply deadline."
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          if (!saving) setCreateOpen(false);
+        }}
       >
         <View style={{ gap: 6 }}>
           <Text style={styles.fieldLabel}>Direction</Text>
@@ -789,61 +954,65 @@ export function NoticesScreen({
           />
         </View>
         <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Subject *</Text>
-          <TextInput
-            value={subject}
-            onChangeText={setSubject}
-            placeholder="e.g., Demand notice u/s 138 NI Act"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
+          <Text style={styles.fieldLabel}>Notice type *</Text>
+          <FilterChipRow
+            value={noticeType}
+            onChange={setNoticeType}
+            options={NOTICE_TYPES.map((t) => ({ value: t, label: t }))}
           />
         </View>
+        <FocusedInput
+          label="Subject *"
+          value={subject}
+          onChangeText={setSubject}
+          placeholder="e.g., Demand notice u/s 138 NI Act"
+        />
         <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Authority / Court / Sender</Text>
-          <TextInput
-            value={authority}
-            onChangeText={setAuthority}
-            placeholder="Authority or issuing office"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
+          <Text style={styles.fieldLabel}>
+            {direction === "received" ? "Received date" : "Sent date"}
+          </Text>
+          <NativeDatePicker
+            value={eventDate}
+            onChange={setEventDate}
+            label={direction === "received" ? "Pick received date" : "Pick sent date"}
+            confirmLabel="Set date"
           />
         </View>
+        <FocusedInput
+          label="Authority / Court / Sender"
+          value={authority}
+          onChangeText={setAuthority}
+          placeholder="Authority or issuing office"
+        />
         {direction === "received" ? (
           <>
-            <View style={{ gap: 6 }}>
-              <Text style={styles.fieldLabel}>Received from</Text>
-              <TextInput
-                value={receivedFrom}
-                onChangeText={setReceivedFrom}
-                placeholder="Opposing party or advocate"
-                placeholderTextColor={colors.muted}
-                style={styles.field}
-              />
-            </View>
+            <FocusedInput
+              label="Received from"
+              value={receivedFrom}
+              onChangeText={setReceivedFrom}
+              placeholder="Opposing party or advocate"
+            />
             <View style={{ gap: 6 }}>
               <Text style={styles.fieldLabel}>Reply due date (optional)</Text>
               <NativeDatePicker
-                value={replyDueOn || localDay()}
+                value={replyDueOn}
                 onChange={setReplyDueOn}
+                onClear={() => setReplyDueOn(null)}
+                label="Pick reply due date"
+                confirmLabel="Set due date"
                 onInvalidDate={() => setFormErr("Select a valid reply due date.")}
               />
-              {replyDueOn ? (
-                <Text style={styles.mono}>Selected due date: {formatShortDate(replyDueOn)}</Text>
-              ) : null}
             </View>
           </>
         ) : null}
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Summary</Text>
-          <TextInput
-            value={summaryText}
-            onChangeText={setSummaryText}
-            placeholder="Key facts, relief sought, or action required..."
-            placeholderTextColor={colors.muted}
-            multiline
-            style={[styles.field, { minHeight: 80, textAlignVertical: "top" }]}
-          />
-        </View>
+        <FocusedInput
+          label="Summary"
+          value={summaryText}
+          onChangeText={setSummaryText}
+          placeholder="Key facts, relief sought, or action required..."
+          multiline
+          numberOfLines={3}
+        />
         {formErr ? <InlineBanner tone="danger" message={formErr} /> : null}
         <ActionChip
           label={saving ? "Saving..." : "Save notice"}
@@ -851,9 +1020,28 @@ export function NoticesScreen({
           variant="primary"
           fullWidth
           disabled={saving}
-          onPress={handleCreate}
+          onPress={() => void handleCreate()}
         />
       </SheetModal>
+    </View>
+  );
+
+  if (embedded) return listBody;
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={list.resource.state === "loading"}
+          onRefresh={() => {
+            list.reload();
+            summary.reload();
+          }}
+          tintColor={colors.brand}
+        />
+      }
+    >
+      {listBody}
     </ScrollView>
   );
 }
@@ -863,15 +1051,25 @@ export function NoticesScreen({
 // ============================================================================
 export function IntakeScreen({
   parity,
+  capabilities,
   onOpenMatter,
+  backHandler,
 }: {
   parity: WorkspaceParityRepository;
+  capabilities?: string[];
   onOpenMatter: (matter: { id: string; matter_code: string; title: string }) => void;
+  backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
+  const toast = useToast();
+  const canTriage = hasAnyCap(capabilities, ["matters:write", "intake:triage"]);
+
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selected, setSelected] = useState<IntakeRequest | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [promoteTarget, setPromoteTarget] = useState<IntakeRequest | null>(null);
+  const [triageBusy, setTriageBusy] = useState(false);
+  const [triageErr, setTriageErr] = useState<string | null>(null);
+  const [confirmReject, setConfirmReject] = useState(false);
 
   // Create form
   const [title, setTitle] = useState("");
@@ -882,11 +1080,62 @@ export function IntakeScreen({
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
 
-  // Promote form
+  // Promote form with live matter-code availability check & forum level
   const [promoteCode, setPromoteCode] = useState("");
   const [promoteArea, setPromoteArea] = useState("Commercial Litigation");
+  const [promoteForum, setPromoteForum] = useState<ForumLevel>("high_court");
+  const [codeCheck, setCodeCheck] = useState<{
+    available: boolean;
+    reason: string | null;
+    suggestion: string | null;
+  } | null>(null);
   const [promoting, setPromoting] = useState(false);
   const [promoteErr, setPromoteErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!backHandler) return;
+    if (selected) {
+      backHandler.current = () => {
+        setSelected(null);
+        setTriageErr(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    backHandler.current = null;
+  }, [backHandler, selected]);
+
+  // Live matter code availability check inside Promote modal
+  useEffect(() => {
+    const code = promoteCode.trim();
+    if (!promoteTarget || code.length < 2) {
+      setCodeCheck(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      void parity
+        .checkMatterCode(code, ctrl.signal)
+        .then((res) => {
+          if (!ctrl.signal.aborted) {
+            setCodeCheck({
+              available: res.available,
+              reason: res.reason,
+              suggestion: res.suggestion,
+            });
+          }
+        })
+        .catch(() => {
+          // Best-effort hint; server still enforces on submit
+        });
+    }, 350);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [promoteCode, promoteTarget, parity]);
 
   const list = useResource(
     `intake:${statusFilter}`,
@@ -914,11 +1163,28 @@ export function IntakeScreen({
       setRequesterName("");
       setBusinessUnit("");
       setDescription("");
+      toast.show("Intake request submitted.", "success");
       list.reload();
     } catch (err) {
-      setFormErr(readFailure(err).message);
+      setFormErr(mutationFailureMessage(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const applyTriageStatus = async (nextStatus: IntakeRequest["status"]) => {
+    if (!selected || triageBusy) return;
+    setTriageBusy(true);
+    setTriageErr(null);
+    try {
+      const next = await parity.updateIntake(selected.id, { status: nextStatus });
+      setSelected(next);
+      toast.show(`Status updated to ${formatEnumLabel(nextStatus)}.`, "success");
+      list.reload();
+    } catch (err) {
+      setTriageErr(mutationFailureMessage(err));
+    } finally {
+      setTriageBusy(false);
     }
   };
 
@@ -934,13 +1200,14 @@ export function IntakeScreen({
         matter_code: promoteCode.trim().toUpperCase(),
         matter_title: promoteTarget.title,
         practice_area: promoteArea.trim() || "General",
-        forum_level: "high_court",
+        forum_level: promoteForum,
       });
       setPromoteTarget(null);
       setSelected(updated);
+      toast.show("Promoted to linked matter.", "success");
       list.reload();
     } catch (err) {
-      setPromoteErr(readFailure(err).message);
+      setPromoteErr(mutationFailureMessage(err));
     } finally {
       setPromoting(false);
     }
@@ -949,12 +1216,6 @@ export function IntakeScreen({
   if (selected) {
     return (
       <ScrollView contentContainerStyle={styles.content}>
-        <ActionChip
-          label="All intake requests"
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => setSelected(null)}
-        />
         <RegisterHeader
           eyebrow={formatEnumLabel(selected.category)}
           title={selected.title}
@@ -964,6 +1225,7 @@ export function IntakeScreen({
           <StatusMarker status={selected.status} />
           <StatusMarker status={selected.priority} label={`Priority: ${formatEnumLabel(selected.priority)}`} />
         </View>
+        {triageErr ? <InlineBanner tone="danger" message={triageErr} /> : null}
         <SurfaceCard>
           <Text style={styles.sectionLabel}>Request details</Text>
           <Text selectable style={styles.body}>
@@ -988,7 +1250,7 @@ export function IntakeScreen({
               })
             }
           />
-        ) : (
+        ) : canTriage ? (
           <View style={{ gap: 10 }}>
             <SectionRule title="Triage status" icon="options-outline" />
             <View style={styles.row}>
@@ -996,13 +1258,20 @@ export function IntakeScreen({
                 <ActionChip
                   key={st}
                   label={formatEnumLabel(st)}
-                  variant={selected.status === st ? "selected" : "outline"}
-                  onPress={async () => {
-                    try {
-                      const next = await parity.updateIntake(selected.id, { status: st });
-                      setSelected(next);
-                      list.reload();
-                    } catch {}
+                  variant={
+                    selected.status === st
+                      ? "selected"
+                      : st === "rejected"
+                        ? "danger"
+                        : "outline"
+                  }
+                  disabled={triageBusy}
+                  onPress={() => {
+                    if (st === "rejected") {
+                      setConfirmReject(true);
+                    } else {
+                      void applyTriageStatus(st);
+                    }
                   }}
                 />
               ))}
@@ -1014,39 +1283,76 @@ export function IntakeScreen({
                 variant="primary"
                 onPress={() => {
                   setPromoteCode("");
+                  setPromoteForum("high_court");
+                  setCodeCheck(null);
                   setPromoteErr(null);
                   setPromoteTarget(selected);
                 }}
               />
             ) : null}
           </View>
-        )}
+        ) : null}
+
+        <ConfirmSheet
+          visible={confirmReject}
+          title="Reject intake request?"
+          message="This marks the request as rejected and removes it from active legal triage."
+          confirmLabel="Reject request"
+          destructive
+          busy={triageBusy}
+          onCancel={() => setConfirmReject(false)}
+          onConfirm={async () => {
+            await applyTriageStatus("rejected");
+            setConfirmReject(false);
+          }}
+        />
 
         <SheetModal
           visible={Boolean(promoteTarget)}
           title="Promote intake to matter"
           subtitle="Creates a tracked matter linked directly to this intake request."
-          onClose={() => setPromoteTarget(null)}
+          onClose={() => {
+            if (!promoting) setPromoteTarget(null);
+          }}
         >
+          <FocusedInput
+            label="Matter code *"
+            value={promoteCode}
+            onChangeText={setPromoteCode}
+            placeholder="e.g., LIT-2026-042"
+            autoCapitalize="characters"
+            error={
+              codeCheck && !codeCheck.available
+                ? codeCheck.reason || "This matter code is already taken."
+                : null
+            }
+            helper={
+              codeCheck?.available
+                ? "Matter code is available."
+                : codeCheck?.suggestion
+                  ? `Suggested: ${codeCheck.suggestion}`
+                  : undefined
+            }
+          />
+          <FocusedInput
+            label="Practice area"
+            value={promoteArea}
+            onChangeText={setPromoteArea}
+            placeholder="Commercial Litigation"
+          />
           <View style={{ gap: 6 }}>
-            <Text style={styles.fieldLabel}>Matter code *</Text>
-            <TextInput
-              value={promoteCode}
-              onChangeText={setPromoteCode}
-              placeholder="e.g., LIT-2026-042"
-              placeholderTextColor={colors.muted}
-              autoCapitalize="characters"
-              style={styles.field}
-            />
-          </View>
-          <View style={{ gap: 6 }}>
-            <Text style={styles.fieldLabel}>Practice area</Text>
-            <TextInput
-              value={promoteArea}
-              onChangeText={setPromoteArea}
-              placeholder="Commercial Litigation"
-              placeholderTextColor={colors.muted}
-              style={styles.field}
+            <Text style={styles.fieldLabel}>Forum level</Text>
+            <FilterChipRow<ForumLevel>
+              value={promoteForum}
+              onChange={setPromoteForum}
+              options={[
+                { value: "high_court", label: "High Court" },
+                { value: "supreme_court", label: "Supreme Court" },
+                { value: "lower_court", label: "District Court" },
+                { value: "tribunal", label: "Tribunal" },
+                { value: "arbitration", label: "Arbitration" },
+                { value: "advisory", label: "Advisory" },
+              ]}
             />
           </View>
           {promoteErr ? <InlineBanner tone="danger" message={promoteErr} /> : null}
@@ -1055,8 +1361,8 @@ export function IntakeScreen({
             icon="checkmark-outline"
             variant="primary"
             fullWidth
-            disabled={promoting}
-            onPress={handlePromote}
+            disabled={promoting || (codeCheck !== null && !codeCheck.available)}
+            onPress={() => void handlePromote()}
           />
         </SheetModal>
       </ScrollView>
@@ -1084,7 +1390,10 @@ export function IntakeScreen({
             label="New request"
             icon="add"
             variant="primary"
-            onPress={() => setCreateOpen(true)}
+            onPress={() => {
+              setFormErr(null);
+              setCreateOpen(true);
+            }}
           />
         }
       />
@@ -1098,13 +1407,19 @@ export function IntakeScreen({
           { value: "triaging", label: "Triaging" },
           { value: "in_progress", label: "In progress" },
           { value: "completed", label: "Completed" },
+          { value: "rejected", label: "Rejected" },
         ]}
       />
 
       {list.resource.state === "loading" ? (
         <SkeletonRows count={4} />
       ) : list.resource.state === "error" ? (
-        <InlineBanner tone="danger" message={list.resource.error.message} />
+        <InlineBanner
+          tone="danger"
+          message={list.resource.error.message}
+          actionLabel="Retry"
+          onAction={list.reload}
+        />
       ) : list.resource.data.length === 0 ? (
         <Empty
           icon="file-tray-full-outline"
@@ -1120,19 +1435,22 @@ export function IntakeScreen({
           }
         />
       ) : (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 10 }}>
           <SectionRule title="Requests" count={list.resource.data.length} icon="file-tray-full-outline" />
           {list.resource.data.map((req) => (
             <SurfaceCard
               key={req.id}
-              accentColor={req.priority === "urgent" ? colors.danger : colors.violet}
-              onPress={() => setSelected(req)}
+              accentColor={req.priority === "urgent" ? colors.danger : colors.brand}
+              onPress={() => {
+                setTriageErr(null);
+                setSelected(req);
+              }}
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                 <StatusMarker status={req.status} />
                 <StatusMarker status={req.priority} />
               </View>
-              <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                 {req.title}
               </Text>
               <Text style={styles.muted}>
@@ -1149,38 +1467,28 @@ export function IntakeScreen({
         visible={createOpen}
         title="File a legal intake request"
         subtitle="Capture the business request for legal triage."
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          if (!saving) setCreateOpen(false);
+        }}
       >
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Title *</Text>
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            placeholder="Brief summary of legal need"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Requester name *</Text>
-          <TextInput
-            value={requesterName}
-            onChangeText={setRequesterName}
-            placeholder="Name of requester"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Business unit</Text>
-          <TextInput
-            value={businessUnit}
-            onChangeText={setBusinessUnit}
-            placeholder="Procurement / Sales / HR / Finance"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
+        <FocusedInput
+          label="Title *"
+          value={title}
+          onChangeText={setTitle}
+          placeholder="Brief summary of legal need"
+        />
+        <FocusedInput
+          label="Requester name *"
+          value={requesterName}
+          onChangeText={setRequesterName}
+          placeholder="Name of requester"
+        />
+        <FocusedInput
+          label="Business unit"
+          value={businessUnit}
+          onChangeText={setBusinessUnit}
+          placeholder="Procurement / Sales / HR / Finance"
+        />
         <View style={{ gap: 6 }}>
           <Text style={styles.fieldLabel}>Priority</Text>
           <FilterChipRow
@@ -1194,17 +1502,14 @@ export function IntakeScreen({
             ]}
           />
         </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Description *</Text>
-          <TextInput
-            value={description}
-            onChangeText={setDescription}
-            placeholder="Provide background, urgency, and counterparties..."
-            placeholderTextColor={colors.muted}
-            multiline
-            style={[styles.field, { minHeight: 90, textAlignVertical: "top" }]}
-          />
-        </View>
+        <FocusedInput
+          label="Description *"
+          value={description}
+          onChangeText={setDescription}
+          placeholder="Provide background, urgency, and counterparties..."
+          multiline
+          numberOfLines={4}
+        />
         {formErr ? <InlineBanner tone="danger" message={formErr} /> : null}
         <ActionChip
           label={saving ? "Submitting..." : "Submit intake"}
@@ -1212,7 +1517,7 @@ export function IntakeScreen({
           variant="primary"
           fullWidth
           disabled={saving}
-          onPress={handleCreate}
+          onPress={() => void handleCreate()}
         />
       </SheetModal>
     </ScrollView>

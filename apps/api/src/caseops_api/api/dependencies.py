@@ -91,6 +91,7 @@ def get_current_context(
                 not in {
                     "/api/auth/me",
                     "/api/auth/security",
+                    "/api/auth/mfa/step-up",
                     "/api/auth/native/sessions",
                 }
                 and not request.url.path.startswith("/api/auth/native/sessions/")

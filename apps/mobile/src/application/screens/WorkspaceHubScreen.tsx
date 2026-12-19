@@ -1,12 +1,13 @@
 import React from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
 import {
+  ChamberIcon,
   RegisterHeader,
   SectionRule,
+  formatEnumLabel,
   type IconName,
 } from "../../components/BoundRegister";
-import { colors, styles } from "../../components/theme";
+import { cardShadow, colors, fonts, radii, styles, target } from "../../components/theme";
 
 export type WorkspaceDestination =
   | "search"
@@ -33,7 +34,8 @@ type HubTile = {
   subtitle: string;
   icon: IconName;
   accent: string;
-  capability?: string;
+  /** Any of these capabilities grants visibility when capabilities are provided. */
+  anyCapability?: string[];
 };
 
 const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
@@ -45,15 +47,17 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         key: "assistant",
         title: "Ask Workspace",
         subtitle: "Grounded AI Q&A over matters & files",
-        icon: "sparkles-outline",
+        icon: "chatbubbles-outline",
         accent: colors.brand,
+        anyCapability: ["ai:use", "matters:read"],
       },
       {
         key: "research",
         title: "Legal Research",
-        subtitle: "Corpus search, treatments & AI answers",
-        icon: "search-circle-outline",
+        subtitle: "Corpus search, 9-signal citator & AI memos",
+        icon: "library-outline",
         accent: colors.accent,
+        anyCapability: ["authorities:search", "matters:read"],
       },
       {
         key: "statutes",
@@ -81,6 +85,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Directory, contacts, PAN/GSTIN & matters",
         icon: "people-outline",
         accent: colors.info,
+        anyCapability: ["clients:view", "matters:read"],
       },
       {
         key: "notices",
@@ -94,7 +99,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         title: "Legal Intake",
         subtitle: "Submit, triage & promote requests to matters",
         icon: "file-tray-full-outline",
-        accent: colors.violet,
+        accent: colors.brand,
       },
       {
         key: "cause-list",
@@ -116,6 +121,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Empanelled counsel directory & spend log",
         icon: "person-add-outline",
         accent: colors.brand,
+        anyCapability: ["matters:read", "outside_counsel:read"],
       },
     ],
   },
@@ -160,7 +166,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
       {
         key: "notification-prefs",
         title: "Notification Preferences",
-        subtitle: "Channels, digest cadence & alert categories",
+        subtitle: "Channels, SMS/WhatsApp consent & digest cadence",
         icon: "options-outline",
         accent: colors.inkSecondary,
       },
@@ -179,20 +185,29 @@ export function WorkspaceHubScreen({
   companyName,
   userName,
   role,
+  capabilities,
   onNavigate,
 }: {
   companyName: string;
   userName: string;
   role: string;
+  capabilities?: string[];
   onNavigate: (destination: WorkspaceDestination) => void;
 }) {
+  const canSeeTile = (tile: HubTile) => {
+    if (!capabilities || !tile.anyCapability || tile.anyCapability.length === 0) {
+      return true;
+    }
+    return tile.anyCapability.some((cap) => capabilities.includes(cap));
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <RegisterHeader
         testID="screen-workspace"
         eyebrow={companyName}
         title="Workspace"
-        subtitle={`Signed in as ${userName} · ${role}`}
+        subtitle={`Signed in as ${userName} · ${formatEnumLabel(role)}`}
       />
 
       <Pressable
@@ -206,79 +221,72 @@ export function WorkspaceHubScreen({
           gap: 10,
           backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
           borderWidth: 1,
-          borderColor: colors.rule,
-          borderRadius: 6,
+          borderColor: colors.line,
+          borderRadius: radii.lg,
           paddingHorizontal: 14,
-          minHeight: 48,
+          minHeight: target,
+          ...cardShadow,
         })}
       >
-        <Ionicons name="search-outline" size={18} color={colors.muted} />
+        <ChamberIcon name="search-outline" size={18} color={colors.muted} />
         <Text style={[styles.muted, { flex: 1 }]}>
           Search matters, clients, contracts, notices, judgments...
         </Text>
-        <View
-          style={{
-            backgroundColor: colors.surfaceMuted,
-            borderRadius: 4,
-            paddingHorizontal: 7,
-            paddingVertical: 3,
-          }}
-        >
-          <Text style={{ color: colors.muted, fontSize: 11, fontWeight: "700" }}>
-            FIND
-          </Text>
-        </View>
+        <ChamberIcon name="chevron-forward" size={16} color={colors.muted} />
       </Pressable>
 
-      {GROUPS.map((group) => (
-        <View key={group.title} style={{ gap: 8 }}>
-          <SectionRule title={group.title} icon={group.icon} />
-          <View style={{ gap: 8 }}>
-            {group.items.map((tile) => (
-              <Pressable
-                key={tile.key}
-                testID={`workspace-tile-${tile.key}`}
-                accessibilityRole="button"
-                onPress={() => onNavigate(tile.key)}
-                style={({ pressed }) => ({
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
-                  borderWidth: 1,
-                  borderColor: colors.line,
-                  borderLeftWidth: 3.5,
-                  borderLeftColor: tile.accent,
-                  borderRadius: 6,
-                  paddingHorizontal: 14,
-                  paddingVertical: 12,
-                  minHeight: 58,
-                })}
-              >
-                <View
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 6,
-                    backgroundColor: colors.surfaceMuted,
+      {GROUPS.map((group) => {
+        const visibleItems = group.items.filter(canSeeTile);
+        if (visibleItems.length === 0) return null;
+        return (
+          <View key={group.title} style={{ gap: 8 }}>
+            <SectionRule title={group.title} icon={group.icon} />
+            <View style={{ gap: 8 }}>
+              {visibleItems.map((tile) => (
+                <Pressable
+                  key={tile.key}
+                  testID={`workspace-tile-${tile.key}`}
+                  accessibilityRole="button"
+                  onPress={() => onNavigate(tile.key)}
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
                     alignItems: "center",
-                    justifyContent: "center",
-                  }}
+                    gap: 12,
+                    backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
+                    borderWidth: 1,
+                    borderColor: colors.line,
+                    borderRadius: radii.lg,
+                    paddingHorizontal: 14,
+                    paddingVertical: 13,
+                    minHeight: 62,
+                    ...cardShadow,
+                  })}
                 >
-                  <Ionicons name={tile.icon} size={19} color={tile.accent} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
-                    {tile.title}
-                  </Text>
-                  <Text style={[styles.muted, { fontSize: 13 }]}>{tile.subtitle}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-              </Pressable>
-            ))}
+                  <View
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: radii.md,
+                      backgroundColor: colors.surfaceMuted,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <ChamberIcon name={tile.icon} size={19} color={tile.accent} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 15 }}>
+                      {tile.title}
+                    </Text>
+                    <Text style={[styles.muted, { fontSize: 13 }]}>{tile.subtitle}</Text>
+                  </View>
+                  <ChamberIcon name="chevron-forward" size={17} color={colors.muted} />
+                </Pressable>
+              ))}
+            </View>
           </View>
-        </View>
-      ))}
+        );
+      })}
     </ScrollView>
   );
 }

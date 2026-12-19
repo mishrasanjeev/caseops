@@ -1,9 +1,21 @@
-import React, { useState } from "react";
-import { RefreshControl, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import type { MutableRefObject } from "react";
+import {
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Switch,
+  Text,
+  View,
+} from "react-native";
 import {
   ActionChip,
+  ChamberIcon,
+  ConfirmSheet,
   CounterStrip,
   FilterChipRow,
+  FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
   RegisterHeader,
@@ -16,32 +28,85 @@ import {
   formatEnumLabel,
   formatMoneyMinor,
   formatShortDate,
+  useToast,
 } from "../../components/BoundRegister";
+import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { Empty, Fact } from "../../components/Content";
-import { colors, styles } from "../../components/theme";
+import { colors, fonts, radii, styles, target } from "../../components/theme";
 import type {
+  ContractPlaybookHit,
+  ContractSummary,
+  ContractTermSuggestion,
   ContractsIpOpsRepository,
+  IpPortfolioItem,
+  IpWatchHitItem,
   NotificationPreferencesState,
+  PatentFamilyItem,
+  PhoneChannel,
+  PhoneContactStatus,
 } from "../../domain/contracts-ip-ops";
-import { readFailure } from "../../domain/repository";
+import { mutationFailureMessage, readFailure } from "../../domain/repository";
 import { useResource } from "../useResource";
+
+function hasAnyCap(capabilities: string[] | undefined, required: string[]): boolean {
+  if (!capabilities) return true;
+  return required.some((cap) => capabilities.includes(cap));
+}
+
+const PHONE_BLOCK_COPY: Record<string, string> = {
+  kill_switch_active: "Paused for every workspace by CaseOps.",
+  provider_disabled: "Not set up for this deployment yet.",
+  provider_incomplete: "Not set up for this deployment yet.",
+  mock_transport_outside_local: "Not set up for this deployment yet.",
+  workspace_channel_disabled: "A workspace admin has not turned this on.",
+  phone_requires_workspace_member: "Only workspace members can receive these.",
+  phone_not_registered: "Add and verify your mobile number first.",
+  phone_not_verified: "Verify your mobile number first.",
+  phone_consent_missing: "Off. Turn it on to receive reminders here.",
+  phone_opted_out: "Off. You turned this off.",
+  sms_requires_indian_number: "Text messages need an Indian (+91) number.",
+};
+
+function phoneConsentCopy(channel: PhoneChannel): string {
+  const via = channel === "sms" ? "text message" : "WhatsApp";
+  return (
+    `I agree to receive hearing reminders and workspace alerts from CaseOps by ${via} ` +
+    "on this number. Each message carries only the Matter code, hearing date, time and " +
+    "court. I can turn this off here at any time" +
+    (channel === "whatsapp" ? ", or reply STOP on WhatsApp." : ".")
+  );
+}
 
 // ============================================================================
 // FULL CONTRACTS COCKPIT SCREEN
 // ============================================================================
 export function ContractsHubScreen({
   repo,
+  capabilities,
   initialContractId,
+  backHandler,
 }: {
   repo: ContractsIpOpsRepository;
+  capabilities?: string[];
   initialContractId?: string;
+  backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
+  const toast = useToast();
+  const canEditContracts = hasAnyCap(capabilities, ["contracts:write", "matters:write"]);
+  const canUseAi = hasAnyCap(capabilities, ["ai:use", "contracts:write", "matters:write"]);
+
   const [searchText, setSearchText] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(initialContractId ?? null);
   const [tab, setTab] = useState<"overview" | "clauses" | "obligations" | "terms" | "playbook">("overview");
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [banner, setBanner] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ tone: "info" | "danger" | "success"; text: string } | null>(null);
+  const [freshFindings, setFreshFindings] = useState<ContractPlaybookHit[] | null>(null);
+
+  // List pagination
+  const [extraContracts, setExtraContracts] = useState<ContractSummary[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Create contract modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -55,27 +120,79 @@ export function ContractsHubScreen({
   const [oblOpen, setOblOpen] = useState(false);
   const [oblTitle, setOblTitle] = useState("");
   const [oblDesc, setOblDesc] = useState("");
+  const [oblDueOn, setOblDueOn] = useState<string | null>(null);
+  const [oblPriority, setOblPriority] = useState<"low" | "medium" | "high">("medium");
+  const [oblErr, setOblErr] = useState<string | null>(null);
+
+  // Confirm reject term suggestion
+  const [rejectTarget, setRejectTarget] = useState<ContractTermSuggestion | null>(null);
+
+  // Wire unified top-bar & hardware back when inside a contract detail view
+  useEffect(() => {
+    if (!backHandler) return;
+    if (selectedId && !initialContractId) {
+      backHandler.current = () => {
+        setSelectedId(null);
+        setBanner(null);
+        setFreshFindings(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    backHandler.current = null;
+  }, [backHandler, selectedId, initialContractId]);
 
   const list = useResource(
     `contracts-hub:${appliedQuery}`,
     (signal) => repo.listContracts(appliedQuery || undefined, null, signal),
     !selectedId,
   );
+  useEffect(() => {
+    if (list.resource.state === "ready") {
+      setExtraContracts([]);
+      setNextCursor(list.resource.data.next_cursor);
+    }
+  }, [list.resource]);
+
   const workspace = useResource(
     `contract-ws:${selectedId ?? ""}`,
     (signal) => repo.contractWorkspace(selectedId!, signal),
     Boolean(selectedId),
   );
+  useEffect(() => {
+    setFreshFindings(null);
+    setBanner(null);
+  }, [selectedId]);
 
-  const runAction = async (label: string, fn: () => Promise<unknown>, successMsg: string) => {
+  const loadMoreContracts = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await repo.listContracts(appliedQuery || undefined, nextCursor);
+      setExtraContracts((prev) => [...prev, ...page.contracts]);
+      setNextCursor(page.next_cursor);
+    } catch (err) {
+      toast.show(mutationFailureMessage(err), "danger");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const runAction = async (label: string, fn: () => Promise<unknown>, successMsg: string): Promise<boolean> => {
     setBusyAction(label);
     setBanner(null);
     try {
       await fn();
-      setBanner(successMsg);
+      setBanner({ tone: "success", text: successMsg });
+      toast.show(successMsg, "success");
       workspace.reload();
+      return true;
     } catch (err) {
-      setBanner(readFailure(err).message);
+      const msg = mutationFailureMessage(err);
+      setBanner({ tone: "danger", text: msg });
+      return false;
     } finally {
       setBusyAction(null);
     }
@@ -84,6 +201,7 @@ export function ContractsHubScreen({
   if (selectedId) {
     return (
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={workspace.resource.state === "loading"}
@@ -93,15 +211,6 @@ export function ContractsHubScreen({
         }
         contentContainerStyle={styles.content}
       >
-        <ActionChip
-          label="All contracts"
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => {
-            setSelectedId(null);
-            setBanner(null);
-          }}
-        />
         {workspace.resource.state === "loading" ? (
           <SkeletonRows count={4} />
         ) : workspace.resource.state === "error" ? (
@@ -115,17 +224,18 @@ export function ContractsHubScreen({
           (() => {
             const ws = workspace.resource.data;
             const c = ws.contract;
+            const activeHits = freshFindings ?? ws.playbook_hits;
             return (
               <>
                 <RegisterHeader
-                  eyebrow={c.contract_code}
+                  eyebrow={c.contract_code || "CONTRACT"}
                   title={c.title}
                   subtitle={[c.counterparty_name, c.contract_type].filter(Boolean).join(" · ")}
                 />
                 <View style={styles.row}>
                   <StatusMarker status={c.status} />
                   {c.total_value_minor !== null ? (
-                    <Text style={[styles.mono, { fontWeight: "700" }]}>
+                    <Text style={[styles.mono, { fontFamily: fonts.monoBold, color: colors.ink }]}>
                       {formatMoneyMinor(c.total_value_minor, c.currency)}
                     </Text>
                   ) : null}
@@ -139,11 +249,13 @@ export function ContractsHubScreen({
                     { value: "clauses", label: "Clauses", count: ws.clauses.length },
                     { value: "obligations", label: "Obligations", count: ws.obligations.length },
                     { value: "terms", label: "Terms", count: ws.term_suggestions.length },
-                    { value: "playbook", label: "Playbook", count: ws.playbook_hits.length },
+                    { value: "playbook", label: "Playbook", count: activeHits.length },
                   ]}
                 />
 
-                {banner ? <InlineBanner tone="info" message={banner} /> : null}
+                {banner ? (
+                  <InlineBanner tone={banner.tone} message={banner.text} />
+                ) : null}
 
                 {tab === "overview" ? (
                   <SurfaceCard>
@@ -158,19 +270,25 @@ export function ContractsHubScreen({
                   </SurfaceCard>
                 ) : tab === "clauses" ? (
                   <View style={{ gap: 10 }}>
-                    <ActionChip
-                      label={busyAction === "clauses" ? "Extracting..." : "AI extract clauses"}
-                      icon="sparkles-outline"
-                      variant="secondary"
-                      disabled={Boolean(busyAction)}
-                      onPress={() =>
-                        runAction(
-                          "clauses",
-                          () => repo.extractContractClauses(c.id),
-                          "Clause extraction completed.",
-                        )
-                      }
+                    <InlineBanner
+                      tone="warning"
+                      message="AI-extracted clauses and risk ratings are advisory. Verify every clause against the signed instrument before advising or filing."
                     />
+                    {canUseAi ? (
+                      <ActionChip
+                        label={busyAction === "clauses" ? "Extracting..." : "AI extract clauses"}
+                        icon="sparkles-outline"
+                        variant="secondary"
+                        disabled={Boolean(busyAction)}
+                        onPress={() =>
+                          void runAction(
+                            "clauses",
+                            () => repo.extractContractClauses(c.id),
+                            "Clause extraction completed.",
+                          )
+                        }
+                      />
+                    ) : null}
                     {ws.clauses.length === 0 ? (
                       <Empty
                         icon="document-text-outline"
@@ -190,7 +308,7 @@ export function ContractsHubScreen({
                           }
                         >
                           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
+                            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
                               {cl.title}
                             </Text>
                             <StatusMarker
@@ -209,25 +327,32 @@ export function ContractsHubScreen({
                 ) : tab === "obligations" ? (
                   <View style={{ gap: 10 }}>
                     <View style={styles.row}>
-                      <ActionChip
-                        label="Add obligation"
-                        icon="add"
-                        variant="primary"
-                        onPress={() => setOblOpen(true)}
-                      />
-                      <ActionChip
-                        label={busyAction === "obl" ? "Extracting..." : "AI extract"}
-                        icon="sparkles-outline"
-                        variant="secondary"
-                        disabled={Boolean(busyAction)}
-                        onPress={() =>
-                          runAction(
-                            "obl",
-                            () => repo.extractContractObligations(c.id),
-                            "Obligation extraction completed.",
-                          )
-                        }
-                      />
+                      {canEditContracts ? (
+                        <ActionChip
+                          label="Add obligation"
+                          icon="add"
+                          variant="primary"
+                          onPress={() => {
+                            setOblErr(null);
+                            setOblOpen(true);
+                          }}
+                        />
+                      ) : null}
+                      {canUseAi ? (
+                        <ActionChip
+                          label={busyAction === "obl" ? "Extracting..." : "AI extract"}
+                          icon="sparkles-outline"
+                          variant="secondary"
+                          disabled={Boolean(busyAction)}
+                          onPress={() =>
+                            void runAction(
+                              "obl",
+                              () => repo.extractContractObligations(c.id),
+                              "Obligation extraction completed.",
+                            )
+                          }
+                        />
+                      ) : null}
                     </View>
                     {ws.obligations.length === 0 ? (
                       <Empty
@@ -239,7 +364,7 @@ export function ContractsHubScreen({
                       ws.obligations.map((ob) => (
                         <SurfaceCard key={ob.id} accentColor={colors.info}>
                           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
+                            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
                               {ob.title}
                             </Text>
                             <StatusMarker status={ob.status} />
@@ -250,14 +375,14 @@ export function ContractsHubScreen({
                               .filter(Boolean)
                               .join(" · ")}
                           </Text>
-                          {ob.status !== "completed" ? (
+                          {canEditContracts && ob.status !== "completed" ? (
                             <ActionChip
-                              label="Mark completed"
+                              label={busyAction === ob.id ? "Updating..." : "Mark completed"}
                               icon="checkmark-outline"
                               variant="outline"
                               disabled={Boolean(busyAction)}
                               onPress={() =>
-                                runAction(
+                                void runAction(
                                   ob.id,
                                   () => repo.updateContractObligationStatus(c.id, ob.id, "completed"),
                                   "Obligation marked completed.",
@@ -277,68 +402,124 @@ export function ContractsHubScreen({
                       message="AI-extracted effective, expiry, and renewal term suggestions appear here for lawyer sign-off."
                     />
                   ) : (
-                    ws.term_suggestions.map((ts) => (
-                      <SurfaceCard key={ts.id} accentColor={colors.accent}>
-                        <StatusMarker status={ts.status} />
-                        <Fact label="Effective on" value={formatShortDate(ts.suggested_effective_on)} mono />
-                        <Fact label="Expires on" value={formatShortDate(ts.suggested_expires_on)} mono />
-                        <Fact label="Renewal on" value={formatShortDate(ts.suggested_renewal_on)} mono />
-                        {ts.status === "pending" ? (
-                          <View style={styles.row}>
-                            <ActionChip
-                              label="Accept"
-                              icon="checkmark-outline"
-                              variant="primary"
-                              disabled={Boolean(busyAction)}
-                              onPress={() =>
-                                runAction(
-                                  ts.id,
-                                  () => repo.decideContractTerm(c.id, ts.id, "accept", ts.updated_at),
-                                  "Term suggestion accepted.",
-                                )
-                              }
-                            />
-                            <ActionChip
-                              label="Reject"
-                              icon="close-outline"
-                              variant="danger"
-                              disabled={Boolean(busyAction)}
-                              onPress={() =>
-                                runAction(
-                                  ts.id,
-                                  () => repo.decideContractTerm(c.id, ts.id, "reject", ts.updated_at),
-                                  "Term suggestion rejected.",
-                                )
-                              }
-                            />
-                          </View>
-                        ) : null}
-                      </SurfaceCard>
-                    ))
+                    <View style={{ gap: 10 }}>
+                      <InlineBanner
+                        tone="warning"
+                        message="Accepting a term suggestion updates this contract's dates. Verify against the signed execution copy."
+                      />
+                      {ws.term_suggestions.map((ts) => {
+                        const actionable = ts.status === "suggested" || ts.status === "pending";
+                        return (
+                          <SurfaceCard key={ts.id} accentColor={colors.accent}>
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                              <StatusMarker status={ts.status} />
+                              {ts.source_attachment_name ? (
+                                <Text style={[styles.label, { flex: 1, textAlign: "right" }]} numberOfLines={1}>
+                                  {ts.source_attachment_name}
+                                </Text>
+                              ) : null}
+                            </View>
+                            <Fact label="Effective on" value={formatShortDate(ts.suggested_effective_on)} mono />
+                            <Fact label="Expires on" value={formatShortDate(ts.suggested_expires_on)} mono />
+                            <Fact label="Renewal on" value={formatShortDate(ts.suggested_renewal_on)} mono />
+                            {ts.suggested_duration_months !== null ? (
+                              <Fact label="Duration" value={`${ts.suggested_duration_months} months`} mono />
+                            ) : null}
+                            {canEditContracts && actionable ? (
+                              <View style={styles.row}>
+                                <ActionChip
+                                  label={busyAction === ts.id ? "Saving..." : "Accept"}
+                                  icon="checkmark-outline"
+                                  variant="primary"
+                                  disabled={Boolean(busyAction)}
+                                  onPress={() =>
+                                    void runAction(
+                                      ts.id,
+                                      () =>
+                                        repo.decideContractTerm(
+                                          c.id,
+                                          ts.id,
+                                          "accept",
+                                          c.updated_at || ts.updated_at,
+                                        ),
+                                      "Term suggestion accepted.",
+                                    )
+                                  }
+                                />
+                                <ActionChip
+                                  label="Reject"
+                                  icon="close-outline"
+                                  variant="danger"
+                                  disabled={Boolean(busyAction)}
+                                  onPress={() => setRejectTarget(ts)}
+                                />
+                              </View>
+                            ) : null}
+                          </SurfaceCard>
+                        );
+                      })}
+                    </View>
                   )
                 ) : (
                   <View style={{ gap: 10 }}>
-                    <ActionChip
-                      label={busyAction === "pb" ? "Comparing..." : "Compare against playbook"}
-                      icon="shield-checkmark-outline"
-                      variant="secondary"
-                      disabled={Boolean(busyAction)}
-                      onPress={() =>
-                        runAction(
-                          "pb",
-                          () => repo.compareContractPlaybook(c.id),
-                          "Playbook comparison refreshed.",
-                        )
-                      }
+                    <InlineBanner
+                      tone="warning"
+                      message="Playbook comparison is an AI-assisted review aid. Confirm every flagged deviation manually."
                     />
-                    {ws.playbook_hits.length === 0 ? (
+                    <View style={styles.row}>
+                      {canUseAi ? (
+                        <ActionChip
+                          label={busyAction === "pb" ? "Comparing..." : "Compare against playbook"}
+                          icon="shield-checkmark-outline"
+                          variant="primary"
+                          disabled={Boolean(busyAction)}
+                          onPress={async () => {
+                            setBusyAction("pb");
+                            setBanner(null);
+                            try {
+                              const res = await repo.compareContractPlaybook(c.id);
+                              setFreshFindings(res.findings);
+                              const msg = `Playbook compared (${res.findings.length} finding${res.findings.length === 1 ? "" : "s"}).`;
+                              setBanner({ tone: "success", text: msg });
+                              toast.show(msg, "success");
+                              workspace.reload();
+                            } catch (err) {
+                              setBanner({ tone: "danger", text: mutationFailureMessage(err) });
+                            } finally {
+                              setBusyAction(null);
+                            }
+                          }}
+                        />
+                      ) : null}
+                      {canEditContracts && ws.playbook_rules.length === 0 ? (
+                        <ActionChip
+                          label={busyAction === "install-pb" ? "Installing..." : "Install default playbook"}
+                          icon="add"
+                          variant="secondary"
+                          disabled={Boolean(busyAction)}
+                          onPress={() =>
+                            void runAction(
+                              "install-pb",
+                              () => repo.installDefaultPlaybook(c.id),
+                              "Default playbook rules installed.",
+                            )
+                          }
+                        />
+                      ) : null}
+                    </View>
+
+                    {activeHits.length === 0 ? (
                       <Empty
                         icon="shield-checkmark-outline"
                         title="No playbook findings yet"
-                        message="Run Compare against playbook to check extracted clauses against your standards."
+                        message={
+                          ws.playbook_rules.length === 0
+                            ? "Install the default playbook rules first, then compare extracted clauses."
+                            : "Run Compare against playbook to check extracted clauses against your standards."
+                        }
                       />
                     ) : (
-                      ws.playbook_hits.map((hit, idx) => (
+                      activeHits.map((hit, idx) => (
                         <SurfaceCard
                           key={`${hit.rule_id}-${idx}`}
                           accentColor={
@@ -350,11 +531,14 @@ export function ContractsHubScreen({
                           }
                         >
                           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
+                            <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
                               {hit.rule_name}
                             </Text>
                             <StatusMarker status={hit.status} />
                           </View>
+                          <Text style={styles.sectionLabel}>
+                            {[formatEnumLabel(hit.clause_type), `${formatEnumLabel(hit.severity)} severity`].join(" · ")}
+                          </Text>
                           {hit.detail ? <Text style={styles.body}>{hit.detail}</Text> : null}
                           {hit.expected_position ? (
                             <Text style={styles.label}>Expected: {hit.expected_position}</Text>
@@ -362,58 +546,130 @@ export function ContractsHubScreen({
                         </SurfaceCard>
                       ))
                     )}
+
+                    {ws.playbook_rules.length > 0 ? (
+                      <View style={{ gap: 8, marginTop: 4 }}>
+                        <SectionRule
+                          title="Configured playbook rules"
+                          count={ws.playbook_rules.length}
+                          icon="shield-checkmark-outline"
+                        />
+                        {ws.playbook_rules.map((rule) => (
+                          <SurfaceCard key={rule.id}>
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                              <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14, flex: 1 }}>
+                                {rule.rule_name}
+                              </Text>
+                              <StatusMarker status={rule.severity} />
+                            </View>
+                            <Text style={styles.muted}>{rule.expected_position}</Text>
+                          </SurfaceCard>
+                        ))}
+                      </View>
+                    ) : null}
                   </View>
                 )}
 
                 <SheetModal
                   visible={oblOpen}
                   title="Add contract obligation"
-                  onClose={() => setOblOpen(false)}
+                  onClose={() => {
+                    if (!busyAction) setOblOpen(false);
+                  }}
                 >
+                  <FocusedInput
+                    label="Obligation title *"
+                    value={oblTitle}
+                    onChangeText={setOblTitle}
+                    placeholder="e.g., Annual insurance certificate delivery"
+                  />
+                  <FocusedInput
+                    label="Notes"
+                    value={oblDesc}
+                    onChangeText={setOblDesc}
+                    placeholder="Details or deliverables..."
+                    multiline
+                    numberOfLines={3}
+                  />
                   <View style={{ gap: 6 }}>
-                    <Text style={styles.fieldLabel}>Obligation title *</Text>
-                    <TextInput
-                      value={oblTitle}
-                      onChangeText={setOblTitle}
-                      placeholder="e.g., Annual insurance certificate delivery"
-                      placeholderTextColor={colors.muted}
-                      style={styles.field}
+                    <Text style={styles.fieldLabel}>Due date (optional)</Text>
+                    <NativeDatePicker
+                      value={oblDueOn}
+                      onChange={setOblDueOn}
+                      onClear={() => setOblDueOn(null)}
+                      label="Pick due date"
+                      confirmLabel="Set due date"
                     />
                   </View>
                   <View style={{ gap: 6 }}>
-                    <Text style={styles.fieldLabel}>Notes</Text>
-                    <TextInput
-                      value={oblDesc}
-                      onChangeText={setOblDesc}
-                      placeholder="Details or deliverables..."
-                      placeholderTextColor={colors.muted}
-                      multiline
-                      style={[styles.field, { minHeight: 80, textAlignVertical: "top" }]}
+                    <Text style={styles.fieldLabel}>Priority</Text>
+                    <FilterChipRow<"low" | "medium" | "high">
+                      value={oblPriority}
+                      onChange={setOblPriority}
+                      options={[
+                        { value: "low", label: "Low" },
+                        { value: "medium", label: "Medium" },
+                        { value: "high", label: "High" },
+                      ]}
                     />
                   </View>
+                  {oblErr ? <InlineBanner tone="danger" message={oblErr} /> : null}
                   <ActionChip
-                    label="Save obligation"
+                    label={busyAction === "add-obl" ? "Saving..." : "Save obligation"}
                     icon="checkmark-outline"
                     variant="primary"
                     fullWidth
                     disabled={!oblTitle.trim() || Boolean(busyAction)}
                     onPress={async () => {
-                      await runAction(
-                        "add-obl",
-                        () =>
-                          repo.createContractObligation(c.id, {
-                            title: oblTitle.trim(),
-                            description: oblDesc.trim() || null,
-                            priority: "medium",
-                          }),
-                        "Obligation added.",
-                      );
-                      setOblOpen(false);
-                      setOblTitle("");
-                      setOblDesc("");
+                      setBusyAction("add-obl");
+                      setOblErr(null);
+                      try {
+                        await repo.createContractObligation(c.id, {
+                          title: oblTitle.trim(),
+                          description: oblDesc.trim() || null,
+                          due_on: oblDueOn,
+                          priority: oblPriority,
+                        });
+                        setOblOpen(false);
+                        setOblTitle("");
+                        setOblDesc("");
+                        setOblDueOn(null);
+                        setOblPriority("medium");
+                        toast.show("Obligation added.", "success");
+                        workspace.reload();
+                      } catch (err) {
+                        setOblErr(mutationFailureMessage(err));
+                      } finally {
+                        setBusyAction(null);
+                      }
                     }}
                   />
                 </SheetModal>
+
+                <ConfirmSheet
+                  visible={Boolean(rejectTarget)}
+                  title="Reject term suggestion?"
+                  message="This marks the extracted dates as rejected and leaves the contract's current dates unchanged."
+                  confirmLabel="Reject suggestion"
+                  destructive
+                  busy={Boolean(busyAction)}
+                  onCancel={() => setRejectTarget(null)}
+                  onConfirm={async () => {
+                    if (!rejectTarget) return;
+                    const ok = await runAction(
+                      rejectTarget.id,
+                      () =>
+                        repo.decideContractTerm(
+                          c.id,
+                          rejectTarget.id,
+                          "reject",
+                          c.updated_at || rejectTarget.updated_at,
+                        ),
+                      "Term suggestion rejected.",
+                    );
+                    if (ok) setRejectTarget(null);
+                  }}
+                />
               </>
             );
           })()
@@ -421,6 +677,11 @@ export function ContractsHubScreen({
       </ScrollView>
     );
   }
+
+  const allContracts =
+    list.resource.state === "ready"
+      ? [...list.resource.data.contracts, ...extraContracts]
+      : [];
 
   return (
     <ScrollView
@@ -440,12 +701,17 @@ export function ContractsHubScreen({
         title="Contracts"
         subtitle="Review clauses, track obligations, approve term suggestions, and compare playbooks."
         action={
-          <ActionChip
-            label="New contract"
-            icon="add"
-            variant="primary"
-            onPress={() => setCreateOpen(true)}
-          />
+          canEditContracts ? (
+            <ActionChip
+              label="New contract"
+              icon="add"
+              variant="primary"
+              onPress={() => {
+                setCErr(null);
+                setCreateOpen(true);
+              }}
+            />
+          ) : undefined
         }
       />
 
@@ -463,33 +729,38 @@ export function ContractsHubScreen({
       {list.resource.state === "loading" ? (
         <SkeletonRows count={4} />
       ) : list.resource.state === "error" ? (
-        <InlineBanner tone="danger" message={list.resource.error.message} />
-      ) : list.resource.data.contracts.length === 0 ? (
+        <InlineBanner
+          tone="danger"
+          message={list.resource.error.message}
+          actionLabel="Retry"
+          onAction={list.reload}
+        />
+      ) : allContracts.length === 0 ? (
         <Empty
           icon="document-text-outline"
           title="No contracts found"
           message="Create a contract record or clear your search filter."
         />
       ) : (
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: 10 }}>
           <SectionRule
             title="Contract repository"
-            count={list.resource.data.contracts.length}
+            count={allContracts.length}
             icon="document-text-outline"
           />
-          {list.resource.data.contracts.map((c) => (
+          {allContracts.map((c) => (
             <SurfaceCard
               key={c.id}
               accentColor={colors.success}
               onPress={() => setSelectedId(c.id)}
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={[styles.mono, { color: colors.brand, fontWeight: "700" }]}>
+                <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
                   {c.contract_code}
                 </Text>
                 <StatusMarker status={c.status} />
               </View>
-              <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                 {c.title}
               </Text>
               <Text style={styles.muted}>
@@ -502,55 +773,50 @@ export function ContractsHubScreen({
               </Text>
             </SurfaceCard>
           ))}
+          {nextCursor ? (
+            <ActionChip
+              label={loadingMore ? "Loading..." : "Load more contracts"}
+              variant="outline"
+              fullWidth
+              disabled={loadingMore}
+              onPress={() => void loadMoreContracts()}
+            />
+          ) : null}
         </View>
       )}
 
       <SheetModal
         visible={createOpen}
         title="New contract"
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          if (busyAction !== "create") setCreateOpen(false);
+        }}
       >
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Contract title *</Text>
-          <TextInput
-            value={cTitle}
-            onChangeText={setCTitle}
-            placeholder="e.g., Cloud Vendor MSA"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Contract code *</Text>
-          <TextInput
-            value={cCode}
-            onChangeText={setCCode}
-            placeholder="e.g., CON-2026-014"
-            placeholderTextColor={colors.muted}
-            autoCapitalize="characters"
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Contract type *</Text>
-          <TextInput
-            value={cType}
-            onChangeText={setCType}
-            placeholder="MSA / NDA / SaaS / Employment"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Counterparty</Text>
-          <TextInput
-            value={cParty}
-            onChangeText={setCParty}
-            placeholder="Counterparty organization"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
+        <FocusedInput
+          label="Contract title *"
+          value={cTitle}
+          onChangeText={setCTitle}
+          placeholder="e.g., Cloud Vendor MSA"
+        />
+        <FocusedInput
+          label="Contract code *"
+          value={cCode}
+          onChangeText={setCCode}
+          placeholder="e.g., CON-2026-014"
+          autoCapitalize="characters"
+        />
+        <FocusedInput
+          label="Contract type *"
+          value={cType}
+          onChangeText={setCType}
+          placeholder="MSA / NDA / SaaS / Employment"
+        />
+        <FocusedInput
+          label="Counterparty"
+          value={cParty}
+          onChangeText={setCParty}
+          placeholder="Counterparty organization"
+        />
         {cErr ? <InlineBanner tone="danger" message={cErr} /> : null}
         <ActionChip
           label={busyAction === "create" ? "Creating..." : "Create contract"}
@@ -576,10 +842,11 @@ export function ContractsHubScreen({
               setCTitle("");
               setCCode("");
               setCParty("");
+              toast.show("Contract created.", "success");
               list.reload();
               setSelectedId(created.id);
             } catch (err) {
-              setCErr(readFailure(err).message);
+              setCErr(mutationFailureMessage(err));
             } finally {
               setBusyAction(null);
             }
@@ -593,23 +860,65 @@ export function ContractsHubScreen({
 // ============================================================================
 // IP OPERATIONS SUITE SCREEN (Portfolio, Renewals, Daily Docket, Patents, Watch)
 // ============================================================================
+type WatchDispositionChoice =
+  | "relevant"
+  | "monitor"
+  | "not_relevant"
+  | "reviewing"
+  | "client_instruction";
+
 export function IpSuiteScreen({
   repo,
+  capabilities,
   onOpenIpDocket,
 }: {
   repo: ContractsIpOpsRepository;
+  capabilities?: string[];
   onOpenIpDocket: (docketId: string) => void;
 }) {
+  const toast = useToast();
+  const canDecideWatch = hasAnyCap(capabilities, ["ip:write", "matters:write"]);
   const [tab, setTab] = useState<"portfolio" | "renewals" | "docket" | "patents" | "watch">("portfolio");
-  const [searchText, setSearchText] = useState("");
-  const [appliedQuery, setAppliedQuery] = useState("");
-  const [watchMsg, setWatchMsg] = useState<string | null>(null);
+
+  // Portfolio search & pagination
+  const [portfolioSearch, setPortfolioSearch] = useState("");
+  const [portfolioQuery, setPortfolioQuery] = useState("");
+  const [extraPortfolio, setExtraPortfolio] = useState<IpPortfolioItem[]>([]);
+  const [portfolioCursor, setPortfolioCursor] = useState<string | null>(null);
+  const [loadingMorePortfolio, setLoadingMorePortfolio] = useState(false);
+
+  // Patents independent search, status scope & detail sheet
+  const [patentSearch, setPatentSearch] = useState("");
+  const [patentQuery, setPatentQuery] = useState("");
+  const [patentScope, setPatentScope] = useState<"active" | "terminal" | "all">("active");
+  const [extraPatents, setExtraPatents] = useState<PatentFamilyItem[]>([]);
+  const [patentCursor, setPatentCursor] = useState<string | null>(null);
+  const [loadingMorePatents, setLoadingMorePatents] = useState(false);
+  const [selectedPatent, setSelectedPatent] = useState<PatentFamilyItem | null>(null);
+
+  // Watch pagination & legal-compliant review sheet
+  const [extraWatchHits, setExtraWatchHits] = useState<IpWatchHitItem[]>([]);
+  const [watchCursor, setWatchCursor] = useState<string | null>(null);
+  const [loadingMoreWatch, setLoadingMoreWatch] = useState(false);
+  const [reviewHit, setReviewHit] = useState<IpWatchHitItem | null>(null);
+  const [watchChoice, setWatchChoice] = useState<WatchDispositionChoice>("relevant");
+  const [watchReason, setWatchReason] = useState("");
+  const [sourceConfirmed, setSourceConfirmed] = useState(false);
+  const [watchBusy, setWatchBusy] = useState(false);
+  const [watchErr, setWatchErr] = useState<string | null>(null);
 
   const portfolio = useResource(
-    `ip-portfolio:${appliedQuery}`,
-    (signal) => repo.ipPortfolio(appliedQuery || undefined, null, signal),
+    `ip-portfolio:${portfolioQuery}`,
+    (signal) => repo.ipPortfolio(portfolioQuery || undefined, null, signal),
     tab === "portfolio",
   );
+  useEffect(() => {
+    if (portfolio.resource.state === "ready") {
+      setExtraPortfolio([]);
+      setPortfolioCursor(portfolio.resource.data.next_cursor);
+    }
+  }, [portfolio.resource]);
+
   const renewals = useResource(
     "ip-renewals",
     (signal) => repo.ipRenewals(signal),
@@ -621,15 +930,49 @@ export function IpSuiteScreen({
     tab === "docket",
   );
   const patents = useResource(
-    `ip-patents:${appliedQuery}`,
-    (signal) => repo.ipPatentFamilies(appliedQuery || undefined, signal),
+    `ip-patents:${patentScope}:${patentQuery}`,
+    (signal) => repo.ipPatentFamilies(patentQuery || undefined, patentScope, null, signal),
     tab === "patents",
   );
+  useEffect(() => {
+    if (patents.resource.state === "ready") {
+      setExtraPatents([]);
+      setPatentCursor(patents.resource.data.next_cursor);
+    }
+  }, [patents.resource]);
+
   const watch = useResource(
     "ip-watch",
-    (signal) => repo.ipWatchWorkspace(signal),
+    (signal) => repo.ipWatchWorkspace(null, signal),
     tab === "watch",
   );
+  useEffect(() => {
+    if (watch.resource.state === "ready") {
+      setExtraWatchHits([]);
+      setWatchCursor(watch.resource.data.next_hits_cursor);
+    }
+  }, [watch.resource]);
+
+  const openWatchReview = (hit: IpWatchHitItem, defaultChoice: WatchDispositionChoice = "relevant") => {
+    setReviewHit(hit);
+    setWatchChoice(defaultChoice);
+    setWatchReason(hit.disposition_reason ?? "");
+    setSourceConfirmed(false);
+    setWatchErr(null);
+  };
+
+  const allPortfolioRows =
+    portfolio.resource.state === "ready"
+      ? [...portfolio.resource.data.rows, ...extraPortfolio]
+      : [];
+  const allPatents =
+    patents.resource.state === "ready"
+      ? [...patents.resource.data.families, ...extraPatents]
+      : [];
+  const allWatchHits =
+    watch.resource.state === "ready"
+      ? [...watch.resource.data.hits, ...extraWatchHits]
+      : [];
 
   return (
     <ScrollView
@@ -659,7 +1002,7 @@ export function IpSuiteScreen({
         testID="screen-ip-hub"
         eyebrow="Intellectual Property"
         title="IP & Trademarks"
-        subtitle="Trademark portfolio, renewals, deadline control, patent families, and journal watch."
+        subtitle="Trademark portfolio, renewals, daily docket coverage, patent families, and journal watch."
       />
 
       <HorizontalTabStrip
@@ -677,63 +1020,144 @@ export function IpSuiteScreen({
       {tab === "portfolio" ? (
         <View style={{ gap: 10 }}>
           <SearchBar
-            value={searchText}
-            onChangeText={setSearchText}
-            onSubmit={() => setAppliedQuery(searchText.trim())}
+            value={portfolioSearch}
+            onChangeText={setPortfolioSearch}
+            onSubmit={() => setPortfolioQuery(portfolioSearch.trim())}
             onClear={() => {
-              setSearchText("");
-              setAppliedQuery("");
+              setPortfolioSearch("");
+              setPortfolioQuery("");
             }}
             placeholder="Search mark, application no., proprietor..."
           />
           {portfolio.resource.state === "loading" ? (
             <SkeletonRows count={4} />
           ) : portfolio.resource.state === "error" ? (
-            <InlineBanner tone="danger" message={portfolio.resource.error.message} />
-          ) : portfolio.resource.data.rows.length === 0 ? (
-            <Empty
-              icon="ribbon-outline"
-              title="No trademark dockets"
-              message="No permitted trademark records matched this query."
+            <InlineBanner
+              tone="danger"
+              message={portfolio.resource.error.message}
+              actionLabel="Retry"
+              onAction={portfolio.reload}
             />
           ) : (
             <>
-              <SectionRule
-                title="Trademark portfolio"
-                count={portfolio.resource.data.total ?? portfolio.resource.data.rows.length}
-                icon="ribbon-outline"
-              />
-              {portfolio.resource.data.rows.map((row) => (
-                <SurfaceCard
-                  key={row.docket_id}
-                  accentColor={colors.brand}
-                  onPress={() => onOpenIpDocket(row.docket_id)}
-                >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
-                      {row.mark_name}
-                    </Text>
-                    <StatusMarker status={row.docket_status ?? row.filing_phase} />
-                  </View>
-                  <Text style={styles.mono}>
-                    {[
-                      row.application_number ? `App #${row.application_number}` : null,
-                      row.nice_classes.length ? `Class ${row.nice_classes.join(", ")}` : null,
-                      row.jurisdiction,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
-                  <Text style={styles.muted}>
-                    {[
-                      row.proprietor_name || row.client_name,
-                      row.renewal_due_date ? `Renewal ${formatShortDate(row.renewal_due_date)}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
-                </SurfaceCard>
-              ))}
+              {portfolio.resource.data.counts ? (
+                <CounterStrip
+                  items={[
+                    { key: "total", label: "Dockets", value: portfolio.resource.data.counts.total },
+                    {
+                      key: "overdue",
+                      label: "Overdue",
+                      value: portfolio.resource.data.counts.overdue_records,
+                      tone: "danger",
+                    },
+                    {
+                      key: "unconf",
+                      label: "Unconfirmed",
+                      value: portfolio.resource.data.counts.unconfirmed_deadline_records,
+                      tone: "warning",
+                    },
+                    {
+                      key: "inc",
+                      label: "Incomplete",
+                      value: portfolio.resource.data.counts.incomplete_records,
+                      tone: "info",
+                    },
+                  ]}
+                />
+              ) : null}
+              {allPortfolioRows.length === 0 ? (
+                <Empty
+                  icon="ribbon-outline"
+                  title="No trademark dockets"
+                  message="No permitted trademark records matched this query."
+                />
+              ) : (
+                <>
+                  <SectionRule
+                    title="Trademark portfolio"
+                    count={portfolio.resource.data.total ?? allPortfolioRows.length}
+                    icon="ribbon-outline"
+                  />
+                  {allPortfolioRows.map((row) => (
+                    <SurfaceCard
+                      key={row.docket_id}
+                      accentColor={
+                        row.overdue_deadline_count > 0
+                          ? colors.danger
+                          : row.unconfirmed_deadline_count > 0
+                            ? colors.warning
+                            : colors.brand
+                      }
+                      onPress={() => onOpenIpDocket(row.docket_id)}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
+                          {row.mark_name}
+                        </Text>
+                        <StatusMarker status={row.filing_phase ?? row.docket_status} />
+                      </View>
+                      <Text style={styles.mono}>
+                        {[
+                          row.application_number ? `App #${row.application_number}` : null,
+                          row.nice_classes.length ? `Class ${row.nice_classes.join(", ")}` : null,
+                          row.jurisdiction ?? row.office,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                      <Text style={styles.muted}>
+                        {[
+                          row.proprietor_name || row.client_name,
+                          row.application_date ? `Filed ${formatShortDate(row.application_date)}` : null,
+                          row.renewal_due_date ? `Renewal ${formatShortDate(row.renewal_due_date)}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                      {row.overdue_deadline_count > 0 || row.unconfirmed_deadline_count > 0 ? (
+                        <View style={styles.row}>
+                          {row.overdue_deadline_count > 0 ? (
+                            <StatusMarker
+                              status="overdue"
+                              label={`${row.overdue_deadline_count} overdue`}
+                            />
+                          ) : null}
+                          {row.unconfirmed_deadline_count > 0 ? (
+                            <StatusMarker
+                              status="pending"
+                              label={`${row.unconfirmed_deadline_count} unconfirmed`}
+                            />
+                          ) : null}
+                        </View>
+                      ) : null}
+                    </SurfaceCard>
+                  ))}
+                  {portfolioCursor ? (
+                    <ActionChip
+                      label={loadingMorePortfolio ? "Loading..." : "Load more dockets"}
+                      variant="outline"
+                      fullWidth
+                      disabled={loadingMorePortfolio}
+                      onPress={async () => {
+                        if (!portfolioCursor || loadingMorePortfolio) return;
+                        setLoadingMorePortfolio(true);
+                        try {
+                          const page = await repo.ipPortfolio(
+                            portfolioQuery || undefined,
+                            portfolioCursor,
+                          );
+                          setExtraPortfolio((prev) => [...prev, ...page.rows]);
+                          setPortfolioCursor(page.next_cursor);
+                        } catch (err) {
+                          toast.show(mutationFailureMessage(err), "danger");
+                        } finally {
+                          setLoadingMorePortfolio(false);
+                        }
+                      }}
+                    />
+                  ) : null}
+                </>
+              )}
             </>
           )}
         </View>
@@ -741,7 +1165,12 @@ export function IpSuiteScreen({
         renewals.resource.state === "loading" ? (
           <SkeletonRows count={4} />
         ) : renewals.resource.state === "error" ? (
-          <InlineBanner tone="danger" message={renewals.resource.error.message} />
+          <InlineBanner
+            tone="danger"
+            message={renewals.resource.error.message}
+            actionLabel="Retry"
+            onAction={renewals.reload}
+          />
         ) : (
           <View style={{ gap: 10 }}>
             <CounterStrip
@@ -762,11 +1191,17 @@ export function IpSuiteScreen({
               renewals.resource.data.items.map((item, idx) => (
                 <SurfaceCard
                   key={`${item.id}-${idx}`}
-                  accentColor={item.action_required ? colors.danger : colors.success}
+                  accentColor={
+                    item.calendar_phase === "overdue"
+                      ? colors.danger
+                      : item.action_required
+                        ? colors.warning
+                        : colors.success
+                  }
                   onPress={item.docket_id ? () => onOpenIpDocket(item.docket_id) : undefined}
                 >
                   <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
+                    <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
                       {item.title}
                     </Text>
                     <StatusMarker status={item.state} />
@@ -774,11 +1209,25 @@ export function IpSuiteScreen({
                   <Text style={styles.mono}>
                     {[
                       item.primary_identifier,
-                      item.renewal_due_on ? `Due ${formatShortDate(item.renewal_due_on)}` : null,
+                      item.renewal_due_on ? `Renewal ${formatShortDate(item.renewal_due_on)}` : null,
+                      item.grace_deadline_on ? `Grace ${formatShortDate(item.grace_deadline_on)}` : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </Text>
+                  {item.action_required || item.state_reconciliation_required ? (
+                    <View style={styles.row}>
+                      {item.action_required ? (
+                        <StatusMarker
+                          status={item.calendar_phase === "overdue" ? "overdue" : "warning"}
+                          label={formatEnumLabel(item.action_required_code)}
+                        />
+                      ) : null}
+                      {item.state_reconciliation_required ? (
+                        <StatusMarker status="stale" label="Reconciliation needed" />
+                      ) : null}
+                    </View>
+                  ) : null}
                 </SurfaceCard>
               ))
             )}
@@ -788,84 +1237,215 @@ export function IpSuiteScreen({
         dailyDocket.resource.state === "loading" ? (
           <SkeletonRows count={4} />
         ) : dailyDocket.resource.state === "error" ? (
-          <InlineBanner tone="danger" message={dailyDocket.resource.error.message} />
-        ) : dailyDocket.resource.data.length === 0 ? (
-          <Empty
-            icon="calendar-outline"
-            title="Daily IP docket is clear"
-            message="No uncovered or urgent IP deadlines are currently queued."
+          <InlineBanner
+            tone="danger"
+            message={dailyDocket.resource.error.message}
+            actionLabel="Retry"
+            onAction={dailyDocket.reload}
           />
         ) : (
           <View style={{ gap: 12 }}>
-            {dailyDocket.resource.data.map((q) => (
-              <View key={q.key} style={{ gap: 8 }}>
-                <SectionRule title={q.label} count={q.count} icon="alarm-outline" />
-                {q.items.length === 0 ? (
-                  <Text style={styles.muted}>No items in this queue.</Text>
-                ) : (
-                  q.items.slice(0, 20).map((it, idx) => (
-                    <SurfaceCard
-                      key={`${it.docket_id}-${idx}`}
-                      accentColor={colors.warning}
-                      onPress={it.docket_id ? () => onOpenIpDocket(it.docket_id) : undefined}
-                    >
-                      <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
-                        {it.title}
+            {!dailyDocket.resource.data.counts_are_complete ||
+            dailyDocket.resource.data.stale_sources.length > 0 ? (
+              <InlineBanner
+                tone="warning"
+                message={`Incomplete coverage counts — stale source${dailyDocket.resource.data.stale_sources.length === 1 ? "" : "s"}: ${dailyDocket.resource.data.stale_sources.map(formatEnumLabel).join(", ") || "unknown"}. Missing numbers are shown as Unknown (stale), never zero.`}
+              />
+            ) : null}
+
+            {dailyDocket.resource.data.escalations.length > 0 ? (
+              <View style={{ gap: 8 }}>
+                <SectionRule
+                  title="Coverage escalations"
+                  count={dailyDocket.resource.data.escalations.length}
+                  icon="alert-circle-outline"
+                />
+                {dailyDocket.resource.data.escalations.map((esc, idx) => (
+                  <SurfaceCard
+                    key={`${esc.coverage_id}-${idx}`}
+                    accentColor={esc.critical ? colors.danger : colors.warning}
+                    onPress={esc.docket_id ? () => onOpenIpDocket(esc.docket_id) : undefined}
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
+                        {formatEnumLabel(esc.reason)}
                       </Text>
-                      <Text style={styles.muted}>
-                        {[it.due_on ? formatShortDate(it.due_on) : null, it.detail]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
-                    </SurfaceCard>
-                  ))
-                )}
+                      <StatusMarker
+                        status={esc.critical ? "critical" : "warning"}
+                        label={esc.critical ? "Critical" : "Attention"}
+                      />
+                    </View>
+                    <Text style={styles.mono}>Docket {esc.docket_id.slice(0, 8)}…</Text>
+                  </SurfaceCard>
+                ))}
               </View>
-            ))}
+            ) : null}
+
+            <SectionRule
+              title="Counsel queues"
+              count={dailyDocket.resource.data.queues.length}
+              icon="alarm-outline"
+            />
+            {dailyDocket.resource.data.queues.length === 0 ? (
+              <Empty
+                icon="calendar-outline"
+                title="Daily IP docket is clear"
+                message="No active deadline queues are currently reported."
+              />
+            ) : (
+              dailyDocket.resource.data.queues.map((q) => {
+                const fmtCount = (n: number | null) =>
+                  n === null ? "Unknown (stale)" : String(n);
+                const hasCritical = q.critical_count !== null && q.critical_count > 0;
+                const hasUnknown =
+                  q.assigned_count === null ||
+                  q.critical_count === null ||
+                  q.unacknowledged_count === null;
+                return (
+                  <SurfaceCard
+                    key={q.membership_id}
+                    accentColor={
+                      hasCritical
+                        ? colors.danger
+                        : hasUnknown || !q.active
+                          ? colors.warning
+                          : colors.brand
+                    }
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
+                        {q.label}
+                      </Text>
+                      <StatusMarker
+                        status={
+                          !q.active
+                            ? "inactive"
+                            : q.capacity_state === "unavailable"
+                              ? "stale"
+                              : "active"
+                        }
+                        label={
+                          !q.active
+                            ? "Inactive"
+                            : q.capacity_state === "unavailable"
+                              ? "Unavailable"
+                              : "Available"
+                        }
+                      />
+                    </View>
+                    <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap" }}>
+                      <Fact label="Assigned" value={fmtCount(q.assigned_count)} mono />
+                      <Fact label="Critical" value={fmtCount(q.critical_count)} mono />
+                      <Fact label="Unacknowledged" value={fmtCount(q.unacknowledged_count)} mono />
+                    </View>
+                  </SurfaceCard>
+                );
+              })
+            )}
           </View>
         )
       ) : tab === "patents" ? (
-        patents.resource.state === "loading" ? (
-          <SkeletonRows count={3} />
-        ) : patents.resource.state === "error" ? (
-          <InlineBanner tone="danger" message={patents.resource.error.message} />
-        ) : patents.resource.data.families.length === 0 ? (
-          <Empty
-            icon="bulb-outline"
-            title="No patent families"
-            message="Active patent families and invention disclosures will appear here."
+        <View style={{ gap: 10 }}>
+          <SearchBar
+            value={patentSearch}
+            onChangeText={setPatentSearch}
+            onSubmit={() => setPatentQuery(patentSearch.trim())}
+            onClear={() => {
+              setPatentSearch("");
+              setPatentQuery("");
+            }}
+            placeholder="Search patent family title or disclosure..."
           />
-        ) : (
-          <View style={{ gap: 8 }}>
-            <SectionRule
-              title="Patent families"
-              count={patents.resource.data.families.length}
-              icon="bulb-outline"
+          <FilterChipRow<"active" | "terminal" | "all">
+            value={patentScope}
+            onChange={setPatentScope}
+            options={[
+              { value: "active", label: "Active" },
+              { value: "terminal", label: "Terminal" },
+              { value: "all", label: "All" },
+            ]}
+          />
+          {patents.resource.state === "loading" ? (
+            <SkeletonRows count={3} />
+          ) : patents.resource.state === "error" ? (
+            <InlineBanner
+              tone="danger"
+              message={patents.resource.error.message}
+              actionLabel="Retry"
+              onAction={patents.reload}
             />
-            {patents.resource.data.families.map((fam) => (
-              <SurfaceCard key={fam.id} accentColor={colors.violet}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
-                    {fam.title}
-                  </Text>
-                  <StatusMarker status={fam.lifecycle_status} />
-                </View>
-                {fam.disclosure_date ? (
-                  <Text style={styles.mono}>Disclosed {formatShortDate(fam.disclosure_date)}</Text>
-                ) : null}
-                {fam.disclosure_narrative ? (
-                  <Text numberOfLines={3} style={styles.muted}>
-                    {fam.disclosure_narrative}
-                  </Text>
-                ) : null}
-              </SurfaceCard>
-            ))}
-          </View>
-        )
+          ) : allPatents.length === 0 ? (
+            <Empty
+              icon="bulb-outline"
+              title="No patent families"
+              message="No patent families matched this filter."
+            />
+          ) : (
+            <View style={{ gap: 10 }}>
+              <SectionRule
+                title="Patent families"
+                count={allPatents.length}
+                icon="bulb-outline"
+              />
+              {allPatents.map((fam) => (
+                <SurfaceCard
+                  key={fam.id}
+                  accentColor={colors.brand}
+                  onPress={() => setSelectedPatent(fam)}
+                >
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                    <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
+                      {fam.title}
+                    </Text>
+                    <StatusMarker status={fam.lifecycle_status} />
+                  </View>
+                  {fam.disclosure_date ? (
+                    <Text style={styles.mono}>Disclosed {formatShortDate(fam.disclosure_date)}</Text>
+                  ) : null}
+                  {fam.disclosure_narrative ? (
+                    <Text numberOfLines={3} style={styles.muted}>
+                      {fam.disclosure_narrative}
+                    </Text>
+                  ) : null}
+                </SurfaceCard>
+              ))}
+              {patentCursor ? (
+                <ActionChip
+                  label={loadingMorePatents ? "Loading..." : "Load more patent families"}
+                  variant="outline"
+                  fullWidth
+                  disabled={loadingMorePatents}
+                  onPress={async () => {
+                    if (!patentCursor || loadingMorePatents) return;
+                    setLoadingMorePatents(true);
+                    try {
+                      const page = await repo.ipPatentFamilies(
+                        patentQuery || undefined,
+                        patentScope,
+                        patentCursor,
+                      );
+                      setExtraPatents((prev) => [...prev, ...page.families]);
+                      setPatentCursor(page.next_cursor);
+                    } catch (err) {
+                      toast.show(mutationFailureMessage(err), "danger");
+                    } finally {
+                      setLoadingMorePatents(false);
+                    }
+                  }}
+                />
+              ) : null}
+            </View>
+          )}
+        </View>
       ) : watch.resource.state === "loading" ? (
         <SkeletonRows count={3} />
       ) : watch.resource.state === "error" ? (
-        <InlineBanner tone="danger" message={watch.resource.error.message} />
+        <InlineBanner
+          tone="danger"
+          message={watch.resource.error.message}
+          actionLabel="Retry"
+          onAction={watch.reload}
+        />
       ) : (
         <View style={{ gap: 10 }}>
           <CounterStrip
@@ -874,94 +1454,273 @@ export function IpSuiteScreen({
               { key: "hits", label: "Journal hits", value: watch.resource.data.hit_total, tone: "warning" },
             ]}
           />
-          {watchMsg ? <InlineBanner tone="info" message={watchMsg} /> : null}
-          {watch.resource.data.hits.length === 0 ? (
+          {allWatchHits.length === 0 ? (
             <Empty
               icon="eye-outline"
               title="No journal watch hits"
               message="Matching trademark journal publications will appear here for attorney review."
             />
           ) : (
-            watch.resource.data.hits.map((hit) => (
-              <SurfaceCard key={hit.id} accentColor={colors.warning}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
-                    {hit.matched_mark}
-                  </Text>
-                  <StatusMarker status={hit.disposition} />
-                </View>
-                <Text style={styles.mono}>
-                  {[
-                    hit.application_number ? `App #${hit.application_number}` : null,
-                    hit.journal_number ? `Journal ${hit.journal_number}` : null,
-                    hit.published_on ? formatShortDate(hit.published_on) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </Text>
-                {hit.disposition === "new" || hit.disposition === "reviewing" ? (
-                  <View style={styles.row}>
-                    <ActionChip
-                      label="Relevant"
-                      variant="danger"
-                      onPress={async () => {
-                        try {
-                          await repo.decideWatchHit(hit.id, {
-                            expected_version: hit.version,
-                            disposition: "relevant",
-                            reason: "Marked relevant during mobile watch review",
-                            source_confirmed: true,
-                          });
-                          setWatchMsg("Watch hit marked relevant.");
-                          watch.reload();
-                        } catch (err) {
-                          setWatchMsg(readFailure(err).message);
-                        }
-                      }}
-                    />
-                    <ActionChip
-                      label="Monitor"
-                      variant="outline"
-                      onPress={async () => {
-                        try {
-                          await repo.decideWatchHit(hit.id, {
-                            expected_version: hit.version,
-                            disposition: "monitor",
-                            reason: "Marked monitor during mobile watch review",
-                            source_confirmed: true,
-                          });
-                          setWatchMsg("Watch hit marked for monitoring.");
-                          watch.reload();
-                        } catch (err) {
-                          setWatchMsg(readFailure(err).message);
-                        }
-                      }}
-                    />
-                    <ActionChip
-                      label="Not relevant"
-                      variant="ghost"
-                      onPress={async () => {
-                        try {
-                          await repo.decideWatchHit(hit.id, {
-                            expected_version: hit.version,
-                            disposition: "not_relevant",
-                            reason: "Dismissed as not relevant during mobile review",
-                            source_confirmed: true,
-                          });
-                          setWatchMsg("Watch hit dismissed.");
-                          watch.reload();
-                        } catch (err) {
-                          setWatchMsg(readFailure(err).message);
-                        }
-                      }}
-                    />
+            <>
+              {allWatchHits.map((hit) => (
+                <SurfaceCard
+                  key={hit.id}
+                  accentColor={
+                    hit.stale_source_alert
+                      ? colors.danger
+                      : hit.disposition === "relevant"
+                        ? colors.info
+                        : colors.warning
+                  }
+                >
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                    <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
+                      {hit.candidate_mark}
+                    </Text>
+                    <StatusMarker status={hit.disposition} />
                   </View>
-                ) : null}
-              </SurfaceCard>
-            ))
+                  {hit.compared_mark || hit.profile_name ? (
+                    <Text style={styles.muted}>
+                      Compared against: {hit.compared_mark || hit.profile_name}
+                    </Text>
+                  ) : null}
+                  <Text style={styles.mono}>
+                    {[
+                      hit.application_number ? `App #${hit.application_number}` : null,
+                      hit.candidate_classes.length ? `Class ${hit.candidate_classes.join(", ")}` : null,
+                      hit.journal_number ? `Journal ${hit.journal_number}` : null,
+                      hit.published_on ? formatShortDate(hit.published_on) : null,
+                      hit.similarity_score !== null
+                        ? `${Math.round(hit.similarity_score <= 1 ? hit.similarity_score * 100 : hit.similarity_score)}% match`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
+                  {hit.stale_source_alert ? (
+                    <StatusMarker status="stale" label="Stale official source" />
+                  ) : null}
+                  {canDecideWatch && (hit.disposition === "new" || hit.disposition === "reviewing") ? (
+                    <ActionChip
+                      label="Review & record disposition"
+                      icon="eye-outline"
+                      variant="secondary"
+                      onPress={() => openWatchReview(hit, "relevant")}
+                    />
+                  ) : null}
+                </SurfaceCard>
+              ))}
+              {watchCursor ? (
+                <ActionChip
+                  label={loadingMoreWatch ? "Loading..." : "Load more journal hits"}
+                  variant="outline"
+                  fullWidth
+                  disabled={loadingMoreWatch}
+                  onPress={async () => {
+                    if (!watchCursor || loadingMoreWatch) return;
+                    setLoadingMoreWatch(true);
+                    try {
+                      const page = await repo.ipWatchWorkspace(watchCursor);
+                      setExtraWatchHits((prev) => [...prev, ...page.hits]);
+                      setWatchCursor(page.next_hits_cursor);
+                    } catch (err) {
+                      toast.show(mutationFailureMessage(err), "danger");
+                    } finally {
+                      setLoadingMoreWatch(false);
+                    }
+                  }}
+                />
+              ) : null}
+            </>
           )}
         </View>
       )}
+
+      {/* Patent Family Detail Sheet */}
+      <SheetModal
+        visible={Boolean(selectedPatent)}
+        title={selectedPatent?.title ?? "Patent family"}
+        onClose={() => setSelectedPatent(null)}
+      >
+        {selectedPatent ? (
+          <>
+            <StatusMarker status={selectedPatent.lifecycle_status} />
+            <Fact
+              label="Disclosure date"
+              value={formatShortDate(selectedPatent.disclosure_date)}
+              mono
+            />
+            {selectedPatent.disclosure_narrative ? (
+              <Fact label="Invention disclosure" value={selectedPatent.disclosure_narrative} />
+            ) : null}
+            {selectedPatent.docket_id ? (
+              <ActionChip
+                label="Open linked IP docket"
+                icon="open-outline"
+                variant="primary"
+                fullWidth
+                onPress={() => {
+                  const id = selectedPatent.docket_id;
+                  setSelectedPatent(null);
+                  onOpenIpDocket(id);
+                }}
+              />
+            ) : null}
+          </>
+        ) : null}
+      </SheetModal>
+
+      {/* Legal-Compliant Journal Watch Disposition Review Sheet */}
+      <SheetModal
+        visible={Boolean(reviewHit)}
+        title="Review watch hit"
+        onClose={() => {
+          if (!watchBusy) setReviewHit(null);
+        }}
+      >
+        {reviewHit ? (
+          <>
+            <InlineBanner
+              tone="warning"
+              message={
+                reviewHit.advisory_notice ||
+                "Watch similarity scoring is advisory. Inspect the official Trademark Journal publication before recording an attorney disposition."
+              }
+            />
+            <SurfaceCard>
+              <Fact label="Published mark" value={reviewHit.candidate_mark} />
+              <Fact label="Compared mark" value={reviewHit.compared_mark || reviewHit.profile_name} />
+              <Fact label="Applicant" value={reviewHit.applicant_name} />
+              <Fact
+                label="Classes"
+                value={
+                  reviewHit.candidate_classes.length
+                    ? `Class ${reviewHit.candidate_classes.join(", ")}`
+                    : null
+                }
+                mono
+              />
+              <Fact
+                label="Journal & application"
+                value={[
+                  reviewHit.application_number ? `App #${reviewHit.application_number}` : null,
+                  reviewHit.journal_number ? `Journal ${reviewHit.journal_number}` : null,
+                  reviewHit.published_on ? formatShortDate(reviewHit.published_on) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                mono
+              />
+              {reviewHit.similarity_reasons.length > 0 ? (
+                <Fact
+                  label="Similarity evidence"
+                  value={reviewHit.similarity_reasons.join("; ")}
+                />
+              ) : null}
+              <View style={styles.row}>
+                <StatusMarker
+                  status={reviewHit.source_status === "available" ? "verified" : reviewHit.source_status}
+                  label={`Source ${formatEnumLabel(reviewHit.source_status)}`}
+                />
+                {reviewHit.source_url && reviewHit.source_url.startsWith("https://") ? (
+                  <ActionChip
+                    label="Inspect official source"
+                    icon="open-outline"
+                    variant="outline"
+                    onPress={() => {
+                      void Linking.openURL(reviewHit.source_url!).catch(() => {
+                        setWatchErr("Could not open the source link on this device.");
+                      });
+                    }}
+                  />
+                ) : null}
+              </View>
+            </SurfaceCard>
+
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>Attorney disposition *</Text>
+              <FilterChipRow<WatchDispositionChoice>
+                value={watchChoice}
+                onChange={setWatchChoice}
+                disabled={watchBusy}
+                options={[
+                  { value: "relevant", label: "Relevant" },
+                  { value: "monitor", label: "Monitor" },
+                  { value: "not_relevant", label: "Not relevant" },
+                  { value: "reviewing", label: "Reviewing" },
+                  { value: "client_instruction", label: "Client instruction" },
+                ]}
+              />
+            </View>
+
+            <FocusedInput
+              label="Attorney reasoning *"
+              value={watchReason}
+              onChangeText={setWatchReason}
+              placeholder="State legal/class basis for this disposition..."
+              multiline
+              numberOfLines={3}
+            />
+
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: sourceConfirmed }}
+              onPress={() => setSourceConfirmed((v) => !v)}
+              disabled={watchBusy}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                minHeight: target,
+                paddingVertical: 8,
+                paddingHorizontal: 10,
+                borderRadius: radii.md,
+                borderWidth: 1,
+                borderColor: sourceConfirmed ? colors.brand : colors.line,
+                backgroundColor: sourceConfirmed ? colors.tonal : colors.surface,
+              }}
+            >
+              <ChamberIcon
+                name={sourceConfirmed ? "checkbox" : "checkbox-outline"}
+                size={20}
+                color={sourceConfirmed ? colors.brand : colors.muted}
+              />
+              <Text style={[styles.body, { flex: 1, fontSize: 13.5 }]}>
+                I have inspected the official publication source for this journal entry.
+              </Text>
+            </Pressable>
+
+            {watchErr ? <InlineBanner tone="danger" message={watchErr} /> : null}
+
+            <ActionChip
+              label={watchBusy ? "Recording..." : "Record disposition"}
+              icon="checkmark-outline"
+              variant="primary"
+              fullWidth
+              disabled={watchBusy || watchReason.trim().length < 5 || !sourceConfirmed}
+              onPress={async () => {
+                setWatchBusy(true);
+                setWatchErr(null);
+                try {
+                  await repo.decideWatchHit(reviewHit.id, {
+                    expected_version: reviewHit.version,
+                    disposition: watchChoice,
+                    reason: watchReason.trim(),
+                    source_confirmed: sourceConfirmed,
+                  });
+                  setReviewHit(null);
+                  toast.show(`Watch hit marked ${formatEnumLabel(watchChoice)}.`, "success");
+                  watch.reload();
+                } catch (err) {
+                  setWatchErr(mutationFailureMessage(err));
+                } finally {
+                  setWatchBusy(false);
+                }
+              }}
+            />
+          </>
+        ) : null}
+      </SheetModal>
     </ScrollView>
   );
 }
@@ -971,9 +1730,13 @@ export function IpSuiteScreen({
 // ============================================================================
 export function OutsideCounselHubScreen({
   repo,
+  capabilities,
 }: {
   repo: ContractsIpOpsRepository;
+  capabilities?: string[];
 }) {
+  const toast = useToast();
+  const canWrite = hasAnyCap(capabilities, ["matters:write", "outside_counsel:write"]);
   const [tab, setTab] = useState<"directory" | "spend">("directory");
   const [addOpen, setAddOpen] = useState(false);
   const [name, setName] = useState("");
@@ -1004,12 +1767,17 @@ export function OutsideCounselHubScreen({
         title="Outside Counsel"
         subtitle="Empanelled advocates, firms, assignments, and spend ledger."
         action={
-          <ActionChip
-            label="Add counsel"
-            icon="add"
-            variant="primary"
-            onPress={() => setAddOpen(true)}
-          />
+          canWrite ? (
+            <ActionChip
+              label="Add counsel"
+              icon="add"
+              variant="primary"
+              onPress={() => {
+                setErr(null);
+                setAddOpen(true);
+              }}
+            />
+          ) : undefined
         }
       />
 
@@ -1033,7 +1801,12 @@ export function OutsideCounselHubScreen({
       {ws.resource.state === "loading" ? (
         <SkeletonRows count={4} />
       ) : ws.resource.state === "error" ? (
-        <InlineBanner tone="danger" message={ws.resource.error.message} />
+        <InlineBanner
+          tone="danger"
+          message={ws.resource.error.message}
+          actionLabel="Retry"
+          onAction={ws.reload}
+        />
       ) : tab === "directory" ? (
         ws.resource.data.profiles.length === 0 ? (
           <Empty
@@ -1045,7 +1818,7 @@ export function OutsideCounselHubScreen({
           ws.resource.data.profiles.map((p) => (
             <SurfaceCard key={p.id} accentColor={colors.brand}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
                   {p.name}
                 </Text>
                 <StatusMarker status={p.panel_status} />
@@ -1071,12 +1844,12 @@ export function OutsideCounselHubScreen({
         ws.resource.data.spend_records.map((sp) => (
           <SurfaceCard key={sp.id} accentColor={colors.accent}>
             <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-              <Text style={[styles.mono, { fontWeight: "700", fontSize: 15, color: colors.ink }]}>
+              <Text style={[styles.mono, { fontFamily: fonts.monoBold, fontSize: 15, color: colors.ink }]}>
                 {formatMoneyMinor(sp.amount_minor, sp.currency)}
               </Text>
               <StatusMarker status={sp.status} />
             </View>
-            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "600" }}>
+            <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 15 }}>
               {sp.description}
             </Text>
             <Text style={styles.label}>
@@ -1091,50 +1864,36 @@ export function OutsideCounselHubScreen({
       <SheetModal
         visible={addOpen}
         title="Add outside counsel"
-        onClose={() => setAddOpen(false)}
+        onClose={() => {
+          if (!saving) setAddOpen(false);
+        }}
       >
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Advocate or firm name *</Text>
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder="Full name or firm"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Primary contact</Text>
-          <TextInput
-            value={contact}
-            onChangeText={setContact}
-            placeholder="Contact name"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Email</Text>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="advocate@chambers.in"
-            placeholderTextColor={colors.muted}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            style={styles.field}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>City</Text>
-          <TextInput
-            value={city}
-            onChangeText={setCity}
-            placeholder="New Delhi / Mumbai / Chennai"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
+        <FocusedInput
+          label="Advocate or firm name *"
+          value={name}
+          onChangeText={setName}
+          placeholder="Full name or firm"
+        />
+        <FocusedInput
+          label="Primary contact"
+          value={contact}
+          onChangeText={setContact}
+          placeholder="Contact name"
+        />
+        <FocusedInput
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          placeholder="advocate@chambers.in"
+          autoCapitalize="none"
+          keyboardType="email-address"
+        />
+        <FocusedInput
+          label="City"
+          value={city}
+          onChangeText={setCity}
+          placeholder="New Delhi / Mumbai / Chennai"
+        />
         {err ? <InlineBanner tone="danger" message={err} /> : null}
         <ActionChip
           label={saving ? "Saving..." : "Save counsel"}
@@ -1158,9 +1917,10 @@ export function OutsideCounselHubScreen({
               setContact("");
               setEmail("");
               setCity("");
+              toast.show("Outside counsel saved.", "success");
               ws.reload();
             } catch (e) {
-              setErr(readFailure(e).message);
+              setErr(mutationFailureMessage(e));
             } finally {
               setSaving(false);
             }
@@ -1172,38 +1932,86 @@ export function OutsideCounselHubScreen({
 }
 
 // ============================================================================
-// NOTIFICATION PREFERENCES SCREEN
+// NOTIFICATION PREFERENCES SCREEN (with SMS & WhatsApp OTP + Legal Consent)
 // ============================================================================
 export function NotificationPrefsScreen({
   repo,
 }: {
   repo: ContractsIpOpsRepository;
 }) {
+  const toast = useToast();
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ tone: "info" | "success" | "danger"; text: string } | null>(null);
+
+  // Phone verification & consent state
+  const [phoneState, setPhoneState] = useState<PhoneContactStatus | null>(null);
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [codeChannel, setCodeChannel] = useState<PhoneChannel>("sms");
+  const [otpCode, setOtpCode] = useState("");
+  const [editingPhone, setEditingPhone] = useState(false);
+  const [confirmRemovePhone, setConfirmRemovePhone] = useState(false);
+  const [agreed, setAgreed] = useState<Record<PhoneChannel, boolean>>({
+    sms: false,
+    whatsapp: false,
+  });
+
   const prefs = useResource("notification-prefs", (signal) =>
     repo.getNotificationPreferences(signal),
   );
+  const phone = useResource("notification-phone", (signal) =>
+    repo.getPhoneContact(signal),
+  );
+  useEffect(() => {
+    if (phone.resource.state === "ready") {
+      setPhoneState(phone.resource.data);
+    }
+  }, [phone.resource]);
 
   const savePatch = async (
     patch: Parameters<ContractsIpOpsRepository["updateNotificationPreferences"]>[0],
     confirmMsg: string,
   ) => {
     setSaving(true);
-    setMessage(null);
+    setBanner(null);
     try {
       await repo.updateNotificationPreferences(patch);
-      setMessage(confirmMsg);
+      setBanner({ tone: "success", text: confirmMsg });
+      toast.show(confirmMsg, "success");
       prefs.reload();
     } catch (err) {
-      setMessage(readFailure(err).message);
+      setBanner({ tone: "danger", text: mutationFailureMessage(err) });
     } finally {
       setSaving(false);
     }
   };
 
+  const phoneStatus =
+    phoneState ?? (phone.resource.state === "ready" ? phone.resource.data : null);
+  const codeChannels: PhoneChannel[] = phoneStatus
+    ? (["sms", "whatsapp"] as const).filter(
+        (ch) => phoneStatus.channels[ch].tenant_enabled && phoneStatus.channels[ch].provider_ready,
+      )
+    : [];
+  const selectedCodeChannel = codeChannels.includes(codeChannel)
+    ? codeChannel
+    : codeChannels[0];
+
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={prefs.resource.state === "loading" || phone.resource.state === "loading"}
+          onRefresh={() => {
+            prefs.reload();
+            phone.reload();
+          }}
+          tintColor={colors.brand}
+        />
+      }
+      contentContainerStyle={styles.content}
+    >
       <RegisterHeader
         testID="screen-notification-prefs"
         eyebrow="Personal Alerts"
@@ -1211,23 +2019,33 @@ export function NotificationPrefsScreen({
         subtitle="Control how and when CaseOps notifies you of hearings, orders, and deadlines."
       />
 
-      {message ? <InlineBanner tone="info" message={message} /> : null}
+      {banner ? <InlineBanner tone={banner.tone} message={banner.text} /> : null}
 
       {prefs.resource.state === "loading" ? (
         <SkeletonRows count={3} />
       ) : prefs.resource.state === "error" ? (
-        <InlineBanner tone="danger" message={prefs.resource.error.message} />
+        <InlineBanner
+          tone="danger"
+          message={prefs.resource.error.message}
+          actionLabel="Retry"
+          onAction={prefs.reload}
+        />
       ) : (
         (() => {
           const data = prefs.resource.data;
+          const categoryEntries = Object.entries(data.event_categories);
           return (
             <>
               <SurfaceCard>
                 <Text style={styles.sectionLabel}>Digest frequency</Text>
                 <FilterChipRow<NotificationPreferencesState["digest_frequency"]>
                   value={data.digest_frequency}
+                  disabled={saving}
                   onChange={(freq) =>
-                    savePatch({ digest_frequency: freq }, `Digest cadence set to ${freq}.`)
+                    void savePatch(
+                      { digest_frequency: freq },
+                      `Digest cadence set to ${formatEnumLabel(freq)}.`,
+                    )
                   }
                   options={[
                     { value: "immediate", label: "Immediate" },
@@ -1239,43 +2057,358 @@ export function NotificationPrefsScreen({
               </SurfaceCard>
 
               <SurfaceCard>
-                <Text style={styles.sectionLabel}>Delivery channels</Text>
-                {(["in_app", "email", "sms", "whatsapp"] as const).map((ch) => (
-                  <View
-                    key={ch}
-                    style={[
-                      styles.divider,
-                      {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        paddingVertical: 10,
-                      },
-                    ]}
-                  >
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
-                        {formatEnumLabel(ch)}
-                      </Text>
-                      <Text style={styles.label}>
-                        {data.provider_configured[ch]
-                          ? "Configured for this workspace"
-                          : "Provider not configured"}
-                      </Text>
+                <Text style={styles.sectionLabel}>In-App & Email Channels</Text>
+                {(["in_app", "email"] as const).map((ch, idx) => {
+                  const configured = data.provider_configured[ch];
+                  return (
+                    <View
+                      key={ch}
+                      style={[
+                        idx === 0 ? styles.divider : undefined,
+                        {
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          paddingVertical: 10,
+                          gap: 12,
+                        },
+                      ]}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 15 }}>
+                          {formatEnumLabel(ch)}
+                        </Text>
+                        <Text style={styles.label}>
+                          {configured
+                            ? "Configured for this workspace"
+                            : "Provider not configured"}
+                        </Text>
+                      </View>
+                      <Switch
+                        accessibilityLabel={`${formatEnumLabel(ch)} notifications`}
+                        value={data.channels[ch]}
+                        disabled={saving || !configured}
+                        thumbColor="#FFFFFF"
+                        trackColor={{ false: colors.rule, true: colors.brand }}
+                        onValueChange={(next) =>
+                          void savePatch(
+                            { channels: { [ch]: next } },
+                            `${formatEnumLabel(ch)} notifications ${next ? "enabled" : "disabled"}.`,
+                          )
+                        }
+                      />
                     </View>
-                    <Switch
-                      value={data.channels[ch]}
-                      disabled={saving}
-                      trackColor={{ false: colors.line, true: colors.brand }}
-                      onValueChange={(next) =>
-                        savePatch(
-                          { channels: { ...data.channels, [ch]: next } },
-                          `${formatEnumLabel(ch)} notifications ${next ? "enabled" : "disabled"}.`,
-                        )
-                      }
-                    />
+                  );
+                })}
+              </SurfaceCard>
+
+              {categoryEntries.length > 0 ? (
+                <SurfaceCard>
+                  <Text style={styles.sectionLabel}>Alert categories</Text>
+                  {categoryEntries.map(([catKey, enabled], idx) => (
+                    <View
+                      key={catKey}
+                      style={[
+                        idx < categoryEntries.length - 1 ? styles.divider : undefined,
+                        {
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          paddingVertical: 8,
+                          gap: 12,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: colors.ink, fontFamily: fonts.sansMedium, fontSize: 14.5, flex: 1 }}>
+                        {formatEnumLabel(catKey)}
+                      </Text>
+                      <Switch
+                        accessibilityLabel={`${formatEnumLabel(catKey)} alerts`}
+                        value={enabled}
+                        disabled={saving}
+                        thumbColor="#FFFFFF"
+                        trackColor={{ false: colors.rule, true: colors.brand }}
+                        onValueChange={(next) =>
+                          void savePatch(
+                            { event_categories: { ...data.event_categories, [catKey]: next } },
+                            `${formatEnumLabel(catKey)} alerts ${next ? "enabled" : "disabled"}.`,
+                          )
+                        }
+                      />
+                    </View>
+                  ))}
+                </SurfaceCard>
+              ) : null}
+
+              {/* SMS & WhatsApp Phone Verification + Explicit Legal Consent */}
+              <SurfaceCard>
+                <Text style={styles.sectionLabel}>Text (SMS) & WhatsApp Reminders</Text>
+                <Text style={styles.muted}>
+                  Off unless you verify a mobile number and consent per channel. Messages carry only
+                  the Matter code, hearing date, time, and court.
+                </Text>
+
+                {phone.resource.state === "loading" && !phoneStatus ? (
+                  <SkeletonRows count={2} />
+                ) : phone.resource.state === "error" && !phoneStatus ? (
+                  <InlineBanner
+                    tone="danger"
+                    message={phone.resource.error.message}
+                    actionLabel="Retry"
+                    onAction={phone.reload}
+                  />
+                ) : phoneStatus ? (
+                  <View style={{ gap: 12, marginTop: 4 }}>
+                    {phoneStatus.verified && !editingPhone ? (
+                      <View
+                        style={{
+                          padding: 12,
+                          borderRadius: radii.md,
+                          borderWidth: 1,
+                          borderColor: colors.line,
+                          backgroundColor: colors.background,
+                          gap: 10,
+                        }}
+                      >
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <Text style={[styles.mono, { fontFamily: fonts.monoBold, color: colors.ink, fontSize: 14 }]}>
+                            {phoneStatus.phone_masked}
+                          </Text>
+                          <StatusMarker status="verified" label="Verified" />
+                        </View>
+                        <View style={styles.row}>
+                          <ActionChip
+                            label="Change number"
+                            variant="outline"
+                            disabled={phoneBusy}
+                            onPress={() => setEditingPhone(true)}
+                          />
+                          <ActionChip
+                            label="Remove number"
+                            variant="danger"
+                            disabled={phoneBusy}
+                            onPress={() => setConfirmRemovePhone(true)}
+                          />
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {!phoneStatus.verified || editingPhone ? (
+                      codeChannels.length === 0 ? (
+                        <InlineBanner
+                          tone="info"
+                          message="SMS and WhatsApp reminders are not enabled for this workspace yet. A workspace admin can configure them under Admin → Notifications."
+                        />
+                      ) : (
+                        <View style={{ gap: 10 }}>
+                          <FocusedInput
+                            label="Mobile number"
+                            value={phoneNumber}
+                            onChangeText={setPhoneNumber}
+                            placeholder="+91 98123 45678"
+                            keyboardType="phone-pad"
+                          />
+                          {codeChannels.length > 1 ? (
+                            <View style={{ gap: 6 }}>
+                              <Text style={styles.fieldLabel}>Send verification code via</Text>
+                              <FilterChipRow<PhoneChannel>
+                                value={selectedCodeChannel ?? "sms"}
+                                onChange={setCodeChannel}
+                                disabled={phoneBusy}
+                                options={codeChannels.map((ch) => ({
+                                  value: ch,
+                                  label: formatEnumLabel(ch),
+                                }))}
+                              />
+                            </View>
+                          ) : null}
+                          <View style={styles.row}>
+                            <ActionChip
+                              label={phoneBusy ? "Sending..." : "Send code"}
+                              variant="primary"
+                              disabled={phoneBusy || !phoneNumber.trim() || !selectedCodeChannel}
+                              onPress={async () => {
+                                if (!selectedCodeChannel) return;
+                                setPhoneBusy(true);
+                                setBanner(null);
+                                try {
+                                  const next = await repo.startPhoneVerification(
+                                    phoneNumber.trim(),
+                                    selectedCodeChannel,
+                                  );
+                                  setPhoneState(next);
+                                  setOtpCode("");
+                                  toast.show("Verification code sent.", "success");
+                                } catch (err) {
+                                  setBanner({ tone: "danger", text: mutationFailureMessage(err) });
+                                } finally {
+                                  setPhoneBusy(false);
+                                }
+                              }}
+                            />
+                            {editingPhone ? (
+                              <ActionChip
+                                label="Cancel"
+                                variant="ghost"
+                                onPress={() => setEditingPhone(false)}
+                              />
+                            ) : null}
+                          </View>
+                        </View>
+                      )
+                    ) : null}
+
+                    {phoneStatus.verification_pending ? (
+                      <View
+                        style={{
+                          gap: 10,
+                          padding: 12,
+                          borderRadius: radii.md,
+                          borderWidth: 1,
+                          borderColor: colors.brand,
+                          backgroundColor: colors.tonal,
+                        }}
+                      >
+                        <FocusedInput
+                          label={`Enter 6-digit code sent to ${phoneStatus.phone_masked ?? "your phone"}`}
+                          value={otpCode}
+                          onChangeText={(txt) => setOtpCode(txt.replace(/\D/g, "").slice(0, 6))}
+                          placeholder="000000"
+                          keyboardType="number-pad"
+                        />
+                        <ActionChip
+                          label={phoneBusy ? "Verifying..." : "Verify code"}
+                          icon="checkmark-outline"
+                          variant="primary"
+                          fullWidth
+                          disabled={phoneBusy || otpCode.length !== 6}
+                          onPress={async () => {
+                            setPhoneBusy(true);
+                            setBanner(null);
+                            try {
+                              const next = await repo.confirmPhoneVerification(otpCode);
+                              setPhoneState(next);
+                              setEditingPhone(false);
+                              setPhoneNumber("");
+                              setOtpCode("");
+                              toast.show("Mobile number verified.", "success");
+                              prefs.reload();
+                            } catch (err) {
+                              setBanner({ tone: "danger", text: mutationFailureMessage(err) });
+                            } finally {
+                              setPhoneBusy(false);
+                            }
+                          }}
+                        />
+                      </View>
+                    ) : null}
+
+                    {/* Per-channel consent controls */}
+                    {(["sms", "whatsapp"] as const).map((ch) => {
+                      const rec = phoneStatus.channels[ch];
+                      const canOptIn = phoneStatus.verified && rec.tenant_enabled && rec.provider_ready;
+                      const reasonCopy = rec.blocked_reason
+                        ? (PHONE_BLOCK_COPY[rec.blocked_reason] ?? formatEnumLabel(rec.blocked_reason))
+                        : null;
+                      return (
+                        <View
+                          key={ch}
+                          style={{
+                            paddingTop: 10,
+                            borderTopWidth: 1,
+                            borderTopColor: colors.line,
+                            gap: 8,
+                          }}
+                        >
+                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 15 }}>
+                              {formatEnumLabel(ch)}
+                            </Text>
+                            <StatusMarker
+                              status={rec.deliverable ? "active" : rec.opted_in ? "warning" : "inactive"}
+                              label={rec.deliverable ? "Active" : rec.opted_in ? "Opted in" : "Off"}
+                            />
+                          </View>
+                          {reasonCopy ? <Text style={styles.label}>{reasonCopy}</Text> : null}
+
+                          {rec.opted_in ? (
+                            <ActionChip
+                              label={phoneBusy ? "Updating..." : `Turn off ${formatEnumLabel(ch)}`}
+                              variant="outline"
+                              disabled={phoneBusy}
+                              onPress={async () => {
+                                setPhoneBusy(true);
+                                setBanner(null);
+                                try {
+                                  const next = await repo.setPhoneConsent({
+                                    channel: ch,
+                                    optedIn: false,
+                                  });
+                                  setPhoneState(next);
+                                  toast.show(`${formatEnumLabel(ch)} reminders turned off.`, "success");
+                                  prefs.reload();
+                                } catch (err) {
+                                  setBanner({ tone: "danger", text: mutationFailureMessage(err) });
+                                } finally {
+                                  setPhoneBusy(false);
+                                }
+                              }}
+                            />
+                          ) : canOptIn ? (
+                            <View style={{ gap: 8 }}>
+                              <Pressable
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: agreed[ch] }}
+                                onPress={() =>
+                                  setAgreed((prev) => ({ ...prev, [ch]: !prev[ch] }))
+                                }
+                                style={{
+                                  flexDirection: "row",
+                                  alignItems: "flex-start",
+                                  gap: 8,
+                                  paddingVertical: 6,
+                                }}
+                              >
+                                <ChamberIcon
+                                  name={agreed[ch] ? "checkbox" : "checkbox-outline"}
+                                  size={20}
+                                  color={agreed[ch] ? colors.brand : colors.muted}
+                                />
+                                <Text style={[styles.label, { flex: 1, color: colors.inkSecondary }]}>
+                                  {phoneConsentCopy(ch)}
+                                </Text>
+                              </Pressable>
+                              <ActionChip
+                                label={phoneBusy ? "Saving..." : `Turn on ${formatEnumLabel(ch)}`}
+                                variant="primary"
+                                disabled={phoneBusy || !agreed[ch]}
+                                onPress={async () => {
+                                  setPhoneBusy(true);
+                                  setBanner(null);
+                                  try {
+                                    const next = await repo.setPhoneConsent({
+                                      channel: ch,
+                                      optedIn: true,
+                                      consentTextVersion: phoneStatus.consent_text_version,
+                                    });
+                                    setPhoneState(next);
+                                    setAgreed((prev) => ({ ...prev, [ch]: false }));
+                                    toast.show(`${formatEnumLabel(ch)} reminders turned on.`, "success");
+                                    prefs.reload();
+                                  } catch (err) {
+                                    setBanner({ tone: "danger", text: mutationFailureMessage(err) });
+                                  } finally {
+                                    setPhoneBusy(false);
+                                  }
+                                }}
+                              />
+                            </View>
+                          ) : null}
+                        </View>
+                      );
+                    })}
                   </View>
-                ))}
+                ) : null}
               </SurfaceCard>
 
               <ActionChip
@@ -1285,13 +2418,43 @@ export function NotificationPrefsScreen({
                 disabled={saving}
                 onPress={async () => {
                   setSaving(true);
+                  setBanner(null);
                   try {
                     await repo.sendTestNotification();
-                    setMessage("Test notification queued in your workspace inbox.");
+                    const msg = "Test notification queued in your workspace inbox.";
+                    setBanner({ tone: "success", text: msg });
+                    toast.show(msg, "success");
                   } catch (err) {
-                    setMessage(readFailure(err).message);
+                    setBanner({ tone: "danger", text: mutationFailureMessage(err) });
                   } finally {
                     setSaving(false);
+                  }
+                }}
+              />
+
+              <ConfirmSheet
+                visible={confirmRemovePhone}
+                title="Remove verified mobile number?"
+                message="This stops all SMS and WhatsApp reminders immediately until you verify a number again."
+                confirmLabel="Remove number"
+                destructive
+                busy={phoneBusy}
+                onCancel={() => setConfirmRemovePhone(false)}
+                onConfirm={async () => {
+                  setPhoneBusy(true);
+                  setBanner(null);
+                  try {
+                    const next = await repo.removePhoneContact();
+                    setPhoneState(next);
+                    setConfirmRemovePhone(false);
+                    setEditingPhone(false);
+                    toast.show("Mobile number removed.", "success");
+                    prefs.reload();
+                  } catch (err) {
+                    setBanner({ tone: "danger", text: mutationFailureMessage(err) });
+                    setConfirmRemovePhone(false);
+                  } finally {
+                    setPhoneBusy(false);
                   }
                 }}
               />

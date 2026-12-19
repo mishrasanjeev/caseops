@@ -15,6 +15,11 @@ function asObj(v: unknown, label: string): Record<string, unknown> {
   return v as Record<string, unknown>;
 }
 
+function optObj(v: unknown): Record<string, unknown> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  return v as Record<string, unknown>;
+}
+
 function asArr<T>(v: unknown, map: (item: unknown) => T, max = 500): T[] {
   if (!Array.isArray(v)) return [];
   return v.slice(0, max).map(map);
@@ -36,6 +41,182 @@ function optNum(v: unknown): number | null {
 function asBool(v: unknown, fallback = false): boolean {
   return typeof v === "boolean" ? v : fallback;
 }
+
+function asStrArr(v: unknown, max = 100): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const item of v.slice(0, max)) {
+    if (typeof item === "string" && item.trim()) out.push(item.trim());
+  }
+  return out;
+}
+
+function asNumArr(v: unknown, max = 100): number[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .slice(0, max)
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n));
+}
+
+// --- CaseOps 9-Color Shepard's Citation Signal System ---
+
+export type CitationSignalColor =
+  | "red"
+  | "orange"
+  | "yellow"
+  | "green"
+  | "blue_a"
+  | "blue_i"
+  | "grey"
+  | "light_blue"
+  | "mixed";
+
+const VALID_SIGNAL_COLORS = new Set<string>([
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "blue_a",
+  "blue_i",
+  "grey",
+  "light_blue",
+  "mixed",
+]);
+
+function parseSignalColor(v: unknown, fallback: CitationSignalColor = "grey"): CitationSignalColor {
+  if (typeof v === "string" && VALID_SIGNAL_COLORS.has(v)) {
+    return v as CitationSignalColor;
+  }
+  return fallback;
+}
+
+export type CitationSignalMeta = {
+  color: CitationSignalColor;
+  label: string;
+  meaning: string;
+  guidance: string;
+  fg: string;
+  bg: string;
+  border: string;
+  dot: string;
+};
+
+export const CITATION_SIGNAL_META: Record<CitationSignalColor, CitationSignalMeta> = {
+  red: {
+    color: "red",
+    label: "Adverse treatment",
+    meaning: "Overruled, reversed, superseded, revoked, or displaced by a later court.",
+    guidance: "Strong warning. Read the later decision before relying on this authority.",
+    fg: "#991B1B",
+    bg: "#FEF2F2",
+    border: "#FCA5A5",
+    dot: "#DC2626",
+  },
+  orange: {
+    color: "orange",
+    label: "Questioned",
+    meaning: "A later court questions the continuing validity or correctness of this authority.",
+    guidance: "Caution required. Verify whether the authority remains binding before citing.",
+    fg: "#9A3412",
+    bg: "#FFF7ED",
+    border: "#FDBA74",
+    dot: "#EA580C",
+  },
+  yellow: {
+    color: "yellow",
+    label: "Caution",
+    meaning: "Limited, criticised, distinguished, modified, or restricted in application.",
+    guidance: "Read the distinction carefully. Distinguished alone does not mean overruled.",
+    fg: "#92400E",
+    bg: "#FEF6E7",
+    border: "#FCD34D",
+    dot: "#D97706",
+  },
+  green: {
+    color: "green",
+    label: "Positive treatment",
+    meaning: "Followed, affirmed, approved, or positively applied by a later decision.",
+    guidance: "Verify court hierarchy and jurisdiction separately.",
+    fg: "#065F46",
+    bg: "#ECFDF5",
+    border: "#6EE7B7",
+    dot: "#059669",
+  },
+  blue_a: {
+    color: "blue_a",
+    label: "Explained",
+    meaning: "Analysed or explained by a later court without positive or adverse classification.",
+    guidance: "Informational only. Explanation alone is not approval.",
+    fg: "#1E40AF",
+    bg: "#EFF6FF",
+    border: "#93C5FD",
+    dot: "#2563EB",
+  },
+  blue_i: {
+    color: "blue_i",
+    label: "Cited only",
+    meaning: "Cited or referred to without substantive positive, negative, or analytical treatment.",
+    guidance: "Citation frequency alone is not positive treatment.",
+    fg: "#312E81",
+    bg: "#EEF2FF",
+    border: "#A5B4FC",
+    dot: "#4F46E5",
+  },
+  grey: {
+    color: "grey",
+    label: "Not checked",
+    meaning: "No citation-treatment status is currently available in this CaseOps corpus view.",
+    guidance: "Do not interpret as good law or as an absence of adverse treatment.",
+    fg: "#374151",
+    bg: "#F3F4F6",
+    border: "#D1D5DB",
+    dot: "#6B7280",
+  },
+  light_blue: {
+    color: "light_blue",
+    label: "No phrase exists",
+    meaning: "No editorial treatment phrase is assigned to this citation.",
+    guidance: "Neutral phrase-level indicator; neither positive nor adverse.",
+    fg: "#075985",
+    bg: "#F0F9FF",
+    border: "#BAE6FD",
+    dot: "#38BDF8",
+  },
+  mixed: {
+    color: "mixed",
+    label: "Mixed treatment",
+    meaning: "Different propositions or citing courts treated this authority differently; one colour never cancels another.",
+    guidance: "Inspect every citing decision and proposition separately before relying on a holding.",
+    fg: "#78350F",
+    bg: "#FEF6E7",
+    border: "#F59E0B",
+    dot: "#B45309",
+  },
+};
+
+export const CORPUS_LANGUAGES = [
+  { value: "any", label: "All languages" },
+  { value: "en", label: "English" },
+  { value: "hin", label: "Hindi" },
+  { value: "mar", label: "Marathi" },
+  { value: "guj", label: "Gujarati" },
+  { value: "tam", label: "Tamil" },
+  { value: "tel", label: "Telugu" },
+  { value: "kan", label: "Kannada" },
+  { value: "ben", label: "Bengali" },
+  { value: "mal", label: "Malayalam" },
+  { value: "pun", label: "Punjabi" },
+] as const;
+
+export type SearchMode =
+  | "keyword"
+  | "contextual"
+  | "exact_citation"
+  | "party"
+  | "court"
+  | "judge"
+  | "act_section";
 
 // --- Workspace Assistant ("Ask Workspace") ---
 
@@ -63,7 +244,7 @@ export type AssistantSessionSummary = {
   status: "active" | "archived";
   version: number;
   scope_state: "current" | "permission_changed";
-  scopes: { scope_type: AssistantScopeType; scope_id: string }[];
+  scopes: { scope_type: AssistantScopeType; scope_id: string; label?: string | null }[];
   created_at: string;
   updated_at: string;
 };
@@ -111,7 +292,10 @@ export type AuthoritySearchResult = {
   snippet: string;
   worst_treatment: string | null;
   adverse_count: number;
+  signal_color: CitationSignalColor;
   signal_label: string | null;
+  is_mixed_treatment: boolean;
+  total_incoming_citations: number;
 };
 
 export type AuthorityDocumentView = {
@@ -134,14 +318,67 @@ export type AuthorityDocumentView = {
   text_quality_warning: string | null;
 };
 
+export type CitationTreatmentSample = {
+  citing_authority_document_id: string;
+  citing_title: string | null;
+  citing_neutral_citation: string | null;
+  citation_text: string;
+  treatment: string;
+  signal_color: CitationSignalColor;
+  signal_label: string;
+  evidence_text: string | null;
+  citing_court_name: string | null;
+  citing_bench_strength: number | null;
+  citing_decision_date: string | null;
+  proposition_text: string | null;
+  paragraph_ref: string | null;
+};
+
+export type CitationTreatmentBucket = {
+  treatment: string;
+  signal_color: CitationSignalColor;
+  signal_label: string;
+  count: number;
+  samples: CitationTreatmentSample[];
+};
+
+export type PropositionTreatmentSummary = {
+  proposition_text: string | null;
+  paragraph_ref: string | null;
+  signal_color: CitationSignalColor;
+  signal_label: string;
+  is_mixed: boolean;
+  treatments: string[];
+  citing_count: number;
+  sample_citing_authority_id: string | null;
+  sample_citing_title: string | null;
+};
+
+export type StatutoryTreatmentSummary = {
+  statute_name: string | null;
+  section_number: string | null;
+  statutory_outcome: string;
+  signal_color: CitationSignalColor;
+  signal_label: string;
+  citing_count: number;
+  sample_citing_authority_id: string | null;
+  sample_citing_title: string | null;
+};
+
 export type AuthorityTreatmentSummary = {
   authority_document_id: string;
   total_incoming: number;
   adverse_count: number;
   has_adverse_treatment: boolean;
   worst_treatment: string | null;
-  signal_label: string | null;
+  signal_color: CitationSignalColor;
+  signal_label: string;
+  is_mixed: boolean;
+  present_colors: CitationSignalColor[];
   counts_by_treatment: Record<string, number>;
+  buckets: CitationTreatmentBucket[];
+  proposition_treatments: PropositionTreatmentSummary[];
+  statutory_treatments: StatutoryTreatmentSummary[];
 };
 
 export type ResearchAnswerSummary = {
@@ -152,6 +389,37 @@ export type ResearchAnswerSummary = {
   saved_at: string | null;
 };
 
+export type ResearchCitedLine = {
+  text: string;
+  citations: number[];
+  unsupported: boolean;
+};
+
+export type ResearchTimelineEntry = {
+  period: string;
+  starts: string;
+  detail: ResearchCitedLine;
+};
+
+export type ResearchResolvedAuthority = {
+  source_number: number | null;
+  source_id: string | null;
+  kind: "judgment" | "statute_section" | null;
+  title: string;
+  citation: string | null;
+  court: string | null;
+  decision_date: string | null;
+  disposition: "supporting" | "contrary" | "context";
+  proposition: string | null;
+  relevance: string | null;
+  passage: string | null;
+  passage_verified: boolean;
+  paragraph: string | null;
+  repealed: boolean;
+  adverse_count: number;
+  worst_treatment: string | null;
+};
+
 export type ResearchAnswerRecord = {
   id: string;
   status: "queued" | "running" | "answered" | "abstained" | "failed";
@@ -159,11 +427,20 @@ export type ResearchAnswerRecord = {
   message: string | null;
   created_at: string;
   completed_at: string | null;
-  short_answer: string | null;
-  key_points: string[];
+  law_checked_as_of: string | null;
+  facts_insufficient: boolean;
+  short_answer: ResearchCitedLine | null;
+  key_points: ResearchCitedLine[];
   missing_facts: string[];
-  sections: { heading: string; body: string }[];
-  authorities: { title: string; citation: string | null; note: string | null }[];
+  assumptions: string[];
+  coverage_gaps: string[];
+  sections: {
+    heading: string;
+    paragraphs: ResearchCitedLine[];
+    steps: ResearchCitedLine[];
+    timeline: ResearchTimelineEntry[];
+  }[];
+  authorities: ResearchResolvedAuthority[];
   disclaimer: string | null;
   suggestions: string[];
 };
@@ -199,7 +476,15 @@ export type StatuteSectionDetail = {
   section_text: string | null;
   legal_status: string;
   verification_status: string | null;
+  is_provisional: boolean;
+  quarantine_reason: string | null;
+  source_publisher: string | null;
+  issuing_body: string | null;
+  section_url: string | null;
   source_reference: string | null;
+  editorial_notes: string | null;
+  effective_from: string | null;
+  effective_to: string | null;
 };
 
 export type CourtRecord = {
@@ -211,9 +496,19 @@ export type CourtRecord = {
   seat_city: string | null;
 };
 
+export type CourtJudgeRecord = {
+  id: string;
+  honorific: string | null;
+  full_name: string;
+  display_name: string;
+  current_position: string | null;
+  mapped_authority_count: number;
+  is_active: boolean;
+};
+
 export type CourtProfile = {
   court: CourtRecord;
-  judges: { id: string; name: string; status: string | null }[];
+  judges: CourtJudgeRecord[];
   portfolio_matter_count: number;
   authority_document_count: number;
   recent_authorities: {
@@ -237,6 +532,7 @@ function decodeSession(raw: unknown): AssistantSessionSummary {
       return {
         scope_type: (optStr(so.scope_type) as AssistantScopeType) ?? "tenant",
         scope_id: optStr(so.scope_id) ?? "",
+        label: optStr(so.label),
       };
     }),
     created_at: optStr(r.created_at) ?? "",
@@ -276,23 +572,106 @@ function decodeTurn(raw: unknown): AssistantTurn {
   };
 }
 
-function extractCitedText(v: unknown): string {
-  if (typeof v === "string") return v;
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    if (typeof o.text === "string") return o.text;
-    if (typeof o.summary === "string") return o.summary;
-    if (typeof o.content === "string") return o.content;
+function decodeCitedLine(v: unknown): ResearchCitedLine | null {
+  if (typeof v === "string") {
+    const trimmed = v.trim();
+    return trimmed ? { text: trimmed, citations: [], unsupported: false } : null;
   }
-  return "";
+  const o = optObj(v);
+  if (!o) return null;
+  const text = optStr(o.text) ?? optStr(o.summary) ?? optStr(o.content);
+  if (!text) return null;
+  return {
+    text,
+    citations: asNumArr(o.citations),
+    unsupported: asBool(o.unsupported, false),
+  };
 }
 
 function decodeResearchAnswer(raw: unknown): ResearchAnswerRecord {
   const r = asObj(raw, "research answer");
-  const body =
-    r.answer && typeof r.answer === "object" && !Array.isArray(r.answer)
-      ? (r.answer as Record<string, unknown>)
-      : null;
+  const body = optObj(r.answer);
+
+  // Index top-level `sources[]` by citation number so `answer.authorities[]` resolves
+  // real judgment/statute metadata instead of rendering blank "Authority" placeholders.
+  const sourceByNum = new Map<number, Record<string, unknown>>();
+  if (Array.isArray(r.sources)) {
+    for (const s of r.sources) {
+      const so = optObj(s);
+      const num = so ? optNum(so.number) : null;
+      if (so && num !== null) sourceByNum.set(num, so);
+    }
+  }
+
+  const authorities: ResearchResolvedAuthority[] = body
+    ? asArr(body.authorities, (a) => {
+        const ao = asObj(a, "authority entry");
+        const srcNum = optNum(ao.source);
+        const src = srcNum !== null ? (sourceByNum.get(srcNum) ?? null) : null;
+        const treatment = src ? optObj(src.treatment_signal) : null;
+        const disp = optStr(ao.disposition);
+        const kindRaw = src ? optStr(src.kind) : null;
+        return {
+          source_number: srcNum,
+          source_id: src ? optStr(src.id) : optStr(ao.id),
+          kind:
+            kindRaw === "judgment" || kindRaw === "statute_section"
+              ? kindRaw
+              : null,
+          title:
+            (src ? optStr(src.title) : null) ??
+            optStr(ao.title) ??
+            optStr(ao.case_name) ??
+            (srcNum !== null ? `Authority [${srcNum}]` : "Authority"),
+          citation:
+            (src ? optStr(src.citation) : null) ??
+            optStr(ao.citation) ??
+            optStr(ao.neutral_citation),
+          court: src ? optStr(src.court) : optStr(ao.court),
+          decision_date: src ? optStr(src.decision_date) : null,
+          disposition:
+            disp === "contrary" || disp === "context" ? disp : "supporting",
+          proposition: optStr(ao.proposition),
+          relevance: optStr(ao.relevance) ?? optStr(ao.summary),
+          passage: optStr(ao.passage),
+          passage_verified: asBool(ao.passage_verified, false),
+          paragraph: optStr(ao.paragraph),
+          repealed: src ? asBool(src.repealed, false) : false,
+          adverse_count: treatment ? (optNum(treatment.adverse_count) ?? 0) : 0,
+          worst_treatment: treatment ? optStr(treatment.worst_treatment) : null,
+        };
+      })
+    : [];
+
+  // If `answer.authorities` was empty but `sources[]` exists, expose sources directly.
+  if (authorities.length === 0 && sourceByNum.size > 0) {
+    for (const [num, src] of sourceByNum.entries()) {
+      const treatment = optObj(src.treatment_signal);
+      const kindRaw = optStr(src.kind);
+      authorities.push({
+        source_number: num,
+        source_id: optStr(src.id),
+        kind:
+          kindRaw === "judgment" || kindRaw === "statute_section"
+            ? kindRaw
+            : null,
+        title: optStr(src.title) ?? `Source [${num}]`,
+        citation: optStr(src.citation),
+        court: optStr(src.court),
+        decision_date: optStr(src.decision_date),
+        disposition: "context",
+        proposition: null,
+        relevance: null,
+        passage: null,
+        passage_verified: false,
+        paragraph: null,
+        repealed: asBool(src.repealed, false),
+        adverse_count: treatment ? (optNum(treatment.adverse_count) ?? 0) : 0,
+        worst_treatment: treatment ? optStr(treatment.worst_treatment) : null,
+      });
+    }
+  }
+
   return {
     id: reqStr(r.id, "answer id"),
     status: (optStr(r.status) as ResearchAnswerRecord["status"]) ?? "queued",
@@ -300,36 +679,72 @@ function decodeResearchAnswer(raw: unknown): ResearchAnswerRecord {
     message: optStr(r.message),
     created_at: optStr(r.created_at) ?? "",
     completed_at: optStr(r.completed_at),
-    short_answer: body ? extractCitedText(body.short_answer) || null : null,
+    law_checked_as_of: body ? optStr(body.law_checked_as_of) : null,
+    facts_insufficient: body ? asBool(body.facts_insufficient, false) : false,
+    short_answer: body ? decodeCitedLine(body.short_answer) : null,
     key_points: body
-      ? asArr(body.key_points, extractCitedText).filter(Boolean)
+      ? asArr(body.key_points, decodeCitedLine).filter(
+          (x): x is ResearchCitedLine => x !== null,
+        )
       : [],
-    missing_facts: body ? asArr(body.missing_facts, (x) => String(x)) : [],
+    missing_facts: body ? asStrArr(body.missing_facts) : [],
+    assumptions: body ? asStrArr(body.assumptions) : [],
+    coverage_gaps: body ? asStrArr(body.coverage_gaps) : [],
     sections: body
       ? asArr(body.sections, (s) => {
           const so = asObj(s, "section");
           const paragraphs = Array.isArray(so.paragraphs)
-            ? so.paragraphs.map(extractCitedText).filter(Boolean).join("\n\n")
-            : extractCitedText(so.body ?? so.content ?? so.text);
+            ? so.paragraphs
+                .map(decodeCitedLine)
+                .filter((x): x is ResearchCitedLine => x !== null)
+            : (() => {
+                const single = decodeCitedLine(so.body ?? so.content ?? so.text);
+                return single ? [single] : [];
+              })();
+          const steps = Array.isArray(so.steps)
+            ? so.steps
+                .map(decodeCitedLine)
+                .filter((x): x is ResearchCitedLine => x !== null)
+            : [];
+          const timeline = Array.isArray(so.timeline)
+            ? so.timeline
+                .map((row) => {
+                  const ro = optObj(row);
+                  const detail = ro ? decodeCitedLine(ro.detail) : null;
+                  if (!ro || !detail) return null;
+                  return {
+                    period: optStr(ro.period) ?? "",
+                    starts: optStr(ro.starts) ?? "",
+                    detail,
+                  };
+                })
+                .filter((x): x is ResearchTimelineEntry => x !== null)
+            : [];
           return {
             heading: optStr(so.heading) ?? optStr(so.title) ?? "Analysis",
-            body: paragraphs,
+            paragraphs,
+            steps,
+            timeline,
           };
         })
       : [],
-    authorities: body
-      ? asArr(body.authorities, (a) => {
-          const ao = asObj(a, "authority entry");
-          return {
-            title: optStr(ao.title) ?? optStr(ao.case_name) ?? "Authority",
-            citation: optStr(ao.citation) ?? optStr(ao.neutral_citation),
-            note: optStr(ao.proposition) ?? optStr(ao.relevance) ?? optStr(ao.summary),
-          };
-        })
-      : [],
+    authorities,
     disclaimer: body ? optStr(body.disclaimer) : null,
-    suggestions: asArr(r.suggestions, (x) => String(x)),
+    suggestions: asStrArr(r.suggestions),
   };
+}
+
+export function isStatuteSectionVerified(status: string | null | undefined): boolean {
+  return status === "verified_official" || status === "verified_licensed";
+}
+
+export function formatStatuteSectionHeading(sectionNumber: string, label?: string | null): string {
+  const num = sectionNumber.trim();
+  const hasPrefix = /^(section|sec\.?|article|art\.?|rule|order|schedule|clause|regulation|chapter)\b/i.test(
+    num,
+  );
+  const head = hasPrefix ? num : `Section ${num}`;
+  return label?.trim() ? `${head} — ${label.trim()}` : head;
 }
 
 export function createAiResearchRepository(request: AuthorizedRequest) {
@@ -359,13 +774,20 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
 
     async listAssistantSessions(
       status: "active" | "archived" = "active",
+      cursor?: string | null,
       signal?: AbortSignal,
-    ): Promise<AssistantSessionSummary[]> {
+    ): Promise<{ items: AssistantSessionSummary[]; next_cursor: string | null; has_more: boolean }> {
+      const params = new URLSearchParams({ status, limit: "25" });
+      if (cursor) params.set("cursor", cursor);
       const raw = asObj(
-        await get(`/api/workspace-assistant/sessions?status=${status}&limit=25`, signal),
+        await get(`/api/workspace-assistant/sessions?${params}`, signal),
         "assistant sessions",
       );
-      return asArr(raw.items, decodeSession);
+      return {
+        items: asArr(raw.items, decodeSession),
+        next_cursor: optStr(raw.next_cursor),
+        has_more: asBool(raw.has_more, Boolean(optStr(raw.next_cursor))),
+      };
     },
 
     async createAssistantSession(
@@ -386,15 +808,26 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
       );
     },
 
-    async listAssistantTurns(sessionId: string, signal?: AbortSignal): Promise<AssistantTurn[]> {
+    async listAssistantTurns(
+      sessionId: string,
+      options?: { latest?: boolean; cursor?: string | null; limit?: number },
+      signal?: AbortSignal,
+    ): Promise<{ items: AssistantTurn[]; next_cursor: string | null; has_more: boolean }> {
+      const params = new URLSearchParams({ limit: String(options?.limit ?? 50) });
+      if (options?.latest !== false && !options?.cursor) params.set("latest", "true");
+      if (options?.cursor) params.set("cursor", options.cursor);
       const raw = asObj(
         await get(
-          `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/turns?limit=50`,
+          `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/turns?${params}`,
           signal,
         ),
         "assistant turns",
       );
-      return asArr(raw.items, decodeTurn);
+      return {
+        items: asArr(raw.items, decodeTurn),
+        next_cursor: optStr(raw.next_cursor),
+        has_more: asBool(raw.has_more, Boolean(optStr(raw.next_cursor))),
+      };
     },
 
     async askAssistant(
@@ -429,8 +862,10 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
     async searchAuthorities(
       payload: {
         query: string;
-        mode?: "keyword" | "contextual" | "exact_citation" | "party" | "court" | "judge" | "act_section";
+        mode?: SearchMode;
         forum_level?: string | null;
+        document_type?: string | null;
+        language?: string | null;
         limit?: number;
         offset?: number;
       },
@@ -451,21 +886,23 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
               mode: payload.mode ?? "keyword",
               limit: payload.limit ?? 20,
               offset: payload.offset ?? 0,
-              language: "en",
+              language: payload.language ?? "en",
               forum_level: payload.forum_level || null,
+              document_type: payload.document_type || null,
             },
             signal,
           ),
         ),
         "authority search",
       );
-      const coverage =
-        raw.corpus_coverage && typeof raw.corpus_coverage === "object"
-          ? (raw.corpus_coverage as Record<string, unknown>)
-          : null;
+      const coverage = optObj(raw.corpus_coverage);
       return {
         results: asArr(raw.results, (item) => {
           const o = asObj(item, "authority result");
+          const adverseCount = optNum(o.adverse_count) ?? 0;
+          const totalIncoming = optNum(o.total_incoming_citations) ?? 0;
+          const fallbackColor: CitationSignalColor =
+            adverseCount > 0 ? "red" : totalIncoming === 0 ? "grey" : "blue_i";
           return {
             authority_document_id: reqStr(o.authority_document_id, "authority id"),
             title: optStr(o.title) ?? "Authority",
@@ -479,8 +916,11 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
             summary: optStr(o.summary) ?? "",
             snippet: optStr(o.snippet) ?? "",
             worst_treatment: optStr(o.worst_treatment),
-            adverse_count: optNum(o.adverse_count) ?? 0,
+            adverse_count: adverseCount,
+            signal_color: parseSignalColor(o.signal_color, fallbackColor),
             signal_label: optStr(o.signal_label),
+            is_mixed_treatment: asBool(o.is_mixed_treatment, false),
+            total_incoming_citations: totalIncoming,
           };
         }),
         total: optNum(raw.total_after_filter) ?? 0,
@@ -535,14 +975,81 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
           if (typeof v === "number") counts[k] = v;
         }
       }
+      const totalIncoming = optNum(raw.total_incoming) ?? 0;
+      const adverseCount = optNum(raw.adverse_count) ?? 0;
+      const hasAdverse = asBool(raw.has_adverse_treatment, adverseCount > 0);
+      const fallbackColor: CitationSignalColor =
+        totalIncoming === 0 ? "grey" : hasAdverse ? "red" : "blue_i";
+      const signalColor = parseSignalColor(raw.signal_color, fallbackColor);
       return {
         authority_document_id: optStr(raw.authority_document_id) ?? authorityId,
-        total_incoming: optNum(raw.total_incoming) ?? 0,
-        adverse_count: optNum(raw.adverse_count) ?? 0,
-        has_adverse_treatment: asBool(raw.has_adverse_treatment, false),
+        total_incoming: totalIncoming,
+        adverse_count: adverseCount,
+        has_adverse_treatment: hasAdverse,
         worst_treatment: optStr(raw.worst_treatment),
-        signal_label: optStr(raw.signal_label),
+        signal_color: signalColor,
+        signal_label: optStr(raw.signal_label) ?? CITATION_SIGNAL_META[signalColor].label,
+        is_mixed: asBool(raw.is_mixed, signalColor === "mixed"),
+        present_colors: asArr(raw.present_colors, (c) => parseSignalColor(c, "grey")),
         counts_by_treatment: counts,
+        buckets: asArr(raw.buckets, (b) => {
+          const bo = asObj(b, "treatment bucket");
+          const bColor = parseSignalColor(bo.signal_color, "grey");
+          return {
+            treatment: optStr(bo.treatment) ?? "cited",
+            signal_color: bColor,
+            signal_label: optStr(bo.signal_label) ?? CITATION_SIGNAL_META[bColor].label,
+            count: optNum(bo.count) ?? 0,
+            samples: asArr(bo.samples, (s) => {
+              const so = asObj(s, "treatment sample");
+              const sColor = parseSignalColor(so.signal_color, bColor);
+              return {
+                citing_authority_document_id: optStr(so.citing_authority_document_id) ?? "",
+                citing_title: optStr(so.citing_title),
+                citing_neutral_citation: optStr(so.citing_neutral_citation),
+                citation_text: optStr(so.citation_text) ?? "",
+                treatment: optStr(so.treatment) ?? "cited",
+                signal_color: sColor,
+                signal_label: optStr(so.signal_label) ?? CITATION_SIGNAL_META[sColor].label,
+                evidence_text: optStr(so.evidence_text),
+                citing_court_name: optStr(so.citing_court_name),
+                citing_bench_strength: optNum(so.citing_bench_strength),
+                citing_decision_date: optStr(so.citing_decision_date),
+                proposition_text: optStr(so.proposition_text),
+                paragraph_ref: optStr(so.paragraph_ref),
+              };
+            }),
+          };
+        }),
+        proposition_treatments: asArr(raw.proposition_treatments, (p) => {
+          const po = asObj(p, "proposition treatment");
+          const pColor = parseSignalColor(po.signal_color, "grey");
+          return {
+            proposition_text: optStr(po.proposition_text),
+            paragraph_ref: optStr(po.paragraph_ref),
+            signal_color: pColor,
+            signal_label: optStr(po.signal_label) ?? CITATION_SIGNAL_META[pColor].label,
+            is_mixed: asBool(po.is_mixed, false),
+            treatments: asStrArr(po.treatments),
+            citing_count: optNum(po.citing_count) ?? 0,
+            sample_citing_authority_id: optStr(po.sample_citing_authority_id),
+            sample_citing_title: optStr(po.sample_citing_title),
+          };
+        }),
+        statutory_treatments: asArr(raw.statutory_treatments, (st) => {
+          const sto = asObj(st, "statutory treatment");
+          const stColor = parseSignalColor(sto.signal_color, "grey");
+          return {
+            statute_name: optStr(sto.statute_name),
+            section_number: optStr(sto.section_number),
+            statutory_outcome: optStr(sto.statutory_outcome) ?? "interpreted",
+            signal_color: stColor,
+            signal_label: optStr(sto.signal_label) ?? CITATION_SIGNAL_META[stColor].label,
+            citing_count: optNum(sto.citing_count) ?? 0,
+            sample_citing_authority_id: optStr(sto.sample_citing_authority_id),
+            sample_citing_title: optStr(sto.sample_citing_title),
+          };
+        }),
       };
     },
 
@@ -618,17 +1125,21 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
       return {
         short_name: optStr(st.short_name) ?? "Statute",
         long_name: optStr(st.long_name) ?? "",
-        sections: asArr(raw.sections, (item) => {
-          const o = asObj(item, "section");
-          return {
-            id: reqStr(o.id, "section id"),
-            section_number: optStr(o.section_number) ?? "",
-            section_label: optStr(o.section_label) ?? optStr(o.title),
-            chapter_title: optStr(o.chapter_title),
-            legal_status: optStr(o.legal_status) ?? "in_force",
-            verification_status: optStr(o.verification_status),
-          };
-        }),
+        sections: asArr(
+          raw.sections,
+          (item) => {
+            const o = asObj(item, "section");
+            return {
+              id: reqStr(o.id, "section id"),
+              section_number: optStr(o.section_number) ?? "",
+              section_label: optStr(o.section_label) ?? optStr(o.title),
+              chapter_title: optStr(o.chapter_title),
+              legal_status: optStr(o.legal_status) ?? "in_force",
+              verification_status: optStr(o.verification_status),
+            };
+          },
+          2000,
+        ),
       };
     },
 
@@ -654,7 +1165,15 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
         section_text: optStr(sec.section_text),
         legal_status: optStr(sec.legal_status) ?? "in_force",
         verification_status: optStr(sec.verification_status),
-        source_reference: optStr(sec.source_reference),
+        is_provisional: asBool(sec.is_provisional, false),
+        quarantine_reason: optStr(sec.quarantine_reason),
+        source_publisher: optStr(sec.source_publisher),
+        issuing_body: optStr(sec.issuing_body),
+        section_url: optStr(sec.section_url),
+        source_reference: optStr(sec.source_reference) ?? optStr(sec.exact_source_version),
+        editorial_notes: optStr(sec.editorial_notes),
+        effective_from: optStr(sec.effective_from),
+        effective_to: optStr(sec.effective_to),
       };
     },
 
@@ -687,14 +1206,28 @@ export function createAiResearchRepository(request: AuthorizedRequest) {
           jurisdiction: optStr(c.jurisdiction),
           seat_city: optStr(c.seat_city),
         },
-        judges: asArr(raw.judges, (j) => {
-          const jo = asObj(j, "judge");
-          return {
-            id: reqStr(jo.id, "judge id"),
-            name: optStr(jo.name) ?? optStr(jo.full_name) ?? "Judge",
-            status: optStr(jo.status),
-          };
-        }),
+        judges: asArr(
+          raw.judges,
+          (j) => {
+            const jo = asObj(j, "judge");
+            const honorific = optStr(jo.honorific);
+            const fullName = optStr(jo.full_name) ?? optStr(jo.name) ?? "Judge";
+            const displayName =
+              honorific && !fullName.toLowerCase().startsWith(honorific.toLowerCase())
+                ? `${honorific} ${fullName}`
+                : fullName;
+            return {
+              id: reqStr(jo.id, "judge id"),
+              honorific,
+              full_name: fullName,
+              display_name: displayName,
+              current_position: optStr(jo.current_position) ?? optStr(jo.status),
+              mapped_authority_count: optNum(jo.mapped_authority_count) ?? 0,
+              is_active: asBool(jo.is_active, true),
+            };
+          },
+          500,
+        ),
         portfolio_matter_count: optNum(raw.portfolio_matter_count) ?? 0,
         authority_document_count: optNum(raw.authority_document_count) ?? 0,
         recent_authorities: asArr(raw.recent_authorities, (a) => {

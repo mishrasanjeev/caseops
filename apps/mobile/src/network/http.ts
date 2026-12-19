@@ -595,21 +595,58 @@ export class JsonTransport {
           body && typeof body === "object"
             ? (body as Record<string, unknown>)
             : {};
+        const rawDetail = problem.detail;
+        const detailObj =
+          rawDetail && typeof rawDetail === "object" && !Array.isArray(rawDetail)
+            ? (rawDetail as Record<string, unknown>)
+            : null;
+        const validationList = Array.isArray(rawDetail)
+          ? rawDetail
+              .map((entry) => {
+                if (!entry || typeof entry !== "object") return null;
+                const row = entry as Record<string, unknown>;
+                const msg = typeof row.msg === "string" ? row.msg.trim() : "";
+                if (!msg) return null;
+                const loc = Array.isArray(row.loc)
+                  ? row.loc
+                      .filter(
+                        (part) =>
+                          typeof part === "string" &&
+                          part !== "body" &&
+                          part !== "query",
+                      )
+                      .map((part) => String(part).replaceAll("_", " "))
+                      .join(" ")
+                  : "";
+                return loc ? `${loc}: ${msg}` : msg;
+              })
+              .filter((part): part is string => Boolean(part))
+              .slice(0, 3)
+              .join("; ")
+          : "";
         const message =
-          typeof problem.detail === "string"
-            ? problem.detail.slice(0, 600)
-            : typeof problem.message === "string"
-              ? problem.message.slice(0, 600)
-              : response.status === 403
-                ? "You no longer have access to this work."
-                : "CaseOps could not complete the request.";
+          typeof rawDetail === "string" && rawDetail.trim()
+            ? rawDetail.slice(0, 600)
+            : detailObj && typeof detailObj.message === "string" && detailObj.message.trim()
+              ? detailObj.message.slice(0, 600)
+              : validationList
+                ? validationList.slice(0, 600)
+                : typeof problem.message === "string" && problem.message.trim()
+                  ? problem.message.slice(0, 600)
+                  : response.status === 403
+                    ? "You no longer have access to this work."
+                    : "CaseOps could not complete the request.";
         const code =
           typeof problem.code === "string"
             ? problem.code
-            : typeof problem.type === "string" &&
-                /^[a-z0-9_]+$/.test(problem.type)
-              ? problem.type
-              : "request_rejected";
+            : detailObj &&
+                typeof detailObj.code === "string" &&
+                /^[a-z0-9_]+$/.test(detailObj.code)
+              ? detailObj.code
+              : typeof problem.type === "string" &&
+                  /^[a-z0-9_]+$/.test(problem.type)
+                ? problem.type
+                : "request_rejected";
         throw new MobileApiError(message, response.status, code);
       }
       this.admit(path, method, true);

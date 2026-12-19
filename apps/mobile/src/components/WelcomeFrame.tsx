@@ -13,19 +13,21 @@ export function WelcomeFrame({
   return (
     <SafeAreaView testID={testID} style={styles.fill}>
       <ScrollView contentContainerStyle={[styles.content, frame.content]}>
-        <View style={[styles.divider, frame.masthead]}>
-          <Image
-            source={require("../../assets/app-icon.png")}
-            style={frame.mark}
-            resizeMethod="resize"
-            fadeDuration={0}
-            accessible={false}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
-          <Text style={styles.heading}>CaseOps</Text>
+        <View style={[styles.card, frame.card]}>
+          <View style={[styles.divider, frame.masthead]}>
+            <Image
+              source={require("../../assets/app-icon.png")}
+              style={frame.mark}
+              resizeMethod="resize"
+              fadeDuration={0}
+              accessible={false}
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+            />
+            <Text style={styles.heading}>CaseOps</Text>
+          </View>
+          {children}
         </View>
-        {children}
       </ScrollView>
     </SafeAreaView>
   );
@@ -35,10 +37,13 @@ const frame = StyleSheet.create({
   content: {
     flexGrow: 1,
     justifyContent: "center",
-    maxWidth: 560,
-    paddingHorizontal: 24,
+    maxWidth: 520,
+    paddingHorizontal: 20,
     paddingVertical: 24,
-    gap: 32,
+  },
+  card: {
+    padding: 22,
+    gap: 24,
   },
   masthead: {
     flexDirection: "row",
@@ -47,5 +52,5 @@ const frame = StyleSheet.create({
     paddingBottom: 16,
     gap: 12,
   },
-  mark: { width: 40, height: 40, borderRadius: 8 },
+  mark: { width: 44, height: 44, borderRadius: 11 },
 });

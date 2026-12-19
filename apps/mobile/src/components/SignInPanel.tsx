@@ -32,9 +32,11 @@ export function SignInPanel({
       <View style={welcome.group}>
         <Text style={styles.muted}>Sign in securely to continue.</Text>
         {error ? (
-          <Text accessibilityRole="alert" style={[styles.body, welcome.error]}>
-            {error}
-          </Text>
+          <View style={styles.alertDangerBox}>
+            <Text accessibilityRole="alert" style={[styles.body, welcome.error]}>
+              {error}
+            </Text>
+          </View>
         ) : null}
         <NativeButton
           label={busy ? "Opening secure sign-in" : "Continue to sign in"}

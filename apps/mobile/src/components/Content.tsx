@@ -1,8 +1,9 @@
 import React from "react";
 import { Pressable, Text, View } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { NativeButton, NativeProgress } from "./NativeControls";
-import { colors, styles, target } from "./theme";
+import { NativeButton } from "./NativeControls";
+import { ChamberIcon, SkeletonRows } from "./BoundRegister";
+import { cardShadow, colors, fonts, radii, styles, target } from "./theme";
 import type { Resource } from "../application/useResource";
 
 export function ResourceView<T>({
@@ -16,44 +17,9 @@ export function ResourceView<T>({
 }) {
   if (resource.state === "loading")
     return (
-      <View
-        accessibilityLiveRegion="polite"
-        style={{ paddingVertical: 14, gap: 12 }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <NativeProgress />
-          <Text style={styles.muted}>Loading current records</Text>
-        </View>
-        {[0, 1, 2].map((index) => (
-          <View
-            key={index}
-            style={{
-              backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.lineSubtle,
-              borderRadius: 6,
-              padding: 14,
-              gap: 8,
-            }}
-          >
-            <View
-              style={{
-                height: 15,
-                width: index % 2 === 0 ? "78%" : "64%",
-                backgroundColor: colors.surfaceMuted,
-                borderRadius: 3,
-              }}
-            />
-            <View
-              style={{
-                height: 12,
-                width: index % 2 === 0 ? "46%" : "55%",
-                backgroundColor: colors.surfaceMuted,
-                borderRadius: 3,
-              }}
-            />
-          </View>
-        ))}
+      <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+        <Text style={styles.muted}>Loading current records</Text>
+        <SkeletonRows count={3} />
       </View>
     );
   if (resource.state === "error")
@@ -65,8 +31,8 @@ export function ResourceView<T>({
           borderColor: colors.line,
           borderLeftWidth: 3.5,
           borderLeftColor: colors.danger,
-          borderRadius: 6,
-          padding: 14,
+          borderRadius: radii.lg,
+          padding: 15,
           gap: 10,
         }}
       >
@@ -104,29 +70,36 @@ export function RecordRow({
   leadingIcon?: React.ComponentProps<typeof Ionicons>["name"];
   badge?: React.ReactNode;
 }) {
+  const iconBg =
+    accentColor === colors.danger
+      ? colors.dangerSurface
+      : accentColor === colors.success
+        ? colors.successSurface
+        : accentColor === colors.warning || accentColor === colors.accent
+          ? colors.warningSurface
+          : colors.tonal;
+
   const content = (
     <>
       {leadingIcon ? (
         <View
           style={{
-            width: 34,
-            height: 34,
-            borderRadius: 5,
-            backgroundColor: colors.surfaceMuted,
+            width: 38,
+            height: 38,
+            borderRadius: radii.pill,
+            backgroundColor: iconBg,
             alignItems: "center",
             justifyContent: "center",
           }}
         >
-          <Ionicons
+          <ChamberIcon
             name={leadingIcon}
             size={18}
             color={accentColor ?? colors.brand}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
           />
         </View>
       ) : null}
-      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
         <View
           style={{
             flexDirection: "row",
@@ -136,30 +109,47 @@ export function RecordRow({
           }}
         >
           <Text
-            style={[
-              styles.body,
-              { fontWeight: "700", fontSize: 15, lineHeight: 21, flex: 1 },
-            ]}
+            style={{
+              color: colors.ink,
+              fontFamily: fonts.sansSemiBold,
+              fontSize: 15,
+              lineHeight: 20,
+              flex: 1,
+              letterSpacing: -0.1,
+            }}
           >
             {title}
           </Text>
           {badge ?? null}
         </View>
         {subtitle ? (
-          <Text style={[styles.muted, { fontSize: 13, lineHeight: 19 }]}>
+          <Text
+            style={{
+              color: colors.muted,
+              fontFamily: fonts.sans,
+              fontSize: 13,
+              lineHeight: 18,
+            }}
+          >
             {subtitle}
           </Text>
         ) : null}
-        {meta ? <Text style={styles.label}>{meta}</Text> : null}
+        {meta ? (
+          <Text
+            style={{
+              color: colors.muted,
+              fontFamily: fonts.mono,
+              fontSize: 12,
+              lineHeight: 17,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {meta}
+          </Text>
+        ) : null}
       </View>
       {onPress ? (
-        <Ionicons
-          name={icon}
-          size={18}
-          color={colors.muted}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+        <ChamberIcon name={icon} size={17} color={colors.muted} />
       ) : null}
     </>
   );
@@ -173,9 +163,8 @@ export function RecordRow({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
-    borderLeftWidth: accentColor ? 3.5 : 1,
-    borderLeftColor: accentColor ?? colors.line,
-    borderRadius: 6,
+    borderRadius: radii.lg,
+    ...cardShadow,
   };
   return onPress ? (
     <Pressable
@@ -212,8 +201,9 @@ export function Empty({
       style={{
         backgroundColor: colors.surface,
         borderWidth: 1,
-        borderColor: colors.line,
-        borderRadius: 6,
+        borderStyle: "dashed",
+        borderColor: colors.rule,
+        borderRadius: radii.xl,
         paddingVertical: 24,
         paddingHorizontal: 18,
         gap: 8,
@@ -222,21 +212,15 @@ export function Empty({
     >
       <View
         style={{
-          width: 36,
-          height: 36,
-          borderRadius: 6,
-          backgroundColor: colors.surfaceMuted,
+          width: 40,
+          height: 40,
+          borderRadius: radii.pill,
+          backgroundColor: colors.paper,
           alignItems: "center",
           justifyContent: "center",
         }}
       >
-        <Ionicons
-          name={icon}
-          size={18}
-          color={colors.muted}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+        <ChamberIcon name={icon} size={19} color={colors.muted} />
       </View>
       <Text style={styles.heading}>{title}</Text>
       <Text style={styles.muted}>{message}</Text>
@@ -258,7 +242,16 @@ export function Fact({
 }) {
   return (
     <View style={[styles.divider, { gap: 3, paddingVertical: 9 }]}>
-      <Text style={styles.sectionLabel}>{label}</Text>
+      <Text
+        style={{
+          color: colors.muted,
+          fontFamily: fonts.sansMedium,
+          fontSize: 12,
+          lineHeight: 16,
+        }}
+      >
+        {label}
+      </Text>
       <Text testID={testID} selectable style={mono ? styles.mono : styles.body}>
         {value || "Not recorded"}
       </Text>

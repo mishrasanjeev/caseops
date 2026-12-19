@@ -10,6 +10,7 @@ import * as conduct from "./workspace-conduct.ts";
 import { createPrivacyPolicyOpener } from "./privacy-policy.ts";
 import { cameraLicences } from "../files/camera-notices.ts";
 import { viewerLicences } from "../viewer/viewer-notices.ts";
+import { FONT_LICENSE_NOTICE } from "../components/font-notices.ts";
 import type { AuthorizedRequest } from "./repository.ts";
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -479,6 +480,7 @@ function componentHost() {
     "../../components/theme": theme,
     "../../files/camera-notices": { cameraLicences },
     "../../viewer/viewer-notices": { viewerLicences },
+    "../../components/font-notices": { FONT_LICENSE_NOTICE },
     "../WorkspaceConductGate": { WorkspaceUseRulesLink: workspaceRules },
   }).AccountScreen;
   const materialize = (node: any, path: string): any => {
@@ -738,13 +740,19 @@ test("Account About retains complete camera licences outside the Files capture f
   await mount(host, props, true);
   assert.equal(host.count("account-camera-licences"), 0);
   assert.equal(host.count("account-viewer-licences"), 0);
+  assert.equal(host.count("account-font-licences"), 0);
   const calls = s.calls.length;
   host.button("account-camera-notices")();
   host.button("account-viewer-notices")();
+  host.button("account-font-notices")();
   host.render(props, true);
   host.commit();
   assert.equal(host.fact("account-camera-licences").children, cameraLicences);
   assert.equal(host.fact("account-viewer-licences").children, viewerLicences);
+  assert.equal(
+    host.fact("account-font-licences").children,
+    FONT_LICENSE_NOTICE,
+  );
   assert.equal(s.calls.length, calls);
   host.unmount();
 });

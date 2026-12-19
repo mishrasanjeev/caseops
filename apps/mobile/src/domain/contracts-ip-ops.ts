@@ -15,6 +15,11 @@ function asObj(v: unknown, label: string): Record<string, unknown> {
   return v as Record<string, unknown>;
 }
 
+function optObj(v: unknown): Record<string, unknown> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  return v as Record<string, unknown>;
+}
+
 function asArr<T>(v: unknown, map: (item: unknown) => T, max = 500): T[] {
   if (!Array.isArray(v)) return [];
   return v.slice(0, max).map(map);
@@ -35,6 +40,24 @@ function optNum(v: unknown): number | null {
 
 function asBool(v: unknown, fallback = false): boolean {
   return typeof v === "boolean" ? v : fallback;
+}
+
+function asStrArr(v: unknown, max = 50): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const item of v.slice(0, max)) {
+    if (typeof item === "string" && item.trim()) out.push(item.trim());
+    else if (typeof item === "number" && Number.isFinite(item)) out.push(String(item));
+  }
+  return out;
+}
+
+function asNumArr(v: unknown, max = 50): number[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .slice(0, max)
+    .map((n) => Number(n))
+    .filter((n) => Number.isFinite(n));
 }
 
 // --- Contracts Full Parity ---
@@ -83,7 +106,16 @@ export type ContractTermSuggestion = {
   suggested_expires_on: string | null;
   suggested_renewal_on: string | null;
   suggested_duration_months: number | null;
+  source_attachment_name: string | null;
   updated_at: string;
+};
+
+export type ContractPlaybookRule = {
+  id: string;
+  rule_name: string;
+  clause_type: string;
+  expected_position: string;
+  severity: string;
 };
 
 export type ContractPlaybookHit = {
@@ -101,6 +133,7 @@ export type ContractWorkspace = {
   clauses: ContractClause[];
   obligations: ContractObligationItem[];
   term_suggestions: ContractTermSuggestion[];
+  playbook_rules: ContractPlaybookRule[];
   playbook_hits: ContractPlaybookHit[];
 };
 
@@ -110,17 +143,31 @@ export type IpPortfolioItem = {
   docket_id: string;
   mark_name: string;
   application_number: string | null;
+  application_numbers: string[];
   filing_phase: string | null;
   docket_status: string | null;
   jurisdiction: string | null;
   office: string | null;
   proprietor_name: string | null;
+  proprietors: string[];
   client_name: string | null;
+  responsible_lawyer: string | null;
   nice_classes: number[];
   application_date: string | null;
   renewal_due_date: string | null;
-  deadline_state: string | null;
+  open_deadline_count: number;
+  unconfirmed_deadline_count: number;
+  overdue_deadline_count: number;
+  record_complete: boolean;
+  incomplete_reasons: string[];
   registry_sync_state: string | null;
+};
+
+export type IpPortfolioCounts = {
+  total: number;
+  overdue_records: number;
+  incomplete_records: number;
+  unconfirmed_deadline_records: number;
 };
 
 export type IpRenewalItem = {
@@ -129,22 +176,41 @@ export type IpRenewalItem = {
   title: string;
   primary_identifier: string | null;
   state: string;
+  calendar_phase: string;
   renewal_due_on: string | null;
   grace_deadline_on: string | null;
+  action_required_code: string;
   action_required: boolean;
+  days_until_renewal: number | null;
+  days_until_grace_end: number | null;
+  state_reconciliation_required: boolean;
 };
 
 export type IpDailyQueue = {
-  key: string;
+  membership_id: string;
   label: string;
-  count: number;
-  items: {
-    docket_id: string;
-    title: string;
-    due_on: string | null;
-    status: string | null;
-    detail: string | null;
-  }[];
+  active: boolean;
+  capacity_state: "available" | "unavailable";
+  // Null means stale source / unknown count. NEVER coerce to 0 (UJ-50-EXC-03).
+  assigned_count: number | null;
+  critical_count: number | null;
+  unacknowledged_count: number | null;
+};
+
+export type IpDailyEscalation = {
+  coverage_id: string;
+  docket_id: string;
+  reason: string;
+  critical: boolean;
+  escalate_to_membership_id: string | null;
+};
+
+export type IpDailyDocketState = {
+  generated_at: string | null;
+  stale_sources: string[];
+  counts_are_complete: boolean;
+  queues: IpDailyQueue[];
+  escalations: IpDailyEscalation[];
 };
 
 export type PatentFamilyItem = {
@@ -162,12 +228,23 @@ export type IpWatchHitItem = {
   id: string;
   version: number;
   disposition: string;
-  matched_mark: string;
+  disposition_reason: string | null;
+  candidate_mark: string;
+  compared_mark: string | null;
+  candidate_classes: number[];
+  compared_classes: number[];
   application_number: string | null;
   journal_number: string | null;
   published_on: string | null;
+  applicant_name: string | null;
   similarity_score: number | null;
+  similarity_reasons: string[];
   profile_name: string | null;
+  source_url: string | null;
+  source_status: "available" | "unavailable" | "stale";
+  stale_source_alert: boolean;
+  advisory_notice: string | null;
+  hit_date: string | null;
 };
 
 // --- Outside Counsel Hub ---
@@ -196,13 +273,38 @@ export type OutsideCounselSpendItem = {
   invoice_reference: string | null;
 };
 
-// --- Notification Preferences ---
+// --- Notification Preferences & Phone Verification ---
 
 export type NotificationPreferencesState = {
   digest_frequency: "immediate" | "daily" | "weekly" | "disabled";
   channels: Record<"in_app" | "email" | "sms" | "whatsapp", boolean>;
   provider_configured: Record<"in_app" | "email" | "sms" | "whatsapp", boolean>;
   event_categories: Record<string, boolean>;
+};
+
+export type PhoneChannel = "sms" | "whatsapp";
+
+export type PhoneChannelConsent = {
+  channel: PhoneChannel;
+  opted_in: boolean;
+  consent_at: string | null;
+  opted_out_at: string | null;
+  opt_out_source: string | null;
+  tenant_enabled: boolean;
+  provider_ready: boolean;
+  deliverable: boolean;
+  blocked_reason: string | null;
+};
+
+export type PhoneContactStatus = {
+  phone_masked: string | null;
+  verified: boolean;
+  verified_at: string | null;
+  verification_pending: boolean;
+  verification_channel: PhoneChannel | null;
+  verification_expires_at: string | null;
+  consent_text_version: string;
+  channels: Record<PhoneChannel, PhoneChannelConsent>;
 };
 
 function decodeContractSummary(raw: unknown): ContractSummary {
@@ -225,6 +327,67 @@ function decodeContractSummary(raw: unknown): ContractSummary {
     linked_matter_id: optStr(r.linked_matter_id),
     updated_at: optStr(r.updated_at) ?? "",
   };
+}
+
+function decodePlaybookHit(item: unknown): ContractPlaybookHit {
+  const o = asObj(item, "playbook hit");
+  return {
+    rule_id: optStr(o.rule_id) ?? "",
+    rule_name: optStr(o.rule_name) ?? "Playbook rule",
+    clause_type: optStr(o.clause_type) ?? "general",
+    severity: optStr(o.severity) ?? "medium",
+    status: optStr(o.status) ?? "flagged",
+    detail: optStr(o.detail) ?? optStr(o.summary),
+    expected_position: optStr(o.expected_position),
+  };
+}
+
+function decodePhoneChannelConsent(raw: unknown, channel: PhoneChannel): PhoneChannelConsent {
+  const o = optObj(raw) ?? {};
+  return {
+    channel,
+    opted_in: asBool(o.opted_in, false),
+    consent_at: optStr(o.consent_at),
+    opted_out_at: optStr(o.opted_out_at),
+    opt_out_source: optStr(o.opt_out_source),
+    tenant_enabled: asBool(o.tenant_enabled, false),
+    provider_ready: asBool(o.provider_ready, false),
+    deliverable: asBool(o.deliverable, false),
+    blocked_reason: optStr(o.blocked_reason),
+  };
+}
+
+function decodePhoneContact(raw: unknown): PhoneContactStatus {
+  const r = asObj(raw, "phone contact");
+  const channels = optObj(r.channels) ?? {};
+  const vc = optStr(r.verification_channel);
+  return {
+    phone_masked: optStr(r.phone_masked),
+    verified: asBool(r.verified, false),
+    verified_at: optStr(r.verified_at),
+    verification_pending: asBool(r.verification_pending, false),
+    verification_channel: vc === "sms" || vc === "whatsapp" ? vc : null,
+    verification_expires_at: optStr(r.verification_expires_at),
+    consent_text_version: optStr(r.consent_text_version) ?? "v1",
+    channels: {
+      sms: decodePhoneChannelConsent(channels.sms, "sms"),
+      whatsapp: decodePhoneChannelConsent(channels.whatsapp, "whatsapp"),
+    },
+  };
+}
+
+function extractMarkText(obj: Record<string, unknown> | null): string | null {
+  if (!obj) return null;
+  return (
+    optStr(obj.word_mark) ??
+    optStr(obj.mark_text) ??
+    optStr(obj.mark_name) ??
+    optStr(obj.mark) ??
+    optStr(obj.title) ??
+    optStr(obj.label) ??
+    optStr(obj.name) ??
+    null
+  );
 }
 
 export function createContractsIpOpsRepository(request: AuthorizedRequest) {
@@ -298,26 +461,26 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
           const o = asObj(item, "term suggestion");
           return {
             id: reqStr(o.id, "term suggestion id"),
-            status: optStr(o.status) ?? "pending",
+            status: optStr(o.status) ?? "suggested",
             suggested_effective_on: optStr(o.suggested_effective_on),
             suggested_expires_on: optStr(o.suggested_expires_on),
             suggested_renewal_on: optStr(o.suggested_renewal_on),
             suggested_duration_months: optNum(o.suggested_duration_months),
+            source_attachment_name: optStr(o.source_attachment_name),
             updated_at: optStr(o.updated_at) ?? "",
           };
         }),
-        playbook_hits: asArr(raw.playbook_hits, (item) => {
-          const o = asObj(item, "playbook hit");
+        playbook_rules: asArr(raw.playbook_rules, (item) => {
+          const o = asObj(item, "playbook rule");
           return {
-            rule_id: optStr(o.rule_id) ?? "",
+            id: reqStr(o.id, "rule id"),
             rule_name: optStr(o.rule_name) ?? "Playbook rule",
             clause_type: optStr(o.clause_type) ?? "general",
+            expected_position: optStr(o.expected_position) ?? "",
             severity: optStr(o.severity) ?? "medium",
-            status: optStr(o.status) ?? "flagged",
-            detail: optStr(o.detail),
-            expected_position: optStr(o.expected_position),
           };
         }),
+        playbook_hits: asArr(raw.playbook_hits, decodePlaybookHit),
       };
     },
 
@@ -388,14 +551,34 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       );
     },
 
-    async compareContractPlaybook(contractId: string) {
-      return asObj(
+    async installDefaultPlaybook(contractId: string): Promise<{ installed: number }> {
+      const raw = asObj(
+        await request<unknown>(
+          `/api/ai/contracts/${encodeURIComponent(contractId)}/playbook/install-default`,
+          jsonInit("POST", {}),
+        ),
+        "install default playbook",
+      );
+      return { installed: optNum(raw.installed) ?? 0 };
+    },
+
+    async compareContractPlaybook(contractId: string): Promise<{
+      findings: ContractPlaybookHit[];
+      provider: string | null;
+      model: string | null;
+    }> {
+      const raw = asObj(
         await request<unknown>(
           `/api/ai/contracts/${encodeURIComponent(contractId)}/playbook/compare`,
           jsonInit("POST", {}),
         ),
         "playbook compare",
       );
+      return {
+        findings: asArr(raw.findings, decodePlaybookHit),
+        provider: optStr(raw.provider),
+        model: optStr(raw.model),
+      };
     },
 
     // --- IP Operations Suite ---
@@ -411,37 +594,67 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       query?: string,
       cursor?: string | null,
       signal?: AbortSignal,
-    ): Promise<{ rows: IpPortfolioItem[]; next_cursor: string | null; total: number | null }> {
+    ): Promise<{
+      rows: IpPortfolioItem[];
+      next_cursor: string | null;
+      total: number | null;
+      counts: IpPortfolioCounts | null;
+    }> {
       const params = new URLSearchParams({ limit: "30", include_total: "true" });
       if (query?.trim()) params.set("query", query.trim());
       if (cursor) params.set("cursor", cursor);
       const raw = asObj(await get(`/api/ip/portfolio?${params}`, signal), "ip portfolio");
-      const counts =
-        raw.counts && typeof raw.counts === "object"
-          ? (raw.counts as Record<string, unknown>)
-          : null;
+      const countsObj = optObj(raw.counts);
       return {
         rows: asArr(raw.rows, (item) => {
           const o = asObj(item, "portfolio row");
+          const proprietors = asStrArr(o.proprietors);
+          const appNumbers = asStrArr(o.application_numbers);
           return {
             docket_id: reqStr(o.docket_id ?? o.id, "docket id"),
-            mark_name: optStr(o.mark_name) ?? optStr(o.title) ?? "Trademark docket",
-            application_number: optStr(o.application_number) ?? optStr(o.primary_identifier),
+            mark_name:
+              optStr(o.docket_title) ??
+              optStr(o.asset_title) ??
+              optStr(o.mark_name) ??
+              optStr(o.title) ??
+              "Trademark docket",
+            application_number:
+              optStr(o.primary_identifier) ??
+              appNumbers[0] ??
+              optStr(o.application_number),
+            application_numbers: appNumbers,
             filing_phase: optStr(o.filing_phase),
             docket_status: optStr(o.docket_status) ?? optStr(o.status),
-            jurisdiction: optStr(o.jurisdiction),
+            jurisdiction: optStr(o.jurisdiction) ?? optStr(o.asset_jurisdiction),
             office: optStr(o.office),
-            proprietor_name: optStr(o.proprietor_name),
+            proprietor_name: proprietors[0] ?? optStr(o.proprietor_name),
+            proprietors,
             client_name: optStr(o.client_name),
-            nice_classes: asArr(o.nice_classes, (n) => Number(n)).filter((n) => Number.isFinite(n)),
-            application_date: optStr(o.application_date),
-            renewal_due_date: optStr(o.renewal_due_date),
-            deadline_state: optStr(o.deadline_state),
+            responsible_lawyer: optStr(o.responsible_lawyer),
+            nice_classes: asNumArr(o.nice_classes),
+            application_date:
+              optStr(o.source_application_on) ?? optStr(o.application_date),
+            renewal_due_date:
+              optStr(o.source_renewal_due_on) ?? optStr(o.renewal_due_date),
+            open_deadline_count: optNum(o.open_deadline_count) ?? 0,
+            unconfirmed_deadline_count: optNum(o.unconfirmed_deadline_count) ?? 0,
+            overdue_deadline_count: optNum(o.overdue_deadline_count) ?? 0,
+            record_complete: asBool(o.record_complete, true),
+            incomplete_reasons: asStrArr(o.incomplete_reasons),
             registry_sync_state: optStr(o.registry_sync_state),
           };
         }),
         next_cursor: optStr(raw.next_cursor),
-        total: counts ? optNum(counts.total) : null,
+        total: countsObj ? optNum(countsObj.total) : null,
+        counts: countsObj
+          ? {
+              total: optNum(countsObj.total) ?? 0,
+              overdue_records: optNum(countsObj.overdue_records) ?? 0,
+              incomplete_records: optNum(countsObj.incomplete_records) ?? 0,
+              unconfirmed_deadline_records:
+                optNum(countsObj.unconfirmed_deadline_records) ?? 0,
+            }
+          : null,
       };
     },
 
@@ -450,67 +663,124 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       counts: { total: number; overdue: number; action_required: number; due: number };
     }> {
       const raw = asObj(await get("/api/ip/renewals/portfolio", signal), "ip renewals");
-      const c = asObj(raw.counts ?? {}, "renewal counts");
+      const c = optObj(raw.counts) ?? {};
+      const items = asArr(raw.items, (item) => {
+        const o = asObj(item, "renewal item");
+        const term = optObj(o.term);
+        const renewalDeadline = optObj(o.renewal_deadline);
+        const graceDeadline = optObj(o.grace_deadline);
+        const actionCode =
+          typeof o.action_required === "string"
+            ? o.action_required
+            : o.action_required === true
+              ? "action_required"
+              : "none";
+        return {
+          id:
+            optStr(term?.id) ??
+            optStr(o.id) ??
+            optStr(o.term_id) ??
+            optStr(o.docket_id) ??
+            "",
+          docket_id: optStr(o.docket_id) ?? optStr(term?.docket_id) ?? "",
+          title:
+            optStr(o.docket_title) ??
+            optStr(o.title) ??
+            optStr(o.mark_name) ??
+            "Trademark renewal",
+          primary_identifier:
+            optStr(o.primary_identifier) ?? optStr(o.application_number),
+          state:
+            optStr(o.reporting_state) ??
+            optStr(term?.state) ??
+            optStr(o.state) ??
+            optStr(o.status) ??
+            "due",
+          calendar_phase: optStr(o.calendar_phase) ?? "due",
+          renewal_due_on:
+            optStr(renewalDeadline?.result_on) ??
+            optStr(o.renewal_due_on) ??
+            optStr(o.renewal_due_date),
+          grace_deadline_on:
+            optStr(graceDeadline?.result_on) ?? optStr(o.grace_deadline_on),
+          action_required_code: actionCode,
+          action_required: actionCode !== "none",
+          days_until_renewal: optNum(o.days_until_renewal),
+          days_until_grace_end: optNum(o.days_until_grace_end),
+          state_reconciliation_required: asBool(
+            o.state_reconciliation_required,
+            false,
+          ),
+        };
+      });
+      const dueCount =
+        optNum(c.due) ??
+        (optNum(c.due_for_renewal) ?? 0) +
+          (optNum(c.grace_period) ?? 0) +
+          (optNum(c.instruction_pending) ?? 0);
       return {
-        items: asArr(raw.items, (item) => {
-          const o = asObj(item, "renewal item");
-          return {
-            id: optStr(o.id) ?? optStr(o.term_id) ?? optStr(o.docket_id) ?? "",
-            docket_id: optStr(o.docket_id) ?? "",
-            title: optStr(o.title) ?? optStr(o.mark_name) ?? "Trademark renewal",
-            primary_identifier: optStr(o.primary_identifier) ?? optStr(o.application_number),
-            state: optStr(o.state) ?? optStr(o.status) ?? "due",
-            renewal_due_on: optStr(o.renewal_due_on) ?? optStr(o.renewal_due_date),
-            grace_deadline_on: optStr(o.grace_deadline_on),
-            action_required: asBool(o.action_required, false),
-          };
-        }),
+        items,
         counts: {
-          total: optNum(c.total) ?? 0,
+          total: optNum(c.total) ?? items.length,
           overdue: optNum(c.overdue) ?? 0,
           action_required: optNum(c.action_required) ?? 0,
-          due: optNum(c.due) ?? 0,
+          due: dueCount,
         },
       };
     },
 
-    async ipDailyDocket(signal?: AbortSignal): Promise<IpDailyQueue[]> {
+    async ipDailyDocket(signal?: AbortSignal): Promise<IpDailyDocketState> {
       const raw = asObj(await get("/api/ip/daily-docket", signal), "daily docket");
-      return asArr(raw.queues, (q) => {
-        const qo = asObj(q, "queue");
-        return {
-          key: optStr(qo.key) ?? optStr(qo.queue_key) ?? optStr(qo.label) ?? "queue",
-          label: optStr(qo.label) ?? optStr(qo.title) ?? "Deadline queue",
-          count: optNum(qo.count) ?? (Array.isArray(qo.items) ? qo.items.length : 0),
-          items: asArr(qo.items, (item) => {
-            const io = asObj(item, "queue item");
-            return {
-              docket_id: optStr(io.docket_id) ?? "",
-              title: optStr(io.title) ?? optStr(io.docket_title) ?? "IP deadline",
-              due_on: optStr(io.due_on) ?? optStr(io.deadline_on),
-              status: optStr(io.status) ?? optStr(io.state),
-              detail: optStr(io.detail) ?? optStr(io.reason),
-            };
-          }),
-        };
-      });
+      return {
+        generated_at: optStr(raw.generated_at),
+        stale_sources: asStrArr(raw.stale_sources),
+        counts_are_complete: asBool(raw.counts_are_complete, true),
+        queues: asArr(raw.queues, (q) => {
+          const qo = asObj(q, "queue");
+          const cap = optStr(qo.capacity_state);
+          return {
+            membership_id:
+              optStr(qo.membership_id) ?? optStr(qo.key) ?? optStr(qo.label) ?? "queue",
+            label: optStr(qo.label) ?? optStr(qo.title) ?? "Unassigned queue",
+            active: asBool(qo.active, true),
+            capacity_state: cap === "unavailable" ? "unavailable" : "available",
+            // Preserve null strictly — unknown count must NEVER become 0 (UJ-50-EXC-03).
+            assigned_count: optNum(qo.assigned_count),
+            critical_count: optNum(qo.critical_count),
+            unacknowledged_count: optNum(qo.unacknowledged_count),
+          };
+        }),
+        escalations: asArr(raw.escalations, (e) => {
+          const eo = asObj(e, "escalation");
+          return {
+            coverage_id: optStr(eo.coverage_id) ?? optStr(eo.docket_id) ?? "",
+            docket_id: optStr(eo.docket_id) ?? "",
+            reason: optStr(eo.reason) ?? "unowned",
+            critical: asBool(eo.critical, false),
+            escalate_to_membership_id: optStr(eo.escalate_to_membership_id),
+          };
+        }),
+      };
     },
 
     async ipPatentFamilies(
       q?: string,
+      statusScope: "active" | "terminal" | "all" = "active",
+      cursor?: string | null,
       signal?: AbortSignal,
     ): Promise<{ families: PatentFamilyItem[]; next_cursor: string | null }> {
-      const params = new URLSearchParams({ limit: "30", status_scope: "active" });
+      const params = new URLSearchParams({ limit: "30", status_scope: statusScope });
       if (q?.trim()) params.set("q", q.trim());
+      if (cursor) params.set("cursor", cursor);
       const raw = asObj(await get(`/api/ip/patents/families?${params}`, signal), "patent families");
       return {
         families: asArr(raw.families, (item) => {
           const o = asObj(item, "patent family");
-          const facts = asObj(o.facts ?? {}, "patent facts");
+          const facts = optObj(o.facts) ?? {};
           return {
             id: reqStr(o.id, "family id"),
             docket_id: optStr(o.docket_id) ?? "",
-            title: optStr(facts.title) ?? "Patent family",
+            title: optStr(facts.title) ?? optStr(o.title) ?? "Patent family",
             lifecycle_status: optStr(o.lifecycle_status) ?? "active",
             disclosure_date: optStr(facts.disclosure_date),
             disclosure_narrative: optStr(facts.disclosure_narrative),
@@ -522,27 +792,130 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       };
     },
 
-    async ipWatchWorkspace(signal?: AbortSignal): Promise<{
+    async ipWatchWorkspace(
+      hitsCursor?: string | null,
+      signal?: AbortSignal,
+    ): Promise<{
       profile_total: number;
       hit_total: number;
+      next_hits_cursor: string | null;
       hits: IpWatchHitItem[];
     }> {
-      const raw = asObj(await get("/api/ip/watch?limit=50&include_total=true", signal), "ip watch");
+      const params = new URLSearchParams({ limit: "30", include_total: "true" });
+      if (hitsCursor) params.set("hits_cursor", hitsCursor);
+      const raw = asObj(await get(`/api/ip/watch?${params}`, signal), "ip watch");
+
+      // Index profiles & publications so hits display real mark, journal, app#, and profile names.
+      const profileById = new Map<string, Record<string, unknown>>();
+      for (const entry of [
+        ...(Array.isArray(raw.profiles) ? raw.profiles : []),
+        ...(Array.isArray(raw.hit_profiles) ? raw.hit_profiles : []),
+      ]) {
+        const po = optObj(entry);
+        const pid = po ? optStr(po.id) : null;
+        if (po && pid) profileById.set(pid, po);
+      }
+      const pubById = new Map<string, Record<string, unknown>>();
+      if (Array.isArray(raw.publications)) {
+        for (const entry of raw.publications) {
+          const pub = optObj(entry);
+          const id = pub ? optStr(pub.id) : null;
+          if (pub && id) pubById.set(id, pub);
+        }
+      }
+
       return {
-        profile_total: optNum(raw.profile_total) ?? 0,
-        hit_total: optNum(raw.hit_total) ?? 0,
+        profile_total: optNum(raw.profile_total) ?? profileById.size,
+        hit_total: optNum(raw.hit_total) ?? (Array.isArray(raw.hits) ? raw.hits.length : 0),
+        next_hits_cursor: optStr(raw.next_hits_cursor),
         hits: asArr(raw.hits, (item) => {
           const o = asObj(item, "watch hit");
+          const candidateJson = optObj(o.candidate_mark_json);
+          const comparedJson = optObj(o.compared_mark_json);
+          const classesJson = optObj(o.classes_goods_json);
+          const simJson = optObj(o.similarity_evidence_json);
+          const snapshotJson = optObj(o.source_snapshot_json);
+          const pub = optStr(o.publication_id)
+            ? (pubById.get(o.publication_id as string) ?? null)
+            : null;
+          const profile = optStr(o.profile_id)
+            ? (profileById.get(o.profile_id as string) ?? null)
+            : null;
+
+          const candidateMark =
+            extractMarkText(candidateJson) ??
+            extractMarkText(pub) ??
+            optStr(o.matched_mark) ??
+            optStr(o.mark_text) ??
+            "Published journal mark";
+          const comparedMark =
+            extractMarkText(comparedJson) ??
+            (profile ? extractMarkText(profile) : null);
+
+          const simScore =
+            optNum(simJson?.score) ??
+            optNum(simJson?.overall_score) ??
+            optNum(simJson?.similarity_score) ??
+            optNum(o.similarity_score);
+          const simReasons = [
+            ...asStrArr(simJson?.reasons),
+            ...asStrArr(simJson?.matched_factors),
+            ...asStrArr(simJson?.signals),
+          ];
+          const srcStatus = optStr(o.source_status);
+
           return {
             id: reqStr(o.id, "hit id"),
             version: optNum(o.version) ?? 1,
             disposition: optStr(o.disposition) ?? "new",
-            matched_mark: optStr(o.matched_mark) ?? optStr(o.mark_text) ?? optStr(o.publication_mark) ?? "Journal match",
-            application_number: optStr(o.application_number),
-            journal_number: optStr(o.journal_number),
-            published_on: optStr(o.published_on),
-            similarity_score: optNum(o.similarity_score),
-            profile_name: optStr(o.profile_name),
+            disposition_reason: optStr(o.disposition_reason),
+            candidate_mark: candidateMark,
+            compared_mark: comparedMark,
+            candidate_classes: asNumArr(
+              classesJson?.candidate_classes ??
+                candidateJson?.nice_classes ??
+                candidateJson?.classes ??
+                pub?.nice_classes,
+            ),
+            compared_classes: asNumArr(
+              classesJson?.compared_classes ??
+                comparedJson?.nice_classes ??
+                comparedJson?.classes ??
+                profile?.nice_classes,
+            ),
+            application_number:
+              optStr(candidateJson?.application_number) ??
+              optStr(pub?.application_number) ??
+              optStr(snapshotJson?.application_number) ??
+              optStr(o.application_number),
+            journal_number:
+              optStr(pub?.journal_number) ??
+              optStr(snapshotJson?.journal_number) ??
+              optStr(o.journal_number),
+            published_on:
+              optStr(pub?.published_on) ??
+              optStr(pub?.publication_date) ??
+              optStr(snapshotJson?.published_on) ??
+              optStr(o.published_on) ??
+              optStr(o.hit_date),
+            applicant_name:
+              optStr(candidateJson?.applicant_name) ??
+              optStr(pub?.applicant_name) ??
+              optStr(pub?.proprietor_name),
+            similarity_score: simScore,
+            similarity_reasons: simReasons,
+            profile_name:
+              optStr(profile?.name) ??
+              optStr(profile?.mark_text) ??
+              optStr(o.profile_name),
+            source_url: optStr(o.source_url) ?? optStr(pub?.source_url),
+            source_status:
+              srcStatus === "unavailable" || srcStatus === "stale"
+                ? srcStatus
+                : "available",
+            stale_source_alert: asBool(o.stale_source_alert, false),
+            advisory_notice: optStr(o.advisory_notice),
+            hit_date: optStr(o.hit_date),
           };
         }),
       };
@@ -552,7 +925,13 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       hitId: string,
       payload: {
         expected_version: number;
-        disposition: "reviewing" | "relevant" | "not_relevant" | "monitor" | "closed";
+        disposition:
+          | "reviewing"
+          | "relevant"
+          | "not_relevant"
+          | "monitor"
+          | "client_instruction"
+          | "closed";
         reason: string;
         source_confirmed: boolean;
       },
@@ -583,8 +962,8 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
             primary_contact_phone: optStr(o.primary_contact_phone),
             firm_city: optStr(o.firm_city),
             panel_status: optStr(o.panel_status) ?? "active",
-            practice_areas: asArr(o.practice_areas, (x) => String(x)),
-            jurisdictions: asArr(o.jurisdictions, (x) => String(x)),
+            practice_areas: asStrArr(o.practice_areas),
+            jurisdictions: asStrArr(o.jurisdictions),
           };
         }),
         spend_records: asArr(raw.spend_records, (item) => {
@@ -632,7 +1011,7 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       );
     },
 
-    // --- Notification Preferences ---
+    // --- Notification Preferences & Phone Channels ---
     async getNotificationPreferences(signal?: AbortSignal): Promise<NotificationPreferencesState> {
       const raw = asObj(await get("/api/notification-preferences", signal), "notification preferences");
       const user = asObj(raw.user ?? {}, "user preferences");
@@ -642,7 +1021,8 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       const channelEnabled = (key: string) => {
         const entry = ch[key];
         if (typeof entry === "boolean") return entry;
-        if (entry && typeof entry === "object") return asBool((entry as Record<string, unknown>).enabled, false);
+        if (entry && typeof entry === "object")
+          return asBool((entry as Record<string, unknown>).enabled, false);
         return false;
       };
       const categories: Record<string, boolean> = {};
@@ -671,11 +1051,32 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
 
     async updateNotificationPreferences(payload: {
       digest_frequency?: NotificationPreferencesState["digest_frequency"];
-      channels?: Partial<Record<"in_app" | "email" | "sms" | "whatsapp", boolean>>;
+      channels?: Partial<Record<"in_app" | "email", boolean>>;
       event_categories?: Record<string, boolean>;
     }) {
+      // SMS and WhatsApp consent must go through /api/notification-preferences/phone/consent,
+      // never through PATCH /api/notification-preferences (which returns 422 on sms/whatsapp).
+      const safePayload: Record<string, unknown> = {};
+      if (payload.digest_frequency !== undefined) {
+        safePayload.digest_frequency = payload.digest_frequency;
+      }
+      if (payload.channels !== undefined) {
+        const cleanChannels: Record<string, boolean> = {};
+        if (typeof payload.channels.in_app === "boolean") {
+          cleanChannels.in_app = payload.channels.in_app;
+        }
+        if (typeof payload.channels.email === "boolean") {
+          cleanChannels.email = payload.channels.email;
+        }
+        if (Object.keys(cleanChannels).length > 0) {
+          safePayload.channels = cleanChannels;
+        }
+      }
+      if (payload.event_categories !== undefined) {
+        safePayload.event_categories = payload.event_categories;
+      }
       return asObj(
-        await request<unknown>("/api/notification-preferences", jsonInit("PATCH", payload)),
+        await request<unknown>("/api/notification-preferences", jsonInit("PATCH", safePayload)),
         "updated preferences",
       );
     },
@@ -684,6 +1085,56 @@ export function createContractsIpOpsRepository(request: AuthorizedRequest) {
       return asObj(
         await request<unknown>("/api/notification-preferences/test", jsonInit("POST", {})),
         "test notification",
+      );
+    },
+
+    async getPhoneContact(signal?: AbortSignal): Promise<PhoneContactStatus> {
+      return decodePhoneContact(await get("/api/notification-preferences/phone", signal));
+    },
+
+    async startPhoneVerification(
+      phoneNumber: string,
+      channel: PhoneChannel,
+    ): Promise<PhoneContactStatus> {
+      return decodePhoneContact(
+        await request<unknown>(
+          "/api/notification-preferences/phone/verification",
+          jsonInit("POST", { phone_number: phoneNumber, channel }),
+        ),
+      );
+    },
+
+    async confirmPhoneVerification(code: string): Promise<PhoneContactStatus> {
+      return decodePhoneContact(
+        await request<unknown>(
+          "/api/notification-preferences/phone/verification/confirm",
+          jsonInit("POST", { code }),
+        ),
+      );
+    },
+
+    async setPhoneConsent(input: {
+      channel: PhoneChannel;
+      optedIn: boolean;
+      consentTextVersion?: string;
+    }): Promise<PhoneContactStatus> {
+      return decodePhoneContact(
+        await request<unknown>(
+          "/api/notification-preferences/phone/consent",
+          jsonInit("POST", {
+            channel: input.channel,
+            opted_in: input.optedIn,
+            consent_text_version: input.optedIn ? input.consentTextVersion : undefined,
+          }),
+        ),
+      );
+    },
+
+    async removePhoneContact(): Promise<PhoneContactStatus> {
+      return decodePhoneContact(
+        await request<unknown>("/api/notification-preferences/phone", {
+          method: "DELETE",
+        }),
       );
     },
   };

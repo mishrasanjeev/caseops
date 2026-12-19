@@ -1,5 +1,7 @@
-import React from "react";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -11,11 +13,190 @@ import {
   View,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { colors, fonts, styles, target } from "./theme";
+import {
+  cardShadow,
+  colors,
+  floatingShadow,
+  fonts,
+  radii,
+  styles,
+  target,
+} from "./theme";
 
 export type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
-// Plain-language enum formatting per .impeccable.md rule R2 (no raw snake_case).
+// Crisp 1.75px stroke icon bridge: maps legacy Ionicons identifiers to refined
+// Feather / MaterialCommunityIcons glyphs, eliminating forbidden sparkles,
+// carpentry hammer, and media-rewind icons while remaining Node-test-safe.
+type MappedGlyph =
+  | { family: "feather"; name: string }
+  | { family: "mci"; name: string };
+
+const ICON_MAP: Partial<Record<string, MappedGlyph>> = {
+  "sparkles-outline": { family: "feather", name: "book-open" },
+  sparkles: { family: "feather", name: "book-open" },
+  "hammer-outline": { family: "mci", name: "gavel" },
+  hammer: { family: "mci", name: "gavel" },
+  "play-back-outline": { family: "feather", name: "chevrons-left" },
+  "play-forward-outline": { family: "feather", name: "chevrons-right" },
+  "chevron-back": { family: "feather", name: "chevron-left" },
+  "chevron-forward": { family: "feather", name: "chevron-right" },
+  "chevron-down": { family: "feather", name: "chevron-down" },
+  "search-outline": { family: "feather", name: "search" },
+  search: { family: "feather", name: "search" },
+  "notifications-outline": { family: "feather", name: "bell" },
+  notifications: { family: "feather", name: "bell" },
+  "person-circle-outline": { family: "feather", name: "user" },
+  "person-outline": { family: "feather", name: "user" },
+  "people-outline": { family: "feather", name: "users" },
+  "briefcase-outline": { family: "feather", name: "briefcase" },
+  briefcase: { family: "feather", name: "briefcase" },
+  "calendar-outline": { family: "feather", name: "calendar" },
+  calendar: { family: "feather", name: "calendar" },
+  "checkbox-outline": { family: "feather", name: "check-square" },
+  checkbox: { family: "feather", name: "check-square" },
+  "grid-outline": { family: "feather", name: "grid" },
+  grid: { family: "feather", name: "grid" },
+  "home-outline": { family: "feather", name: "home" },
+  home: { family: "feather", name: "home" },
+  "today-outline": { family: "feather", name: "sun" },
+  today: { family: "feather", name: "sun" },
+  "add-outline": { family: "feather", name: "plus" },
+  add: { family: "feather", name: "plus" },
+  "close-outline": { family: "feather", name: "x" },
+  close: { family: "feather", name: "x" },
+  "close-circle": { family: "feather", name: "x-circle" },
+  "document-text-outline": { family: "feather", name: "file-text" },
+  "document-outline": { family: "feather", name: "file" },
+  "documents-outline": { family: "feather", name: "layers" },
+  "folder-outline": { family: "feather", name: "folder" },
+  "folder-open-outline": { family: "feather", name: "folder" },
+  "book-outline": { family: "feather", name: "book-open" },
+  "library-outline": { family: "mci", name: "scale-balance" },
+  "business-outline": { family: "mci", name: "bank-outline" },
+  "shield-checkmark-outline": { family: "feather", name: "shield" },
+  "shield-outline": { family: "feather", name: "shield" },
+  "mail-outline": { family: "feather", name: "mail" },
+  "chatbubbles-outline": { family: "feather", name: "message-square" },
+  "chatbubble-ellipses-outline": { family: "feather", name: "message-square" },
+  "send-outline": { family: "feather", name: "send" },
+  send: { family: "feather", name: "send" },
+  "time-outline": { family: "feather", name: "clock" },
+  "timer-outline": { family: "feather", name: "clock" },
+  "receipt-outline": { family: "feather", name: "file-text" },
+  "cash-outline": { family: "feather", name: "credit-card" },
+  "card-outline": { family: "feather", name: "credit-card" },
+  "create-outline": { family: "feather", name: "edit-3" },
+  "refresh-outline": { family: "feather", name: "refresh-cw" },
+  "checkmark-circle-outline": { family: "feather", name: "check-circle" },
+  "checkmark-outline": { family: "feather", name: "check" },
+  "alert-circle-outline": { family: "feather", name: "alert-circle" },
+  "warning-outline": { family: "feather", name: "alert-triangle" },
+  "information-circle-outline": { family: "feather", name: "info" },
+  "list-outline": { family: "feather", name: "list" },
+  "eye-outline": { family: "feather", name: "eye" },
+  "lock-closed-outline": { family: "feather", name: "lock" },
+  "log-out-outline": { family: "feather", name: "log-out" },
+  "trash-outline": { family: "feather", name: "trash-2" },
+  "archive-outline": { family: "feather", name: "archive" },
+  "open-outline": { family: "feather", name: "external-link" },
+  "share-outline": { family: "feather", name: "share" },
+  "bookmark-outline": { family: "feather", name: "bookmark" },
+  bookmark: { family: "feather", name: "bookmark" },
+  "camera-outline": { family: "feather", name: "camera" },
+  "cloud-upload-outline": { family: "feather", name: "upload" },
+  "filter-outline": { family: "feather", name: "sliders" },
+  "ellipsis-vertical": { family: "feather", name: "more-vertical" },
+  "settings-outline": { family: "feather", name: "settings" },
+  "git-branch-outline": { family: "feather", name: "git-branch" },
+  "ribbon-outline": { family: "feather", name: "award" },
+  "pulse-outline": { family: "feather", name: "activity" },
+  "bulb-outline": { family: "feather", name: "compass" },
+  "hourglass-outline": { family: "feather", name: "clock" },
+  "scale-outline": { family: "mci", name: "scale-balance" },
+  "clipboard-outline": { family: "feather", name: "clipboard" },
+  "newspaper-outline": { family: "feather", name: "file-text" },
+};
+
+let cachedFeather: React.ComponentType<any> | null | undefined;
+let cachedMci: React.ComponentType<any> | null | undefined;
+
+function getFeather(): React.ComponentType<any> | null {
+  if (cachedFeather !== undefined) return cachedFeather;
+  try {
+    const mod = require("@expo/vector-icons/Feather");
+    cachedFeather = mod?.default ?? mod ?? null;
+  } catch {
+    cachedFeather = null;
+  }
+  return cachedFeather ?? null;
+}
+
+function getMci(): React.ComponentType<any> | null {
+  if (cachedMci !== undefined) return cachedMci;
+  try {
+    const mod = require("@expo/vector-icons/MaterialCommunityIcons");
+    cachedMci = mod?.default ?? mod ?? null;
+  } catch {
+    cachedMci = null;
+  }
+  return cachedMci ?? null;
+}
+
+export function ChamberIcon({
+  name,
+  size = 18,
+  color = colors.ink,
+  style,
+}: {
+  name: IconName;
+  size?: number;
+  color?: string;
+  style?: object;
+}) {
+  const mapped = ICON_MAP[name];
+  if (mapped?.family === "feather") {
+    const Feather = getFeather();
+    if (Feather) {
+      return (
+        <Feather
+          name={mapped.name}
+          size={size}
+          color={color}
+          style={style}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+      );
+    }
+  } else if (mapped?.family === "mci") {
+    const Mci = getMci();
+    if (Mci) {
+      return (
+        <Mci
+          name={mapped.name}
+          size={size}
+          color={color}
+          style={style}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+      );
+    }
+  }
+  return (
+    <Ionicons
+      name={name}
+      size={size}
+      color={color}
+      style={style}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    />
+  );
+}
+
+// Plain-language enum formatting (never expose raw snake_case or broken acronym casing).
 const STATUS_LABELS: Record<string, string> = {
   active: "Active",
   intake: "Intake",
@@ -54,17 +235,29 @@ const STATUS_LABELS: Record<string, string> = {
   negotiation: "Negotiation",
   executed: "Executed",
   proposed: "Proposed",
+  suggested: "Suggested",
   accepted: "Accepted",
   deferred: "Deferred",
   edited: "Edited",
   new: "New",
   triaging: "Triaging",
   overdue: "Overdue",
+  due: "Due",
   due_today: "Due today",
   upcoming: "Upcoming",
+  grace: "Grace period",
+  instructed: "Instructed",
+  filing_in_progress: "Filing in progress",
   missing: "Missing",
   not_required: "Not required",
   verified: "Verified",
+  verified_official: "Verified (Official)",
+  verified_licensed: "Verified (Licensed)",
+  unverified: "Unverified",
+  quarantined: "Quarantined",
+  retired: "Retired",
+  enacted: "In force",
+  repealed: "Repealed",
   submitted: "Submitted",
   requested: "Requested",
   required: "Required",
@@ -72,6 +265,8 @@ const STATUS_LABELS: Record<string, string> = {
   unread: "Unread",
   read: "Read",
   dismissed: "Dismissed",
+  responded: "Responded",
+  replied: "Responded",
   low: "Low",
   medium: "Medium",
   high: "High",
@@ -102,6 +297,7 @@ const STATUS_LABELS: Record<string, string> = {
   not_relevant: "Not relevant",
   monitor: "Monitor",
   reviewing: "Reviewing",
+  enforcement_opened: "Enforcement opened",
   hearing: "Hearing",
   task: "Task",
   task_date: "Task",
@@ -111,6 +307,39 @@ const STATUS_LABELS: Record<string, string> = {
   client_instruction: "Client instruction",
   reminder: "Reminder",
   deadline: "Deadline",
+  in_app: "In-App",
+  email: "Email",
+  sms: "SMS",
+  whatsapp: "WhatsApp",
+  disabled: "Paused",
+  immediate: "Immediate",
+  daily: "Daily",
+  weekly: "Weekly",
+  owner: "Owner",
+  admin: "Administrator",
+  firm_admin: "Firm administrator",
+  partner: "Partner",
+  senior_associate: "Senior associate",
+  associate: "Associate",
+  paralegal: "Paralegal",
+  member: "Member",
+  viewer: "Read-only viewer",
+  general_counsel: "General counsel",
+  legal_ops: "Legal operations",
+  manual: "Manual entry",
+  court_sync: "Court sync",
+  cause_list: "Cause list",
+  order: "Court order",
+  not_checked: "Not checked",
+  mixed: "Mixed signals",
+  red: "Overruled / Adverse",
+  orange: "Questioned",
+  yellow: "Distinguished / Caution",
+  green: "Followed / Affirmed",
+  blue_a: "Cited with analysis",
+  blue_i: "Cited in passing",
+  grey: "Not checked",
+  light_blue: "Procedural reference",
 };
 
 export function formatEnumLabel(value: string | null | undefined): string {
@@ -133,11 +362,17 @@ const SUCCESS_STATES = new Set([
   "completed",
   "executed",
   "verified",
+  "verified_official",
+  "verified_licensed",
+  "enacted",
   "accepted",
   "matched",
   "answered",
   "preferred",
   "clear",
+  "responded",
+  "replied",
+  "green",
 ]);
 const INFO_STATES = new Set([
   "intake",
@@ -150,6 +385,7 @@ const INFO_STATES = new Set([
   "in_progress",
   "scheduled",
   "proposed",
+  "suggested",
   "new",
   "triaging",
   "negotiation",
@@ -162,6 +398,12 @@ const INFO_STATES = new Set([
   "unread",
   "reviewing",
   "upcoming",
+  "relevant",
+  "instructed",
+  "filing_in_progress",
+  "blue_a",
+  "blue_i",
+  "light_blue",
 ]);
 const WARNING_STATES = new Set([
   "on_hold",
@@ -171,7 +413,9 @@ const WARNING_STATES = new Set([
   "partially_paid",
   "pending",
   "adjourned",
+  "due",
   "due_today",
+  "grace",
   "deferred",
   "high",
   "flagged",
@@ -181,6 +425,10 @@ const WARNING_STATES = new Set([
   "required",
   "missing",
   "medium",
+  "unverified",
+  "orange",
+  "yellow",
+  "mixed",
 ]);
 const DANGER_STATES = new Set([
   "void",
@@ -193,8 +441,10 @@ const DANGER_STATES = new Set([
   "urgent",
   "filing_rejected",
   "conflicted",
-  "relevant",
   "high_risk",
+  "quarantined",
+  "repealed",
+  "red",
 ]);
 const HOLLOW_STATES = new Set([
   "disposed",
@@ -211,6 +461,10 @@ const HOLLOW_STATES = new Set([
   "waived",
   "abstained",
   "low",
+  "retired",
+  "grey",
+  "not_checked",
+  "disabled",
 ]);
 
 function statusTone(status: string | null | undefined): StatusTone {
@@ -220,19 +474,26 @@ function statusTone(status: string | null | undefined): StatusTone {
   if (WARNING_STATES.has(key)) return "warning";
   if (INFO_STATES.has(key)) return "info";
   if (HOLLOW_STATES.has(key)) return "hollow";
-  return "accent";
+  return "hollow";
 }
 
-const TONE_COLOR: Record<Exclude<StatusTone, "hollow">, string> = {
-  success: colors.success,
-  info: colors.info,
-  warning: colors.warning,
-  danger: colors.danger,
-  accent: colors.accent,
+const TONE_PALETTE: Record<
+  StatusTone,
+  { dot: string; bg: string; text: string; hollow?: boolean }
+> = {
+  success: { dot: colors.success, bg: colors.successSurface, text: colors.success },
+  info: { dot: colors.info, bg: colors.infoSurface, text: colors.info },
+  warning: { dot: colors.warning, bg: colors.warningSurface, text: colors.warning },
+  danger: { dot: colors.danger, bg: colors.dangerSurface, text: colors.danger },
+  accent: { dot: colors.accent, bg: colors.accentSurface, text: colors.accent },
+  hollow: {
+    dot: colors.muted,
+    bg: colors.surfaceMuted,
+    text: colors.inkSecondary,
+    hollow: true,
+  },
 };
 
-// Matches CaseOps Web StatusBadge: an 8x8px square marker beside bold text.
-// Filled for live states, hollow outlined square for disposed/draft/closed.
 export function StatusMarker({
   status,
   label,
@@ -243,40 +504,47 @@ export function StatusMarker({
   testID?: string;
 }) {
   const tone = statusTone(status);
+  const palette = TONE_PALETTE[tone];
   const text = label ?? formatEnumLabel(status);
-  const squareStyle =
-    tone === "hollow"
-      ? {
-          width: 8,
-          height: 8,
-          borderRadius: 1.5,
-          borderWidth: 1.5,
-          borderColor: colors.muted,
-          backgroundColor: "transparent",
-        }
-      : {
-          width: 8,
-          height: 8,
-          borderRadius: 1.5,
-          backgroundColor: TONE_COLOR[tone],
-        };
   return (
     <View
       testID={testID}
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
+        gap: 5,
         alignSelf: "flex-start",
+        backgroundColor: palette.bg,
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: radii.pill,
       }}
     >
-      <View style={squareStyle} />
+      <View
+        style={
+          palette.hollow
+            ? {
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                borderWidth: 1.5,
+                borderColor: palette.dot,
+                backgroundColor: "transparent",
+              }
+            : {
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: palette.dot,
+              }
+        }
+      />
       <Text
         style={{
-          color: tone === "danger" ? colors.danger : colors.ink,
-          fontSize: 12,
-          lineHeight: 16,
-          fontWeight: "700",
+          color: palette.text,
+          fontFamily: fonts.sansSemiBold,
+          fontSize: 11.5,
+          lineHeight: 15,
         }}
       >
         {text}
@@ -310,18 +578,31 @@ export function formatMoneyMinor(
   }
   const code = (currency || "INR").toUpperCase();
   const decimals = CURRENCY_DECIMALS[code];
-  if (decimals === undefined) return `${code} ${amountMinor} minor units`;
+  if (decimals === undefined) return `${code} ${amountMinor}`;
   const major = amountMinor / 10 ** decimals;
   try {
     return new Intl.NumberFormat(code === "INR" ? "en-IN" : "en-US", {
       style: "currency",
       currency: code,
-      minimumFractionDigits: decimals === 0 ? 0 : amountMinor % 10 ** decimals === 0 ? 0 : decimals,
+      minimumFractionDigits:
+        decimals === 0 ? 0 : amountMinor % 10 ** decimals === 0 ? 0 : decimals,
       maximumFractionDigits: decimals,
     }).format(major);
   } catch {
     return `${code} ${major.toFixed(decimals)}`;
   }
+}
+
+export function formatCompactInr(amountMinor: number | null | undefined): string {
+  if (amountMinor === null || amountMinor === undefined || !Number.isFinite(amountMinor)) {
+    return "—";
+  }
+  const major = amountMinor / 100;
+  const abs = Math.abs(major);
+  const sign = major < 0 ? "-" : "";
+  if (abs >= 1e7) return `${sign}₹${(abs / 1e7).toFixed(abs >= 1e8 ? 1 : 2)} Cr`;
+  if (abs >= 1e5) return `${sign}₹${(abs / 1e5).toFixed(abs >= 1e6 ? 1 : 1)} L`;
+  return formatMoneyMinor(amountMinor, "INR");
 }
 
 export function formatShortDate(iso: string | null | undefined): string {
@@ -343,6 +624,39 @@ export function formatShortDate(iso: string | null | undefined): string {
   }
 }
 
+export function formatShortDateTime(iso: string | null | undefined): string {
+  if (!iso) return "Not recorded";
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return formatShortDate(iso);
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(parsed));
+  } catch {
+    return formatShortDate(iso);
+  }
+}
+
+export function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso) return "Not recorded";
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return formatShortDate(iso);
+  const diffSec = Math.round((Date.now() - parsed) / 1000);
+  if (diffSec < 60 && diffSec >= -60) return "Just now";
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin > 0 && diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr > 0 && diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.round(diffHr / 24);
+  if (diffDays === 1) return "Yesterday";
+  if (diffDays > 1 && diffDays < 7) return `${diffDays}d ago`;
+  return formatShortDate(iso);
+}
+
 export function eventKindColor(kind: string | null | undefined): string {
   switch ((kind ?? "").toLowerCase()) {
     case "hearing":
@@ -359,58 +673,248 @@ export function eventKindColor(kind: string | null | undefined): string {
     case "client_instruction":
       return colors.info;
     case "reminder":
-      return colors.violet;
+      return colors.brand;
     default:
       return colors.inkSecondary;
   }
 }
 
-// Double-ruled Bound Register page header (mirrors web PageHeader .rule-double).
+// Modern Chambers airy screen header.
 export function RegisterHeader({
   title,
   eyebrow,
   subtitle,
   action,
+  serif = false,
+  editorial = false,
   testID,
 }: {
   title: string;
   eyebrow?: string;
   subtitle?: string;
   action?: React.ReactNode;
+  serif?: boolean;
+  editorial?: boolean;
   testID?: string;
 }) {
+  const useEditorial = serif || editorial;
   return (
-    <View style={styles.doubleRule}>
-      <View style={styles.doubleRuleInner}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "flex-start",
-            justifyContent: "space-between",
-            gap: 12,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            {eyebrow ? (
-              <Text style={styles.sectionLabel}>{eyebrow}</Text>
-            ) : null}
+    <View style={{ paddingBottom: 4 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          {eyebrow ? (
             <Text
-              testID={testID}
-              accessibilityRole="header"
-              style={styles.registerTitle}
+              numberOfLines={1}
+              style={{
+                color: colors.muted,
+                fontFamily: fonts.sansMedium,
+                fontSize: 13,
+                lineHeight: 18,
+              }}
             >
-              {title}
+              {eyebrow}
             </Text>
-            {subtitle ? <Text style={styles.muted}>{subtitle}</Text> : null}
-          </View>
-          {action ? <View style={{ paddingTop: 2 }}>{action}</View> : null}
+          ) : null}
+          <Text
+            testID={testID}
+            accessibilityRole="header"
+            style={useEditorial ? styles.editorialTitle : styles.registerTitle}
+          >
+            {title}
+          </Text>
+          {subtitle ? <Text style={styles.muted}>{subtitle}</Text> : null}
         </View>
+        {action ? <View style={{ paddingTop: 4 }}>{action}</View> : null}
       </View>
     </View>
   );
 }
 
-// Ruled counter strip: single horizontal band of tabular figures separated by hairlines.
+// Signature Modern Chambers deep Royal Indigo spotlight card (e.g., Next Hearing).
+export function HeroSpotlightCard({
+  badge,
+  badgeLabel,
+  eyebrow,
+  title,
+  subtitle,
+  meta,
+  actionLabel,
+  ctaLabel,
+  onPress,
+  testID,
+}: {
+  badge?: string;
+  badgeLabel?: string;
+  eyebrow?: string;
+  title: string;
+  subtitle?: string | null;
+  meta?: string | null;
+  actionLabel?: string;
+  ctaLabel?: string;
+  onPress?: () => void;
+  testID?: string;
+}) {
+  const pillText = badge ?? badgeLabel ?? eyebrow;
+  const buttonText = actionLabel ?? ctaLabel;
+  const inner = (
+    <View
+      testID={testID}
+      style={{
+        backgroundColor: colors.sidebar,
+        borderRadius: radii.xl,
+        padding: 18,
+        gap: 10,
+        ...floatingShadow,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 8,
+        }}
+      >
+        {eyebrow && (badge || badgeLabel) ? (
+          <Text
+            style={{
+              color: colors.sidebarMuted,
+              fontFamily: fonts.sansSemiBold,
+              fontSize: 11.5,
+              letterSpacing: 0.6,
+              textTransform: "uppercase",
+            }}
+          >
+            {eyebrow}
+          </Text>
+        ) : null}
+        {pillText ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              alignSelf: "flex-start",
+              backgroundColor: "rgba(180, 83, 9, 0.28)",
+              borderWidth: 1,
+              borderColor: "rgba(245, 158, 11, 0.45)",
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: radii.pill,
+            }}
+          >
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: "#F59E0B",
+              }}
+            />
+            <Text
+              style={{
+                color: "#FDE68A",
+                fontFamily: fonts.monoMedium,
+                fontSize: 11,
+                letterSpacing: 0.5,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {pillText}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      <Text
+        style={{
+          color: "#FFFFFF",
+          fontFamily: fonts.serifSemiBold,
+          fontSize: 22,
+          lineHeight: 28,
+          letterSpacing: -0.2,
+        }}
+      >
+        {title}
+      </Text>
+      {subtitle ? (
+        <Text
+          style={{
+            color: colors.sidebarText,
+            fontFamily: fonts.sansMedium,
+            fontSize: 14,
+            lineHeight: 20,
+          }}
+        >
+          {subtitle}
+        </Text>
+      ) : null}
+      {meta ? (
+        <Text
+          style={{
+            color: colors.sidebarMuted,
+            fontFamily: fonts.mono,
+            fontSize: 12,
+            lineHeight: 18,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {meta}
+        </Text>
+      ) : null}
+      {buttonText && onPress ? (
+        <View style={{ paddingTop: 4 }}>
+          <View
+            style={{
+              alignSelf: "flex-start",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              borderWidth: 1,
+              borderColor: "rgba(255, 255, 255, 0.35)",
+              borderRadius: radii.pill,
+              paddingHorizontal: 14,
+              paddingVertical: 8,
+            }}
+          >
+            <Text
+              style={{
+                color: "#FFFFFF",
+                fontFamily: fonts.sansSemiBold,
+                fontSize: 13,
+              }}
+            >
+              {buttonText}
+            </Text>
+            <ChamberIcon name="chevron-forward" size={14} color="#FFFFFF" />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={({ pressed }) => ({ opacity: pressed ? 0.92 : 1 })}
+      >
+        {inner}
+      </Pressable>
+    );
+  }
+  return inner;
+}
+
+// Elevated KPI strip: single crisp white 14px card of tabular figures with hairline dividers.
 export function CounterStrip({
   items,
 }: {
@@ -444,31 +948,32 @@ export function CounterStrip({
       style={{
         flexDirection: "row",
         backgroundColor: colors.surface,
-        borderTopWidth: 1,
-        borderBottomWidth: 1,
+        borderWidth: 1,
         borderColor: colors.line,
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderRadius: 6,
+        borderRadius: radii.xl,
         overflow: "hidden",
+        ...cardShadow,
       }}
     >
       {items.map((item, idx) => {
         const inner = (
           <View
             style={{
-              paddingVertical: 11,
-              paddingHorizontal: 10,
-              gap: 3,
-              alignItems: "flex-start",
+              paddingVertical: 14,
+              paddingHorizontal: 8,
+              gap: 4,
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
               style={{
-                fontFamily: fonts.mono,
-                fontSize: 20,
-                lineHeight: 24,
-                fontWeight: "700",
+                fontFamily: fonts.monoBold,
+                fontSize: 19,
+                lineHeight: 23,
                 color: toneColor(item.tone),
                 fontVariant: ["tabular-nums"],
               }}
@@ -477,11 +982,13 @@ export function CounterStrip({
             </Text>
             <Text
               numberOfLines={1}
+              ellipsizeMode="tail"
               style={{
                 color: colors.muted,
+                fontFamily: fonts.sansMedium,
                 fontSize: 11,
-                lineHeight: 15,
-                fontWeight: "600",
+                lineHeight: 14,
+                textAlign: "center",
               }}
             >
               {item.label}
@@ -521,6 +1028,7 @@ export function SectionRule({
   title,
   count,
   icon,
+  action,
   actionLabel,
   onAction,
   testID,
@@ -528,6 +1036,7 @@ export function SectionRule({
   title: string;
   count?: number | string | null;
   icon?: IconName;
+  action?: React.ReactNode;
   actionLabel?: string;
   onAction?: () => void;
   testID?: string;
@@ -539,51 +1048,67 @@ export function SectionRule({
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        borderBottomWidth: 1,
-        borderBottomColor: colors.line,
-        paddingBottom: 7,
-        marginTop: 4,
+        paddingTop: 6,
+        paddingBottom: 2,
         gap: 8,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minWidth: 0 }}>
-        {icon ? (
-          <Ionicons
-            name={icon}
-            size={15}
-            color={colors.brand}
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
-        ) : null}
-        <Text accessibilityRole="header" style={styles.sectionLabel}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
+        {icon ? <ChamberIcon name={icon} size={15} color={colors.brand} /> : null}
+        <Text
+          accessibilityRole="header"
+          style={{
+            color: colors.ink,
+            fontFamily: fonts.sansSemiBold,
+            fontSize: 15,
+            lineHeight: 20,
+            letterSpacing: -0.2,
+          }}
+        >
           {title}
         </Text>
         {count !== undefined && count !== null ? (
-          <Text
+          <View
             style={{
-              fontFamily: fonts.mono,
-              fontSize: 12,
-              color: colors.muted,
-              fontVariant: ["tabular-nums"],
+              backgroundColor: colors.surfaceMuted,
+              paddingHorizontal: 7,
+              paddingVertical: 2,
+              borderRadius: radii.pill,
             }}
           >
-            ({count})
-          </Text>
+            <Text
+              style={{
+                fontFamily: fonts.monoMedium,
+                fontSize: 11,
+                color: colors.muted,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {count}
+            </Text>
+          </View>
         ) : null}
       </View>
-      {actionLabel && onAction ? (
+      {action ? (
+        action
+      ) : actionLabel && onAction ? (
         <Pressable
           accessibilityRole="button"
           onPress={onAction}
           style={({ pressed }) => ({
-            minHeight: 32,
+            minHeight: target,
             justifyContent: "center",
             paddingHorizontal: 6,
-            opacity: pressed ? 0.6 : 1,
+            opacity: pressed ? 0.65 : 1,
           })}
         >
-          <Text style={{ color: colors.brand, fontSize: 13, fontWeight: "700" }}>
+          <Text
+            style={{
+              color: colors.brand,
+              fontFamily: fonts.sansSemiBold,
+              fontSize: 13,
+            }}
+          >
             {actionLabel}
           </Text>
         </Pressable>
@@ -605,15 +1130,21 @@ export function SurfaceCard({
   testID?: string;
   padding?: number;
 }) {
+  const isSemanticAccent =
+    accentColor === colors.danger ||
+    accentColor === colors.warning ||
+    accentColor === colors.accent ||
+    accentColor === colors.success;
   const cardStyle = {
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
-    borderLeftWidth: accentColor ? 3.5 : 1,
-    borderLeftColor: accentColor ?? colors.line,
-    borderRadius: 6,
+    borderLeftWidth: isSemanticAccent ? 3 : 1,
+    borderLeftColor: isSemanticAccent ? accentColor : colors.line,
+    borderRadius: radii.lg,
     padding,
     gap: 8,
+    ...cardShadow,
   };
   if (onPress) {
     return (
@@ -637,7 +1168,7 @@ export function SurfaceCard({
   );
 }
 
-// Compact inline Bound Register button (avoids giant 100%-width stacked buttons).
+// Compact Modern Chambers action button (>=44pt touch target, 10px radius).
 export function ActionChip({
   label,
   icon,
@@ -649,7 +1180,14 @@ export function ActionChip({
 }: {
   label: string;
   icon?: IconName;
-  variant?: "primary" | "secondary" | "outline" | "selected" | "danger" | "ghost";
+  variant?:
+    | "primary"
+    | "secondary"
+    | "outline"
+    | "selected"
+    | "danger"
+    | "dangerSolid"
+    | "ghost";
   onPress: () => void;
   disabled?: boolean;
   testID?: string;
@@ -658,28 +1196,34 @@ export function ActionChip({
   const bg =
     variant === "primary"
       ? colors.brand
-      : variant === "selected"
-        ? colors.ink
-        : variant === "danger"
-          ? colors.dangerSurface
-          : variant === "ghost"
-            ? "transparent"
-            : colors.surface;
+      : variant === "dangerSolid"
+        ? colors.danger
+        : variant === "selected"
+          ? colors.ink
+          : variant === "secondary"
+            ? colors.tonal
+            : variant === "danger"
+              ? colors.dangerSurface
+              : variant === "ghost"
+                ? "transparent"
+                : colors.surface;
   const border =
     variant === "primary"
       ? colors.brand
-      : variant === "selected"
-        ? colors.ink
-        : variant === "secondary"
-          ? colors.brand
-          : variant === "danger"
-            ? colors.danger
-            : variant === "ghost"
-              ? "transparent"
-              : colors.rule;
+      : variant === "dangerSolid"
+        ? colors.danger
+        : variant === "selected"
+          ? colors.ink
+          : variant === "secondary"
+            ? colors.tonal
+            : variant === "danger"
+              ? "rgba(185, 28, 28, 0.35)"
+              : variant === "ghost"
+                ? "transparent"
+                : colors.rule;
   const fg =
-    variant === "primary" || variant === "selected"
-      ? colors.surface
+    variant === "primary" || variant === "selected" || variant === "dangerSolid"
+      ? "#FFFFFF"
       : variant === "secondary"
         ? colors.brand
         : variant === "danger"
@@ -698,33 +1242,26 @@ export function ActionChip({
         alignItems: "center",
         justifyContent: "center",
         gap: 6,
-        minHeight: 40,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 5,
-        borderWidth: variant === "ghost" ? 0 : 1,
+        minHeight: target,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderRadius: radii.md,
+        borderWidth: variant === "ghost" || variant === "secondary" ? 0 : 1,
         borderColor: border,
         backgroundColor: bg,
-        opacity: disabled ? 0.45 : pressed ? 0.72 : 1,
+        opacity: disabled ? 0.45 : pressed ? 0.78 : 1,
         alignSelf: fullWidth ? "stretch" : "flex-start",
       })}
     >
-      {icon ? (
-        <Ionicons
-          name={icon}
-          size={16}
-          color={fg}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
-      ) : null}
+      {icon ? <ChamberIcon name={icon} size={15} color={fg} /> : null}
       <Text
         numberOfLines={1}
+        ellipsizeMode="tail"
         style={{
           color: fg,
-          fontSize: 13,
+          fontFamily: fonts.sansSemiBold,
+          fontSize: 13.5,
           lineHeight: 18,
-          fontWeight: "700",
         }}
       >
         {label}
@@ -737,11 +1274,13 @@ export function FilterChipRow<T extends string>({
   options,
   value,
   onChange,
+  disabled = false,
   accessibilityLabel,
 }: {
   options: { value: T; label: string; count?: number; testID?: string }[];
   value: T;
   onChange: (next: T) => void;
+  disabled?: boolean;
   accessibilityLabel?: string;
 }) {
   return (
@@ -757,17 +1296,18 @@ export function FilterChipRow<T extends string>({
           <Pressable
             key={option.value}
             testID={option.testID}
+            disabled={disabled}
             accessibilityRole="button"
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active, disabled }}
             onPress={() => onChange(option.value)}
             style={({ pressed }) => ({
               flexDirection: "row",
               alignItems: "center",
-              gap: 5,
-              minHeight: 36,
-              paddingHorizontal: 12,
-              paddingVertical: 6,
-              borderRadius: 5,
+              gap: 6,
+              minHeight: 40,
+              paddingHorizontal: 13,
+              paddingVertical: 8,
+              borderRadius: radii.pill,
               borderWidth: 1,
               borderColor: active ? colors.ink : colors.line,
               backgroundColor: active
@@ -775,13 +1315,14 @@ export function FilterChipRow<T extends string>({
                 : pressed
                   ? colors.surfaceMuted
                   : colors.surface,
+              opacity: disabled ? 0.5 : 1,
             })}
           >
             <Text
               style={{
-                color: active ? colors.surface : colors.ink,
+                color: active ? "#FFFFFF" : colors.inkSecondary,
+                fontFamily: active ? fonts.sansSemiBold : fonts.sansMedium,
                 fontSize: 13,
-                fontWeight: "700",
               }}
             >
               {option.label}
@@ -789,7 +1330,7 @@ export function FilterChipRow<T extends string>({
             {option.count !== undefined ? (
               <Text
                 style={{
-                  fontFamily: fonts.mono,
+                  fontFamily: fonts.monoMedium,
                   fontSize: 11,
                   color: active ? colors.sidebarMuted : colors.muted,
                   fontVariant: ["tabular-nums"],
@@ -805,7 +1346,7 @@ export function FilterChipRow<T extends string>({
   );
 }
 
-// Underlined register tab strip (mirrors web Tabs — active underlined in ink).
+// Clean single-row underlined tab strip (Modern Chambers Royal Indigo active rule).
 export function HorizontalTabStrip<T extends string>({
   tabs,
   value,
@@ -820,8 +1361,10 @@ export function HorizontalTabStrip<T extends string>({
   return (
     <View
       style={{
+        backgroundColor: colors.surface,
         borderBottomWidth: 1,
         borderBottomColor: colors.line,
+        borderRadius: radii.md,
       }}
     >
       <ScrollView
@@ -829,7 +1372,7 @@ export function HorizontalTabStrip<T extends string>({
         showsHorizontalScrollIndicator={false}
         accessibilityRole="tablist"
         accessibilityLabel={accessibilityLabel}
-        contentContainerStyle={{ gap: 4 }}
+        contentContainerStyle={{ gap: 4, paddingHorizontal: 6 }}
       >
         {tabs.map((item) => {
           const active = item.value === value;
@@ -844,18 +1387,18 @@ export function HorizontalTabStrip<T extends string>({
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 5,
-                minHeight: 42,
-                paddingHorizontal: 11,
+                minHeight: target,
+                paddingHorizontal: 12,
                 borderBottomWidth: 2.5,
-                borderBottomColor: active ? colors.ink : "transparent",
-                opacity: pressed ? 0.7 : 1,
+                borderBottomColor: active ? colors.brand : "transparent",
+                opacity: pressed ? 0.72 : 1,
               })}
             >
               <Text
                 style={{
-                  color: active ? colors.ink : colors.muted,
+                  color: active ? colors.brand : colors.muted,
+                  fontFamily: active ? fonts.sansSemiBold : fonts.sansMedium,
                   fontSize: 14,
-                  fontWeight: active ? "700" : "600",
                 }}
               >
                 {item.label}
@@ -863,9 +1406,9 @@ export function HorizontalTabStrip<T extends string>({
               {item.count !== undefined ? (
                 <Text
                   style={{
-                    fontFamily: fonts.mono,
+                    fontFamily: fonts.monoMedium,
                     fontSize: 11,
-                    color: active ? colors.ink : colors.muted,
+                    color: active ? colors.brand : colors.muted,
                     fontVariant: ["tabular-nums"],
                   }}
                 >
@@ -903,33 +1446,35 @@ export function SearchBar({
   autoFocus?: boolean;
   accessibilityLabel?: string;
 }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
         backgroundColor: colors.surface,
-        borderWidth: 1,
-        borderColor: colors.rule,
-        borderRadius: 6,
+        borderWidth: focused ? 1.5 : 1,
+        borderColor: focused ? colors.brand : colors.borderInteractive,
+        borderRadius: radii.lg,
         minHeight: target,
-        paddingLeft: 12,
-        paddingRight: 6,
+        paddingLeft: 13,
+        paddingRight: 5,
         gap: 8,
+        ...cardShadow,
       }}
     >
-      <Ionicons
+      <ChamberIcon
         name="search-outline"
-        size={18}
-        color={colors.muted}
-        accessibilityElementsHidden
-        importantForAccessibility="no"
+        size={17}
+        color={focused ? colors.brand : colors.muted}
       />
       <TextInput
         testID={testID}
         accessibilityLabel={accessibilityLabel ?? placeholder}
         value={value}
         onChangeText={onChangeText}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         placeholder={placeholder}
         placeholderTextColor={colors.muted}
         autoFocus={autoFocus}
@@ -941,9 +1486,10 @@ export function SearchBar({
           flex: 1,
           minWidth: 0,
           color: colors.ink,
+          fontFamily: fonts.sans,
           fontSize: 15,
           lineHeight: 20,
-          paddingVertical: 8,
+          paddingVertical: 10,
         }}
       />
       {value.length > 0 && onClear ? (
@@ -953,13 +1499,13 @@ export function SearchBar({
           accessibilityLabel="Clear search"
           onPress={onClear}
           style={{
-            minWidth: 36,
-            minHeight: 36,
+            minWidth: 44,
+            minHeight: 44,
             alignItems: "center",
             justifyContent: "center",
           }}
         >
-          <Ionicons name="close-circle" size={18} color={colors.muted} />
+          <ChamberIcon name="close-circle" size={17} color={colors.muted} />
         </Pressable>
       ) : null}
       {onSubmit ? (
@@ -970,17 +1516,126 @@ export function SearchBar({
           onPress={onSubmit}
           style={({ pressed }) => ({
             backgroundColor: colors.brand,
-            borderRadius: 4,
-            minHeight: 34,
-            paddingHorizontal: 12,
+            borderRadius: radii.sm,
+            minHeight: 38,
+            minWidth: 44,
+            paddingHorizontal: 13,
             justifyContent: "center",
-            opacity: pressed ? 0.75 : 1,
+            alignItems: "center",
+            opacity: pressed ? 0.8 : 1,
           })}
         >
-          <Text style={{ color: colors.surface, fontSize: 13, fontWeight: "700" }}>
+          <Text
+            style={{
+              color: "#FFFFFF",
+              fontFamily: fonts.sansSemiBold,
+              fontSize: 13,
+            }}
+          >
             Search
           </Text>
         </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+export function FocusedInput({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  multiline,
+  numberOfLines,
+  keyboardType,
+  autoCapitalize,
+  autoCorrect,
+  maxLength,
+  error,
+  hint,
+  helper,
+  testID,
+  editable = true,
+  minHeight,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  placeholder?: string;
+  multiline?: boolean;
+  numberOfLines?: number;
+  keyboardType?: React.ComponentProps<typeof TextInput>["keyboardType"];
+  autoCapitalize?: React.ComponentProps<typeof TextInput>["autoCapitalize"];
+  autoCorrect?: boolean;
+  maxLength?: number;
+  error?: string | null;
+  hint?: string | null;
+  helper?: string | null;
+  testID?: string;
+  editable?: boolean;
+  minHeight?: number;
+}) {
+  const [focused, setFocused] = useState(false);
+  const helperText = hint ?? helper;
+  const computedMinHeight =
+    minHeight ?? (multiline ? Math.max(92, (numberOfLines ?? 3) * 24 + 20) : undefined);
+  return (
+    <View style={{ gap: 5 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 8,
+        }}
+      >
+        <Text style={styles.fieldLabel}>{label}</Text>
+        {maxLength ? (
+          <Text style={[styles.mono, { fontSize: 11, color: colors.muted }]}>
+            {value.length}/{maxLength}
+          </Text>
+        ) : null}
+      </View>
+      <TextInput
+        testID={testID}
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChangeText}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        placeholder={placeholder}
+        placeholderTextColor={colors.muted}
+        multiline={multiline}
+        numberOfLines={numberOfLines}
+        keyboardType={keyboardType}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
+        maxLength={maxLength}
+        editable={editable}
+        textAlignVertical={multiline ? "top" : "center"}
+        style={[
+          styles.field,
+          computedMinHeight ? { minHeight: computedMinHeight } : null,
+          {
+            borderWidth: focused ? 1.5 : 1,
+            borderColor: error
+              ? colors.danger
+              : focused
+                ? colors.brand
+                : colors.borderInteractive,
+            opacity: editable ? 1 : 0.6,
+          },
+        ]}
+      />
+      {error ? (
+        <Text
+          accessibilityRole="alert"
+          style={{ color: colors.danger, fontFamily: fonts.sansMedium, fontSize: 12.5 }}
+        >
+          {error}
+        </Text>
+      ) : helperText ? (
+        <Text style={styles.label}>{helperText}</Text>
       ) : null}
     </View>
   );
@@ -1002,11 +1657,36 @@ export function InlineBanner({
   testID?: string;
 }) {
   const palette = {
-    info: { bg: colors.infoSurface, border: colors.info, fg: colors.info, icon: "information-circle-outline" as IconName },
-    warning: { bg: colors.warningSurface, border: colors.warning, fg: colors.warning, icon: "alert-circle-outline" as IconName },
-    danger: { bg: colors.dangerSurface, border: colors.danger, fg: colors.danger, icon: "warning-outline" as IconName },
-    success: { bg: colors.successSurface, border: colors.success, fg: colors.success, icon: "checkmark-circle-outline" as IconName },
-    accent: { bg: colors.accentSurface, border: colors.accent, fg: colors.accent, icon: "shield-checkmark-outline" as IconName },
+    info: {
+      bg: colors.infoSurface,
+      border: colors.info,
+      fg: colors.info,
+      icon: "information-circle-outline" as IconName,
+    },
+    warning: {
+      bg: colors.warningSurface,
+      border: colors.warning,
+      fg: colors.warning,
+      icon: "alert-circle-outline" as IconName,
+    },
+    danger: {
+      bg: colors.dangerSurface,
+      border: colors.danger,
+      fg: colors.danger,
+      icon: "warning-outline" as IconName,
+    },
+    success: {
+      bg: colors.successSurface,
+      border: colors.success,
+      fg: colors.success,
+      icon: "checkmark-circle-outline" as IconName,
+    },
+    accent: {
+      bg: colors.tonal,
+      border: colors.brand,
+      fg: colors.brand,
+      icon: "shield-checkmark-outline" as IconName,
+    },
   }[tone];
 
   return (
@@ -1019,27 +1699,26 @@ export function InlineBanner({
         borderLeftColor: palette.border,
         borderWidth: 1,
         borderColor: colors.lineSubtle,
-        borderRadius: 5,
-        padding: 12,
-        gap: 6,
+        borderRadius: radii.lg,
+        padding: 13,
+        gap: 8,
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-        <Ionicons
-          name={palette.icon}
-          size={18}
-          color={palette.fg}
-          style={{ marginTop: 1 }}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 9 }}>
+        <ChamberIcon name={palette.icon} size={17} color={palette.fg} style={{ marginTop: 2 }} />
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
           {title ? (
-            <Text style={{ color: palette.fg, fontSize: 14, fontWeight: "700" }}>
+            <Text
+              style={{
+                color: palette.fg,
+                fontFamily: fonts.sansSemiBold,
+                fontSize: 14,
+              }}
+            >
               {title}
             </Text>
           ) : null}
-          <Text style={{ color: colors.ink, fontSize: 14, lineHeight: 20 }}>
+          <Text style={[styles.body, { fontSize: 13.5, lineHeight: 20 }]}>
             {message}
           </Text>
         </View>
@@ -1054,40 +1733,104 @@ export function InlineBanner({
 }
 
 export function SkeletonRows({ count = 3 }: { count?: number }) {
+  const pulse = useRef(
+    typeof Animated?.Value === "function" ? new Animated.Value(0.6) : null,
+  ).current;
+
+  useEffect(() => {
+    if (!pulse || typeof Animated?.loop !== "function") return;
+    let active = true;
+    let loop: Animated.CompositeAnimation | null = null;
+    const start = (reduced: boolean) => {
+      if (!active || reduced) return;
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulse, {
+            toValue: 1,
+            duration: 720,
+            useNativeDriver: true,
+          }),
+          Animated.timing(pulse, {
+            toValue: 0.48,
+            duration: 720,
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+      loop.start();
+    };
+    if (typeof AccessibilityInfo?.isReduceMotionEnabled === "function") {
+      void AccessibilityInfo.isReduceMotionEnabled()
+        .then(start)
+        .catch(() => start(false));
+    } else {
+      start(false);
+    }
+    return () => {
+      active = false;
+      loop?.stop();
+    };
+  }, [pulse]);
+
+  const cardBaseStyle = {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radii.lg,
+    padding: 15,
+    gap: 9,
+  };
   return (
-    <View accessibilityLiveRegion="polite" style={{ gap: 10, paddingVertical: 8 }}>
-      {Array.from({ length: count }).map((_, idx) => (
-        <View
-          key={idx}
-          style={{
-            backgroundColor: colors.surface,
-            borderWidth: 1,
-            borderColor: colors.lineSubtle,
-            borderRadius: 6,
-            padding: 14,
-            gap: 8,
-          }}
-        >
-          <View
-            style={{
-              height: 15,
-              width: idx % 2 === 0 ? "76%" : "64%",
-              backgroundColor: colors.surfaceMuted,
-              borderRadius: 3,
-            }}
-          />
-          <View
-            style={{
-              height: 12,
-              width: idx % 2 === 0 ? "48%" : "56%",
-              backgroundColor: colors.surfaceMuted,
-              borderRadius: 3,
-            }}
-          />
-        </View>
-      ))}
+    <View
+      accessibilityLiveRegion="polite"
+      accessibilityLabel="Loading"
+      style={{ gap: 10, paddingVertical: 6 }}
+    >
+      {Array.from({ length: count }).map((_, idx) => {
+        const inner = (
+          <>
+            <View
+              style={{
+                height: 15,
+                width: idx % 2 === 0 ? "74%" : "62%",
+                backgroundColor: colors.surfaceMuted,
+                borderRadius: 6,
+              }}
+            />
+            <View
+              style={{
+                height: 12,
+                width: idx % 2 === 0 ? "46%" : "56%",
+                backgroundColor: colors.surfaceMuted,
+                borderRadius: 6,
+              }}
+            />
+          </>
+        );
+        return pulse && Animated?.View ? (
+          <Animated.View key={idx} style={[cardBaseStyle, { opacity: pulse }]}>
+            {inner}
+          </Animated.View>
+        ) : (
+          <View key={idx} style={cardBaseStyle}>
+            {inner}
+          </View>
+        );
+      })}
     </View>
   );
+}
+
+function useSafeBottomInset(): number {
+  try {
+    const mod = require("react-native-safe-area-context") as typeof import("react-native-safe-area-context");
+    if (typeof mod.useSafeAreaInsets === "function") {
+      return mod.useSafeAreaInsets().bottom;
+    }
+  } catch {
+    // Node test environments may not mount SafeAreaProvider.
+  }
+  return 0;
 }
 
 export function SheetModal({
@@ -1105,6 +1848,7 @@ export function SheetModal({
   children: React.ReactNode;
   testID?: string;
 }) {
+  const bottomInset = useSafeBottomInset();
   return (
     <Modal
       visible={visible}
@@ -1113,34 +1857,48 @@ export function SheetModal({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{
           flex: 1,
           backgroundColor: colors.overlay,
           justifyContent: "flex-end",
         }}
       >
+        <Pressable
+          accessibilityLabel="Dismiss sheet"
+          onPress={onClose}
+          style={{ flex: 1 }}
+        />
         <View
           testID={testID}
           style={{
-            backgroundColor: colors.paper,
-            borderTopLeftRadius: 10,
-            borderTopRightRadius: 10,
-            borderTopWidth: 2,
-            borderTopColor: colors.ink,
+            backgroundColor: colors.surface,
+            borderTopLeftRadius: radii.sheet,
+            borderTopRightRadius: radii.sheet,
             maxHeight: "90%",
             width: "100%",
             maxWidth: 720,
             alignSelf: "center",
+            ...floatingShadow,
           }}
         >
+          <View style={{ alignItems: "center", paddingTop: 10, paddingBottom: 2 }}>
+            <View
+              style={{
+                width: 36,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: colors.rule,
+              }}
+            />
+          </View>
           <View
             style={{
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
               paddingHorizontal: 18,
-              paddingVertical: 14,
+              paddingVertical: 12,
               borderBottomWidth: 1,
               borderBottomColor: colors.line,
               gap: 12,
@@ -1151,10 +1909,10 @@ export function SheetModal({
                 accessibilityRole="header"
                 style={{
                   color: colors.ink,
-                  fontFamily: fonts.serif,
-                  fontSize: 20,
-                  lineHeight: 26,
-                  fontWeight: "700",
+                  fontFamily: fonts.sansBold,
+                  fontSize: 19,
+                  lineHeight: 25,
+                  letterSpacing: -0.3,
                 }}
               >
                 {title}
@@ -1165,14 +1923,16 @@ export function SheetModal({
               accessibilityRole="button"
               accessibilityLabel="Close"
               onPress={onClose}
-              style={{
+              style={({ pressed }) => ({
                 minWidth: 44,
                 minHeight: 44,
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surfaceMuted : colors.paper,
                 alignItems: "center",
                 justifyContent: "center",
-              }}
+              })}
             >
-              <Ionicons name="close" size={22} color={colors.ink} />
+              <ChamberIcon name="close" size={20} color={colors.ink} />
             </Pressable>
           </View>
           <ScrollView
@@ -1180,7 +1940,7 @@ export function SheetModal({
             contentContainerStyle={{
               paddingHorizontal: 18,
               paddingTop: 14,
-              paddingBottom: 28,
+              paddingBottom: Math.max(bottomInset + 20, 28),
               gap: 12,
             }}
           >
@@ -1189,5 +1949,212 @@ export function SheetModal({
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+export function ConfirmSheet({
+  visible,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel = "Cancel",
+  destructive = false,
+  busy = false,
+  noteLabel,
+  notePlaceholder,
+  noteRequired = false,
+  onConfirm,
+  onCancel,
+  testID,
+}: {
+  visible: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+  busy?: boolean;
+  noteLabel?: string;
+  notePlaceholder?: string;
+  noteRequired?: boolean;
+  onConfirm: (note: string) => void;
+  onCancel: () => void;
+  testID?: string;
+}) {
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!visible) setNote("");
+  }, [visible]);
+
+  const canConfirm = !busy && (!noteRequired || note.trim().length > 0);
+  return (
+    <SheetModal
+      visible={visible}
+      title={title}
+      onClose={busy ? () => {} : onCancel}
+      testID={testID}
+    >
+      <Text style={styles.body}>{message}</Text>
+      {noteLabel ? (
+        <FocusedInput
+          label={noteLabel}
+          value={note}
+          onChangeText={setNote}
+          placeholder={notePlaceholder}
+          multiline
+          minHeight={84}
+        />
+      ) : null}
+      <View style={[styles.row, { justifyContent: "flex-end", paddingTop: 4 }]}>
+        <ActionChip
+          label={cancelLabel}
+          variant="outline"
+          disabled={busy}
+          onPress={onCancel}
+        />
+        <ActionChip
+          label={busy ? "Working…" : confirmLabel}
+          variant={destructive ? "dangerSolid" : "primary"}
+          disabled={!canConfirm}
+          onPress={() => onConfirm(note.trim())}
+        />
+      </View>
+    </SheetModal>
+  );
+}
+
+export function FloatingActionButton({
+  label,
+  icon = "add",
+  onPress,
+  testID,
+}: {
+  label: string;
+  icon?: IconName;
+  onPress: () => void;
+  testID?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        position: "absolute",
+        right: 18,
+        bottom: 18,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: pressed ? colors.brandDark : colors.brand,
+        alignItems: "center",
+        justifyContent: "center",
+        ...floatingShadow,
+      })}
+    >
+      <ChamberIcon name={icon} size={24} color="#FFFFFF" />
+    </Pressable>
+  );
+}
+
+type ToastTone = "success" | "error" | "danger" | "warning" | "info";
+type ToastItem = { id: number; message: string; tone: ToastTone };
+type ToastContextValue = {
+  show: (message: string, tone?: ToastTone) => void;
+  showToast: (message: string, tone?: ToastTone) => void;
+};
+
+const ToastContext = createContext<ToastContextValue>({
+  show: () => {},
+  showToast: () => {},
+});
+
+export function useToast(): ToastContextValue {
+  return useContext(ToastContext);
+}
+
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toast, setToast] = useState<ToastItem | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bottomInset = useSafeBottomInset();
+
+  const dismiss = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback((message: string, tone: ToastTone = "info") => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setToast({ id: Date.now(), message, tone });
+    timerRef.current = setTimeout(() => {
+      setToast(null);
+      timerRef.current = null;
+    }, 3400);
+  }, []);
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+  }, []);
+
+  const isError = toast?.tone === "error" || toast?.tone === "danger";
+  const palette = toast
+    ? isError
+      ? { bg: colors.danger, icon: "warning-outline" as IconName }
+      : toast.tone === "warning"
+        ? { bg: colors.warning, icon: "warning-outline" as IconName }
+        : toast.tone === "success"
+          ? { bg: colors.success, icon: "checkmark-circle-outline" as IconName }
+          : { bg: colors.sidebar, icon: "information-circle-outline" as IconName }
+    : null;
+
+  return (
+    <ToastContext.Provider value={{ show: showToast, showToast }}>
+      {children}
+      {toast && palette ? (
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: "absolute",
+            left: 16,
+            right: 16,
+            bottom: Math.max(bottomInset + 76, 86),
+            alignItems: "center",
+            zIndex: 999,
+          }}
+        >
+          <Pressable
+            accessibilityRole={isError ? "alert" : "button"}
+            accessibilityLiveRegion="polite"
+            onPress={dismiss}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 9,
+              backgroundColor: palette.bg,
+              paddingHorizontal: 15,
+              paddingVertical: 12,
+              borderRadius: radii.lg,
+              maxWidth: 520,
+              ...floatingShadow,
+            }}
+          >
+            <ChamberIcon name={palette.icon} size={17} color="#FFFFFF" />
+            <Text
+              style={{
+                color: "#FFFFFF",
+                fontFamily: fonts.sansMedium,
+                fontSize: 13.5,
+                lineHeight: 19,
+                flexShrink: 1,
+              }}
+            >
+              {toast.message}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </ToastContext.Provider>
   );
 }

@@ -103,7 +103,8 @@ export function WorkspaceConductGate({
   if (resource.state === "ready" && resource.data.accepted_at !== null)
     return <>{children}</>;
   const body = (
-    <View testID="workspace-use-gate" style={{ gap: 12 }}>
+    <View testID="workspace-use-gate" style={[styles.card, { gap: 12 }]}>
+      <Text style={styles.sectionLabel}>WORKSPACE GOVERNANCE</Text>
       <Text accessibilityRole="header" style={styles.heading}>
         Workspace use rules
       </Text>
@@ -116,9 +117,11 @@ export function WorkspaceConductGate({
         </>
       ) : resource.state === "error" ? (
         <>
-          <Text accessibilityRole="alert" style={styles.body}>
-            The current rules couldn’t be checked. Sharing is unavailable.
-          </Text>
+          <View style={styles.alertDangerBox}>
+            <Text accessibilityRole="alert" style={styles.body}>
+              The current rules couldn’t be checked. Sharing is unavailable.
+            </Text>
+          </View>
           <NativeButton label="Check again" onPress={reload} secondary />
         </>
       ) : (
@@ -127,12 +130,14 @@ export function WorkspaceConductGate({
             Read and accept the current rules before sharing {action} in this
             workspace.
           </Text>
-          <Text style={styles.muted}>Version {resource.data.version}</Text>
+          <Text style={styles.mono}>Version {resource.data.version}</Text>
           {error ? (
-            <Text accessibilityRole="alert" style={styles.body}>
-              We couldn’t confirm your acceptance. Review the current rules
-              before trying again.
-            </Text>
+            <View style={styles.alertBox}>
+              <Text accessibilityRole="alert" style={styles.body}>
+                We couldn’t confirm your acceptance. Review the current rules
+                before trying again.
+              </Text>
+            </View>
           ) : null}
           <WorkspaceUseRulesLink disabled={busy} />
           <NativeButton

@@ -95,31 +95,41 @@ export function CounselScreen({
   }, [guard, lease]);
   return (
     <ScrollView testID="screen-counsel" contentContainerStyle={styles.content}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Counsel &amp; spend
-      </Text>
-      <Text testID="counsel-read-only" style={styles.muted}>
-        Read-only Matter context. Totals cover the two selected pages.
-      </Text>
-      <Text style={styles.muted}>
-        INR amounts retain rupees and paise. Other currencies show their
-        recorded minor units.
-      </Text>
+      <View style={{ gap: 4 }}>
+        <Text style={styles.sectionLabel}>MATTER FINANCE &amp; COUNSEL</Text>
+        <Text accessibilityRole="header" style={styles.title}>
+          Counsel &amp; spend
+        </Text>
+      </View>
+      <View style={styles.surfaceInset}>
+        <Text testID="counsel-read-only" style={styles.muted}>
+          Read-only Matter context. Totals cover the two selected pages.
+        </Text>
+        <Text style={styles.muted}>
+          INR amounts retain rupees and paise. Other currencies show their
+          recorded minor units.
+        </Text>
+      </View>
       <ResourceView
         resource={lease.isActive() ? data.resource : { state: "loading" }}
         reload={reload}
       >
         {(page) => (
           <>
-            <Text testID="counsel-matter-code" style={styles.label}>
-              {page.matter_code}
-            </Text>
-            <Text testID="counsel-matter-title" style={styles.heading}>
-              {page.matter_title}
-            </Text>
-            <Text style={styles.label}>
-              {page.matter_status} · Lifecycle version {page.lifecycle_version}
-            </Text>
+            <View style={styles.card}>
+              <View style={[styles.row, { justifyContent: "space-between" }]}>
+                <Text testID="counsel-matter-code" style={styles.mono}>
+                  {page.matter_code}
+                </Text>
+                <Text style={styles.status}>{page.matter_status}</Text>
+              </View>
+              <Text testID="counsel-matter-title" style={styles.heading}>
+                {page.matter_title}
+              </Text>
+              <Text style={styles.mono}>
+                Lifecycle version {page.lifecycle_version}
+              </Text>
+            </View>
             {detail ? (
               <>
                 <NativeButton
@@ -369,7 +379,11 @@ export function CounselScreen({
 
 function Assignment({ record }: { record: CounselAssignment }) {
   return (
-    <View testID={`counsel-assignment-${record.id}`} style={{ gap: 4 }}>
+    <View
+      testID={`counsel-assignment-${record.id}`}
+      style={[styles.card, { gap: 4 }]}
+    >
+      <Text style={styles.sectionLabel}>COUNSEL ASSIGNMENT</Text>
       <Text accessibilityRole="header" style={styles.heading}>
         {record.counsel_name || "Counsel name not supplied"}
       </Text>
@@ -377,11 +391,13 @@ function Assignment({ record }: { record: CounselAssignment }) {
         testID="counsel-assignment-id"
         label="Assignment ID"
         value={record.id}
+        mono
       />
       <Fact
         testID="counsel-assignment-counsel-id"
         label="Counsel ID"
         value={record.counsel_id}
+        mono
       />
       <Fact
         testID="counsel-assignment-status"
@@ -397,11 +413,13 @@ function Assignment({ record }: { record: CounselAssignment }) {
         testID="counsel-assignment-budget"
         label="Recorded budget"
         value={formatCounselMoney(record.currency, record.budget_amount_minor)}
+        mono
       />
       <Fact
         testID="counsel-assignment-fee"
         label="Reported fee"
         value={formatCounselMoney(record.currency, record.fee_agreed_minor)}
+        mono
       />
       <Fact
         testID="counsel-assignment-owner-name"
@@ -412,6 +430,7 @@ function Assignment({ record }: { record: CounselAssignment }) {
         testID="counsel-assignment-owner-id"
         label="Assigning membership ID"
         value={record.assigned_by_membership_id}
+        mono
       />
       <Fact
         testID="counsel-assignment-notes"
@@ -422,18 +441,21 @@ function Assignment({ record }: { record: CounselAssignment }) {
         testID="counsel-assignment-created"
         label="Created"
         value={record.created_at}
+        mono
       />
       <Fact
         testID="counsel-assignment-updated"
         label="Updated"
         value={record.updated_at}
+        mono
       />
     </View>
   );
 }
 function CurrencyTotal({ record }: { record: CounselCurrencyPage }) {
   return (
-    <View testID="counsel-currency-detail">
+    <View testID="counsel-currency-detail" style={[styles.card, { gap: 4 }]}>
+      <Text style={styles.sectionLabel}>PAGE TOTALS</Text>
       <Text style={styles.heading}>
         {record.currency} totals for these pages
       </Text>
@@ -444,16 +466,19 @@ function CurrencyTotal({ record }: { record: CounselCurrencyPage }) {
           record.currency,
           record.recorded_budget_minor,
         )}
+        mono
       />
       <Fact
         testID="counsel-currency-unpriced"
         label="Assignments without a recorded budget on this page"
         value={String(record.unpriced_assignment_count)}
+        mono
       />
       <Fact
         testID="counsel-currency-amount"
         label="Recorded spend on this page"
         value={formatCounselMoney(record.currency, record.amount_minor)}
+        mono
       />
       <Fact
         testID="counsel-currency-approved"
@@ -462,23 +487,30 @@ function CurrencyTotal({ record }: { record: CounselCurrencyPage }) {
           record.currency,
           record.approved_amount_minor,
         )}
+        mono
       />
       <Fact
         testID="counsel-currency-paid"
         label="Paid spend on this page"
         value={formatCounselMoney(record.currency, record.paid_amount_minor)}
+        mono
       />
       <Fact
         testID="counsel-currency-pending"
         label="Pending spend on this page"
         value={formatCounselMoney(record.currency, record.pending_amount_minor)}
+        mono
       />
     </View>
   );
 }
 function Spend({ record }: { record: CounselSpend }) {
   return (
-    <View testID={`counsel-spend-${record.id}`} style={{ gap: 4 }}>
+    <View
+      testID={`counsel-spend-${record.id}`}
+      style={[styles.card, { gap: 4 }]}
+    >
+      <Text style={styles.sectionLabel}>SPEND RECORD</Text>
       <Text accessibilityRole="header" style={styles.heading}>
         {record.counsel_name || "Counsel name not supplied"}
       </Text>

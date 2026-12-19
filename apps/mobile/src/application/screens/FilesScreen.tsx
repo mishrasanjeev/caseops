@@ -275,7 +275,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
         <View
           testID="files-loading"
           accessibilityLiveRegion="polite"
-          style={{ gap: 12 }}
+          style={[styles.card, { gap: 12 }]}
         >
           <NativeProgress />
           <Text style={styles.muted}>Loading current files and access</Text>
@@ -287,28 +287,35 @@ function ScopedFilesScreen(props: FilesScreenProps) {
               ? "files-restricted"
               : "files-error"
           }
-          style={{ gap: 8 }}
+          style={[styles.alertDangerBox, { gap: 8 }]}
         >
-          <Text accessibilityRole="alert" style={styles.heading}>
+          <Text
+            accessibilityRole="alert"
+            style={[styles.heading, { color: colors.danger }]}
+          >
             {snapshot.view.error.title}
           </Text>
           <Text style={styles.body}>{snapshot.view.error.message}</Text>
         </View>
       ) : workspace ? (
         <>
-          <Text testID="files-matter-code" style={styles.label}>
-            {workspace.matter.matter_code}
-          </Text>
-          <Text testID="files-matter-title" style={styles.body}>
-            {workspace.matter.title}
-          </Text>
-          <Text testID="files-matter-status" style={styles.status}>
-            {workspace.matter.status}
-          </Text>
-          <Text testID="files-scan-evidence" style={styles.muted}>
-            The server does not expose a separate malware-scan receipt. Text
-            processing status is not a clean-scan result.
-          </Text>
+          <View style={styles.card}>
+            <View style={[styles.row, { justifyContent: "space-between" }]}>
+              <Text testID="files-matter-code" style={styles.mono}>
+                {workspace.matter.matter_code}
+              </Text>
+              <Text testID="files-matter-status" style={styles.status}>
+                {workspace.matter.status}
+              </Text>
+            </View>
+            <Text testID="files-matter-title" style={styles.heading}>
+              {workspace.matter.title}
+            </Text>
+            <Text testID="files-scan-evidence" style={styles.muted}>
+              The server does not expose a separate malware-scan receipt. Text
+              processing status is not a clean-scan result.
+            </Text>
+          </View>
           {selectedFile ? (
             <NativeButton
               testID="files-selection-clear"
@@ -319,25 +326,28 @@ function ScopedFilesScreen(props: FilesScreenProps) {
             />
           ) : null}
           {restriction ? (
-            <Text testID="files-upload-restricted" style={styles.muted}>
-              {restriction}
-            </Text>
+            <View style={styles.surfaceInset}>
+              <Text testID="files-upload-restricted" style={styles.muted}>
+                {restriction}
+              </Text>
+            </View>
           ) : (
             requireConduct(
-              <View style={{ gap: 12 }}>
-                <Text style={styles.label}>
+              <View style={[styles.card, { gap: 12 }]}>
+                <Text style={styles.sectionLabel}>UPLOAD TO MATTER</Text>
+                <Text style={styles.mono}>
                   Current upload limit:{" "}
                   {formatBytes(uploadByteLimit(workspace.storage))}
                 </Text>
                 {scopedSelection ? (
                   <View
                     testID="files-selection"
-                    style={{ gap: 8, paddingBottom: 8 }}
+                    style={[styles.surfaceInset, { gap: 8 }]}
                   >
-                    <Text style={styles.body}>
+                    <Text style={styles.heading}>
                       {scopedSelection.asset.name}
                     </Text>
-                    <Text style={styles.label}>
+                    <Text style={styles.mono}>
                       {scopedSelection.asset.size === undefined
                         ? "Size will be checked before upload"
                         : formatBytes(scopedSelection.asset.size)}
@@ -362,7 +372,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                   </View>
                 ) : null}
                 {selectionError ? (
-                  <View style={{ gap: 8 }}>
+                  <View style={[styles.alertDangerBox, { gap: 8 }]}>
                     <Text
                       testID="files-selection-error"
                       accessibilityRole="alert"
@@ -428,7 +438,14 @@ function ScopedFilesScreen(props: FilesScreenProps) {
         <View
           testID={`files-upload-${snapshot.upload.state}`}
           accessibilityLiveRegion="polite"
-          style={{ gap: 8 }}
+          style={[
+            snapshot.upload.state === "rejected"
+              ? styles.alertDangerBox
+              : unknown
+                ? styles.alertBox
+                : styles.card,
+            { gap: 8 },
+          ]}
         >
           {busy ? <NativeProgress /> : null}
           <Text
@@ -461,14 +478,16 @@ function ScopedFilesScreen(props: FilesScreenProps) {
         </View>
       ) : null}
       {snapshot.cleanupFailed ? (
-        <Text
-          testID="files-cleanup-error"
-          accessibilityRole="alert"
-          style={styles.body}
-        >
-          Temporary-file removal could not be confirmed. Further uploads are
-          blocked. Sign out and restart CaseOps to run cleanup.
-        </Text>
+        <View style={styles.alertDangerBox}>
+          <Text
+            testID="files-cleanup-error"
+            accessibilityRole="alert"
+            style={styles.body}
+          >
+            Temporary-file removal could not be confirmed. Further uploads are
+            blocked. Sign out and restart CaseOps to run cleanup.
+          </Text>
+        </View>
       ) : null}
       <NativeButton
         testID="files-reload"
@@ -482,22 +501,29 @@ function ScopedFilesScreen(props: FilesScreenProps) {
       />
       {workspace ? (
         <>
-          <Text accessibilityRole="header" style={styles.heading}>
-            Attached files
-          </Text>
+          <View style={[styles.row, { justifyContent: "space-between" }]}>
+            <Text accessibilityRole="header" style={styles.heading}>
+              Attached files
+            </Text>
+            {workspace.attachments.length > 0 ? (
+              <Text testID="files-count" style={styles.mono}>
+                {workspace.attachments.length}{" "}
+                {workspace.attachments.length === 1 ? "file" : "files"}
+              </Text>
+            ) : null}
+          </View>
           {workspace.attachments.length === 0 ? (
-            <View testID="files-empty" style={{ paddingVertical: 16, gap: 8 }}>
+            <View
+              testID="files-empty"
+              style={[styles.card, { paddingVertical: 20, gap: 8 }]}
+            >
               <Text style={styles.heading}>No files attached</Text>
               <Text style={styles.muted}>
                 No attachments were returned for this matter.
               </Text>
             </View>
           ) : (
-            <View testID="files-list">
-              <Text testID="files-count" style={styles.label}>
-                {workspace.attachments.length}{" "}
-                {workspace.attachments.length === 1 ? "file" : "files"}
-              </Text>
+            <View testID="files-list" style={{ gap: 12 }}>
               {workspace.attachments.slice(0, visible).map((file) => {
                 const source = safeViewerSource(scope, file);
                 const format = source ? viewerFormat(source) : null;
@@ -576,18 +602,29 @@ function FileRow({
   return (
     <View
       testID={`files-row-${file.id}`}
-      style={[styles.divider, { paddingVertical: 16, gap: 8, minWidth: 0 }]}
+      style={[styles.card, { gap: 10, minWidth: 0 }]}
     >
       <View
         style={[styles.row, { alignItems: "flex-start", flexWrap: "nowrap" }]}
       >
-        <Ionicons
-          name="document-text-outline"
-          size={24}
-          color={colors.muted}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+        <View
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            backgroundColor: colors.tonal,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Ionicons
+            name="document-text-outline"
+            size={20}
+            color={colors.brand}
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          />
+        </View>
         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
           <Text
             testID={`files-name-${file.id}`}
@@ -595,13 +632,13 @@ function FileRow({
           >
             {file.original_filename}
           </Text>
-          <Text style={styles.label}>
+          <Text style={styles.mono}>
             {formatBytes(file.size_bytes)}
             {file.content_type
               ? ` | ${file.content_type}`
               : " | File type not supplied"}
           </Text>
-          <Text testID={`files-processing-${file.id}`} style={styles.muted}>
+          <Text testID={`files-processing-${file.id}`} style={styles.status}>
             {processingLabels[file.processing_status]}
           </Text>
           <Text style={styles.label}>Uploaded {file.created_at}</Text>
@@ -631,14 +668,15 @@ function FileRow({
       {expanded ? (
         <View
           testID={`files-source-details-${file.id}`}
-          style={{ gap: 4, minWidth: 0 }}
+          style={[styles.surfaceInset, { gap: 4, minWidth: 0 }]}
         >
           <Fact label="Source" value="Original Matter attachment" />
-          <Fact label="Attachment ID" value={file.id} />
+          <Fact label="Attachment ID" value={file.id} mono />
           <Fact
             label="Source SHA-256"
             value={file.sha256_hex}
             testID={`files-hash-${file.id}`}
+            mono
           />
           <Fact label="Uploaded by" value={file.uploaded_by_name} />
           {reportUploader ? (
@@ -655,8 +693,9 @@ function FileRow({
           <Fact
             label="Linked court order ID"
             value={file.linked_court_order_id}
+            mono
           />
-          <Fact label="Linked hearing ID" value={file.hearing_id} />
+          <Fact label="Linked hearing ID" value={file.hearing_id} mono />
           {!supported ? (
             <Text
               testID={`files-viewer-unavailable-${file.id}`}

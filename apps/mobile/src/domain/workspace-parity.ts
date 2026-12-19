@@ -311,6 +311,8 @@ export type CauseListRow = {
   lawyers_appearing: string;
   hearing_date: string;
   source: string;
+  source_ref: string | null;
+  matter_id: string | null;
 };
 
 export type TrackedCaseBookmark = {
@@ -776,6 +778,36 @@ export function createWorkspaceParityRepository(
       );
     },
 
+    async listStatutesLite(signal?: AbortSignal): Promise<{ id: string; short_name: string; long_name: string }[]> {
+      const raw = asObj(await get("/api/statutes/", signal), "statutes");
+      return asArr(raw.statutes, (item) => {
+        const o = asObj(item, "statute");
+        return {
+          id: reqStr(o.id, "statute id"),
+          short_name: optStr(o.short_name) ?? "Statute",
+          long_name: optStr(o.long_name) ?? "",
+        };
+      });
+    },
+
+    async listStatuteSectionsLite(
+      statuteId: string,
+      signal?: AbortSignal,
+    ): Promise<{ id: string; section_number: string; section_label: string | null }[]> {
+      const raw = asObj(
+        await get(`/api/statutes/${encodeURIComponent(statuteId)}/sections`, signal),
+        "statute sections",
+      );
+      return asArr(raw.sections, (item) => {
+        const o = asObj(item, "section");
+        return {
+          id: reqStr(o.id, "section id"),
+          section_number: optStr(o.section_number) ?? "",
+          section_label: optStr(o.section_label) ?? optStr(o.title),
+        };
+      }, 500);
+    },
+
     async matterBilling(
       matterId: string,
       signal?: AbortSignal,
@@ -1039,6 +1071,8 @@ export function createWorkspaceParityRepository(
           lawyers_appearing: optStr(o.lawyers_appearing) ?? "",
           hearing_date: optStr(o.hearing_date) ?? date,
           source: optStr(o.source) ?? "hearings",
+          source_ref: optStr(o.source_ref),
+          matter_id: optStr(o.matter_id),
         };
       });
     },
@@ -1119,12 +1153,26 @@ export function createWorkspaceParityRepository(
       );
       return asArr(raw.updates, (item) => {
         const o = asObj(item, "update");
+        let aiSummaryText: string | null = optStr(o.ai_summary);
+        if (!aiSummaryText && o.ai_summary && typeof o.ai_summary === "object" && !Array.isArray(o.ai_summary)) {
+          const aiObj = o.ai_summary as Record<string, unknown>;
+          const headline =
+            optStr(aiObj.summary) ??
+            optStr(aiObj.overview) ??
+            optStr(aiObj.outcome) ??
+            optStr(aiObj.text);
+          const bullets = Array.isArray(aiObj.key_points)
+            ? aiObj.key_points.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+            : [];
+          const combined = [headline, ...bullets].filter(Boolean).join(" • ");
+          aiSummaryText = combined || null;
+        }
         return {
           id: reqStr(o.id, "update id"),
           update_type: optStr(o.update_type) ?? "status_change",
           title: optStr(o.title) ?? "Case update",
           summary: optStr(o.summary),
-          ai_summary: optStr(o.ai_summary),
+          ai_summary: aiSummaryText,
           order_date: optStr(o.order_date),
           hearing_date: optStr(o.hearing_date),
           created_at: optStr(o.created_at) ?? "",
@@ -1214,6 +1262,7 @@ export function createWorkspaceParityRepository(
     async createNotice(payload: {
       subject: string;
       direction: "received" | "sent";
+      type?: string | null;
       status?: string;
       authority?: string | null;
       received_from?: string | null;
@@ -1235,6 +1284,7 @@ export function createWorkspaceParityRepository(
         expected_updated_at: string;
         status?: string;
         reply_sent?: boolean;
+        reply_sent_on?: string | null;
         response?: string | null;
         summary?: string | null;
       },
@@ -1298,7 +1348,13 @@ export function createWorkspaceParityRepository(
         matter_code: string;
         matter_title?: string | null;
         practice_area?: string | null;
-        forum_level?: "lower_court" | "high_court" | "supreme_court" | "tribunal";
+        forum_level?:
+          | "lower_court"
+          | "high_court"
+          | "supreme_court"
+          | "tribunal"
+          | "arbitration"
+          | "advisory";
       },
     ): Promise<IntakeRequest> {
       return decodeIntake(

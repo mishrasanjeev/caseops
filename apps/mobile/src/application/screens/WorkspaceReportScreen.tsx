@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { Pressable, ScrollView, Text } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import * as Crypto from "expo-crypto";
 import { NativeButton } from "../../components/NativeControls";
 import { colors, styles, target } from "../../components/theme";
@@ -96,62 +96,90 @@ export function WorkspaceReportScreen({
       contentContainerStyle={styles.content}
       testID="workspace-report"
     >
-      <Text accessibilityRole="header" style={styles.title}>
-        Report{" "}
-        {subjectLabel === "workspace member"
-          ? "a workspace member"
-          : `this ${subjectLabel}`}
-      </Text>
-      <Text style={styles.body}>
-        An authorized reviewer can check the report. This won’t delete matter
-        records or change anyone’s access.
-      </Text>
+      <View style={{ gap: 4 }}>
+        <Text style={styles.sectionLabel}>WORKSPACE GOVERNANCE</Text>
+        <Text accessibilityRole="header" style={styles.title}>
+          Report{" "}
+          {subjectLabel === "workspace member"
+            ? "a workspace member"
+            : `this ${subjectLabel}`}
+        </Text>
+      </View>
+      <View style={styles.surfaceInset}>
+        <Text style={styles.body}>
+          An authorized reviewer can check the report. This won’t delete matter
+          records or change anyone’s access.
+        </Text>
+      </View>
       {phase === "ready" ? (
-        <>
+        <View style={[styles.card, { gap: 10 }]}>
           <Text accessibilityRole="header" style={styles.heading}>
             Choose a reason
           </Text>
-          {workspaceReportReasons.map((item) => (
-            <Pressable
-              key={item.value}
-              testID={`workspace-report-reason-${item.value}`}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: reason === item.value }}
-              onPress={() => {
-                if (!attempted.current) {
-                  current.current.reason = item.value;
-                  setReason(item.value);
-                }
-              }}
-              style={{
-                minHeight: target,
-                justifyContent: "center",
-                padding: 12,
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor: reason === item.value ? colors.brand : colors.line,
-                backgroundColor:
-                  reason === item.value ? colors.tonal : colors.surface,
-              }}
-            >
-              <Text style={styles.body}>{item.label}</Text>
-            </Pressable>
-          ))}
-        </>
+          {workspaceReportReasons.map((item) => {
+            const selected = reason === item.value;
+            return (
+              <Pressable
+                key={item.value}
+                testID={`workspace-report-reason-${item.value}`}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                onPress={() => {
+                  if (!attempted.current) {
+                    current.current.reason = item.value;
+                    setReason(item.value);
+                  }
+                }}
+                style={{
+                  minHeight: target,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 12,
+                  borderRadius: 12,
+                  borderWidth: selected ? 1.5 : 1,
+                  borderColor: selected ? colors.brand : colors.line,
+                  backgroundColor: selected ? colors.tonal : colors.surface,
+                }}
+              >
+                <View
+                  style={[
+                    styles.radioOuter,
+                    selected ? styles.radioOuterSelected : null,
+                  ]}
+                >
+                  {selected ? <View style={styles.radioInner} /> : null}
+                </View>
+                <Text style={[styles.body, { flex: 1 }]}>{item.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       ) : (
-        <Text
-          accessibilityLiveRegion="polite"
-          style={styles.body}
-          testID="workspace-report-status"
-        >
-          {phase === "received"
-            ? "Report received. It’s ready for review."
-            : phase === "sending"
-              ? "Sending your report…"
+        <View
+          style={
+            phase === "received"
+              ? styles.alertSuccessBox
               : phase === "rejected"
-                ? "The report couldn’t be accepted. Return to the workspace to check access."
-                : "We couldn’t confirm your report. You can retry this same report without creating a duplicate."}
-        </Text>
+                ? styles.alertDangerBox
+                : styles.alertBox
+          }
+        >
+          <Text
+            accessibilityLiveRegion="polite"
+            style={styles.body}
+            testID="workspace-report-status"
+          >
+            {phase === "received"
+              ? "Report received. It’s ready for review."
+              : phase === "sending"
+                ? "Sending your report…"
+                : phase === "rejected"
+                  ? "The report couldn’t be accepted. Return to the workspace to check access."
+                  : "We couldn’t confirm your report. You can retry this same report without creating a duplicate."}
+          </Text>
+        </View>
       )}
       {phase === "ready" || phase === "uncertain" ? (
         <NativeButton

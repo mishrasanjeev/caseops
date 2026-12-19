@@ -63,6 +63,7 @@ import {
   parseRecordLink,
 } from "./src/domain/record-links";
 import { runPrivateFileCleanup } from "./src/files/private-imports";
+import { useBrandFonts } from "./src/components/brand-fonts";
 
 WebBrowser.maybeCompleteAuthSession();
 type LocalUiCommand = {
@@ -73,6 +74,7 @@ type LocalUiCommand = {
 
 export default function App() {
   usePreventScreenCapture();
+  useBrandFonts();
   const [privateView, setPrivateView] = useState<{
     identity: SessionIdentity;
     entry: "default" | "account";
@@ -945,12 +947,23 @@ export default function App() {
           {error ? (
             <SafeAreaView
               edges={["top", "left", "right"]}
-              style={{ backgroundColor: "#fdfdfe" }}
+              style={{
+                backgroundColor: "#FEF2F2",
+                borderBottomWidth: 1,
+                borderBottomColor: "#FECACA",
+              }}
             >
               <Text
                 testID="app-operation-error"
                 accessibilityRole="alert"
-                style={{ padding: 16, color: "#a02030" }}
+                style={{
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  color: "#B91C1C",
+                  fontFamily: "Geist-Medium",
+                  fontSize: 13.5,
+                  lineHeight: 19,
+                }}
               >
                 {error}
               </Text>
@@ -1025,7 +1038,11 @@ export default function App() {
         />
       ) : (
         <View style={styles.cover} accessibilityLabel="CaseOps locked">
+          <View style={styles.coverMark}>
+            <Text style={styles.coverMonogram}>C</Text>
+          </View>
           <Text style={styles.brand}>CaseOps</Text>
+          <Text style={styles.coverSubtitle}>Private Legal Workspace</Text>
         </View>
       )}
     </SafeAreaProvider>
@@ -1037,7 +1054,32 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f8f9fc",
+    backgroundColor: "#F5F6FA",
+    gap: 8,
   },
-  brand: { fontSize: 26, color: "#252936", letterSpacing: 0 },
+  coverMark: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: "#1B2344",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  coverMonogram: {
+    fontSize: 28,
+    fontFamily: "Newsreader-SemiBold",
+    color: "#FFFFFF",
+  },
+  brand: {
+    fontSize: 28,
+    fontFamily: "Newsreader-SemiBold",
+    color: "#111827",
+    letterSpacing: -0.3,
+  },
+  coverSubtitle: {
+    fontSize: 13,
+    fontFamily: "Geist-Medium",
+    color: "#5B6478",
+  },
 });

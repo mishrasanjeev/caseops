@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
+import { ScrollView, Text, View } from "react-native";
 import {
+  ChamberIcon,
+  InlineBanner,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -13,7 +14,7 @@ import {
   type IconName,
 } from "../../components/BoundRegister";
 import { Empty } from "../../components/Content";
-import { colors, fonts, styles } from "../../components/theme";
+import { colors, fonts, radii, styles } from "../../components/theme";
 import type {
   GlobalSearchResults,
   WorkspaceParityRepository,
@@ -29,6 +30,7 @@ export type GlobalSearchAction =
 
 export function GlobalSearchScreen({
   parity,
+  canCreateMatter = true,
   onOpenMatter,
   onOpenClient,
   onOpenContract,
@@ -37,6 +39,7 @@ export function GlobalSearchScreen({
   onQuickAction,
 }: {
   parity: WorkspaceParityRepository;
+  canCreateMatter?: boolean;
   onOpenMatter: (matter: { id: string; matter_code: string; title: string }) => void;
   onOpenClient: (clientId: string) => void;
   onOpenContract: (contractId: string) => void;
@@ -86,19 +89,20 @@ export function GlobalSearchScreen({
     };
   }, [query, parity]);
 
-  const quickActions: {
+  const allQuickActions: {
     key: string;
     label: string;
     subtitle: string;
     icon: IconName;
     accent: string;
     action: GlobalSearchAction;
+    visible?: boolean;
   }[] = [
     {
       key: "assistant",
       label: "Ask Workspace",
       subtitle: "Grounded AI Q&A over your matters & files",
-      icon: "sparkles-outline",
+      icon: "chatbubbles-outline",
       accent: colors.brand,
       action: { type: "assistant" },
     },
@@ -125,6 +129,7 @@ export function GlobalSearchScreen({
       icon: "add-circle-outline",
       accent: colors.success,
       action: { type: "new-matter" },
+      visible: canCreateMatter,
     },
     {
       key: "notices",
@@ -139,10 +144,11 @@ export function GlobalSearchScreen({
       label: "Legal Intake",
       subtitle: "Triage incoming requests & promote to matters",
       icon: "file-tray-full-outline",
-      accent: colors.violet,
+      accent: colors.brand,
       action: { type: "intake" },
     },
   ];
+  const quickActions = allQuickActions.filter((a) => a.visible !== false);
 
   const totalHits = results
     ? results.matters.length +
@@ -179,30 +185,29 @@ export function GlobalSearchScreen({
             {quickActions.map((item) => (
               <SurfaceCard
                 key={item.key}
-                accentColor={item.accent}
                 onPress={() => onQuickAction(item.action)}
-                padding={12}
+                padding={13}
               >
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
                   <View
                     style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 5,
+                      width: 36,
+                      height: 36,
+                      borderRadius: radii.md,
                       backgroundColor: colors.surfaceMuted,
                       alignItems: "center",
                       justifyContent: "center",
                     }}
                   >
-                    <Ionicons name={item.icon} size={18} color={item.accent} />
+                    <ChamberIcon name={item.icon} size={18} color={item.accent} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                    <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 15 }}>
                       {item.label}
                     </Text>
                     <Text style={styles.muted}>{item.subtitle}</Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                  <ChamberIcon name="chevron-forward" size={17} color={colors.muted} />
                 </View>
               </SurfaceCard>
             ))}
@@ -211,9 +216,7 @@ export function GlobalSearchScreen({
       ) : loading ? (
         <SkeletonRows count={4} />
       ) : error ? (
-        <Text accessibilityRole="alert" style={[styles.body, { color: colors.danger }]}>
-          {error}
-        </Text>
+        <InlineBanner tone="danger" message={error} />
       ) : results && totalHits === 0 ? (
         <Empty
           icon="search-outline"
@@ -233,12 +236,12 @@ export function GlobalSearchScreen({
                   padding={12}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.mono, { color: colors.brand, fontWeight: "700" }]}>
+                    <Text style={[styles.mono, { color: colors.brand, fontFamily: fonts.monoBold }]}>
                       {m.matter_code}
                     </Text>
                     <StatusMarker status={m.status} />
                   </View>
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                     {m.title}
                   </Text>
                 </SurfaceCard>
@@ -256,7 +259,7 @@ export function GlobalSearchScreen({
                   onPress={() => onOpenClient(c.id)}
                   padding={12}
                 >
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                     {c.name}
                   </Text>
                   <Text style={styles.muted}>
@@ -283,7 +286,7 @@ export function GlobalSearchScreen({
                     </Text>
                     <StatusMarker status={n.status} />
                   </View>
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                     {n.subject}
                   </Text>
                   {n.reply_due_on ? (
@@ -305,10 +308,10 @@ export function GlobalSearchScreen({
                   padding={12}
                 >
                   <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.mono, { fontWeight: "700" }]}>{c.contract_code}</Text>
+                    <Text style={[styles.mono, { fontFamily: fonts.monoBold }]}>{c.contract_code}</Text>
                     <StatusMarker status={c.status} />
                   </View>
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                     {c.title}
                   </Text>
                 </SurfaceCard>
@@ -320,22 +323,13 @@ export function GlobalSearchScreen({
             <View style={{ gap: 8 }}>
               <SectionRule title="Legal Authorities" count={results.authorities.length} icon="library-outline" />
               {results.authorities.map((a) => (
-                <Pressable
+                <SurfaceCard
                   key={a.id}
-                  accessibilityRole="button"
+                  accentColor={colors.accent}
                   onPress={() => onOpenAuthority(a.id)}
-                  style={({ pressed }) => ({
-                    backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
-                    borderWidth: 1,
-                    borderColor: colors.line,
-                    borderLeftWidth: 3.5,
-                    borderLeftColor: colors.accent,
-                    borderRadius: 6,
-                    padding: 12,
-                    gap: 4,
-                  })}
+                  padding={12}
                 >
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.serifSemiBold, fontSize: 16 }}>
                     {a.title}
                   </Text>
                   <Text style={styles.muted}>
@@ -343,7 +337,7 @@ export function GlobalSearchScreen({
                       .filter(Boolean)
                       .join(" · ")}
                   </Text>
-                </Pressable>
+                </SurfaceCard>
               ))}
             </View>
           ) : null}

@@ -72,6 +72,22 @@ export function readFailure(error: unknown): ReadFailure {
     message: "The server did not provide a usable response. Try loading again.",
   };
 }
+export function mutationFailureMessage(
+  error: unknown,
+  fallback = "Could not complete this action. Try again.",
+): string {
+  const status = errorStatus(error);
+  if (
+    status !== null &&
+    [400, 403, 404, 409, 422, 429].includes(status) &&
+    error instanceof Error &&
+    error.message.trim()
+  ) {
+    return error.message.trim();
+  }
+  const failure = readFailure(error);
+  return failure.message || fallback;
+}
 export function createRepository(request: AuthorizedRequest) {
   const get = (path: string, signal?: AbortSignal) =>
     request<unknown>(path, { signal });

@@ -1,38 +1,64 @@
 import { useState } from "react";
 import { RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
-import { NativeButton } from "../../components/NativeControls";
-import { Fact, ResourceView } from "../../components/Content";
+import { ResourceView } from "../../components/Content";
 import {
   ActionChip,
+  ConfirmSheet,
+  FocusedInput,
   InlineBanner,
   RegisterHeader,
   SectionRule,
   SheetModal,
   StatusMarker,
   SurfaceCard,
+  useToast,
 } from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
-import { readFailure, type Repository } from "../../domain/repository";
+import { mutationFailureMessage, type Repository } from "../../domain/repository";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
+
+const LOCKED_STATUSES = new Set(["finalized", "filed", "served"]);
+
+function hasCap(capabilities: string[] | undefined, cap: string, fallback: boolean): boolean {
+  if (!capabilities) return fallback;
+  return capabilities.includes(cap);
+}
 
 export function DraftScreen({
   repository,
   parity,
   canWrite,
+  capabilities,
   matterId,
   draftId,
 }: {
   repository: Repository;
   parity?: WorkspaceParityRepository;
   canWrite?: boolean;
+  capabilities?: string[];
   matterId: string;
   draftId: string;
 }) {
+  const toast = useToast();
+  const canEditDraft = hasCap(capabilities, "drafts:write", Boolean(canWrite));
+  const canApproveDraft = hasCap(capabilities, "drafts:approve", Boolean(canWrite));
+  const canFinalizeDraft = hasCap(capabilities, "drafts:finalize", Boolean(canWrite));
+
   const [editOpen, setEditOpen] = useState(false);
   const [editBody, setEditBody] = useState("");
+  const [editErr, setEditErr] = useState<string | null>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [changeNotes, setChangeNotes] = useState("");
+  const [changeErr, setChangeErr] = useState<string | null>(null);
+  const [confirmApproveZero, setConfirmApproveZero] = useState(false);
+  const [confirmFinalize, setConfirmFinalize] = useState(false);
+
   const [busy, setBusy] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    tone: "success" | "danger" | "info";
+    text: string;
+  } | null>(null);
 
   const draft = useResource(`draft:${matterId}:${draftId}`, (signal) =>
     repository.draft(matterId, draftId, signal),
@@ -41,16 +67,21 @@ export function DraftScreen({
   const runTransition = async (
     action: "submit" | "request-changes" | "approve" | "finalize",
     label: string,
-  ) => {
-    if (!parity || busy) return;
+    notes?: string,
+  ): Promise<boolean> => {
+    if (!parity || busy) return false;
     setBusy(action);
     setFeedback(null);
     try {
-      await parity.transitionDraft(matterId, draftId, action);
-      setFeedback(`Draft ${label}.`);
+      await parity.transitionDraft(matterId, draftId, action, notes);
+      const msg = `Draft ${label}.`;
+      setFeedback({ tone: "success", text: msg });
+      toast.show(msg, "success");
       draft.reload();
+      return true;
     } catch (err) {
-      setFeedback(readFailure(err).message);
+      setFeedback({ tone: "danger", text: mutationFailureMessage(err) });
+      return false;
     } finally {
       setBusy(null);
     }
@@ -68,189 +99,280 @@ export function DraftScreen({
       contentContainerStyle={styles.content}
     >
       <ResourceView resource={draft.resource} reload={draft.reload}>
-        {(value) => (
-          <>
-            <RegisterHeader
-              eyebrow="Draft Workspace"
-              title={value.title}
-              subtitle={
-                value.current
-                  ? `Revision ${value.current.revision}`
-                  : "No revisions yet"
-              }
-            />
-            <View style={styles.row}>
-              <StatusMarker status={value.status} />
-              {parity && canWrite && value.current ? (
-                <ActionChip
-                  label="Edit text"
-                  icon="create-outline"
-                  variant="outline"
-                  disabled={Boolean(busy)}
-                  onPress={() => {
-                    setEditBody(value.current?.body ?? "");
-                    setEditOpen(true);
-                  }}
+        {(value) => {
+          const isLocked = LOCKED_STATUSES.has(value.status.toLowerCase());
+          const verifiedCount = value.current?.verified_citation_count ?? 0;
+
+          return (
+            <>
+              <RegisterHeader
+                eyebrow="Draft Workspace"
+                title={value.title}
+                editorial
+                subtitle={
+                  value.current
+                    ? `Revision ${value.current.revision}`
+                    : "No revisions yet"
+                }
+              />
+              <View style={styles.row}>
+                <StatusMarker status={value.status} />
+                {parity && canEditDraft && !isLocked && value.current ? (
+                  <ActionChip
+                    label="Edit text"
+                    icon="create-outline"
+                    variant="outline"
+                    disabled={Boolean(busy)}
+                    onPress={() => {
+                      setEditBody(value.current?.body ?? "");
+                      setEditErr(null);
+                      setEditOpen(true);
+                    }}
+                  />
+                ) : null}
+                {parity && canEditDraft && !isLocked ? (
+                  <ActionChip
+                    label={busy === "generate" ? "Generating..." : "AI revision"}
+                    icon="sparkles-outline"
+                    variant="secondary"
+                    disabled={Boolean(busy)}
+                    onPress={async () => {
+                      setBusy("generate");
+                      setFeedback(null);
+                      try {
+                        await parity.generateDraftVersion(matterId, draftId);
+                        const msg = "Generated a new AI revision for lawyer review.";
+                        setFeedback({ tone: "success", text: msg });
+                        toast.show(msg, "success");
+                        draft.reload();
+                      } catch (err) {
+                        setFeedback({
+                          tone: "danger",
+                          text: mutationFailureMessage(err),
+                        });
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                  />
+                ) : null}
+              </View>
+
+              {isLocked ? (
+                <InlineBanner
+                  tone="info"
+                  message={`This draft is ${value.status} and locked from further editing or AI regeneration.`}
                 />
               ) : null}
-              {parity && canWrite ? (
+
+              {feedback ? (
+                <InlineBanner tone={feedback.tone} message={feedback.text} />
+              ) : null}
+
+              <InlineBanner
+                tone="accent"
+                message="Draft output requires independent lawyer verification of facts, citations, and court formatting before filing."
+              />
+
+              {parity ? (
+                <View style={styles.row}>
+                  {canEditDraft &&
+                  ["draft", "changes_requested"].includes(value.status) ? (
+                    <ActionChip
+                      label={busy === "submit" ? "Submitting..." : "Submit for review"}
+                      icon="send-outline"
+                      variant="primary"
+                      disabled={Boolean(busy)}
+                      onPress={() =>
+                        void runTransition("submit", "submitted for review")
+                      }
+                    />
+                  ) : null}
+                  {canApproveDraft && value.status === "in_review" ? (
+                    <>
+                      <ActionChip
+                        label={busy === "approve" ? "Approving..." : "Approve"}
+                        icon="checkmark-outline"
+                        variant="primary"
+                        disabled={Boolean(busy)}
+                        onPress={() => {
+                          if (verifiedCount === 0) {
+                            setConfirmApproveZero(true);
+                          } else {
+                            void runTransition("approve", "approved");
+                          }
+                        }}
+                      />
+                      <ActionChip
+                        label="Request changes"
+                        variant="danger"
+                        disabled={Boolean(busy)}
+                        onPress={() => {
+                          setChangeNotes("");
+                          setChangeErr(null);
+                          setChangesOpen(true);
+                        }}
+                      />
+                    </>
+                  ) : null}
+                  {canFinalizeDraft && value.status === "approved" ? (
+                    <ActionChip
+                      label={busy === "finalize" ? "Finalizing..." : "Finalize draft"}
+                      icon="lock-closed-outline"
+                      variant="primary"
+                      disabled={Boolean(busy)}
+                      onPress={() => setConfirmFinalize(true)}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+
+              {value.current ? (
+                <>
+                  <SurfaceCard accentColor={colors.brand}>
+                    <Text selectable style={styles.readingBody}>
+                      {value.current.body}
+                    </Text>
+                  </SurfaceCard>
+                  <SectionRule
+                    title="Citations"
+                    count={value.current.citations.length}
+                    icon="library-outline"
+                  />
+                  {value.current.citations.length ? (
+                    <SurfaceCard accentColor={colors.accent}>
+                      {value.current.citations.map((citation, index) => (
+                        <Text selectable key={index} style={styles.body}>
+                          {index + 1}. {citation}
+                        </Text>
+                      ))}
+                    </SurfaceCard>
+                  ) : (
+                    <Text style={styles.muted}>
+                      No citations supplied for this version.
+                    </Text>
+                  )}
+                  <Text style={styles.label}>
+                    {verifiedCount} server-marked verified citation
+                    {verifiedCount === 1 ? "" : "s"}. This is not certification
+                    of legal accuracy.
+                  </Text>
+                </>
+              ) : null}
+
+              <SheetModal
+                visible={editOpen}
+                title="Edit draft revision"
+                subtitle="Saves a manual revision to this draft."
+                onClose={() => {
+                  if (busy !== "save") setEditOpen(false);
+                }}
+              >
+                <TextInput
+                  value={editBody}
+                  onChangeText={setEditBody}
+                  multiline
+                  style={[
+                    styles.field,
+                    { minHeight: 240, textAlignVertical: "top" },
+                  ]}
+                />
+                {editErr ? <InlineBanner tone="danger" message={editErr} /> : null}
                 <ActionChip
-                  label={busy === "generate" ? "Generating..." : "AI revision"}
-                  icon="sparkles-outline"
-                  variant="secondary"
-                  disabled={Boolean(busy)}
+                  label={busy === "save" ? "Saving..." : "Save manual revision"}
+                  icon="checkmark-outline"
+                  variant="primary"
+                  fullWidth
+                  disabled={Boolean(busy) || !editBody.trim()}
                   onPress={async () => {
-                    setBusy("generate");
-                    setFeedback(null);
+                    if (!parity) return;
+                    setBusy("save");
+                    setEditErr(null);
                     try {
-                      await parity.generateDraftVersion(matterId, draftId);
-                      setFeedback("Generated a new AI revision for lawyer review.");
+                      await parity.updateDraftBody(matterId, draftId, editBody);
+                      setEditOpen(false);
+                      const msg = "Manual draft revision saved.";
+                      setFeedback({ tone: "success", text: msg });
+                      toast.show(msg, "success");
                       draft.reload();
                     } catch (err) {
-                      setFeedback(readFailure(err).message);
+                      setEditErr(mutationFailureMessage(err));
                     } finally {
                       setBusy(null);
                     }
                   }}
                 />
-              ) : null}
-            </View>
+              </SheetModal>
 
-            {feedback ? <InlineBanner tone="info" message={feedback} /> : null}
-
-            <InlineBanner
-              tone="accent"
-              message="Draft output requires independent lawyer verification of facts, citations, and court formatting before filing."
-            />
-
-            {parity && canWrite ? (
-              <View style={styles.row}>
-                {["draft", "changes_requested"].includes(value.status) ? (
-                  <ActionChip
-                    label={busy === "submit" ? "Submitting..." : "Submit for review"}
-                    icon="send-outline"
-                    variant="primary"
-                    disabled={Boolean(busy)}
-                    onPress={() => runTransition("submit", "submitted for review")}
-                  />
-                ) : null}
-                {value.status === "in_review" ? (
-                  <>
-                    <ActionChip
-                      label={busy === "approve" ? "Approving..." : "Approve"}
-                      icon="checkmark-outline"
-                      variant="primary"
-                      disabled={Boolean(busy)}
-                      onPress={() => runTransition("approve", "approved")}
-                    />
-                    <ActionChip
-                      label="Request changes"
-                      variant="danger"
-                      disabled={Boolean(busy)}
-                      onPress={() =>
-                        runTransition("request-changes", "returned for changes")
-                      }
-                    />
-                  </>
-                ) : null}
-                {value.status === "approved" ? (
-                  <ActionChip
-                    label={busy === "finalize" ? "Finalizing..." : "Finalize draft"}
-                    icon="lock-closed-outline"
-                    variant="primary"
-                    disabled={Boolean(busy)}
-                    onPress={() => runTransition("finalize", "finalized")}
-                  />
-                ) : null}
-              </View>
-            ) : null}
-
-            <SurfaceCard>
-              <Fact
-                label="Current version"
-                value={
-                  value.current
-                    ? `Revision ${value.current.revision}`
-                    : "No current version"
-                }
-                mono
-              />
-            </SurfaceCard>
-
-            {value.current ? (
-              <>
-                <SurfaceCard accentColor={colors.brand}>
-                  <Text selectable style={styles.body}>
-                    {value.current.body}
-                  </Text>
-                </SurfaceCard>
-                <SectionRule
-                  title="Citations"
-                  count={value.current.citations.length}
-                  icon="library-outline"
+              <SheetModal
+                visible={changesOpen}
+                title="Request changes"
+                subtitle="Explain what needs revision before this draft returns for review."
+                onClose={() => {
+                  if (busy !== "request-changes") setChangesOpen(false);
+                }}
+              >
+                <FocusedInput
+                  label="Review comments *"
+                  value={changeNotes}
+                  onChangeText={setChangeNotes}
+                  placeholder="Specify missing facts, citation corrections, or arguments to revise..."
+                  multiline
+                  numberOfLines={4}
                 />
-                {value.current.citations.length ? (
-                  <SurfaceCard accentColor={colors.accent}>
-                    {value.current.citations.map((citation, index) => (
-                      <Text selectable key={index} style={styles.body}>
-                        {index + 1}. {citation}
-                      </Text>
-                    ))}
-                  </SurfaceCard>
-                ) : (
-                  <Text style={styles.muted}>
-                    No citations supplied for this version.
-                  </Text>
-                )}
-                <Text style={styles.label}>
-                  {value.current.verified_citation_count} server-marked verified
-                  citations. This is not certification of legal accuracy.
-                </Text>
-              </>
-            ) : null}
+                {changeErr ? (
+                  <InlineBanner tone="danger" message={changeErr} />
+                ) : null}
+                <ActionChip
+                  label={busy === "request-changes" ? "Returning..." : "Send back for changes"}
+                  variant="danger"
+                  fullWidth
+                  disabled={Boolean(busy) || changeNotes.trim().length < 3}
+                  onPress={async () => {
+                    setChangeErr(null);
+                    const ok = await runTransition(
+                      "request-changes",
+                      "returned for changes",
+                      changeNotes.trim(),
+                    );
+                    if (ok) {
+                      setChangesOpen(false);
+                      setChangeNotes("");
+                    } else {
+                      setChangeErr("Could not return this draft for changes.");
+                    }
+                  }}
+                />
+              </SheetModal>
 
-            <NativeButton
-              label="Reload current version"
-              onPress={draft.reload}
-              secondary
-            />
-
-            <SheetModal
-              visible={editOpen}
-              title="Edit draft revision"
-              subtitle="Saves a manual revision to this draft."
-              onClose={() => setEditOpen(false)}
-            >
-              <TextInput
-                value={editBody}
-                onChangeText={setEditBody}
-                multiline
-                style={[styles.field, { minHeight: 240, textAlignVertical: "top" }]}
-              />
-              <ActionChip
-                label={busy === "save" ? "Saving..." : "Save manual revision"}
-                icon="checkmark-outline"
-                variant="primary"
-                fullWidth
-                disabled={Boolean(busy) || !editBody.trim()}
-                onPress={async () => {
-                  if (!parity) return;
-                  setBusy("save");
-                  try {
-                    await parity.updateDraftBody(matterId, draftId, editBody);
-                    setEditOpen(false);
-                    setFeedback("Manual draft revision saved.");
-                    draft.reload();
-                  } catch (err) {
-                    setFeedback(readFailure(err).message);
-                  } finally {
-                    setBusy(null);
-                  }
+              <ConfirmSheet
+                visible={confirmApproveZero}
+                title="Approve draft with 0 verified citations?"
+                message="No citations on this revision are server-verified. Confirm that you have independently checked every authority and fact before approving."
+                confirmLabel="Approve anyway"
+                busy={busy === "approve"}
+                onCancel={() => setConfirmApproveZero(false)}
+                onConfirm={async () => {
+                  const ok = await runTransition("approve", "approved");
+                  if (ok) setConfirmApproveZero(false);
                 }}
               />
-            </SheetModal>
-          </>
-        )}
+
+              <ConfirmSheet
+                visible={confirmFinalize}
+                title="Finalize this draft?"
+                message="Finalizing locks the draft against further text edits or AI regeneration. Confirm it is ready for filing or service."
+                confirmLabel="Finalize draft"
+                busy={busy === "finalize"}
+                onCancel={() => setConfirmFinalize(false)}
+                onConfirm={async () => {
+                  const ok = await runTransition("finalize", "finalized");
+                  if (ok) setConfirmFinalize(false);
+                }}
+              />
+            </>
+          );
+        }}
       </ResourceView>
     </ScrollView>
   );

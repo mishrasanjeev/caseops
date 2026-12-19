@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import type { MutableRefObject } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -9,10 +10,12 @@ import {
   TextInput,
   View,
 } from "react-native";
-import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   ActionChip,
+  ChamberIcon,
+  ConfirmSheet,
   FilterChipRow,
+  FocusedInput,
   InlineBanner,
   RegisterHeader,
   SearchBar,
@@ -23,39 +26,65 @@ import {
   SurfaceCard,
   formatEnumLabel,
   formatShortDate,
+  useToast,
 } from "../../components/BoundRegister";
 import { Empty } from "../../components/Content";
-import { colors, fonts, styles } from "../../components/theme";
+import { colors, fonts, radii, styles, target } from "../../components/theme";
 import type {
   AiResearchRepository,
   AssistantScopeOption,
   AssistantSessionSummary,
   AssistantTurn,
 } from "../../domain/ai-research";
-import { readFailure } from "../../domain/repository";
+import { mutationFailureMessage, readFailure } from "../../domain/repository";
 import { useResource } from "../useResource";
 
 export function AssistantScreen({
   repo,
   companyId,
   companyName,
+  capabilities,
   initialScope,
+  backHandler,
+  onActiveChatChange,
 }: {
   repo: AiResearchRepository;
   companyId: string;
   companyName: string;
+  capabilities?: string[];
   initialScope?: { scope_type: "matter"; scope_id: string; label: string };
+  backHandler?: MutableRefObject<(() => boolean) | null>;
+  onActiveChatChange?: (open: boolean) => void;
 }) {
+  const toast = useToast();
+  const canUseAssistant =
+    !capabilities ||
+    capabilities.includes("ai:use") ||
+    capabilities.includes("matters:read");
+
   const [statusFilter, setStatusFilter] = useState<"active" | "archived">("active");
+  const [sessionSearch, setSessionSearch] = useState("");
+  const [extraSessions, setExtraSessions] = useState<AssistantSessionSummary[]>([]);
+  const [sessionsCursor, setSessionsCursor] = useState<string | null>(null);
+  const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
+
   const [activeSession, setActiveSession] = useState<AssistantSessionSummary | null>(null);
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
+  const [turnsCursor, setTurnsCursor] = useState<string | null>(null);
+  const [hasMoreTurns, setHasMoreTurns] = useState(false);
+  const [loadingEarlierTurns, setLoadingEarlierTurns] = useState(false);
   const [loadingTurns, setLoadingTurns] = useState(false);
   const [turnsError, setTurnsError] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
+  const [optimisticPrompt, setOptimisticPrompt] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [archiving, setArchiving] = useState(false);
 
-  // New session modal
-  const [createOpen, setCreateOpen] = useState(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+
+  // New session modal — auto-open when navigated from a Matter with initialScope
+  const [createOpen, setCreateOpen] = useState(Boolean(initialScope));
   const [newTitle, setNewTitle] = useState(
     initialScope ? `Questions on ${initialScope.label}` : "",
   );
@@ -71,22 +100,59 @@ export function AssistantScreen({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  // Notify shell to hide bottom tab bar during focused chat & unify Back navigation
+  useEffect(() => {
+    onActiveChatChange?.(Boolean(activeSession));
+    return () => {
+      onActiveChatChange?.(false);
+    };
+  }, [activeSession, onActiveChatChange]);
+
+  useEffect(() => {
+    if (!backHandler) return;
+    if (activeSession) {
+      backHandler.current = () => {
+        setActiveSession(null);
+        setTurns([]);
+        setTurnsCursor(null);
+        setHasMoreTurns(false);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    backHandler.current = null;
+  }, [backHandler, activeSession]);
+
   const sessions = useResource(
     `assistant-sessions:${statusFilter}`,
-    (signal) => repo.listAssistantSessions(statusFilter, signal),
+    (signal) => repo.listAssistantSessions(statusFilter, null, signal),
   );
+  useEffect(() => {
+    if (sessions.resource.state === "ready") {
+      setExtraSessions([]);
+      setSessionsCursor(sessions.resource.data.next_cursor);
+    }
+  }, [sessions.resource]);
 
   const openSession = async (session: AssistantSessionSummary) => {
     setActiveSession(session);
     setLoadingTurns(true);
     setTurnsError(null);
+    setTurns([]);
+    setTurnsCursor(null);
+    setHasMoreTurns(false);
     try {
-      const [fresh, loadedTurns] = await Promise.all([
+      const [fresh, loaded] = await Promise.all([
         repo.getAssistantSession(session.id),
-        repo.listAssistantTurns(session.id),
+        repo.listAssistantTurns(session.id, { latest: true, limit: 50 }),
       ]);
       setActiveSession(fresh);
-      setTurns(loadedTurns);
+      setTurns(loaded.items);
+      setTurnsCursor(loaded.next_cursor);
+      setHasMoreTurns(loaded.has_more);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 80);
     } catch (err) {
       setTurnsError(readFailure(err).message);
     } finally {
@@ -94,12 +160,38 @@ export function AssistantScreen({
     }
   };
 
-  const handleAsk = async (overrideText?: string) => {
+  const loadEarlierTurns = async () => {
+    if (!activeSession || !turnsCursor || loadingEarlierTurns) return;
+    setLoadingEarlierTurns(true);
+    try {
+      const earlier = await repo.listAssistantTurns(activeSession.id, {
+        latest: false,
+        cursor: turnsCursor,
+        limit: 50,
+      });
+      setTurns((prev) => {
+        const seen = new Set(prev.map((t) => t.id));
+        const prepended = earlier.items.filter((t) => !seen.has(t.id));
+        return [...prepended, ...prev];
+      });
+      setTurnsCursor(earlier.next_cursor);
+      setHasMoreTurns(earlier.has_more);
+    } catch (err) {
+      setTurnsError(readFailure(err).message);
+    } finally {
+      setLoadingEarlierTurns(false);
+    }
+  };
+
+  const handleAsk = async () => {
     if (!activeSession || sending) return;
-    const text = (overrideText ?? question).trim();
+    const text = question.trim();
     if (text.length < 2) return;
     setSending(true);
     setTurnsError(null);
+    setOptimisticPrompt(text);
+    setQuestion("");
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
     try {
       const result = await repo.askAssistant(
         activeSession.id,
@@ -108,9 +200,12 @@ export function AssistantScreen({
       );
       setActiveSession(result.session);
       setTurns((prev) => [...prev, result.user_turn, result.assistant_turn]);
-      if (!overrideText) setQuestion("");
+      setOptimisticPrompt(null);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     } catch (err) {
-      setTurnsError(readFailure(err).message);
+      setOptimisticPrompt(null);
+      setQuestion(text);
+      setTurnsError(mutationFailureMessage(err));
     } finally {
       setSending(false);
     }
@@ -142,10 +237,11 @@ export function AssistantScreen({
       );
       setCreateOpen(false);
       setNewTitle("");
+      toast.show("Conversation started.", "success");
       sessions.reload();
       await openSession(created);
     } catch (err) {
-      setCreateError(readFailure(err).message);
+      setCreateError(mutationFailureMessage(err));
     } finally {
       setCreating(false);
     }
@@ -156,6 +252,7 @@ export function AssistantScreen({
       <KeyboardAvoidingView
         style={styles.fill}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
       >
         <View
           style={{
@@ -164,54 +261,60 @@ export function AssistantScreen({
             borderBottomColor: colors.line,
             paddingHorizontal: 16,
             paddingVertical: 10,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
+            gap: 8,
           }}
         >
-          <ActionChip
-            label="Sessions"
-            icon="arrow-back-outline"
-            variant="outline"
-            onPress={() => {
-              setActiveSession(null);
-              setTurns([]);
-            }}
-          />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text
-              numberOfLines={1}
-              style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}
-            >
-              {activeSession.title}
-            </Text>
-            <Text style={styles.label}>
-              {activeSession.scopes.length} scope{activeSession.scopes.length === 1 ? "" : "s"} ·{" "}
-              {formatEnumLabel(activeSession.status)}
-            </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                numberOfLines={1}
+                style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}
+              >
+                {activeSession.title}
+              </Text>
+              <Text style={styles.label}>
+                {activeSession.scopes.length} pinned scope{activeSession.scopes.length === 1 ? "" : "s"} ·{" "}
+                {formatEnumLabel(activeSession.status)}
+              </Text>
+            </View>
+            {activeSession.status === "active" ? (
+              <ActionChip
+                label="Archive"
+                icon="archive-outline"
+                variant="outline"
+                onPress={() => setConfirmArchive(true)}
+              />
+            ) : null}
           </View>
-          {activeSession.status === "active" ? (
-            <ActionChip
-              label="Archive"
-              icon="archive-outline"
-              variant="ghost"
-              onPress={async () => {
-                try {
-                  const archived = await repo.archiveAssistantSession(
-                    activeSession.id,
-                    activeSession.version,
-                  );
-                  setActiveSession(archived);
-                  sessions.reload();
-                } catch (err) {
-                  setTurnsError(readFailure(err).message);
-                }
-              }}
-            />
+          {activeSession.scopes.length > 0 ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {activeSession.scopes.slice(0, 4).map((sc, i) => (
+                <View
+                  key={`${sc.scope_type}:${sc.scope_id}:${i}`}
+                  style={{
+                    backgroundColor: colors.tonal,
+                    borderRadius: radii.pill,
+                    paddingHorizontal: 9,
+                    paddingVertical: 3,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: colors.brand,
+                      fontFamily: fonts.sansMedium,
+                      fontSize: 11.5,
+                    }}
+                  >
+                    {sc.label || formatEnumLabel(sc.scope_type)}
+                  </Text>
+                </View>
+              ))}
+            </View>
           ) : null}
         </View>
 
         <ScrollView
+          ref={scrollRef}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.content, { paddingBottom: 20 }]}
         >
@@ -228,123 +331,172 @@ export function AssistantScreen({
             />
           ) : null}
 
-          {turnsError ? (
-            <InlineBanner tone="danger" message={turnsError} />
+          {turnsError ? <InlineBanner tone="danger" message={turnsError} /> : null}
+
+          {hasMoreTurns && turnsCursor ? (
+            <ActionChip
+              label={loadingEarlierTurns ? "Loading earlier..." : "Load earlier messages"}
+              variant="outline"
+              fullWidth
+              disabled={loadingEarlierTurns}
+              onPress={() => void loadEarlierTurns()}
+            />
           ) : null}
 
           {loadingTurns ? (
             <SkeletonRows count={3} />
-          ) : turns.length === 0 ? (
+          ) : turns.length === 0 && !optimisticPrompt ? (
             <Empty
-              icon="sparkles-outline"
+              icon="chatbubbles-outline"
               title="Ask a question about your workspace"
               message="Ask about upcoming hearings, matter facts, obligations, or uploaded documents within this session's scope."
             />
           ) : (
-            turns.map((turn) => {
-              const isUser = turn.role === "user";
-              return (
-                <View
-                  key={turn.id}
-                  style={{
-                    alignSelf: isUser ? "flex-end" : "stretch",
-                    maxWidth: isUser ? "88%" : "100%",
-                    backgroundColor: isUser ? colors.sidebar : colors.surface,
-                    borderWidth: 1,
-                    borderColor: isUser ? colors.sidebar : colors.line,
-                    borderLeftWidth: isUser ? 1 : 3.5,
-                    borderLeftColor: isUser ? colors.sidebar : colors.brand,
-                    borderRadius: 6,
-                    padding: 13,
-                    gap: 8,
-                  }}
-                >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text
-                      style={{
-                        color: isUser ? colors.sidebarMuted : colors.brand,
-                        fontSize: 11,
-                        fontWeight: "700",
-                        textTransform: "uppercase",
-                        letterSpacing: 0.6,
-                      }}
-                    >
-                      {isUser ? "You" : "Workspace Assistant"}
-                    </Text>
-                    {!isUser && turn.status !== "completed" ? (
-                      <StatusMarker status={turn.status} />
-                    ) : null}
-                  </View>
-                  <Text
-                    selectable
+            <>
+              {turns.map((turn) => {
+                const isUser = turn.role === "user";
+                const hiddenByPermission = turn.render_status === "permission_changed";
+                return (
+                  <View
+                    key={turn.id}
                     style={{
-                      color: isUser ? colors.surface : colors.ink,
-                      fontSize: 15,
-                      lineHeight: 22,
+                      alignSelf: isUser ? "flex-end" : "stretch",
+                      maxWidth: isUser ? "86%" : "100%",
+                      backgroundColor: isUser ? colors.sidebar : colors.surface,
+                      borderWidth: 1,
+                      borderColor: isUser ? colors.sidebar : colors.line,
+                      borderLeftWidth: isUser ? 1 : 3,
+                      borderLeftColor: isUser ? colors.sidebar : colors.brand,
+                      borderRadius: radii.lg,
+                      padding: 14,
+                      gap: 8,
                     }}
                   >
-                    {turn.render_status === "permission_changed"
-                      ? "This response is hidden because record permissions changed."
-                      : turn.content}
-                  </Text>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                      <Text
+                        style={{
+                          color: isUser ? colors.sidebarMuted : colors.brand,
+                          fontFamily: fonts.sansSemiBold,
+                          fontSize: 11,
+                          textTransform: "uppercase",
+                          letterSpacing: 0.5,
+                        }}
+                      >
+                        {isUser ? "You" : "Workspace Assistant"}
+                      </Text>
+                      {!isUser && turn.status !== "completed" ? (
+                        <StatusMarker status={turn.status} />
+                      ) : null}
+                    </View>
 
-                  {!isUser && turn.citations.length > 0 ? (
-                    <View
+                    <Text
+                      selectable
                       style={{
-                        borderTopWidth: 1,
-                        borderTopColor: colors.lineSubtle,
-                        paddingTop: 8,
-                        gap: 6,
+                        color: isUser ? "#FFFFFF" : colors.ink,
+                        fontFamily: fonts.sans,
+                        fontSize: 15,
+                        lineHeight: 22,
                       }}
                     >
-                      <Text style={styles.sectionLabel}>
-                        Cited sources ({turn.citations.length})
-                      </Text>
-                      {turn.citations.map((cit, i) => (
-                        <View
-                          key={`${cit.id}-${i}`}
-                          style={{
-                            backgroundColor: colors.surfaceMuted,
-                            borderRadius: 4,
-                            padding: 8,
-                            gap: 2,
-                          }}
-                        >
-                          <Text
+                      {hiddenByPermission
+                        ? "This response is hidden because record permissions changed."
+                        : turn.content}
+                    </Text>
+
+                    {!isUser && !hiddenByPermission && turn.citations.length > 0 ? (
+                      <View
+                        style={{
+                          borderTopWidth: 1,
+                          borderTopColor: colors.lineSubtle,
+                          paddingTop: 8,
+                          gap: 6,
+                        }}
+                      >
+                        <Text style={styles.sectionLabel}>
+                          Cited sources ({turn.citations.length})
+                        </Text>
+                        {turn.citations.map((cit, i) => (
+                          <View
+                            key={`${cit.id}-${i}`}
                             style={{
-                              color: colors.ink,
-                              fontSize: 13,
-                              fontWeight: "700",
+                              backgroundColor: colors.background,
+                              borderRadius: radii.sm,
+                              padding: 9,
+                              gap: 2,
                             }}
                           >
-                            [{i + 1}] {cit.label}
-                          </Text>
-                          {cit.excerpt ? (
-                            <Text style={[styles.label, { fontSize: 12 }]}>
-                              {cit.excerpt}
+                            <Text
+                              style={{
+                                color: colors.ink,
+                                fontFamily: fonts.sansSemiBold,
+                                fontSize: 13,
+                              }}
+                            >
+                              [{i + 1}] {cit.label}
                             </Text>
-                          ) : null}
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
+                            {cit.excerpt ? (
+                              <Text style={[styles.label, { fontSize: 12 }]}>
+                                {cit.excerpt}
+                              </Text>
+                            ) : null}
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
 
-                  {!isUser && turn.suggested_searches.length > 0 && activeSession.status === "active" ? (
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 4 }}>
-                      {turn.suggested_searches.slice(0, 3).map((sug) => (
-                        <ActionChip
-                          key={sug}
-                          label={sug}
-                          variant="outline"
-                          onPress={() => handleAsk(sug)}
-                          disabled={sending}
-                        />
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })
+                    {!isUser &&
+                    !hiddenByPermission &&
+                    turn.suggested_searches.length > 0 &&
+                    activeSession.status === "active" ? (
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 4 }}>
+                        {turn.suggested_searches.slice(0, 3).map((sug) => (
+                          <ActionChip
+                            key={sug}
+                            label={sug}
+                            variant="outline"
+                            onPress={() => setQuestion(sug)}
+                            disabled={sending}
+                          />
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+
+              {optimisticPrompt ? (
+                <>
+                  <View
+                    style={{
+                      alignSelf: "flex-end",
+                      maxWidth: "86%",
+                      backgroundColor: colors.sidebar,
+                      borderRadius: radii.lg,
+                      padding: 14,
+                      gap: 6,
+                    }}
+                  >
+                    <Text
+                      style={{
+                        color: colors.sidebarMuted,
+                        fontFamily: fonts.sansSemiBold,
+                        fontSize: 11,
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      You
+                    </Text>
+                    <Text style={{ color: "#FFFFFF", fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 }}>
+                      {optimisticPrompt}
+                    </Text>
+                  </View>
+                  <SurfaceCard accentColor={colors.brand}>
+                    <Text style={styles.sectionLabel}>Workspace Assistant</Text>
+                    <Text style={styles.muted}>Searching permitted workspace records…</Text>
+                  </SurfaceCard>
+                </>
+              ) : null}
+            </>
           )}
         </ScrollView>
 
@@ -372,15 +524,16 @@ export function AssistantScreen({
               maxLength={2000}
               style={{
                 flex: 1,
-                minHeight: 44,
+                minHeight: target,
                 maxHeight: 120,
                 backgroundColor: colors.paper,
                 borderWidth: 1,
                 borderColor: colors.rule,
-                borderRadius: 6,
+                borderRadius: radii.md,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
                 color: colors.ink,
+                fontFamily: fonts.sans,
                 fontSize: 15,
               }}
             />
@@ -389,18 +542,18 @@ export function AssistantScreen({
               accessibilityRole="button"
               accessibilityLabel="Send question"
               disabled={sending || question.trim().length < 2}
-              onPress={() => handleAsk()}
+              onPress={() => void handleAsk()}
               style={({ pressed }) => ({
-                minWidth: 44,
-                minHeight: 44,
-                borderRadius: 6,
+                minWidth: target,
+                minHeight: target,
+                borderRadius: radii.md,
                 backgroundColor: colors.brand,
                 alignItems: "center",
                 justifyContent: "center",
-                opacity: sending || question.trim().length < 2 ? 0.45 : pressed ? 0.75 : 1,
+                opacity: sending || question.trim().length < 2 ? 0.45 : pressed ? 0.78 : 1,
               })}
             >
-              <Ionicons
+              <ChamberIcon
                 name={sending ? "hourglass-outline" : "send"}
                 size={18}
                 color={colors.surface}
@@ -408,12 +561,49 @@ export function AssistantScreen({
             </Pressable>
           </View>
         ) : null}
+
+        <ConfirmSheet
+          visible={confirmArchive}
+          title="Archive this conversation?"
+          message="Archived conversations remain readable for audit history, but new questions cannot be posted to them."
+          confirmLabel="Archive conversation"
+          busy={archiving}
+          onCancel={() => setConfirmArchive(false)}
+          onConfirm={async () => {
+            setArchiving(true);
+            try {
+              const archived = await repo.archiveAssistantSession(
+                activeSession.id,
+                activeSession.version,
+              );
+              setActiveSession(archived);
+              setConfirmArchive(false);
+              toast.show("Conversation archived.", "success");
+              sessions.reload();
+            } catch (err) {
+              setTurnsError(mutationFailureMessage(err));
+              setConfirmArchive(false);
+            } finally {
+              setArchiving(false);
+            }
+          }}
+        />
       </KeyboardAvoidingView>
     );
   }
 
+  const allSessions =
+    sessions.resource.state === "ready"
+      ? [...sessions.resource.data.items, ...extraSessions]
+      : [];
+  const filteredSessions = allSessions.filter((s) => {
+    const q = sessionSearch.trim().toLowerCase();
+    return !q || s.title.toLowerCase().includes(q);
+  });
+
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
           refreshing={sessions.resource.state === "loading"}
@@ -429,14 +619,26 @@ export function AssistantScreen({
         title="Ask Workspace"
         subtitle="Grounded conversations scoped to your workspace, matters, clients, or IP records."
         action={
-          <ActionChip
-            testID="assistant-new-session"
-            label="New chat"
-            icon="add"
-            variant="primary"
-            onPress={() => setCreateOpen(true)}
-          />
+          canUseAssistant ? (
+            <ActionChip
+              testID="assistant-new-session"
+              label="New chat"
+              icon="add"
+              variant="primary"
+              onPress={() => {
+                setCreateError(null);
+                setCreateOpen(true);
+              }}
+            />
+          ) : undefined
         }
+      />
+
+      <SearchBar
+        value={sessionSearch}
+        onChangeText={setSessionSearch}
+        onClear={() => setSessionSearch("")}
+        placeholder="Filter conversations by title..."
       />
 
       <FilterChipRow
@@ -458,35 +660,37 @@ export function AssistantScreen({
           actionLabel="Retry"
           onAction={sessions.reload}
         />
-      ) : sessions.resource.data.length === 0 ? (
+      ) : filteredSessions.length === 0 ? (
         <Empty
-          icon="sparkles-outline"
+          icon="chatbubbles-outline"
           title="No conversations yet"
           message="Start a new Ask Workspace conversation to query your matters, obligations, or uploaded documents with verified citations."
           action={
-            <ActionChip
-              label="Start conversation"
-              icon="add"
-              variant="primary"
-              onPress={() => setCreateOpen(true)}
-            />
+            canUseAssistant ? (
+              <ActionChip
+                label="Start conversation"
+                icon="add"
+                variant="primary"
+                onPress={() => setCreateOpen(true)}
+              />
+            ) : undefined
           }
         />
       ) : (
         <View style={{ gap: 10 }}>
           <SectionRule
             title={statusFilter === "active" ? "Active conversations" : "Archived conversations"}
-            count={sessions.resource.data.length}
+            count={filteredSessions.length}
             icon="chatbubbles-outline"
           />
-          {sessions.resource.data.map((session) => (
+          {filteredSessions.map((session) => (
             <SurfaceCard
               key={session.id}
               accentColor={session.status === "active" ? colors.brand : colors.muted}
-              onPress={() => openSession(session)}
+              onPress={() => void openSession(session)}
             >
               <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
                   {session.title}
                 </Text>
                 <StatusMarker status={session.status} />
@@ -496,6 +700,27 @@ export function AssistantScreen({
               </Text>
             </SurfaceCard>
           ))}
+          {sessionsCursor ? (
+            <ActionChip
+              label={loadingMoreSessions ? "Loading..." : "Load more conversations"}
+              variant="outline"
+              fullWidth
+              disabled={loadingMoreSessions}
+              onPress={async () => {
+                if (!sessionsCursor || loadingMoreSessions) return;
+                setLoadingMoreSessions(true);
+                try {
+                  const page = await repo.listAssistantSessions(statusFilter, sessionsCursor);
+                  setExtraSessions((prev) => [...prev, ...page.items]);
+                  setSessionsCursor(page.next_cursor);
+                } catch (err) {
+                  toast.show(mutationFailureMessage(err), "danger");
+                } finally {
+                  setLoadingMoreSessions(false);
+                }
+              }}
+            />
+          ) : null}
         </View>
       )}
 
@@ -503,18 +728,16 @@ export function AssistantScreen({
         visible={createOpen}
         title="New Ask Workspace chat"
         subtitle="Choose a title and scope the conversation to your workspace or specific records."
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          if (!creating) setCreateOpen(false);
+        }}
       >
-        <View style={{ gap: 6 }}>
-          <Text style={styles.fieldLabel}>Conversation title</Text>
-          <TextInput
-            value={newTitle}
-            onChangeText={setNewTitle}
-            placeholder="e.g., Upcoming High Court hearing prep"
-            placeholderTextColor={colors.muted}
-            style={styles.field}
-          />
-        </View>
+        <FocusedInput
+          label="Conversation title"
+          value={newTitle}
+          onChangeText={setNewTitle}
+          placeholder="e.g., Upcoming High Court hearing prep"
+        />
 
         <View style={{ gap: 6 }}>
           <Text style={styles.fieldLabel}>Pinned scopes ({selectedScopes.length})</Text>
@@ -543,7 +766,7 @@ export function AssistantScreen({
           <SearchBar
             value={scopeQuery}
             onChangeText={setScopeQuery}
-            onSubmit={searchScopes}
+            onSubmit={() => void searchScopes()}
             onClear={() => {
               setScopeQuery("");
               setScopeResults([]);
@@ -567,12 +790,12 @@ export function AssistantScreen({
                 backgroundColor: colors.surface,
                 borderWidth: 1,
                 borderColor: colors.line,
-                borderRadius: 5,
-                padding: 10,
+                borderRadius: radii.md,
+                padding: 11,
                 gap: 2,
               }}
             >
-              <Text style={{ color: colors.ink, fontSize: 14, fontWeight: "700" }}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14 }}>
                 {opt.label}
               </Text>
               <Text style={styles.label}>
@@ -586,11 +809,11 @@ export function AssistantScreen({
 
         <ActionChip
           label={creating ? "Creating..." : "Create conversation"}
-          icon="sparkles-outline"
+          icon="chatbubbles-outline"
           variant="primary"
           fullWidth
           disabled={creating}
-          onPress={handleCreate}
+          onPress={() => void handleCreate()}
         />
       </SheetModal>
     </ScrollView>

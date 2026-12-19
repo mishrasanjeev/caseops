@@ -123,6 +123,10 @@ function screen(respond: (path: string) => unknown) {
       type: "Text",
       props: { children: label ?? status ?? "" },
     }),
+    ChamberIcon: "ChamberIcon",
+    SkeletonRows: "SkeletonRows",
+    FloatingActionButton: "FloatingActionButton",
+    formatEnumLabel: (s: string) => s,
   };
   const load = (name: string, imports: Record<string, unknown>) => {
     const source = readFileSync(new URL(name, import.meta.url), "utf8");
@@ -148,7 +152,8 @@ function screen(respond: (path: string) => unknown) {
     ...common,
     "@expo/vector-icons/Ionicons": "Icon",
     "./NativeControls": controls,
-    "./theme": theme,
+    "./BoundRegister": boundRegister,
+    "./theme": { fonts: {}, radii: {}, cardShadow: {}, ...theme },
   });
   const resource = load("../application/useResource.ts", {
     react,

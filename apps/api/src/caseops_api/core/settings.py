@@ -133,6 +133,7 @@ class Settings(BaseSettings):
     native_access_ttl_seconds: int = Field(default=300, ge=30, le=600)
     native_code_ttl_seconds: int = Field(default=60, ge=15, le=120)
     native_session_ttl_days: int = Field(default=30, ge=1, le=30)
+    native_mfa_session_ttl_hours: int = Field(default=168, ge=1, le=720)
     # Unset defaults preserve clients deployed before the compatibility protocol.
     native_minimum_android_version: str | None = Field(default=None, max_length=29)
     native_minimum_ios_version: str | None = Field(default=None, max_length=29)

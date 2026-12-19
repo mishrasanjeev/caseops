@@ -1,15 +1,17 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import type { MutableRefObject } from "react";
 import {
+  Linking,
   RefreshControl,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import {
   ActionChip,
   CounterStrip,
   FilterChipRow,
+  FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
   RegisterHeader,
@@ -22,31 +24,108 @@ import {
   formatShortDate,
 } from "../../components/BoundRegister";
 import { Empty } from "../../components/Content";
-import { colors, fonts, styles } from "../../components/theme";
-import type {
-  AiResearchRepository,
-  AuthorityDocumentView,
-  AuthoritySearchResult,
-  AuthorityTreatmentSummary,
-  CourtProfile,
-  ResearchAnswerRecord,
-  StatuteSectionDetail,
-  StatuteSectionSummary,
+import { colors, fonts, radii, styles } from "../../components/theme";
+import {
+  CITATION_SIGNAL_META,
+  CORPUS_LANGUAGES,
+  formatStatuteSectionHeading,
+  isStatuteSectionVerified,
+  type AiResearchRepository,
+  type AuthorityDocumentView,
+  type AuthoritySearchResult,
+  type AuthorityTreatmentSummary,
+  type CitationSignalColor,
+  type CourtProfile,
+  type ResearchAnswerRecord,
+  type ResearchCitedLine,
+  type SearchMode,
+  type StatuteSectionDetail,
+  type StatuteSectionSummary,
 } from "../../domain/ai-research";
-import { readFailure } from "../../domain/repository";
+import { mutationFailureMessage, readFailure } from "../../domain/repository";
 import { useResource } from "../useResource";
 
 export type ResearchTab = "search" | "answers" | "statutes" | "courts";
 
+function CitationSignalBadge({
+  color,
+  label,
+}: {
+  color: CitationSignalColor;
+  label?: string | null;
+}) {
+  const spec = CITATION_SIGNAL_META[color] ?? CITATION_SIGNAL_META.grey;
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 9,
+        paddingVertical: 3.5,
+        borderRadius: radii.pill,
+        backgroundColor: spec.bg,
+        borderWidth: 1,
+        borderColor: spec.border,
+        alignSelf: "flex-start",
+      }}
+    >
+      <View
+        style={{
+          width: 7,
+          height: 7,
+          borderRadius: 4,
+          backgroundColor: spec.dot,
+        }}
+      />
+      <Text
+        style={{
+          color: spec.fg,
+          fontFamily: fonts.sansSemiBold,
+          fontSize: 11.5,
+          lineHeight: 15,
+        }}
+      >
+        {label || spec.label}
+      </Text>
+    </View>
+  );
+}
+
+function CitedTextLine({
+  line,
+  bullet,
+}: {
+  line: ResearchCitedLine;
+  bullet?: boolean;
+}) {
+  return (
+    <View style={{ gap: 4 }}>
+      <Text selectable style={styles.readingBody}>
+        {bullet ? "• " : ""}
+        {line.text}
+      </Text>
+      {line.unsupported ? (
+        <StatusMarker status="warning" label="Citation pending — verify primary source" />
+      ) : null}
+    </View>
+  );
+}
+
 export function ResearchScreen({
   repo,
+  capabilities,
   initialTab = "search",
   initialAuthorityId,
+  backHandler,
 }: {
   repo: AiResearchRepository;
+  capabilities?: string[];
   initialTab?: ResearchTab;
   initialAuthorityId?: string;
+  backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
+  const canUseAiAnswers = !capabilities || capabilities.includes("ai:use") || capabilities.includes("matters:read");
   const [tab, setTab] = useState<ResearchTab>(initialTab);
 
   // --- Authority reader sub-view ---
@@ -55,12 +134,17 @@ export function ResearchScreen({
   const [authorityTreat, setAuthorityTreat] = useState<AuthorityTreatmentSummary | null>(null);
   const [loadingAuthority, setLoadingAuthority] = useState(false);
   const [authorityError, setAuthorityError] = useState<string | null>(null);
+  const [pageLimit, setPageLimit] = useState(20);
 
   // --- Corpus search ---
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchMode, setSearchMode] = useState<"keyword" | "contextual" | "exact_citation" | "act_section">("keyword");
+  const [submittedQuery, setSubmittedQuery] = useState("");
+  const [searchMode, setSearchMode] = useState<SearchMode>("keyword");
   const [forumFilter, setForumFilter] = useState<string>("all");
+  const [docTypeFilter, setDocTypeFilter] = useState<string>("all");
+  const [languageFilter, setLanguageFilter] = useState<string>("en");
   const [searching, setSearching] = useState(false);
+  const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
   const [searchResults, setSearchResults] = useState<AuthoritySearchResult[] | null>(null);
   const [searchTotal, setSearchTotal] = useState(0);
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
@@ -86,8 +170,10 @@ export function ResearchScreen({
     sections: StatuteSectionSummary[];
   } | null>(null);
   const [sectionFilter, setSectionFilter] = useState("");
+  const [sectionLimit, setSectionLimit] = useState(60);
   const [sectionDetail, setSectionDetail] = useState<StatuteSectionDetail | null>(null);
   const [loadingStatute, setLoadingStatute] = useState(false);
+  const [statuteError, setStatuteError] = useState<string | null>(null);
   const statutes = useResource(
     `statutes:${tab}`,
     (signal) => repo.listStatutes(signal),
@@ -97,38 +183,108 @@ export function ResearchScreen({
   // --- Courts ---
   const [courtForum, setCourtForum] = useState<string>("all");
   const [courtProfile, setCourtProfile] = useState<CourtProfile | null>(null);
+  const [judgeLimit, setJudgeLimit] = useState(30);
   const [loadingCourt, setLoadingCourt] = useState(false);
+  const [courtError, setCourtError] = useState<string | null>(null);
   const courts = useResource(
     `courts:${tab}:${courtForum}`,
     (signal) => repo.listCourts(courtForum === "all" ? undefined : courtForum, signal),
     tab === "courts",
   );
 
-  const openAuthority = async (id: string) => {
-    setAuthorityId(id);
-    setLoadingAuthority(true);
-    setAuthorityError(null);
-    setAuthorityDoc(null);
-    setAuthorityTreat(null);
-    try {
-      const [doc, treat] = await Promise.all([
-        repo.authorityDocument(id),
-        repo.authorityTreatments(id).catch(() => null),
-      ]);
-      setAuthorityDoc(doc);
-      setAuthorityTreat(treat);
-    } catch (err) {
-      setAuthorityError(readFailure(err).message);
-    } finally {
-      setLoadingAuthority(false);
+  // Unified top-bar & hardware back handling through nested sub-views
+  useEffect(() => {
+    if (!backHandler) return;
+    if (authorityId && !initialAuthorityId) {
+      backHandler.current = () => {
+        setAuthorityId(null);
+        setAuthorityDoc(null);
+        setAuthorityTreat(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
     }
-  };
+    if (sectionDetail) {
+      backHandler.current = () => {
+        setSectionDetail(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    if (selectedStatute) {
+      backHandler.current = () => {
+        setSelectedStatute(null);
+        setSectionFilter("");
+        setSectionLimit(60);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    if (courtProfile) {
+      backHandler.current = () => {
+        setCourtProfile(null);
+        setJudgeLimit(30);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    if (activeAnswer) {
+      backHandler.current = () => {
+        setActiveAnswer(null);
+        return true;
+      };
+      return () => {
+        backHandler.current = null;
+      };
+    }
+    backHandler.current = null;
+  }, [
+    backHandler,
+    authorityId,
+    initialAuthorityId,
+    sectionDetail,
+    selectedStatute,
+    courtProfile,
+    activeAnswer,
+  ]);
+
+  const openAuthority = useCallback(
+    async (id: string) => {
+      setAuthorityId(id);
+      setPageLimit(20);
+      setLoadingAuthority(true);
+      setAuthorityError(null);
+      setAuthorityDoc(null);
+      setAuthorityTreat(null);
+      try {
+        const [doc, treat] = await Promise.all([
+          repo.authorityDocument(id),
+          repo.authorityTreatments(id).catch(() => null),
+        ]);
+        setAuthorityDoc(doc);
+        setAuthorityTreat(treat);
+      } catch (err) {
+        setAuthorityError(readFailure(err).message);
+      } finally {
+        setLoadingAuthority(false);
+      }
+    },
+    [repo],
+  );
 
   useEffect(() => {
     if (initialAuthorityId) {
-      openAuthority(initialAuthorityId);
+      void openAuthority(initialAuthorityId);
     }
-  }, [initialAuthorityId]);
+  }, [initialAuthorityId, openAuthority]);
 
   // Poll queued/running research answer safely
   useEffect(() => {
@@ -139,7 +295,7 @@ export function ResearchScreen({
         const next = await repo.getResearchAnswer(activeAnswer.id, ctrl.signal);
         if (!ctrl.signal.aborted) setActiveAnswer(next);
       } catch {
-        // Keep current status; user can reload manually
+        // Keep current status; user can tap Refresh status
       }
     }, 2500);
     return () => {
@@ -148,26 +304,64 @@ export function ResearchScreen({
     };
   }, [activeAnswer, repo]);
 
-  const runSearch = async () => {
+  const executeSearch = useCallback(
+    async (
+      query: string,
+      mode: SearchMode,
+      forum: string,
+      docType: string,
+      language: string,
+      offset = 0,
+      append = false,
+    ) => {
+      const q = query.trim();
+      if (!q) return;
+      if (append) setLoadingMoreSearch(true);
+      else setSearching(true);
+      setSearchError(null);
+      try {
+        const res = await repo.searchAuthorities({
+          query: q,
+          mode,
+          forum_level: forum === "all" ? null : forum,
+          document_type: docType === "all" ? null : docType,
+          language,
+          limit: 20,
+          offset,
+        });
+        setSearchResults((prev) => (append && prev ? [...prev, ...res.results] : res.results));
+        setSearchTotal(res.total);
+        setSearchNotice(res.coverage_notice ?? res.scope_summary);
+      } catch (err) {
+        setSearchError(readFailure(err).message);
+      } finally {
+        setSearching(false);
+        setLoadingMoreSearch(false);
+      }
+    },
+    [repo],
+  );
+
+  const runSearch = () => {
     const q = searchQuery.trim();
     if (!q) return;
-    setSearching(true);
-    setSearchError(null);
-    try {
-      const res = await repo.searchAuthorities({
-        query: q,
-        mode: searchMode,
-        forum_level: forumFilter === "all" ? null : forumFilter,
-      });
-      setSearchResults(res.results);
-      setSearchTotal(res.total);
-      setSearchNotice(res.coverage_notice ?? res.scope_summary);
-    } catch (err) {
-      setSearchError(readFailure(err).message);
-    } finally {
-      setSearching(false);
-    }
+    setSubmittedQuery(q);
+    void executeSearch(q, searchMode, forumFilter, docTypeFilter, languageFilter, 0, false);
   };
+
+  // Auto-rerun when mode or filter chips change while a query is active
+  useEffect(() => {
+    if (!submittedQuery) return;
+    void executeSearch(
+      submittedQuery,
+      searchMode,
+      forumFilter,
+      docTypeFilter,
+      languageFilter,
+      0,
+      false,
+    );
+  }, [submittedQuery, searchMode, forumFilter, docTypeFilter, languageFilter, executeSearch]);
 
   const submitAnswer = async () => {
     const q = answerQuery.trim();
@@ -180,35 +374,39 @@ export function ResearchScreen({
       setAnswerQuery("");
       answers.reload();
     } catch (err) {
-      setAnswerError(readFailure(err).message);
+      setAnswerError(mutationFailureMessage(err));
     } finally {
       setCreatingAnswer(false);
     }
   };
 
-  // --- Sub-view: Authority Judgment Reader ---
+  // --- Sub-view: Authority Judgment Reader + 9-Color Shepard's Citator ---
   if (authorityId) {
+    const visiblePages = authorityDoc ? authorityDoc.pages.slice(0, pageLimit) : [];
+    const remainingPages = authorityDoc
+      ? Math.max(0, authorityDoc.pages.length - visiblePages.length)
+      : 0;
+    const signalSpec = authorityTreat
+      ? CITATION_SIGNAL_META[authorityTreat.signal_color]
+      : null;
+
     return (
       <ScrollView contentContainerStyle={styles.content}>
-        <ActionChip
-          label="Back to research"
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => {
-            setAuthorityId(null);
-            setAuthorityDoc(null);
-            setAuthorityTreat(null);
-          }}
-        />
         {loadingAuthority ? (
           <SkeletonRows count={4} />
         ) : authorityError ? (
-          <InlineBanner tone="danger" message={authorityError} />
+          <InlineBanner
+            tone="danger"
+            message={authorityError}
+            actionLabel="Retry"
+            onAction={() => void openAuthority(authorityId)}
+          />
         ) : authorityDoc ? (
           <>
             <RegisterHeader
               eyebrow={authorityDoc.court_name || formatEnumLabel(authorityDoc.forum_level)}
               title={authorityDoc.title}
+              editorial
               subtitle={[
                 authorityDoc.neutral_citation,
                 authorityDoc.case_reference,
@@ -217,29 +415,169 @@ export function ResearchScreen({
                 .filter(Boolean)
                 .join(" · ")}
             />
-            {authorityTreat ? (
-              <InlineBanner
-                tone={authorityTreat.has_adverse_treatment ? "danger" : "success"}
-                title={
-                  authorityTreat.signal_label ??
-                  (authorityTreat.has_adverse_treatment
-                    ? `Adverse judicial treatment (${authorityTreat.adverse_count})`
-                    : "No adverse treatment recorded")
-                }
-                message={`${authorityTreat.total_incoming} incoming citation${authorityTreat.total_incoming === 1 ? "" : "s"} analyzed in corpus.`}
-              />
+
+            {/* Full 9-color Shepard's Citator Panel */}
+            {authorityTreat && signalSpec ? (
+              <SurfaceCard accentColor={signalSpec.dot}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <Text style={styles.sectionLabel}>Citation treatment</Text>
+                  <CitationSignalBadge
+                    color={authorityTreat.signal_color}
+                    label={authorityTreat.signal_label}
+                  />
+                </View>
+                <Text style={[styles.body, { fontSize: 14 }]}>{signalSpec.meaning}</Text>
+                <Text style={styles.label}>
+                  {authorityTreat.total_incoming} incoming citation{authorityTreat.total_incoming === 1 ? "" : "s"} in corpus · {signalSpec.guidance}
+                </Text>
+
+                {authorityTreat.is_mixed && authorityTreat.present_colors.length > 0 ? (
+                  <View style={styles.row}>
+                    {authorityTreat.present_colors.map((c) => (
+                      <CitationSignalBadge key={c} color={c} />
+                    ))}
+                  </View>
+                ) : null}
+
+                {authorityTreat.buckets.length > 0 ? (
+                  <View style={{ gap: 8, marginTop: 4 }}>
+                    {authorityTreat.buckets.map((bucket) => (
+                      <View
+                        key={bucket.treatment}
+                        style={{
+                          paddingTop: 8,
+                          borderTopWidth: 1,
+                          borderTopColor: colors.line,
+                          gap: 6,
+                        }}
+                      >
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                          <CitationSignalBadge
+                            color={bucket.signal_color}
+                            label={`${formatEnumLabel(bucket.treatment)} (${bucket.count})`}
+                          />
+                        </View>
+                        {bucket.samples.slice(0, 5).map((sample, idx) => (
+                          <SurfaceCard
+                            key={`${sample.citing_authority_document_id}-${idx}`}
+                            padding={11}
+                            accentColor={CITATION_SIGNAL_META[sample.signal_color].dot}
+                            onPress={
+                              sample.citing_authority_document_id
+                                ? () => void openAuthority(sample.citing_authority_document_id)
+                                : undefined
+                            }
+                          >
+                            <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14 }}>
+                              {sample.citing_title || sample.citation_text}
+                            </Text>
+                            <Text style={styles.mono}>
+                              {[
+                                sample.citing_court_name,
+                                sample.citing_bench_strength
+                                  ? `${sample.citing_bench_strength}-judge bench`
+                                  : null,
+                                sample.citing_decision_date
+                                  ? formatShortDate(sample.citing_decision_date)
+                                  : null,
+                                sample.paragraph_ref ? `Para ${sample.paragraph_ref}` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </Text>
+                            {sample.evidence_text ? (
+                              <Text numberOfLines={3} style={styles.muted}>
+                                “{sample.evidence_text}”
+                              </Text>
+                            ) : null}
+                          </SurfaceCard>
+                        ))}
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {authorityTreat.proposition_treatments.length > 0 ? (
+                  <View style={{ gap: 6, marginTop: 4 }}>
+                    <Text style={styles.sectionLabel}>Proposition-level treatment</Text>
+                    {authorityTreat.proposition_treatments.slice(0, 5).map((pt, idx) => (
+                      <View
+                        key={idx}
+                        style={{
+                          padding: 10,
+                          borderRadius: radii.md,
+                          backgroundColor: colors.background,
+                          gap: 4,
+                        }}
+                      >
+                        <CitationSignalBadge color={pt.signal_color} label={pt.signal_label} />
+                        {pt.proposition_text ? (
+                          <Text style={styles.body}>{pt.proposition_text}</Text>
+                        ) : null}
+                        <Text style={styles.label}>
+                          {[
+                            pt.paragraph_ref ? `Para ${pt.paragraph_ref}` : null,
+                            `${pt.citing_count} citing decision${pt.citing_count === 1 ? "" : "s"}`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {authorityTreat.statutory_treatments.length > 0 ? (
+                  <View style={{ gap: 6, marginTop: 4 }}>
+                    <Text style={styles.sectionLabel}>Statutory impact</Text>
+                    {authorityTreat.statutory_treatments.slice(0, 5).map((st, idx) => (
+                      <View
+                        key={idx}
+                        style={{
+                          padding: 10,
+                          borderRadius: radii.md,
+                          backgroundColor: colors.background,
+                          gap: 4,
+                        }}
+                      >
+                        <CitationSignalBadge color={st.signal_color} label={st.signal_label} />
+                        <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 13.5 }}>
+                          {[st.statute_name, st.section_number ? `s. ${st.section_number}` : null]
+                            .filter(Boolean)
+                            .join(" ")}
+                        </Text>
+                        <Text style={styles.label}>{formatEnumLabel(st.statutory_outcome)}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </SurfaceCard>
             ) : null}
+
             {authorityDoc.text_quality_warning ? (
               <InlineBanner tone="warning" message={authorityDoc.text_quality_warning} />
             ) : null}
+
+            {authorityDoc.judges.length > 0 || authorityDoc.bench_name ? (
+              <SurfaceCard>
+                <Text style={styles.sectionLabel}>Bench</Text>
+                <Text style={styles.body}>
+                  {authorityDoc.judges.length > 0
+                    ? authorityDoc.judges.join(", ")
+                    : authorityDoc.bench_name}
+                </Text>
+              </SurfaceCard>
+            ) : null}
+
             {authorityDoc.summary ? (
               <SurfaceCard accentColor={colors.accent}>
-                <Text style={styles.sectionLabel}>Summary</Text>
-                <Text selectable style={styles.body}>
+                <Text style={styles.sectionLabel}>Headnote / Summary</Text>
+                <Text selectable style={styles.readingBody}>
                   {authorityDoc.summary}
                 </Text>
               </SurfaceCard>
             ) : null}
+
             {authorityDoc.sections_cited.length > 0 ? (
               <SurfaceCard>
                 <Text style={styles.sectionLabel}>Provisions cited</Text>
@@ -248,6 +586,7 @@ export function ResearchScreen({
                 </Text>
               </SurfaceCard>
             ) : null}
+
             {authorityDoc.pages.length > 0 ? (
               <View style={{ gap: 10 }}>
                 <SectionRule
@@ -255,16 +594,24 @@ export function ResearchScreen({
                   count={`${authorityDoc.pages.length} ${authorityDoc.pages.length === 1 ? "part" : "parts"}`}
                   icon="document-text-outline"
                 />
-                {authorityDoc.pages.slice(0, 20).map((pg, idx) => (
+                {visiblePages.map((pg, idx) => (
                   <SurfaceCard key={idx}>
                     {pg.page_number !== null ? (
                       <Text style={styles.mono}>Page {pg.page_number}</Text>
                     ) : null}
-                    <Text selectable style={styles.body}>
+                    <Text selectable style={styles.readingBody}>
                       {pg.text}
                     </Text>
                   </SurfaceCard>
                 ))}
+                {remainingPages > 0 ? (
+                  <ActionChip
+                    label={`Show ${Math.min(20, remainingPages)} more page${Math.min(20, remainingPages) === 1 ? "" : "s"} (${remainingPages} remaining)`}
+                    variant="outline"
+                    fullWidth
+                    onPress={() => setPageLimit((n) => n + 20)}
+                  />
+                ) : null}
               </View>
             ) : (
               <InlineBanner
@@ -281,35 +628,103 @@ export function ResearchScreen({
     );
   }
 
-  // --- Sub-view: Statute Section Reader ---
+  // --- Sub-view: Statute Section Reader (Strict Verification Gate) ---
   if (sectionDetail) {
+    const verified = isStatuteSectionVerified(sectionDetail.verification_status);
     return (
       <ScrollView contentContainerStyle={styles.content}>
-        <ActionChip
-          label={`Back to ${sectionDetail.statute_short_name}`}
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => setSectionDetail(null)}
-        />
         <RegisterHeader
           eyebrow={sectionDetail.statute_short_name}
-          title={`Section ${sectionDetail.section_number}${sectionDetail.section_label ? ` — ${sectionDetail.section_label}` : ""}`}
+          title={formatStatuteSectionHeading(
+            sectionDetail.section_number,
+            sectionDetail.section_label,
+          )}
+          editorial
           subtitle={sectionDetail.statute_long_name}
         />
         <View style={styles.row}>
           <StatusMarker status={sectionDetail.legal_status} />
           {sectionDetail.verification_status ? (
             <StatusMarker status={sectionDetail.verification_status} />
+          ) : (
+            <StatusMarker status="unverified" label="Unverified" />
+          )}
+          {sectionDetail.is_provisional ? (
+            <StatusMarker status="warning" label="Provisional" />
           ) : null}
         </View>
-        <SurfaceCard accentColor={colors.info}>
-          <Text selectable style={styles.body}>
-            {sectionDetail.section_text || "Section text is not recorded in the local catalog."}
-          </Text>
-        </SurfaceCard>
-        {sectionDetail.source_reference ? (
-          <Text style={styles.label}>Source: {sectionDetail.source_reference}</Text>
+
+        {sectionDetail.is_provisional ? (
+          <InlineBanner
+            tone="warning"
+            message="Provisional statutory record — confirm against the official Gazette or India Code publication before citing."
+          />
         ) : null}
+
+        {verified ? (
+          <SurfaceCard accentColor={colors.info}>
+            <Text selectable style={styles.readingBody}>
+              {sectionDetail.section_text ||
+                "Verified statutory text is not stored inline for this provision."}
+            </Text>
+          </SurfaceCard>
+        ) : (
+          <InlineBanner
+            tone="danger"
+            title="Statutory text withheld pending verification"
+            message={
+              sectionDetail.quarantine_reason ||
+              `This provision currently has status "${formatEnumLabel(sectionDetail.verification_status ?? "unverified")}". Unverified, quarantined, or retired statutory text is withheld from display. Consult the official Gazette or India Code source directly.`
+            }
+          />
+        )}
+
+        {sectionDetail.editorial_notes ? (
+          <SurfaceCard>
+            <Text style={styles.sectionLabel}>Editorial notes</Text>
+            <Text selectable style={styles.body}>
+              {sectionDetail.editorial_notes}
+            </Text>
+          </SurfaceCard>
+        ) : null}
+
+        <SurfaceCard>
+          <Text style={styles.sectionLabel}>Provenance</Text>
+          {sectionDetail.source_publisher || sectionDetail.issuing_body ? (
+            <Text style={styles.muted}>
+              {[sectionDetail.source_publisher, sectionDetail.issuing_body]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          ) : null}
+          {sectionDetail.effective_from || sectionDetail.effective_to ? (
+            <Text style={styles.mono}>
+              {[
+                sectionDetail.effective_from
+                  ? `Effective from ${formatShortDate(sectionDetail.effective_from)}`
+                  : null,
+                sectionDetail.effective_to
+                  ? `Until ${formatShortDate(sectionDetail.effective_to)}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          ) : null}
+          {sectionDetail.source_reference ? (
+            <Text style={styles.label}>Source: {sectionDetail.source_reference}</Text>
+          ) : null}
+          {sectionDetail.section_url && sectionDetail.section_url.startsWith("https://") ? (
+            <ActionChip
+              label="Open official publication"
+              icon="open-outline"
+              variant="outline"
+              onPress={() => {
+                void Linking.openURL(sectionDetail.section_url!).catch(() => {});
+              }}
+            />
+          ) : null}
+        </SurfaceCard>
       </ScrollView>
     );
   }
@@ -324,64 +739,82 @@ export function ResearchScreen({
         (s.section_label ?? "").toLowerCase().includes(q)
       );
     });
+    const visibleSections = filteredSections.slice(0, sectionLimit);
+    const remainingSections = Math.max(0, filteredSections.length - visibleSections.length);
+
     return (
-      <ScrollView contentContainerStyle={styles.content}>
-        <ActionChip
-          label="All bare acts"
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => {
-            setSelectedStatute(null);
-            setSectionFilter("");
-          }}
-        />
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <RegisterHeader
           eyebrow="Bare Act"
           title={selectedStatute.short_name}
+          editorial
           subtitle={selectedStatute.long_name}
         />
         <SearchBar
           value={sectionFilter}
-          onChangeText={setSectionFilter}
+          onChangeText={(txt) => {
+            setSectionFilter(txt);
+            setSectionLimit(60);
+          }}
           onClear={() => setSectionFilter("")}
           placeholder="Filter by section number or heading..."
         />
+        {statuteError ? <InlineBanner tone="danger" message={statuteError} /> : null}
         {loadingStatute ? (
           <SkeletonRows count={4} />
         ) : (
           <View style={{ gap: 8 }}>
             <SectionRule title="Sections" count={filteredSections.length} icon="book-outline" />
-            {filteredSections.slice(0, 100).map((sec) => (
-              <SurfaceCard
-                key={sec.id}
-                accentColor={colors.info}
-                padding={12}
-                onPress={async () => {
-                  setLoadingStatute(true);
-                  try {
-                    const detail = await repo.statuteSectionDetail(
-                      selectedStatute.id,
-                      sec.section_number,
-                    );
-                    setSectionDetail(detail);
-                  } finally {
-                    setLoadingStatute(false);
-                  }
-                }}
-              >
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                  <Text style={[styles.mono, { color: colors.info, fontWeight: "700" }]}>
-                    Section {sec.section_number}
-                  </Text>
-                  <StatusMarker status={sec.legal_status} />
-                </View>
-                {sec.section_label ? (
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
-                    {sec.section_label}
-                  </Text>
-                ) : null}
-              </SurfaceCard>
-            ))}
+            {visibleSections.map((sec) => {
+              const verified = isStatuteSectionVerified(sec.verification_status);
+              return (
+                <SurfaceCard
+                  key={sec.id}
+                  accentColor={verified ? colors.info : colors.warning}
+                  padding={12}
+                  onPress={async () => {
+                    setLoadingStatute(true);
+                    setStatuteError(null);
+                    try {
+                      const detail = await repo.statuteSectionDetail(
+                        selectedStatute.id,
+                        sec.section_number,
+                      );
+                      setSectionDetail(detail);
+                    } catch (err) {
+                      setStatuteError(readFailure(err).message);
+                    } finally {
+                      setLoadingStatute(false);
+                    }
+                  }}
+                >
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                    <Text style={[styles.mono, { color: colors.info, fontFamily: fonts.monoBold }]}>
+                      {formatStatuteSectionHeading(sec.section_number)}
+                    </Text>
+                    <View style={styles.row}>
+                      <StatusMarker status={sec.legal_status} />
+                      {!verified ? (
+                        <StatusMarker status={sec.verification_status ?? "unverified"} />
+                      ) : null}
+                    </View>
+                  </View>
+                  {sec.section_label ? (
+                    <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 15 }}>
+                      {sec.section_label}
+                    </Text>
+                  ) : null}
+                </SurfaceCard>
+              );
+            })}
+            {remainingSections > 0 ? (
+              <ActionChip
+                label={`Show ${Math.min(60, remainingSections)} more sections (${remainingSections} remaining)`}
+                variant="outline"
+                fullWidth
+                onPress={() => setSectionLimit((n) => n + 60)}
+              />
+            ) : null}
           </View>
         )}
       </ScrollView>
@@ -390,17 +823,15 @@ export function ResearchScreen({
 
   // --- Sub-view: Court Profile ---
   if (courtProfile) {
+    const visibleJudges = courtProfile.judges.slice(0, judgeLimit);
+    const remainingJudges = Math.max(0, courtProfile.judges.length - visibleJudges.length);
+
     return (
       <ScrollView contentContainerStyle={styles.content}>
-        <ActionChip
-          label="All courts"
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => setCourtProfile(null)}
-        />
         <RegisterHeader
           eyebrow={formatEnumLabel(courtProfile.court.forum_level)}
           title={courtProfile.court.name}
+          editorial
           subtitle={[courtProfile.court.jurisdiction, courtProfile.court.seat_city]
             .filter(Boolean)
             .join(" · ")}
@@ -419,10 +850,10 @@ export function ResearchScreen({
               <SurfaceCard
                 key={a.id}
                 accentColor={colors.accent}
-                onPress={() => openAuthority(a.id)}
+                onPress={() => void openAuthority(a.id)}
                 padding={12}
               >
-                <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                   {a.title}
                 </Text>
                 <Text style={styles.mono}>
@@ -437,16 +868,37 @@ export function ResearchScreen({
         {courtProfile.judges.length > 0 ? (
           <View style={{ gap: 8 }}>
             <SectionRule title="Judges" count={courtProfile.judges.length} icon="people-outline" />
-            {courtProfile.judges.slice(0, 40).map((j) => (
-              <SurfaceCard key={j.id} padding={11}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                  <Text style={{ color: colors.ink, fontSize: 14, fontWeight: "700" }}>
-                    {j.name}
+            {visibleJudges.map((j) => (
+              <SurfaceCard key={j.id} padding={12}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansSemiBold, fontSize: 14.5, flex: 1 }}>
+                    {j.display_name}
                   </Text>
-                  {j.status ? <StatusMarker status={j.status} /> : null}
+                  <StatusMarker
+                    status={j.is_active ? "active" : "inactive"}
+                    label={j.is_active ? "Active" : "Former"}
+                  />
                 </View>
+                <Text style={styles.label}>
+                  {[
+                    j.current_position,
+                    j.mapped_authority_count > 0
+                      ? `${j.mapped_authority_count} mapped judgment${j.mapped_authority_count === 1 ? "" : "s"}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
               </SurfaceCard>
             ))}
+            {remainingJudges > 0 ? (
+              <ActionChip
+                label={`Show ${Math.min(30, remainingJudges)} more judges (${remainingJudges} remaining)`}
+                variant="outline"
+                fullWidth
+                onPress={() => setJudgeLimit((n) => n + 30)}
+              />
+            ) : null}
           </View>
         ) : null}
       </ScrollView>
@@ -457,16 +909,18 @@ export function ResearchScreen({
   if (activeAnswer) {
     return (
       <ScrollView contentContainerStyle={styles.content}>
-        <ActionChip
-          label="Back to answers"
-          icon="arrow-back-outline"
-          variant="outline"
-          onPress={() => setActiveAnswer(null)}
-        />
         <RegisterHeader
           eyebrow="Grounded Research Memo"
           title={activeAnswer.query}
-          subtitle={formatShortDate(activeAnswer.created_at)}
+          editorial
+          subtitle={[
+            formatShortDate(activeAnswer.created_at),
+            activeAnswer.law_checked_as_of
+              ? `Law checked as of ${formatShortDate(activeAnswer.law_checked_as_of)}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         />
         <View style={styles.row}>
           <StatusMarker status={activeAnswer.status} />
@@ -478,7 +932,9 @@ export function ResearchScreen({
               onPress={async () => {
                 try {
                   setActiveAnswer(await repo.getResearchAnswer(activeAnswer.id));
-                } catch {}
+                } catch (err) {
+                  setAnswerError(readFailure(err).message);
+                }
               }}
             />
           ) : null}
@@ -490,48 +946,210 @@ export function ResearchScreen({
             "AI-synthesized legal research requires lawyer verification against primary sources before filing or advising."
           }
         />
+        {activeAnswer.facts_insufficient ? (
+          <InlineBanner
+            tone="warning"
+            title="Additional facts needed"
+            message="This question lacked key facts for a complete legal opinion. Review the missing facts below."
+          />
+        ) : null}
         {["queued", "running"].includes(activeAnswer.status) ? (
           <SkeletonRows count={3} />
         ) : null}
         {activeAnswer.message ? (
           <InlineBanner tone="warning" message={activeAnswer.message} />
         ) : null}
+
         {activeAnswer.short_answer ? (
           <SurfaceCard accentColor={colors.brand}>
             <Text style={styles.sectionLabel}>Short answer</Text>
-            <Text selectable style={styles.body}>
-              {activeAnswer.short_answer}
-            </Text>
+            <CitedTextLine line={activeAnswer.short_answer} />
           </SurfaceCard>
         ) : null}
+
         {activeAnswer.key_points.length > 0 ? (
           <SurfaceCard>
             <Text style={styles.sectionLabel}>Key points</Text>
-            {activeAnswer.key_points.map((pt, idx) => (
-              <Text key={idx} selectable style={styles.body}>
-                • {pt}
+            <View style={{ gap: 8 }}>
+              {activeAnswer.key_points.map((pt, idx) => (
+                <CitedTextLine key={idx} line={pt} bullet />
+              ))}
+            </View>
+          </SurfaceCard>
+        ) : null}
+
+        {activeAnswer.sections.map((sec, idx) => (
+          <SurfaceCard key={idx}>
+            <Text style={styles.heading}>{sec.heading}</Text>
+            <View style={{ gap: 10 }}>
+              {sec.paragraphs.map((p, pi) => (
+                <CitedTextLine key={`p-${pi}`} line={p} />
+              ))}
+              {sec.steps.length > 0 ? (
+                <View style={{ gap: 6 }}>
+                  <Text style={styles.sectionLabel}>Procedural steps</Text>
+                  {sec.steps.map((st, si) => (
+                    <CitedTextLine key={`s-${si}`} line={st} bullet />
+                  ))}
+                </View>
+              ) : null}
+              {sec.timeline.length > 0 ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={styles.sectionLabel}>Limitation / Timeline</Text>
+                  {sec.timeline.map((row, ti) => (
+                    <View
+                      key={`t-${ti}`}
+                      style={{
+                        padding: 10,
+                        borderRadius: radii.md,
+                        backgroundColor: colors.background,
+                        gap: 4,
+                      }}
+                    >
+                      <Text style={[styles.mono, { fontFamily: fonts.monoBold, color: colors.brand }]}>
+                        {[row.period, row.starts ? `From: ${row.starts}` : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                      <CitedTextLine line={row.detail} />
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          </SurfaceCard>
+        ))}
+
+        {activeAnswer.missing_facts.length > 0 ? (
+          <SurfaceCard accentColor={colors.warning}>
+            <Text style={styles.sectionLabel}>Missing facts to confirm</Text>
+            {activeAnswer.missing_facts.map((fact, idx) => (
+              <Text key={idx} style={styles.body}>
+                • {fact}
               </Text>
             ))}
           </SurfaceCard>
         ) : null}
-        {activeAnswer.sections.map((sec, idx) => (
-          <SurfaceCard key={idx}>
-            <Text style={styles.heading}>{sec.heading}</Text>
-            <Text selectable style={styles.body}>
-              {sec.body}
-            </Text>
+
+        {activeAnswer.assumptions.length > 0 ? (
+          <SurfaceCard>
+            <Text style={styles.sectionLabel}>Assumptions</Text>
+            {activeAnswer.assumptions.map((item, idx) => (
+              <Text key={idx} style={styles.muted}>
+                • {item}
+              </Text>
+            ))}
           </SurfaceCard>
-        ))}
+        ) : null}
+
+        {activeAnswer.coverage_gaps.length > 0 ? (
+          <InlineBanner
+            tone="warning"
+            title="Corpus coverage notes"
+            message={activeAnswer.coverage_gaps.join(" · ")}
+          />
+        ) : null}
+
+        {activeAnswer.suggestions.length > 0 ? (
+          <SurfaceCard>
+            <Text style={styles.sectionLabel}>Suggested follow-up research</Text>
+            <View style={styles.row}>
+              {activeAnswer.suggestions.slice(0, 4).map((sug, idx) => (
+                <ActionChip
+                  key={idx}
+                  label={sug}
+                  variant="outline"
+                  onPress={() => {
+                    setActiveAnswer(null);
+                    setAnswerQuery(sug);
+                    setTab("answers");
+                  }}
+                />
+              ))}
+            </View>
+          </SurfaceCard>
+        ) : null}
+
         {activeAnswer.authorities.length > 0 ? (
           <View style={{ gap: 8 }}>
-            <SectionRule title="Cited authorities" count={activeAnswer.authorities.length} icon="library-outline" />
+            <SectionRule
+              title="Cited authorities"
+              count={activeAnswer.authorities.length}
+              icon="library-outline"
+            />
             {activeAnswer.authorities.map((a, idx) => (
-              <SurfaceCard key={idx} accentColor={colors.accent} padding={12}>
-                <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
-                  {a.title}
+              <SurfaceCard
+                key={`${a.source_id ?? idx}-${idx}`}
+                accentColor={
+                  a.repealed || a.adverse_count > 0
+                    ? colors.danger
+                    : a.disposition === "contrary"
+                      ? colors.warning
+                      : colors.accent
+                }
+                padding={13}
+                onPress={
+                  a.kind === "judgment" && a.source_id
+                    ? () => void openAuthority(a.source_id!)
+                    : undefined
+                }
+              >
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
+                    {a.source_number !== null ? `[${a.source_number}] ` : ""}
+                    {a.title}
+                  </Text>
+                  <StatusMarker status={a.disposition} />
+                </View>
+                <Text style={styles.mono}>
+                  {[
+                    a.citation,
+                    a.court,
+                    a.decision_date ? formatShortDate(a.decision_date) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </Text>
-                {a.citation ? <Text style={styles.mono}>{a.citation}</Text> : null}
-                {a.note ? <Text style={styles.muted}>{a.note}</Text> : null}
+                {a.repealed || a.adverse_count > 0 ? (
+                  <View style={styles.row}>
+                    {a.repealed ? <StatusMarker status="repealed" label="Repealed" /> : null}
+                    {a.adverse_count > 0 ? (
+                      <CitationSignalBadge
+                        color="red"
+                        label={
+                          a.worst_treatment
+                            ? `${formatEnumLabel(a.worst_treatment)} (${a.adverse_count})`
+                            : `Adverse treatment (${a.adverse_count})`
+                        }
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
+                {a.proposition || a.relevance ? (
+                  <Text style={styles.body}>{a.proposition || a.relevance}</Text>
+                ) : null}
+                {a.passage ? (
+                  <View
+                    style={{
+                      padding: 10,
+                      borderRadius: radii.md,
+                      backgroundColor: colors.background,
+                      gap: 4,
+                    }}
+                  >
+                    <Text selectable style={[styles.readingBody, { fontSize: 15, lineHeight: 23 }]}>
+                      “{a.passage}”
+                    </Text>
+                    <Text style={styles.label}>
+                      {[
+                        a.paragraph ? `Para ${a.paragraph}` : null,
+                        a.passage_verified ? "Verified passage" : "Unverified excerpt",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                  </View>
+                ) : null}
               </SurfaceCard>
             ))}
           </View>
@@ -564,7 +1182,7 @@ export function ResearchScreen({
         testID="screen-research"
         eyebrow="Legal Reference"
         title="Legal Research"
-        subtitle="CaseOps legal corpus, grounded AI memos, bare acts, and Indian courts."
+        subtitle="CaseOps legal corpus, 9-signal citator, grounded AI memos, bare acts, and Indian courts."
       />
 
       <HorizontalTabStrip
@@ -587,11 +1205,13 @@ export function ResearchScreen({
             onSubmit={runSearch}
             onClear={() => {
               setSearchQuery("");
+              setSubmittedQuery("");
               setSearchResults(null);
+              setSearchError(null);
             }}
-            placeholder="Search case law, propositions, citations, or sections..."
+            placeholder="Search case law, propositions, citations, parties, judges, or sections..."
           />
-          <FilterChipRow
+          <FilterChipRow<SearchMode>
             value={searchMode}
             onChange={setSearchMode}
             options={[
@@ -599,6 +1219,9 @@ export function ResearchScreen({
               { value: "contextual", label: "Contextual" },
               { value: "exact_citation", label: "Citation" },
               { value: "act_section", label: "Act / Section" },
+              { value: "party", label: "Party" },
+              { value: "court", label: "Court" },
+              { value: "judge", label: "Judge" },
             ]}
           />
           <FilterChipRow
@@ -609,9 +1232,31 @@ export function ResearchScreen({
               { value: "supreme_court", label: "Supreme Court" },
               { value: "high_court", label: "High Courts" },
               { value: "tribunal", label: "Tribunals" },
+              { value: "lower_court", label: "District" },
             ]}
           />
-          {searchError ? <InlineBanner tone="danger" message={searchError} /> : null}
+          <FilterChipRow
+            value={docTypeFilter}
+            onChange={setDocTypeFilter}
+            options={[
+              { value: "all", label: "All types" },
+              { value: "judgment", label: "Judgments" },
+              { value: "order", label: "Orders" },
+            ]}
+          />
+          <FilterChipRow
+            value={languageFilter}
+            onChange={setLanguageFilter}
+            options={CORPUS_LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
+          />
+          {searchError ? (
+            <InlineBanner
+              tone="danger"
+              message={searchError}
+              actionLabel="Retry"
+              onAction={runSearch}
+            />
+          ) : null}
           {searchNotice ? <InlineBanner tone="info" message={searchNotice} /> : null}
           {searching ? (
             <SkeletonRows count={4} />
@@ -619,81 +1264,116 @@ export function ResearchScreen({
             <Empty
               icon="library-outline"
               title="Search verified judgments"
-              message="Enter a legal proposition, party name, neutral citation, or statutory provision to search CaseOps's indexed Indian court corpus."
+              message="Enter a legal proposition, party name, neutral citation, judge, or statutory provision to search CaseOps's indexed Indian court corpus."
             />
           ) : searchResults.length === 0 ? (
             <Empty
               icon="search-outline"
               title="No matching authorities"
-              message="Try broader terms, switch to Contextual mode, or clear the court filter."
+              message="Try broader terms, switch to Contextual mode, or broaden the court/language filter."
             />
           ) : (
             <View style={{ gap: 10 }}>
-              <SectionRule title="Authorities" count={searchTotal} icon="library-outline" />
-              {searchResults.map((res) => (
-                <SurfaceCard
-                  key={res.authority_document_id}
-                  accentColor={res.adverse_count > 0 ? colors.danger : colors.accent}
-                  onPress={() => openAuthority(res.authority_document_id)}
-                >
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                    <Text style={[styles.sectionLabel, { color: colors.accent, flex: 1 }]}>
-                      {res.court_name}
-                    </Text>
-                    {res.signal_label ? (
-                      <StatusMarker
-                        status={res.adverse_count > 0 ? "rejected" : "verified"}
+              <SectionRule
+                title="Authorities"
+                count={`${searchResults.length} of ${searchTotal}`}
+                icon="library-outline"
+              />
+              {searchResults.map((res) => {
+                const spec = CITATION_SIGNAL_META[res.signal_color] ?? CITATION_SIGNAL_META.grey;
+                return (
+                  <SurfaceCard
+                    key={res.authority_document_id}
+                    accentColor={spec.dot}
+                    onPress={() => void openAuthority(res.authority_document_id)}
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                      <Text style={[styles.sectionLabel, { color: colors.accent, flex: 1 }]}>
+                        {res.court_name}
+                      </Text>
+                      <CitationSignalBadge
+                        color={res.signal_color}
                         label={res.signal_label}
                       />
-                    ) : null}
-                  </View>
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
-                    {res.title}
-                  </Text>
-                  <Text style={styles.mono}>
-                    {[
-                      res.neutral_citation,
-                      res.case_reference,
-                      res.decision_date ? formatShortDate(res.decision_date) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
-                  {res.snippet || res.summary ? (
-                    <Text numberOfLines={3} style={styles.muted}>
-                      {res.snippet || res.summary}
+                    </View>
+                    <Text style={{ color: colors.ink, fontFamily: fonts.serifSemiBold, fontSize: 16.5, lineHeight: 22 }}>
+                      {res.title}
                     </Text>
-                  ) : null}
-                </SurfaceCard>
-              ))}
+                    <Text style={styles.mono}>
+                      {[
+                        res.neutral_citation,
+                        res.case_reference,
+                        res.decision_date ? formatShortDate(res.decision_date) : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                    {res.snippet || res.summary ? (
+                      <Text numberOfLines={3} style={styles.muted}>
+                        {res.snippet || res.summary}
+                      </Text>
+                    ) : null}
+                  </SurfaceCard>
+                );
+              })}
+              {searchResults.length < searchTotal ? (
+                <ActionChip
+                  label={loadingMoreSearch ? "Loading..." : "Load more authorities"}
+                  variant="outline"
+                  fullWidth
+                  disabled={loadingMoreSearch}
+                  onPress={() =>
+                    void executeSearch(
+                      submittedQuery,
+                      searchMode,
+                      forumFilter,
+                      docTypeFilter,
+                      languageFilter,
+                      searchResults.length,
+                      true,
+                    )
+                  }
+                />
+              ) : null}
             </View>
           )}
         </View>
       ) : tab === "answers" ? (
         <View style={{ gap: 12 }}>
-          <SurfaceCard accentColor={colors.brand}>
-            <Text style={styles.fieldLabel}>Ask a legal research question</Text>
-            <TextInput
-              value={answerQuery}
-              onChangeText={setAnswerQuery}
-              placeholder="e.g., Limitation period for filing an application under Section 34 of the Arbitration and Conciliation Act..."
-              placeholderTextColor={colors.muted}
-              multiline
-              style={[styles.field, { minHeight: 84, textAlignVertical: "top" }]}
+          {canUseAiAnswers ? (
+            <SurfaceCard accentColor={colors.brand}>
+              <FocusedInput
+                label="Ask a legal research question"
+                value={answerQuery}
+                onChangeText={setAnswerQuery}
+                placeholder="e.g., Limitation period for filing an application under Section 34 of the Arbitration and Conciliation Act..."
+                multiline
+                numberOfLines={4}
+              />
+              {answerError ? <InlineBanner tone="danger" message={answerError} /> : null}
+              <ActionChip
+                label={creatingAnswer ? "Preparing memo..." : "Generate grounded answer"}
+                icon="sparkles-outline"
+                variant="primary"
+                disabled={creatingAnswer || answerQuery.trim().length < 10}
+                onPress={() => void submitAnswer()}
+              />
+            </SurfaceCard>
+          ) : (
+            <InlineBanner
+              tone="info"
+              message="AI research synthesis requires AI access in this workspace. You can browse saved research memos below."
             />
-            {answerError ? <InlineBanner tone="danger" message={answerError} /> : null}
-            <ActionChip
-              label={creatingAnswer ? "Preparing memo..." : "Generate grounded answer"}
-              icon="sparkles-outline"
-              variant="primary"
-              disabled={creatingAnswer || answerQuery.trim().length < 10}
-              onPress={submitAnswer}
-            />
-          </SurfaceCard>
+          )}
           {answers.resource.state === "loading" ? (
             <SkeletonRows count={3} />
           ) : answers.resource.state === "error" ? (
-            <InlineBanner tone="danger" message={answers.resource.error.message} />
+            <InlineBanner
+              tone="danger"
+              message={answers.resource.error.message}
+              actionLabel="Retry"
+              onAction={answers.reload}
+            />
           ) : answers.resource.data.length === 0 ? (
             <Empty
               icon="document-text-outline"
@@ -702,12 +1382,17 @@ export function ResearchScreen({
             />
           ) : (
             <View style={{ gap: 8 }}>
-              <SectionRule title="Recent research answers" count={answers.resource.data.length} icon="document-text-outline" />
+              <SectionRule
+                title="Recent research answers"
+                count={answers.resource.data.length}
+                icon="document-text-outline"
+              />
               {answers.resource.data.map((item) => (
                 <SurfaceCard
                   key={item.id}
                   accentColor={colors.brand}
                   onPress={async () => {
+                    setAnswerError(null);
                     try {
                       setActiveAnswer(await repo.getResearchAnswer(item.id));
                     } catch (err) {
@@ -719,7 +1404,7 @@ export function ResearchScreen({
                     <Text style={styles.mono}>{formatShortDate(item.created_at)}</Text>
                     <StatusMarker status={item.status} />
                   </View>
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15 }}>
                     {item.query}
                   </Text>
                 </SurfaceCard>
@@ -735,10 +1420,16 @@ export function ResearchScreen({
             onClear={() => setStatuteFilter("")}
             placeholder="Filter bare acts by short or full name..."
           />
+          {statuteError ? <InlineBanner tone="danger" message={statuteError} /> : null}
           {statutes.resource.state === "loading" || loadingStatute ? (
             <SkeletonRows count={4} />
           ) : statutes.resource.state === "error" ? (
-            <InlineBanner tone="danger" message={statutes.resource.error.message} />
+            <InlineBanner
+              tone="danger"
+              message={statutes.resource.error.message}
+              actionLabel="Retry"
+              onAction={statutes.reload}
+            />
           ) : (
             (() => {
               const q = statuteFilter.trim().toLowerCase();
@@ -767,16 +1458,20 @@ export function ResearchScreen({
                       accentColor={colors.info}
                       onPress={async () => {
                         setLoadingStatute(true);
+                        setStatuteError(null);
+                        setSectionLimit(60);
                         try {
                           const data = await repo.statuteSections(st.id);
                           setSelectedStatute({ id: st.id, ...data });
+                        } catch (err) {
+                          setStatuteError(readFailure(err).message);
                         } finally {
                           setLoadingStatute(false);
                         }
                       }}
                     >
                       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                        <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700", flex: 1 }}>
+                        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
                           {st.short_name}
                         </Text>
                         <StatusMarker status={st.legal_status} />
@@ -810,10 +1505,16 @@ export function ResearchScreen({
               { value: "lower_court", label: "District" },
             ]}
           />
+          {courtError ? <InlineBanner tone="danger" message={courtError} /> : null}
           {courts.resource.state === "loading" || loadingCourt ? (
             <SkeletonRows count={4} />
           ) : courts.resource.state === "error" ? (
-            <InlineBanner tone="danger" message={courts.resource.error.message} />
+            <InlineBanner
+              tone="danger"
+              message={courts.resource.error.message}
+              actionLabel="Retry"
+              onAction={courts.reload}
+            />
           ) : courts.resource.data.length === 0 ? (
             <Empty
               icon="business-outline"
@@ -822,21 +1523,29 @@ export function ResearchScreen({
             />
           ) : (
             <View style={{ gap: 8 }}>
-              <SectionRule title="Indian courts" count={courts.resource.data.length} icon="business-outline" />
+              <SectionRule
+                title="Indian courts"
+                count={courts.resource.data.length}
+                icon="business-outline"
+              />
               {courts.resource.data.map((c) => (
                 <SurfaceCard
                   key={c.id}
                   accentColor={colors.inkSecondary}
                   onPress={async () => {
                     setLoadingCourt(true);
+                    setCourtError(null);
+                    setJudgeLimit(30);
                     try {
                       setCourtProfile(await repo.courtProfile(c.id));
+                    } catch (err) {
+                      setCourtError(readFailure(err).message);
                     } finally {
                       setLoadingCourt(false);
                     }
                   }}
                 >
-                  <Text style={{ color: colors.ink, fontSize: 15, fontWeight: "700" }}>
+                  <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                     {c.name}
                   </Text>
                   <Text style={styles.muted}>

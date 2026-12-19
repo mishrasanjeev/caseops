@@ -219,6 +219,26 @@ export const streamKeys = [
   "drafts_in_review",
   "deadlines_next_7d",
 ] as const;
+export type TodayOverdueInvoice = {
+  id: string;
+  invoice_number: string | null;
+  status: string;
+  due_on: string;
+  days_overdue: number;
+  currency: string;
+  total_amount_minor: number;
+  matter: MatterRef;
+};
+export type TodayIpCoverageAction = {
+  coverage_id: string;
+  docket_id: string;
+  docket_title: string;
+  kind: string;
+  critical: boolean;
+  due_on: string | null;
+  deadline_title: string | null;
+  reason: string | null;
+};
 export type Today = {
   today: string;
   horizon_days: number;
@@ -229,6 +249,8 @@ export type Today = {
     returnedCount: number | null;
     truncated: boolean | null;
   }[];
+  overdueInvoices: TodayOverdueInvoice[];
+  ipCoverageActions: TodayIpCoverageAction[];
   ipActions: number;
 };
 export function decodeToday(value: unknown): Today {
@@ -286,16 +308,59 @@ export function decodeToday(value: unknown): Today {
       throw new ContractError("stream count");
     return { key, items, returnedCount, truncated: flag as boolean | null };
   });
+  const overdueInvoices: TodayOverdueInvoice[] =
+    row.overdue_invoices === undefined
+      ? []
+      : array(
+          row.overdue_invoices,
+          "overdue invoices",
+          (entry) => {
+            const inv = object(entry, "overdue invoice");
+            return {
+              id: id(inv.id),
+              invoice_number: optional(inv.invoice_number, "invoice number"),
+              status: optional(inv.status, "invoice status") ?? "overdue",
+              due_on: dateOnly(inv.due_on),
+              days_overdue: integer(inv.days_overdue, "days overdue"),
+              currency: optional(inv.currency, "currency") ?? "INR",
+              total_amount_minor: integer(
+                inv.total_amount_minor,
+                "invoice amount",
+              ),
+              matter: decodeMatterRef(inv.matter),
+            };
+          },
+          100,
+        );
+  const ipCoverageActions: TodayIpCoverageAction[] =
+    row.ip_coverage_actions === undefined
+      ? []
+      : array(
+          row.ip_coverage_actions,
+          "IP coverage",
+          (entry) => {
+            const act = object(entry, "IP coverage action");
+            return {
+              coverage_id: optional(act.coverage_id, "coverage id") ?? "",
+              docket_id: optional(act.docket_id, "docket id") ?? "",
+              docket_title:
+                optional(act.docket_title, "docket title") ?? "IP docket",
+              kind: optional(act.kind, "action kind") ?? "acknowledge",
+              critical: typeof act.critical === "boolean" ? act.critical : false,
+              due_on: optionalDate(act.due_on),
+              deadline_title: optional(act.deadline_title, "deadline title"),
+              reason: optional(act.reason, "action reason"),
+            };
+          },
+          100,
+        );
   return {
     today: dateOnly(row.today),
     horizon_days: integer(row.horizon_days, "horizon"),
     streams,
-    ipActions:
-      row.ip_coverage_actions === undefined
-        ? 0
-        : array(row.ip_coverage_actions, "IP coverage", (value) =>
-            object(value),
-          ).length,
+    overdueInvoices,
+    ipCoverageActions,
+    ipActions: ipCoverageActions.length,
   };
 }
 export type Note = {

@@ -156,15 +156,20 @@ export function ReadthroughScreen({
       testID="screen-readthrough"
       contentContainerStyle={styles.content}
     >
-      <Text accessibilityRole="header" style={styles.title}>
-        {target.kind === "recommendations"
-          ? "Saved recommendations"
-          : "Existing hearing pack"}
-      </Text>
-      <Text testID="readthrough-read-only" style={styles.muted}>
-        Recorded material for professional review. Citations and source
-        references do not establish legal accuracy.
-      </Text>
+      <View style={{ gap: 4 }}>
+        <Text style={styles.sectionLabel}>RECORDED MATERIAL</Text>
+        <Text accessibilityRole="header" style={styles.title}>
+          {target.kind === "recommendations"
+            ? "Saved recommendations"
+            : "Existing hearing pack"}
+        </Text>
+      </View>
+      <View style={styles.surfaceInset}>
+        <Text testID="readthrough-read-only" style={styles.muted}>
+          Recorded material for professional review. Citations and source
+          references do not establish legal accuracy.
+        </Text>
+      </View>
       <NativeButton
         label="Reload from the beginning"
         testID="readthrough-first-page"
@@ -414,7 +419,8 @@ function Recommendation({ record }: { record: RecommendationDetail }) {
     return <Unavailable state={record.read_state} id={record.id} />;
   const value = record.record;
   return (
-    <View style={{ gap: 12 }}>
+    <View style={[styles.card, { gap: 12 }]}>
+      <Text style={styles.sectionLabel}>RECOMMENDATION</Text>
       <Text
         testID={`recommendation-body-${record.id}`}
         accessibilityRole="header"
@@ -422,8 +428,8 @@ function Recommendation({ record }: { record: RecommendationDetail }) {
       >
         {value.title || "Title not recorded"}
       </Text>
-      <Fact label="Record" value={record.id} />
-      <Fact label="Updated" value={record.updated_at} />
+      <Fact label="Record" value={record.id} mono />
+      <Fact label="Updated" value={record.updated_at} mono />
       <Fact label="Recorded status" value={value.status} />
       <Fact label="Recorded type" value={value.type} />
       <Fact label="Recorded confidence" value={value.confidence} />
@@ -435,6 +441,7 @@ function Recommendation({ record }: { record: RecommendationDetail }) {
       <Fact
         label="Recorded primary option index"
         value={String(value.primary_option_index)}
+        mono
       />
       <Fact label="Next action" value={value.next_action} />
       <TextList label="Assumptions" values={value.assumptions} />
@@ -444,13 +451,13 @@ function Recommendation({ record }: { record: RecommendationDetail }) {
         values={value.retrieved_authorities}
       />
       {value.analysis ? (
-        <View style={{ gap: 8 }}>
+        <View style={[styles.surfaceInset, { gap: 8 }]}>
           <Text style={styles.heading}>Stored analysis</Text>
           <Structured value={value.analysis} />
         </View>
       ) : null}
       {value.strategy_payload ? (
-        <View style={{ gap: 8 }}>
+        <View style={[styles.surfaceInset, { gap: 8 }]}>
           <Text style={styles.heading}>Stored strategy</Text>
           <Structured value={value.strategy_payload} />
         </View>
@@ -464,12 +471,16 @@ function Option({ record }: { record: RecommendationOption }) {
   return (
     <View
       testID={`recommendation-option-${record.id}`}
-      style={[styles.divider, { paddingVertical: 12, gap: 8 }]}
+      style={[styles.card, { gap: 8 }]}
     >
       <Text style={styles.heading}>
         {record.record.label || "Label not recorded"}
       </Text>
-      <Fact label="Record / rank" value={`${record.id} / ${record.rank}`} />
+      <Fact
+        label="Record / rank"
+        value={`${record.id} / ${record.rank}`}
+        mono
+      />
       <Fact label="Rationale" value={record.record.rationale} />
       <Fact label="Recorded confidence" value={record.record.confidence} />
       <Fact label="Risk notes" value={record.record.risk_notes} />
@@ -486,15 +497,16 @@ function Decision({ record }: { record: RecommendationDecision }) {
   return (
     <View
       testID={`recommendation-decision-${record.id}`}
-      style={[styles.divider, { paddingVertical: 12, gap: 8 }]}
+      style={[styles.card, { gap: 8 }]}
     >
-      <Fact label="Record" value={record.id} />
+      <Fact label="Record" value={record.id} mono />
       <Fact label="Recorded decision" value={record.record.decision} />
       <Fact
         label="Recorded actor membership"
         value={record.record.actor_membership_id}
+        mono
       />
-      <Fact label="Recorded at" value={record.created_at} />
+      <Fact label="Recorded at" value={record.created_at} mono />
       <Fact label="Notes" value={record.record.notes} />
       <Fact
         label="Recorded selected option index"
@@ -503,6 +515,7 @@ function Decision({ record }: { record: RecommendationDecision }) {
             ? null
             : String(record.record.selected_option_index)
         }
+        mono
       />
     </View>
   );
@@ -511,13 +524,18 @@ function Pack({ record }: { record: HearingPack }) {
   if (record.record === null)
     return <Unavailable state={record.read_state} id={record.id} />;
   return (
-    <View testID={`hearing-pack-${record.id}`} style={{ gap: 12 }}>
+    <View
+      testID={`hearing-pack-${record.id}`}
+      style={[styles.card, { gap: 12 }]}
+    >
+      <Text style={styles.sectionLabel}>HEARING PACK</Text>
       <Fact
         label="Pack / hearing"
         value={`${record.id} / ${record.hearing_id || "Not recorded"}`}
+        mono
       />
-      <Fact label="Generated at" value={record.generated_at} />
-      <Fact label="Reviewed at" value={record.reviewed_at} />
+      <Fact label="Generated at" value={record.generated_at} mono />
+      <Fact label="Reviewed at" value={record.reviewed_at} mono />
       <Fact label="Recorded status" value={record.record.status} />
       <Fact
         label="Review required flag"
@@ -527,10 +545,12 @@ function Pack({ record }: { record: HearingPack }) {
       <Fact
         label="Generated by membership"
         value={record.record.generated_by_membership_id}
+        mono
       />
       <Fact
         label="Reviewed by membership"
         value={record.record.reviewed_by_membership_id}
+        mono
       />
     </View>
   );
@@ -541,14 +561,18 @@ function PackItem({ record }: { record: HearingPackItem }) {
   return (
     <View
       testID={`hearing-pack-item-${record.id}`}
-      style={[styles.divider, { paddingVertical: 12, gap: 8 }]}
+      style={[styles.card, { gap: 8 }]}
     >
       <Text style={styles.heading}>
         {record.record.title || "Title not recorded"}
       </Text>
-      <Fact label="Record / rank" value={`${record.id} / ${record.rank}`} />
+      <Fact
+        label="Record / rank"
+        value={`${record.id} / ${record.rank}`}
+        mono
+      />
       <Fact label="Recorded type" value={record.record.item_type} />
-      <Fact label="Created at" value={record.created_at} />
+      <Fact label="Created at" value={record.created_at} mono />
       <Fact label="Content" value={record.record.body} />
       <Fact label="Stored source reference" value={record.record.source_ref} />
     </View>
