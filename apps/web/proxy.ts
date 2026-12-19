@@ -23,6 +23,21 @@ function createNonce(): string {
   return btoa(binary);
 }
 
+const TOKEN_SENSITIVE_PATHS = new Set([
+  "/account/setup",
+  "/account/reset-password",
+  "/portal/verify",
+  "/portal/intake",
+]);
+
+const TOKEN_SENSITIVE_HEADERS: Record<string, string> = {
+  "Cache-Control": "private, no-store, max-age=0, must-revalidate",
+  Pragma: "no-cache",
+  Expires: "0",
+  "Referrer-Policy": "no-referrer",
+  "X-Robots-Tag": "noindex, nofollow, noarchive",
+};
+
 export function proxy(request: NextRequest) {
   const nativeDocumentHeaders = isNativeCallbackDocument(request.nextUrl.pathname, request.method)
     ? NATIVE_CALLBACK_RESPONSE_HEADERS
@@ -57,6 +72,11 @@ export function proxy(request: NextRequest) {
   response.headers.set("Content-Security-Policy", contentSecurityPolicy);
   for (const [name, value] of Object.entries(platformPrivacyHeaders(request.nextUrl.pathname))) {
     response.headers.set(name, value);
+  }
+  if (TOKEN_SENSITIVE_PATHS.has(request.nextUrl.pathname)) {
+    for (const [name, value] of Object.entries(TOKEN_SENSITIVE_HEADERS)) {
+      response.headers.set(name, value);
+    }
   }
   return response;
 }

@@ -72,6 +72,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+import { safeExternalHttpsUrl } from "@/lib/safe-href";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import type { WorkspaceInvoice, WorkspaceTimeEntry } from "@/lib/api/workspace-types";
 
@@ -206,9 +207,10 @@ export default function MatterBillingPage() {
     onMutate: (invoiceId) => setPendingPaymentInvoiceId(invoiceId),
     onSuccess: async (record) => {
       await invalidate();
-      if (record?.pine_labs_payment_url) {
+      const safePaymentUrl = safeExternalHttpsUrl(record?.pine_labs_payment_url);
+      if (safePaymentUrl) {
         toast.success("Payment link ready — opening in a new tab.");
-        window.open(record.pine_labs_payment_url, "_blank", "noopener,noreferrer");
+        window.open(safePaymentUrl, "_blank", "noopener,noreferrer");
       } else {
         toast.success("Payment link request accepted.");
       }

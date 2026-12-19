@@ -155,7 +155,10 @@ def read_json(path: Path):
 def junit_names(path: Path, count: int) -> list[str]:
     if path.stat().st_size > 32 * 1024 * 1024:
         raise ValueError("Fixture JUnit exceeded its evidence bound")
-    root = ET.parse(path).getroot()
+    raw_bytes = path.read_bytes()
+    if b"<!DOCTYPE" in raw_bytes.upper() or b"<!ENTITY" in raw_bytes.upper():
+        raise ValueError("Fixture JUnit must not contain XML DTD or entity declarations")
+    root = ET.fromstring(raw_bytes)
     cases = root.findall(".//testcase")
     if len(cases) != count:
         raise ValueError("Fixture JUnit did not contain the exact expected case count")

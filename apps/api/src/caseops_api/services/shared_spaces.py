@@ -26,6 +26,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     AuditActorType,
     Client,
@@ -853,6 +854,17 @@ def add_shared_space_comment(
     comments_list.append(comment_dict)
     target_entry["comments"] = comments_list
 
+    if payload.stance in {"accept", "counter_redline"} and space.matter_id is not None:
+        lvl = effective_matter_access_level(session, context, space.matter_id)
+        if lvl not in {"edit", "manage"}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Changing shared-item negotiation status requires edit access "
+                    "to the linked matter."
+                ),
+            )
+
     if payload.stance == "accept":
         target_entry["status"] = "agreed"
     elif payload.stance == "counter_redline":
@@ -1232,9 +1244,14 @@ def get_gc_panel_dashboard(
 
 
 def expected_zero_seat_intake_token(company: Company) -> str:
-    seed = f"caseops-zero-seat:{company.id}:{company.tenant_key}".encode()
-    digest = hashlib.sha256(seed).hexdigest()
-    return f"zsi_{digest[:24]}"
+    secret = get_settings().auth_secret.encode()
+    msg = f"caseops-zero-seat:{company.id}:{company.tenant_key}".encode()
+    digest = hmac.new(secret, msg, hashlib.sha256).hexdigest()
+    return f"zsi_{digest[:32]}"
+
+
+def _escape_like_pattern(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def submit_zero_seat_business_intake(
@@ -1274,12 +1291,20 @@ def submit_zero_seat_business_intake(
     expected_token = expected_zero_seat_intake_token(company)
     token_valid = bool(supplied_token) and hmac.compare_digest(supplied_token, expected_token)
 
-    if verified_domains and email_domain not in verified_domains and not token_valid:
+    # Fail closed: require a valid HMAC-signed workspace intake token and verified domain.
+    if not token_valid:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
-                "Requester email domain is not in this workspace's verified corporate domains "
-                "and no valid intake token was supplied."
+                "A valid workspace zero-seat intake token is required to submit business "
+                "intake requests."
+            ),
+        )
+    if verified_domains and email_domain not in verified_domains:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Requester email domain is not in this workspace's verified corporate domains."
             ),
         )
 
@@ -1321,15 +1346,16 @@ def submit_zero_seat_business_intake(
     internal_conflict_note = "Counterparty: none specified."
 
     if len(counterparty) >= 2:
-        like_pat = f"%{counterparty}%"
+        escaped_cp = _escape_like_pattern(counterparty)
+        like_pat = f"%{escaped_cp}%"
         matter_hits = len(
             session.scalars(
                 select(Matter.id)
                 .where(
                     Matter.company_id == company.id,
                     or_(
-                        Matter.client_name.ilike(like_pat),
-                        Matter.opposing_party.ilike(like_pat),
+                        Matter.client_name.ilike(like_pat, escape="\\"),
+                        Matter.opposing_party.ilike(like_pat, escape="\\"),
                     ),
                 )
                 .limit(10)
@@ -1340,27 +1366,25 @@ def submit_zero_seat_business_intake(
                 select(Client.id)
                 .where(
                     Client.company_id == company.id,
-                    Client.name.ilike(like_pat),
+                    Client.name.ilike(like_pat, escape="\\"),
                 )
                 .limit(10)
             ).all()
         )
         total_hits = matter_hits + client_hits
+        # Keep conflict screening findings strictly inside internal triage_notes for
+        # authenticated legal staff; never disclose client/matter existence to portal callers.
+        conflict_status = "pending_legal_review"
+        conflict_public_summary = (
+            "Counterparty details have been queued for confidential review by the Legal "
+            "Conflicts Desk."
+        )
         if total_hits > 0:
-            conflict_status = "potential_match_flagged_for_legal"
-            conflict_public_summary = (
-                f"Automated pre-check flagged {total_hits} existing party reference(s) for "
-                "confidential review by the Legal Conflicts Desk."
-            )
             internal_conflict_note = (
                 f"CONFLICT PRE-CHECK: Counterparty '{counterparty}' matched "
                 f"{matter_hits} matter record(s) and {client_hits} client record(s)."
             )
         else:
-            conflict_status = "clear"
-            conflict_public_summary = (
-                f"Automated party pre-check found 0 existing conflicts for '{counterparty}'."
-            )
             internal_conflict_note = (
                 f"CONFLICT PRE-CHECK CLEAR: Counterparty '{counterparty}' had 0 matches."
             )

@@ -3,6 +3,8 @@ import { type ReactNode, useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const documentInput = vi.hoisted(() => vi.fn());
+const documentOptions = vi.hoisted(() => vi.fn());
+const pageRenderAnnotationLayer = vi.hoisted(() => vi.fn());
 const reportedPages = vi.hoisted(() => ({ current: null as number | null }));
 
 vi.mock("react-pdf", () => ({
@@ -10,13 +12,16 @@ vi.mock("react-pdf", () => ({
   Document: ({
     children,
     file,
+    options,
     onLoadSuccess,
   }: {
     children: ReactNode;
     file: unknown;
+    options?: unknown;
     onLoadSuccess?: (doc: { numPages: number }) => void;
   }) => {
     documentInput(file);
+    documentOptions(options);
     useEffect(() => {
       if (reportedPages.current !== null) onLoadSuccess?.({ numPages: reportedPages.current });
     }, [onLoadSuccess]);
@@ -25,26 +30,31 @@ vi.mock("react-pdf", () => ({
   Page: ({
     pageNumber,
     scale,
+    renderAnnotationLayer,
     customTextRenderer,
   }: {
     pageNumber: number;
     scale?: number;
+    renderAnnotationLayer?: boolean;
     customTextRenderer?: (item: { str: string }) => string;
-  }) => (
-    <div>
-      <canvas
-        data-testid="mock-pdf-page"
-        data-page-number={pageNumber}
-        data-scale={scale}
-      />
-      {customTextRenderer ? (
-        <div
-          data-testid="mock-text-layer"
-          data-rendered={customTextRenderer({ str: "Order <1> & 'stay' (a+b)" })}
+  }) => {
+    pageRenderAnnotationLayer(renderAnnotationLayer);
+    return (
+      <div>
+        <canvas
+          data-testid="mock-pdf-page"
+          data-page-number={pageNumber}
+          data-scale={scale}
         />
-      ) : null}
-    </div>
-  ),
+        {customTextRenderer ? (
+          <div
+            data-testid="mock-text-layer"
+            data-rendered={customTextRenderer({ str: "Order <1> & 'stay' (a+b)" })}
+          />
+        ) : null}
+      </div>
+    );
+  },
 }));
 
 import { PDFViewer } from "@/components/document/PDFViewer";
@@ -52,6 +62,8 @@ import { PDFViewer } from "@/components/document/PDFViewer";
 describe("PDFViewer", () => {
   beforeEach(() => {
     documentInput.mockReset();
+    documentOptions.mockReset();
+    pageRenderAnnotationLayer.mockReset();
     reportedPages.current = null;
   });
 
@@ -70,6 +82,11 @@ describe("PDFViewer", () => {
     expect(downloadOriginal).toHaveAttribute("href", url);
     expect(downloadOriginal).toHaveAttribute("download", "signed-order.pdf");
     expect(documentInput).toHaveBeenLastCalledWith({ url, withCredentials: true });
+    expect(documentOptions).toHaveBeenLastCalledWith({
+      isEvalSupported: false,
+      enableScripting: false,
+      enableXfa: false,
+    });
   });
 
   it("passes authorized bytes directly to the renderer without a blob-URL fetch", () => {
@@ -114,10 +131,9 @@ describe("PDFViewer", () => {
     );
 
     expect(screen.getAllByRole("note")).toHaveLength(4);
-    expect(screen.getByTestId("mock-text-layer")).toHaveAttribute(
-      "data-rendered",
-      "Order <1> & 'stay' (a+b)",
-    );
+    expect(pageRenderAnnotationLayer).toHaveBeenLastCalledWith(false);
+    // Without a search query, customTextRenderer must be omitted so react-pdf never invokes innerHTML.
+    expect(screen.queryByTestId("mock-text-layer")).not.toBeInTheDocument();
 
     const viewer = screen.getByTestId("pdf-viewer");
     fireEvent.keyDown(viewer, { key: "+" });

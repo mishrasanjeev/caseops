@@ -77,36 +77,12 @@ from caseops_api.schemas.authorities import (
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.authority_captions import (
-    _ALLAHABAD_LEFT_PARTY_RE,  # noqa: F401
-    _ALLAHABAD_RIGHT_PARTY_RE,  # noqa: F401
-    _BAIL_SLIP_PREFIX_RE,  # noqa: F401
     _BARE_PARTY_ROLE_RE,
-    _CAPTION_LEADING_NOISE_RE,  # noqa: F401
-    _CAPTION_TRAILING_NOISE_RE,  # noqa: F401
-    _CITATION_SENTENCE_LEAD_RE,  # noqa: F401
-    _COURT_BENCH_BANNER_RE,  # noqa: F401
-    _DATE_STAMP_TITLE_RE,  # noqa: F401
     _DOCKET_FALLBACK_RE,
     _EMBEDDED_REPORTER_YEAR_RE,
-    _HC_DOCKET_TOKEN_PATTERN,  # noqa: F401
-    _HC_PARTY_REPRESENTATIVE_TAIL_RE,  # noqa: F401
-    _HC_ROLE_CHAIN,  # noqa: F401
-    _HC_ROLE_WORD,  # noqa: F401
-    _INLINE_CAPTION_RE,  # noqa: F401
-    _PARTY_ADDRESS_OR_META_LINE_RE,  # noqa: F401
-    _PARTY_BOILERPLATE_PHRASE_RE,
     _PARTY_VS_SEPARATOR_RE,
-    _PROSE_CITATION_MID_RE,  # noqa: F401
-    _SQUASHED_HC_HEADER_SPLIT_RE,  # noqa: F401
-    _SQUASHED_HC_VERSUS_RE,  # noqa: F401
-    _TRANSLATION_BANNER_TITLE_RE,  # noqa: F401
-    _TRUNCATED_CITATION_TITLE_RE,  # noqa: F401
     _URL_TITLE_RE,
-    _clean_hc_party_segment,  # noqa: F401
-    _clean_multiline_party_name,  # noqa: F401
-    _extract_between_and_caption,  # noqa: F401
     _extract_case_caption_from_text,
-    _extract_squashed_hc_caption,  # noqa: F401
     _looks_like_citation_sentence_title,
     is_broken_or_nondescriptive_title,
 )
@@ -2210,6 +2186,20 @@ def _title_is_precedent_citation_for_doc(document: object) -> bool:
     return False
 
 
+_PARTY_BOILERPLATE_PHRASE_RE = re.compile(
+    r"(?:(?:\([ \t]{0,4}|\b)(?:petitioner|respondent|appellant|applicant|plaintiff|defendant|"
+    r"complainant|accused|party)s?"
+    r"(?:[ \t]{1,4}no\.?[ \t]{0,3}\d{1,4}"
+    r"(?:[ \t]{0,2}(?:to|&|and|,)[ \t]{0,2}\d{1,4}){0,5})?"
+    r"[ \t]{1,4}in[-\s]{1,3}person[ \t]{0,4}\)?)"
+    r"|(?:(?:\([ \t]{0,4}|\b)party[-\s]{1,3}in[-\s]{1,3}person[ \t]{0,4}\)?)"
+    r"|(?:(?:\([ \t]{0,4}|\b)in[ \t]{1,4}person\b[ \t]{0,4}\)?)"
+    r"|(?:\bthrough[ \t]{1,4}(?:learned[ \t]{1,4})?"
+    r"(?:counsel|advocate|mr\.?|mrs\.?|ms\.?|shri|smt\.?)[^,;()]{0,120})",
+    re.IGNORECASE,
+)
+
+
 def _strip_party_boilerplate(value: str) -> str:
     cleaned = _PARTY_BOILERPLATE_PHRASE_RE.sub(" ", value or "")
     cleaned = re.sub(r"\(\s*\)", " ", cleaned)
@@ -2221,8 +2211,6 @@ def _clean_party_names(parties_json: str | None) -> list[str]:
     """Parse ``parties_json`` and strip role/appearance boilerplate such as 'in person'."""
     if not parties_json:
         return []
-    import json
-
     try:
         raw = json.loads(parties_json)
     except (TypeError, ValueError):
@@ -6307,8 +6295,6 @@ def _decode_embedding(raw: str | None) -> list[float] | None:
     if not raw:
         return None
     try:
-        import json
-
         values = json.loads(raw)
         if not isinstance(values, list):
             return None

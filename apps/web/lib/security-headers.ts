@@ -7,17 +7,29 @@ type ContentSecurityPolicyInput = {
   appUrl?: string;
 };
 
-function loopbackConnectSources(apiBaseUrl: string): string[] {
-  const sources = [apiBaseUrl];
+function canonicalOrigin(rawUrl: string, fallback: string): string {
   try {
-    const parsed = new URL(apiBaseUrl);
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.origin;
+    }
+  } catch {
+    // Fall back to the canonical default origin if an env var is malformed.
+  }
+  return new URL(fallback).origin;
+}
+
+function loopbackConnectSources(apiOrigin: string): string[] {
+  const sources = [apiOrigin];
+  try {
+    const parsed = new URL(apiOrigin);
     if (parsed.protocol !== "http:") return sources;
     if (parsed.hostname === "localhost") {
       parsed.hostname = "127.0.0.1";
-      sources.push(parsed.toString().replace(/\/$/, ""));
+      sources.push(parsed.origin);
     } else if (parsed.hostname === "127.0.0.1") {
       parsed.hostname = "localhost";
-      sources.push(parsed.toString().replace(/\/$/, ""));
+      sources.push(parsed.origin);
     }
   } catch {
     return sources;
@@ -30,7 +42,9 @@ export function buildContentSecurityPolicy({
   apiBaseUrl = DEFAULT_API_BASE_URL,
   appUrl = DEFAULT_APP_URL,
 }: ContentSecurityPolicyInput): string {
-  const apiConnectSources = loopbackConnectSources(apiBaseUrl).join(" ");
+  const apiOrigin = canonicalOrigin(apiBaseUrl, DEFAULT_API_BASE_URL);
+  const appOrigin = canonicalOrigin(appUrl, DEFAULT_APP_URL);
+  const apiConnectSources = loopbackConnectSources(apiOrigin).join(" ");
   const directives = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -38,16 +52,16 @@ export function buildContentSecurityPolicy({
     "frame-ancestors 'none'",
     "object-src 'none'",
     "style-src 'self' 'unsafe-inline'",
-    `script-src 'self' 'nonce-${nonce}' https://www.googletagmanager.com`,
-    "img-src 'self' data: blob: https://www.googletagmanager.com https://api.indiankanoon.org",
+    `script-src 'self' 'nonce-${nonce}'`,
+    "img-src 'self' data: blob: https://api.indiankanoon.org",
     "font-src 'self' data:",
-    `connect-src 'self' ${apiConnectSources} ${appUrl} https://www.google-analytics.com https://analytics.google.com`,
+    `connect-src 'self' ${apiConnectSources} ${appOrigin}`,
     "worker-src 'self' blob:",
     "media-src 'self'",
     "manifest-src 'self'",
   ];
 
-  if (apiBaseUrl.startsWith("https://") && appUrl.startsWith("https://")) {
+  if (apiOrigin.startsWith("https://") && appOrigin.startsWith("https://")) {
     directives.push("upgrade-insecure-requests");
   }
 

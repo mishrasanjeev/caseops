@@ -57,10 +57,7 @@ export function AssistantScreen({
   onActiveChatChange?: (open: boolean) => void;
 }) {
   const toast = useToast();
-  const canUseAssistant =
-    !capabilities ||
-    capabilities.includes("ai:use") ||
-    capabilities.includes("matters:read");
+  const canUseAssistant = Boolean(capabilities?.includes("ai:generate"));
 
   const [statusFilter, setStatusFilter] = useState<"active" | "archived">("active");
   const [sessionSearch, setSessionSearch] = useState("");

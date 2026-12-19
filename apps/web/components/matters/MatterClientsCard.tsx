@@ -25,6 +25,7 @@ import { CLIENT_KYC_LINK_REQUIRED_MESSAGE } from "@/lib/api/matters-ext";
 import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
 import { meaningfulTextError } from "@/lib/field-validation";
+import { safeMailtoHref } from "@/lib/safe-href";
 
 // services/matter_operational_guard.py: only these lifecycle states take new
 // client links or unlinks (disposed Matters answer 409).
@@ -339,9 +340,13 @@ function ClientContactDetails({ client }: { client: MatterClientVerificationReco
         <div className="flex min-w-0 gap-1">
           <dt className="text-[var(--color-mute)]">Email</dt>
           <dd className="min-w-0 break-all">
-            <a href={`mailto:${email}`} className="hover:underline">
-              {email}
-            </a>
+            {safeMailtoHref(email) ? (
+              <a href={safeMailtoHref(email)!} className="hover:underline">
+                {email}
+              </a>
+            ) : (
+              <span>{email}</span>
+            )}
           </dd>
         </div>
       ) : null}

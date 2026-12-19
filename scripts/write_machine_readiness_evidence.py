@@ -9,6 +9,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -98,6 +99,9 @@ def main(argv: list[str] | None = None) -> int:
         timestamp=timestamp,
         body=body,
     )
+    parsed_base = urllib.parse.urlsplit(args.api_base.strip())
+    if parsed_base.scheme not in {"http", "https"} or not parsed_base.netloc:
+        raise SystemExit("api_base must be a valid http(s) URL")
     request = urllib.request.Request(
         args.api_base.rstrip("/") + WRITE_PATH,
         data=body,
@@ -110,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
+        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - scheme validated above
             result = json.load(response)
     except urllib.error.HTTPError as exc:
         detail = exc.read(2_048).decode("utf-8", errors="replace")

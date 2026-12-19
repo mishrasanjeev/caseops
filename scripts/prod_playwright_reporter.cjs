@@ -115,7 +115,7 @@ function safe(value) {
     return "[redacted structured or sensitive annotation]";
   }
   return text
-    .replace(/https?:\/\/\S+|\S*\?\S+|\bBearer\s+\S+/gi, "[url-query-token-redacted]")
+    .replace(/https?:\/\/\S+|[^\s?]*\?[^\s]+|\bBearer\s+\S+/gi, "[url-query-token-redacted]")
     .replace(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g, "[email-redacted]")
     .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, "[identity-redacted]");
 }

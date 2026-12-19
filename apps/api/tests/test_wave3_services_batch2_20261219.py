@@ -394,7 +394,7 @@ def test_google_translation_client_all_error_and_token_paths(
     ga_mod = types.ModuleType("google.auth")
     gat_mod = types.ModuleType("google.auth.transport")
     gatr_mod = types.ModuleType("google.auth.transport.requests")
-    gatr_mod.Request = lambda: object()  # type: ignore[attr-defined]
+    gatr_mod.Request = object  # type: ignore[attr-defined]
     creds_ok = _Creds("tok-xyz")
     ga_mod.default = lambda scopes=None: (creds_ok, "proj")  # type: ignore[attr-defined]
     g_mod.auth = ga_mod  # type: ignore[attr-defined]

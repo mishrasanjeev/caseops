@@ -9,8 +9,9 @@ import zipfile
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, BinaryIO, NamedTuple
 from uuid import uuid4
-from xml.etree import ElementTree
 
+from defusedxml import DefusedXmlException
+from defusedxml import ElementTree as DefusedET
 from fastapi import HTTPException, status
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -7890,8 +7891,16 @@ def _validate_docx_preview_archive(path: str) -> None:
             content = archive.read(part)
             if b"<!doctype" in content.lower() or b"<!entity" in content.lower():
                 raise ValueError("DOCX XML entities are not previewable")
+            try:
+                root = DefusedET.fromstring(
+                    content,
+                    forbid_dtd=True,
+                    forbid_entities=True,
+                    forbid_external=True,
+                )
+            except DefusedXmlException as exc:
+                raise ValueError("DOCX XML entities are not previewable") from exc
             if folded.endswith(".rels"):
-                root = ElementTree.fromstring(content)
                 for relation in root:
                     if relation.attrib.get("TargetMode", "").casefold() == "external":
                         raise ValueError("external DOCX resources are not previewable")

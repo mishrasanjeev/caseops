@@ -64,6 +64,10 @@ from caseops_api.schemas.vaults_and_knowledge import (
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import effective_matter_access_level
+from caseops_api.services.ooxml_redline import (
+    scan_bytes_for_viruses,
+    validate_docx_archive_bytes,
+)
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_today
 
@@ -1267,6 +1271,17 @@ def _load_accessible_vault(
     return vault, linked_matter
 
 
+def verify_vault_upload_access(
+    session: Session,
+    *,
+    context: SessionContext,
+    vault_id: str,
+) -> Vault:
+    """Verify the caller has write access to the target Vault before reading upload streams."""
+    vault, _ = _load_accessible_vault(session, context, vault_id, require_write=True)
+    return vault
+
+
 def _serialize_vault(vault: Vault, linked_matter: Matter | None = None) -> VaultRecord:
     return VaultRecord(
         id=vault.id,
@@ -1708,6 +1723,7 @@ def _extract_pdf_pages(raw_bytes: bytes) -> list[str]:
 
 
 def _extract_docx_pages(raw_bytes: bytes) -> list[str]:
+    validate_docx_archive_bytes(raw_bytes, filename="vault_document.docx", scan_malware=False)
     try:
         doc = DocxDocument(io.BytesIO(raw_bytes))
     except Exception as exc:
@@ -2063,6 +2079,8 @@ def ingest_vault_files(
         safe_name = posixpath.basename(raw_filename.replace("\\", "/").strip()) or "document.txt"
         ext = posixpath.splitext(safe_name.lower())[1]
         if ext == ".zip":
+            if raw_bytes:
+                scan_bytes_for_viruses(raw_bytes, filename=safe_name)
             unpacked, zip_rejected = _unpack_zip_safely(safe_name, raw_bytes, clean_base_folder)
             candidate_entries.extend(unpacked)
             rejected.extend(zip_rejected)
@@ -2095,6 +2113,8 @@ def ingest_vault_files(
                 )
             )
             continue
+
+        scan_bytes_for_viruses(entry_bytes, filename=entry_filename)
 
         digest = hashlib.sha256(entry_bytes).hexdigest()
         existing_id = existing_sha_map.get(digest)
@@ -3124,6 +3144,20 @@ def ask_vault(
 # ---------------------------------------------------------------------------
 
 
+def _safe_excel_val(raw_val: Any) -> Any:
+    """Neutralize spreadsheet formula injection (CWE-1236) in exported Excel text cells."""
+    if not isinstance(raw_val, str) or not raw_val:
+        return raw_val
+    if raw_val[0] in ("=", "+", "-", "@", "\t", "\r") or raw_val.lstrip()[0:1] in (
+        "=",
+        "+",
+        "-",
+        "@",
+    ):
+        return f"'{raw_val}"
+    return raw_val
+
+
 def export_review_table_xlsx(
     session: Session,
     *,
@@ -3185,7 +3219,9 @@ def export_review_table_xlsx(
     fixed_headers = ["Document Filename", "Folder Path", "Classification"]
     all_headers = [*fixed_headers, *(col.label for col in matrix.table.columns)]
     for col_idx, header_text in enumerate(all_headers, start=1):
-        c = ws_matrix.cell(row=4, column=col_idx, value=header_text)
+        c = ws_matrix.cell(row=4, column=col_idx, value=_safe_excel_val(header_text))
+        if isinstance(c.value, str):
+            c.data_type = "s"
         c.font = header_font
         c.fill = navy_fill
         c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
@@ -3202,7 +3238,9 @@ def export_review_table_xlsx(
         ws_matrix.row_dimensions[doc_offset].height = 54
         base_vals = [doc.filename, doc.folder_path, (doc.doc_classification or "other").upper()]
         for c_i, val in enumerate(base_vals, start=1):
-            c = ws_matrix.cell(row=doc_offset, column=c_i, value=val)
+            c = ws_matrix.cell(row=doc_offset, column=c_i, value=_safe_excel_val(val))
+            if isinstance(c.value, str):
+                c.data_type = "s"
             c.font = Font(name="Calibri", size=10, bold=(c_i == 1), color="0F172A")
             c.alignment = Alignment(vertical="top", wrap_text=True)
             c.border = grid_border
@@ -3218,7 +3256,8 @@ def export_review_table_xlsx(
                 display = f"{cell_rec.extracted_value or '—'}\n{status_tag} {page_tag}".strip()
                 r_fill = risk_fills.get(cell_rec.risk_level or "")
 
-            xl_cell = ws_matrix.cell(row=doc_offset, column=col_pos, value=display)
+            xl_cell = ws_matrix.cell(row=doc_offset, column=col_pos, value=_safe_excel_val(display))
+            xl_cell.data_type = "s"
             xl_cell.font = body_font
             xl_cell.alignment = Alignment(vertical="top", wrap_text=True)
             xl_cell.border = grid_border
@@ -3274,7 +3313,10 @@ def export_review_table_xlsx(
                 cell_rec.reviewer_note or "",
             ]
             for c_i, r_val in enumerate(row_values, start=1):
-                ac = ws_quotes.cell(row=audit_row, column=c_i, value=r_val)
+                safe_val = _safe_excel_val(r_val)
+                ac = ws_quotes.cell(row=audit_row, column=c_i, value=safe_val)
+                if isinstance(safe_val, str):
+                    ac.data_type = "s"
                 ac.font = body_font
                 ac.alignment = Alignment(vertical="top", wrap_text=True)
                 ac.border = grid_border

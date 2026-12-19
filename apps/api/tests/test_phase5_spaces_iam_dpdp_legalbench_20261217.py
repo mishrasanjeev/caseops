@@ -16,6 +16,7 @@ from sqlalchemy import select
 from caseops_api.api.routes import enterprise_security, shared_spaces
 from caseops_api.core.security import hash_password
 from caseops_api.db.models import (
+    Company,
     CompanyMembership,
     EnterpriseIamPolicy,
     LegalHold,
@@ -31,6 +32,7 @@ from caseops_api.db.models import (
     VaultReviewTable,
 )
 from caseops_api.db.session import get_session_factory
+from caseops_api.services.shared_spaces import expected_zero_seat_intake_token
 from tests.test_auth_company import auth_headers, bootstrap_company
 from tests.test_role_guards import MUTATING_METHODS, _is_guarded
 
@@ -327,7 +329,11 @@ def test_zero_seat_business_intake_creates_matter_intake_request_and_enforces_do
     )
     assert denied_intake.status_code == 403, denied_intake.text
 
-    # Verified corporate domain -> creates MatterIntakeRequest with zero lawyer seats!
+    # Verified corporate domain + valid intake token -> creates zero-seat MatterIntakeRequest.
+    with get_session_factory()() as _s:
+        _comp = _s.get(Company, company_id)
+        assert _comp is not None
+        intake_token = expected_zero_seat_intake_token(_comp)
     ok_intake = client.post(
         "/api/shared-spaces/business-intake/aster-legal",
         headers={"Authorization": "Bearer zero-seat-portal-intake"},
@@ -341,6 +347,7 @@ def test_zero_seat_business_intake_creates_matter_intake_request_and_enforces_do
             "urgency": "high",
             "contract_value_inr": 25_000_000,
             "description": "Urgent Q4 cloud master agreement requiring indemnity and DPDP review.",
+            "intake_token": intake_token,
         },
     )
     assert ok_intake.status_code == 200, ok_intake.text
@@ -349,7 +356,8 @@ def test_zero_seat_business_intake_creates_matter_intake_request_and_enforces_do
     assert receipt["tracking_reference"].startswith("INT-")
     assert receipt["assigned_priority"] == "high"
     assert receipt["recommended_practice_area"] == "Commercial & Contracts"
-    assert receipt["conflict_precheck_status"] == "potential_match_flagged_for_legal"
+    # Public response must NOT disclose internal conflict matches (prevents client-list oracle).
+    assert receipt["conflict_precheck_status"] == "pending_legal_review"
 
     factory = get_session_factory()
     with factory() as session:
@@ -752,6 +760,10 @@ def test_cmek_envelope_dlp_masking_siem_and_legal_hold_aware_dpdp_erasure(
     # 4. India DPDP Act 2023 Legal-Hold-Aware Right-to-Erasure & DSAR Export
     held_email = "held.principal@client.in"
     free_email = "unheld.principal@client.in"
+    with get_session_factory()() as _s:
+        _comp = _s.get(Company, company_id)
+        assert _comp is not None
+        dpdp_intake_token = expected_zero_seat_intake_token(_comp)
 
     for email in (held_email, free_email):
         sub = client.post(
@@ -764,6 +776,7 @@ def test_cmek_envelope_dlp_masking_siem_and_legal_hold_aware_dpdp_erasure(
                 "category": "vendor_onboarding",
                 "title": f"Vendor Onboarding for {email}",
                 "description": "Submitting personal contact details for vendor legal review.",
+                "intake_token": dpdp_intake_token,
             },
         )
         assert sub.status_code == 200, sub.text

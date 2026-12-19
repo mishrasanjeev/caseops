@@ -77,6 +77,7 @@ import {
 } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
+import { safeExternalHttpsUrl } from "@/lib/safe-href";
 
 import { AgendaView } from "./AgendaView";
 import { AvailabilityDialog, DailyBriefingDialog } from "./BriefingAndAvailabilityPanel";
@@ -423,8 +424,9 @@ export default function CalendarPage() {
   const startOutlookMutation = useMutation({
     mutationFn: startOutlookCalendarConnection,
     onSuccess: (result) => {
-      if (result.auth_url) {
-        window.location.assign(result.auth_url);
+      const safeUrl = safeExternalHttpsUrl(result.auth_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
         return;
       }
       setOutlookMessage(
@@ -436,8 +438,9 @@ export default function CalendarPage() {
   const startGoogleMutation = useMutation({
     mutationFn: startGoogleCalendarConnection,
     onSuccess: (result) => {
-      if (result.auth_url) {
-        window.location.assign(result.auth_url);
+      const safeUrl = safeExternalHttpsUrl(result.auth_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
         return;
       }
       setGoogleMessage(
@@ -465,8 +468,9 @@ export default function CalendarPage() {
   const startGmailMutation = useMutation({
     mutationFn: startGmailMailboxConnection,
     onSuccess: (result) => {
-      if (result.auth_url) {
-        window.location.assign(result.auth_url);
+      const safeUrl = safeExternalHttpsUrl(result.auth_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
         return;
       }
       setGmailMessage(result.unavailable_reason ?? "Gmail sync is unavailable.");

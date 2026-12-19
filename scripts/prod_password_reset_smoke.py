@@ -4,12 +4,16 @@ import json
 import os
 import sys
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 
 def main() -> int:
     base_url = os.environ.get("CASEOPS_SMOKE_API_BASE", "http://localhost:8000").rstrip("/") + "/"
+    parsed = urlsplit(base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        print("FAIL: CASEOPS_SMOKE_API_BASE must be a valid http(s) URL")
+        return 2
     email = os.environ.get("CASEOPS_RESET_SMOKE_EMAIL")
     company_slug = os.environ.get("CASEOPS_RESET_SMOKE_COMPANY_SLUG")
     if not email or not company_slug:
@@ -27,7 +31,7 @@ def main() -> int:
         },
     )
     try:
-        with urlopen(request, timeout=20) as response:
+        with urlopen(request, timeout=20) as response:  # noqa: S310 - scheme validated above
             status = response.status
             payload = response.read(100_000)
     except HTTPError as exc:

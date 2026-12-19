@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -37,11 +38,20 @@ type FormValues = z.infer<typeof schema>;
 export function AccountSetupForm() {
   const router = useRouter();
   const params = useSearchParams();
-  // The token is read from the URL into a local constant. We never
-  // render it back to the user, never log it, and never put it in any
-  // analytics/error-tracking payload — `apiErrorMessage` only sees
-  // the server's `detail` text.
-  const token = (params.get("token") ?? "").trim();
+  // The token is read from the URL into component state and scrubbed from
+  // browser history immediately. We never render it back, log it, or send it
+  // to analytics/error tracking.
+  const [token] = useState(() => (params.get("token") ?? "").trim());
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !token) return;
+    const current = new URLSearchParams(window.location.search);
+    if (!current.has("token")) return;
+    current.delete("token");
+    const cleanQuery = current.toString();
+    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", cleanUrl);
+  }, [token]);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),

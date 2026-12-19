@@ -4,7 +4,6 @@ import {
   AccessibilityInfo,
   Modal,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from "react-native";

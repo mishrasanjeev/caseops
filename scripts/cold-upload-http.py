@@ -58,10 +58,18 @@ def seed():
         'asset_id': asset['id'], 'office': 'IP India', 'jurisdiction': 'IN',
         'filing_phase': 'draft',
     }), 201)['application']
-    STATE.write_text(json.dumps({
+    payload = json.dumps({
         'token': token, 'matter_id': matter['id'], 'attachments': [],
         'application_id': application['id'], 'asset_id': asset['id'], 'docket_id': docket['id'],
-    }))
+    })
+    try:
+        os.unlink(STATE)
+    except FileNotFoundError:
+        pass
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
+    fd = os.open(STATE, flags, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+        handle.write(payload)
     client.close()
     print(json.dumps({'seeded': True, 'portfolio_records': 1, 'uploads': 0}))
 

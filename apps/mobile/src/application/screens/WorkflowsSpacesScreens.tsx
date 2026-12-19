@@ -46,7 +46,7 @@ import type {
 import { useResource } from "../useResource";
 
 function hasCap(capabilities: string[] | undefined, cap: string): boolean {
-  if (!capabilities) return true;
+  if (!capabilities || capabilities.length === 0) return false;
   return capabilities.includes(cap);
 }
 

@@ -50,6 +50,7 @@ from caseops_api.services.ooxml_redline import (
     build_table_of_authorities,
     import_docx_into_draft,
     run_playbook_ooxml_redline,
+    validate_docx_archive_bytes,
 )
 from caseops_api.services.session_context import SessionContext
 
@@ -243,6 +244,13 @@ def post_ooxml_table_of_authorities(
     if payload.docx_base64:
         try:
             raw = base64.b64decode(payload.docx_base64, validate=True)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid base64 encoding for docx_base64.",
+            ) from exc
+        validate_docx_archive_bytes(raw, filename="table_of_authorities.docx")
+        try:
             doc = DocxDocument(io.BytesIO(raw))
             text = "\n\n".join(p.text.strip() for p in doc.paragraphs if p.text.strip())
         except Exception as exc:

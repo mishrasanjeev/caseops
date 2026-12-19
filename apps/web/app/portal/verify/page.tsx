@@ -3,7 +3,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import {
@@ -30,7 +30,7 @@ export default function PortalVerifyPage() {
 
 function PortalVerifyInner() {
   const params = useSearchParams();
-  const token = params?.get("token") ?? "";
+  const [token] = useState(() => (params?.get("token") ?? "").trim());
   const router = useRouter();
   const triggered = useRef(false);
 
@@ -46,6 +46,15 @@ function PortalVerifyInner() {
   });
 
   useEffect(() => {
+    if (typeof window !== "undefined" && token) {
+      const current = new URLSearchParams(window.location.search);
+      if (current.has("token")) {
+        current.delete("token");
+        const cleanQuery = current.toString();
+        const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
+        window.history.replaceState(window.history.state, "", cleanUrl);
+      }
+    }
     if (!token || triggered.current) return;
     triggered.current = true;
     mutation.mutate();

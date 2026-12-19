@@ -34,7 +34,7 @@ import type {
 import { useResource } from "../useResource";
 
 function hasAnyCap(capabilities: string[] | undefined, required: string[]): boolean {
-  if (!capabilities) return true;
+  if (!capabilities || capabilities.length === 0) return false;
   return required.some((cap) => capabilities.includes(cap));
 }
 
@@ -73,7 +73,7 @@ export function ClientsScreen({
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
-  const canCreateClient = hasAnyCap(capabilities, ["clients:write", "matters:write"]);
+  const canCreateClient = hasAnyCap(capabilities, ["clients:create", "matters:write"]);
 
   const [searchText, setSearchText] = useState("");
   const [appliedQuery, setAppliedQuery] = useState("");

@@ -42,7 +42,10 @@ from caseops_api.services.vaults_service import (
     list_vaults,
     run_vault_review_table_extraction,
     update_vault_extraction_cell,
+    verify_vault_upload_access,
 )
+
+MAX_VAULT_UPLOAD_FILES_PER_REQUEST = 50
 
 router = APIRouter()
 
@@ -119,15 +122,28 @@ def post_vault_upload(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="At least one file or .zip archive must be uploaded.",
         )
+    if len(files) > MAX_VAULT_UPLOAD_FILES_PER_REQUEST:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=(
+                f"At most {MAX_VAULT_UPLOAD_FILES_PER_REQUEST} files may be uploaded per request."
+            ),
+        )
+
+    # Authorize Vault existence and write/ethical-wall access before buffering upload bytes.
+    verify_vault_upload_access(session, context=context, vault_id=vault_id)
 
     collected: list[tuple[str, str | None, bytes]] = []
+    cumulative_bytes = 0
     for item in files:
-        raw = item.file.read(MAX_TOTAL_ARCHIVE_UNPACKED_BYTES + 1)
-        if len(raw) > MAX_TOTAL_ARCHIVE_UNPACKED_BYTES:
+        remaining = MAX_TOTAL_ARCHIVE_UNPACKED_BYTES - cumulative_bytes
+        raw = item.file.read(remaining + 1)
+        if len(raw) > remaining:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"Upload '{item.filename or 'archive'}' exceeds 100 MiB upload ceiling.",
+                detail="Cumulative vault upload exceeds 100 MiB request ceiling.",
             )
+        cumulative_bytes += len(raw)
         collected.append((item.filename or "document.txt", item.content_type, raw))
 
     return ingest_vault_files(

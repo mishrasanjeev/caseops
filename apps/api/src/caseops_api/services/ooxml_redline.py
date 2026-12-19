@@ -9,10 +9,14 @@ import copy
 import difflib
 import io
 import json
+import os
+import posixpath
 import re
+import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 from xml.etree.ElementTree import Element as XmlElement
 from xml.sax.saxutils import escape as xml_escape
@@ -55,6 +59,7 @@ from caseops_api.schemas.vaults_and_knowledge import (
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.matter_access import effective_matter_access_level, visible_matters_filter
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.virus_scan import reject_if_infected
 
 W_NS_URI = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 XML_SPACE_QNAME = "{http://www.w3.org/XML/1998/namespace}space"
@@ -64,6 +69,126 @@ COMMENTS_REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relat
 COMMENTS_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"
 )
+
+MAX_DOCX_COMPRESSED_BYTES = 15 * 1024 * 1024
+MAX_DOCX_ARCHIVE_ENTRIES = 500
+MAX_DOCX_UNPACKED_BYTES = 64 * 1024 * 1024
+MAX_DOCX_SINGLE_MEMBER_BYTES = 16 * 1024 * 1024
+MAX_DOCX_EXPANSION_RATIO = 100
+
+
+def scan_bytes_for_viruses(raw: bytes, *, filename: str = "upload.bin") -> None:
+    """Write uploaded bytes to an ephemeral private tempfile and run ClamAV scanning."""
+    fd, tmp_path = tempfile.mkstemp(prefix="caseops_scan_", suffix=".tmp")
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            # Windows/non-POSIX filesystems may not support fchmod; mkstemp already restricts mode.
+            pass
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+        reject_if_infected(Path(tmp_path), filename=filename)
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+
+def validate_docx_archive_bytes(
+    raw: bytes,
+    *,
+    filename: str = "upload.docx",
+    scan_malware: bool = True,
+) -> None:
+    """Enforce compressed size, zip-bomb expansion ratio, path safety, defusedxml DTD/XXE
+    forbiddance across all XML/rels members, and ClamAV scanning before parsing a `.docx`."""
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="DOCX payload is empty.",
+        )
+    if len(raw) > MAX_DOCX_COMPRESSED_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"DOCX payload exceeds {MAX_DOCX_COMPRESSED_BYTES // (1024 * 1024)} MiB limit.",
+        )
+    if scan_malware:
+        scan_bytes_for_viruses(raw, filename=filename)
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw), "r")
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid DOCX zip structure.",
+        ) from exc
+
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > MAX_DOCX_ARCHIVE_ENTRIES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="DOCX archive exceeds maximum entry count.",
+            )
+        names = set(zf.namelist())
+        if "word/document.xml" not in names:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="DOCX archive is missing word/document.xml.",
+            )
+
+        total_unpacked = 0
+        max_ratio_bytes = max(len(raw) * MAX_DOCX_EXPANSION_RATIO, 2 * 1024 * 1024)
+        for info in infos:
+            member_name = info.filename
+            norm = posixpath.normpath(member_name.replace("\\", "/"))
+            if norm.startswith("/") or norm == ".." or norm.startswith("../"):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="DOCX archive contains unsafe member path.",
+                )
+            if info.is_dir():
+                continue
+            member_chunks: list[bytes] = []
+            member_size = 0
+            with zf.open(info, "r") as stream:
+                while True:
+                    chunk = stream.read(65536)
+                    if not chunk:
+                        break
+                    member_size += len(chunk)
+                    total_unpacked += len(chunk)
+                    if (
+                        member_size > MAX_DOCX_SINGLE_MEMBER_BYTES
+                        or total_unpacked > MAX_DOCX_UNPACKED_BYTES
+                        or total_unpacked > max_ratio_bytes
+                    ):
+                        raise HTTPException(
+                            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=(
+                                "DOCX archive exceeds safe decompression bounds "
+                                "(possible zip bomb)."
+                            ),
+                        )
+                    member_chunks.append(chunk)
+
+            lower_name = member_name.lower()
+            if lower_name.endswith(".xml") or lower_name.endswith(".rels"):
+                member_bytes = b"".join(member_chunks)
+                try:
+                    DefusedET.fromstring(
+                        member_bytes,
+                        forbid_dtd=True,
+                        forbid_entities=True,
+                        forbid_external=True,
+                    )
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=f"DOCX XML safety validation failed: {redact_provider_error(exc)}",
+                    ) from exc
 
 # ReDoS-safe bounded linear-time patterns (no leading \s*, no nested quantifiers)
 _WORD_OR_SPACE_RE = re.compile(r"\S+|\s+")
@@ -1430,6 +1555,7 @@ def run_playbook_ooxml_redline(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid base64 encoding for docx_base64.",
             ) from exc
+        validate_docx_archive_bytes(raw_docx_bytes, filename=payload.filename or "redline.docx")
 
     if raw_docx_bytes is None and not (payload.contract_text and payload.contract_text.strip()):
         raise HTTPException(
@@ -1603,6 +1729,7 @@ def import_docx_into_draft(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid base64 encoding for docx_base64.",
         ) from exc
+    validate_docx_archive_bytes(raw_bytes, filename=payload.filename or "import.docx")
 
     try:
         doc = DocxDocument(io.BytesIO(raw_bytes))

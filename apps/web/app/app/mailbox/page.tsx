@@ -58,7 +58,7 @@ import type { MailboxMessageImportRecord, Matter } from "@/lib/api/schemas";
 import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
 import { fileNameFromDisposition, nameWithExtension, saveBlob } from "@/lib/download";
-import { externalHref } from "@/lib/safe-href";
+import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 const PDFViewer = dynamic(
   () => import("@/components/document/PDFViewer").then((mod) => mod.PDFViewer),
@@ -728,8 +728,9 @@ export default function MailboxPage() {
   const connectMutation = useMutation({
     mutationFn: startGmailMailboxConnection,
     onSuccess: (result) => {
-      if (result.auth_url) {
-        window.location.assign(result.auth_url);
+      const safeUrl = safeExternalHttpsUrl(result.auth_url);
+      if (safeUrl) {
+        window.location.assign(safeUrl);
         return;
       }
       toast.error(result.unavailable_reason ?? "Gmail connection is unavailable.");

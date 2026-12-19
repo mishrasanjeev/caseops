@@ -8,6 +8,8 @@ import {
   checkExternalHref,
   externalHref,
   internalAppHref,
+  safeExternalHttpsUrl,
+  safeMailtoHref,
   viewerBackHref,
 } from "@/lib/safe-href";
 
@@ -111,5 +113,41 @@ describe("authorityViewerHref", () => {
     expect(viewerBackHref("/app/research?next=https://evil")).toBeNull();
     expect(viewerBackHref("/app/research?q=https://evil.example")).toBeNull();
     expect(viewerBackHref("//evil.example")).toBeNull();
+  });
+});
+
+describe("safeExternalHttpsUrl", () => {
+  it("accepts only absolute https URLs without credentials or control chars", () => {
+    expect(safeExternalHttpsUrl("https://accounts.google.com/o/oauth2/v2/auth?client_id=1")).toBe(
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=1",
+    );
+    for (const bad of [
+      "http://accounts.google.com/auth",
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "//evil.example/oauth",
+      "https://user:pass@checkout.example/pay",
+      "https://checkout.example/\nSet-Cookie:a=1",
+      "",
+      null,
+    ]) {
+      expect(safeExternalHttpsUrl(bad), String(bad)).toBeNull();
+    }
+  });
+});
+
+describe("safeMailtoHref", () => {
+  it("accepts plain emails and blocks header-injection characters", () => {
+    expect(safeMailtoHref("counsel@asterlegal.in")).toBe("mailto:counsel@asterlegal.in");
+    for (const bad of [
+      "counsel@asterlegal.in?bcc=evil@attacker.test&subject=phish",
+      "counsel@asterlegal.in#frag",
+      "counsel@asterlegal.in\r\nBcc:evil@test.com",
+      "not-an-email",
+      "",
+      null,
+    ]) {
+      expect(safeMailtoHref(bad), String(bad)).toBeNull();
+    }
   });
 });

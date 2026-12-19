@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import UTC, date, datetime, timedelta
+from urllib.parse import urlsplit
 from uuid import uuid4
 from xml.sax.saxutils import escape as xml_escape
 
@@ -12,6 +13,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     AuthorityDocument,
     AuthorityDocumentChunk,
@@ -170,20 +172,80 @@ _STRUCTURAL_CAPITALIZED_ALLOWLIST = frozenset(
 # ---------------------------------------------------------------------------
 
 
+_VALID_HOST_RE = re.compile(
+    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
+)
+
+
+def _xml_attr_escape(value: str) -> str:
+    return xml_escape(value, {'"': "&quot;", "'": "&apos;"})
+
+
+def _validate_office_addin_base_url(app_base_url: str) -> str:
+    raw = (app_base_url or "").strip().rstrip("/")
+    if not raw:
+        raw = (get_settings().public_app_url or "https://caseops.ai").strip().rstrip("/")
+    if any(ch in raw for ch in ('"', "'", "<", ">", " ", "\t", "\r", "\n")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid app_base_url for Office Add-in manifest.",
+        )
+    if not raw.startswith(("https://", "http://")):
+        raw = f"https://{raw}"
+    parsed = urlsplit(raw)
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    configured = urlsplit(
+        str(get_settings().public_app_url or "https://caseops.ai").strip().rstrip("/")
+    )
+    configured_host = (configured.hostname or "").strip().lower().rstrip(".")
+    configured_origin = (
+        f"{configured.scheme.lower()}://{configured.netloc.lower()}"
+        if configured.scheme and configured.netloc
+        else ""
+    )
+    candidate_origin = f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+    if (
+        not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or not _VALID_HOST_RE.fullmatch(host)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid app_base_url for Office Add-in manifest.",
+        )
+
+    is_configured_exact = bool(configured_origin) and candidate_origin == configured_origin
+    is_approved_https_host = parsed.scheme.lower() == "https" and (
+        host in {"caseops.ai", "caseops.in"}
+        or host.endswith(".caseops.ai")
+        or host.endswith(".caseops.in")
+        or (bool(configured_host) and host == configured_host)
+    )
+    if not (is_configured_exact or is_approved_https_host):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="app_base_url must be an approved CaseOps HTTPS origin.",
+        )
+    return candidate_origin
+
+
 def generate_office_addin_manifest_xml(app_base_url: str = "https://caseops.ai") -> str:
     """Generate a standards-compliant Microsoft Office Add-in XML Manifest (v1.1)
     supporting both Microsoft Word (Document) and Microsoft Outlook (Mailbox) hosts.
     """
-    clean_base = app_base_url.strip().rstrip("/") or "https://caseops.ai"
-    if not clean_base.startswith(("https://", "http://")):
-        clean_base = f"https://{clean_base}"
+    clean_base = _validate_office_addin_base_url(app_base_url)
 
-    escaped_base = xml_escape(clean_base)
-    word_url = xml_escape(f"{clean_base}/office-addin/word")
-    outlook_url = xml_escape(f"{clean_base}/office-addin/outlook")
-    icon_32 = xml_escape(f"{clean_base}/icon")
-    icon_80 = xml_escape(f"{clean_base}/icon")
-    support_url = xml_escape(f"{clean_base}/guide")
+    escaped_base = _xml_attr_escape(clean_base)
+    word_url = _xml_attr_escape(f"{clean_base}/office-addin/word")
+    outlook_url = _xml_attr_escape(f"{clean_base}/office-addin/outlook")
+    icon_32 = _xml_attr_escape(f"{clean_base}/icon")
+    icon_80 = _xml_attr_escape(f"{clean_base}/icon")
+    support_url = _xml_attr_escape(f"{clean_base}/guide")
     manifest_desc = (
         "In-Word playbook redlines, OOXML tracked changes, citation &amp; IPC/BNS "
         "verification, proofreader, and Outlook email filing."
@@ -358,8 +420,8 @@ def _build_ooxml_tracked_change_paragraph(
     deleted_text: str,
     inserted_text: str,
 ) -> str:
-    esc_author = xml_escape(author)
-    esc_date = xml_escape(timestamp_iso)
+    esc_author = _xml_attr_escape(author)
+    esc_date = _xml_attr_escape(timestamp_iso)
     esc_del = xml_escape(deleted_text)
     esc_ins = xml_escape(inserted_text)
     del_id = revision_id * 2 - 1

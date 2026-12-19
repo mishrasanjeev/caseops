@@ -63494,7 +63494,7 @@ export interface components {
              * Conflict Precheck Status
              * @enum {string}
              */
-            conflict_precheck_status: "clear" | "potential_match_flagged_for_legal" | "not_applicable";
+            conflict_precheck_status: "clear" | "potential_match_flagged_for_legal" | "pending_legal_review" | "not_applicable";
             /** Conflict Precheck Summary */
             conflict_precheck_summary: string;
             /** Intake Request Id */

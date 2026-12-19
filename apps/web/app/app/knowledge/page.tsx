@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -35,7 +36,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
-import { saveBlob } from "@/lib/download";
+import { safeDownloadName, saveBlob } from "@/lib/download";
 import {
   type ClauseTier,
   createFirmClause,
@@ -66,7 +67,12 @@ DATA BREACH NOTICE: Vendor shall use commercially reasonable efforts to notify C
 
 CONFIDENTIALITY: Receiving Party may freely use any Confidential Information retained in the unaided memory and residuals of its personnel.`;
 
+const MAX_DOCX_UPLOAD_BYTES = 15 * 1024 * 1024;
+
 function fileToBase64(file: File): Promise<string> {
+  if (file.size > MAX_DOCX_UPLOAD_BYTES) {
+    return Promise.reject(new Error("DOCX file exceeds the 15 MiB size limit."));
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -80,7 +86,13 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 function downloadBase64Docx(base64Data: string, filename: string) {
-  const binary = atob(base64Data);
+  let binary: string;
+  try {
+    binary = atob(base64Data);
+  } catch {
+    toast.error("The server returned malformed DOCX data.");
+    return;
+  }
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
@@ -88,7 +100,11 @@ function downloadBase64Docx(base64Data: string, filename: string) {
   const blob = new Blob([bytes], {
     type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   });
-  saveBlob(blob, filename.endsWith(".docx") ? filename : `${filename}.docx`);
+  const targetName = safeDownloadName(
+    filename.endsWith(".docx") ? filename : `${filename}.docx`,
+    "redlined-contract.docx",
+  );
+  saveBlob(blob, targetName);
 }
 
 export default function FirmKnowledgeStudioPage() {
