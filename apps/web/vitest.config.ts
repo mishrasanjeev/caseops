@@ -99,16 +99,17 @@ export default defineConfig({
         "app/**/page.tsx",
         "lib/api/openapi-types.ts",
       ],
-      // 2026-04-28 ratchet — full coverage run produced lines 35.66 %,
-      // stmts 33.99 %, branches 26.46 % (188 tests, all green; was
-      // 141/142 with 1 timeout in the 2026-04-25 audit). Threshold set
-      // ~1 pp below to leave room for unrelated-edit noise. Lift these
-      // in the SAME commit that adds new tests; never ratchet down to
-      // make CI green.
+      // 2026-12-19 Wave 1 coverage ratchet — full coverage run produced
+      // lines 92.23%, stmts 89.16%, branches 82.57%, functions 86.62%
+      // (zero executable 0%-covered files, zero UI components <80%,
+      // 155/155 pages covered with 0 waivers). Thresholds set ~2 pp below
+      // measured baseline to leave room for unrelated-edit/OS variance;
+      // never ratchet down to make CI green.
       thresholds: {
-        lines: 34,
-        statements: 32,
-        branches: 25,
+        lines: 90,
+        statements: 87,
+        branches: 80,
+        functions: 84,
       },
     },
   },

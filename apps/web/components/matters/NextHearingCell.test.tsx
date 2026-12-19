@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { NextHearingCell } from "./NextHearingCell";
 
@@ -30,5 +30,22 @@ describe("Next Hearing missing identity", () => {
   it("requires a year on a non-CNR public number", () => {
     render(<NextHearingCell matter={{ id: "matter", court_name: "Delhi High Court", case_number: "9123", status: "active" }} date="No date" />);
     expect(screen.getByRole("link", { name: "Add a case or filing number with year for hearing sync" })).toBeVisible();
+  });
+  it("stops pointer, keyboard, and click propagation from the inline correction link", () => {
+    const parentClick = vi.fn();
+    const parentKeyDown = vi.fn();
+    const parentPointerDown = vi.fn();
+    render(
+      <div onClick={parentClick} onKeyDown={parentKeyDown} onPointerDown={parentPointerDown}>
+        <NextHearingCell matter={{ id: "matter", status: "active" }} date="No date" />
+      </div>,
+    );
+    const link = screen.getByRole("link", { name: /Add court details/i });
+    fireEvent.pointerDown(link);
+    fireEvent.keyDown(link, { key: "Enter" });
+    fireEvent.click(link);
+    expect(parentPointerDown).not.toHaveBeenCalled();
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    expect(parentClick).not.toHaveBeenCalled();
   });
 });

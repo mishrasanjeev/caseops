@@ -8,12 +8,16 @@ const {
   bulkAssignTeamMattersMock,
   listMatterSharedTeamsMock,
   listTeamsMock,
+  removeTeamMatterAccessMock,
+  updateTeamMatterAccessMock,
   useCapabilityMock,
 } = vi.hoisted(() => ({
   assignMatterTeamMock: vi.fn(),
   bulkAssignTeamMattersMock: vi.fn(),
   listMatterSharedTeamsMock: vi.fn(),
   listTeamsMock: vi.fn(),
+  removeTeamMatterAccessMock: vi.fn(),
+  updateTeamMatterAccessMock: vi.fn(),
   useCapabilityMock: vi.fn(),
 }));
 
@@ -26,6 +30,8 @@ vi.mock("@/lib/api/teams-workflow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/teams-workflow")>()),
   bulkAssignTeamMatters: bulkAssignTeamMattersMock,
   listMatterSharedTeams: listMatterSharedTeamsMock,
+  removeTeamMatterAccess: removeTeamMatterAccessMock,
+  updateTeamMatterAccess: updateTeamMatterAccessMock,
 }));
 
 vi.mock("@/lib/capabilities", () => ({
@@ -40,6 +46,8 @@ describe("MatterTeamPicker", () => {
     bulkAssignTeamMattersMock.mockReset();
     listMatterSharedTeamsMock.mockReset();
     listTeamsMock.mockReset();
+    removeTeamMatterAccessMock.mockReset();
+    updateTeamMatterAccessMock.mockReset();
     useCapabilityMock.mockReset();
     useCapabilityMock.mockReturnValue(true);
     listTeamsMock.mockResolvedValue({
@@ -50,13 +58,23 @@ describe("MatterTeamPicker", () => {
       ],
     });
     listMatterSharedTeamsMock.mockResolvedValue({ grants: [] });
-    assignMatterTeamMock.mockResolvedValue({ id: "matter-42", team_id: "team-1" });
+    assignMatterTeamMock.mockResolvedValue({
+      id: "matter-42",
+      team_id: "team-1",
+      updated_at: "2026-12-10T01:00:00Z",
+    });
+    bulkAssignTeamMattersMock.mockResolvedValue({ ok: true });
+    updateTeamMatterAccessMock.mockResolvedValue({ ok: true });
+    removeTeamMatterAccessMock.mockResolvedValue({ ok: true });
   });
 
-  it("invalidates ['matters', matterId, 'workspace'] after assigning a team", async () => {
+  it("invalidates ['matters', matterId, 'workspace'] after assigning a team and patches workspace cache", async () => {
     const user = userEvent.setup();
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    queryClient.setQueryData(["matters", "matter-42", "workspace"], {
+      matter: { id: "matter-42", team_id: null, updated_at: "2026-12-10T00:00:00Z" },
     });
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
 
@@ -92,6 +110,65 @@ describe("MatterTeamPicker", () => {
     });
   });
 
+  it("rolls back optimistic cache on assignment error, clears team, and hides when unauthorized or unused", async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    queryClient.setQueryData(["matters", "matter-42", "workspace"], {
+      id: "matter-42",
+      team_id: "team-1",
+    });
+
+    assignMatterTeamMock
+      .mockRejectedValueOnce(new Error("Stale timestamp"))
+      .mockResolvedValueOnce({ id: "matter-42", team_id: null });
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <MatterTeamPicker
+          matterId="matter-42"
+          currentTeamId="team-1"
+          expectedUpdatedAt="2026-12-10T00:00:00Z"
+        />
+      </QueryClientProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox");
+    await user.click(trigger);
+    await user.click(await screen.findByRole("option", { name: "Corporate" }));
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(["matters", "matter-42", "workspace"])).toEqual({
+        id: "matter-42",
+        team_id: "team-1",
+      });
+    });
+
+    await user.click(trigger);
+    await user.click(await screen.findByRole("option", { name: "Unassigned" }));
+    await waitFor(() =>
+      expect(assignMatterTeamMock).toHaveBeenLastCalledWith({
+        matterId: "matter-42",
+        teamId: null,
+        expectedUpdatedAt: "2026-12-10T00:00:00Z",
+      }),
+    );
+    unmount();
+
+    useCapabilityMock.mockReturnValue(false);
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MatterTeamPicker
+          matterId="matter-42"
+          currentTeamId={null}
+          expectedUpdatedAt="2026-12-10T00:00:00Z"
+        />
+      </QueryClientProvider>,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("BUG-13: constrains Shared Teams grant form and disables team select when all active teams are already granted", async () => {
     const user = userEvent.setup();
     listMatterSharedTeamsMock.mockResolvedValue({
@@ -101,7 +178,7 @@ describe("MatterTeamPicker", () => {
           team_id: "team-1",
           team_name: "Litigation",
           access_level: "view",
-          member_count: 3,
+          member_count: 1,
         },
         {
           grant_id: "g-2",
@@ -150,7 +227,7 @@ describe("MatterTeamPicker", () => {
     expect(grantButton).toHaveClass("shrink-0", "whitespace-nowrap");
   });
 
-  it("BUG-13: keeps team select enabled and allows granting when ungranted teams exist", async () => {
+  it("BUG-13: grants, updates access level, revokes a shared team, and renders query error states", async () => {
     const user = userEvent.setup();
     listMatterSharedTeamsMock.mockResolvedValue({
       grants: [
@@ -185,6 +262,54 @@ describe("MatterTeamPicker", () => {
     expect(screen.getByTestId("shared-team-grant-submit")).toBeDisabled();
 
     await user.selectOptions(teamSelect, "team-2");
-    expect(screen.getByTestId("shared-team-grant-submit")).toBeEnabled();
+    await user.selectOptions(screen.getByTestId("shared-team-level"), "edit");
+    await user.click(screen.getByTestId("shared-team-grant-submit"));
+    await waitFor(() =>
+      expect(bulkAssignTeamMattersMock).toHaveBeenCalledWith({
+        teamId: "team-2",
+        matterIds: ["matter-42"],
+        accessLevel: "edit",
+      }),
+    );
+
+    const rowLevel = screen.getByLabelText("Access level for Litigation");
+    await user.selectOptions(rowLevel, "manage");
+    await waitFor(() =>
+      expect(updateTeamMatterAccessMock).toHaveBeenCalledWith({
+        teamId: "team-1",
+        matterId: "matter-42",
+        accessLevel: "manage",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Remove Litigation access" }));
+    await user.click(await screen.findByRole("button", { name: "Remove team access" }));
+    await waitFor(() =>
+      expect(removeTeamMatterAccessMock).toHaveBeenCalledWith({
+        teamId: "team-1",
+        matterId: "matter-42",
+      }),
+    );
+  });
+
+  it("shows shared teams error alert when list query fails", async () => {
+    const user = userEvent.setup();
+    listMatterSharedTeamsMock.mockRejectedValueOnce(new Error("Forbidden"));
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MatterTeamPicker
+          matterId="matter-42"
+          currentTeamId="team-1"
+          expectedUpdatedAt="2026-12-10T00:00:00Z"
+        />
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByTestId("matter-shared-teams-trigger"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Forbidden|Could not load shared teams/i);
   });
 });

@@ -275,4 +275,123 @@ describe("IpAccessWorkspace", () => {
     expect(within(workspace).queryByRole("button", { name: "Edit grant for Priya Reviewer" })).not.toBeInTheDocument();
     expect(within(workspace).queryByRole("button", { name: "Preview revoke access for Priya Reviewer" })).not.toBeInTheDocument();
   });
+
+  it("handles panel load failure retry, team wall preview, policy toggle, revocation, cancel, and mutation errors", async () => {
+    const { toast } = await import("sonner");
+    fetchIpAccessPanelMock.mockRejectedValueOnce(new Error("Access panel unavailable"));
+    listTeamsMock.mockResolvedValue({
+      teams: [
+        { id: "team-1", name: "IP Litigation", member_count: 4, is_active: true },
+        { id: "team-2", name: "Retired Team", member_count: 1, is_active: false },
+      ],
+      team_scoping_enabled: true,
+    });
+    const activeGrant = {
+      id: "grant-1",
+      subject_type: "membership" as const,
+      subject_id: "membership-2",
+      subject_label: "Priya Reviewer",
+      access_level: "member" as const,
+      reason: "Review assignment",
+      effective_from: null,
+      expires_at: null,
+      revoked_at: null,
+      granted_by_membership_id: "membership-1",
+      revoked_by_membership_id: null,
+      record_version: 1,
+      created_at: "2026-12-01T09:00:00Z",
+    };
+    const activeWall = {
+      id: "wall-1",
+      subject_type: "team" as const,
+      subject_id: "team-1",
+      subject_label: "IP Litigation",
+      reason: "Conflict wall",
+      effective_from: "2026-12-01T09:00:00Z",
+      expires_at: "2026-12-31T09:00:00Z",
+      revoked_at: null,
+      created_by_membership_id: "membership-1",
+      revoked_by_membership_id: null,
+      record_version: 1,
+      created_at: "2026-12-01T09:00:00Z",
+    };
+    fetchIpAccessPanelMock.mockResolvedValue({
+      ...panel,
+      grants: [activeGrant],
+      walls: [activeWall],
+    });
+
+    render(withClient(<IpAccessWorkspace docket={docket} onChanged={vi.fn()} />));
+    const workspace = await screen.findByTestId("ip-access-workspace");
+    expect(await within(workspace).findByText("Access panel unavailable")).toBeVisible();
+    fireEvent.click(within(workspace).getByRole("button", { name: "Retry" }));
+    await within(workspace).findByText("IP Litigation");
+
+    // Toggle edit form open, blur empty reason, click Cancel, and toggle closed by clicking pencil twice
+    const editBtn = within(workspace).getByRole("button", { name: "Edit grant for Priya Reviewer" });
+    fireEvent.click(editBtn);
+    const editForm = within(workspace).getByTestId("ip-access-grant-edit-grant-1");
+    const editReason = within(editForm).getByLabelText("Reason for change");
+    fireEvent.change(editReason, { target: { value: "no" } });
+    fireEvent.blur(editReason);
+    fireEvent.click(within(editForm).getByRole("button", { name: "Cancel" }));
+    expect(within(workspace).queryByTestId("ip-access-grant-edit-grant-1")).not.toBeInTheDocument();
+    fireEvent.click(editBtn);
+    expect(within(workspace).getByTestId("ip-access-grant-edit-grant-1")).toBeVisible();
+    fireEvent.click(editBtn);
+    expect(within(workspace).queryByTestId("ip-access-grant-edit-grant-1")).not.toBeInTheDocument();
+
+    // Switch to Team + ethical wall + valid effective/expiry window
+    fireEvent.change(within(workspace).getByLabelText("Reason for change"), {
+      target: { value: "Conflict wall required for litigation team." },
+    });
+    fireEvent.change(within(workspace).getByLabelText("Change"), { target: { value: "add_wall" } });
+    fireEvent.change(within(workspace).getByLabelText("Subject type"), { target: { value: "team" } });
+    expect(within(workspace).queryByRole("option", { name: /Retired Team/ })).not.toBeInTheDocument();
+    fireEvent.change(within(workspace).getByLabelText("Person or team"), { target: { value: "team-1" } });
+    fireEvent.change(within(workspace).getByLabelText("Effective from"), { target: { value: "2026-12-10T10:00" } });
+    fireEvent.change(within(workspace).getByLabelText("Expires at"), { target: { value: "2026-12-20T10:00" } });
+
+    // Preview policy toggle -> cancel preview
+    fireEvent.click(within(workspace).getByRole("button", { name: "Preview default access" }));
+    await waitFor(() =>
+      expect(previewIpAccessChangeMock).toHaveBeenCalledWith("ip-1", {
+        action: "set_restricted",
+        expectedAccessPolicyVersion: 3,
+        reason: "Conflict wall required for litigation team.",
+        restricted: false,
+      }),
+    );
+    const previewBox = await within(workspace).findByTestId("ip-access-preview");
+    fireEvent.click(within(previewBox).getByRole("button", { name: "Cancel" }));
+    expect(within(workspace).queryByTestId("ip-access-preview")).not.toBeInTheDocument();
+
+    // Revoke grant & revoke wall
+    fireEvent.click(within(workspace).getByRole("button", { name: "Preview revoke access for Priya Reviewer" }));
+    await waitFor(() =>
+      expect(previewIpAccessChangeMock).toHaveBeenCalledWith("ip-1", expect.objectContaining({
+        action: "revoke_grant",
+        grantId: "grant-1",
+      })),
+    );
+    fireEvent.click(within(workspace).getByRole("button", { name: "Preview revoke access for IP Litigation" }));
+    await waitFor(() =>
+      expect(previewIpAccessChangeMock).toHaveBeenCalledWith("ip-1", expect.objectContaining({
+        action: "revoke_wall",
+        wallId: "wall-1",
+      })),
+    );
+
+    // Apply error toast
+    applyIpAccessChangeMock.mockRejectedValueOnce(new Error("MFA step-up required"));
+    const previewBox2 = await within(workspace).findByTestId("ip-access-preview");
+    fireEvent.click(within(previewBox2).getByRole("button", { name: "Apply access change" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("MFA step-up required"));
+
+    // Preview error toast
+    previewIpAccessChangeMock.mockRejectedValueOnce(new Error("Stale access policy version"));
+    fireEvent.click(within(workspace).getByRole("button", { name: "Preview ethical wall" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Stale access policy version"));
+  });
 });
+

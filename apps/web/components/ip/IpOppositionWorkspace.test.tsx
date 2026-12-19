@@ -649,4 +649,151 @@ describe("IpOppositionWorkspace", () => {
     expect(saveMock).not.toHaveBeenCalled();
     expect(transitionMock).not.toHaveBeenCalled();
   });
+
+  it("handles core/workspace retries, opposition creation, opponent relied-on rights, full profile/service fields, and stage transitions", async () => {
+    const { toast } = await import("sonner");
+    fetchCoreMock.mockRejectedValueOnce(new Error("Core failed"));
+    const retryView = render(
+      withClient(<IpOppositionWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />),
+    );
+    expect(await screen.findByText("Could not load opposition records")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByLabelText("Trademark application");
+    retryView.unmount();
+
+    // Workspace error retry + full applicant flow: create opposition + service + stage transition
+    fetchWorkspaceMock.mockRejectedValueOnce(new Error("Workspace load error"));
+    fetchWorkspaceMock.mockResolvedValue({
+      ...workspace,
+      stage_events: [{ ...event, id: "stage-1", before_phase: "draft", after_phase: "notice_filed", reason: "Notice logged" }],
+    });
+    createMock.mockResolvedValueOnce(proceeding);
+    createMock.mockRejectedValueOnce(new Error("Create opp failed"));
+
+    const appView = render(
+      withClient(<IpOppositionWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />),
+    );
+    expect(await screen.findByText("Could not load the opposition workspace")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Stage history")).toBeVisible();
+
+    // Create opposition: toggle side, origin, blur/change all fields, submit success & error
+    fireEvent.click(screen.getByRole("button", { name: "Opponent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Applicant" }));
+    fireEvent.change(screen.getByLabelText("Intake source"), { target: { value: "watch_hit" } });
+    const oppNum = screen.getByLabelText("Opposition number");
+    fireEvent.change(oppNum, { target: { value: "OPP-2026-77" } });
+    fireEvent.blur(oppNum);
+    const regOffice = screen.getByLabelText("Registry office");
+    fireEvent.change(regOffice, { target: { value: "Trade Marks Registry Delhi" } });
+    fireEvent.blur(regOffice);
+    const jur = screen.getByLabelText("Jurisdiction");
+    fireEvent.change(jur, { target: { value: "IN" } });
+    fireEvent.blur(jur);
+    const numSrc = screen.getByLabelText("Number source");
+    fireEvent.change(numSrc, { target: { value: "Journal Watch" } });
+    fireEvent.blur(numSrc);
+    fireEvent.click(screen.getByRole("button", { name: "Create opposition" }));
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Create opposition" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Create opp failed"));
+
+    // Profile fields blur/change + service fields + ground/scope add/remove
+    for (const [label, value] of [
+      ["Applicable rule version", "trade-marks-rules-2017@2026-09-01"],
+      ["Forum", "Trade Marks Registry Mumbai"],
+      ["Notice source reference", "notice:300"],
+      ["Notice document reference", "document:notice-300"],
+      ["Profile source URL or reference", "https://registry.example/opposition/300"],
+      ["Instruction reference", "instr:300"],
+      ["Limitation date", "2026-10-15"],
+      ["Evidence references", "evidence:300"],
+      ["Document references", "document:300"],
+      ["Revision reason", "Counsel updated profile facts."],
+      ["Method", "registered post"],
+      ["Destination", "counsel@example.com"],
+      ["Served on", "2026-08-21"],
+      ["Service evidence", "evidence:post-receipt"],
+    ] as const) {
+      const el = screen.getAllByLabelText(label)[0];
+      fireEvent.change(el, { target: { value } });
+      fireEvent.blur(el);
+    }
+    fireEvent.change(screen.getByLabelText("Profile source"), { target: { value: "registry" } });
+    fireEvent.change(screen.getByLabelText("Client instruction"), { target: { value: "confirmed" } });
+    fireEvent.click(screen.getByLabelText(/Starts response period/i));
+    fireEvent.change(screen.getByLabelText("Party 1 source"), { target: { value: "notice-copy" } });
+    fireEvent.blur(screen.getByLabelText("Party 1 source"));
+    fireEvent.blur(screen.getByLabelText("Party 1 name"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Add ground" }));
+    fireEvent.change(screen.getByLabelText("Ground 2 category"), { target: { value: "passing_off" } });
+    fireEvent.change(screen.getByLabelText("Ground 2 classification source"), { target: { value: "manual" } });
+    fireEvent.blur(screen.getByLabelText("Ground 2 lawyer detail"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove ground" })[1]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Add class segment" }));
+    fireEvent.blur(screen.getByLabelText("Scope 2 goods and services"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove class segment" })[1]);
+
+    // Stage transition: skipped + closed + submit success & error
+    const stageForm = screen.getByTestId("ip-opposition-stage-form");
+    fireEvent.change(within(stageForm).getByLabelText("Next stage"), { target: { value: "closed" } });
+    fireEvent.change(within(stageForm).getByLabelText("Transition kind"), { target: { value: "skipped" } });
+    for (const [label, value] of [
+      ["Source reference", "order:close:1"],
+      ["Evidence references", "evidence:order-1"],
+      ["Reason", "Proceeding settled and closed."],
+      ["Authority reference", "Registrar order dated 2026-08-25"],
+      ["Authorized confirmation", "Partner approved closure"],
+      ["Outcome", "Withdrawn by consent"],
+      ["Outcome date", "2026-08-25"],
+    ] as const) {
+      const el = within(stageForm).getByLabelText(label);
+      fireEvent.change(el, { target: { value } });
+      fireEvent.blur(el);
+    }
+    fireEvent.click(within(stageForm).getByRole("button", { name: "Apply stage" }));
+    await waitFor(() => expect(transitionMock).toHaveBeenCalledOnce());
+
+    transitionMock.mockRejectedValueOnce(new Error("Stage transition rejected"));
+    fireEvent.change(within(stageForm).getByLabelText("Next stage"), { target: { value: "notice_filed" } });
+    fireEvent.change(within(stageForm).getByLabelText("Transition kind"), { target: { value: "normal" } });
+    fireEvent.change(within(stageForm).getByLabelText("Source reference"), { target: { value: "order:notice:2" } });
+    fireEvent.change(within(stageForm).getByLabelText("Evidence references"), { target: { value: "evidence:notice-2" } });
+    fireEvent.change(within(stageForm).getByLabelText("Reason"), { target: { value: "Retry stage transition." } });
+    fireEvent.click(within(stageForm).getByRole("button", { name: "Apply stage" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Stage transition rejected"));
+    appView.unmount();
+
+    // Opponent side: Relied-on rights add, edit/blur all 5 fields, remove
+    const opponentProceeding = { ...proceeding, side: "opponent" as const };
+    fetchCoreMock.mockResolvedValue({
+      assets: [],
+      applications: [],
+      proceedings: [opponentProceeding],
+      identifiers: [],
+    });
+    fetchWorkspaceMock.mockResolvedValue({
+      ...workspace,
+      proceeding: opponentProceeding,
+      profile: { ...workspace.profile, relied_on_rights: [] },
+    });
+    render(withClient(<IpOppositionWorkspace docket={docket} canWrite canReview currentMembershipId="membership-1" />));
+    fireEvent.click(await screen.findByRole("button", { name: "Add right" }));
+    for (const [label, value] of [
+      ["Right 1 mark", "ASTER PRIOR"],
+      ["Right 1 identifier", "REG-9999"],
+      ["Right 1 owner", "Opponent LLP"],
+      ["Right 1 status", "Registered"],
+      ["Right 1 goods and services", "Class 9 software"],
+    ] as const) {
+      const el = screen.getByLabelText(label);
+      fireEvent.change(el, { target: { value } });
+      fireEvent.blur(el);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Remove relied-on right" }));
+    expect(screen.queryByLabelText("Right 1 mark")).not.toBeInTheDocument();
+  });
 });
+

@@ -17,32 +17,10 @@ import { describe, expect, it } from "vitest";
 
 const APP_ROOT = path.resolve(__dirname);
 
-// 2026-04-24 baseline: pages without a page.test.tsx today.
-// Each entry is a route-relative path (matches the page.tsx
-// filesystem location). Adding to this set requires a TODO line in
-// the comment block above the entry. Removing entries (by adding
-// real tests) is preferred over additions; the set is meant to
-// shrink, not grow. Per audit priority list:
-const ALLOWED_UNTESTED = new Set<string>([
-  // Marketing pages (home, guide and persona pages) gained sibling
-  // claim tests on 2026-11-22; their waivers were removed.
-  // App pages — REAL gaps. TODO 2026-04-24 add per-page vitest.
-  // AQ-003 batch-1 (2026-04-25): the 5 highest-traffic lawyer-daily
-  // pages now have sibling page.test.tsx files (matters list,
-  // drafting, recommendations, hearings, clients) — entries removed.
-  // sign-in is tested via SignInForm.test.tsx + NewWorkspaceForm.test.tsx
-  "sign-in/page.tsx",
-  // Additional gaps surfaced 2026-04-24 baseline:
-  // (drafting / hearings / recommendations entries dropped 2026-04-25
-  // by AQ-003 batch-1.)
-  "app/admin/email-templates/page.tsx",
-  "app/matters/[id]/drafts/new/page.tsx",
-  // app/outside-counsel/page.tsx gained sibling page.test.tsx on 2026-12-10; waiver removed.
-  // Phase C-2 (2026-04-24): the matter detail page lives at
-  // /portal/matters/[id] and has its own page.test.tsx alongside.
-  // No waiver needed; included here so the matrix's drift check
-  // isn't surprised when the page lands.
-]);
+// Every page.tsx under apps/web/app/** now has a sibling page.test.tsx
+// (final 3 waivers removed 2026-12-19: sign-in, admin/email-templates,
+// and matters/[id]/drafts/new). Keep this set empty.
+const ALLOWED_UNTESTED = new Set<string>([]);
 
 function* findPages(dir: string): Generator<string> {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

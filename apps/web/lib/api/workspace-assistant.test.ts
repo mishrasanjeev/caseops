@@ -269,4 +269,138 @@ describe("assistant history and citation contracts", () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it("covers scope search, session CRUD, action preview/confirm, export/transcript path, and delete", async () => {
+    const {
+      archiveAssistantSession,
+      assistantTranscriptPath,
+      confirmAssistantAction,
+      createAssistantSession,
+      deleteAssistantSession,
+      exportAssistantSession,
+      getAssistantSession,
+      listAssistantSessions,
+      previewAssistantAction,
+      replaceAssistantScopes,
+      searchAssistantScopes,
+    } = await import("@/lib/api/workspace-assistant");
+
+    request.mockResolvedValue({ ok: true });
+    await searchAssistantScopes("  contract  ", 10);
+    expect(request).toHaveBeenLastCalledWith("/api/workspace-assistant/scope-options?q=contract&limit=10", { timeoutMs: 15_000 });
+
+    await listAssistantSessions({ status: "archived", cursor: "cur-1", offset: 5, limit: 10, include_total: true, q: "  tax  " });
+    expect(request).toHaveBeenLastCalledWith(
+      "/api/workspace-assistant/sessions?limit=10&cursor=cur-1&offset=5&status=archived&include_total=true&q=tax",
+    );
+    await listAssistantSessions();
+    expect(request).toHaveBeenLastCalledWith("/api/workspace-assistant/sessions?limit=25&offset=0");
+
+    await createAssistantSession("Session A", [{ scope_type: "matter", scope_id: "m-1" }]);
+    await getAssistantSession("s-1");
+    await replaceAssistantScopes("s-1", 2, [{ scope_type: "matter", scope_id: "m-2" }]);
+    await archiveAssistantSession("s-1", 3);
+    await previewAssistantAction("s-1", 3, "t-1", "p-1", { kind: "create_task", title: "Follow up" } as never);
+    await confirmAssistantAction("s-1", "prev-1", 3, "tok-1");
+    await exportAssistantSession("s-1");
+    await deleteAssistantSession("s-1");
+    expect(assistantTranscriptPath("s/1", "pdf")).toBe("/api/workspace-assistant/sessions/s%2F1/export?format=pdf");
+    expect(request).toHaveBeenCalledTimes(11);
+  });
+
+  it("covers streamWorkspaceAssistant HTTP errors, SSE error frames, turn-only reconstruction, null/empty fallback, AbortError, and NetworkError", async () => {
+    const { NetworkError } = await import("@/lib/api/config");
+    const encoder = new TextEncoder();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    try {
+      // 1. Non-OK JSON response with detail + problem_type URL
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Quota reached", type: "https://caseops.ai/problems/quota-exceeded" }), {
+          status: 429,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      await expect(streamWorkspaceAssistant("s-1", 1, "Q")).rejects.toMatchObject({
+        status: 429,
+        message: "Quota reached",
+        problemType: "quota_exceeded",
+      });
+
+      // 2. Non-OK non-JSON body
+      fetchSpy.mockResolvedValueOnce(new Response("Bad Gateway", { status: 502 }));
+      await expect(streamWorkspaceAssistant("s-1", 1, "Q")).rejects.toBeInstanceOf(ApiError);
+
+      // 3. Null response.body falls back to askWorkspaceAssistant
+      const fallbackResp = { session: { id: "s-1" }, user_turn: {}, assistant_turn: {} };
+      request.mockResolvedValueOnce(fallbackResp);
+      fetchSpy.mockResolvedValueOnce({ ok: true, status: 200, body: null } as unknown as Response);
+      expect(await streamWorkspaceAssistant("s-1", 1, "Q")).toBe(fallbackResp);
+
+      // 4. SSE error event frame (without trailing blank line, exercising final buffer flush)
+      const errStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`event: error\ndata: ${JSON.stringify({ status: 409, detail: "Version mismatch", problem_type: "version_conflict" })}`),
+          );
+          controller.close();
+        },
+      });
+      fetchSpy.mockResolvedValueOnce(new Response(errStream, { status: 200 }));
+      await expect(streamWorkspaceAssistant("s-1", 1, "Q")).rejects.toMatchObject({
+        status: 409,
+        message: "Version mismatch",
+        problemType: "version_conflict",
+      });
+
+      // 5. Turn-only stream without result frame -> reconstructs session + user turn
+      const turnPayload = {
+        id: "t-2",
+        sequence: 2,
+        role: "assistant",
+        status: "completed",
+        render_status: "visible",
+        content: "Answer",
+        citations: [],
+        model: null,
+        suggested_searches: [],
+        proposed_actions: [],
+        created_at: "2026-12-19T00:00:00Z",
+      };
+      const turnStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(`event: turn\ndata: ${JSON.stringify(turnPayload)}\n\n`));
+          controller.close();
+        },
+      });
+      fetchSpy.mockResolvedValueOnce(new Response(turnStream, { status: 200 }));
+      request.mockResolvedValueOnce({ id: "s-1", version: 2 });
+      request.mockResolvedValueOnce({ items: [], limit: 50, offset: 0, has_more: false });
+      const reconstructed = await streamWorkspaceAssistant("s-1", 1, "Fallback question");
+      expect(reconstructed.assistant_turn.id).toBe("t-2");
+      expect(reconstructed.user_turn.content).toBe("Fallback question");
+
+      // 6. Empty stream -> falls back to askWorkspaceAssistant
+      const emptyStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.close();
+        },
+      });
+      fetchSpy.mockResolvedValueOnce(new Response(emptyStream, { status: 200 }));
+      request.mockResolvedValueOnce(fallbackResp);
+      expect(await streamWorkspaceAssistant("s-1", 1, "Q")).toBe(fallbackResp);
+
+      // 7. AbortError is rethrown directly
+      const abortErr = new DOMException("Aborted", "AbortError");
+      fetchSpy.mockRejectedValueOnce(abortErr);
+      await expect(streamWorkspaceAssistant("s-1", 1, "Q")).rejects.toBe(abortErr);
+
+      // 8. Unexpected non-Api/non-Abort error becomes NetworkError
+      fetchSpy.mockRejectedValueOnce(new TypeError("Socket hang up"));
+      await expect(streamWorkspaceAssistant("s-1", 1, "Q")).rejects.toBeInstanceOf(NetworkError);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });
+

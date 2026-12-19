@@ -22,8 +22,28 @@ vi.mock("react-pdf", () => ({
     }, [onLoadSuccess]);
     return <div data-testid="mock-pdf-document">{children}</div>;
   },
-  Page: ({ pageNumber }: { pageNumber: number }) => (
-    <canvas data-testid="mock-pdf-page" data-page-number={pageNumber} />
+  Page: ({
+    pageNumber,
+    scale,
+    customTextRenderer,
+  }: {
+    pageNumber: number;
+    scale?: number;
+    customTextRenderer?: (item: { str: string }) => string;
+  }) => (
+    <div>
+      <canvas
+        data-testid="mock-pdf-page"
+        data-page-number={pageNumber}
+        data-scale={scale}
+      />
+      {customTextRenderer ? (
+        <div
+          data-testid="mock-text-layer"
+          data-rendered={customTextRenderer({ str: "Order <1> & 'stay' (a+b)" })}
+        />
+      ) : null}
+    </div>
   ),
 }));
 
@@ -54,7 +74,7 @@ describe("PDFViewer", () => {
 
   it("passes authorized bytes directly to the renderer without a blob-URL fetch", () => {
     const file = new Blob(["synthetic private PDF"], { type: "application/pdf" });
-    render(<PDFViewer url="blob:authorized-preview" file={file} />);
+    render(<PDFViewer url="blob:authorized-preview" file={file} allowDownload={false} />);
     expect(documentInput).toHaveBeenLastCalledWith(file);
     expect(screen.queryByTestId("pdf-open-original")).not.toBeInTheDocument();
     expect(screen.queryByTestId("pdf-download-original")).not.toBeInTheDocument();
@@ -70,6 +90,66 @@ describe("PDFViewer", () => {
     expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "2");
     fireEvent.keyDown(screen.getByTestId("pdf-viewer"), { key: "ArrowRight" });
     expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "3");
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "2");
+  });
+
+  it("handles keyboard zoom/paging, ignores input key events, jumps via page input, searches text, and renders annotations", async () => {
+    reportedPages.current = 4;
+    render(
+      <PDFViewer
+        url="https://api.caseops.ai/x.pdf"
+        annotations={[
+          { id: "a-flag", kind: "flag", page: 1, bbox: [10, 20, 100, 40], body: "Critical clause" },
+          { id: "a-note", kind: "note", page: 1, bbox: [15, 50, 80, 70], body: null },
+          { id: "a-hl", kind: "highlight", page: 1, bbox: [20, 80, 90, 100] },
+          { id: "a-custom", kind: "highlight", page: 1, bbox: [20, 110, 22, 112], color: "rgba(0,0,0,0.2)" },
+          { id: "a-other-page", kind: "note", page: 2, bbox: [0, 0, 10, 10] },
+        ]}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "1"),
+    );
+
+    expect(screen.getAllByRole("note")).toHaveLength(4);
+    expect(screen.getByTestId("mock-text-layer")).toHaveAttribute(
+      "data-rendered",
+      "Order <1> & 'stay' (a+b)",
+    );
+
+    const viewer = screen.getByTestId("pdf-viewer");
+    fireEvent.keyDown(viewer, { key: "+" });
+    expect(screen.getByText("110%")).toBeInTheDocument();
+    fireEvent.keyDown(viewer, { key: "-" });
+    expect(screen.getByText("100%")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(screen.getByText("110%")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(screen.getByText("100%")).toBeInTheDocument();
+
+    const pageInput = screen.getByLabelText("Page number");
+    fireEvent.keyDown(pageInput, { key: "ArrowRight" });
+    expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "1");
+    fireEvent.change(pageInput, { target: { value: "3" } });
+    expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "3");
+    fireEvent.keyDown(viewer, { key: "PageUp" });
+    expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "2");
+    fireEvent.keyDown(viewer, { key: "PageDown" });
+    expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "3");
+
+    const searchInput = screen.getByLabelText("Search in document");
+    fireEvent.change(searchInput, { target: { value: "(a+b)" } });
+    expect(screen.getByTestId("mock-text-layer").getAttribute("data-rendered")).toContain(
+      "<mark>(a+b)</mark>",
+    );
+    expect(screen.getByTestId("mock-text-layer").getAttribute("data-rendered")).toContain(
+      "&lt;1&gt; &amp; &#039;stay&#039;",
+    );
+    fireEvent.submit(searchInput.closest("form")!);
+    expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "4");
+    expect(screen.getByText(/Search match: #2/)).toBeInTheDocument();
   });
 
   it("shows the controlled page and reports page requests instead of moving itself", async () => {
