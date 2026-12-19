@@ -30,6 +30,7 @@ import { createRepository } from "../domain/repository";
 import { createWorkspaceParityRepository } from "../domain/workspace-parity";
 import { createAiResearchRepository } from "../domain/ai-research";
 import { createContractsIpOpsRepository } from "../domain/contracts-ip-ops";
+import { createLegalIntelVaultsRepository } from "../domain/legal-intel-vaults";
 import { createSourceRecordsRepository } from "../domain/source-records";
 import { sourceListEntries } from "../domain/source-navigation";
 import {
@@ -94,6 +95,14 @@ import {
   NotificationPrefsScreen,
   OutsideCounselHubScreen,
 } from "./screens/ContractsIpScreen";
+import {
+  KnowledgeScreen,
+  VaultsScreen,
+} from "./screens/VaultsKnowledgeScreens";
+import {
+  LitigationAnalyticsScreen,
+  PointInTimeStatutesScreen,
+} from "./screens/StatutesAnalyticsScreens";
 
 export type { MobileApplicationProps } from "./types";
 
@@ -123,6 +132,10 @@ type Route =
       initialTab?: ResearchTab;
       initialAuthorityId?: string;
     }
+  | { type: "pit-statutes" }
+  | { type: "litigation-analytics" }
+  | { type: "vaults" }
+  | { type: "knowledge" }
   | { type: "cause-list"; initialDate?: string }
   | { type: "case-tracking" }
   | { type: "clients"; initialClientId?: string }
@@ -165,6 +178,14 @@ function routeTitle(route: Route): string {
       return "Ask Workspace";
     case "research":
       return "Legal Research";
+    case "pit-statutes":
+      return "Point-in-Time & Circulars";
+    case "litigation-analytics":
+      return "Litigation Analytics";
+    case "vaults":
+      return "Vaults";
+    case "knowledge":
+      return "Clause Bank & Precedents";
     case "cause-list":
       return "Cause List";
     case "case-tracking":
@@ -281,6 +302,10 @@ function ApplicationContent({
   );
   const contractsIp = useMemo(
     () => createContractsIpOpsRepository(request),
+    [request],
+  );
+  const legalIntelVaults = useMemo(
+    () => createLegalIntelVaultsRepository(request),
     [request],
   );
   const conduct = useMemo(() => workspaceConductRepository(request), [request]);
@@ -560,6 +585,18 @@ function ApplicationContent({
         break;
       case "cause-list":
         push({ type: "cause-list" });
+        break;
+      case "pit-statutes":
+        push({ type: "pit-statutes" });
+        break;
+      case "litigation-analytics":
+        push({ type: "litigation-analytics" });
+        break;
+      case "vaults":
+        push({ type: "vaults" });
+        break;
+      case "knowledge":
+        push({ type: "knowledge" });
         break;
       case "case-tracking":
         push({ type: "case-tracking" });
@@ -1266,6 +1303,28 @@ function ApplicationContent({
                 capabilities={identity.capabilities}
                 initialTab={route.initialTab}
                 initialAuthorityId={route.initialAuthorityId}
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "pit-statutes" ? (
+              <PointInTimeStatutesScreen
+                repo={legalIntelVaults}
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "litigation-analytics" ? (
+              <LitigationAnalyticsScreen repo={legalIntelVaults} />
+            ) : route.type === "vaults" ? (
+              <VaultsScreen
+                repo={legalIntelVaults}
+                capabilities={identity.capabilities}
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "knowledge" ? (
+              <KnowledgeScreen
+                repo={legalIntelVaults}
+                capabilities={identity.capabilities}
+                onOpenDraft={(matterId, draftId) =>
+                  push({ type: "draft", matterId, draftId })
+                }
                 backHandler={screenBackRef}
               />
             ) : route.type === "cause-list" ? (

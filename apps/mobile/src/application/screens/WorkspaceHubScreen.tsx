@@ -14,7 +14,11 @@ export type WorkspaceDestination =
   | "assistant"
   | "research"
   | "statutes"
+  | "pit-statutes"
   | "courts"
+  | "litigation-analytics"
+  | "vaults"
+  | "knowledge"
   | "clients"
   | "notices"
   | "intake"
@@ -40,7 +44,7 @@ type HubTile = {
 
 const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
   {
-    title: "AI & Legal Research",
+    title: "AI, Research & Intelligence",
     icon: "library-outline",
     items: [
       {
@@ -67,11 +71,49 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         accent: colors.info,
       },
       {
+        key: "pit-statutes",
+        title: "Point-in-Time & Circulars",
+        subtitle: "Historical statute redlines & RBI/SEBI/MCA chains",
+        icon: "time-outline",
+        accent: colors.accent,
+        anyCapability: ["authorities:search", "matters:read"],
+      },
+      {
         key: "courts",
         title: "Courts Directory",
         subtitle: "High Courts, benches & recent judgments",
         icon: "business-outline",
         accent: colors.inkSecondary,
+      },
+      {
+        key: "litigation-analytics",
+        title: "Litigation Analytics",
+        subtitle: "Judge grant rates, counsel records & tribunals",
+        icon: "stats-chart-outline",
+        accent: colors.brand,
+        anyCapability: ["authorities:search", "matters:read"],
+      },
+    ],
+  },
+  {
+    title: "Vaults & Firm Knowledge",
+    icon: "folder-open-outline",
+    items: [
+      {
+        key: "vaults",
+        title: "Vaults & Review Tables",
+        subtitle: "Due diligence rooms, AI extraction & vault Q&A",
+        icon: "folder-open-outline",
+        accent: colors.brand,
+        anyCapability: ["matters:read", "documents:read"],
+      },
+      {
+        key: "knowledge",
+        title: "Clause Bank & Precedents",
+        subtitle: "Firm clauses, 26 Indian precedents & market benchmarks",
+        icon: "bookmarks-outline",
+        accent: colors.accent,
+        anyCapability: ["matters:read", "drafts:read"],
       },
     ],
   },
