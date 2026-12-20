@@ -2,7 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, FileText, Loader2, Plus, RefreshCcw, XCircle } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -30,7 +31,6 @@ const DRAFT_TYPE_LABEL: Record<string, string> = {
 
 export default function MatterDraftsPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const matterId = params.id;
 
   const query = useQuery({
@@ -82,10 +82,9 @@ export default function MatterDraftsPage() {
               key={d.id}
               className="rounded-xl border border-[var(--color-line)] bg-white p-4 transition-colors hover:bg-[var(--color-bg-2)]"
             >
-              <button
-                type="button"
-                onClick={() => router.push(`/app/matters/${matterId}/drafts/${d.id}`)}
-                className="flex w-full flex-wrap items-center justify-between gap-3 text-left focus-visible:outline-none"
+              <Link
+                href={`/app/matters/${matterId}/drafts/${d.id}`}
+                className="flex w-full flex-wrap items-center justify-between gap-3 rounded-md text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
                 data-testid={`draft-row-${d.id}`}
               >
                 <div className="flex min-w-0 flex-col gap-1">
@@ -117,7 +116,7 @@ export default function MatterDraftsPage() {
                   ) : null}
                   <StatusBadge status={d.status} />
                 </div>
-              </button>
+              </Link>
             </li>
           ))}
         </ul>

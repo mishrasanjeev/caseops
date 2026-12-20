@@ -1,7 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, FileText, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { CheckCircle2, FileText, Loader2, Printer, ShieldCheck, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -46,6 +47,23 @@ const KIND_ORDER: HearingPackItemKind[] = [
   "authority_card",
   "oral_point",
 ];
+
+function resolveSourceHref(matterId: string, sourceRef: string): string | null {
+  const trimmed = sourceRef.trim();
+  if (trimmed.startsWith("doc:") || trimmed.startsWith("attachment:")) {
+    const id = trimmed.slice(trimmed.indexOf(":") + 1).trim();
+    if (id && /^[A-Za-z0-9_-]+$/.test(id)) {
+      return `/app/matters/${encodeURIComponent(matterId)}/documents/${encodeURIComponent(id)}/view`;
+    }
+  }
+  if (trimmed.startsWith("authority:")) {
+    const id = trimmed.slice("authority:".length).trim();
+    if (id && /^[A-Za-z0-9_-]+$/.test(id)) {
+      return `/app/research/authorities/${encodeURIComponent(id)}`;
+    }
+  }
+  return null;
+}
 
 export function HearingPackDialog({
   matterId,
@@ -112,7 +130,7 @@ export function HearingPackDialog({
           <DialogTitle>Hearing pack</DialogTitle>
           <DialogDescription>
             Citation-grounded brief for the bench. Marked{" "}
-            <em>review_required</em> until a partner signs off.
+            <strong>Review required</strong> until a partner signs off.
           </DialogDescription>
         </DialogHeader>
 
@@ -130,6 +148,7 @@ export function HearingPackDialog({
           />
         ) : pack ? (
           <PackView
+            matterId={matterId}
             pack={pack}
             onReview={() => review.mutate(pack.id)}
             reviewing={review.isPending}
@@ -162,6 +181,14 @@ export function HearingPackDialog({
         {pack ? (
           <DialogFooter>
             <Button
+              type="button"
+              variant="outline"
+              onClick={() => window.print()}
+              data-testid="print-hearing-pack"
+            >
+              <Printer className="h-4 w-4" aria-hidden /> Print brief
+            </Button>
+            <Button
               variant="outline"
               onClick={() => generate.mutate()}
               disabled={generate.isPending}
@@ -182,10 +209,12 @@ export function HearingPackDialog({
 }
 
 function PackView({
+  matterId,
   pack,
   onReview,
   reviewing,
 }: {
+  matterId: string;
   pack: HearingPack;
   onReview: () => void;
   reviewing: boolean;
@@ -224,24 +253,39 @@ function PackView({
               {group.label}
             </h3>
             <ul className="flex flex-col gap-2">
-              {group.items.map((item) => (
-                <li
-                  key={item.id}
-                  className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
-                >
-                  <div className="text-sm font-medium text-[var(--color-ink)]">
-                    {item.title}
-                  </div>
-                  <p className="mt-1 text-sm leading-relaxed text-[var(--color-ink-2)]">
-                    {item.body}
-                  </p>
-                  {item.source_ref ? (
-                    <div className="mt-1 text-xs tabular text-[var(--color-mute)]">
-                      Source: <span className="font-mono">{item.source_ref}</span>
+              {group.items.map((item) => {
+                const sourceHref = item.source_ref
+                  ? resolveSourceHref(matterId, item.source_ref)
+                  : null;
+                return (
+                  <li
+                    key={item.id}
+                    className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2"
+                  >
+                    <div className="text-sm font-medium text-[var(--color-ink)]">
+                      {item.title}
                     </div>
-                  ) : null}
-                </li>
-              ))}
+                    <p className="mt-1 text-sm leading-relaxed text-[var(--color-ink-2)]">
+                      {item.body}
+                    </p>
+                    {item.source_ref ? (
+                      <div className="mt-1 text-xs tabular text-[var(--color-mute)]">
+                        Source:{" "}
+                        {sourceHref ? (
+                          <Link
+                            href={sourceHref}
+                            className="font-mono text-[var(--color-brand-700)] underline-offset-4 hover:underline"
+                          >
+                            {item.source_ref}
+                          </Link>
+                        ) : (
+                          <span className="font-mono">{item.source_ref}</span>
+                        )}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ))}

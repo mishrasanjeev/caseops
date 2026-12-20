@@ -22,16 +22,24 @@ export function NoteEditor({
   guard,
   onDone,
   onCancel,
+  initialBody = "",
+  onBodyChange,
 }: {
   repository: Repository;
   matter: Matter;
   guard: React.RefObject<LeaveGuard | null>;
   onDone: () => void;
   onCancel: () => void;
+  initialBody?: string;
+  onBodyChange?: (value: string) => void;
 }) {
-  const [body, setBody] = useState(""),
+  const [body, setBodyState] = useState(initialBody),
     [busy, setBusy] = useState(false),
     [result, setResult] = useState<NoteSaveResult | null>(null);
+  const setBody = (next: string) => {
+    setBodyState(next);
+    onBodyChange?.(next);
+  };
   const lock = useRef(false);
   const blocked = busy || result !== null;
   const restricted =
@@ -81,6 +89,13 @@ export function NoteEditor({
       const outcome = await operation.save();
       setResult(outcome);
       if (
+        outcome.state === "confirmed" ||
+        ((outcome.state === "rejected" || outcome.state === "acknowledged") &&
+          outcome.restricted)
+      ) {
+        onBodyChange?.("");
+      }
+      if (
         (outcome.state === "rejected" || outcome.state === "acknowledged") &&
         outcome.restricted
       )
@@ -95,6 +110,12 @@ export function NoteEditor({
     try {
       const checked = await verifySavedNote(repository, matter.id, result.note);
       setResult(checked);
+      if (
+        checked.state === "confirmed" ||
+        (checked.state === "acknowledged" && checked.restricted)
+      ) {
+        onBodyChange?.("");
+      }
       if (checked.state === "acknowledged" && checked.restricted) setBody("");
     } finally {
       setBusy(false);

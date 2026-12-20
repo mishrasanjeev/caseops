@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download, FileText, Loader2, Pencil, Search, Undo2, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -97,6 +98,13 @@ function overrideFor(
   return any ? changed : null;
 }
 
+function todayIso(): string {
+  const day = new Date();
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(
+    day.getDate(),
+  ).padStart(2, "0")}`;
+}
+
 /** Tomorrow on this device: the list a lawyer prepares the evening before. */
 function tomorrowIso(): string {
   const day = new Date();
@@ -107,6 +115,7 @@ function tomorrowIso(): string {
 }
 
 export default function CauseListPage() {
+  const [todayDay] = useState(todayIso);
   const [defaultDay] = useState(tomorrowIso);
   const [dateFrom, setDateFrom] = useState(defaultDay);
   const [dateTo, setDateTo] = useState(defaultDay);
@@ -284,6 +293,39 @@ export default function CauseListPage() {
           <CardDescription>Missing court-list fields are shown explicitly in the preview.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-[var(--color-mute)]">Quick board:</span>
+            <Button
+              type="button"
+              size="sm"
+              variant={dateFrom === todayDay && dateTo === todayDay ? "selected" : "outline"}
+              data-testid="cause-list-quick-today"
+              onClick={() => {
+                setDateFrom(todayDay);
+                setDateTo(todayDay);
+                setOverrides({});
+                setEditing(null);
+                runPreview({ ...payload(), date_from: todayDay, date_to: todayDay, overrides: [] });
+              }}
+            >
+              Today
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={dateFrom === defaultDay && dateTo === defaultDay ? "selected" : "outline"}
+              data-testid="cause-list-quick-tomorrow"
+              onClick={() => {
+                setDateFrom(defaultDay);
+                setDateTo(defaultDay);
+                setOverrides({});
+                setEditing(null);
+                runPreview({ ...payload(), date_from: defaultDay, date_to: defaultDay, overrides: [] });
+              }}
+            >
+              Tomorrow
+            </Button>
+          </div>
           <div className="grid gap-3 md:grid-cols-5 md:items-end">
             <Field label="From">
               <Input
@@ -550,14 +592,47 @@ function CauseListTableRow({
       (option) => option.label.toLocaleLowerCase() === currentLawyer.toLocaleLowerCase(),
     );
 
+  const rowHref =
+    row.source === "matters" && row.source_ref
+      ? `/app/matters/${encodeURIComponent(row.source_ref)}/hearings`
+      : row.file_number !== MISSING
+        ? `/app/matters?q=${encodeURIComponent(row.file_number)}`
+        : row.case_number !== MISSING
+          ? `/app/matters?q=${encodeURIComponent(row.case_number)}`
+          : row.case_title !== MISSING
+            ? `/app/matters?q=${encodeURIComponent(row.case_title)}`
+            : null;
+
   return (
     <>
       <tr className="border-b border-[var(--color-line-2)]" data-testid={`cause-list-row-${row.serial_number}`}>
         <td className="px-3 py-2">{row.serial_number}</td>
-        <td className="px-3 py-2 font-mono text-xs">{row.file_number}</td>
+        <td className="px-3 py-2 font-mono text-xs">
+          {rowHref && row.file_number !== MISSING ? (
+            <Link
+              href={rowHref}
+              className="font-medium text-[var(--color-brand-700)] underline-offset-4 hover:underline"
+            >
+              {row.file_number}
+            </Link>
+          ) : (
+            row.file_number
+          )}
+        </td>
         <td className="px-3 py-2">{row.court_name}</td>
         <td className="px-3 py-2">{row.case_number}</td>
-        <td className="px-3 py-2">{row.case_title}</td>
+        <td className="px-3 py-2">
+          {rowHref && row.case_title !== MISSING ? (
+            <Link
+              href={rowHref}
+              className="font-medium text-[var(--color-ink)] underline-offset-4 hover:underline"
+            >
+              {row.case_title}
+            </Link>
+          ) : (
+            row.case_title
+          )}
+        </td>
         <td className="px-3 py-2">{row.judge_name}</td>
         <td className="px-3 py-2" data-testid="cause-list-court-item">
           {row.court_item}
@@ -572,7 +647,12 @@ function CauseListTableRow({
         </td>
         <td className="px-3 py-2">
           {row.missing_field_warnings.length ? (
-            <StatusBadge status="pending" />
+            <div className="flex flex-col gap-0.5">
+              <StatusBadge status="pending" />
+              <span className="text-xs text-[var(--color-mute)]">
+                {row.missing_field_warnings.join("; ")}
+              </span>
+            </div>
           ) : (
             <StatusBadge status="completed" />
           )}

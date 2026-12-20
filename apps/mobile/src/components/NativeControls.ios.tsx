@@ -20,13 +20,14 @@ export function NativeButton({
   onPress,
   disabled,
   secondary,
+  fullWidth = true,
   testID,
 }: ButtonProps) {
   return (
     <Host
       ignoreSafeArea="container"
-      matchContents={{ vertical: true }}
-      style={{ width: "100%", minHeight: 44 }}
+      matchContents={fullWidth ? { vertical: true } : { horizontal: true, vertical: true }}
+      style={fullWidth ? { width: "100%", minHeight: 44 } : { minWidth: 44, minHeight: 44 }}
       colorScheme="light"
       seedColor={colors.brand}
     >
@@ -39,7 +40,11 @@ export function NativeButton({
           controlSize("large"),
           tint(colors.brand),
           nativeDisabled(!!disabled),
-          frame({ minWidth: 44, minHeight: 44, maxWidth: Infinity }),
+          frame(
+            fullWidth
+              ? { minWidth: 44, minHeight: 44, maxWidth: Infinity }
+              : { minWidth: 44, minHeight: 44 },
+          ),
         ]}
       />
     </Host>

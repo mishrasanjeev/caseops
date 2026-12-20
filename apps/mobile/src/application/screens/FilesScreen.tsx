@@ -145,13 +145,17 @@ function ScopedFilesScreen(props: FilesScreenProps) {
     if (AppState.currentState !== "active") {
       controller.dispose();
       setPrivacyClosed(true);
-      return;
+    } else {
+      setPrivacyClosed(false);
+      void controller.activate();
     }
-    void controller.activate();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
         controller.dispose();
         setPrivacyClosed(true);
+      } else {
+        setPrivacyClosed(false);
+        void controller.activate();
       }
     });
     return () => {
@@ -530,7 +534,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
                 const supported =
                   !!source &&
                   !!format &&
-                  ["pdf", "image", "text"].includes(format.kind) &&
+                  ["pdf", "image", "text", "docx-text"].includes(format.kind) &&
                   source.sizeBytes <=
                     (format.kind === "text"
                       ? VIEWER_LIMITS.textBytes

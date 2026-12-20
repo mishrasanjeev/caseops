@@ -279,6 +279,71 @@ const tabs: {
   },
 ];
 
+type TransientWorkspaceSnapshot = {
+  principalKey: string;
+  tab: Tab;
+  sourceKind: SourceKind;
+  sourceListInstance: number;
+  stacks: Record<Tab, Route[]>;
+  draftBuffers: Record<string, string>;
+};
+
+const MAX_TRANSIENT_DRAFT_BUFFERS = 16;
+const MAX_TRANSIENT_DRAFT_CHARS = 100_000;
+let transientWorkspace: TransientWorkspaceSnapshot | null = null;
+
+export function clearTransientWorkspaceState(): void {
+  transientWorkspace = null;
+}
+
+function sanitizeStacksForResume(
+  stacks: Record<Tab, Route[]>,
+): Record<Tab, Route[]> {
+  const cleanStack = (list: Route[]): Route[] => {
+    // Private binary document views never auto-reopen on foreground resume.
+    const filtered = list.filter((item) => item.type !== "viewer");
+    return filtered.length > 0 ? filtered : [{ type: "home" }];
+  };
+  return {
+    today: cleanStack(stacks.today),
+    matters: cleanStack(stacks.matters),
+    calendar: cleanStack(stacks.calendar),
+    work: cleanStack(stacks.work),
+    workspace: cleanStack(stacks.workspace),
+  };
+}
+
+function readTransientDraftBuffer(
+  principalKey: string,
+  bufferKey: string,
+): string {
+  if (!transientWorkspace || transientWorkspace.principalKey !== principalKey) {
+    return "";
+  }
+  return transientWorkspace.draftBuffers[bufferKey] ?? "";
+}
+
+function writeTransientDraftBuffer(
+  principalKey: string,
+  bufferKey: string,
+  value: string,
+): void {
+  if (!transientWorkspace || transientWorkspace.principalKey !== principalKey) {
+    return;
+  }
+  const next = { ...transientWorkspace.draftBuffers };
+  if (!value) {
+    delete next[bufferKey];
+  } else {
+    const keys = Object.keys(next);
+    if (!Object.hasOwn(next, bufferKey) && keys.length >= MAX_TRANSIENT_DRAFT_BUFFERS) {
+      delete next[keys[0]];
+    }
+    next[bufferKey] = value.slice(0, MAX_TRANSIENT_DRAFT_CHARS);
+  }
+  transientWorkspace = { ...transientWorkspace, draftBuffers: next };
+}
+
 export function MobileApplication(props: MobileApplicationProps) {
   return (
     <ApplicationContent
@@ -314,8 +379,47 @@ function ApplicationContent({
   localUnlock,
   onClearSelectedFile,
   viewer,
-  onSignOut,
+  onSignOut: rawOnSignOut,
 }: MobileApplicationProps) {
+  const principalKey = useMemo(
+    () =>
+      JSON.stringify([
+        identity.company.id,
+        identity.user.id,
+        identity.membership.id,
+        sessionKey,
+      ]),
+    [
+      identity.company.id,
+      identity.user.id,
+      identity.membership.id,
+      sessionKey,
+    ],
+  );
+  if (transientWorkspace && transientWorkspace.principalKey !== principalKey) {
+    transientWorkspace = null;
+  }
+  const hasExplicitEntry = Boolean(initialAccount || initialFilesMatterId);
+  const restored =
+    !hasExplicitEntry &&
+    transientWorkspace &&
+    transientWorkspace.principalKey === principalKey
+      ? transientWorkspace
+      : null;
+
+  const onSignOut = useCallback(async () => {
+    clearTransientWorkspaceState();
+    await rawOnSignOut();
+  }, [rawOnSignOut]);
+
+  useEffect(() => {
+    return viewer.subscribeInvalidation((reason) => {
+      if (reason === "logout" || reason === "revoked") {
+        clearTransientWorkspaceState();
+      }
+    });
+  }, [viewer]);
+
   const repository = useMemo(() => createRepository(request), [request]);
   const parity = useMemo(
     () => createWorkspaceParityRepository(request, identity.capabilities),
@@ -376,27 +480,47 @@ function ApplicationContent({
     }),
     [viewer, request, identity.company.id, identity.user.id, sessionKey],
   );
-  const [tab, setTab] = useState<Tab>("today");
-  const [sourceKind, setSourceKind] = useState<SourceKind>("ip_docket");
-  const sourceListInstance = useRef(0);
-  const [stacks, setStacks] = useState<Record<Tab, Route[]>>({
-    today: initialAccount
-      ? [{ type: "home" }, { type: "account" }]
-      : initialFilesMatterId
-        ? [
-            { type: "home" },
-            {
-              type: "matter",
-              matterId: initialFilesMatterId,
-              section: "Files",
-            },
-          ]
-        : [{ type: "home" }],
-    matters: [{ type: "home" }],
-    calendar: [{ type: "home" }],
-    work: [{ type: "home" }],
-    workspace: [{ type: "home" }],
-  });
+  const [tab, setTab] = useState<Tab>(restored?.tab ?? "today");
+  const [sourceKind, setSourceKind] = useState<SourceKind>(
+    restored?.sourceKind ?? "ip_docket",
+  );
+  const sourceListInstance = useRef(restored?.sourceListInstance ?? 0);
+  const [stacks, setStacks] = useState<Record<Tab, Route[]>>(
+    restored
+      ? sanitizeStacksForResume(restored.stacks)
+      : {
+          today: initialAccount
+            ? [{ type: "home" }, { type: "account" }]
+            : initialFilesMatterId
+              ? [
+                  { type: "home" },
+                  {
+                    type: "matter",
+                    matterId: initialFilesMatterId,
+                    section: "Files",
+                  },
+                ]
+              : [{ type: "home" }],
+          matters: [{ type: "home" }],
+          calendar: [{ type: "home" }],
+          work: [{ type: "home" }],
+          workspace: [{ type: "home" }],
+        },
+  );
+  useEffect(() => {
+    const existingBuffers =
+      transientWorkspace?.principalKey === principalKey
+        ? transientWorkspace.draftBuffers
+        : {};
+    transientWorkspace = {
+      principalKey,
+      tab,
+      sourceKind,
+      sourceListInstance: sourceListInstance.current,
+      stacks: sanitizeStacksForResume(stacks),
+      draftBuffers: existingBuffers,
+    };
+  }, [principalKey, tab, sourceKind, stacks]);
   const stack = stacks[tab],
     route = stack[stack.length - 1];
   const currentCameraPermissionDenial =
@@ -1097,8 +1221,33 @@ function ApplicationContent({
                   repository={repository}
                   matter={route.matter}
                   guard={leaveGuard}
-                  onDone={completeNote}
-                  onCancel={pop}
+                  initialBody={readTransientDraftBuffer(
+                    principalKey,
+                    `note:${route.matter.id}`,
+                  )}
+                  onBodyChange={(value) =>
+                    writeTransientDraftBuffer(
+                      principalKey,
+                      `note:${route.matter.id}`,
+                      value,
+                    )
+                  }
+                  onDone={() => {
+                    writeTransientDraftBuffer(
+                      principalKey,
+                      `note:${route.matter.id}`,
+                      "",
+                    );
+                    completeNote();
+                  }}
+                  onCancel={() => {
+                    writeTransientDraftBuffer(
+                      principalKey,
+                      `note:${route.matter.id}`,
+                      "",
+                    );
+                    pop();
+                  }}
                 />
               </WorkspaceConductGate>
             ) : route.type === "workspace-report" ? (
@@ -1263,6 +1412,17 @@ function ApplicationContent({
                 capabilities={identity.capabilities}
                 matterId={route.matterId}
                 draftId={route.draftId}
+                initialEditBody={readTransientDraftBuffer(
+                  principalKey,
+                  `draft:${route.matterId}:${route.draftId}`,
+                )}
+                onEditBodyChange={(value) =>
+                  writeTransientDraftBuffer(
+                    principalKey,
+                    `draft:${route.matterId}:${route.draftId}`,
+                    value,
+                  )
+                }
               />
             ) : route.type === "inbox" ? (
               <InboxScreen

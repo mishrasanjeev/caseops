@@ -367,4 +367,42 @@ describe("EnterpriseSecurityConsolePage", () => {
     });
     expect(screen.getByText("100.0%")).toBeInTheDocument();
   });
+
+  it("renders OIDC fields when OIDC is selected, saves Tab 3 DLP/SIEM settings, and requires confirmation before SCIM offboarding", async () => {
+    updateEnterpriseIamPolicyMock.mockResolvedValue(SAMPLE_POLICY);
+    render(withClient(<EnterpriseSecurityConsolePage />));
+
+    await waitFor(() => {
+      expect(screen.getByText("Meera Iyer")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByTestId("iam-sso-protocol"), {
+      target: { value: "oidc" },
+    });
+    expect(screen.getByTestId("iam-oidc-issuer")).toBeInTheDocument();
+    expect(screen.getByTestId("iam-oidc-client-id")).toBeInTheDocument();
+
+    // Clicking Offboard opens ConfirmDialog instead of immediately deactivating
+    fireEvent.click(screen.getByTestId("scim-offboard-mem-scim-1"));
+    expect(
+      await screen.findByTestId("confirm-scim-offboard-dialog"),
+    ).toHaveTextContent("Offboard Meera Iyer?");
+
+    // Tab 3 Save persists DLP enforcement mode and SIEM format
+    fireEvent.click(screen.getByTestId("tab-cmek-dlp-siem"));
+    fireEvent.change(screen.getByLabelText("DLP Enforcement Action"), {
+      target: { value: "block" },
+    });
+    fireEvent.click(screen.getByText("Structured JSON"));
+    fireEvent.click(screen.getByTestId("save-security-controls-btn"));
+
+    await waitFor(() => {
+      expect(updateEnterpriseIamPolicyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dlp_policy: expect.objectContaining({ action: "block" }),
+          siem_config: expect.objectContaining({ format: "json" }),
+        }),
+      );
+    });
+  });
 });

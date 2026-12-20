@@ -569,16 +569,19 @@ function AcknowledgementCard({ onChanged }: { onChanged: () => void }) {
 
   useEffect(() => {
     if (window.location.hash === "#coverage-acknowledgements") {
-      document.getElementById("coverage-acknowledgements")?.scrollIntoView({
+      const target = document.getElementById("coverage-acknowledgements");
+      target?.scrollIntoView({
         block: "start",
       });
+      target?.focus({ preventScroll: true });
     }
   }, []);
 
   return (
     <Card
       id="coverage-acknowledgements"
-      className="min-w-0 scroll-mt-6"
+      tabIndex={-1}
+      className="min-w-0 scroll-mt-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
       data-testid="ip-docket-acknowledge"
     >
       <CardHeader>

@@ -32,6 +32,8 @@ export function DraftScreen({
   capabilities,
   matterId,
   draftId,
+  initialEditBody = "",
+  onEditBodyChange,
 }: {
   repository: Repository;
   parity?: WorkspaceParityRepository;
@@ -39,6 +41,8 @@ export function DraftScreen({
   capabilities?: string[];
   matterId: string;
   draftId: string;
+  initialEditBody?: string;
+  onEditBodyChange?: (value: string) => void;
 }) {
   const toast = useToast();
   const canEditDraft =
@@ -47,8 +51,12 @@ export function DraftScreen({
   const canApproveDraft = hasCap(capabilities, "drafts:review", Boolean(canWrite));
   const canFinalizeDraft = hasCap(capabilities, "drafts:finalize", Boolean(canWrite));
 
-  const [editOpen, setEditOpen] = useState(false);
-  const [editBody, setEditBody] = useState("");
+  const [editOpen, setEditOpen] = useState(Boolean(initialEditBody));
+  const [editBody, setEditBodyState] = useState(initialEditBody);
+  const setEditBody = (next: string) => {
+    setEditBodyState(next);
+    onEditBodyChange?.(next);
+  };
   const [editErr, setEditErr] = useState<string | null>(null);
   const [changesOpen, setChangesOpen] = useState(false);
   const [changeNotes, setChangeNotes] = useState("");
@@ -267,7 +275,10 @@ export function DraftScreen({
                 title="Edit draft revision"
                 subtitle="Saves a manual revision to this draft."
                 onClose={() => {
-                  if (busy !== "save") setEditOpen(false);
+                  if (busy !== "save") {
+                    setEditOpen(false);
+                    onEditBodyChange?.("");
+                  }
                 }}
               >
                 <TextInput
@@ -293,6 +304,7 @@ export function DraftScreen({
                     try {
                       await parity.updateDraftBody(matterId, draftId, editBody);
                       setEditOpen(false);
+                      onEditBodyChange?.("");
                       const msg = "Manual draft revision saved.";
                       setFeedback({ tone: "success", text: msg });
                       toast.show(msg, "success");

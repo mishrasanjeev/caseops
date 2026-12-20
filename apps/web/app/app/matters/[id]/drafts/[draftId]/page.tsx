@@ -34,6 +34,7 @@ import { FilingChecklistCard } from "@/components/drafting/FilingChecklistCard";
 import { DraftPdfPreview, downloadDraftPdf, useDraftPdfArtifact } from "@/components/drafting/DraftPdfPreview";
 import { DraftFindings, parseDraftSummary } from "@/components/app/DraftFindings";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -582,20 +583,35 @@ function DraftBody({
     },
   });
 
+  const [pendingCourtProfileKey, setPendingCourtProfileKey] = useState<string | null>(null);
+
   const canAutoRegenOnProfileSwitch =
     (status === "draft" || status === "changes_requested") && bodyView === "text";
+  const hasManualEditsOnCurrentVersion =
+    Boolean(currentVersion) && currentVersion?.model_run_id === null;
 
-  const handleCourtProfileChange = (nextKey: string) => {
+  const applyCourtProfileChange = (nextKey: string, shouldRegenerate: boolean) => {
     pdfCompletionEpoch.current++;
     setCourtProfileKey(nextKey);
     hydratedProfileRef.current = nextKey || null;
 
-    if (currentVersion && canRegenerate && canAutoRegenOnProfileSwitch && !editing) {
+    if (shouldRegenerate) {
       profileRegenMutation.mutate({
         courtProfile: nextKey || null,
         regenerate: true,
       });
     }
+  };
+
+  const handleCourtProfileChange = (nextKey: string) => {
+    const shouldRegen = Boolean(
+      currentVersion && canRegenerate && canAutoRegenOnProfileSwitch && !editing,
+    );
+    if (shouldRegen && hasManualEditsOnCurrentVersion && nextKey !== courtProfileKey) {
+      setPendingCourtProfileKey(nextKey);
+      return;
+    }
+    applyCourtProfileChange(nextKey, shouldRegen);
   };
 
   const generatedProfileKey = profileStateQuery.data?.generated_court_profile_key ?? null;
@@ -616,6 +632,9 @@ function DraftBody({
   const selectedProfile = visibleProfiles.find(
     (profile) => profile.key === courtProfileKey,
   );
+  const pendingProfile = visibleProfiles.find(
+    (profile) => profile.key === pendingCourtProfileKey,
+  );
   const pdfSource = currentVersion && !editing && bodyView === "pdf" && pdfRequestedIdentity === pdfIdentity
     ? (() => {
         const url = new URL(draftPdfUrl(matterId, draft.id, exportCourtProfile));
@@ -633,6 +652,35 @@ function DraftBody({
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <ConfirmDialog
+        open={pendingCourtProfileKey !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingCourtProfileKey(null);
+        }}
+        title="Regenerate over manual edits?"
+        description={
+          <>
+            Revision {currentVersion?.revision} includes manual edits. Switching to{" "}
+            <strong>{pendingProfile?.display_name ?? "the selected court profile"}</strong>{" "}
+            will generate a new revision formatted for that court while keeping earlier revisions in history.
+          </>
+        }
+        confirmLabel="Regenerate revision"
+        pendingLabel="Regenerating…"
+        errorFallback="Could not regenerate draft for the updated court profile."
+        testId="confirm-court-profile-regen"
+        onConfirm={async () => {
+          const nextKey = pendingCourtProfileKey ?? "";
+          pdfCompletionEpoch.current++;
+          setCourtProfileKey(nextKey);
+          hydratedProfileRef.current = nextKey || null;
+          await profileRegenMutation.mutateAsync({
+            courtProfile: nextKey || null,
+            regenerate: true,
+          });
+          setPendingCourtProfileKey(null);
+        }}
+      />
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="break-words text-2xl font-semibold text-[var(--color-ink)]">
@@ -657,7 +705,7 @@ function DraftBody({
         </div>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
           <Button
-            variant="outline"
+            variant={currentVersion ? "outline" : "primary"}
             onClick={() => onGenerate(focusNote.trim() || undefined)}
             disabled={!canRegenerate || busyGenerating || busyTransitioning || editing}
             data-testid="draft-generate"
@@ -753,6 +801,11 @@ function DraftBody({
               <Button
                 variant="outline"
                 disabled={!pdfArtifact.url || editing || pdfArtifact.validating}
+                title={
+                  !pdfArtifact.url
+                    ? "Open PDF preview below first to verify and download PDF"
+                    : undefined
+                }
                 onClick={async () => {
                   const epoch = pdfCompletionEpoch.current, source = pdfSource;
                   const url = await pdfArtifact.revalidate();

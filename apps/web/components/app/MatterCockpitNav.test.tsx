@@ -19,6 +19,7 @@ const ALL_HREFS = [
   "/app/matters/m-1/billing",
   "/app/matters/m-1/notices",
   "/app/matters/m-1/communications",
+  "/app/matters/m-1/outside-counsel",
   "/app/matters/m-1/recommendations",
   "/app/matters/m-1/strategy",
   "/app/matters/m-1/predictive-intelligence",
@@ -97,7 +98,7 @@ describe("MatterCockpitNav", () => {
         within(group).getAllByRole("link").map((link) => link.textContent),
       ]),
     ).toEqual([
-      ["Correspondence", ["Notices", "Communications"]],
+      ["Correspondence", ["Notices", "Communications", "Outside counsel"]],
       ["Analysis", ["AI recommendations", "Strategy plan", "Predictive intelligence", "Intelligence review", "Knowledge graph"]],
       ["Record", ["Timeline", "Statutes", "Research", "Matter audit"]],
     ]);
@@ -130,11 +131,11 @@ describe("MatterCockpitNav", () => {
     expect(current.map((link) => link.textContent)).toEqual(["Notices"]);
     expect(screen.getByTestId("matter-tabs-current")).toBe(current[0]);
 
-    // Opening it lists all eleven as always, and the choice lasts for this page only.
+    // Opening it lists all twelve as always, and the choice lasts for this page only.
     fireEvent.click(more());
     expect(more()).toHaveAttribute("aria-expanded", "true");
     const panel = document.getElementById(more().getAttribute("aria-controls")!)!;
-    expect(within(panel).getAllByRole("link")).toHaveLength(11);
+    expect(within(panel).getAllByRole("link")).toHaveLength(12);
     path.current = "/app/matters/m-1/audit";
     view.rerender(<MatterCockpitNav matterId="m-1" />);
     expect(more()).toHaveAttribute("aria-expanded", "false");

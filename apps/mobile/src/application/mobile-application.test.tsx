@@ -160,4 +160,104 @@ test("MobileApplication mounts full authenticated shell, switches across all 5 t
   assert.match(filesTree.textContent(), /Sharma|Files|Petition/i);
   filesTree.unmount();
   assert.equal(signedOut, 0);
+
+  // Verify transient app-switch / biometric-unlock state retention for same principal
+  // and immediate purge when a different principal or sessionKey mounts.
+  const resumeSessionKey = "sess-resume-1";
+  const firstMount = renderTree(
+    <MobileApplication
+      request={api.request}
+      identity={TEST_IDENTITY}
+      sessionKey={resumeSessionKey}
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={{
+        requestBytes: async () => ({
+          bytes: new Uint8Array(0),
+          contentType: "text/plain",
+          status: 200,
+          contentRange: null,
+          cacheControl: "private, no-store",
+        }),
+        sha256: async () => "a".repeat(64),
+        subscribeInvalidation: () => () => {},
+      }}
+      onSignOut={async () => { signedOut++; }}
+    />,
+  );
+  await firstMount.flush(6);
+  assert.equal(firstMount.queryByTestId("back"), null);
+  await firstMount.press("today-quick-research");
+  await firstMount.flush(6);
+  assert.ok(firstMount.queryByTestId("back"));
+  assert.match(firstMount.textContent(), /Legal Research/i);
+  firstMount.unmount();
+
+  // Remounting with exact same principal + sessionKey restores sub-route stack
+  const secondMount = renderTree(
+    <MobileApplication
+      request={api.request}
+      identity={TEST_IDENTITY}
+      sessionKey={resumeSessionKey}
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={{
+        requestBytes: async () => ({
+          bytes: new Uint8Array(0),
+          contentType: "text/plain",
+          status: 200,
+          contentRange: null,
+          cacheControl: "private, no-store",
+        }),
+        sha256: async () => "a".repeat(64),
+        subscribeInvalidation: () => () => {},
+      }}
+      onSignOut={async () => { signedOut++; }}
+    />,
+  );
+  await secondMount.flush(6);
+  assert.ok(secondMount.queryByTestId("back"));
+  assert.match(secondMount.textContent(), /Legal Research/i);
+  secondMount.unmount();
+
+  // Remounting with a different sessionKey purges the previous snapshot and starts on Today
+  const differentSessionMount = renderTree(
+    <MobileApplication
+      request={api.request}
+      identity={TEST_IDENTITY}
+      sessionKey="sess-different-principal"
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={{
+        requestBytes: async () => ({
+          bytes: new Uint8Array(0),
+          contentType: "text/plain",
+          status: 200,
+          contentRange: null,
+          cacheControl: "private, no-store",
+        }),
+        sha256: async () => "a".repeat(64),
+        subscribeInvalidation: () => () => {},
+      }}
+      onSignOut={async () => { signedOut++; }}
+    />,
+  );
+  await differentSessionMount.flush(6);
+  assert.equal(differentSessionMount.queryByTestId("back"), null);
+  differentSessionMount.unmount();
 });

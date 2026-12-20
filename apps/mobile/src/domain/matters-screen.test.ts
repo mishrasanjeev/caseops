@@ -126,6 +126,51 @@ function screen(respond: (path: string) => unknown) {
     ChamberIcon: "ChamberIcon",
     SkeletonRows: "SkeletonRows",
     FloatingActionButton: "FloatingActionButton",
+    SearchBar: ({
+      value,
+      onChangeText,
+      onSubmit,
+      onClear,
+      showClear,
+      testID,
+      submitTestID,
+      clearTestID,
+    }: any) => ({
+      type: "View",
+      props: {
+        children: [
+          {
+            type: "Input",
+            props: {
+              testID,
+              value,
+              onChangeText,
+              onSubmitEditing: onSubmit,
+            },
+          },
+          (value?.length > 0 || showClear) && onClear
+            ? {
+                type: "Pressable",
+                props: {
+                  testID: clearTestID,
+                  accessibilityLabel: "Clear search",
+                  onPress: onClear,
+                },
+              }
+            : null,
+          onSubmit
+            ? {
+                type: "Pressable",
+                props: {
+                  testID: submitTestID,
+                  accessibilityLabel: "Search",
+                  onPress: onSubmit,
+                },
+              }
+            : null,
+        ],
+      },
+    }),
     formatEnumLabel: (s: string) => s,
   };
   const load = (name: string, imports: Record<string, unknown>) => {
@@ -164,7 +209,6 @@ function screen(respond: (path: string) => unknown) {
     "../../components/Content": content,
     "../../components/BoundRegister": boundRegister,
     "../../components/NativeControls": controls,
-    "../../components/StableTextInput": { StableTextInput: "Input" },
     "../../components/theme": theme,
     "../../domain/contracts": contracts,
     "../../domain/cursor-history": cursorHistory,
@@ -241,7 +285,9 @@ function screen(respond: (path: string) => unknown) {
   }
   function button(label: string) {
     return nodes.find(
-      (node) => node.type === "NativeButton" && node.props.label === label,
+      (node) =>
+        (node.type === "NativeButton" && node.props.label === label) ||
+        (node.type === "Pressable" && node.props.accessibilityLabel === label),
     )?.props.onPress as (() => void) | undefined;
   }
   return {

@@ -21,7 +21,7 @@ type Tenant = { slug: string; email: string; password: string; headers: Record<s
 const DAILY = ["Overview", "Hearings", "Documents", "Drafts", "Tasks & deadlines", "Billing"];
 /** Every page a matter had a tab for before this change, by its address. */
 const TAB_PATHS = [
-  "", "/hearings", "/documents", "/drafts", "/tasks", "/billing", "/notices", "/communications",
+  "", "/hearings", "/documents", "/drafts", "/tasks", "/billing", "/notices", "/communications", "/outside-counsel",
   "/recommendations", "/strategy", "/predictive-intelligence", "/litigation-intelligence",
   "/knowledge-graph", "/timeline", "/statutes", "/audit",
 ];
@@ -139,12 +139,12 @@ test("[local-only] a matter shows six tabs and More on one row at 1024 px, and t
     navBox.width - 2,
   );
 
-  // More holds the other eleven pages, grouped by what they are for.
+  // More holds the other twelve pages, grouped by what they are for.
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   const panel = nav.getByTestId("matter-tabs-more-panel");
   await expect(panel.getByRole("group", { name: "Correspondence" }).getByRole("link")).toHaveText([
-    "Notices", "Communications",
+    "Notices", "Communications", "Outside counsel",
   ]);
   await expect(panel.getByRole("group", { name: "Analysis" }).getByRole("link")).toHaveText([
     "AI recommendations", "Strategy plan", "Predictive intelligence", "Intelligence review", "Knowledge graph",
@@ -185,8 +185,8 @@ test("[local-only] every earlier matter tab address still opens its page and mar
   // Reading the links does not wait, so wait for the tabs to be there first.
   await expect(tabs(page).getByRole("link")).toHaveText(DAILY);
   const hrefs = await tabs(page).locator("a[href]").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
-  expect(hrefs).toHaveLength(17);
-  expect(new Set(hrefs).size).toBe(17);
+  expect(hrefs).toHaveLength(18);
+  expect(new Set(hrefs).size).toBe(18);
   for (const suffix of TAB_PATHS) {
     expect(hrefs, suffix || "overview").toContain(`/app/matters/${matterId}${suffix}`);
   }

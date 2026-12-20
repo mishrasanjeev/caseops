@@ -678,6 +678,7 @@ export function AdminGovernanceScreen({
   const [teamOpen, setTeamOpen] = useState(false);
   const [teamName, setTeamName] = useState("");
   const [teamSlug, setTeamSlug] = useState("");
+  const [teamSlugTouched, setTeamSlugTouched] = useState(false);
   const [teamDesc, setTeamDesc] = useState("");
   const [teamBusy, setTeamBusy] = useState(false);
   const [teamError, setTeamError] = useState<string | null>(null);
@@ -820,6 +821,7 @@ export function AdminGovernanceScreen({
       setTeamOpen(false);
       setTeamName("");
       setTeamSlug("");
+      setTeamSlugTouched(false);
       setTeamDesc("");
       toast.show("Team created.", "success");
       teamsRes.reload();
@@ -1733,7 +1735,7 @@ export function AdminGovernanceScreen({
           value={teamName}
           onChangeText={(text) => {
             setTeamName(text);
-            if (!teamSlug) {
+            if (!teamSlugTouched) {
               setTeamSlug(
                 text
                   .toLowerCase()
@@ -1747,7 +1749,10 @@ export function AdminGovernanceScreen({
         <FocusedInput
           label="Slug"
           value={teamSlug}
-          onChangeText={setTeamSlug}
+          onChangeText={(text) => {
+            setTeamSlug(text);
+            setTeamSlugTouched(text.trim().length > 0);
+          }}
           placeholder="e.g. delhi-litigation"
         />
         <FocusedInput

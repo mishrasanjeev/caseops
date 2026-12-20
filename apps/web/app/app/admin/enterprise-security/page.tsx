@@ -28,6 +28,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -146,6 +147,12 @@ export default function EnterpriseSecurityConsolePage() {
     setScimEnabled(p.scim_enabled);
     setKmsKeyUriInput(p.cmek_kms_key_uri ?? "");
     setResidencyRegion(p.data_residency_region || "asia-south1");
+    if (p.dlp_policy?.action === "block" || p.dlp_policy?.action === "redact") {
+      setDlpMode(p.dlp_policy.action);
+    }
+    if (p.siem_config?.format === "cef" || p.siem_config?.format === "json") {
+      setSiemFormat(p.siem_config.format);
+    }
   }, [policyQuery.data]);
 
   const scimUsersQuery = useQuery({
@@ -174,6 +181,15 @@ export default function EnterpriseSecurityConsolePage() {
     queryFn: () => listDpdpJobs(),
   });
 
+  const [confirmOffboardUser, setConfirmOffboardUser] = useState<{
+    id: string;
+    displayName: string;
+  } | null>(null);
+  const [confirmDpdpJob, setConfirmDpdpJob] = useState<{
+    id: string;
+    principal: string;
+  } | null>(null);
+
   const legalBenchSuitesQuery = useQuery({
     queryKey: ["enterprise-security", "legalbench-suites"],
     queryFn: () => listLegalBenchSuites(),
@@ -199,21 +215,21 @@ export default function EnterpriseSecurityConsolePage() {
         cmek_enabled: Boolean(kmsKeyUriInput.trim()),
         cmek_kms_key_uri: kmsKeyUriInput.trim() || null,
         data_residency_region: residencyRegion,
-        dlp_policy: current?.dlp_policy ?? {
-          enabled: true,
+        dlp_policy: {
+          enabled: current?.dlp_policy?.enabled ?? true,
+          detect_indian_pan: current?.dlp_policy?.detect_indian_pan ?? true,
+          detect_aadhaar: current?.dlp_policy?.detect_aadhaar ?? true,
+          detect_gstin: current?.dlp_policy?.detect_gstin ?? true,
+          detect_contact_pii: current?.dlp_policy?.detect_contact_pii ?? true,
+          detect_secrets: current?.dlp_policy?.detect_secrets ?? true,
+          detect_mnpi: current?.dlp_policy?.detect_mnpi ?? true,
+          mnpi_codenames: current?.dlp_policy?.mnpi_codenames ?? [],
           action: dlpMode,
-          detect_indian_pan: true,
-          detect_aadhaar: true,
-          detect_gstin: true,
-          detect_contact_pii: true,
-          detect_secrets: true,
-          detect_mnpi: true,
-          mnpi_codenames: [],
         },
         ip_allowlist_cidrs: current?.ip_allowlist_cidrs ?? [],
-        siem_config: current?.siem_config ?? {
-          enabled: true,
-          sink_provider: "sentinel",
+        siem_config: {
+          enabled: current?.siem_config?.enabled ?? true,
+          sink_provider: current?.siem_config?.sink_provider ?? "sentinel",
           format: siemFormat,
         },
       });
@@ -528,26 +544,57 @@ export default function EnterpriseSecurityConsolePage() {
                       />
                     </div>
                   </div>
-                  <div>
-                    <Label htmlFor="iam-idp-entity">
-                      SAML IdP Entity ID / Issuer
-                    </Label>
-                    <Input
-                      id="iam-idp-entity"
-                      placeholder="https://idp.okta.com/exk123"
-                      value={idpEntityId}
-                      onChange={(e) => setIdpEntityId(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="iam-idp-sso-url">SAML IdP SSO URL</Label>
-                    <Input
-                      id="iam-idp-sso-url"
-                      placeholder="https://corp.okta.com/app/caseops/sso/saml"
-                      value={idpSsoUrl}
-                      onChange={(e) => setIdpSsoUrl(e.target.value)}
-                    />
-                  </div>
+                  {ssoProtocol === "oidc" ? (
+                    <>
+                      <div>
+                        <Label htmlFor="iam-oidc-issuer">
+                          OIDC Issuer URL
+                        </Label>
+                        <Input
+                          id="iam-oidc-issuer"
+                          data-testid="iam-oidc-issuer"
+                          placeholder="https://login.microsoftonline.com/tenant-id/v2.0"
+                          value={oidcIssuerUrl}
+                          onChange={(e) => setOidcIssuerUrl(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="iam-oidc-client-id">
+                          OIDC Client ID
+                        </Label>
+                        <Input
+                          id="iam-oidc-client-id"
+                          data-testid="iam-oidc-client-id"
+                          placeholder="00000000-0000-0000-0000-000000000000"
+                          value={oidcClientId}
+                          onChange={(e) => setOidcClientId(e.target.value)}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <Label htmlFor="iam-idp-entity">
+                          SAML IdP Entity ID / Issuer
+                        </Label>
+                        <Input
+                          id="iam-idp-entity"
+                          placeholder="https://idp.okta.com/exk123"
+                          value={idpEntityId}
+                          onChange={(e) => setIdpEntityId(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="iam-idp-sso-url">SAML IdP SSO URL</Label>
+                        <Input
+                          id="iam-idp-sso-url"
+                          placeholder="https://corp.okta.com/app/caseops/sso/saml"
+                          value={idpSsoUrl}
+                          onChange={(e) => setIdpSsoUrl(e.target.value)}
+                        />
+                      </div>
+                    </>
+                  )}
                   <div>
                     <Label htmlFor="iam-verified-domains">
                       Verified Corporate Domains (comma-separated)
@@ -680,26 +727,29 @@ export default function EnterpriseSecurityConsolePage() {
                   onSubmit={handleProvisionScim}
                 >
                   <Input
+                    aria-label="SCIM user email"
                     placeholder="counsel@asterlegal.in"
                     value={scimNewEmail}
                     onChange={(e) => setScimNewEmail(e.target.value)}
                     data-testid="scim-email-input"
                   />
                   <Input
+                    aria-label="SCIM full name"
                     placeholder="Full Name"
                     value={scimNewName}
                     onChange={(e) => setScimNewName(e.target.value)}
                   />
                   <select
+                    aria-label="SCIM role"
                     className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2 text-sm"
                     value={scimNewRole}
                     onChange={(e) => setScimNewRole(e.target.value)}
                   >
-                    <option value="member">member</option>
-                    <option value="partner">partner</option>
-                    <option value="admin">admin</option>
-                    <option value="paralegal">paralegal</option>
-                    <option value="viewer">viewer</option>
+                    <option value="member">{enumLabel("member")}</option>
+                    <option value="partner">{enumLabel("partner")}</option>
+                    <option value="admin">{enumLabel("admin")}</option>
+                    <option value="paralegal">{enumLabel("paralegal")}</option>
+                    <option value="viewer">{enumLabel("viewer")}</option>
                   </select>
                   <Button
                     type="submit"
@@ -734,7 +784,12 @@ export default function EnterpriseSecurityConsolePage() {
                             type="button"
                             size="sm"
                             variant="ghost"
-                            onClick={() => offboardScimMutation.mutate(u.id)}
+                            onClick={() =>
+                              setConfirmOffboardUser({
+                                id: u.id,
+                                displayName: u.displayName || u.userName,
+                              })
+                            }
                             data-testid={`scim-offboard-${u.id}`}
                           >
                             <UserMinus className="h-3.5 w-3.5" aria-hidden />
@@ -1059,7 +1114,7 @@ export default function EnterpriseSecurityConsolePage() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
               <pre
                 className="max-h-52 overflow-auto rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 font-mono text-xs"
                 data-testid="siem-preview-output"
@@ -1069,6 +1124,17 @@ export default function EnterpriseSecurityConsolePage() {
                     "No audit events yet."
                   : JSON.stringify(siemQuery.data?.json_events ?? [], null, 2)}
               </pre>
+              <div className="flex items-center justify-end border-t border-[var(--color-line)] pt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={savePolicyMutation.isPending}
+                  onClick={() => savePolicyMutation.mutate()}
+                  data-testid="save-security-controls-btn"
+                >
+                  Save encryption, DLP &amp; SIEM policy
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -1202,7 +1268,12 @@ export default function EnterpriseSecurityConsolePage() {
                           type="button"
                           size="sm"
                           variant="secondary"
-                          onClick={() => executeDpdpMutation.mutate(job.id)}
+                          onClick={() =>
+                            setConfirmDpdpJob({
+                              id: job.id,
+                              principal: job.data_principal_identifier,
+                            })
+                          }
                           data-testid={`execute-dpdp-${job.id}`}
                         >
                           <RefreshCw className="h-3.5 w-3.5" aria-hidden />
@@ -1366,6 +1437,50 @@ export default function EnterpriseSecurityConsolePage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <ConfirmDialog
+        open={confirmOffboardUser !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmOffboardUser(null);
+        }}
+        title={
+          confirmOffboardUser
+            ? `Offboard ${confirmOffboardUser.displayName}?`
+            : "Offboard workspace member?"
+        }
+        description="Suspending this SCIM identity revokes active sessions and blocks workspace sign-in immediately."
+        confirmLabel="Offboard member"
+        pendingLabel="Offboarding…"
+        errorFallback="SCIM deactivation failed."
+        testId="confirm-scim-offboard-dialog"
+        onConfirm={async () => {
+          if (!confirmOffboardUser) return;
+          await offboardScimMutation.mutateAsync(confirmOffboardUser.id);
+          setConfirmOffboardUser(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmDpdpJob !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDpdpJob(null);
+        }}
+        title={
+          confirmDpdpJob
+            ? `Execute DPDP job for ${confirmDpdpJob.principal}?`
+            : "Execute DPDP compliance job?"
+        }
+        description="Runs the registered statutory Data Principal workflow after checking active Legal Holds and records a cryptographic SHA-256 receipt."
+        confirmLabel="Execute DPDP job"
+        pendingLabel="Executing…"
+        errorFallback="DPDP job execution failed."
+        testId="confirm-dpdp-execute-dialog"
+        onConfirm={async () => {
+          if (!confirmDpdpJob) return;
+          await executeDpdpMutation.mutateAsync(confirmDpdpJob.id);
+          setConfirmDpdpJob(null);
+        }}
+      />
     </div>
   );
 }

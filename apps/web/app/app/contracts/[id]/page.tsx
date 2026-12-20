@@ -774,7 +774,10 @@ export default function ContractDetailPage() {
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => setRedlineAttachmentId(a.id)}
+                            onClick={() => {
+                              setRedlineAttachmentId(a.id);
+                              setActiveTab("redline");
+                            }}
                             data-testid={`contract-attachment-redline-${a.id}`}
                           >
                             View redline

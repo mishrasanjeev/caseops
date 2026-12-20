@@ -112,4 +112,75 @@ describe("CaseOpsWordTaskpanePage", () => {
     expect(await screen.findByText("Clause 14.3")).toBeInTheDocument();
     expect(screen.getByText(/25-12-2026/)).toBeInTheDocument();
   });
+
+  it("syncs active Word selection via Office.js and replaces only the matched clause range rather than document.body", async () => {
+    const user = userEvent.setup();
+    const rangeInsertOoxml = vi.fn();
+    const bodyInsertOoxml = vi.fn();
+    (window as unknown as { Word?: unknown }).Word = {
+      InsertLocation: { replace: "Replace" },
+      run: async (
+        cb: (ctx: {
+          document: {
+            getSelection: () => { text: string; load: () => void };
+            body: {
+              text: string;
+              load: () => void;
+              insertOoxml: typeof bodyInsertOoxml;
+              search: () => {
+                items: Array<{ insertOoxml: typeof rangeInsertOoxml }>;
+                load: () => void;
+              };
+            };
+          };
+          sync: () => Promise<void>;
+        }) => Promise<void>,
+      ) => {
+        await cb({
+          document: {
+            getSelection: () => ({
+              text: "Vendor shall have unlimited liability for all consequential damages.",
+              load: () => {},
+            }),
+            body: {
+              text: "Full MSA document body.",
+              load: () => {},
+              insertOoxml: bodyInsertOoxml,
+              search: () => ({
+                items: [{ insertOoxml: rangeInsertOoxml }],
+                load: () => {},
+              }),
+            },
+          },
+          sync: async () => {},
+        });
+      },
+    };
+
+    try {
+      render(<CaseOpsWordTaskpanePage />);
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Contract or brief text")).toHaveValue(
+          "Vendor shall have unlimited liability for all consequential damages.",
+        );
+      });
+
+      await user.click(screen.getByTestId("run-word-review-btn"));
+      const insertBtn = await screen.findByTestId(
+        "insert-ooxml-limitation_of_liability",
+      );
+      await user.click(insertBtn);
+
+      await waitFor(() => {
+        expect(rangeInsertOoxml).toHaveBeenCalledWith(
+          "<pkg:package />",
+          "Replace",
+        );
+      });
+      expect(bodyInsertOoxml).not.toHaveBeenCalled();
+    } finally {
+      delete (window as unknown as { Word?: unknown }).Word;
+    }
+  });
 });

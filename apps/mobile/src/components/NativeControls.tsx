@@ -8,6 +8,7 @@ export function NativeButton({
   onPress,
   disabled,
   secondary,
+  fullWidth = true,
   testID,
 }: ButtonProps) {
   return (
@@ -19,6 +20,7 @@ export function NativeButton({
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: target,
+        ...(fullWidth ? { width: "100%" as const } : { alignSelf: "flex-start" as const }),
         padding: 12,
         alignItems: "center",
         justifyContent: "center",

@@ -261,9 +261,9 @@ function DeadlinesCard({
         <CardHeader>
           <CardTitle as="h2">
             <CalendarClock className="mr-2 inline-block h-4 w-4" aria-hidden />
-            Deadlines — next 7 days
+            Deadlines — due &amp; overdue
           </CardTitle>
-          <CardDescription>No statutory deadlines in the next week.</CardDescription>
+          <CardDescription>No statutory deadlines overdue or due in the next week.</CardDescription>
         </CardHeader>
       </Card>
     );
@@ -273,33 +273,53 @@ function DeadlinesCard({
       <CardHeader>
         <CardTitle as="h2">
           <CalendarClock className="mr-2 inline-block h-4 w-4" aria-hidden />
-          Deadlines — next 7 days ({deadlines.length})
+          Deadlines — due &amp; overdue ({deadlines.length})
         </CardTitle>
       </CardHeader>
       <CardContent>
         <ul className="flex flex-col gap-2 text-sm">
-          {deadlines.map((d) => (
-            <li
-              key={d.id}
-              className="flex flex-col gap-0.5 rounded-md border border-[var(--color-line)] px-3 py-2"
-              data-testid={`today-deadline-${d.id}`}
-            >
-              <div className="flex items-baseline justify-between gap-2">
-                <Link
-                  href={`/app/matters/${d.matter.id}/tasks?deadline=${encodeURIComponent(d.id)}`}
-                  className="font-medium text-[var(--color-ink)] hover:underline"
-                >
-                  {d.matter.matter_code} — {d.title}
-                </Link>
-                <span className="tabular text-xs text-[var(--color-mute)]">
-                  {d.days_until <= 0 ? "today" : `in ${d.days_until}d`}
-                </span>
-              </div>
-              <p className="text-xs text-[var(--color-mute)]">
-                {formatDate(d.due_on)} · {d.matter.title}
-              </p>
-            </li>
-          ))}
+          {deadlines.map((d) => {
+            const isOverdue = d.days_until < 0;
+            const timingLabel = isOverdue
+              ? `${Math.abs(d.days_until)}d overdue`
+              : d.days_until === 0
+                ? "Due today"
+                : `in ${d.days_until}d`;
+            return (
+              <li
+                key={d.id}
+                className={
+                  isOverdue
+                    ? "flex flex-col gap-0.5 rounded-md border border-[var(--color-danger-500)]/40 bg-[var(--color-danger-500)]/5 px-3 py-2"
+                    : "flex flex-col gap-0.5 rounded-md border border-[var(--color-line)] px-3 py-2"
+                }
+                data-testid={`today-deadline-${d.id}`}
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <Link
+                    href={`/app/matters/${d.matter.id}/tasks?deadline=${encodeURIComponent(d.id)}`}
+                    className="font-medium text-[var(--color-ink)] hover:underline"
+                  >
+                    {d.matter.matter_code} — {d.title}
+                  </Link>
+                  <span
+                    className={
+                      isOverdue
+                        ? "tabular text-xs font-semibold text-[var(--color-danger-600)]"
+                        : d.days_until === 0
+                          ? "tabular text-xs font-semibold text-[var(--color-warning-600)]"
+                          : "tabular text-xs text-[var(--color-mute)]"
+                    }
+                  >
+                    {timingLabel}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--color-mute)]">
+                  {formatDate(d.due_on)} · {d.matter.title}
+                </p>
+              </li>
+            );
+          })}
         </ul>
         <TruncationNote truncated={truncated} limit={limit} />
       </CardContent>

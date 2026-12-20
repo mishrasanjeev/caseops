@@ -7,10 +7,10 @@ import {
   FilterChipRow,
   FloatingActionButton,
   RegisterHeader,
+  SearchBar,
   StatusMarker,
 } from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
-import { StableTextInput } from "../../components/StableTextInput";
 import { displayDay } from "../../domain/contracts";
 import type { MatterRef } from "../../domain/contracts";
 import {
@@ -190,45 +190,23 @@ export function MattersScreen({
           ]}
         />
 
-        <View style={{ gap: 8 }}>
-          <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-            <View style={{ flex: 1 }}>
-              <StableTextInput
-                testID="matter-search"
-                accessibilityLabel="Search matters"
-                value={input}
-                onChangeText={setInput}
-                maxLength={200}
-                placeholder="Matter, case, filing or CNR"
-                placeholderTextColor={colors.muted}
-                returnKeyType="search"
-                // Identifiers are codes: shift and correction would rewrite them.
-                autoCapitalize="none"
-                autoCorrect={false}
-                spellCheck={false}
-                onSubmitEditing={search}
-                style={styles.field}
-              />
-            </View>
-            <NativeButton
-              label="Search"
-              testID="matter-search-submit"
-              onPress={search}
-              secondary
-            />
-          </View>
-          {query ? (
-            <NativeButton
-              label="Clear search"
-              testID="matter-search-clear"
-              onPress={() => {
-                setInput("");
-                move({ query: "", history: [null], firstPage: 1 }, true);
-              }}
-              secondary
-            />
-          ) : null}
-        </View>
+        <SearchBar
+          testID="matter-search"
+          submitTestID="matter-search-submit"
+          clearTestID="matter-search-clear"
+          accessibilityLabel="Search matters"
+          value={input}
+          onChangeText={setInput}
+          onSubmit={search}
+          showClear={Boolean(query)}
+          onClear={() => {
+            setInput("");
+            move({ query: "", history: [null], firstPage: 1 }, true);
+          }}
+          maxLength={200}
+          spellCheck={false}
+          placeholder="Matter, case, filing or CNR"
+        />
 
         <ResourceView resource={page.resource} reload={() => move({})}>
           {(value) => (
