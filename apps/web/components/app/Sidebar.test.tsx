@@ -357,8 +357,13 @@ describe("SidebarBody primary links and collapsible groups", () => {
     const list = document.getElementById(listId!);
     expect(list).not.toBeNull();
 
-    const headings = [...list!.querySelectorAll('li[role="presentation"]')].map((node) =>
-      node.textContent?.trim(),
+    const directChildren = [...list!.children];
+    expect(directChildren.every((node) => node.tagName === "LI" && !node.hasAttribute("role"))).toBe(
+      true,
+    );
+
+    const headings = [...list!.querySelectorAll('[data-testid^="sidebar-more-cluster-"]')].map(
+      (node) => node.textContent?.trim(),
     );
     expect(headings).toEqual([
       "AI & workflows",

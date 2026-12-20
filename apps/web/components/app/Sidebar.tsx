@@ -342,18 +342,19 @@ export function SidebarBody({
                 {group.key === "more"
                   ? partitionMoreItems(group.items).map((cluster, clusterIndex) => (
                       <Fragment key={cluster.id}>
-                        <li
-                          role="presentation"
-                          data-testid={`sidebar-more-cluster-${cluster.id}`}
-                          className={cn(
-                            "px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-[var(--color-side-mute)]",
-                            clusterIndex > 0 ? "pt-2.5" : "pt-1",
-                          )}
-                        >
-                          {cluster.label}
-                        </li>
-                        {cluster.items.map((item) => (
+                        {cluster.items.map((item, itemIndex) => (
                           <li key={item.href}>
+                            {itemIndex === 0 ? (
+                              <div
+                                data-testid={`sidebar-more-cluster-${cluster.id}`}
+                                className={cn(
+                                  "px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-[var(--color-side-mute)]",
+                                  clusterIndex > 0 ? "pt-2.5" : "pt-1",
+                                )}
+                              >
+                                {cluster.label}
+                              </div>
+                            ) : null}
                             <NavLink
                               item={item}
                               active={item.href === activeHref}

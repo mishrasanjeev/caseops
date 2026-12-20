@@ -23,7 +23,20 @@ describe("AdminSectionLayout", () => {
     pathname.current = "/app/admin";
   });
 
-  it("renders a compact nav (never a section) with all 11 admin links and no SSO / SCIM text", () => {
+  it("omits admin-subnav on the /app/admin overview root so hub cards are not duplicated", () => {
+    pathname.current = "/app/admin";
+    render(
+      <AdminSectionLayout>
+        <section data-testid="admin-people">People</section>
+      </AdminSectionLayout>,
+    );
+
+    expect(screen.queryByTestId("admin-subnav")).toBeNull();
+    expect(screen.getByTestId("admin-people")).toBeInTheDocument();
+  });
+
+  it("renders a compact nav (never a section) with all 11 admin links on sub-pages and no SSO / SCIM text", () => {
+    pathname.current = "/app/admin/employees";
     const { container } = render(
       <AdminSectionLayout>
         <section data-testid="admin-people">People</section>
@@ -52,7 +65,7 @@ describe("AdminSectionLayout", () => {
       ["Storage", "/app/admin/storage"],
       ["Readiness", "/app/admin/readiness"],
     ]);
-    expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute(
+    expect(within(nav).getByRole("link", { name: "Employees" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -70,6 +83,7 @@ describe("AdminSectionLayout", () => {
   });
 
   it("omits admin-subnav when the user holds no admin capabilities", () => {
+    pathname.current = "/app/admin/employees";
     capabilityMock.mockReturnValue(false);
     render(
       <AdminSectionLayout>

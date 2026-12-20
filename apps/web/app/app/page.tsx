@@ -400,8 +400,8 @@ const FIRST_STEPS_BY_COMPANY_TYPE: Record<CompanySummary["company_type"], FirstS
       "Three steps set up your in-house matter register. Compliance deadlines, contract reviews and outside-counsel tracking flow from there.",
     steps: [
       {
-        title: "Open your first contract or legal matter",
-        detail: "Record the matter title, code, practice area and business unit. Stakeholders and outside counsel can be added anytime.",
+        title: "Create your first matter",
+        detail: "Record the contract or legal matter title, code, practice area and business unit. Stakeholders and outside counsel can be added anytime.",
       },
       {
         title: "Track compliance & notice deadlines",
@@ -419,8 +419,8 @@ const FIRST_STEPS_BY_COMPANY_TYPE: Record<CompanySummary["company_type"], FirstS
       "Three steps put your active brief on your daily diary. Hearings, drafting and matter billing organize around it.",
     steps: [
       {
-        title: "Create your first brief",
-        detail: "Enter the case title, matter code, practice area and court. Client details and billing terms can follow later.",
+        title: "Create your first matter",
+        detail: "Enter the brief title, matter code, practice area and court. Client details and billing terms can follow later.",
       },
       {
         title: "Add your next hearing date",

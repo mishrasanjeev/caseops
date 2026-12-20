@@ -64,7 +64,7 @@ export default function AdminSectionLayout({ children }: { children: ReactNode }
 
   const visibleSections = ADMIN_SECTIONS.filter((section) => allowed[section.capability]);
 
-  if (visibleSections.length === 0) {
+  if (visibleSections.length === 0 || pathname === "/app/admin") {
     return <>{children}</>;
   }
 

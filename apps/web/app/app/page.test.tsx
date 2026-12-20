@@ -361,7 +361,7 @@ describe("DashboardPage", () => {
       screen.getByRole("heading", { level: 2, name: "Start with your legal register" }),
     ).toBeInTheDocument();
     expect([...steps.querySelectorAll("ol > li p:first-of-type")].map((node) => node.textContent)).toEqual([
-      "Open your first contract or legal matter",
+      "Create your first matter",
       "Track compliance & notice deadlines",
       "Upload governing agreements",
     ]);
@@ -383,7 +383,7 @@ describe("DashboardPage", () => {
       screen.getByRole("heading", { level: 2, name: "Start your chamber register" }),
     ).toBeInTheDocument();
     expect([...steps.querySelectorAll("ol > li p:first-of-type")].map((node) => node.textContent)).toEqual([
-      "Create your first brief",
+      "Create your first matter",
       "Add your next hearing date",
       "Upload key pleadings or orders",
     ]);
