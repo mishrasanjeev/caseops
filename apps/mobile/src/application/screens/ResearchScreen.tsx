@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import {
+  FlatList,
   Linking,
   RefreshControl,
   ScrollView,
@@ -113,6 +114,20 @@ function CitedTextLine({
   );
 }
 
+function useDebouncedValue<T>(value: T, delayMs = 250): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    if (Object.is(value, debounced)) return undefined;
+    if (typeof value === "string" && value === "") {
+      setDebounced(value);
+      return undefined;
+    }
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, debounced, delayMs]);
+  return debounced;
+}
+
 export function ResearchScreen({
   repo,
   capabilities,
@@ -129,8 +144,13 @@ export function ResearchScreen({
   const canUseAiAnswers = Boolean(capabilities?.includes("ai:generate"));
   const [tab, setTab] = useState<ResearchTab>(initialTab);
 
-  // --- Authority reader sub-view ---
-  const [authorityId, setAuthorityId] = useState<string | null>(initialAuthorityId ?? null);
+  // --- Authority reader sub-view (stack-based for citation trail navigation) ---
+  const [authorityStack, setAuthorityStack] = useState<string[]>(() =>
+    initialAuthorityId ? [initialAuthorityId] : [],
+  );
+  const authorityId =
+    authorityStack.length > 0 ? authorityStack[authorityStack.length - 1] : null;
+  const authorityReqRef = useRef(0);
   const [authorityDoc, setAuthorityDoc] = useState<AuthorityDocumentView | null>(null);
   const [authorityTreat, setAuthorityTreat] = useState<AuthorityTreatmentSummary | null>(null);
   const [loadingAuthority, setLoadingAuthority] = useState(false);
@@ -139,7 +159,9 @@ export function ResearchScreen({
 
   // --- Corpus search ---
   const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 250);
   const [submittedQuery, setSubmittedQuery] = useState("");
+  const lastSearchKeyRef = useRef<string | null>(null);
   const [searchMode, setSearchMode] = useState<SearchMode>("keyword");
   const [forumFilter, setForumFilter] = useState<string>("all");
   const [docTypeFilter, setDocTypeFilter] = useState<string>("all");
@@ -164,6 +186,7 @@ export function ResearchScreen({
 
   // --- Bare Acts / Statutes ---
   const [statuteFilter, setStatuteFilter] = useState("");
+  const debouncedStatuteFilter = useDebouncedValue(statuteFilter, 250);
   const [selectedStatute, setSelectedStatute] = useState<{
     id: string;
     short_name: string;
@@ -171,6 +194,7 @@ export function ResearchScreen({
     sections: StatuteSectionSummary[];
   } | null>(null);
   const [sectionFilter, setSectionFilter] = useState("");
+  const debouncedSectionFilter = useDebouncedValue(sectionFilter, 250);
   const [sectionLimit, setSectionLimit] = useState(60);
   const [sectionDetail, setSectionDetail] = useState<StatuteSectionDetail | null>(null);
   const [loadingStatute, setLoadingStatute] = useState(false);
@@ -193,73 +217,92 @@ export function ResearchScreen({
     tab === "courts",
   );
 
-  // Unified top-bar & hardware back handling through nested sub-views
+  const openAuthority = useCallback((id: string) => {
+    setAuthorityStack((prev) => {
+      if (prev.length > 0 && prev[prev.length - 1] === id) return prev;
+      return [...prev, id];
+    });
+  }, []);
+
+  const popAuthority = useCallback(() => {
+    setAuthorityStack((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
+  }, []);
+
+  // Unified top-bar & hardware back handling through nested sub-views & authorityStack
   useEffect(() => {
-    if (!backHandler) return;
-    if (authorityId && !initialAuthorityId) {
-      backHandler.current = () => {
-        setAuthorityId(null);
-        setAuthorityDoc(null);
-        setAuthorityTreat(null);
+    if (!backHandler) return undefined;
+    if (
+      authorityStack.length > 1 ||
+      (authorityStack.length === 1 && !initialAuthorityId)
+    ) {
+      const handleBack = () => {
+        popAuthority();
         return true;
       };
+      backHandler.current = handleBack;
       return () => {
-        backHandler.current = null;
+        if (backHandler.current === handleBack) backHandler.current = null;
       };
     }
     if (sectionDetail) {
-      backHandler.current = () => {
+      const handleBack = () => {
         setSectionDetail(null);
         return true;
       };
+      backHandler.current = handleBack;
       return () => {
-        backHandler.current = null;
+        if (backHandler.current === handleBack) backHandler.current = null;
       };
     }
     if (selectedStatute) {
-      backHandler.current = () => {
+      const handleBack = () => {
         setSelectedStatute(null);
         setSectionFilter("");
         setSectionLimit(60);
         return true;
       };
+      backHandler.current = handleBack;
       return () => {
-        backHandler.current = null;
+        if (backHandler.current === handleBack) backHandler.current = null;
       };
     }
     if (courtProfile) {
-      backHandler.current = () => {
+      const handleBack = () => {
         setCourtProfile(null);
         setJudgeLimit(30);
         return true;
       };
+      backHandler.current = handleBack;
       return () => {
-        backHandler.current = null;
+        if (backHandler.current === handleBack) backHandler.current = null;
       };
     }
     if (activeAnswer) {
-      backHandler.current = () => {
+      const handleBack = () => {
         setActiveAnswer(null);
         return true;
       };
+      backHandler.current = handleBack;
       return () => {
-        backHandler.current = null;
+        if (backHandler.current === handleBack) backHandler.current = null;
       };
     }
     backHandler.current = null;
+    return undefined;
   }, [
     backHandler,
-    authorityId,
+    authorityStack.length,
     initialAuthorityId,
+    popAuthority,
     sectionDetail,
     selectedStatute,
     courtProfile,
     activeAnswer,
   ]);
 
-  const openAuthority = useCallback(
+  const loadAuthority = useCallback(
     async (id: string) => {
-      setAuthorityId(id);
+      const seq = ++authorityReqRef.current;
       setPageLimit(20);
       setLoadingAuthority(true);
       setAuthorityError(null);
@@ -270,22 +313,41 @@ export function ResearchScreen({
           repo.authorityDocument(id),
           repo.authorityTreatments(id).catch(() => null),
         ]);
+        if (authorityReqRef.current !== seq) return;
         setAuthorityDoc(doc);
         setAuthorityTreat(treat);
       } catch (err) {
+        if (authorityReqRef.current !== seq) return;
         setAuthorityError(readFailure(err).message);
       } finally {
-        setLoadingAuthority(false);
+        if (authorityReqRef.current === seq) {
+          setLoadingAuthority(false);
+        }
       }
     },
     [repo],
   );
 
   useEffect(() => {
-    if (initialAuthorityId) {
-      void openAuthority(initialAuthorityId);
+    if (!initialAuthorityId) return;
+    setAuthorityStack((prev) =>
+      prev.length === 1 && prev[0] === initialAuthorityId
+        ? prev
+        : [initialAuthorityId],
+    );
+  }, [initialAuthorityId]);
+
+  useEffect(() => {
+    if (authorityId) {
+      void loadAuthority(authorityId);
+    } else {
+      authorityReqRef.current += 1;
+      setAuthorityDoc(null);
+      setAuthorityTreat(null);
+      setAuthorityError(null);
+      setLoadingAuthority(false);
     }
-  }, [initialAuthorityId, openAuthority]);
+  }, [authorityId, loadAuthority]);
 
   // Poll queued/running research answer safely
   useEffect(() => {
@@ -343,16 +405,30 @@ export function ResearchScreen({
     [repo],
   );
 
+  // Live 250ms debounced query updates for corpus search
+  useEffect(() => {
+    const trimmed = debouncedSearchQuery.trim();
+    if (tab !== "search") return;
+    if (trimmed.length >= 2 && trimmed !== submittedQuery) {
+      setSubmittedQuery(trimmed);
+    }
+  }, [debouncedSearchQuery, tab, submittedQuery]);
+
   const runSearch = () => {
     const q = searchQuery.trim();
     if (!q) return;
+    const key = `${q}|${searchMode}|${forumFilter}|${docTypeFilter}|${languageFilter}`;
+    lastSearchKeyRef.current = key;
     setSubmittedQuery(q);
     void executeSearch(q, searchMode, forumFilter, docTypeFilter, languageFilter, 0, false);
   };
 
-  // Auto-rerun when mode or filter chips change while a query is active
+  // Auto-rerun when submitted query, mode, or filter chips change while a query is active
   useEffect(() => {
     if (!submittedQuery) return;
+    const key = `${submittedQuery}|${searchMode}|${forumFilter}|${docTypeFilter}|${languageFilter}`;
+    if (lastSearchKeyRef.current === key) return;
+    lastSearchKeyRef.current = key;
     void executeSearch(
       submittedQuery,
       searchMode,
@@ -392,7 +468,35 @@ export function ResearchScreen({
       : null;
 
     return (
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView testID="research-authority-detail" contentContainerStyle={styles.content}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <ActionChip
+            testID="research-authority-back"
+            label={
+              authorityStack.length > 1
+                ? "Back to previous authority"
+                : "Back to results"
+            }
+            icon="arrow-back-outline"
+            variant="outline"
+            onPress={popAuthority}
+          />
+          {authorityStack.length > 1 ? (
+            <StatusMarker
+              testID="research-authority-depth"
+              status="info"
+              label={`Authority ${authorityStack.length}`}
+            />
+          ) : null}
+        </View>
         {loadingAuthority ? (
           <SkeletonRows count={4} />
         ) : authorityError ? (
@@ -400,7 +504,7 @@ export function ResearchScreen({
             tone="danger"
             message={authorityError}
             actionLabel="Retry"
-            onAction={() => void openAuthority(authorityId)}
+            onAction={() => void loadAuthority(authorityId)}
           />
         ) : authorityDoc ? (
           <>
@@ -461,11 +565,16 @@ export function ResearchScreen({
                         {bucket.samples.slice(0, 5).map((sample, idx) => (
                           <SurfaceCard
                             key={`${sample.citing_authority_document_id}-${idx}`}
+                            testID={
+                              sample.citing_authority_document_id
+                                ? `citing-authority-${sample.citing_authority_document_id}`
+                                : undefined
+                            }
                             padding={11}
                             accentColor={CITATION_SIGNAL_META[sample.signal_color].dot}
                             onPress={
                               sample.citing_authority_document_id
-                                ? () => void openAuthority(sample.citing_authority_document_id)
+                                ? () => openAuthority(sample.citing_authority_document_id)
                                 : undefined
                             }
                           >
@@ -736,7 +845,7 @@ export function ResearchScreen({
   // --- Sub-view: Selected Statute Sections List ---
   if (selectedStatute) {
     const filteredSections = selectedStatute.sections.filter((s) => {
-      const q = sectionFilter.trim().toLowerCase();
+      const q = debouncedSectionFilter.trim().toLowerCase();
       if (!q) return true;
       return (
         s.section_number.toLowerCase().includes(q) ||
@@ -1162,6 +1271,197 @@ export function ResearchScreen({
     );
   }
 
+  const researchHeaderAndTabs = (
+    <View style={{ gap: 14 }}>
+      <RegisterHeader
+        testID="screen-research"
+        eyebrow="Legal Reference"
+        title="Legal Research"
+        subtitle="CaseOps legal corpus, 9-signal citator, grounded AI memos, bare acts, and Indian courts."
+      />
+
+      <HorizontalTabStrip
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: "search", label: "Corpus Search", testID: "research-tab-search" },
+          { value: "answers", label: "AI Answers", testID: "research-tab-answers" },
+          { value: "statutes", label: "Bare Acts", testID: "research-tab-statutes" },
+          { value: "courts", label: "Courts", testID: "research-tab-courts" },
+        ]}
+      />
+    </View>
+  );
+
+  if (tab === "search") {
+    const searchHeader = (
+      <View style={{ gap: 12 }}>
+        {researchHeaderAndTabs}
+        <SearchBar
+          testID="research-search-input"
+          submitTestID="research-search-submit"
+          clearTestID="research-search-clear"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          onSubmit={runSearch}
+          onClear={() => {
+            setSearchQuery("");
+            setSubmittedQuery("");
+            lastSearchKeyRef.current = null;
+            setSearchResults(null);
+            setSearchError(null);
+          }}
+          placeholder="Search case law, propositions, citations, parties, judges, or sections..."
+        />
+        <FilterChipRow<SearchMode>
+          value={searchMode}
+          onChange={setSearchMode}
+          options={[
+            { value: "keyword", label: "Keyword" },
+            { value: "contextual", label: "Contextual" },
+            { value: "exact_citation", label: "Citation" },
+            { value: "act_section", label: "Act / Section" },
+            { value: "party", label: "Party" },
+            { value: "court", label: "Court" },
+            { value: "judge", label: "Judge" },
+          ]}
+        />
+        <FilterChipRow
+          value={forumFilter}
+          onChange={setForumFilter}
+          options={[
+            { value: "all", label: "All courts" },
+            { value: "supreme_court", label: "Supreme Court" },
+            { value: "high_court", label: "High Courts" },
+            { value: "tribunal", label: "Tribunals" },
+            { value: "lower_court", label: "District" },
+          ]}
+        />
+        <FilterChipRow
+          value={docTypeFilter}
+          onChange={setDocTypeFilter}
+          options={[
+            { value: "all", label: "All types" },
+            { value: "judgment", label: "Judgments" },
+            { value: "order", label: "Orders" },
+          ]}
+        />
+        <FilterChipRow
+          value={languageFilter}
+          onChange={setLanguageFilter}
+          options={CORPUS_LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
+        />
+        {searchError ? (
+          <InlineBanner
+            tone="danger"
+            message={searchError}
+            actionLabel="Retry"
+            onAction={() => {
+              lastSearchKeyRef.current = null;
+              runSearch();
+            }}
+          />
+        ) : null}
+        {searchNotice ? <InlineBanner tone="info" message={searchNotice} /> : null}
+        {searching ? (
+          <SkeletonRows count={4} />
+        ) : searchResults && searchResults.length > 0 ? (
+          <SectionRule
+            title="Authorities"
+            count={`${searchResults.length} of ${searchTotal}`}
+            icon="library-outline"
+          />
+        ) : null}
+      </View>
+    );
+
+    return (
+      <FlatList<AuthoritySearchResult>
+        testID="research-results-list"
+        data={!searching && searchResults ? searchResults : []}
+        keyExtractor={(res) => res.authority_document_id}
+        initialNumToRender={12}
+        windowSize={7}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={searchHeader}
+        ListEmptyComponent={
+          searching ? undefined : searchResults === null ? (
+            <Empty
+              icon="library-outline"
+              title="Search verified judgments"
+              message="Enter a legal proposition, party name, neutral citation, judge, or statutory provision to search CaseOps's indexed Indian court corpus."
+            />
+          ) : (
+            <Empty
+              icon="search-outline"
+              title="No matching authorities"
+              message="Try broader terms, switch to Contextual mode, or broaden the court/language filter."
+            />
+          )
+        }
+        ListFooterComponent={
+          !searching && searchResults && searchResults.length < searchTotal ? (
+            <ActionChip
+              label={loadingMoreSearch ? "Loading..." : "Load more authorities"}
+              variant="outline"
+              fullWidth
+              disabled={loadingMoreSearch}
+              onPress={() =>
+                void executeSearch(
+                  submittedQuery,
+                  searchMode,
+                  forumFilter,
+                  docTypeFilter,
+                  languageFilter,
+                  searchResults.length,
+                  true,
+                )
+              }
+            />
+          ) : undefined
+        }
+        renderItem={({ item: res }) => {
+          const spec = CITATION_SIGNAL_META[res.signal_color] ?? CITATION_SIGNAL_META.grey;
+          return (
+            <SurfaceCard
+              testID={`authority-result-${res.authority_document_id}`}
+              accentColor={spec.dot}
+              onPress={() => openAuthority(res.authority_document_id)}
+            >
+              <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                <Text style={[styles.sectionLabel, { color: colors.accent, flex: 1 }]}>
+                  {res.court_name}
+                </Text>
+                <CitationSignalBadge
+                  color={res.signal_color}
+                  label={res.signal_label}
+                />
+              </View>
+              <Text style={{ color: colors.ink, fontFamily: fonts.serifSemiBold, fontSize: 16.5, lineHeight: 22 }}>
+                {res.title}
+              </Text>
+              <Text style={styles.mono}>
+                {[
+                  res.neutral_citation,
+                  res.case_reference,
+                  res.decision_date ? formatShortDate(res.decision_date) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+              {res.snippet || res.summary ? (
+                <Text numberOfLines={3} style={styles.muted}>
+                  {res.snippet || res.summary}
+                </Text>
+              ) : null}
+            </SurfaceCard>
+          );
+        }}
+      />
+    );
+  }
+
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -1182,167 +1482,9 @@ export function ResearchScreen({
       }
       contentContainerStyle={styles.content}
     >
-      <RegisterHeader
-        testID="screen-research"
-        eyebrow="Legal Reference"
-        title="Legal Research"
-        subtitle="CaseOps legal corpus, 9-signal citator, grounded AI memos, bare acts, and Indian courts."
-      />
+      {researchHeaderAndTabs}
 
-      <HorizontalTabStrip
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { value: "search", label: "Corpus Search", testID: "research-tab-search" },
-          { value: "answers", label: "AI Answers", testID: "research-tab-answers" },
-          { value: "statutes", label: "Bare Acts", testID: "research-tab-statutes" },
-          { value: "courts", label: "Courts", testID: "research-tab-courts" },
-        ]}
-      />
-
-      {tab === "search" ? (
-        <View style={{ gap: 12 }}>
-          <SearchBar
-            testID="research-search-input"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            onSubmit={runSearch}
-            onClear={() => {
-              setSearchQuery("");
-              setSubmittedQuery("");
-              setSearchResults(null);
-              setSearchError(null);
-            }}
-            placeholder="Search case law, propositions, citations, parties, judges, or sections..."
-          />
-          <FilterChipRow<SearchMode>
-            value={searchMode}
-            onChange={setSearchMode}
-            options={[
-              { value: "keyword", label: "Keyword" },
-              { value: "contextual", label: "Contextual" },
-              { value: "exact_citation", label: "Citation" },
-              { value: "act_section", label: "Act / Section" },
-              { value: "party", label: "Party" },
-              { value: "court", label: "Court" },
-              { value: "judge", label: "Judge" },
-            ]}
-          />
-          <FilterChipRow
-            value={forumFilter}
-            onChange={setForumFilter}
-            options={[
-              { value: "all", label: "All courts" },
-              { value: "supreme_court", label: "Supreme Court" },
-              { value: "high_court", label: "High Courts" },
-              { value: "tribunal", label: "Tribunals" },
-              { value: "lower_court", label: "District" },
-            ]}
-          />
-          <FilterChipRow
-            value={docTypeFilter}
-            onChange={setDocTypeFilter}
-            options={[
-              { value: "all", label: "All types" },
-              { value: "judgment", label: "Judgments" },
-              { value: "order", label: "Orders" },
-            ]}
-          />
-          <FilterChipRow
-            value={languageFilter}
-            onChange={setLanguageFilter}
-            options={CORPUS_LANGUAGES.map((l) => ({ value: l.value, label: l.label }))}
-          />
-          {searchError ? (
-            <InlineBanner
-              tone="danger"
-              message={searchError}
-              actionLabel="Retry"
-              onAction={runSearch}
-            />
-          ) : null}
-          {searchNotice ? <InlineBanner tone="info" message={searchNotice} /> : null}
-          {searching ? (
-            <SkeletonRows count={4} />
-          ) : searchResults === null ? (
-            <Empty
-              icon="library-outline"
-              title="Search verified judgments"
-              message="Enter a legal proposition, party name, neutral citation, judge, or statutory provision to search CaseOps's indexed Indian court corpus."
-            />
-          ) : searchResults.length === 0 ? (
-            <Empty
-              icon="search-outline"
-              title="No matching authorities"
-              message="Try broader terms, switch to Contextual mode, or broaden the court/language filter."
-            />
-          ) : (
-            <View style={{ gap: 10 }}>
-              <SectionRule
-                title="Authorities"
-                count={`${searchResults.length} of ${searchTotal}`}
-                icon="library-outline"
-              />
-              {searchResults.map((res) => {
-                const spec = CITATION_SIGNAL_META[res.signal_color] ?? CITATION_SIGNAL_META.grey;
-                return (
-                  <SurfaceCard
-                    key={res.authority_document_id}
-                    accentColor={spec.dot}
-                    onPress={() => void openAuthority(res.authority_document_id)}
-                  >
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                      <Text style={[styles.sectionLabel, { color: colors.accent, flex: 1 }]}>
-                        {res.court_name}
-                      </Text>
-                      <CitationSignalBadge
-                        color={res.signal_color}
-                        label={res.signal_label}
-                      />
-                    </View>
-                    <Text style={{ color: colors.ink, fontFamily: fonts.serifSemiBold, fontSize: 16.5, lineHeight: 22 }}>
-                      {res.title}
-                    </Text>
-                    <Text style={styles.mono}>
-                      {[
-                        res.neutral_citation,
-                        res.case_reference,
-                        res.decision_date ? formatShortDate(res.decision_date) : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Text>
-                    {res.snippet || res.summary ? (
-                      <Text numberOfLines={3} style={styles.muted}>
-                        {res.snippet || res.summary}
-                      </Text>
-                    ) : null}
-                  </SurfaceCard>
-                );
-              })}
-              {searchResults.length < searchTotal ? (
-                <ActionChip
-                  label={loadingMoreSearch ? "Loading..." : "Load more authorities"}
-                  variant="outline"
-                  fullWidth
-                  disabled={loadingMoreSearch}
-                  onPress={() =>
-                    void executeSearch(
-                      submittedQuery,
-                      searchMode,
-                      forumFilter,
-                      docTypeFilter,
-                      languageFilter,
-                      searchResults.length,
-                      true,
-                    )
-                  }
-                />
-              ) : null}
-            </View>
-          )}
-        </View>
-      ) : tab === "answers" ? (
+      {tab === "answers" ? (
         <View style={{ gap: 12 }}>
           {canUseAiAnswers ? (
             <SurfaceCard accentColor={colors.brand}>
@@ -1436,7 +1578,7 @@ export function ResearchScreen({
             />
           ) : (
             (() => {
-              const q = statuteFilter.trim().toLowerCase();
+              const q = debouncedStatuteFilter.trim().toLowerCase();
               const list = statutes.resource.data.statutes.filter(
                 (s) =>
                   !q ||

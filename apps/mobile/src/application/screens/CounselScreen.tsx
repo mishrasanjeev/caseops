@@ -96,16 +96,20 @@ export function CounselScreen({
   return (
     <ScrollView testID="screen-counsel" contentContainerStyle={styles.content}>
       <View style={{ gap: 4 }}>
-        <Text style={styles.sectionLabel}>MATTER FINANCE &amp; COUNSEL</Text>
-        <Text accessibilityRole="header" style={styles.title}>
+        <Text style={styles.sectionLabel}>OUTSIDE COUNSEL &amp; FINANCE</Text>
+        <Text accessibilityRole="header" style={styles.registerTitle}>
           Counsel &amp; spend
+        </Text>
+        <Text style={styles.muted}>
+          Review assigned external counsel, logged fee records, and per-page
+          currency totals.
         </Text>
       </View>
       <View style={styles.surfaceInset}>
         <Text testID="counsel-read-only" style={styles.muted}>
           Read-only Matter context. Totals cover the two selected pages.
         </Text>
-        <Text style={styles.muted}>
+        <Text style={styles.label}>
           INR amounts retain rupees and paise. Other currencies show their
           recorded minor units.
         </Text>
@@ -117,6 +121,7 @@ export function CounselScreen({
         {(page) => (
           <>
             <View style={styles.card}>
+              <Text style={styles.sectionLabel}>MATTER CONTEXT</Text>
               <View style={[styles.row, { justifyContent: "space-between" }]}>
                 <Text testID="counsel-matter-code" style={styles.mono}>
                   {page.matter_code}
@@ -195,48 +200,50 @@ export function CounselScreen({
                 />
                 {view === "Assignments" ? (
                   <>
-                    <Text testID="counsel-assignment-page" style={styles.label}>
-                      Assignments page {assignments.length}
-                    </Text>
-                    <NativeButton
-                      testID="counsel-assignment-next"
-                      label="Next assignments page"
-                      secondary
-                      disabled={
-                        page.assignment_next_after === null ||
-                        assignments.length >= COUNSEL_PAGE_HISTORY
-                      }
-                      onPress={() => {
-                        let next: (string | null)[];
-                        try {
-                          next = advanceCounselPage(
-                            assignments,
-                            page.assignment_next_after,
-                          );
-                        } catch {
-                          lease.navigate(frame, () => setAssignments([null]));
-                          return;
-                        }
-                        lease.navigate(frame, () => setAssignments(next));
-                      }}
-                    />
-                    {assignments.length > 1 ? (
-                      <NativeButton
-                        testID="counsel-assignment-first"
-                        label="First assignments page"
-                        secondary
-                        onPress={() =>
-                          lease.navigate(frame, () => setAssignments([null]))
-                        }
-                      />
-                    ) : null}
-                    {assignments.length >= COUNSEL_PAGE_HISTORY &&
-                    page.assignment_next_after !== null ? (
-                      <Text style={styles.muted}>
-                        Return to the first assignments page to continue
-                        browsing.
+                    <View style={styles.surfaceInset}>
+                      <Text testID="counsel-assignment-page" style={styles.sectionLabel}>
+                        Assignments page {assignments.length}
                       </Text>
-                    ) : null}
+                      <NativeButton
+                        testID="counsel-assignment-next"
+                        label="Next assignments page"
+                        secondary
+                        disabled={
+                          page.assignment_next_after === null ||
+                          assignments.length >= COUNSEL_PAGE_HISTORY
+                        }
+                        onPress={() => {
+                          let next: (string | null)[];
+                          try {
+                            next = advanceCounselPage(
+                              assignments,
+                              page.assignment_next_after,
+                            );
+                          } catch {
+                            lease.navigate(frame, () => setAssignments([null]));
+                            return;
+                          }
+                          lease.navigate(frame, () => setAssignments(next));
+                        }}
+                      />
+                      {assignments.length > 1 ? (
+                        <NativeButton
+                          testID="counsel-assignment-first"
+                          label="First assignments page"
+                          secondary
+                          onPress={() =>
+                            lease.navigate(frame, () => setAssignments([null]))
+                          }
+                        />
+                      ) : null}
+                      {assignments.length >= COUNSEL_PAGE_HISTORY &&
+                      page.assignment_next_after !== null ? (
+                        <Text style={styles.muted}>
+                          Return to the first assignments page to continue
+                          browsing.
+                        </Text>
+                      ) : null}
+                    </View>
                     {page.assignments.length ? (
                       page.assignments.map((record) => (
                         <RecordRow
@@ -263,47 +270,49 @@ export function CounselScreen({
                   </>
                 ) : view === "Spend" ? (
                   <>
-                    <Text testID="counsel-spend-page" style={styles.label}>
-                      Spend page {spend.length}
-                    </Text>
-                    <NativeButton
-                      testID="counsel-spend-next"
-                      label="Next spend page"
-                      secondary
-                      disabled={
-                        page.spend_next_after === null ||
-                        spend.length >= COUNSEL_PAGE_HISTORY
-                      }
-                      onPress={() => {
-                        let next: (string | null)[];
-                        try {
-                          next = advanceCounselPage(
-                            spend,
-                            page.spend_next_after,
-                          );
-                        } catch {
-                          lease.navigate(frame, () => setSpend([null]));
-                          return;
-                        }
-                        lease.navigate(frame, () => setSpend(next));
-                      }}
-                    />
-                    {spend.length > 1 ? (
-                      <NativeButton
-                        testID="counsel-spend-first"
-                        label="First spend page"
-                        secondary
-                        onPress={() =>
-                          lease.navigate(frame, () => setSpend([null]))
-                        }
-                      />
-                    ) : null}
-                    {spend.length >= COUNSEL_PAGE_HISTORY &&
-                    page.spend_next_after !== null ? (
-                      <Text style={styles.muted}>
-                        Return to the first spend page to continue browsing.
+                    <View style={styles.surfaceInset}>
+                      <Text testID="counsel-spend-page" style={styles.sectionLabel}>
+                        Spend page {spend.length}
                       </Text>
-                    ) : null}
+                      <NativeButton
+                        testID="counsel-spend-next"
+                        label="Next spend page"
+                        secondary
+                        disabled={
+                          page.spend_next_after === null ||
+                          spend.length >= COUNSEL_PAGE_HISTORY
+                        }
+                        onPress={() => {
+                          let next: (string | null)[];
+                          try {
+                            next = advanceCounselPage(
+                              spend,
+                              page.spend_next_after,
+                            );
+                          } catch {
+                            lease.navigate(frame, () => setSpend([null]));
+                            return;
+                          }
+                          lease.navigate(frame, () => setSpend(next));
+                        }}
+                      />
+                      {spend.length > 1 ? (
+                        <NativeButton
+                          testID="counsel-spend-first"
+                          label="First spend page"
+                          secondary
+                          onPress={() =>
+                            lease.navigate(frame, () => setSpend([null]))
+                          }
+                        />
+                      ) : null}
+                      {spend.length >= COUNSEL_PAGE_HISTORY &&
+                      page.spend_next_after !== null ? (
+                        <Text style={styles.muted}>
+                          Return to the first spend page to continue browsing.
+                        </Text>
+                      ) : null}
+                    </View>
                     {page.spend_records.length ? (
                       page.spend_records.map((record) => (
                         <RecordRow
@@ -330,10 +339,13 @@ export function CounselScreen({
                   </>
                 ) : (
                   <>
-                    <Text testID="counsel-totals-scope" style={styles.heading}>
-                      Totals for assignments page {assignments.length} and spend
-                      page {spend.length}
-                    </Text>
+                    <View style={{ gap: 4 }}>
+                      <Text style={styles.sectionLabel}>CURRENCY SUMMARY</Text>
+                      <Text testID="counsel-totals-scope" style={styles.heading}>
+                        Totals for assignments page {assignments.length} and spend
+                        page {spend.length}
+                      </Text>
+                    </View>
                     {page.currencies.length ? (
                       page.currencies.map((record, index) => (
                         <RecordRow

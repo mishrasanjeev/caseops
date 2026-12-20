@@ -45,6 +45,7 @@ export function AssistantScreen({
   companyName,
   capabilities,
   initialScope,
+  initialSessionId,
   backHandler,
   onActiveChatChange,
 }: {
@@ -53,6 +54,7 @@ export function AssistantScreen({
   companyName: string;
   capabilities?: string[];
   initialScope?: { scope_type: "matter"; scope_id: string; label: string };
+  initialSessionId?: string;
   backHandler?: MutableRefObject<(() => boolean) | null>;
   onActiveChatChange?: (open: boolean) => void;
 }) {
@@ -156,6 +158,35 @@ export function AssistantScreen({
       setLoadingTurns(false);
     }
   };
+
+  const openedInitialSession = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialSessionId || openedInitialSession.current === initialSessionId) return;
+    openedInitialSession.current = initialSessionId;
+    let alive = true;
+    setLoadingTurns(true);
+    setTurnsError(null);
+    void Promise.all([
+      repo.getAssistantSession(initialSessionId),
+      repo.listAssistantTurns(initialSessionId, { latest: true, limit: 50 }),
+    ])
+      .then(([fresh, loaded]) => {
+        if (!alive) return;
+        setActiveSession(fresh);
+        setTurns(loaded.items);
+        setTurnsCursor(loaded.next_cursor);
+        setHasMoreTurns(loaded.has_more);
+      })
+      .catch((err) => {
+        if (alive) setTurnsError(readFailure(err).message);
+      })
+      .finally(() => {
+        if (alive) setLoadingTurns(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [initialSessionId, repo]);
 
   const loadEarlierTurns = async () => {
     if (!activeSession || !turnsCursor || loadingEarlierTurns) return;

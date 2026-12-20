@@ -3,6 +3,39 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { NativeButton, NativeProgress } from "./NativeControls";
 import { styles } from "./theme";
 
+function AutoBiometricPrompt(props: {
+  biometric: boolean;
+  available: boolean;
+  busy: boolean;
+  message: string;
+  onUnlock: () => void;
+}) {
+  // Loaded inside the mounted effect subcomponent so pure-Node static JSX
+  // tests that invoke LocalLockPanel without autoPrompt keep their exact import closure.
+  const { useEffect, useRef } = require("react") as typeof import("react");
+  const promptedRef = useRef(false);
+  const onUnlockRef = useRef(props.onUnlock);
+  onUnlockRef.current = props.onUnlock;
+
+  useEffect(() => {
+    if (!props.biometric) {
+      promptedRef.current = false;
+      return;
+    }
+    if (
+      !promptedRef.current &&
+      props.available &&
+      !props.busy &&
+      !props.message
+    ) {
+      promptedRef.current = true;
+      onUnlockRef.current();
+    }
+  }, [props.biometric, props.available, props.busy, props.message]);
+
+  return null;
+}
+
 export function LocalLockPanel(props: {
   biometric: boolean;
   available: boolean;
@@ -10,9 +43,19 @@ export function LocalLockPanel(props: {
   message: string;
   onUnlock: () => void;
   onSignOut: () => void;
+  autoPrompt?: boolean;
 }) {
   return (
     <SafeAreaView testID="local-lock" style={styles.fill}>
+      {props.autoPrompt ? (
+        <AutoBiometricPrompt
+          biometric={props.biometric}
+          available={props.available}
+          busy={props.busy}
+          message={props.message}
+          onUnlock={props.onUnlock}
+        />
+      ) : null}
       <ScrollView
         contentContainerStyle={[
           styles.content,

@@ -539,3 +539,223 @@ test("CreateMatterModal progressive <=5 core fields + Client/Court pickers, Cale
   rnMockControls.reset();
 });
 
+test("Wave 5 Track B: WorkScreen native draft copy, MatterScreen backHandler + matter-extended-back, and ReadthroughScreen step-by-step backHandler", async () => {
+  rnMockControls.reset();
+  const api = createMockMobileApi();
+  const today = decodeToday(api.todayRaw);
+  const guard = { current: null as any };
+
+  // 1. WorkScreen Reviews copy updated (no stale web-only formal review copy)
+  const workDeactivate = { current: null as (() => void) | null };
+  const workTree = renderTree(
+    wrap(
+      <WorkScreen
+        resource={{ state: "ready", data: today }}
+        reload={() => {}}
+        openWork={() => {}}
+        openMatter={() => {}}
+        request={api.request}
+        memberId={TEST_MEMBER_ID}
+        subjectKey={`${TEST_USER_ID}:${TEST_COMPANY_ID}`}
+        active
+        available={() => true}
+        deactivate={workDeactivate}
+      />,
+    ),
+  );
+  await workTree.flush(6);
+  const reviewsTab = workTree.findPressableByLabel(/Reviews/i);
+  assert.ok(reviewsTab);
+  await workTree.press(reviewsTab);
+  await workTree.flush(4);
+  assert.match(
+    workTree.textContent(),
+    /Tap any draft to open its current server-owned version, review findings, and update status\./,
+  );
+  assert.doesNotMatch(
+    workTree.textContent(),
+    /Formal review and legal decisions remain in the web workspace/i,
+  );
+  workTree.unmount();
+
+  // 2. MatterScreen backHandler closes moreOpen sheet, then exits extended module, then returns false
+  const matterBack = { current: null as (() => boolean) | null };
+  const matterTree = renderTree(
+    wrap(
+      <MatterScreen
+        repository={api.repository}
+        parity={api.parity}
+        matterId={TEST_MATTER_ID}
+        initialSection="Summary"
+        canWrite
+        capabilities={[...FULL_CAPABILITIES]}
+        addNote={() => {}}
+        openDraft={() => {}}
+        openQuickWork={() => {}}
+        openCounsel={() => {}}
+        openRecommendations={() => {}}
+        openHearingPack={() => {}}
+        onSectionChange={() => {}}
+        backHandler={matterBack}
+        files={{
+          request: api.request,
+          companyId: TEST_COMPANY_ID,
+          userId: TEST_USER_ID,
+          sessionKey: "sess-1",
+          matterId: TEST_MATTER_ID,
+          capabilities: [...FULL_CAPABILITIES],
+          selectedFile: null,
+          selectingFile: false,
+          selectionRevision: 0,
+          onChooseFile: () => {},
+          onCapturePhoto: () => {},
+          onClearSelectedFile: () => {},
+          readFileSelection: () => ({ picking: false, revision: 0, hasSelection: false }),
+          onOpenFile: () => {},
+          conduct: api.conduct,
+          guard,
+        }}
+      />,
+    ),
+  );
+  await matterTree.flush(8);
+  assert.equal(matterBack.current?.(), false);
+
+  await matterTree.press("matter-more-modules");
+  await matterTree.flush(4);
+  assert.match(matterTree.textContent(), /Matter modules/);
+  assert.equal(matterBack.current?.(), true);
+  await matterTree.flush(4);
+  assert.doesNotMatch(matterTree.textContent(), /Jump to any module in this matter cockpit/);
+
+  await matterTree.press("matter-more-modules");
+  await matterTree.flush(4);
+  const billingBtn = matterTree.findPressableByLabel(/Billing & Time/i);
+  assert.ok(billingBtn);
+  await matterTree.press(billingBtn);
+  await matterTree.flush(6);
+  assert.ok(matterTree.queryByTestId("matter-extended-back"));
+  assert.match(matterTree.textContent(), /Back to matter overview/);
+
+  // Back exits extended module back to overview
+  assert.equal(matterBack.current?.(), true);
+  await matterTree.flush(4);
+  assert.equal(matterTree.queryByTestId("matter-extended-back"), null);
+  assert.equal(matterBack.current?.(), false);
+
+  // Explicit matter-extended-back chip also exits extended module
+  await matterTree.press("matter-more-modules");
+  await matterTree.flush(4);
+  await matterTree.press("matter-module-timeline");
+  await matterTree.flush(6);
+  await matterTree.press("matter-extended-back");
+  await matterTree.flush(4);
+  assert.equal(matterTree.queryByTestId("matter-extended-back"), null);
+  matterTree.unmount();
+
+  // 3. ReadthroughScreen step-by-step backHandler (options -> recommendation -> list -> false)
+  const recId = "55555555-5555-4555-8555-555555555555";
+  const rtScope = {
+    company_id: TEST_COMPANY_ID,
+    matter_id: TEST_MATTER_ID,
+    matter_status: "active",
+    matter_is_active: true,
+    matter_lifecycle_version: 2,
+  };
+  const rtRecSummary = {
+    id: recId,
+    read_state: "available",
+    record: {
+      type: "authority",
+      title: "File Section 9 Application",
+      confidence: "high",
+      review_required: true,
+      status: "proposed",
+    },
+    created_at: "2026-10-28T00:00:00.000001+00:00",
+    updated_at: "2026-10-28T01:00:00.000002+00:00",
+  };
+  const rtRequest = async <T,>(path: string): Promise<T> => {
+    const base = path.split("?")[0];
+    if (base.endsWith("/options")) {
+      return {
+        scope: rtScope,
+        kind: "recommendation_options",
+        order: "rank_asc_id_asc",
+        parent_id: recId,
+        limit: 25,
+        items: [
+          {
+            id: "opt-1",
+            rank: 0,
+            read_state: "available",
+            record: {
+              label: "File urgent Section 9 petition",
+              rationale: "Preserves interim assets before arbitration",
+              confidence: "high",
+              supporting_citations: ["(1992) 1 SCC 719"],
+              risk_notes: "Requires undertaking",
+            },
+          },
+        ],
+        next_cursor: null,
+      } as T;
+    }
+    if (base.endsWith(`/recommendations/${recId}`)) {
+      return {
+        ...rtRecSummary,
+        scope: rtScope,
+        record: {
+          ...rtRecSummary.record,
+          rationale: "Strong prima facie case under Order XXXIX CPC",
+          primary_option_index: 0,
+          assumptions: ["Contract arbitration clause is valid"],
+          missing_facts: ["Latest bank balance"],
+          next_action: "Draft petition",
+          retrieved_authorities: ["Dalpat Kumar v. Prahlad Singh (1992) 1 SCC 719"],
+          strategy_payload: null,
+          analysis: null,
+        },
+      } as T;
+    }
+    return {
+      scope: rtScope,
+      kind: "recommendations",
+      order: "created_at_desc_id_desc",
+      parent_id: null,
+      limit: 25,
+      items: [rtRecSummary],
+      next_cursor: null,
+    } as T;
+  };
+  const rtBack = { current: null as (() => boolean) | null };
+  const rtTree = renderTree(
+    wrap(
+      <ReadthroughScreen
+        request={rtRequest}
+        companyId={TEST_COMPANY_ID}
+        matterId={TEST_MATTER_ID}
+        target={{ kind: "recommendations" }}
+        guard={guard}
+        backHandler={rtBack}
+      />,
+    ),
+  );
+  await rtTree.flush(8);
+  assert.equal(rtBack.current?.(), false);
+  await rtTree.press(`recommendation-${recId}`);
+  await rtTree.flush(6);
+  await rtTree.press("recommendation-options");
+  await rtTree.flush(6);
+  assert.ok(rtTree.queryByTestId("readthrough-recommendation-back"));
+  assert.equal(rtBack.current?.(), true);
+  await rtTree.flush(6);
+  assert.ok(rtTree.queryByTestId("recommendation-options"));
+  assert.equal(rtBack.current?.(), true);
+  await rtTree.flush(6);
+  assert.equal(rtBack.current?.(), false);
+  rtTree.unmount();
+  rnMockControls.reset();
+});
+
+

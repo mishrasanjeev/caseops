@@ -30,7 +30,9 @@ function screen(respond: (path: string) => unknown) {
     props,
   });
   const react = {
-    useState<T>(initial: T) {
+    useState<T>(
+      initial: T,
+    ): [T, (next: T | ((value: T) => T)) => void] {
       const i = index++;
       if (!(i in hooks)) hooks[i] = initial;
       return [
@@ -59,6 +61,14 @@ function screen(respond: (path: string) => unknown) {
       hooks[i] = { deps, value };
       return value;
     },
+    useMemo<T>(factory: () => T, deps: unknown[]) {
+      const i = index++,
+        old = hooks[i] as { deps: unknown[]; value: T } | undefined;
+      if (old && same(old.deps, deps)) return old.value;
+      const value = factory();
+      hooks[i] = { deps, value };
+      return value;
+    },
     useEffect: scheduleEffect(effects),
     useLayoutEffect: scheduleEffect(layouts),
   };
@@ -81,6 +91,35 @@ function screen(respond: (path: string) => unknown) {
         keyboardDismissals++;
       },
     },
+    FlatList: ({
+      data = [],
+      renderItem,
+      ListHeaderComponent,
+      ListEmptyComponent,
+      ListFooterComponent,
+      ...rest
+    }: any) => {
+      const items = Array.isArray(data) ? data : [];
+      const header =
+        typeof ListHeaderComponent === "function"
+          ? ListHeaderComponent()
+          : (ListHeaderComponent ?? null);
+      const body = items.length
+        ? items.map((item: unknown, idx: number) =>
+            renderItem ? renderItem({ item, index: idx }) : null,
+          )
+        : typeof ListEmptyComponent === "function"
+          ? ListEmptyComponent()
+          : (ListEmptyComponent ?? null);
+      const footer =
+        typeof ListFooterComponent === "function"
+          ? ListFooterComponent()
+          : (ListFooterComponent ?? null);
+      return {
+        type: "FlatList",
+        props: { ...rest, children: [header, body, footer] },
+      };
+    },
     ScrollView: "ScrollView",
     RefreshControl: "RefreshControl",
     Text: "Text",
@@ -95,6 +134,20 @@ function screen(respond: (path: string) => unknown) {
     "react-native": native,
   };
   const boundRegister = {
+    useDebouncedValue<T>(value: T, delayMs = 250): T {
+      const [debounced, setDebounced] = react.useState<T>(value);
+      react.useEffect(() => {
+        if (delayMs <= 0) {
+          setDebounced(value);
+          return;
+        }
+        const timer = setTimeout(() => {
+          setDebounced(value);
+        }, delayMs);
+        return () => clearTimeout(timer);
+      }, [value, delayMs]);
+      return delayMs <= 0 ? value : debounced;
+    },
     RegisterHeader: ({ title, subtitle, testID, action }: any) => ({
       type: "View",
       props: {

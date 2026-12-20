@@ -13,7 +13,11 @@ import {
   NativeSegments,
 } from "../../components/NativeControls";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
-import { Empty, RecordRow } from "../../components/Content";
+import {
+  Empty,
+  OfflineSnapshotBanner,
+  RecordRow,
+} from "../../components/Content";
 import {
   ActionChip,
   ChamberIcon,
@@ -33,12 +37,14 @@ import type { MatterRef } from "../../domain/contracts";
 import type { Repository } from "../../domain/repository";
 import type { SourceRef } from "../../domain/source-records";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
+import { createCourtroomResourceCache } from "../../storage/courtroom-cache";
 import { useResource } from "../useResource";
 
 export type CalendarScreenProps = {
   repository: Repository;
   parity?: WorkspaceParityRepository;
   active: boolean;
+  cacheScope?: string;
   openMatter: (matter: MatterRef) => void;
   openSource?: (source: SourceRef) => void;
   openCauseList?: (date: string) => void;
@@ -116,10 +122,18 @@ function monthGridCells(day: string): {
   };
 }
 
+function validateArray<T>(raw: unknown): T[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid cached calendar list");
+  }
+  return raw as T[];
+}
+
 export function CalendarScreen({
   repository,
   parity,
   active,
+  cacheScope,
   openMatter,
   openSource,
   openCauseList,
@@ -141,19 +155,47 @@ export function CalendarScreen({
   const rangeFrom = viewMode === "month" ? monthInfo.rangeFrom : weekDays[0];
   const rangeTo = viewMode === "month" ? monthInfo.rangeTo : weekDays[6];
 
+  const agendaCache = useMemo(
+    () =>
+      cacheScope
+        ? createCourtroomResourceCache<Awaited<ReturnType<Repository["agenda"]>>>(
+            cacheScope,
+            `agenda:${day}`,
+            { validate: validateArray },
+          )
+        : null,
+    [cacheScope, day],
+  );
+
   const agenda = useResource(
-    `agenda:${day}`,
+    cacheScope ? `${cacheScope}:agenda:${day}` : `agenda:${day}`,
     (signal) => repository.agenda(day, signal),
     active,
+    agendaCache ? { cache: agendaCache } : undefined,
+  );
+
+  const rangeDotsCache = useMemo(
+    () =>
+      cacheScope
+        ? createCourtroomResourceCache<
+            Awaited<ReturnType<WorkspaceParityRepository["calendarRange"]>>
+          >(cacheScope, `cal-range:${rangeFrom}:${rangeTo}`, {
+            validate: validateArray,
+          })
+        : null,
+    [cacheScope, rangeFrom, rangeTo],
   );
 
   const rangeDots = useResource(
-    `cal-range:${rangeFrom}:${rangeTo}`,
+    cacheScope
+      ? `${cacheScope}:cal-range:${rangeFrom}:${rangeTo}`
+      : `cal-range:${rangeFrom}:${rangeTo}`,
     (signal) =>
       parity
         ? parity.calendarRange(rangeFrom, rangeTo, signal)
         : Promise.resolve([]),
     active && Boolean(parity),
+    rangeDotsCache ? { cache: rangeDotsCache } : undefined,
   );
 
   const dotsByDay = useMemo(() => {
@@ -197,7 +239,11 @@ export function CalendarScreen({
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
-          refreshing={agenda.resource.state === "loading"}
+          refreshing={
+            agenda.resource.state === "loading" ||
+            (agenda.resource.state === "ready" &&
+              Boolean(agenda.resource.refreshing))
+          }
           onRefresh={() => {
             agenda.reload();
             rangeDots.reload();
@@ -523,6 +569,15 @@ export function CalendarScreen({
           );
           return (
             <>
+              {agenda.resource.stale ? (
+                <OfflineSnapshotBanner
+                  syncedAt={agenda.resource.syncedAt}
+                  reload={() => {
+                    agenda.reload();
+                    rangeDots.reload();
+                  }}
+                />
+              ) : null}
               {matching.length ? (
                 matching.slice(0, limit).map((event) => {
                   const standaloneNotice =

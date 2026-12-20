@@ -64,6 +64,7 @@ import {
 } from "./src/domain/record-links";
 import { runPrivateFileCleanup } from "./src/files/private-imports";
 import { useBrandFonts } from "./src/components/brand-fonts";
+import { purgeCourtroomCache } from "./src/storage/courtroom-cache";
 
 WebBrowser.maybeCompleteAuthSession();
 type LocalUiCommand = {
@@ -215,6 +216,9 @@ export default function App() {
             () => compatibility?.invalidate(),
             () => localLock.current?.invalidate(),
             () => viewerEvents.notify("logout"),
+            () => {
+              void purgeCourtroomCache();
+            },
             () => picker.clear(),
             purgeMatterFileTemps,
           ]);
@@ -249,6 +253,9 @@ export default function App() {
           setError(null);
         }
         localLock.current?.invalidate();
+        if (status === "update_required") {
+          void purgeCourtroomCache();
+        }
         try {
           runPrivateFileCleanup([
             () => viewerEvents.notify("background"),
@@ -295,6 +302,7 @@ export default function App() {
       compatibility,
       recordLinks,
       recordPolicy,
+      apiOrigin: origin,
       get recordEpoch() {
         return recordEpoch;
       },
@@ -711,6 +719,7 @@ export default function App() {
     if (signOutInFlight.current || !currentUiCommand(command)) return;
     signOutInFlight.current = true;
     localLock.current?.invalidate();
+    void purgeCourtroomCache();
     setPrivateView(null);
     setError(null);
     setBusy(true);
@@ -978,6 +987,8 @@ export default function App() {
             identity={identity}
             request={runtime.request}
             viewer={runtime.viewer}
+            apiOrigin={runtime.apiOrigin}
+            recordPolicy={runtime.recordPolicy}
             recordLinks={
               uiCommand.binding
                 ? { inbox: runtime.recordLinks, binding: uiCommand.binding }
@@ -1016,6 +1027,7 @@ export default function App() {
           localLock.current?.required ||
           runtime.session.identity) ? (
         <LocalLockPanel
+          autoPrompt
           biometric={!!localLock.current?.required}
           available={
             !localStoreFailed &&

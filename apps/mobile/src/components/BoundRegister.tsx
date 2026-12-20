@@ -11,6 +11,9 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
+  type StyleProp,
+  type ViewStyle,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { ContractError } from "../domain/contracts";
@@ -1279,15 +1282,18 @@ export function FilterChipRow<T extends string>({
   onChange,
   disabled = false,
   accessibilityLabel,
+  testID,
 }: {
   options: { value: T; label: string; count?: number; testID?: string }[];
   value: T;
   onChange: (next: T) => void;
   disabled?: boolean;
   accessibilityLabel?: string;
+  testID?: string;
 }) {
   return (
     <ScrollView
+      testID={testID}
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityLabel={accessibilityLabel}
@@ -1844,6 +1850,54 @@ function useSafeBottomInset(): number {
   return 0;
 }
 
+export function useDebouncedValue<T>(value: T, delayMs = 250): T {
+  const [debounced, setDebounced] = useState<T>(value);
+
+  useEffect(() => {
+    if (delayMs <= 0) {
+      setDebounced(value);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebounced(value);
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+
+  return delayMs <= 0 ? value : debounced;
+}
+
+export function ScreenKeyboardScroll({
+  testID,
+  refreshControl,
+  children,
+  style,
+  contentContainerStyle,
+}: {
+  testID?: string;
+  refreshControl?: React.ComponentProps<typeof ScrollView>["refreshControl"];
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      style={{ flex: 1 }}
+    >
+      <ScrollView
+        testID={testID}
+        style={style}
+        refreshControl={refreshControl}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.content, contentContainerStyle]}
+      >
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
 export function SheetModal({
   visible,
   title,
@@ -1860,6 +1914,8 @@ export function SheetModal({
   testID?: string;
 }) {
   const bottomInset = useSafeBottomInset();
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 768;
   return (
     <Modal
       visible={visible}
@@ -1869,40 +1925,69 @@ export function SheetModal({
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={{
-          flex: 1,
-          backgroundColor: colors.overlay,
-          justifyContent: "flex-end",
-        }}
+        style={
+          isTablet
+            ? {
+                flex: 1,
+                backgroundColor: colors.overlay,
+                justifyContent: "center",
+                alignItems: "center",
+                padding: 24,
+              }
+            : {
+                flex: 1,
+                backgroundColor: colors.overlay,
+                justifyContent: "flex-end",
+              }
+        }
       >
         <Pressable
           accessibilityLabel="Dismiss sheet"
           onPress={onClose}
-          style={{ flex: 1 }}
+          style={
+            isTablet
+              ? { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }
+              : { flex: 1 }
+          }
         />
         <View
           testID={testID}
-          style={{
-            backgroundColor: colors.surface,
-            borderTopLeftRadius: radii.sheet,
-            borderTopRightRadius: radii.sheet,
-            maxHeight: "90%",
-            width: "100%",
-            maxWidth: 720,
-            alignSelf: "center",
-            ...floatingShadow,
-          }}
+          style={
+            isTablet
+              ? {
+                  backgroundColor: colors.surface,
+                  borderRadius: radii.xl,
+                  maxHeight: "86%",
+                  width: "100%",
+                  maxWidth: 560,
+                  alignSelf: "center",
+                  overflow: "hidden",
+                  ...floatingShadow,
+                }
+              : {
+                  backgroundColor: colors.surface,
+                  borderTopLeftRadius: radii.sheet,
+                  borderTopRightRadius: radii.sheet,
+                  maxHeight: "90%",
+                  width: "100%",
+                  maxWidth: 720,
+                  alignSelf: "center",
+                  ...floatingShadow,
+                }
+          }
         >
-          <View style={{ alignItems: "center", paddingTop: 10, paddingBottom: 2 }}>
-            <View
-              style={{
-                width: 36,
-                height: 4,
-                borderRadius: 2,
-                backgroundColor: colors.rule,
-              }}
-            />
-          </View>
+          {!isTablet ? (
+            <View style={{ alignItems: "center", paddingTop: 10, paddingBottom: 2 }}>
+              <View
+                style={{
+                  width: 36,
+                  height: 4,
+                  borderRadius: 2,
+                  backgroundColor: colors.rule,
+                }}
+              />
+            </View>
+          ) : null}
           <View
             style={{
               flexDirection: "row",
@@ -1951,7 +2036,7 @@ export function SheetModal({
             contentContainerStyle={{
               paddingHorizontal: 18,
               paddingTop: 14,
-              paddingBottom: Math.max(bottomInset + 20, 28),
+              paddingBottom: isTablet ? 20 : Math.max(bottomInset + 20, 28),
               gap: 12,
             }}
           >

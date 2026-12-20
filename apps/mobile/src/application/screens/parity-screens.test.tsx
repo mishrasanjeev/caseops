@@ -398,3 +398,196 @@ test("ContractsIpScreen, CourtOpsScreen, PracticeOpsScreen, CounselScreen, Sourc
   if (rInput) await repTree.changeText(rInput, "Inappropriate content report");
   repTree.unmount();
 });
+
+test("Wave 5 Track B: IpSuiteScreen native docket detail + FlatList, ResearchScreen authorityStack + FlatList, and WorkspaceHubScreen pinned row + filter", async () => {
+  rnMockControls.reset();
+  const api = createMockMobileApi();
+  const invokeBack = (ref: { current: (() => boolean) | null }) => ref.current?.();
+
+  // 1. IpSuiteScreen: FlatList portfolio, tap row -> ip-docket-detail, backHandler & ip-docket-back, initialDocketId
+  const ipBack = { current: null as (() => boolean) | null };
+  const ipTree = renderTree(
+    wrap(
+      <IpSuiteScreen
+        repo={api.contractsIp}
+        capabilities={[...FULL_CAPABILITIES]}
+        backHandler={ipBack}
+      />,
+    ),
+  );
+  await ipTree.flush(8);
+  const ipLists = ipTree.findAllByType("FlatList");
+  assert.equal(ipLists.length, 1);
+  assert.equal(ipLists[0].props.initialNumToRender, 12);
+  assert.equal(ipLists[0].props.windowSize, 7);
+  assert.equal(ipBack.current, null);
+
+  await ipTree.press("ip-portfolio-row-ip-1");
+  await ipTree.flush(8);
+  assert.ok(ipTree.queryByTestId("ip-docket-detail"));
+  assert.ok(ipTree.queryByTestId("ip-docket-back"));
+  const detailText = ipTree.textContent();
+  assert.match(detailText, /CASEOPS WORDMARK/);
+  assert.match(detailText, /TM-100234/);
+  assert.match(detailText, /Class 9, Class 42/);
+  assert.match(detailText, /Orchestrum LLP/);
+  assert.match(detailText, /Asha Sharma/);
+  assert.match(detailText, /Upcoming renewals/);
+  assert.match(detailText, /Upcoming deadlines & escalations/);
+
+  // Back handler pops selectedDocketId when !initialDocketId
+  assert.equal(invokeBack(ipBack), true);
+  await ipTree.flush(4);
+  assert.equal(ipTree.queryByTestId("ip-docket-detail"), null);
+  assert.equal(ipBack.current, null);
+
+  // Explicit ip-docket-back button returns to portfolio list
+  await ipTree.press("ip-portfolio-row-ip-1");
+  await ipTree.flush(6);
+  await ipTree.press("ip-docket-back");
+  await ipTree.flush(4);
+  assert.equal(ipTree.queryByTestId("ip-docket-detail"), null);
+  ipTree.unmount();
+
+  // Arriving via initialDocketId opens detail directly and leaves backHandler null
+  const ipInitBack = { current: null as (() => boolean) | null };
+  const ipInitTree = renderTree(
+    wrap(
+      <IpSuiteScreen
+        repo={api.contractsIp}
+        capabilities={[...FULL_CAPABILITIES]}
+        initialDocketId="ip-1"
+        backHandler={ipInitBack}
+      />,
+    ),
+  );
+  await ipInitTree.flush(8);
+  assert.ok(ipInitTree.queryByTestId("ip-docket-detail"));
+  assert.equal(ipInitBack.current, null);
+  ipInitTree.unmount();
+
+  // 2. ResearchScreen: FlatList search results + authorityStack push/pop + step-by-step backHandler
+  const resBack = { current: null as (() => boolean) | null };
+  const resTree = renderTree(
+    wrap(
+      <ResearchScreen
+        repo={api.aiResearch}
+        capabilities={[...FULL_CAPABILITIES, "ai:generate"]}
+        initialTab="search"
+        backHandler={resBack}
+      />,
+    ),
+  );
+  await resTree.flush(8);
+  const resList = resTree.findByTestId("research-results-list");
+  assert.equal(resList.type, "FlatList");
+  assert.equal(resList.props.initialNumToRender, 12);
+  assert.equal(resList.props.windowSize, 7);
+
+  await resTree.changeText("research-search-input", "Order 39 injunction");
+  await resTree.press("research-search-submit");
+  await resTree.flush(8);
+  await resTree.press("authority-result-auth-1");
+  await resTree.flush(8);
+  assert.ok(resTree.queryByTestId("research-authority-detail"));
+  assert.match(resTree.textContent(resTree.findByTestId("research-authority-back")), /Back to results/);
+
+  // Push citing authority auth-2 onto authorityStack
+  await resTree.press("citing-authority-auth-2");
+  await resTree.flush(8);
+  assert.match(
+    resTree.textContent(resTree.findByTestId("research-authority-back")),
+    /Back to previous authority/,
+  );
+  assert.ok(resTree.queryByTestId("research-authority-depth"));
+
+  // First back pops auth-2 -> auth-1
+  assert.equal(invokeBack(resBack), true);
+  await resTree.flush(8);
+  assert.match(resTree.textContent(resTree.findByTestId("research-authority-back")), /Back to results/);
+
+  // Second back pops auth-1 -> search results
+  assert.equal(invokeBack(resBack), true);
+  await resTree.flush(6);
+  assert.equal(resTree.queryByTestId("research-authority-detail"), null);
+  assert.ok(resTree.queryByTestId("research-results-list"));
+  assert.equal(resBack.current, null);
+  resTree.unmount();
+
+  // With initialAuthorityId: depth 1 does NOT intercept back, depth 2 DOES pop back to depth 1
+  const resInitBack = { current: null as (() => boolean) | null };
+  const resInitTree = renderTree(
+    wrap(
+      <ResearchScreen
+        repo={api.aiResearch}
+        capabilities={[...FULL_CAPABILITIES]}
+        initialAuthorityId="auth-1"
+        backHandler={resInitBack}
+      />,
+    ),
+  );
+  await resInitTree.flush(8);
+  assert.equal(resInitBack.current, null);
+  await resInitTree.press("citing-authority-auth-2");
+  await resInitTree.flush(8);
+  assert.equal(invokeBack(resInitBack), true);
+  await resInitTree.flush(8);
+  assert.equal(resInitBack.current, null);
+  resInitTree.unmount();
+
+  // 3. WorkspaceHubScreen: no source-records tile, Pinned Quick Row capability gating, and instant module filter
+  const nav: string[] = [];
+  const hubTree = renderTree(
+    wrap(
+      <WorkspaceHubScreen
+        companyName="Chambers of A. Sharma"
+        userName="Asha Sharma"
+        role="owner"
+        capabilities={["ai:generate", "authorities:search", "clients:view", "workspace:admin"]}
+        onNavigate={(d) => nav.push(d)}
+      />,
+    ),
+  );
+  assert.equal(hubTree.queryByTestId("workspace-tile-source-records"), null);
+  assert.ok(hubTree.queryByTestId("workspace-pinned-row"));
+  assert.ok(hubTree.queryByTestId("workspace-pinned-cause-list"));
+  assert.ok(hubTree.queryByTestId("workspace-pinned-assistant"));
+  assert.ok(hubTree.queryByTestId("workspace-pinned-research"));
+  assert.ok(hubTree.queryByTestId("workspace-pinned-notices"));
+  await hubTree.press("workspace-pinned-cause-list");
+  assert.deepEqual(nav, ["cause-list"]);
+
+  // Instant module filter narrows tiles & shows empty state on no match
+  await hubTree.changeText("workspace-hub-filter", "contracts");
+  assert.equal(hubTree.queryByTestId("workspace-pinned-row"), null);
+  assert.ok(hubTree.queryByTestId("workspace-tile-contracts"));
+  assert.equal(hubTree.queryByTestId("workspace-tile-account"), null);
+
+  await hubTree.changeText("workspace-hub-filter", "zzz-nonexistent-module");
+  assert.match(hubTree.textContent(), /No matching modules/);
+
+  await hubTree.press("workspace-hub-filter-clear");
+  assert.ok(hubTree.queryByTestId("workspace-pinned-row"));
+  assert.ok(hubTree.queryByTestId("workspace-tile-account"));
+  hubTree.unmount();
+
+  // Capability-gated pinned row hides ai/research when capabilities omit them
+  const restrictedHub = renderTree(
+    wrap(
+      <WorkspaceHubScreen
+        companyName="Chambers of A. Sharma"
+        userName="Asha Sharma"
+        role="viewer"
+        capabilities={["matters:read"]}
+        onNavigate={() => {}}
+      />,
+    ),
+  );
+  assert.ok(restrictedHub.queryByTestId("workspace-pinned-cause-list"));
+  assert.ok(restrictedHub.queryByTestId("workspace-pinned-notices"));
+  assert.equal(restrictedHub.queryByTestId("workspace-pinned-assistant"), null);
+  assert.equal(restrictedHub.queryByTestId("workspace-pinned-research"), null);
+  restrictedHub.unmount();
+  rnMockControls.reset();
+});
+

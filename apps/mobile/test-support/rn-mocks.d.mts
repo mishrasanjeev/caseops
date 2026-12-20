@@ -5,6 +5,7 @@ export const rnMockControls: {
   appState: string;
   alertCalls: Array<{ title: string; message?: string; buttons?: any[] }>;
   linkingCalls: string[];
+  shareCalls: Array<{ content: { message?: string; url?: string; title?: string }; options?: any }>;
   linkingCanOpen: boolean;
   linkingInitialUrl: string | null;
   keyboardDismissCount: number;

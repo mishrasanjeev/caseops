@@ -451,6 +451,11 @@ function host(cold = false, appVersion: unknown = "1.10.0", signedOut = false) {
     "./src/files/camera": { CameraCaptureError },
     "./src/files/private-imports": { runPrivateFileCleanup },
     "./src/components/brand-fonts": { useBrandFonts: () => true },
+    "./src/storage/courtroom-cache": {
+      purgeCourtroomCache: async () => {
+        events.push("courtroom-cache-purge");
+      },
+    },
   };
   const code = ts.transpileModule(
     readFileSync(new URL("../../App.tsx", import.meta.url), "utf8"),

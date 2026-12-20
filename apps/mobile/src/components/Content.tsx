@@ -6,6 +6,58 @@ import { ChamberIcon, SkeletonRows } from "./BoundRegister";
 import { cardShadow, colors, fonts, radii, styles, target } from "./theme";
 import type { Resource } from "../application/useResource";
 
+export function formatSyncedAgo(
+  syncedAt: number,
+  now: number = Date.now(),
+): string {
+  if (!Number.isFinite(syncedAt) || !Number.isFinite(now)) return "just now";
+  const diffMs = Math.max(0, now - syncedAt);
+  if (diffMs < 60_000) return "just now";
+  const minutes = Math.floor(diffMs / 60_000);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
+}
+
+export function OfflineSnapshotBanner({
+  syncedAt,
+  reload,
+}: {
+  syncedAt?: number;
+  reload: () => void;
+}) {
+  const headline =
+    typeof syncedAt === "number" && Number.isFinite(syncedAt)
+      ? `Offline snapshot · Last synced ${formatSyncedAgo(syncedAt)}`
+      : "Offline snapshot";
+  return (
+    <View
+      testID="offline-snapshot-banner"
+      accessibilityRole="alert"
+      style={{
+        backgroundColor: colors.warningSurface,
+        borderWidth: 1,
+        borderColor: colors.line,
+        borderLeftWidth: 3.5,
+        borderLeftColor: colors.warning,
+        borderRadius: radii.lg,
+        padding: 14,
+        gap: 8,
+      }}
+    >
+      <Text style={[styles.heading, { color: colors.warning }]}>
+        {headline}
+      </Text>
+      <Text style={styles.body}>
+        Showing cached read-only view. Actions require a connection.
+      </Text>
+      <NativeButton label="Retry" onPress={reload} secondary />
+    </View>
+  );
+}
+
 export function ResourceView<T>({
   resource,
   reload,
@@ -46,6 +98,14 @@ export function ResourceView<T>({
         <NativeButton label="Reload" onPress={reload} secondary />
       </View>
     );
+  if (resource.stale) {
+    return (
+      <View style={{ gap: 12 }}>
+        <OfflineSnapshotBanner syncedAt={resource.syncedAt} reload={reload} />
+        {children(resource.data)}
+      </View>
+    );
+  }
   return <>{children(resource.data)}</>;
 }
 

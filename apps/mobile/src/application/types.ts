@@ -4,11 +4,14 @@ import type { RecordLinkInbox } from "../domain/record-links";
 import type { MatterFileSelection } from "../files/contracts";
 import type { FileSelectionState, PickerIntent } from "../domain/file-picker";
 import type { ViewerPorts } from "../viewer/contracts";
+import type { NativeLinkPolicy } from "../../../web/lib/native-link-policy.cjs";
 
 export type MobileApplicationProps = {
   request: AuthorizedRequest;
   identity: SessionIdentity;
   sessionKey: string;
+  apiOrigin?: string;
+  recordPolicy?: NativeLinkPolicy;
   initialFilesMatterId?: string;
   initialAccount?: boolean;
   recordLinks?: {

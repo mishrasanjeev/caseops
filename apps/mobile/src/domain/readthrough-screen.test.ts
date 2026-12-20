@@ -487,6 +487,8 @@ function readerHarness(loadReader: () => unknown) {
         return {
           PanResponder: { create: () => ({}) },
           Platform: { OS: "ios" },
+          Share: { share: async () => ({ action: "sharedAction" }) },
+          useWindowDimensions: () => ({ width: 393, height: 852, scale: 3, fontScale: 1 }),
         };
       case "../components/theme":
         return { colors: {}, fonts: {}, radii: {}, styles: {}, target: 44 };
@@ -504,6 +506,10 @@ function readerHarness(loadReader: () => unknown) {
         return { createWorkflowsSpacesAdminRepository: () => ({}) };
       case "../domain/source-records":
         return { createSourceRecordsRepository: () => ({}) };
+      case "../storage/courtroom-cache":
+        return { createCourtroomResourceCache: () => ({}) };
+      case "../domain/record-links":
+        return { buildRecordShareUrl: () => null, navigateRecordLink: () => {} };
       case "../domain/recipient-inbox":
         return {
           createInboxRepository: () => ({

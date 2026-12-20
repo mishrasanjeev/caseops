@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  buildRecordShareUrl,
   createRecordLinkInbox,
   navigateRecordLink,
   parseRecordLink,
@@ -381,3 +382,133 @@ test("displayed identity must match the validated binding before navigation", ()
   );
   assert.ok(inbox.snapshot.pending);
 });
+
+const extendedRoutes: [string, string, RecordLinkRoute][] = [
+  ["vaults index", "vaults", { type: "vaults" }],
+  ["vaults detail", `vaults/${record}`, { type: "vaults", vaultId: record }],
+  ["research index", "research", { type: "research" }],
+  [
+    "research authority",
+    `research/${record}`,
+    { type: "research", authorityId: record },
+  ],
+  ["workflows index", "workflows", { type: "workflows" }],
+  [
+    "workflows detail",
+    `workflows/${record}`,
+    { type: "workflows", workflowId: record },
+  ],
+  ["shared-spaces index", "shared-spaces", { type: "shared-spaces" }],
+  [
+    "shared-spaces detail",
+    `shared-spaces/${record}`,
+    { type: "shared-spaces", spaceId: record },
+  ],
+  ["notices index", "notices", { type: "notices" }],
+  ["notices detail", `notices/${record}`, { type: "notices", noticeId: record }],
+  ["cause-list", "cause-list", { type: "cause-list" }],
+  ["assistant index", "assistant", { type: "assistant" }],
+  [
+    "assistant session",
+    `assistant/${record}`,
+    { type: "assistant", sessionId: record },
+  ],
+];
+
+for (const [label, path, route] of extendedRoutes) {
+  test(`extended universal deep link route parses and freezes ${label}`, () => {
+    const httpsParsed = parseRecordLink(`${prefix}${root}/${path}`, https);
+    assert.deepEqual(httpsParsed, { companyId: company, route });
+    assert.ok(httpsParsed && Object.isFrozen(httpsParsed) && Object.isFrozen(httpsParsed.route));
+
+    const localParsed = parseRecordLink(`caseops://open/${root}/${path}`, local);
+    assert.deepEqual(localParsed, { companyId: company, route });
+    assert.ok(localParsed && Object.isFrozen(localParsed) && Object.isFrozen(localParsed.route));
+
+    assert.equal(parseRecordLink(`caseops://open/${root}/${path}`, https), null);
+    assert.equal(parseRecordLink(`${prefix}${root}/${path}`, local), null);
+  });
+}
+
+test("extended deep link routes enforce strict UUID, path-depth and query/fragment rejections", () => {
+  const upper = record.toUpperCase().replace("3", "A");
+  for (const bad of [
+    `${prefix}${root}/vaults/`,
+    `${prefix}${root}/vaults/not-a-uuid`,
+    `${prefix}${root}/vaults/${upper}`,
+    `${prefix}${root}/vaults/${record}/documents`,
+    `${prefix}${root}/vaults/${record}?token=synthetic-secret`,
+    `${prefix}${root}/vaults/${record}#synthetic-secret`,
+    `${prefix}${root}/research/not-a-uuid`,
+    `${prefix}${root}/research/${record}/extra`,
+    `${prefix}${root}/workflows/${upper}`,
+    `${prefix}${root}/shared-spaces/..`,
+    `${prefix}${root}/shared-spaces/${record}%2fextra`,
+    `${prefix}${root}/notices/not-a-uuid`,
+    `${prefix}${root}/cause-list/`,
+    `${prefix}${root}/cause-list/${record}`,
+    `${prefix}${root}/assistant/not-a-uuid`,
+    `${prefix}${root}/assistant/${record}/messages`,
+    `https://other.example.test/native/open/${root}/vaults/${record}`,
+  ]) {
+    assert.equal(parseRecordLink(bad, https), null, `Expected rejection for ${bad}`);
+  }
+});
+
+test("buildRecordShareUrl constructs canonical HTTPS and local URLs that round-trip through parseRecordLink", () => {
+  const allRoutes: [string, RecordLinkRoute][] = [
+    ...supported,
+    ...extendedRoutes.map(([, path, route]): [string, RecordLinkRoute] => [path, route]),
+  ];
+
+  for (const [path, route] of allRoutes) {
+    const httpsUrl = buildRecordShareUrl(https, company, route);
+    assert.equal(httpsUrl, `${prefix}${root}/${path}`);
+    assert.deepEqual(parseRecordLink(httpsUrl, https), {
+      companyId: company,
+      route,
+    });
+
+    const localUrl = buildRecordShareUrl(local, company, route);
+    assert.equal(localUrl, `caseops://open/${root}/${path}`);
+    assert.deepEqual(parseRecordLink(localUrl, local), {
+      companyId: company,
+      route,
+    });
+  }
+});
+
+test("buildRecordShareUrl refuses disabled policies, invalid company IDs and malformed route locators", () => {
+  const upper = record.toUpperCase().replace("3", "A");
+  const validRoute: RecordLinkRoute = { type: "vaults", vaultId: record };
+
+  assert.equal(buildRecordShareUrl({ mode: "disabled" }, company, validRoute), null);
+  assert.equal(
+    buildRecordShareUrl({ ...https, configSha256: "invalid" }, company, validRoute),
+    null,
+  );
+  assert.equal(buildRecordShareUrl(https, "not-a-uuid", validRoute), null);
+  assert.equal(buildRecordShareUrl(https, upper, validRoute), null);
+
+  for (const invalidRoute of [
+    { type: "matter", matterId: "not-a-uuid", section: "Summary" },
+    { type: "matter", matterId: upper, section: "Summary" },
+    { type: "matter", matterId: matter, section: "Invalid" as "Summary" },
+    { type: "draft", matterId: matter, draftId: "bad" },
+    { type: "counsel", matterId: "../escape" },
+    { type: "source", source: { kind: "contract", id: upper } },
+    { type: "source", source: { kind: "other" as "contract", id: record } },
+    { type: "vaults", vaultId: "not-a-uuid" },
+    { type: "vaults", vaultId: upper },
+    { type: "research", authorityId: `${record}?token=x` },
+    { type: "workflows", workflowId: `${record}#frag` },
+    { type: "shared-spaces", spaceId: "" },
+    { type: "notices", noticeId: "123" },
+    { type: "assistant", sessionId: upper },
+    { type: "unknown" } as unknown as RecordLinkRoute,
+  ] as RecordLinkRoute[]) {
+    assert.equal(buildRecordShareUrl(https, company, invalidRoute), null);
+    assert.equal(buildRecordShareUrl(local, company, invalidRoute), null);
+  }
+});
+

@@ -10,8 +10,10 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  Share,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -20,12 +22,14 @@ import { ChamberIcon, ToastProvider } from "../components/BoundRegister";
 import { NativeButton } from "../components/NativeControls";
 import { PrivateErrorBoundary } from "../components/PrivateErrorBoundary";
 import {
+  buildRecordShareUrl,
   navigateRecordLink,
   type RecordLinkInbox,
+  type RecordLinkRoute,
 } from "../domain/record-links";
 import { selectTab } from "../domain/tab-selection";
 import { createInboxRepository } from "../domain/recipient-inbox";
-import type { Matter, MatterRef, WorkItem } from "../domain/contracts";
+import type { Matter, MatterRef, Workspace, Today, WorkItem } from "../domain/contracts";
 import { createRepository } from "../domain/repository";
 import { createWorkspaceParityRepository } from "../domain/workspace-parity";
 import { createAiResearchRepository } from "../domain/ai-research";
@@ -47,6 +51,7 @@ import { createMatterFilesApi } from "../files/api";
 import { attachmentViewerSource } from "../viewer/contracts";
 import type { ViewerSource, ViewerPorts } from "../viewer/contracts";
 import type { PrivateDocumentViewerProps } from "../viewer/PrivateDocumentViewer";
+import { createCourtroomResourceCache } from "../storage/courtroom-cache";
 import { useResource } from "./useResource";
 import { WorkspaceConductGate } from "./WorkspaceConductGate";
 
@@ -136,6 +141,7 @@ type Route =
   | {
       type: "assistant";
       initialScope?: { scope_type: "matter"; scope_id: string; label: string };
+      initialSessionId?: string;
     }
   | {
       type: "research";
@@ -144,10 +150,10 @@ type Route =
     }
   | { type: "pit-statutes" }
   | { type: "litigation-analytics" }
-  | { type: "vaults" }
+  | { type: "vaults"; initialVaultId?: string }
   | { type: "knowledge" }
-  | { type: "agentic-workflows" }
-  | { type: "shared-spaces" }
+  | { type: "agentic-workflows"; initialWorkflowId?: string }
+  | { type: "shared-spaces"; initialSpaceId?: string }
   | { type: "brief-analyzer" }
   | { type: "product-guide" }
   | { type: "admin-hub" }
@@ -157,9 +163,91 @@ type Route =
   | { type: "notices"; initialNoticeId?: string }
   | { type: "intake" }
   | { type: "contracts-hub"; initialContractId?: string }
-  | { type: "ip-hub" }
+  | { type: "ip-hub"; initialDocketId?: string }
   | { type: "outside-counsel-hub" }
   | { type: "notification-prefs" };
+
+function recordLinkToAppRoute(target: RecordLinkRoute): Route {
+  switch (target.type) {
+    case "matter":
+      return { type: "matter", matterId: target.matterId, section: target.section };
+    case "draft":
+      return { type: "draft", matterId: target.matterId, draftId: target.draftId };
+    case "counsel":
+      return { type: "counsel", matterId: target.matterId };
+    case "source":
+      return target.source.kind === "contract"
+        ? { type: "contracts-hub", initialContractId: target.source.id }
+        : { type: "ip-hub", initialDocketId: target.source.id };
+    case "vaults":
+      return { type: "vaults", initialVaultId: target.vaultId };
+    case "research":
+      return {
+        type: "research",
+        initialTab: "search",
+        initialAuthorityId: target.authorityId,
+      };
+    case "workflows":
+      return { type: "agentic-workflows", initialWorkflowId: target.workflowId };
+    case "shared-spaces":
+      return { type: "shared-spaces", initialSpaceId: target.spaceId };
+    case "notices":
+      return { type: "notices", initialNoticeId: target.noticeId };
+    case "cause-list":
+      return { type: "cause-list" };
+    case "assistant":
+      return { type: "assistant", initialSessionId: target.sessionId };
+  }
+}
+
+function routeToRecordLink(route: Route): RecordLinkRoute | null {
+  switch (route.type) {
+    case "matter":
+      return { type: "matter", matterId: route.matterId, section: route.section };
+    case "draft":
+      return { type: "draft", matterId: route.matterId, draftId: route.draftId };
+    case "counsel":
+      return { type: "counsel", matterId: route.matterId };
+    case "contracts-hub":
+      return route.initialContractId
+        ? { type: "source", source: { kind: "contract", id: route.initialContractId } }
+        : null;
+    case "ip-hub":
+      return route.initialDocketId
+        ? { type: "source", source: { kind: "ip_docket", id: route.initialDocketId } }
+        : null;
+    case "source":
+      return { type: "source", source: route.source };
+    case "vaults":
+      return route.initialVaultId
+        ? { type: "vaults", vaultId: route.initialVaultId }
+        : { type: "vaults" };
+    case "research":
+      return route.initialAuthorityId
+        ? { type: "research", authorityId: route.initialAuthorityId }
+        : { type: "research" };
+    case "agentic-workflows":
+      return route.initialWorkflowId
+        ? { type: "workflows", workflowId: route.initialWorkflowId }
+        : { type: "workflows" };
+    case "shared-spaces":
+      return route.initialSpaceId
+        ? { type: "shared-spaces", spaceId: route.initialSpaceId }
+        : { type: "shared-spaces" };
+    case "notices":
+      return route.initialNoticeId
+        ? { type: "notices", noticeId: route.initialNoticeId }
+        : { type: "notices" };
+    case "cause-list":
+      return { type: "cause-list" };
+    case "assistant":
+      return route.initialSessionId
+        ? { type: "assistant", sessionId: route.initialSessionId }
+        : { type: "assistant" };
+    default:
+      return null;
+  }
+}
 
 function routeTitle(route: Route): string {
   switch (route.type) {
@@ -366,6 +454,8 @@ function ApplicationContent({
   request,
   identity,
   sessionKey,
+  apiOrigin,
+  recordPolicy,
   initialFilesMatterId,
   initialAccount,
   recordLinks,
@@ -381,6 +471,8 @@ function ApplicationContent({
   viewer,
   onSignOut: rawOnSignOut,
 }: MobileApplicationProps) {
+  const { width: windowWidth } = useWindowDimensions();
+  const isTablet = windowWidth >= 768;
   const principalKey = useMemo(
     () =>
       JSON.stringify([
@@ -390,6 +482,23 @@ function ApplicationContent({
         sessionKey,
       ]),
     [
+      identity.company.id,
+      identity.user.id,
+      identity.membership.id,
+      sessionKey,
+    ],
+  );
+  const cacheScope = useMemo(
+    () =>
+      JSON.stringify([
+        apiOrigin ?? "default",
+        identity.company.id,
+        identity.user.id,
+        identity.membership.id,
+        sessionKey,
+      ]),
+    [
+      apiOrigin,
       identity.company.id,
       identity.user.id,
       identity.membership.id,
@@ -605,9 +714,10 @@ function ApplicationContent({
       sessionKey,
       guarded,
       (target) => {
+        const nextRoute = recordLinkToAppRoute(target);
         setStacks((previous) => ({
           ...previous,
-          [tab]: [...previous[tab], target],
+          [tab]: [...previous[tab], nextRoute],
         }));
       },
     );
@@ -667,9 +777,42 @@ function ApplicationContent({
       });
     return () => controller.abort();
   }, [inboxRepo, route.type, revision]);
-  const today = useResource(`today:${revision}`, (signal) =>
-    repository.today(signal),
+  const todayCache = useMemo(
+    () => createCourtroomResourceCache<Today>(cacheScope, "today"),
+    [cacheScope],
   );
+  const today = useResource(
+    `today:${revision}`,
+    (signal) => repository.today(signal),
+    true,
+    todayCache,
+  );
+  const currentMatterCache = useMemo(
+    () =>
+      route.type === "matter"
+        ? createCourtroomResourceCache<Workspace>(
+            cacheScope,
+            `matter:${route.matterId}`,
+          )
+        : undefined,
+    [cacheScope, route.type === "matter" ? route.matterId : ""],
+  );
+  const shareUrl = useMemo(() => {
+    if (!recordPolicy) return null;
+    const linkRoute = routeToRecordLink(route);
+    if (!linkRoute) return null;
+    return buildRecordShareUrl(recordPolicy, identity.company.id, linkRoute);
+  }, [recordPolicy, identity.company.id, route]);
+  const shareCurrentRecord = useCallback(() => {
+    if (!shareUrl) return;
+    void Share.share({
+      title: routeTitle(route),
+      message: shareUrl,
+      url: shareUrl,
+    }).catch(() => {
+      // Native share cancellation or unavailability is non-fatal.
+    });
+  }, [shareUrl, route]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
@@ -839,13 +982,123 @@ function ApplicationContent({
   const canWriteMatters = identity.capabilities.includes("matters:write");
   const isSubRoute = stack.length > 1;
   const initials = userInitials(identity.user.full_name, identity.user.email);
+  const showNavChrome =
+    route.type !== "note" &&
+    route.type !== "quick-work" &&
+    route.type !== "workspace-report" &&
+    route.type !== "viewer" &&
+    !(route.type === "assistant" && assistantChatOpen);
+  const isMattersTabletSplit =
+    isTablet &&
+    tab === "matters" &&
+    (route.type === "home" || route.type === "matter");
+  const openMatterFromList = (
+    matter: MatterRef,
+    section: MatterSection = "Summary",
+  ) => {
+    if (isMattersTabletSplit && route.type === "matter") {
+      guarded(() => {
+        screenBackRef.current = null;
+        setStacks((previous) => ({
+          ...previous,
+          matters: [
+            ...previous.matters.slice(0, -1),
+            { type: "matter", matterId: matter.id, section },
+          ],
+        }));
+      });
+      return;
+    }
+    openMatter(matter, section);
+  };
+  const onPressTabItem = (nextTab: Tab) => {
+    if (nextTab === tab) {
+      if (stack.length > 1) {
+        guarded(() => {
+          screenBackRef.current = null;
+          setStacks((prev) => ({
+            ...prev,
+            [tab]: [{ type: "home" }],
+          }));
+        });
+      }
+      return;
+    }
+    selectTab(tab, nextTab, guarded, setTab);
+  };
+  const wideTabletRail = windowWidth >= 1024;
   return (
     <ToastProvider>
       <SafeAreaView
         style={[styles.fill, { backgroundColor: colors.surface }]}
         edges={["top", "left", "right", "bottom"]}
       >
-      <View style={styles.fill} {...swipe.panHandlers}>
+      <View
+        style={[styles.fill, isTablet && showNavChrome ? { flexDirection: "row" } : null]}
+        {...swipe.panHandlers}
+      >
+        {isTablet && showNavChrome ? (
+          <View
+            testID="tablet-nav-rail"
+            accessibilityRole="tablist"
+            style={{
+              width: wideTabletRail ? 196 : 88,
+              borderRightWidth: 1,
+              borderRightColor: colors.line,
+              backgroundColor: colors.surface,
+              paddingTop: 12,
+              paddingBottom: 12,
+              paddingHorizontal: 8,
+              gap: 6,
+            }}
+          >
+            {tabs.map((item) => {
+              const selected = tab === item.key;
+              return (
+                <Pressable
+                  testID={`tab-${item.key}`}
+                  key={item.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => onPressTabItem(item.key)}
+                  style={({ pressed }) => ({
+                    flexDirection: wideTabletRail ? "row" : "column",
+                    alignItems: "center",
+                    justifyContent: wideTabletRail ? "flex-start" : "center",
+                    minHeight: 48,
+                    paddingHorizontal: wideTabletRail ? 12 : 4,
+                    paddingVertical: 8,
+                    gap: wideTabletRail ? 10 : 4,
+                    borderRadius: radii.md,
+                    backgroundColor: selected
+                      ? colors.tonal
+                      : pressed
+                        ? colors.surfaceMuted
+                        : "transparent",
+                  })}
+                >
+                  <ChamberIcon
+                    name={selected ? item.activeIcon : item.icon}
+                    size={20}
+                    color={selected ? colors.brand : colors.muted}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      color: selected ? colors.brand : colors.muted,
+                      fontFamily: selected ? fonts.sansSemiBold : fonts.sansMedium,
+                      fontSize: wideTabletRail ? 13 : 11,
+                      lineHeight: wideTabletRail ? 17 : 14,
+                    }}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        <View style={styles.fill}>
         {linkState?.pending || linkState?.message ? (
           <View
             style={{
@@ -1042,6 +1295,28 @@ function ApplicationContent({
                 </View>
               </Pressable>
             ) : null}
+            {shareUrl ? (
+              <Pressable
+                testID="share-record-link"
+                onPress={shareCurrentRecord}
+                accessibilityRole="button"
+                accessibilityLabel="Share record link"
+                style={({ pressed }) => ({
+                  minWidth: target,
+                  minHeight: target,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: radii.md,
+                  backgroundColor: pressed ? colors.surfaceMuted : "transparent",
+                })}
+              >
+                <ChamberIcon
+                  name="share-outline"
+                  size={20}
+                  color={colors.inkSecondary}
+                />
+              </Pressable>
+            ) : null}
             {route.type !== "account" ? (
               <Pressable
                 testID="account-open"
@@ -1084,7 +1359,10 @@ function ApplicationContent({
             ) : null}
           </View>
         ) : null}
-        <View style={styles.fill}>
+        <View
+          testID={isMattersTabletSplit ? "tablet-split-view" : undefined}
+          style={[styles.fill, isMattersTabletSplit ? { flexDirection: "row" } : null]}
+        >
           <PrivateErrorBoundary
             resetKey={`${tab}:${stack.length}:${route.type}:${revision}`}
             onReset={resetToToday}
@@ -1126,27 +1404,63 @@ function ApplicationContent({
                 openWorkTab={() => setTab("work")}
                 openMatter={openMatter}
                 openIpDocket={(id) =>
-                  push({ type: "source", source: { kind: "ip_docket", id } })
+                  push({ type: "ip-hub", initialDocketId: id })
                 }
               />
             </View>
             <View
               style={[
-                styles.fill,
-                (route.type !== "home" || tab !== "matters") && {
-                  display: "none",
-                },
+                isMattersTabletSplit
+                  ? {
+                      width: Math.min(380, Math.round(windowWidth * 0.38)),
+                      borderRightWidth: 1,
+                      borderRightColor: colors.line,
+                    }
+                  : styles.fill,
+                !isMattersTabletSplit &&
+                  (route.type !== "home" || tab !== "matters") && {
+                    display: "none",
+                  },
               ]}
             >
               <MattersScreen
                 repository={repository}
                 parity={parity}
                 canWrite={canWriteMatters}
-                active={tab === "matters" && route.type === "home"}
-                openMatter={openMatter}
+                active={
+                  (tab === "matters" && route.type === "home") ||
+                  isMattersTabletSplit
+                }
+                selectedMatterId={
+                  isMattersTabletSplit && route.type === "matter"
+                    ? route.matterId
+                    : null
+                }
+                openMatter={openMatterFromList}
                 createTrigger={createMatterSignal}
               />
             </View>
+            {isMattersTabletSplit && route.type === "home" ? (
+              <View
+                testID="tablet-split-placeholder"
+                style={[
+                  styles.fill,
+                  {
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: 32,
+                    backgroundColor: colors.background,
+                    gap: 8,
+                  },
+                ]}
+              >
+                <ChamberIcon name="briefcase-outline" size={32} color={colors.muted} />
+                <Text style={styles.heading}>Select a matter</Text>
+                <Text style={[styles.muted, { textAlign: "center", maxWidth: 320 }]}>
+                  Choose a matter from the register on the left to inspect its cockpit, filings, and hearings side by side.
+                </Text>
+              </View>
+            ) : null}
             <View
               style={[
                 styles.fill,
@@ -1158,9 +1472,14 @@ function ApplicationContent({
               <CalendarScreen
                 repository={repository}
                 parity={parity}
+                cacheScope={cacheScope}
                 active={tab === "calendar" && route.type === "home"}
                 openMatter={openMatter}
-                openSource={(source) => push({ type: "source", source })}
+                openSource={(source) =>
+                  source.kind === "contract"
+                    ? push({ type: "contracts-hub", initialContractId: source.id })
+                    : push({ type: "ip-hub", initialDocketId: source.id })
+                }
                 openCauseList={(initialDate) =>
                   push({ type: "cause-list", initialDate })
                 }
@@ -1259,127 +1578,131 @@ function ApplicationContent({
                 onClose={pop}
               />
             ) : route.type === "matter" ? (
-              <MatterScreen
-                key={`${route.matterId}:${revision}`}
-                repository={repository}
-                parity={parity}
-                matterId={route.matterId}
-                initialSection={route.section}
-                canWrite={canWriteMatters}
-                capabilities={identity.capabilities}
-                currentMembershipId={identity.membership.id}
-                reportNote={(itemId) =>
-                  push({
-                    type: "workspace-report",
-                    subject: {
-                      kind: "note",
-                      matter_id: route.matterId,
-                      item_id: itemId,
-                    },
-                  })
-                }
-                reportAuthor={(itemId, membershipId) =>
-                  push({
-                    type: "workspace-report",
-                    subject: {
-                      kind: "user",
-                      matter_id: route.matterId,
-                      item_id: itemId,
-                      source_kind: "note",
-                      membership_id: membershipId,
-                    },
-                  })
-                }
-                onSectionChange={(section) =>
-                  setStacks((previous) => ({
-                    ...previous,
-                    [tab]: previous[tab].map((item, index) =>
-                      index === previous[tab].length - 1 &&
-                      item.type === "matter"
-                        ? { ...item, section }
-                        : item,
-                    ),
-                  }))
-                }
-                files={{
-                  request,
-                  conduct,
-                  companyId: identity.company.id,
-                  userId: identity.user.id,
-                  sessionKey,
-                  matterId: route.matterId,
-                  capabilities: identity.capabilities,
-                  selectedFile,
-                  cameraPermissionDeniedAtVersion:
-                    currentCameraPermissionDenial?.expectedLifecycleVersion,
-                  onChooseFile: (version) =>
-                    onChooseFile(route.matterId, version),
-                  onCapturePhoto: (version) =>
-                    onCapturePhoto(route.matterId, version),
-                  selectingFile,
-                  selectionRevision,
-                  readFileSelection,
-                  onClearSelectedFile,
-                  onOpenFile: (source) => push({ type: "viewer", source }),
-                  onReportFile: (itemId) =>
+              <View style={styles.fill}>
+                <MatterScreen
+                  key={`${route.matterId}:${revision}`}
+                  repository={repository}
+                  parity={parity}
+                  matterId={route.matterId}
+                  initialSection={route.section}
+                  canWrite={canWriteMatters}
+                  capabilities={identity.capabilities}
+                  currentMembershipId={identity.membership.id}
+                  reportNote={(itemId) =>
                     push({
                       type: "workspace-report",
                       subject: {
-                        kind: "file",
+                        kind: "note",
                         matter_id: route.matterId,
                         item_id: itemId,
                       },
-                    }),
-                  onReportUploader: (itemId, membershipId) =>
+                    })
+                  }
+                  reportAuthor={(itemId, membershipId) =>
                     push({
                       type: "workspace-report",
                       subject: {
                         kind: "user",
                         matter_id: route.matterId,
                         item_id: itemId,
-                        source_kind: "file",
+                        source_kind: "note",
                         membership_id: membershipId,
                       },
-                    }),
-                  currentMembershipId: identity.membership.id,
-                  guard: leaveGuard,
-                }}
-                addNote={(matter) => push({ type: "note", matter })}
-                openQuickWork={(matter, target) =>
-                  push({ type: "quick-work", matter, target })
-                }
-                openDraft={(draftId) =>
-                  push({ type: "draft", matterId: route.matterId, draftId })
-                }
-                openCounsel={() =>
-                  push({ type: "counsel", matterId: route.matterId })
-                }
-                openRecommendations={() =>
-                  push({
-                    type: "readthrough",
+                    })
+                  }
+                  onSectionChange={(section) =>
+                    setStacks((previous) => ({
+                      ...previous,
+                      [tab]: previous[tab].map((item, index) =>
+                        index === previous[tab].length - 1 &&
+                        item.type === "matter"
+                          ? { ...item, section }
+                          : item,
+                      ),
+                    }))
+                  }
+                  files={{
+                    request,
+                    conduct,
+                    companyId: identity.company.id,
+                    userId: identity.user.id,
+                    sessionKey,
                     matterId: route.matterId,
-                    target: { kind: "recommendations" },
-                  })
-                }
-                openHearingPack={(hearingId) =>
-                  push({
-                    type: "readthrough",
-                    matterId: route.matterId,
-                    target: { kind: "pack", hearingId },
-                  })
-                }
-                openAssistantForMatter={(m) =>
-                  push({
-                    type: "assistant",
-                    initialScope: {
-                      scope_type: "matter",
-                      scope_id: m.id,
-                      label: m.title,
-                    },
-                  })
-                }
-                openMatter={openMatter}
-              />
+                    capabilities: identity.capabilities,
+                    selectedFile,
+                    cameraPermissionDeniedAtVersion:
+                      currentCameraPermissionDenial?.expectedLifecycleVersion,
+                    onChooseFile: (version) =>
+                      onChooseFile(route.matterId, version),
+                    onCapturePhoto: (version) =>
+                      onCapturePhoto(route.matterId, version),
+                    selectingFile,
+                    selectionRevision,
+                    readFileSelection,
+                    onClearSelectedFile,
+                    onOpenFile: (source) => push({ type: "viewer", source }),
+                    onReportFile: (itemId) =>
+                      push({
+                        type: "workspace-report",
+                        subject: {
+                          kind: "file",
+                          matter_id: route.matterId,
+                          item_id: itemId,
+                        },
+                      }),
+                    onReportUploader: (itemId, membershipId) =>
+                      push({
+                        type: "workspace-report",
+                        subject: {
+                          kind: "user",
+                          matter_id: route.matterId,
+                          item_id: itemId,
+                          source_kind: "file",
+                          membership_id: membershipId,
+                        },
+                      }),
+                    currentMembershipId: identity.membership.id,
+                    guard: leaveGuard,
+                  }}
+                  addNote={(matter) => push({ type: "note", matter })}
+                  openQuickWork={(matter, target) =>
+                    push({ type: "quick-work", matter, target })
+                  }
+                  openDraft={(draftId) =>
+                    push({ type: "draft", matterId: route.matterId, draftId })
+                  }
+                  openCounsel={() =>
+                    push({ type: "counsel", matterId: route.matterId })
+                  }
+                  openRecommendations={() =>
+                    push({
+                      type: "readthrough",
+                      matterId: route.matterId,
+                      target: { kind: "recommendations" },
+                    })
+                  }
+                  openHearingPack={(hearingId) =>
+                    push({
+                      type: "readthrough",
+                      matterId: route.matterId,
+                      target: { kind: "pack", hearingId },
+                    })
+                  }
+                  openAssistantForMatter={(m) =>
+                    push({
+                      type: "assistant",
+                      initialScope: {
+                        scope_type: "matter",
+                        scope_id: m.id,
+                        label: m.title,
+                      },
+                    })
+                  }
+                  openMatter={openMatter}
+                  backHandler={screenBackRef}
+                  cacheAdapter={currentMatterCache}
+                />
+              </View>
             ) : route.type === "counsel" ? (
               <CounselScreen
                 key={`${identity.company.id}:${sessionKey}:${route.matterId}`}
@@ -1436,8 +1759,8 @@ function ApplicationContent({
                         section: "Summary",
                       })
                     : push({
-                        type: "source",
-                        source: { kind: "ip_docket", id: target.id },
+                        type: "ip-hub",
+                        initialDocketId: target.id,
                       })
                 }
               />
@@ -1498,6 +1821,7 @@ function ApplicationContent({
                 companyName={identity.company.name}
                 capabilities={identity.capabilities}
                 initialScope={route.initialScope}
+                initialSessionId={route.initialSessionId}
                 backHandler={screenBackRef}
                 onActiveChatChange={setAssistantChatOpen}
               />
@@ -1523,6 +1847,8 @@ function ApplicationContent({
                 parity={parity}
                 legalIntel={legalIntelVaults}
                 requestBytes={viewer?.requestBytes}
+                initialVaultId={route.initialVaultId}
+                splitMode={isTablet}
                 onOpenMatter={(matterId) =>
                   push({ type: "matter", matterId, section: "Summary" })
                 }
@@ -1552,6 +1878,7 @@ function ApplicationContent({
                 parity={parity}
                 legalIntel={legalIntelVaults}
                 requestBytes={viewer?.requestBytes}
+                initialWorkflowId={route.initialWorkflowId}
                 onOpenMatter={(matterId) =>
                   push({ type: "matter", matterId, section: "Summary" })
                 }
@@ -1565,6 +1892,7 @@ function ApplicationContent({
                 parity={parity}
                 legalIntel={legalIntelVaults}
                 requestBytes={viewer?.requestBytes}
+                initialSpaceId={route.initialSpaceId}
                 capabilities={identity.capabilities}
                 onOpenMatter={(matterId) =>
                   push({ type: "matter", matterId, section: "Summary" })
@@ -1603,6 +1931,7 @@ function ApplicationContent({
             ) : route.type === "cause-list" ? (
               <CauseListScreen
                 parity={parity}
+                cacheScope={cacheScope}
                 initialDate={route.initialDate}
                 onOpenMatter={openMatter}
               />
@@ -1646,6 +1975,8 @@ function ApplicationContent({
               <IpSuiteScreen
                 repo={contractsIp}
                 capabilities={identity.capabilities}
+                initialDocketId={route.initialDocketId}
+                backHandler={screenBackRef}
                 onOpenIpDocket={(id) =>
                   push({ type: "source", source: { kind: "ip_docket", id } })
                 }
@@ -1673,12 +2004,9 @@ function ApplicationContent({
             ) : null}
           </PrivateErrorBoundary>
         </View>
-        {route.type !== "note" &&
-        route.type !== "quick-work" &&
-        route.type !== "workspace-report" &&
-        route.type !== "viewer" &&
-        !(route.type === "assistant" && assistantChatOpen) ? (
+        {!isTablet && showNavChrome ? (
           <View
+            testID="phone-bottom-tabs"
             style={{
               flexDirection: "row",
               borderTopWidth: 1,
@@ -1696,21 +2024,7 @@ function ApplicationContent({
                   key={item.key}
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}
-                  onPress={() => {
-                    if (item.key === tab) {
-                      if (stack.length > 1) {
-                        guarded(() => {
-                          screenBackRef.current = null;
-                          setStacks((prev) => ({
-                            ...prev,
-                            [tab]: [{ type: "home" }],
-                          }));
-                        });
-                      }
-                      return;
-                    }
-                    selectTab(tab, item.key, guarded, setTab);
-                  }}
+                  onPress={() => onPressTabItem(item.key)}
                   style={({ pressed }) => ({
                     flex: 1,
                     minWidth: 0,
@@ -1757,6 +2071,7 @@ function ApplicationContent({
             })}
           </View>
         ) : null}
+        </View>
       </View>
     </SafeAreaView>
     </ToastProvider>

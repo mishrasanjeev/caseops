@@ -107,6 +107,7 @@ const PACKAGE_EXPORTS = {
     "SafeAreaView",
     "ScrollView",
     "SectionList",
+    "Share",
     "StyleSheet",
     "Switch",
     "Text",
