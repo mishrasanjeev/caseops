@@ -1088,12 +1088,11 @@ function NoticeSubjectCell({ notice }: { notice: NoticeRecord }) {
       <div className="break-words font-semibold text-[var(--color-ink)]">
         {notice.subject || notice.filename || "Untitled notice"}
       </div>
-      {notice.authority || notice.department ? (
-        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--color-mute)]">
-          {notice.authority ? <span>Authority: {notice.authority}</span> : null}
-          {notice.department ? <span>Department: {notice.department}</span> : null}
-        </div>
-      ) : null}
+      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--color-mute)]">
+        {notice.authority ? <span>Authority: {notice.authority}</span> : null}
+        {notice.department ? <span>Department: {notice.department}</span> : null}
+        <span>{notice.owner_name ? `Owner: ${notice.owner_name}` : "Unassigned"}</span>
+      </div>
       {notice.summary ? (
         <p className="line-clamp-2 whitespace-pre-wrap text-xs leading-relaxed text-[var(--color-ink-2)]">
           {notice.summary}
@@ -1179,9 +1178,6 @@ function NoticeStatusOwnerCell({ notice }: { notice: NoticeRecord }) {
   return (
     <div className="flex flex-col items-start gap-1">
       <Badge>{humanize(notice.status)}</Badge>
-      <span className="text-xs text-[var(--color-mute)]">
-        {notice.owner_name ? `Owner: ${notice.owner_name}` : "Unassigned"}
-      </span>
     </div>
   );
 }

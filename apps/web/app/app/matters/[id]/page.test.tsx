@@ -1016,7 +1016,7 @@ describe("MatterOverviewPage", () => {
     expect(screen.queryByTestId("matter-overview-documents")).not.toBeInTheDocument();
   });
 
-  it("opens minimal matters with 5 core fields + More details collapsed, removes duplicate forum inputs, and focuses the Forum & Court section", async () => {
+  it("opens Edit matter with core fields, expanded collapsible details, deduplicated forum summary, and Forum & Court focus handoff", async () => {
     const endpoints = await import("@/lib/api/endpoints");
     vi.mocked(endpoints.listCompanyUsers).mockClear();
     vi.mocked(endpoints.listMatterTags).mockClear();
@@ -1064,7 +1064,7 @@ describe("MatterOverviewPage", () => {
     expect(forumSummary).toHaveTextContent("Delhi High Court");
     expect(forumSummary).toHaveTextContent("High Court");
 
-    // 5 core fields are visible while More details starts collapsed (but mounted in DOM)
+    // 5 core fields are visible and Edit mode opens with details expanded by default
     expect(page.getByTestId("matter-edit-title")).toBeVisible();
     expect(page.getByTestId("matter-edit-code")).toBeVisible();
     expect(page.getByTestId("matter-edit-status")).toBeVisible();
@@ -1072,6 +1072,11 @@ describe("MatterOverviewPage", () => {
     expect(page.getByTestId("matter-edit-client")).toBeVisible();
 
     const moreToggle = page.getByTestId("matter-edit-more-details");
+    expect(moreToggle).toHaveAttribute("aria-expanded", "true");
+    expect(page.getByTestId("matter-edit-details")).not.toHaveAttribute("hidden");
+
+    // Collapsing and re-expanding More details works cleanly while keeping fields mounted
+    await user.click(moreToggle);
     expect(moreToggle).toHaveAttribute("aria-expanded", "false");
     expect(page.getByTestId("matter-edit-details")).toHaveAttribute("hidden");
     expect(page.getByTestId("matter-edit-opposing")).toHaveValue("");
@@ -1100,43 +1105,6 @@ describe("MatterOverviewPage", () => {
       title: "Unsaved Draft Title",
       opposing_party: "Beta Industries",
     });
-  });
-
-  it("auto-expands More details when opening Edit matter on a tagged matter", async () => {
-    useCapabilityMock.mockImplementation(
-      (capability: string) => capability === "matters:edit",
-    );
-    useMatterWorkspaceMock.mockReturnValue({
-      data: {
-        ...BASE_DATA,
-        matter: {
-          id: "m-1",
-          title: "Tagged Matter",
-          matter_code: "TAG-1",
-          opposing_party: null,
-          description: null,
-          status: "active",
-          lifecycle_version: 1,
-          practice_area: "Commercial",
-          forum_level: "high_court",
-          court_forum_number: null,
-          tags: [{ id: "t-1", name: "Priority", slug: "priority" }],
-          updated_at: "2026-07-15T08:30:00Z",
-        },
-      },
-    });
-    fetchBenchStrategyMock.mockResolvedValue(INSUFFICIENT_BENCH);
-
-    const user = userEvent.setup();
-    const page = renderOverviewPage();
-
-    await user.click(page.getByTestId("matter-edit-open"));
-    expect(page.getByTestId("matter-edit-more-details")).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    expect(page.getByTestId("matter-edit-details")).not.toHaveAttribute("hidden");
-    expect(page.getByRole("combobox", { name: "Add an existing tag" })).toBeVisible();
   });
 });
 

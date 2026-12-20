@@ -136,6 +136,7 @@ async function createClientInUi(page: Page, rt: Runtime, name: string, pan: stri
   await page.getByTestId("new-client-open").first().click();
   const dialog = page.getByRole("dialog", { name: "Add a client" });
   await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByTestId("new-client-more-details").click();
   await dialog.getByLabel("PAN (optional)").fill("ABCDE12345");
   await expect(dialog.getByText(/PAN must be 10 characters/)).toBeVisible();
   await expect(dialog.getByTestId("new-client-submit")).toBeDisabled();
@@ -156,6 +157,7 @@ async function createContractInUi(page: Page, rt: Runtime, title: string, code: 
   const dialog = page.getByRole("dialog", { name: "Create a new contract" });
   await dialog.locator("#contract-title").fill(title);
   await dialog.locator("#contract-code").fill(code);
+  await dialog.getByTestId("new-contract-more-details").click();
   await dialog.locator("#contract-value").fill("1,00,000");
   await dialog.getByTestId("new-contract-submit").click();
   await page.waitForURL(new RegExp(`/app/contracts/${uuid.source}$`));

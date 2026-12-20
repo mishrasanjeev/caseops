@@ -186,23 +186,6 @@ const MATTER_EDIT_DETAIL_ERROR_KEYS: Array<keyof MatterEditDraft> = [
   "description",
 ];
 
-function hasPopulatedMatterDetails(matter: Matter): boolean {
-  return Boolean(
-    matter.tags?.length ||
-      matter.description ||
-      matter.temporary_e_case_number ||
-      matter.case_number ||
-      matter.cnr_number ||
-      matter.next_hearing_on ||
-      matter.claim_amount_minor != null ||
-      matter.claim_amount_notes ||
-      matter.opposing_party ||
-      matter.court_forum_number ||
-      matter.judge_name ||
-      matter.responsible_lawyer_membership_id,
-  );
-}
-
 function blankToNull(value: string): string | null {
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
@@ -735,7 +718,7 @@ export default function MatterOverviewPage() {
     // while retaining the user's older draft.
     setMatterEditBase({ ...matter });
     setMatterDraft(draftFromMatter(matter));
-    setEditDetailsOpen(hasPopulatedMatterDetails(matter));
+    setEditDetailsOpen(true);
     setIsEditingMatter(true);
     setMatterEditConcurrencyError(null);
   }

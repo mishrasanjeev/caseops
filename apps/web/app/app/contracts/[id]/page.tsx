@@ -603,6 +603,9 @@ export default function ContractDetailPage() {
           <TabsTrigger value="terms">
             Terms
           </TabsTrigger>
+          <TabsTrigger value="legal">
+            Legal refs ({legal_references.length})
+          </TabsTrigger>
           <TabsTrigger value="playbook">
             Playbook ({playbook_rules.length})
           </TabsTrigger>
@@ -947,188 +950,23 @@ export default function ContractDetailPage() {
               )}
             </CardContent>
           </Card>
-          <Card className="mt-4" data-testid="contract-legal-references-panel">
-            <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
-              <div>
-                <CardTitle>Statutory &amp; legal references</CardTitle>
-                <CardDescription>
-                  Acts, sections, clauses, and source evidence for contract classification.
-                </CardDescription>
-              </div>
-              <Badge tone="neutral">{legal_references.length}</Badge>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-5">
-              {canEdit ? (
-                <div className="grid gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3 lg:grid-cols-[1fr_0.7fr_0.7fr]">
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-act-name">Act</Label>
-                    <Input
-                      id="legal-act-name"
-                      value={legalReferenceDraft.act_name}
-                      onChange={(event) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          act_name: event.target.value,
-                        }))
-                      }
-                      placeholder="Indian Contract Act, 1872"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-section">Section</Label>
-                    <Input
-                      id="legal-section"
-                      value={legalReferenceDraft.section_label}
-                      onChange={(event) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          section_label: event.target.value,
-                        }))
-                      }
-                      placeholder="Section 73"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-clause">Clause</Label>
-                    <Input
-                      id="legal-clause"
-                      value={legalReferenceDraft.clause_label}
-                      onChange={(event) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          clause_label: event.target.value,
-                        }))
-                      }
-                      placeholder="Limitation of liability"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5 lg:col-span-2">
-                    <Label htmlFor="legal-evidence">Evidence quote</Label>
-                    <Textarea
-                      id="legal-evidence"
-                      rows={2}
-                      value={legalReferenceDraft.evidence_quote}
-                      onChange={(event) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          evidence_quote: event.target.value,
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-source-attachment">Source document</Label>
-                    <Select
-                      value={legalReferenceDraft.evidence_attachment_id}
-                      onValueChange={(value) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          evidence_attachment_id: value,
-                        }))
-                      }
-                    >
-                      <SelectTrigger id="legal-source-attachment">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none">No attachment</SelectItem>
-                        {attachments.map((attachment) => (
-                          <SelectItem key={attachment.id} value={attachment.id}>
-                            {attachment.original_filename}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <Button
-                    size="sm"
-                    className="lg:col-span-3"
-                    disabled={
-                      createLegalReferenceMutation.isPending ||
-                      legalReferenceDraft.act_name.trim().length < 2
-                    }
-                    onClick={() => createLegalReferenceMutation.mutate()}
-                    data-testid="contract-add-legal-reference"
-                  >
-                    Save legal reference
-                  </Button>
-                </div>
-              ) : null}
-
-              {legal_references.length === 0 ? (
-                <EmptyState
-                  icon={Scale}
-                  title="No legal references"
-                  description="Record the legal basis and source excerpt before using classification in review."
-                />
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {legal_references.map((reference) => (
-                    <li
-                      key={reference.id}
-                      className="rounded-lg border border-[var(--color-line)] bg-white p-3"
-                    >
-                      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-[var(--color-ink)]">
-                              {reference.act_name}
-                            </span>
-                            <StatusBadge status={reference.status} />
-                            <span className="text-xs text-[var(--color-mute)]">
-                              {reference.source.replace(/_/g, " ")}
-                            </span>
-                          </div>
-                          <div className="mt-1 text-xs text-[var(--color-ink-2)]">
-                            {[reference.section_label, reference.clause_label]
-                              .filter(Boolean)
-                              .join(" - ") || "No section or clause label"}
-                          </div>
-                          {reference.evidence_quote ? (
-                            <p className="mt-2 text-xs leading-relaxed text-[var(--color-ink-2)]">
-                              {reference.evidence_quote}
-                            </p>
-                          ) : null}
-                          {reference.evidence_attachment_name ? (
-                            <div className="mt-1 text-xs text-[var(--color-mute)]">
-                              Source: {reference.evidence_attachment_name}
-                            </div>
-                          ) : null}
-                        </div>
-                        {canEdit && reference.status === "suggested" ? (
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                updateLegalReferenceMutation.mutate({
-                                  referenceId: reference.id,
-                                  status: "accepted",
-                                })
-                              }
-                            >
-                              Accept
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                updateLegalReferenceMutation.mutate({
-                                  referenceId: reference.id,
-                                  status: "rejected",
-                                })
-                              }
-                            >
-                              Reject
-                            </Button>
-                          </div>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+          <div
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-2.5 text-xs text-[var(--color-ink-2)]"
+            data-testid="clauses-legal-refs-handoff"
+          >
+            <span>
+              Statutory &amp; legal references ({legal_references.length}) are tracked alongside clauses for classification review.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setActiveTab("legal")}
+              data-testid="switch-to-contract-legal-tab"
+            >
+              Open Legal refs ({legal_references.length})
+            </Button>
+          </div>
           <Card className="mt-4" data-testid="party-perspective-panel">
             <CardHeader>
               <CardTitle>Party-perspective extraction</CardTitle>
@@ -1618,6 +1456,191 @@ export default function ContractDetailPage() {
                           />
                         </div>
                       ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="legal">
+          <Card data-testid="contract-legal-references-panel">
+            <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+              <div>
+                <CardTitle>Legal references</CardTitle>
+                <CardDescription>
+                  Acts, sections, clauses, and source evidence for contract classification.
+                </CardDescription>
+              </div>
+              <Badge tone="neutral">{legal_references.length}</Badge>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-5">
+              {canEdit ? (
+                <div className="grid gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3 lg:grid-cols-[1fr_0.7fr_0.7fr]">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-act-name">Act</Label>
+                    <Input
+                      id="legal-act-name"
+                      value={legalReferenceDraft.act_name}
+                      onChange={(event) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          act_name: event.target.value,
+                        }))
+                      }
+                      placeholder="Indian Contract Act, 1872"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-section">Section</Label>
+                    <Input
+                      id="legal-section"
+                      value={legalReferenceDraft.section_label}
+                      onChange={(event) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          section_label: event.target.value,
+                        }))
+                      }
+                      placeholder="Section 73"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-clause">Clause</Label>
+                    <Input
+                      id="legal-clause"
+                      value={legalReferenceDraft.clause_label}
+                      onChange={(event) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          clause_label: event.target.value,
+                        }))
+                      }
+                      placeholder="Limitation of liability"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5 lg:col-span-2">
+                    <Label htmlFor="legal-evidence">Evidence quote</Label>
+                    <Textarea
+                      id="legal-evidence"
+                      rows={2}
+                      value={legalReferenceDraft.evidence_quote}
+                      onChange={(event) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          evidence_quote: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-source-attachment">Source document</Label>
+                    <Select
+                      value={legalReferenceDraft.evidence_attachment_id}
+                      onValueChange={(value) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          evidence_attachment_id: value,
+                        }))
+                      }
+                    >
+                      <SelectTrigger id="legal-source-attachment">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none">No attachment</SelectItem>
+                        {attachments.map((attachment) => (
+                          <SelectItem key={attachment.id} value={attachment.id}>
+                            {attachment.original_filename}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button
+                    size="sm"
+                    className="lg:col-span-3"
+                    disabled={
+                      createLegalReferenceMutation.isPending ||
+                      legalReferenceDraft.act_name.trim().length < 2
+                    }
+                    onClick={() => createLegalReferenceMutation.mutate()}
+                    data-testid="contract-add-legal-reference"
+                  >
+                    Save legal reference
+                  </Button>
+                </div>
+              ) : null}
+
+              {legal_references.length === 0 ? (
+                <EmptyState
+                  icon={Scale}
+                  title="No legal references"
+                  description="Record the legal basis and source excerpt before using classification in review."
+                />
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {legal_references.map((reference) => (
+                    <li
+                      key={reference.id}
+                      className="rounded-lg border border-[var(--color-line)] bg-white p-3"
+                    >
+                      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[var(--color-ink)]">
+                              {reference.act_name}
+                            </span>
+                            <StatusBadge status={reference.status} />
+                            <span className="text-xs text-[var(--color-mute)]">
+                              {reference.source.replace(/_/g, " ")}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-xs text-[var(--color-ink-2)]">
+                            {[reference.section_label, reference.clause_label]
+                              .filter(Boolean)
+                              .join(" - ") || "No section or clause label"}
+                          </div>
+                          {reference.evidence_quote ? (
+                            <p className="mt-2 text-xs leading-relaxed text-[var(--color-ink-2)]">
+                              {reference.evidence_quote}
+                            </p>
+                          ) : null}
+                          {reference.evidence_attachment_name ? (
+                            <div className="mt-1 text-xs text-[var(--color-mute)]">
+                              Source: {reference.evidence_attachment_name}
+                            </div>
+                          ) : null}
+                        </div>
+                        {canEdit && reference.status === "suggested" ? (
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                updateLegalReferenceMutation.mutate({
+                                  referenceId: reference.id,
+                                  status: "accepted",
+                                })
+                              }
+                            >
+                              Accept
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                updateLegalReferenceMutation.mutate({
+                                  referenceId: reference.id,
+                                  status: "rejected",
+                                })
+                              }
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
                     </li>
                   ))}
                 </ul>
