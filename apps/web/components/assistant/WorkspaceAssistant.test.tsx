@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
   previewAssistantAction: vi.fn(),
   replaceAssistantScopes: vi.fn(),
   searchAssistantScopes: vi.fn(),
+  streamWorkspaceAssistant: vi.fn(),
 }));
 
 vi.mock("@/lib/api/workspace-assistant", async (importOriginal) => ({
@@ -1401,5 +1402,41 @@ describe("WorkspaceAssistant", () => {
     await screen.findByText(turnWithModel.content);
     expect(screen.queryByText(/gpt-5\.1/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/openai/i)).not.toBeInTheDocument();
+  });
+
+  it("submits Hybrid Legal Mode turns on Enter over SSE stream and cancels cleanly via Stop", async () => {
+    const user = userEvent.setup();
+    listed({ items: [SESSION] });
+    api.listAssistantTurns.mockResolvedValue({
+      items: [USER_TURN, ASSISTANT_TURN],
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+    api.streamWorkspaceAssistant.mockImplementation((_sessionId, _version, _question, options) => {
+      options?.onStatus?.({ phase: "public_law", message: "Checking verified precedents" });
+      options?.onDelta?.("Partial streamed citation ");
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+
+    await openStoredConversation(user);
+    await user.click(screen.getByTestId("assistant-hybrid-law-toggle"));
+    const box = screen.getByRole("textbox", { name: "Ask this workspace" });
+    await user.type(box, "Compare Section 138 NI Act notice requirements{Enter}");
+
+    const stopBtn = await screen.findByTestId("assistant-stop-stream");
+    expect(stopBtn).toBeVisible();
+    expect(screen.getByRole("button", { name: "Working" })).toBeDisabled();
+
+    await user.click(stopBtn);
+    await waitFor(() => {
+      expect(screen.queryByTestId("assistant-stop-stream")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "Ask" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

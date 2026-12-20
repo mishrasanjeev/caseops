@@ -902,7 +902,7 @@ export function WorkspaceAssistant() {
       const askIsMockedOnly =
         "mock" in askWorkspaceAssistant &&
         (streamMockCandidate.mock === undefined || streamHasUnconfiguredMock);
-      if (askIsMockedOnly) {
+      if (!askOptions || askIsMockedOnly) {
         response = askOptions
           ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
           : await askWorkspaceAssistant(active.id, active.version, normalized);
@@ -1811,7 +1811,7 @@ export function WorkspaceAssistant() {
                       className="min-h-12 w-full min-w-0 resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-brand-600)] focus:ring-2 focus:ring-[var(--color-brand-600)]/15"
                     />
                   </label>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
                     {busy === "ask" && activeStreamAbort ? (
                       <button
                         type="button"
