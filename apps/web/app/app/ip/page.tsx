@@ -600,16 +600,6 @@ export default function IpDocketPage() {
         </section>
       ) : null}
 
-      <IpAutomationReadiness
-        features={readiness.data.features}
-        manualDocketingAvailable={readiness.data.manual_docketing_available}
-        canConfigure={canConfigure}
-        onOpenConfiguration={() => {
-          setShowConfiguration(true);
-          window.setTimeout(() => document.getElementById("ip-workspace-configuration-panel")?.scrollIntoView?.({ block: "start" }), 0);
-        }}
-      />
-
       <nav aria-label="Other IP work" className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
         <Link href="/app/ip/patents" className="w-fit text-sm text-brand-700 underline">Patent disclosures</Link>
         <Link href="/app/ip/specialist" className="w-fit text-sm text-brand-700 underline">Specialist IP intake</Link>
@@ -841,6 +831,16 @@ export default function IpDocketPage() {
           )}
         </TabsContent>
       </Tabs>
+
+      <IpAutomationReadiness
+        features={readiness.data.features}
+        manualDocketingAvailable={readiness.data.manual_docketing_available}
+        canConfigure={canConfigure}
+        onOpenConfiguration={() => {
+          setShowConfiguration(true);
+          window.setTimeout(() => document.getElementById("ip-workspace-configuration-panel")?.scrollIntoView?.({ block: "start" }), 0);
+        }}
+      />
     </div>
   );
 }

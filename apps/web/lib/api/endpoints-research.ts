@@ -1351,21 +1351,24 @@ export type AuthorityContextualQueryPlan = {
   planned_query: string;
 };
 
-export async function searchAuthorities(input: {
-  query: string;
-  mode?: AuthoritySearchMode;
-  limit?: number;
-  // PG-110 (2026-05-01) & BUG-087: pagination + full language filter.
-  offset?: number;
-  language?: string;
-  // Judgments and orders under 3,000 characters are left out of a search
-  // unless this is true (the server's default is false).
-  includeShort?: boolean;
-  forumLevel?: AuthorityForumLevel | null;
-  courtName?: string | null;
-  documentType?: AuthorityDocumentType | null;
-  actSection?: string | null;
-}): Promise<{
+export async function searchAuthorities(
+  input: {
+    query: string;
+    mode?: AuthoritySearchMode;
+    limit?: number;
+    // PG-110 (2026-05-01) & BUG-087: pagination + full language filter.
+    offset?: number;
+    language?: string;
+    // Judgments and orders under 3,000 characters are left out of a search
+    // unless this is true (the server's default is false).
+    includeShort?: boolean;
+    forumLevel?: AuthorityForumLevel | null;
+    courtName?: string | null;
+    documentType?: AuthorityDocumentType | null;
+    actSection?: string | null;
+  },
+  options?: EndpointRequestOptions,
+): Promise<{
   query: string;
   mode: AuthoritySearchMode;
   provider: string;
@@ -1389,6 +1392,15 @@ export async function searchAuthorities(input: {
     };
   }> {
     const controller = new AbortController();
+    const externalSignal = options?.signal;
+    const onExternalAbort = () => controller.abort(externalSignal?.reason);
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort(externalSignal.reason);
+      } else {
+        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
     const timeout = window.setTimeout(() => controller.abort(), 35_000);
     const trimmedActSection = input.actSection?.trim();
     try {
@@ -1412,6 +1424,7 @@ export async function searchAuthorities(input: {
       });
     } finally {
       window.clearTimeout(timeout);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
     }
   }
 

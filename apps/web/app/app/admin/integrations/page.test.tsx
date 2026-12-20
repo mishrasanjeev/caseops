@@ -225,4 +225,27 @@ describe("TenantIntegrationsPage", () => {
       );
     });
   });
+
+  it("renders the shared integration connectors cross-navigation bar with Integrations active", async () => {
+    renderWithQuery(<TenantIntegrationsPage />);
+
+    const nav = await screen.findByTestId("admin-integrations-subnav");
+    expect(within(nav).getByRole("link", { name: "Integrations" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(nav).getByRole("link", { name: "Microsoft 365" })).toHaveAttribute(
+      "href",
+      "/app/admin/microsoft365",
+    );
+    expect(within(nav).getByRole("link", { name: "Outlook Calendar Sync" })).toHaveAttribute(
+      "href",
+      "/app/admin/outlook",
+    );
+    expect(within(nav).getByRole("link", { name: "DMS & Word Add-in" })).toHaveAttribute(
+      "href",
+      "/app/admin/enterprise-connectors",
+    );
+  });
 });
+

@@ -1,7 +1,15 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Briefcase, Gavel } from "lucide-react";
+import {
+  ArrowUpRight,
+  Briefcase,
+  CalendarDays,
+  Gavel,
+  Sparkles,
+  Upload,
+  UserPlus,
+} from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 
@@ -19,10 +27,11 @@ import {
   type TodayView,
 } from "@/lib/api/endpoints";
 import { cn } from "@/lib/cn";
-import type { Matter } from "@/lib/api/schemas";
+import type { CompanySummary, Matter } from "@/lib/api/schemas";
 import { formatLegalDate } from "@/lib/dates";
-import { useRole } from "@/lib/capabilities";
+import { useCapability, useRole } from "@/lib/capabilities";
 import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
+import { internalAppHref } from "@/lib/safe-href";
 import { useSession } from "@/lib/use-session";
 import { codeLabel, FORUM_LEVEL_LABELS } from "@/lib/display-labels";
 
@@ -57,9 +66,12 @@ export default function DashboardPage() {
   // The count must also be fresh. A count of zero still being refreshed (the
   // first matter was created a moment ago) is not yet known to be zero.
   const role = useRole();
+  const canManageUsers = useCapability("company:manage_users");
+  const companyType = session.context?.company?.company_type;
   const seesNoMatters = dashboardQuery.isSuccess && (summary?.total_visible_count ?? 0) === 0;
   const checkingEmpty = dashboardQuery.isPending || (seesNoMatters && dashboardQuery.isFetching);
   const emptyWorkspace = seesNoMatters && !dashboardQuery.isFetching && role === "owner";
+  const hasVisibleMatters = (summary?.total_visible_count ?? 0) > 0;
   const upcoming = summary?.upcoming_hearings ?? [];
   const recent = summary?.recent_matters ?? [];
   const today = todayQuery.data;
@@ -178,7 +190,7 @@ export default function DashboardPage() {
           ))}
         </div>
       ) : null}
-      {emptyWorkspace ? <FirstSteps /> : null}
+      {emptyWorkspace ? <FirstSteps companyType={companyType} /> : null}
       {checkingEmpty || (emptyWorkspace && !somethingWaiting) ? null : (
       // One ruled strip, a count to a cell. The 1px gaps show the strip's
       // own colour as the lines between cells, so they stay right however
@@ -194,6 +206,35 @@ export default function DashboardPage() {
         ))}
       </section>
       )}
+      {!checkingEmpty && !emptyWorkspace && hasVisibleMatters ? (
+        <nav
+          aria-label="Quick actions"
+          data-testid="home-quick-actions"
+          className="flex flex-wrap items-center gap-2"
+        >
+          <span className="mr-1 text-xs font-medium text-[var(--color-mute)]">
+            Quick actions
+          </span>
+          <Button href="/app/assistant" variant="outline" size="sm">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden />
+            Ask Workspace
+          </Button>
+          <Button href="/app/imports" variant="outline" size="sm">
+            <Upload className="h-3.5 w-3.5" aria-hidden />
+            Import matters/docs
+          </Button>
+          {canManageUsers ? (
+            <Button href="/app/admin/employees" variant="outline" size="sm">
+              <UserPlus className="h-3.5 w-3.5" aria-hidden />
+              Invite team
+            </Button>
+          ) : null}
+          <Button href="/app/calendar" variant="outline" size="sm">
+            <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+            Connect calendar
+          </Button>
+        </nav>
+      ) : null}
       {checkingEmpty || emptyWorkspace ? null : (
         <>
 
@@ -292,24 +333,28 @@ export default function DashboardPage() {
               />
             ) : (
               <ul className="flex flex-col">
-                {recent.map((matter) => (
-                  <li key={matter.id} className="border-b border-[var(--color-line-2)] last:border-0">
-                    <Link
-                      href={`/app/matters/${matter.id}`}
-                      className="flex items-start justify-between gap-3 py-2 transition-colors hover:bg-[var(--color-bg-2)]"
-                    >
-                      <div className="min-w-0">
-                        <div className="line-clamp-2 text-sm font-semibold text-[var(--color-ink)]">
-                          {matter.title}
+                {recent.map((matter) => {
+                  const matterHref =
+                    internalAppHref(`/app/matters/${encodeURIComponent(matter.id)}`) ?? "/app/matters";
+                  return (
+                    <li key={matter.id} className="border-b border-[var(--color-line-2)] last:border-0">
+                      <Link
+                        href={matterHref}
+                        className="flex items-start justify-between gap-3 py-2 transition-colors hover:bg-[var(--color-bg-2)]"
+                      >
+                        <div className="min-w-0">
+                          <div className="line-clamp-2 text-sm font-semibold text-[var(--color-ink)]">
+                            {matter.title}
+                          </div>
+                          <div className="truncate font-mono text-xs text-[var(--color-mute)]">
+                            {matter.matter_code}
+                          </div>
                         </div>
-                        <div className="truncate font-mono text-xs text-[var(--color-mute)]">
-                          {matter.matter_code}
-                        </div>
-                      </div>
-                      <StatusBadge status={matter.status} className="mt-0.5" />
-                    </Link>
-                  </li>
-                ))}
+                        <StatusBadge status={matter.status} className="mt-0.5" />
+                      </Link>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </CardContent>
@@ -322,38 +367,91 @@ export default function DashboardPage() {
   );
 }
 
-const FIRST_STEPS = [
-  {
-    title: "Create your first matter",
-    detail: "Its title, a code, the practice area and the court. Everything else can be added later.",
+type FirstStepItem = { readonly title: string; readonly detail: string };
+type FirstStepsCopy = {
+  readonly heading: string;
+  readonly description: string;
+  readonly steps: readonly [FirstStepItem, FirstStepItem, FirstStepItem];
+};
+
+const FIRST_STEPS_BY_COMPANY_TYPE: Record<CompanySummary["company_type"], FirstStepsCopy> = {
+  law_firm: {
+    heading: "Start with one matter",
+    description:
+      "Three steps put your first case on the calendar. The pages for hearings, tasks and drafts fill in from there.",
+    steps: [
+      {
+        title: "Create your first matter",
+        detail: "Its title, a code, the practice area and the court. Everything else can be added later.",
+      },
+      {
+        title: "Add its next hearing date",
+        detail: "On the matter's Hearings tab. The date then shows here, on Today, on the Calendar and in the Cause list.",
+      },
+      {
+        title: "Upload its first document",
+        detail: "On the matter's Documents tab. Orders, pleadings and notices can then be searched and used in drafts.",
+      },
+    ],
   },
-  {
-    title: "Add its next hearing date",
-    detail: "On the matter's Hearings tab. The date then shows here, on Today, on the Calendar and in the Cause list.",
+  corporate_legal: {
+    heading: "Start with your legal register",
+    description:
+      "Three steps set up your in-house matter register. Compliance deadlines, contract reviews and outside-counsel tracking flow from there.",
+    steps: [
+      {
+        title: "Open your first contract or legal matter",
+        detail: "Record the matter title, code, practice area and business unit. Stakeholders and outside counsel can be added anytime.",
+      },
+      {
+        title: "Track compliance & notice deadlines",
+        detail: "Add key filing, renewal or notice response dates so they appear here, on Today and on your team Calendar.",
+      },
+      {
+        title: "Upload governing agreements",
+        detail: "Attach contracts, notices or policies on the Documents tab so they can be searched, reviewed and cited in drafts.",
+      },
+    ],
   },
-  {
-    title: "Upload its first document",
-    detail: "On the matter's Documents tab. Orders, pleadings and notices can then be searched and used in drafts.",
+  solo: {
+    heading: "Start your chamber register",
+    description:
+      "Three steps put your active brief on your daily diary. Hearings, drafting and matter billing organize around it.",
+    steps: [
+      {
+        title: "Create your first brief",
+        detail: "Enter the case title, matter code, practice area and court. Client details and billing terms can follow later.",
+      },
+      {
+        title: "Add your next hearing date",
+        detail: "Record the upcoming listing on the Hearings tab so it tracks on Today, Calendar and your Cause list.",
+      },
+      {
+        title: "Upload key pleadings or orders",
+        detail: "Add the latest order or petition on the Documents tab to search authorities and draft directly from your file.",
+      },
+    ],
   },
-] as const;
+};
 
 /** What the owner of a new workspace sees until it has a matter: three steps and one button. */
-function FirstSteps() {
+function FirstSteps({ companyType }: { companyType?: CompanySummary["company_type"] }) {
+  const copy =
+    companyType && companyType in FIRST_STEPS_BY_COMPANY_TYPE
+      ? FIRST_STEPS_BY_COMPANY_TYPE[companyType]
+      : FIRST_STEPS_BY_COMPANY_TYPE.law_firm;
   return (
     <section aria-labelledby="home-first-steps-title" data-testid="home-first-steps">
       <Card>
         <CardHeader>
           <CardTitle as="h2" id="home-first-steps-title">
-            Start with one matter
+            {copy.heading}
           </CardTitle>
-          <CardDescription>
-            Three steps put your first case on the calendar. The pages for hearings, tasks and
-            drafts fill in from there.
-          </CardDescription>
+          <CardDescription>{copy.description}</CardDescription>
         </CardHeader>
         <CardContent>
           <ol className="flex flex-col gap-5">
-            {FIRST_STEPS.map((step, index) => (
+            {copy.steps.map((step, index) => (
               <li key={step.title} className="flex items-start gap-4">
                 <span
                   aria-hidden
@@ -431,12 +529,14 @@ const HEARING_CELL = "px-2 py-2 align-top text-[var(--color-ink-2)] first:pl-0 l
 function MatterRow({ matter }: { matter: Matter }) {
   const hearingDate = formatLegalDate(matter.next_hearing_on);
   const court = matter.court_name ?? (codeLabel(matter.forum_level, FORUM_LEVEL_LABELS) || matter.matter_code);
+  const matterHref =
+    internalAppHref(`/app/matters/${encodeURIComponent(matter.id)}`) ?? "/app/matters";
   return (
     <tr className="border-b border-[var(--color-line-2)] last:border-0 hover:bg-[var(--color-bg-2)]">
       <td className={cn(HEARING_CELL, "whitespace-nowrap font-mono text-xs")}>{hearingDate}</td>
       <td className={HEARING_CELL}>
         <Link
-          href={`/app/matters/${matter.id}`}
+          href={matterHref}
           className="font-semibold text-[var(--color-ink)] hover:underline"
         >
           {matter.title}

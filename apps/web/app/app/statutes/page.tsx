@@ -17,6 +17,7 @@ import {
   BookOpenCheck,
   CheckCircle2,
   ExternalLink,
+  History,
   Play,
   RefreshCw,
   Search,
@@ -173,22 +174,50 @@ export default function StatutesIndexPage() {
           setUrlParams({ tab: nextView });
         }}
       >
-        <TabsList aria-label="Statutes views" className="flex-wrap">
-          <TabsTrigger value="catalog" data-testid="statutes-tab-catalog">
-            Bare Acts catalog
-          </TabsTrigger>
-          <TabsTrigger value="crosswalk" data-testid="statutes-tab-crosswalk">
-            Old ↔ New Code Crosswalk
-            <span className="hidden sm:inline">
-              {" "}
-              (IPC/BNS · CrPC/BNSS · IEA/BSA)
-            </span>
-          </TabsTrigger>
-        </TabsList>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList aria-label="Statutes views" className="flex-wrap">
+            <TabsTrigger value="catalog" data-testid="statutes-tab-catalog">
+              Bare Acts catalog
+            </TabsTrigger>
+            <TabsTrigger value="crosswalk" data-testid="statutes-tab-crosswalk">
+              Old ↔ New Code Crosswalk
+              <span className="hidden sm:inline">
+                {" "}
+                (IPC/BNS · CrPC/BNSS · IEA/BSA)
+              </span>
+            </TabsTrigger>
+          </TabsList>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              href="/app/statutes/point-in-time"
+              variant="outline"
+              size="sm"
+              data-testid="statutes-point-in-time-link"
+            >
+              <History className="h-4 w-4" aria-hidden />
+              Point-in-time &amp; circulars
+            </Button>
+            {activeView === "catalog" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="statutes-jump-legal-updates"
+                onClick={() => {
+                  const target = document.getElementById("statutes-legal-updates");
+                  if (!target) return;
+                  target.scrollIntoView?.({ behavior: "smooth", block: "start" });
+                  target.focus({ preventScroll: true });
+                }}
+              >
+                <Bell className="h-4 w-4" aria-hidden />
+                Legal updates
+              </Button>
+            ) : null}
+          </div>
+        </div>
 
         <TabsContent value="catalog" className="flex flex-col gap-6">
-          <LegalUpdatesPanel />
-
           {data.statutes.length === 0 ? (
             <EmptyState
               icon={BookOpenCheck}
@@ -268,7 +297,7 @@ export default function StatutesIndexPage() {
                           <CardTitle className="flex flex-wrap items-baseline justify-between gap-2 text-base">
                             <span className="flex min-w-0 items-baseline gap-2">
                               <Link
-                                href={`/app/statutes/${s.id}`}
+                                href={`/app/statutes/${encodeURIComponent(s.id)}`}
                                 className="hover:text-[var(--color-brand-600)] hover:underline"
                               >
                                 {s.short_name}
@@ -290,7 +319,7 @@ export default function StatutesIndexPage() {
                         </CardHeader>
                         <CardContent className="flex items-center justify-between text-xs text-[var(--color-mute)]">
                           <Link
-                            href={`/app/statutes/${s.id}`}
+                            href={`/app/statutes/${encodeURIComponent(s.id)}`}
                             className="font-medium text-[var(--color-brand-600)] hover:underline"
                           >
                             Browse sections →
@@ -315,6 +344,8 @@ export default function StatutesIndexPage() {
               )}
             </div>
           )}
+
+          <LegalUpdatesPanel />
         </TabsContent>
 
         <TabsContent value="crosswalk">
@@ -410,7 +441,12 @@ function LegalUpdatesPanel() {
   const canCreate = name.trim().length > 0 && termList.length > 0 && !termsError;
 
   return (
-    <Card data-testid="legal-update-center">
+    <Card
+      id="statutes-legal-updates"
+      tabIndex={-1}
+      className="scroll-mt-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:rounded-[var(--radius-md)]"
+      data-testid="legal-update-center"
+    >
       <CardHeader>
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div>

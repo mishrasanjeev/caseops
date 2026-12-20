@@ -28,4 +28,29 @@ describe("Marketing Nav", () => {
     unmount();
     expect(document.body.style.overflow).toBe("");
   });
+
+  it("surfaces Start 14-day trial alongside Request a demo and Sign in in desktop and mobile menus", () => {
+    render(<Nav />);
+
+    expect(screen.getByRole("link", { name: "Start 14-day trial" })).toHaveAttribute(
+      "href",
+      "/sign-in?tab=new",
+    );
+    expect(screen.getByRole("link", { name: "Request a demo" })).toHaveAttribute("href", "/#cta");
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
+
+    const menuButton = screen.getByRole("button", { expanded: false });
+    fireEvent.click(menuButton);
+    const mobileNav = document.getElementById("mobile-nav")!;
+    const mobileLinks = Array.from(mobileNav.querySelectorAll("a"));
+    expect(
+      mobileLinks.find((link) => link.textContent === "Start 14-day trial"),
+    ).toHaveAttribute("href", "/sign-in?tab=new");
+    expect(
+      mobileLinks.find((link) => link.textContent === "Request a demo"),
+    ).toHaveAttribute("href", "/#cta");
+    expect(
+      mobileLinks.find((link) => link.textContent === "Sign in"),
+    ).toHaveAttribute("href", "/sign-in");
+  });
 });

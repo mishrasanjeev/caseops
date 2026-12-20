@@ -1,5 +1,11 @@
-import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
-export default function AppAccountSecurityRedirectPage() {
-  redirect("/account/security");
+import { AccountSecurityWorkspace } from "@/components/account/AccountSecurityWorkspace";
+
+export default function AppAccountSecurityPage() {
+  return (
+    <Suspense fallback={null}>
+      <AccountSecurityWorkspace inAppShell />
+    </Suspense>
+  );
 }

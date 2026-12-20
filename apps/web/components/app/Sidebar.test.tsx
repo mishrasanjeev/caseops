@@ -342,4 +342,41 @@ describe("SidebarBody primary links and collapsible groups", () => {
     expect(screen.queryByRole("link", { name: "CaseOps home" })).toBeNull();
     expect(container.querySelector('a[href="/"]')).toBeNull();
   });
+
+  it("removes the dead Early access banner and partitions More into four domain clusters inside one ul", () => {
+    render(<SidebarBody pathname="/app" />);
+
+    expect(screen.queryByText("Early access")).toBeNull();
+    expect(screen.queryByText(/Pilot build/i)).toBeNull();
+
+    const moreToggle = screen.getByTestId("sidebar-group-more");
+    fireEvent.click(moreToggle);
+
+    const listId = moreToggle.getAttribute("aria-controls");
+    expect(listId).toBeTruthy();
+    const list = document.getElementById(listId!);
+    expect(list).not.toBeNull();
+
+    const headings = [...list!.querySelectorAll('li[role="presentation"]')].map((node) =>
+      node.textContent?.trim(),
+    );
+    expect(headings).toEqual([
+      "AI & workflows",
+      "Contracts & diligence",
+      "Court & reference",
+      "Workspace & files",
+    ]);
+
+    const moreLinks = [...list!.querySelectorAll("a[aria-label]")];
+    const expectedMore = APP_NAV.filter((item) => item.section === "more");
+    expect(moreLinks).toHaveLength(expectedMore.length);
+    // Ask Workspace sits at the top of AI & workflows inside More.
+    expect(moreLinks[0]).toHaveAttribute("aria-label", "Ask Workspace");
+    expect(moreLinks[0]).toHaveAttribute("href", "/app/assistant");
+    // Every link resolves its closest("ul").id to the More list id (E2E sidebar helper invariant).
+    for (const anchor of moreLinks) {
+      expect(anchor.closest("ul")?.id).toBe(listId);
+    }
+  });
 });
+

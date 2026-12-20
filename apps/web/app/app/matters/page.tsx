@@ -691,30 +691,36 @@ export default function MattersPage() {
   const filterPanel = (
     <div
       id="matter-filters"
-      className={`${filtersOpen ? "flex" : "hidden lg:flex"} min-w-0 flex-col gap-3`}
+      className={`${filtersOpen ? "flex" : "hidden lg:flex"} min-w-0 flex-col gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] p-3`}
     >
-      {/* From 1280 px the six filters and Apply share one row, so the list
-          starts near the top of the screen. */}
+      {/* From 1280 px the six filters and Apply share one compact row, so the list
+          starts near the top of the screen while keeping every E2E-targeted filter visible. */}
       <div
-        className="grid min-w-0 gap-x-3 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_repeat(2,minmax(0,0.9fr))_auto] xl:items-end"
+        className="grid min-w-0 gap-x-2.5 gap-y-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))_repeat(2,minmax(0,0.9fr))_auto] xl:items-end"
         role="group"
         aria-label="Matter filters"
         data-testid="matter-filter-grid"
       >
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Label htmlFor="matter-filter-q">Search</Label>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor="matter-filter-q" className="text-xs">Search</Label>
           <Input
             id="matter-filter-q"
             value={draftFilters.q}
             onChange={(event) =>
               setDraftFilters((prev) => ({ ...prev, q: event.target.value }))
             }
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                applyFilters();
+              }
+            }}
             placeholder="Party, code, court"
             maxLength={SEARCH_MAX_LENGTH}
           />
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Label>Status</Label>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label className="text-xs">Status</Label>
           <Select
             value={activeTab === "disposed" ? "disposed" : draftFilters.status}
             disabled={activeTab === "disposed"}
@@ -739,8 +745,8 @@ export default function MattersPage() {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Label>Forum</Label>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label className="text-xs">Forum</Label>
           <Select
             value={draftFilters.forum_level}
             onValueChange={(value) =>
@@ -760,8 +766,8 @@ export default function MattersPage() {
             </SelectContent>
           </Select>
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Label>Tag</Label>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label className="text-xs">Tag</Label>
           <MatterTagFilter
             value={draftFilters.tags}
             onChange={(next) =>
@@ -773,8 +779,8 @@ export default function MattersPage() {
             onRetry={() => void tagQuery.refetch()}
           />
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Label htmlFor="matter-filter-min-claim">Min claim</Label>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor="matter-filter-min-claim" className="text-xs">Min claim</Label>
           <Input
             id="matter-filter-min-claim"
             inputMode="decimal"
@@ -787,10 +793,16 @@ export default function MattersPage() {
                 min_claim_amount: event.target.value,
               }))
             }
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                applyFilters();
+              }
+            }}
           />
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Label htmlFor="matter-filter-max-claim">Max claim</Label>
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor="matter-filter-max-claim" className="text-xs">Max claim</Label>
           <Input
             id="matter-filter-max-claim"
             inputMode="decimal"
@@ -803,6 +815,12 @@ export default function MattersPage() {
                 max_claim_amount: event.target.value,
               }))
             }
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                applyFilters();
+              }
+            }}
           />
         </div>
         {claimError ? (
@@ -859,9 +877,11 @@ export default function MattersPage() {
     </div>
   );
 
+  const showFilterSurface = !isPending && (!isError || hasActiveFilters);
+
   return (
     <TooltipProvider>
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
       <Suspense fallback={null}>
         <SearchParamsFilterSync onSync={syncFromUrl} />
       </Suspense>
@@ -896,54 +916,53 @@ export default function MattersPage() {
         }
       />
 
-      {/* BUG-08 (2026-12-16): separate Active matters from Disposed matters. */}
-      <div
-        role="tablist"
-        aria-label="Matter portfolio views"
-        data-testid="matters-view-tabs"
-        className="inline-flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto sm:self-start"
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-          event.preventDefault();
-          const nextTab: MatterPortfolioTab =
-            activeTab === "active" ? "disposed" : "active";
-          switchTab(nextTab);
-          document.getElementById(`matters-tab-${nextTab}`)?.focus();
-        }}
-      >
-        {(
-          [
-            ["active", "Active matters"],
-            ["disposed", "Disposed matters"],
-          ] as const
-        ).map(([tabValue, label]) => (
-          <button
-            key={tabValue}
-            id={`matters-tab-${tabValue}`}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tabValue}
-            tabIndex={activeTab === tabValue ? 0 : -1}
-            data-testid={`matters-tab-${tabValue}`}
-            onClick={() => switchTab(tabValue)}
-            className={`min-w-0 flex-1 px-3 py-1.5 text-sm font-medium transition-colors sm:flex-none ${
-              activeTab === tabValue
-                ? "bg-[var(--color-ink)] text-white"
-                : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      {/* BUG-08 (2026-12-16): separate Active matters from Disposed matters,
+          paired with the below-1024px Filters trigger on one compact row. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Matter portfolio views"
+          data-testid="matters-view-tabs"
+          className="inline-flex w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white sm:w-auto"
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+            event.preventDefault();
+            const nextTab: MatterPortfolioTab =
+              activeTab === "active" ? "disposed" : "active";
+            switchTab(nextTab);
+            document.getElementById(`matters-tab-${nextTab}`)?.focus();
+          }}
+        >
+          {(
+            [
+              ["active", "Active matters"],
+              ["disposed", "Disposed matters"],
+            ] as const
+          ).map(([tabValue, label]) => (
+            <button
+              key={tabValue}
+              id={`matters-tab-${tabValue}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tabValue}
+              tabIndex={activeTab === tabValue ? 0 : -1}
+              data-testid={`matters-tab-${tabValue}`}
+              onClick={() => switchTab(tabValue)}
+              className={`min-w-0 flex-1 px-3 py-1.5 text-sm font-medium transition-colors sm:flex-none ${
+                activeTab === tabValue
+                  ? "bg-[var(--color-ink)] text-white"
+                  : "text-[var(--color-ink-2)] hover:text-[var(--color-ink)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {showFilterSurface ? filtersToggle : null}
       </div>
 
       {/* A failed search keeps the filters on screen so it can be changed. */}
-      {!isPending && (!isError || hasActiveFilters) ? (
-        <>
-          {filtersToggle}
-          {filterPanel}
-        </>
-      ) : null}
+      {showFilterSurface ? filterPanel : null}
 
       {isPending ? (
         <div className="flex flex-col gap-3">
@@ -1000,7 +1019,7 @@ export default function MattersPage() {
           data={matters}
           columns={columns}
           filterPlaceholder="Search matters, codes, clients…"
-          rowHref={(m) => `/app/matters/${m.id}`}
+          rowHref={(m) => `/app/matters/${encodeURIComponent(m.id)}`}
           getRowId={(m) => m.id}
           pinLastColumn={canEditMatters || canArchiveMatters}
           emptyState={

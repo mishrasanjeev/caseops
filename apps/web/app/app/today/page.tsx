@@ -17,6 +17,7 @@ import {
   Sun,
 } from "lucide-react";
 import Link from "next/link";
+import { type ReactNode, useEffect } from "react";
 
 import {
   Card,
@@ -49,6 +50,25 @@ import {
   TASK_STATUS_LABELS,
 } from "@/lib/display-labels";
 
+const TODAY_SECTION_IDS = new Set([
+  "today-hearings",
+  "today-deadlines",
+  "today-tasks",
+  "today-drafts",
+  "today-ip",
+  "today-invoices",
+]);
+
+const SECTION_FOCUS_CLASS =
+  "scroll-mt-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:rounded-[var(--radius-md)]";
+
+function focusTodaySection(sectionId: string) {
+  const target = document.getElementById(sectionId);
+  if (!target) return;
+  target.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  target.focus({ preventScroll: true });
+}
+
 export default function TodayPage() {
   const query = useQuery({
     queryKey: ["today", { horizon: 7 }],
@@ -78,14 +98,40 @@ export default function TodayPage() {
   );
 }
 
+type TodayStreamEntry = {
+  id: string;
+  label: string;
+  count: number;
+  node: ReactNode;
+};
+
 function TodayBody({ data }: { data: TodayView }) {
+  const hearings = data.hearings_next_7d ?? [];
+  const deadlines = data.deadlines_next_7d ?? [];
+  const tasks = data.tasks_due_or_overdue ?? [];
+  const drafts = data.drafts_in_review ?? [];
+  const ipActions = data.ip_coverage_actions ?? [];
+  const invoices = data.overdue_invoices ?? [];
+
   const allEmpty =
-    data.hearings_next_7d.length === 0 &&
-    data.tasks_due_or_overdue.length === 0 &&
-    data.drafts_in_review.length === 0 &&
-    data.overdue_invoices.length === 0 &&
-    data.deadlines_next_7d.length === 0 &&
-    (data.ip_coverage_actions ?? []).length === 0;
+    hearings.length === 0 &&
+    tasks.length === 0 &&
+    drafts.length === 0 &&
+    invoices.length === 0 &&
+    deadlines.length === 0 &&
+    ipActions.length === 0;
+
+  useEffect(() => {
+    if (allEmpty) return;
+    const focusFromHash = () => {
+      const raw = window.location.hash.replace(/^#/, "");
+      if (!raw || !TODAY_SECTION_IDS.has(raw)) return;
+      focusTodaySection(raw);
+    };
+    focusFromHash();
+    window.addEventListener("hashchange", focusFromHash);
+    return () => window.removeEventListener("hashchange", focusFromHash);
+  }, [allEmpty]);
 
   if (allEmpty) {
     return (
@@ -99,38 +145,139 @@ function TodayBody({ data }: { data: TodayView }) {
 
   const tr = data.stream_truncated;
   const lim = data.stream_limits;
+
+  const baseStreams: TodayStreamEntry[] = [
+    {
+      id: "today-hearings",
+      label: "Hearings",
+      count: hearings.length,
+      node: (
+        <HearingsCard
+          key="today-hearings"
+          hearings={hearings}
+          truncated={!!tr?.hearings_next_7d}
+          limit={lim?.hearings_next_7d}
+        />
+      ),
+    },
+    {
+      id: "today-deadlines",
+      label: "Deadlines",
+      count: deadlines.length,
+      node: (
+        <DeadlinesCard
+          key="today-deadlines"
+          deadlines={deadlines}
+          truncated={!!tr?.deadlines_next_7d}
+          limit={lim?.deadlines_next_7d}
+        />
+      ),
+    },
+    {
+      id: "today-tasks",
+      label: "Tasks",
+      count: tasks.length,
+      node: (
+        <TasksCard
+          key="today-tasks"
+          tasks={tasks}
+          truncated={!!tr?.tasks_due_or_overdue}
+          limit={lim?.tasks_due_or_overdue}
+        />
+      ),
+    },
+    {
+      id: "today-drafts",
+      label: "Drafts",
+      count: drafts.length,
+      node: (
+        <DraftsInReviewCard
+          key="today-drafts"
+          drafts={drafts}
+          truncated={!!tr?.drafts_in_review}
+          limit={lim?.drafts_in_review}
+        />
+      ),
+    },
+    ...(ipActions.length > 0
+      ? [
+          {
+            id: "today-ip",
+            label: "IP coverage",
+            count: ipActions.length,
+            node: (
+              <IpCoverageActionsCard
+                key="today-ip"
+                actions={ipActions}
+                truncated={!!tr?.ip_coverage_actions}
+                limit={lim?.ip_coverage_actions}
+              />
+            ),
+          },
+        ]
+      : []),
+    {
+      id: "today-invoices",
+      label: "Overdue invoices",
+      count: invoices.length,
+      node: (
+        <OverdueInvoicesCard
+          key="today-invoices"
+          invoices={invoices}
+          truncated={!!tr?.overdue_invoices}
+          limit={lim?.overdue_invoices}
+        />
+      ),
+    },
+  ];
+
+  // Non-empty streams surface first in priority order; zero-count cards follow
+  // so empty categories never push urgent items off the desktop viewport.
+  const orderedStreams = [
+    ...baseStreams.filter((stream) => stream.count > 0),
+    ...baseStreams.filter((stream) => stream.count === 0),
+  ];
+
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
-      <HearingsCard
-        hearings={data.hearings_next_7d}
-        truncated={!!tr?.hearings_next_7d}
-        limit={lim?.hearings_next_7d}
-      />
-      <DeadlinesCard
-        deadlines={data.deadlines_next_7d}
-        truncated={!!tr?.deadlines_next_7d}
-        limit={lim?.deadlines_next_7d}
-      />
-      <TasksCard
-        tasks={data.tasks_due_or_overdue}
-        truncated={!!tr?.tasks_due_or_overdue}
-        limit={lim?.tasks_due_or_overdue}
-      />
-      <DraftsInReviewCard
-        drafts={data.drafts_in_review}
-        truncated={!!tr?.drafts_in_review}
-        limit={lim?.drafts_in_review}
-      />
-      <IpCoverageActionsCard
-        actions={data.ip_coverage_actions ?? []}
-        truncated={!!tr?.ip_coverage_actions}
-        limit={lim?.ip_coverage_actions}
-      />
-      <OverdueInvoicesCard
-        invoices={data.overdue_invoices}
-        truncated={!!tr?.overdue_invoices}
-        limit={lim?.overdue_invoices}
-      />
+    <div className="flex flex-col gap-4">
+      <nav
+        aria-label="Today sections"
+        data-testid="today-section-nav"
+        className="flex flex-wrap items-center gap-2"
+      >
+        {orderedStreams.map((stream) => (
+          <a
+            key={stream.id}
+            href={`#${stream.id}`}
+            data-testid={`today-nav-${stream.id}`}
+            onClick={(event) => {
+              event.preventDefault();
+              window.history.replaceState(null, "", `#${stream.id}`);
+              focusTodaySection(stream.id);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-500)] ${
+              stream.count > 0
+                ? "border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-ink)] hover:bg-[var(--color-bg-2)]"
+                : "border-[var(--color-line)] bg-[var(--color-bg)] text-[var(--color-mute)] hover:bg-[var(--color-bg-2)]"
+            }`}
+          >
+            <span>{stream.label}</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                stream.count > 0
+                  ? "bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
+                  : "bg-[var(--color-bg-2)] text-[var(--color-mute)]"
+              }`}
+            >
+              {stream.count}
+            </span>
+          </a>
+        ))}
+      </nav>
+
+      <div className="grid gap-5 lg:grid-cols-2" data-testid="today-streams-grid">
+        {orderedStreams.map((stream) => stream.node)}
+      </div>
     </div>
   );
 }
@@ -194,7 +341,7 @@ function HearingsCard({
 }) {
   if (hearings.length === 0) {
     return (
-      <Card data-testid="today-hearings">
+      <Card id="today-hearings" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-hearings">
         <CardHeader>
           <CardTitle as="h2">
             <Gavel className="mr-2 inline-block h-4 w-4" aria-hidden />
@@ -206,7 +353,7 @@ function HearingsCard({
     );
   }
   return (
-    <Card data-testid="today-hearings">
+    <Card id="today-hearings" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-hearings">
       <CardHeader>
         <CardTitle as="h2">
           <Gavel className="mr-2 inline-block h-4 w-4" aria-hidden />
@@ -223,7 +370,7 @@ function HearingsCard({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <Link
-                  href={`/app/matters/${h.matter.id}/hearings`}
+                  href={`/app/matters/${encodeURIComponent(h.matter.id)}/hearings`}
                   className="font-medium text-[var(--color-ink)] hover:underline"
                 >
                   {h.matter.matter_code} — {h.purpose}
@@ -257,7 +404,7 @@ function DeadlinesCard({
 }) {
   if (deadlines.length === 0) {
     return (
-      <Card data-testid="today-deadlines">
+      <Card id="today-deadlines" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-deadlines">
         <CardHeader>
           <CardTitle as="h2">
             <CalendarClock className="mr-2 inline-block h-4 w-4" aria-hidden />
@@ -269,7 +416,7 @@ function DeadlinesCard({
     );
   }
   return (
-    <Card data-testid="today-deadlines">
+    <Card id="today-deadlines" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-deadlines">
       <CardHeader>
         <CardTitle as="h2">
           <CalendarClock className="mr-2 inline-block h-4 w-4" aria-hidden />
@@ -297,7 +444,7 @@ function DeadlinesCard({
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <Link
-                    href={`/app/matters/${d.matter.id}/tasks?deadline=${encodeURIComponent(d.id)}`}
+                    href={`/app/matters/${encodeURIComponent(d.matter.id)}/tasks?deadline=${encodeURIComponent(d.id)}`}
                     className="font-medium text-[var(--color-ink)] hover:underline"
                   >
                     {d.matter.matter_code} — {d.title}
@@ -307,7 +454,7 @@ function DeadlinesCard({
                       isOverdue
                         ? "tabular text-xs font-semibold text-[var(--color-danger-600)]"
                         : d.days_until === 0
-                          ? "tabular text-xs font-semibold text-[var(--color-warning-600)]"
+                          ? "tabular text-xs font-semibold text-[var(--color-warning-700)]"
                           : "tabular text-xs text-[var(--color-mute)]"
                     }
                   >
@@ -338,7 +485,7 @@ function TasksCard({
 }) {
   if (tasks.length === 0) {
     return (
-      <Card data-testid="today-tasks">
+      <Card id="today-tasks" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-tasks">
         <CardHeader>
           <CardTitle as="h2">
             <CheckSquare className="mr-2 inline-block h-4 w-4" aria-hidden /> Tasks
@@ -349,7 +496,7 @@ function TasksCard({
     );
   }
   return (
-    <Card data-testid="today-tasks">
+    <Card id="today-tasks" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-tasks">
       <CardHeader>
         <CardTitle as="h2">
           <CheckSquare className="mr-2 inline-block h-4 w-4" aria-hidden />
@@ -370,7 +517,7 @@ function TasksCard({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <Link
-                  href={`/app/matters/${t.matter.id}/tasks?task=${encodeURIComponent(t.id)}`}
+                  href={`/app/matters/${encodeURIComponent(t.matter.id)}/tasks?task=${encodeURIComponent(t.id)}`}
                   className={`font-medium hover:underline ${
                     t.overdue ? "text-red-900" : "text-[var(--color-ink)]"
                   }`}
@@ -408,7 +555,7 @@ function DraftsInReviewCard({
 }) {
   if (drafts.length === 0) {
     return (
-      <Card data-testid="today-drafts-in-review">
+      <Card id="today-drafts" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-drafts-in-review">
         <CardHeader>
           <CardTitle as="h2">
             <ClipboardCheck className="mr-2 inline-block h-4 w-4" aria-hidden />
@@ -420,7 +567,7 @@ function DraftsInReviewCard({
     );
   }
   return (
-    <Card data-testid="today-drafts-in-review">
+    <Card id="today-drafts" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-drafts-in-review">
       <CardHeader>
         <CardTitle as="h2">
           <ClipboardCheck className="mr-2 inline-block h-4 w-4" aria-hidden />
@@ -437,7 +584,7 @@ function DraftsInReviewCard({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <Link
-                  href={`/app/matters/${d.matter.id}/drafts/${d.id}`}
+                  href={`/app/matters/${encodeURIComponent(d.matter.id)}/drafts/${encodeURIComponent(d.id)}`}
                   className="font-medium text-[var(--color-ink)] hover:underline"
                 >
                   {d.matter.matter_code} — {d.title}
@@ -467,7 +614,7 @@ function OverdueInvoicesCard({
 }) {
   if (invoices.length === 0) {
     return (
-      <Card data-testid="today-overdue-invoices">
+      <Card id="today-invoices" tabIndex={-1} className={SECTION_FOCUS_CLASS} data-testid="today-overdue-invoices">
         <CardHeader>
           <CardTitle as="h2">
             <Receipt className="mr-2 inline-block h-4 w-4" aria-hidden />
@@ -479,7 +626,12 @@ function OverdueInvoicesCard({
     );
   }
   return (
-    <Card data-testid="today-overdue-invoices" className="lg:col-span-2">
+    <Card
+      id="today-invoices"
+      tabIndex={-1}
+      data-testid="today-overdue-invoices"
+      className={`lg:col-span-2 ${SECTION_FOCUS_CLASS}`}
+    >
       <CardHeader>
         <CardTitle as="h2">
           <AlertTriangle
@@ -502,7 +654,7 @@ function OverdueInvoicesCard({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <Link
-                  href={`/app/matters/${inv.matter.id}/billing`}
+                  href={`/app/matters/${encodeURIComponent(inv.matter.id)}/billing`}
                   className="font-medium text-red-900 hover:underline"
                 >
                   {inv.matter.matter_code} — {inv.invoice_number ?? "(no number)"}
@@ -572,7 +724,12 @@ function IpCoverageActionsCard({
   const decisions = actions.filter((a) => a.kind === "decide_transfer").length;
 
   return (
-    <Card className="min-w-0" data-testid="today-ip-coverage-actions">
+    <Card
+      id="today-ip"
+      tabIndex={-1}
+      className={`min-w-0 ${SECTION_FOCUS_CLASS}`}
+      data-testid="today-ip-coverage-actions"
+    >
       <CardHeader>
         <CardTitle as="h2">IP deadlines needing you</CardTitle>
         <CardDescription>

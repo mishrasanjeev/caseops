@@ -234,9 +234,15 @@ describe("CaseTrackingPage", () => {
       scheduled_sync_window_end_local_time: "20:00",
     });
     render(withClient(<CaseTrackingPage />));
-    expect(await screen.findByRole("region", { name: "Scheduled hearing updates" })).toHaveTextContent("Eligible for scheduled updates from uniquely matched court records.");
-    expect(screen.getByRole("region", { name: "Scheduled hearing updates" })).toHaveTextContent("18:00-20:00 (Asia/Kolkata)");
+    const policy = await screen.findByRole("region", { name: "Scheduled hearing updates" });
+    expect(policy).toHaveTextContent("Eligible for scheduled updates from uniquely matched court records.");
+    expect(policy).toHaveTextContent("18:00-20:00 (Asia/Kolkata)");
     expect(screen.queryByText(/Scheduled paid updates are excluded/)).not.toBeInTheDocument();
+    // Rule R3: provider caveat sits below the primary tracked-cases workspace.
+    const bookmarksCard = screen.getByTestId("case-tracking-bookmarks");
+    expect(
+      bookmarksCard.compareDocumentPosition(policy) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   beforeEach(() => {

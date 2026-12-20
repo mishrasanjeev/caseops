@@ -72,20 +72,33 @@ describe("Topbar", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
 
-  it("offers notifications, the user guide and admin under the user's name, named as in the sidebar", async () => {
+  it("offers notifications, account security, the user guide and admin under the user's name", async () => {
     const user = userEvent.setup();
     render(<Topbar />);
+
+    // NotificationBell mounts in the topbar right cluster without requiring QueryClientProvider.
+    expect(screen.getByTestId("notification-bell-trigger")).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "Open user menu" }));
 
     expect(await screen.findByRole("menuitem", { name: "Notifications" })).toHaveAttribute(
       "href",
       "/app/notification-preferences",
     );
+    expect(screen.getByTestId("user-menu-security")).toHaveAttribute(
+      "href",
+      "/app/account/security",
+    );
+    expect(screen.getByRole("menuitem", { name: "Account security" })).toHaveAttribute(
+      "href",
+      "/app/account/security",
+    );
     expect(screen.getByRole("menuitem", { name: "User guide" })).toHaveAttribute("href", "/app/guide");
     expect(screen.getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/app/admin");
     // One action that changes anything; the rest are plain links.
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Notifications",
+      "Account security",
       "User guide",
       "Admin",
       "Sign out",
@@ -98,7 +111,8 @@ describe("Topbar", () => {
     render(<Topbar />);
     await user.click(screen.getByRole("button", { name: "Open user menu" }));
 
-    expect(await screen.findByRole("menuitem", { name: "User guide" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "Account security" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "User guide" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Admin" })).toBeNull();
     expect(screen.queryByTestId("user-menu-admin")).toBeNull();
   });

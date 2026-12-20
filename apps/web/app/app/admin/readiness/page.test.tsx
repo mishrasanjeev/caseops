@@ -354,4 +354,33 @@ describe("Enterprise readiness page", () => {
     fireEvent.click(screen.getByTestId("query-error-retry"));
     expect(await screen.findByText("SSO / SCIM")).toBeInTheDocument();
   });
+
+  it("links to live Enterprise Security and Integrations consoles and gates Platform Admin on platform:admin", async () => {
+    capabilityMock.mockImplementation((cap: string) => cap === "workspace:admin");
+    const { rerender } = renderWithQuery(<EnterpriseReadinessPage />);
+
+    expect(await screen.findByTestId("readiness-link-enterprise-security")).toHaveAttribute(
+      "href",
+      "/app/admin/enterprise-security",
+    );
+    expect(screen.getByTestId("readiness-link-integrations")).toHaveAttribute(
+      "href",
+      "/app/admin/integrations",
+    );
+    expect(screen.queryByTestId("readiness-link-platform-admin")).toBeNull();
+
+    capabilityMock.mockImplementation(
+      (cap: string) => cap === "workspace:admin" || cap === "platform:admin",
+    );
+    rerender(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <EnterpriseReadinessPage />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("readiness-link-platform-admin")).toHaveAttribute(
+      "href",
+      "/app/platform-admin",
+    );
+  });
 });
+

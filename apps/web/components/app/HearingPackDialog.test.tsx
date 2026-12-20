@@ -128,4 +128,79 @@ describe("HearingPackDialog", () => {
       expect(toastErrorMock).toHaveBeenCalled();
     });
   });
+
+  it("links document/attachment/authority sources safely and invokes window.print from Print / Download PDF", async () => {
+    const printSpy = vi.spyOn(window, "print").mockImplementation(() => undefined);
+    try {
+      fetchHearingPackMock.mockResolvedValueOnce({
+        ...draftPack,
+        items: [
+          {
+            id: "i-doc",
+            item_type: "chronology" as const,
+            title: "Arbitral award",
+            body: "Passed on 01-10-2026.",
+            source_ref: "doc:award-1",
+          },
+          {
+            id: "i-att",
+            item_type: "last_order" as const,
+            title: "Interim stay",
+            body: "Stay order attached.",
+            source_ref: "attachment:att-2",
+          },
+          {
+            id: "i-document",
+            item_type: "issue" as const,
+            title: "Statement of claim",
+            body: "Claim filed.",
+            source_ref: "document:doc-3",
+          },
+          {
+            id: "i-auth",
+            item_type: "authority_card" as const,
+            title: "Associate Builders",
+            body: "Patent illegality standard.",
+            source_ref: "authority:auth-9",
+          },
+          {
+            id: "i-unsafe",
+            item_type: "oral_point" as const,
+            title: "Unlinked note",
+            body: "Plain note.",
+            source_ref: "javascript:alert(1)",
+          },
+        ],
+      });
+
+      renderDialog();
+      fireEvent.click(screen.getByTestId("hearing-pack-trigger"));
+
+      expect(await screen.findByTestId("hearing-pack-source-link-i-doc")).toHaveAttribute(
+        "href",
+        "/app/matters/m-1/documents/award-1/view",
+      );
+      expect(screen.getByTestId("hearing-pack-source-link-i-att")).toHaveAttribute(
+        "href",
+        "/app/matters/m-1/documents/att-2/view",
+      );
+      expect(screen.getByTestId("hearing-pack-source-link-i-document")).toHaveAttribute(
+        "href",
+        "/app/matters/m-1/documents/doc-3/view",
+      );
+      expect(screen.getByTestId("hearing-pack-source-link-i-auth")).toHaveAttribute(
+        "href",
+        "/app/research/authorities/auth-9",
+      );
+      expect(screen.queryByTestId("hearing-pack-source-link-i-unsafe")).toBeNull();
+      expect(screen.getByText("javascript:alert(1)")).toBeInTheDocument();
+
+      const printBtn = screen.getByTestId("hearing-pack-print");
+      expect(printBtn).toHaveTextContent("Print / Download PDF");
+      fireEvent.click(printBtn);
+      expect(printSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      printSpy.mockRestore();
+    }
+  });
 });

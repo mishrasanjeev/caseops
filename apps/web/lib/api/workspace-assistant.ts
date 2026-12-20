@@ -225,11 +225,15 @@ export type AssistantTurnPage = {
 // flag; each record type used to stop at five matches without saying so.
 export const ASSISTANT_SCOPE_SEARCH_LIMIT = 20;
 
-export function searchAssistantScopes(query: string, limit = ASSISTANT_SCOPE_SEARCH_LIMIT) {
+export function searchAssistantScopes(
+  query: string,
+  limit = ASSISTANT_SCOPE_SEARCH_LIMIT,
+  options?: { signal?: AbortSignal },
+) {
   const params = new URLSearchParams({ q: query.trim(), limit: String(limit) });
   return apiRequest<{ query: string; items: AssistantScopeOption[]; truncated: boolean }>(
     `/api/workspace-assistant/scope-options?${params}`,
-    { timeoutMs: 15_000 },
+    options?.signal ? { timeoutMs: 15_000, signal: options.signal } : { timeoutMs: 15_000 },
   );
 }
 

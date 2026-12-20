@@ -51,7 +51,11 @@ const KIND_ORDER: HearingPackItemKind[] = [
 
 function resolveSourceHref(matterId: string, sourceRef: string): string | null {
   const trimmed = sourceRef.trim();
-  if (trimmed.startsWith("doc:") || trimmed.startsWith("attachment:")) {
+  if (
+    trimmed.startsWith("doc:") ||
+    trimmed.startsWith("document:") ||
+    trimmed.startsWith("attachment:")
+  ) {
     const id = trimmed.slice(trimmed.indexOf(":") + 1).trim();
     if (id && /^[A-Za-z0-9_-]+$/.test(id)) {
       return internalAppHref(
@@ -64,6 +68,9 @@ function resolveSourceHref(matterId: string, sourceRef: string): string | null {
     if (id && /^[A-Za-z0-9_-]+$/.test(id)) {
       return authorityViewerHref(id);
     }
+  }
+  if (trimmed.startsWith("/app/")) {
+    return internalAppHref(trimmed);
   }
   return null;
 }
@@ -187,9 +194,9 @@ export function HearingPackDialog({
               type="button"
               variant="outline"
               onClick={() => window.print()}
-              data-testid="print-hearing-pack"
+              data-testid="hearing-pack-print"
             >
-              <Printer className="h-4 w-4" aria-hidden /> Print brief
+              <Printer className="h-4 w-4" aria-hidden /> Print / Download PDF
             </Button>
             <Button
               variant="outline"
@@ -232,11 +239,11 @@ function PackView({
     <div className="flex flex-col gap-4 px-6 pb-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         {pack.status === "reviewed" ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-success-500)]/40 bg-[var(--color-success-500)]/10 px-2.5 py-1 text-[var(--color-success-500)]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-success-300)] bg-[var(--color-success-50)] px-2.5 py-1 font-medium text-[var(--color-success-700)]">
             <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Reviewed
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-warning-500)]/40 bg-[var(--color-warning-500)]/10 px-2.5 py-1 text-[var(--color-ink)]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-warn-border)] bg-[var(--color-warn-bg)] px-2.5 py-1 font-medium text-[var(--color-ink)]">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> Review required
           </span>
         )}
@@ -277,6 +284,7 @@ function PackView({
                         {sourceHref ? (
                           <Link
                             href={sourceHref}
+                            data-testid={`hearing-pack-source-link-${item.id}`}
                             className="font-mono text-[var(--color-brand-700)] underline-offset-4 hover:underline"
                           >
                             {item.source_ref}

@@ -5,11 +5,15 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import {
+  PasswordComplexityChecklist,
+  passwordPolicyField,
+} from "@/components/account/PasswordComplexityChecklist";
 import { Logo } from "@/components/marketing/Logo";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -19,13 +23,40 @@ import { completeAccountSetup } from "@/lib/api/auth";
 import { apiErrorMessage } from "@/lib/api/config";
 import { storeSession } from "@/lib/session";
 
-// Backend `_complete_account_token` enforces the password policy and
-// returns 400 if it fails; we keep a baseline 12-char client-side
-// check (mirrors `AccountSetupCompleteRequest.password.min_length`)
-// so the form refuses obviously short input before the round-trip.
+export const ACCOUNT_SETUP_TOKEN_STORAGE_KEY = "caseops.account.setup.token.v1";
+
+function readStoredSetupToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (window.sessionStorage.getItem(ACCOUNT_SETUP_TOKEN_STORAGE_KEY) ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredSetupToken(value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(ACCOUNT_SETUP_TOKEN_STORAGE_KEY, value);
+  } catch {
+    // Storage may be blocked in restricted contexts; keep the token in memory.
+  }
+}
+
+function clearStoredSetupToken(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(ACCOUNT_SETUP_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage removal failures.
+  }
+}
+
+// Mirrors backend `_complete_account_token` / `enforce_password_policy`
+// so the user gets immediate 6-rule feedback before submitting.
 const schema = z
   .object({
-    password: z.string().min(12, "Use at least 12 characters."),
+    password: passwordPolicyField,
     confirmPassword: z.string(),
   })
   .refine((values) => values.password === values.confirmPassword, {
@@ -38,30 +69,46 @@ type FormValues = z.infer<typeof schema>;
 export function AccountSetupForm() {
   const router = useRouter();
   const params = useSearchParams();
-  // The token is read from the URL into component state and scrubbed from
-  // browser history immediately. We never render it back, log it, or send it
-  // to analytics/error tracking.
-  const [token] = useState(() => (params.get("token") ?? "").trim());
+  // The token is read from the URL into component state, backed up in
+  // sessionStorage so a page refresh after URL scrubbing still works, and
+  // scrubbed from browser history immediately. We never render it back,
+  // log it, or send it to analytics/error tracking.
+  const [token, setToken] = useState(() => (params.get("token") ?? "").trim());
+
+  const clearToken = useCallback(() => {
+    clearStoredSetupToken();
+    setToken("");
+  }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !token) return;
-    const current = new URLSearchParams(window.location.search);
-    if (!current.has("token")) return;
-    current.delete("token");
-    const cleanQuery = current.toString();
-    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
-    window.history.replaceState(window.history.state, "", cleanUrl);
+    if (typeof window === "undefined") return;
+    if (token) {
+      writeStoredSetupToken(token);
+      const current = new URLSearchParams(window.location.search);
+      if (!current.has("token")) return;
+      current.delete("token");
+      const cleanQuery = current.toString();
+      const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
+      window.history.replaceState(window.history.state, "", cleanUrl);
+      return;
+    }
+    const stored = readStoredSetupToken();
+    if (stored) {
+      setToken(stored);
+    }
   }, [token]);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { password: "", confirmPassword: "" },
   });
+  const passwordValue = form.watch("password") ?? "";
 
   const mutation = useMutation({
     mutationFn: (values: FormValues) =>
       completeAccountSetup({ token, password: values.password }),
     onSuccess: (session) => {
+      clearStoredSetupToken();
       storeSession(session);
       toast.success(
         `Welcome to CaseOps, ${session.user.full_name.split(" ")[0]}.`,
@@ -83,6 +130,7 @@ export function AccountSetupForm() {
         <Logo />
         <Link
           href="/sign-in"
+          onClick={clearStoredSetupToken}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden /> Sign in instead
@@ -110,6 +158,7 @@ export function AccountSetupForm() {
               <SubmitErrorState
                 error={mutation.error}
                 onDismiss={() => mutation.reset()}
+                onLeave={clearToken}
               />
             ) : (
               <form
@@ -122,6 +171,7 @@ export function AccountSetupForm() {
                   id="password"
                   label="New password"
                   error={form.formState.errors.password?.message}
+                  extraDescribedBy="account-setup-password-requirements"
                 >
                   {({ invalid, describedBy }) => (
                     <PasswordInput
@@ -134,6 +184,11 @@ export function AccountSetupForm() {
                     />
                   )}
                 </FieldGroup>
+
+                <PasswordComplexityChecklist
+                  id="account-setup-password-requirements"
+                  password={passwordValue}
+                />
 
                 <FieldGroup
                   id="confirm-password"
@@ -168,6 +223,17 @@ export function AccountSetupForm() {
                     "Activate account"
                   )}
                 </Button>
+
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={clearToken}
+                    className="text-xs font-medium text-[var(--color-mute)] underline-offset-4 hover:text-[var(--color-ink)] hover:underline"
+                    data-testid="account-setup-clear-token"
+                  >
+                    Cancel and clear setup link
+                  </button>
+                </div>
               </form>
             )}
           </CardContent>
@@ -201,9 +267,11 @@ function MissingTokenState({ title, body }: { title: string; body: string }) {
 function SubmitErrorState({
   error,
   onDismiss,
+  onLeave,
 }: {
   error: unknown;
   onDismiss: () => void;
+  onLeave: () => void;
 }) {
   const message = apiErrorMessage(
     error,
@@ -230,6 +298,7 @@ function SubmitErrorState({
         </button>
         <Link
           href="/sign-in"
+          onClick={onLeave}
           className="text-sm font-medium text-[var(--color-mute)] underline-offset-4 hover:underline"
         >
           Back to sign in
@@ -243,18 +312,21 @@ function FieldGroup({
   id,
   label,
   error,
+  extraDescribedBy,
   children,
 }: {
   id: string;
   label: string;
   error?: string;
+  extraDescribedBy?: string;
   children: (state: { invalid: boolean; describedBy: string | undefined }) => React.ReactNode;
 }) {
   const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [extraDescribedBy, errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      {children({ invalid: Boolean(error), describedBy: errorId })}
+      {children({ invalid: Boolean(error), describedBy })}
       {error ? (
         <p
           id={errorId}

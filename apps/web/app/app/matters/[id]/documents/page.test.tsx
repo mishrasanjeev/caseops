@@ -1826,4 +1826,85 @@ describe("MatterDocumentsPage", () => {
       expect(listAttachmentRenditionsMock).toHaveBeenCalledWith({ matterId: "m1", attachmentId: "a-pdf" });
     });
   });
+
+  describe("Wave 4 Track B: rows-first layout and quick-jump focus handoff", () => {
+    it("renders search bar and documents table before secondary tools while keeping upload/Drive/QA/Affidavit mounted", async () => {
+      useCapabilityMock.mockImplementation(() => true);
+      attachments([
+        {
+          id: "a1",
+          original_filename: "petition.pdf",
+          document_type: "complaint_petition",
+          lifecycle_stage: "initiation",
+          processing_status: "indexed",
+          created_at: "2026-12-10T10:00:00Z",
+          size_bytes: 2048,
+        },
+      ]);
+
+      renderDocumentsPage();
+
+      const quickJump = screen.getByTestId("matter-documents-quick-jump");
+      const searchBar = screen.getByTestId("matter-document-search");
+      const table = screen.getByTestId("matter-documents-table");
+      const uploadSection = screen.getByTestId("matter-documents-upload-section");
+      const drivePanel = screen.getByTestId("matter-google-drive-panel");
+      const qaSection = screen.getByTestId("matter-file-qa-section");
+      const affidavitSection = screen.getByTestId("affidavit-intelligence-section");
+
+      // Quick-jump bar -> Search -> Table appear BEFORE all four secondary panels.
+      expect(quickJump.compareDocumentPosition(searchBar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(searchBar.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(table.compareDocumentPosition(uploadSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(uploadSection.compareDocumentPosition(drivePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(drivePanel.compareDocumentPosition(qaSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(qaSection.compareDocumentPosition(affidavitSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      // Critical E2E invariant: upload controls remain directly mounted and visible.
+      expect(screen.getByTestId("matter-attachment-document-type")).toBeVisible();
+    });
+
+    it("scrolls and transfers keyboard focus when quick-jump actions are clicked", async () => {
+      useCapabilityMock.mockImplementation(() => true);
+      attachments([
+        {
+          id: "a1",
+          original_filename: "petition.pdf",
+          document_type: "complaint_petition",
+          lifecycle_stage: "initiation",
+          processing_status: "indexed",
+          created_at: "2026-12-10T10:00:00Z",
+          size_bytes: 2048,
+        },
+      ]);
+      const scrollSpy = vi.fn();
+      Element.prototype.scrollIntoView = scrollSpy;
+
+      const user = userEvent.setup();
+      renderDocumentsPage();
+
+      await user.click(screen.getByTestId("matter-documents-jump-upload"));
+      expect(document.getElementById("matter-documents-upload")).toHaveFocus();
+
+      await user.click(screen.getByTestId("matter-documents-jump-drive"));
+      expect(document.getElementById("matter-documents-drive")).toHaveFocus();
+
+      await user.click(screen.getByTestId("matter-documents-jump-qa"));
+      expect(document.getElementById("matter-documents-qa")).toHaveFocus();
+
+      await user.click(screen.getByTestId("matter-documents-jump-affidavit"));
+      expect(document.getElementById("matter-documents-affidavit")).toHaveFocus();
+
+      expect(scrollSpy).toHaveBeenCalledTimes(4);
+    });
+
+    it("hides Upload and Drive quick-jump actions when user lacks documents:upload", () => {
+      useCapabilityMock.mockImplementation(() => false);
+      renderDocumentsPage();
+      expect(screen.queryByTestId("matter-documents-jump-upload")).toBeNull();
+      expect(screen.queryByTestId("matter-documents-jump-drive")).toBeNull();
+      expect(screen.getByTestId("matter-documents-jump-qa")).toBeInTheDocument();
+      expect(screen.getByTestId("matter-documents-jump-affidavit")).toBeInTheDocument();
+    });
+  });
 });

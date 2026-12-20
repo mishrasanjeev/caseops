@@ -107,11 +107,6 @@ const ALLOWED: Record<string, Exception> = {
     paths: 3,
   },
   // A deliberate typed-input form is the confirmation.
-  "app/account/security/page.tsx::disableMfa": {
-    reason: "Disable MFA stays disabled until the user types a current authenticator or recovery code and an audit reason of 8+ characters; MFA can be enrolled again on the same page.",
-    evidence: "disableReason.trim().length < 8",
-    paths: 1,
-  },
   "app/app/ip/page.tsx::releaseIpIncidentKillSwitch": {
     reason: "Release stays disabled until the incident is resolved and a release reason and evidence reference are typed; it lifts an automation stop with an audited reason and deletes nothing.",
     evidence: "releaseReason.trim().length >= 5",

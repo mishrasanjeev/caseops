@@ -1,11 +1,12 @@
 "use client";
 
-import { Bell, BookOpenText, LogOut, Menu, Wrench } from "lucide-react";
+import { Bell, BookOpenText, LogOut, Menu, ShieldCheck, Wrench } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { NotificationBell } from "@/components/app/NotificationBell";
 import { SidebarBody } from "@/components/app/Sidebar";
 import { WorkspaceSearch } from "@/components/app/WorkspaceSearch";
 import { Avatar, AvatarFallback, initialsFrom } from "@/components/ui/Avatar";
@@ -97,6 +98,7 @@ export function Topbar() {
           header's right edge. Workspace label and firm name stay stacked with
           the avatar beside them. */}
       <div className="ml-auto flex min-w-0 items-center gap-3" data-testid="topbar-workspace">
+        <NotificationBell />
         <div className="hidden min-w-0 md:flex md:flex-col md:items-end md:leading-tight">
           <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
             Workspace
@@ -141,6 +143,12 @@ export function Topbar() {
               <Link href="/app/notification-preferences" data-testid="user-menu-notifications">
                 <Bell className="h-4 w-4" aria-hidden />
                 Notifications
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href="/app/account/security" data-testid="user-menu-security">
+                <ShieldCheck className="h-4 w-4" aria-hidden />
+                Account security
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>

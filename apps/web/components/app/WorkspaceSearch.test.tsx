@@ -60,7 +60,12 @@ vi.mock("@/lib/api/workspace-assistant", () => ({
 
 vi.mock("@/lib/use-session", () => ({
   useSession: () => ({
-    context: { membership: { role: "member" }, capabilities: capabilities.current },
+    context: {
+      company: { id: "co-1" },
+      user: { id: "u-1" },
+      membership: { role: "member" },
+      capabilities: capabilities.current,
+    },
   }),
 }));
 
@@ -68,7 +73,7 @@ vi.mock("sonner", () => ({ toast: { error: toastErrorMock } }));
 
 import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
 
-import { matchingPages, WorkspaceSearch } from "./WorkspaceSearch";
+import { matchingPages, SEARCH_RECENTS_KEY_PREFIX, WorkspaceSearch } from "./WorkspaceSearch";
 
 function renderSearch() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -116,6 +121,7 @@ const EMPTY_SCOPES = { query: "", items: [], truncated: false };
 
 describe("WorkspaceSearch", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     capabilities.current = ["clients:view", "workspace:admin", "authorities:search", "ai:generate"];
     listClientsMock.mockReset().mockResolvedValue(CLIENTS);
     listContractsMock.mockReset().mockResolvedValue(EMPTY_CONTRACTS);
@@ -203,8 +209,19 @@ describe("WorkspaceSearch", () => {
     expect(within(panel).getByRole("group", { name: "Contracts" })).toBeVisible();
     expect(within(panel).getByRole("group", { name: "Documents" })).toBeVisible();
     expect(within(panel).getByRole("group", { name: "Authorities" })).toBeVisible();
-    expect(listContractsMock).toHaveBeenCalledWith({ q: "master", limit: 5 });
-    expect(searchAuthoritiesMock).toHaveBeenCalledWith({ query: "master", mode: "keyword", limit: 5 });
+    expect(listContractsMock).toHaveBeenCalledWith(
+      { q: "master", limit: 5 },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(searchAssistantScopesMock).toHaveBeenCalledWith(
+      "master",
+      10,
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(searchAuthoritiesMock).toHaveBeenCalledWith(
+      { query: "master", mode: "keyword", limit: 5 },
+      { signal: expect.any(AbortSignal) },
+    );
 
     // Enter navigates straight to top matching Contract (not Research!).
     await user.keyboard("{Enter}");
@@ -658,4 +675,67 @@ describe("WorkspaceSearch", () => {
     fireEvent.blur(box(), { relatedTarget: outside });
     expect(screen.queryByTestId("workspace-search-results")).toBeNull();
   });
+
+  it("shows zero-query Quick actions and tenant/user-scoped Recents capped at 6 with safe hrefs", async () => {
+    capabilities.current = [
+      "matters:create",
+      "documents:upload",
+      "contracts:create",
+      "clients:create",
+      "ai:generate",
+      "authorities:search",
+      "clients:view",
+    ];
+    const storageKey = `${SEARCH_RECENTS_KEY_PREFIX}co-1:u-1`;
+    // Seed 6 valid recents plus 1 unsafe external href that must be rejected.
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify([
+        { group: "Matters", label: "Evil link", detail: "bad", href: "https://evil.example/phish" },
+        { group: "Matters", label: "Recent 1", detail: "M-1", href: "/app/matters/r-1" },
+        { group: "Matters", label: "Recent 2", detail: "M-2", href: "/app/matters/r-2" },
+        { group: "Matters", label: "Recent 3", detail: "M-3", href: "/app/matters/r-3" },
+        { group: "Matters", label: "Recent 4", detail: "M-4", href: "/app/matters/r-4" },
+        { group: "Matters", label: "Recent 5", detail: "M-5", href: "/app/matters/r-5" },
+        { group: "Matters", label: "Recent 6", detail: "M-6", href: "/app/matters/r-6" },
+        { group: "Matters", label: "Recent 7", detail: "M-7", href: "/app/matters/r-7" },
+      ]),
+    );
+    const user = userEvent.setup();
+    renderSearch();
+
+    await user.click(box());
+    const emptyPanel = await screen.findByTestId("workspace-search-empty-panel");
+    const recentGroup = within(emptyPanel).getByRole("group", { name: "Recent" });
+    expect(within(recentGroup).getAllByRole("option")).toHaveLength(6);
+    expect(within(recentGroup).queryByText("Evil link")).toBeNull();
+    expect(within(recentGroup).queryByText("Recent 7")).toBeNull();
+
+    const quickGroup = within(emptyPanel).getByRole("group", { name: "Quick actions" });
+    expect(within(quickGroup).getByRole("option", { name: /^New contract/ })).toBeVisible();
+    expect(within(quickGroup).getByRole("option", { name: /^New client/ })).toBeVisible();
+    expect(within(quickGroup).getByRole("option", { name: /^Ask Workspace/ })).toBeVisible();
+    expect(within(quickGroup).getByRole("option", { name: /^Opposing brief audit/ })).toBeVisible();
+    expect(within(quickGroup).getByRole("option", { name: /^Diligence vaults/ })).toBeVisible();
+    expect(within(quickGroup).getByRole("option", { name: /^Agentic workflows/ })).toBeVisible();
+
+    // Selecting a search result saves it to the top of scoped recents (max 6).
+    await user.type(box(), "rao");
+    const panel = await settled("rao");
+    await user.click(within(panel).getByText("Rao v. Union of India"));
+    expect(pushMock).toHaveBeenCalledWith("/app/matters/m-1");
+
+    const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]") as Array<{
+      label: string;
+      href: string;
+    }>;
+    expect(stored).toHaveLength(6);
+    expect(stored[0]).toMatchObject({ label: "Rao v. Union of India", href: "/app/matters/m-1" });
+
+    // Strict word-prefix invariant: "ter" still yields zero Actions matches.
+    await user.type(box(), "ter");
+    const terPanel = await settled("ter");
+    expect(within(terPanel).queryByRole("group", { name: "Actions" })).toBeNull();
+  });
 });
+

@@ -93,6 +93,7 @@ function EnterpriseReadinessCard({
 
 export default function EnterpriseReadinessPage() {
   const canAdmin = useCapability("workspace:admin");
+  const canPlatformAdmin = useCapability("platform:admin");
   const enterpriseReadinessQuery = useQuery({
     queryKey: ["admin", "enterprise-readiness"],
     queryFn: fetchTenantEnterpriseReadiness,
@@ -112,28 +113,81 @@ export default function EnterpriseReadinessPage() {
         description="SSO/SCIM, agent trust, and AI governance status without implying unavailable features are live."
       />
       {canAdmin ? (
-        enterpriseReadinessQuery.isPending ? (
-          <Card>
-            <CardContent className="pt-6" role="status" aria-label="Loading enterprise readiness">
-              <div className="grid gap-4 md:grid-cols-3">
-                <Skeleton className="h-36 w-full" />
-                <Skeleton className="h-36 w-full" />
-                <Skeleton className="h-36 w-full" />
-              </div>
-              <p className="mt-3 text-xs text-[var(--color-mute)]">
-                Loading enterprise readiness…
+        <>
+          {enterpriseReadinessQuery.isPending ? (
+            <Card>
+              <CardContent className="pt-6" role="status" aria-label="Loading enterprise readiness">
+                <div className="grid gap-4 md:grid-cols-3">
+                  <Skeleton className="h-36 w-full" />
+                  <Skeleton className="h-36 w-full" />
+                  <Skeleton className="h-36 w-full" />
+                </div>
+                <p className="mt-3 text-xs text-[var(--color-mute)]">
+                  Loading enterprise readiness…
+                </p>
+              </CardContent>
+            </Card>
+          ) : enterpriseReadinessQuery.isError ? (
+            <QueryErrorState
+              title="Could not load enterprise readiness"
+              error={enterpriseReadinessQuery.error}
+              onRetry={enterpriseReadinessQuery.refetch}
+            />
+          ) : (
+            <EnterpriseReadinessCard readiness={enterpriseReadinessQuery.data} />
+          )}
+
+          <Card data-testid="readiness-live-controls">
+            <CardContent className="pt-6">
+              <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                Configure live security &amp; integration controls
+              </h2>
+              <p className="mt-1 text-xs text-[var(--color-mute)]">
+                Open the live administration consoles to configure enterprise identity, workspace connectors, and platform controls.
               </p>
+              <div className="mt-4 grid gap-3 md:grid-cols-3">
+                <Link
+                  href="/app/admin/enterprise-security"
+                  data-testid="readiness-link-enterprise-security"
+                  className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4 transition-colors hover:border-[var(--color-brand-500)] hover:bg-[var(--color-surface)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+                >
+                  <div className="text-sm font-semibold text-[var(--color-brand-700)]">
+                    Live SSO, SCIM, Ethical Walls &amp; DPDP
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--color-mute)]">
+                    Configure SAML/OIDC SSO, SCIM provisioning, ethical walls, CMEK, DLP, and DPDP controls.
+                  </p>
+                </Link>
+                <Link
+                  href="/app/admin/integrations"
+                  data-testid="readiness-link-integrations"
+                  className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4 transition-colors hover:border-[var(--color-brand-500)] hover:bg-[var(--color-surface)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+                >
+                  <div className="text-sm font-semibold text-[var(--color-brand-700)]">
+                    Workspace integrations
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--color-mute)]">
+                    Manage Google Workspace, Microsoft 365, Outlook Calendar Sync, and connector health.
+                  </p>
+                </Link>
+                {canPlatformAdmin ? (
+                  <Link
+                    href="/app/platform-admin"
+                    data-testid="readiness-link-platform-admin"
+                    className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)] p-4 transition-colors hover:border-[var(--color-brand-500)] hover:bg-[var(--color-surface)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+                  >
+                    <div className="text-sm font-semibold text-[var(--color-brand-700)]">
+                      Platform admin console
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--color-mute)]">
+                      Manage platform-wide tenant rollouts, forum aliases, and provider cost controls.
+                    </p>
+                  </Link>
+                ) : null}
+              </div>
             </CardContent>
           </Card>
-        ) : enterpriseReadinessQuery.isError ? (
-          <QueryErrorState
-            title="Could not load enterprise readiness"
-            error={enterpriseReadinessQuery.error}
-            onRetry={enterpriseReadinessQuery.refetch}
-          />
-        ) : (
-          <EnterpriseReadinessCard readiness={enterpriseReadinessQuery.data} />
-        )
+        </>
       ) : (
         <Card>
           <CardContent className="pt-6">
