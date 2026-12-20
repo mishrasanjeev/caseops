@@ -46,6 +46,7 @@ function withClient(children: ReactNode) {
 
 describe("LitigationAnalyticsPage", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app/courts/litigation-analytics");
     fetchMotionVehicleAnalyticsMock.mockReset();
     fetchJudgeContextAnalyticsMock.mockReset();
     fetchCounselFirmAnalyticsMock.mockReset();
@@ -257,5 +258,23 @@ describe("LitigationAnalyticsPage", () => {
     const parsedOrder = await screen.findByTestId("parsed-tribunal-order-result");
     expect(parsedOrder).toBeInTheDocument();
     expect(within(parsedOrder).getByText(/C\.P\. \(IB\) No\. 1245\/MB\/2023/)).toBeInTheDocument();
+  });
+
+  it("gates inactive judge and counsel queries on initial mount (<= 2 concurrent GETs) and debounces text filters", async () => {
+    const user = userEvent.setup();
+    render(withClient(<LitigationAnalyticsPage />));
+
+    expect(await screen.findByTestId("motion-row-arb_s34")).toBeInTheDocument();
+    expect(fetchMotionVehicleAnalyticsMock).toHaveBeenCalledTimes(1);
+    expect(fetchJudgeContextAnalyticsMock).not.toHaveBeenCalled();
+    expect(fetchCounselFirmAnalyticsMock).not.toHaveBeenCalled();
+
+    fetchMotionVehicleAnalyticsMock.mockClear();
+    await user.type(screen.getByTestId("analytics-court-filter"), "Delhi");
+    await vi.waitFor(() => {
+      expect(fetchMotionVehicleAnalyticsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ courtName: "Delhi" }),
+      );
+    });
   });
 });

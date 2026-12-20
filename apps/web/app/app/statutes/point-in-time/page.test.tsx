@@ -37,6 +37,7 @@ function withClient(children: ReactNode) {
 
 describe("PointInTimeStatutesPage", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app/statutes/point-in-time");
     fetchStatutePointInTimeMock.mockReset();
     listRegulatoryCircularsMock.mockReset();
     fetchCircularSupersessionChainMock.mockReset();
@@ -286,5 +287,26 @@ describe("PointInTimeStatutesPage", () => {
     expect(
       screen.getByText(/Currently operative instrument: RBI\/DoR\/2024-25\/122/),
     ).toBeInTheDocument();
+  });
+
+  it("gates inactive circulars tab on initial mount (<= 2 concurrent GETs) and debounces circular text search", async () => {
+    const user = userEvent.setup();
+    render(withClient(<PointInTimeStatutesPage />));
+
+    expect(await screen.findByTestId("pit-active-version-card")).toBeInTheDocument();
+    expect(fetchStatutePointInTimeMock).toHaveBeenCalledTimes(1);
+    expect(listRegulatoryCircularsMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId("pit-tab-circulars"));
+    expect(await screen.findByTestId("circular-card-circ-rbi-old")).toBeInTheDocument();
+    expect(listRegulatoryCircularsMock).toHaveBeenCalledTimes(1);
+
+    listRegulatoryCircularsMock.mockClear();
+    await user.type(screen.getByTestId("circular-search-input"), "Wilful");
+    await vi.waitFor(() => {
+      expect(listRegulatoryCircularsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "Wilful" }),
+      );
+    });
   });
 });

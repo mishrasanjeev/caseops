@@ -105,6 +105,7 @@ const PROFILE_FIXTURE = {
 describe("CourtProfilePage", () => {
   beforeEach(() => {
     fetchCourtProfileMock.mockReset();
+    window.history.replaceState(null, "", "/app/courts/court-1");
   });
 
   it("renders skeleton while profile is loading", () => {
@@ -162,6 +163,7 @@ describe("CourtProfilePage", () => {
     await user.type(searchInput, "Prathiba");
     expect(screen.getByText(/Prathiba M\. Singh/)).toBeInTheDocument();
     expect(screen.queryByText(/Amit Mahajan/)).not.toBeInTheDocument();
+    expect(window.location.search).toContain("q=Prathiba");
 
     await user.clear(searchInput);
     await user.type(searchInput, "Senior Judge");

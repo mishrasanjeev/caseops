@@ -11,16 +11,27 @@
  * API, so this page only explains why it is withheld.
  */
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Download, FileText, ShieldAlert } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  FileText,
+  Search,
+  ShieldAlert,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { SourceAction } from "@/components/app/SourceAction";
 import { CitationTreatmentPanel } from "@/components/research/CitationTreatmentPanel";
+import { LegalHandoffBar } from "@/components/research/LegalHandoffBar";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { IconButton } from "@/components/ui/IconButton";
+import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { ReadingColumn } from "@/components/ui/ReadingColumn";
@@ -168,6 +179,10 @@ export default function AuthorityViewerPage() {
           </div>
         }
       />
+      <LegalHandoffBar
+        title={doc.title}
+        summaryBody={doc.summary || doc.neutral_citation || doc.title}
+      />
       {/* Text first: on a phone the judgment follows the header directly; on
           wide screens the case details and citation treatment sit in a rail beside it. */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] xl:items-start">
@@ -282,7 +297,69 @@ function ProvenanceCard({ doc }: { doc: AuthorityDocumentView }) {
   );
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+type PageHighlightSegment = {
+  text: string;
+  matchIndex: number | null;
+};
+
 function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
+  const initialPageValue = String(doc.pages[0]?.page_number ?? 1);
+  const [selectedPage, setSelectedPage] = useState<string>(initialPageValue);
+  const [findQuery, setFindQuery] = useState<string>("");
+  const [activeMatchIndex, setActiveMatchIndex] = useState<number>(0);
+
+  const needle = findQuery.trim();
+  const highlightPlan = useMemo(() => {
+    if (!needle || doc.text_state !== "available" || doc.pages.length === 0) {
+      return {
+        totalMatches: 0,
+        matchPageNumbers: [] as Array<number | null>,
+        pagesSegments: [] as PageHighlightSegment[][],
+      };
+    }
+    const regex = new RegExp(escapeRegExp(needle), "gi");
+    let runningIndex = 0;
+    const matchPageNumbers: Array<number | null> = [];
+    const pagesSegments: PageHighlightSegment[][] = doc.pages.map((page) => {
+      const segments: PageHighlightSegment[] = [];
+      let lastIdx = 0;
+      regex.lastIndex = 0;
+      for (const match of page.text.matchAll(regex)) {
+        const start = match.index ?? 0;
+        if (start > lastIdx) {
+          segments.push({
+            text: page.text.slice(lastIdx, start),
+            matchIndex: null,
+          });
+        }
+        const matchedText = match[0];
+        segments.push({
+          text: matchedText,
+          matchIndex: runningIndex,
+        });
+        matchPageNumbers.push(page.page_number ?? null);
+        runningIndex += 1;
+        lastIdx = start + matchedText.length;
+      }
+      if (lastIdx < page.text.length) {
+        segments.push({
+          text: page.text.slice(lastIdx),
+          matchIndex: null,
+        });
+      }
+      return segments;
+    });
+    return {
+      totalMatches: runningIndex,
+      matchPageNumbers,
+      pagesSegments,
+    };
+  }, [needle, doc.pages, doc.text_state]);
+
   if (doc.text_state !== "available" || doc.pages.length === 0) {
     return (
       <>
@@ -306,6 +383,24 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
   }
   const numbered = doc.page_boundaries === "source_page_markers";
   const pageTotal = doc.stated_page_count ?? doc.pages.length;
+  const totalMatches = highlightPlan.totalMatches;
+  const safeActiveMatch =
+    totalMatches > 0 ? Math.min(activeMatchIndex, totalMatches - 1) : 0;
+
+  const jumpToMatch = (targetIndex: number) => {
+    if (totalMatches === 0) return;
+    const bounded = ((targetIndex % totalMatches) + totalMatches) % totalMatches;
+    setActiveMatchIndex(bounded);
+    const targetPage = highlightPlan.matchPageNumbers[bounded];
+    if (targetPage) {
+      setSelectedPage(String(targetPage));
+    }
+    if (typeof document !== "undefined") {
+      const el = document.getElementById(`authority-match-${bounded}`);
+      el?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 border-b border-[var(--color-line)] pb-3 sm:flex-row sm:items-baseline sm:justify-between">
@@ -331,6 +426,104 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
             "The extracted text layer from the source court PDF contains OCR or font-encoding artifacts (such as CID glyph codes). CaseOps preserves the extracted text verbatim without rewriting legal text; verify key passages against the official court copy."}
         </div>
       ) : null}
+
+      <div
+        data-testid="authority-sticky-reader-bar"
+        className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-line)] bg-white/95 px-3 py-2 shadow-sm backdrop-blur"
+      >
+        {numbered ? (
+          <select
+            aria-label="Jump to page"
+            data-testid="authority-page-jump-select"
+            value={selectedPage}
+            disabled={doc.pages.length <= 1}
+            onChange={(event) => {
+              const nextPage = event.target.value;
+              setSelectedPage(nextPage);
+              if (typeof document !== "undefined") {
+                const pageEl = document.getElementById(
+                  `authority-page-${nextPage}`,
+                );
+                pageEl?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+                pageEl?.focus?.({ preventScroll: true });
+              }
+            }}
+            className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs font-medium text-[var(--color-ink)] disabled:opacity-60"
+          >
+            {doc.pages.map((page, idx) => {
+              const num = page.page_number ?? idx + 1;
+              return (
+                <option key={num} value={String(num)}>
+                  Page {num} of {pageTotal}
+                </option>
+              );
+            })}
+          </select>
+        ) : null}
+
+        <div className="relative min-w-[12rem] flex-1">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--color-mute)]"
+            aria-hidden
+          />
+          <Input
+            value={findQuery}
+            onChange={(event) => {
+              setFindQuery(event.target.value);
+              setActiveMatchIndex(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && totalMatches > 0) {
+                event.preventDefault();
+                jumpToMatch(
+                  event.shiftKey ? safeActiveMatch - 1 : safeActiveMatch + 1,
+                );
+              }
+            }}
+            aria-label="Find in judgment"
+            placeholder="Find in judgment…"
+            data-testid="authority-find-input"
+            className="h-9 pl-8 text-xs"
+          />
+        </div>
+
+        {needle ? (
+          <div className="flex items-center gap-1">
+            <span
+              data-testid="authority-find-count"
+              className="px-1.5 font-mono text-xs tabular-nums text-[var(--color-mute)]"
+              aria-live="polite"
+            >
+              {totalMatches === 0
+                ? "0 matches"
+                : `${safeActiveMatch + 1} of ${totalMatches}`}
+            </span>
+            <IconButton
+              label="Previous match"
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={totalMatches === 0}
+              data-testid="authority-find-prev"
+              onClick={() => jumpToMatch(safeActiveMatch - 1)}
+            >
+              <ChevronUp className="h-4 w-4" aria-hidden />
+            </IconButton>
+            <IconButton
+              label="Next match"
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={totalMatches === 0}
+              data-testid="authority-find-next"
+              onClick={() => jumpToMatch(safeActiveMatch + 1)}
+            >
+              <ChevronDown className="h-4 w-4" aria-hidden />
+            </IconButton>
+          </div>
+        ) : null}
+      </div>
+
       {numbered && doc.pages.length > 1 ? (
         <nav aria-label="Judgment pages" className="flex flex-wrap gap-1.5">
           {doc.pages.map((page) => (
@@ -344,24 +537,50 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
           ))}
         </nav>
       ) : null}
-      {doc.pages.map((page, index) => (
-        <section
-          key={page.page_number ?? `continuous-${index}`}
-          id={page.page_number ? `authority-page-${page.page_number}` : undefined}
-          aria-label={page.page_number ? `Page ${page.page_number} of ${pageTotal}` : "Judgment text"}
-          className="scroll-mt-20 rounded-md border border-[var(--color-line)] bg-white px-4 py-4 sm:px-6"
-          data-testid="authority-viewer-page"
-        >
-          {page.page_number ? (
-            <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
-              Page {page.page_number} of {pageTotal}
+      {doc.pages.map((page, index) => {
+        const segments = highlightPlan.pagesSegments[index];
+        return (
+          <section
+            key={page.page_number ?? `continuous-${index}`}
+            id={page.page_number ? `authority-page-${page.page_number}` : undefined}
+            tabIndex={-1}
+            aria-label={page.page_number ? `Page ${page.page_number} of ${pageTotal}` : "Judgment text"}
+            className="scroll-mt-24 rounded-md border border-[var(--color-line)] bg-white px-4 py-4 outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] sm:px-6"
+            data-testid="authority-viewer-page"
+          >
+            {page.page_number ? (
+              <div className="mb-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+                Page {page.page_number} of {pageTotal}
+              </div>
+            ) : null}
+            <div className="max-w-[72ch] whitespace-pre-wrap break-words font-serif text-[1.03rem] leading-[1.82] text-[var(--color-ink)] [overflow-wrap:anywhere]">
+              {needle && segments
+                ? segments.map((seg, segIdx) =>
+                    seg.matchIndex !== null ? (
+                      <mark
+                        key={`m-${seg.matchIndex}`}
+                        id={`authority-match-${seg.matchIndex}`}
+                        data-testid="authority-find-match"
+                        data-active-match={
+                          seg.matchIndex === safeActiveMatch ? "true" : "false"
+                        }
+                        className={
+                          seg.matchIndex === safeActiveMatch
+                            ? "rounded-sm bg-amber-300 px-0.5 font-medium text-[var(--color-ink)]"
+                            : "rounded-sm bg-amber-100 px-0.5 text-[var(--color-ink)]"
+                        }
+                      >
+                        {seg.text}
+                      </mark>
+                    ) : (
+                      <span key={`t-${segIdx}`}>{seg.text}</span>
+                    ),
+                  )
+                : page.text}
             </div>
-          ) : null}
-          <div className="whitespace-pre-wrap break-words font-serif text-[0.95rem] leading-7 text-[var(--color-ink)] [overflow-wrap:anywhere]">
-            {page.text}
-          </div>
-        </section>
-      ))}
+          </section>
+        );
+      })}
       {doc.text_truncated ? (
         <p role="note" className="text-xs text-[var(--color-mute)]">
           This judgment is unusually long. The first{" "}

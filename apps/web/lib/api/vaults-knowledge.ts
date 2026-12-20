@@ -438,10 +438,11 @@ export function getVaultReviewTableMatrix(
 export function runVaultReviewTable(
   vaultId: string,
   tableId: string,
+  options?: { signal?: AbortSignal },
 ): Promise<VaultReviewTableMatrixResponse> {
   return apiRequest(
     `/api/vaults/${encodeURIComponent(vaultId)}/review-tables/${encodeURIComponent(tableId)}/run`,
-    { method: "POST" },
+    { method: "POST", signal: options?.signal },
   );
 }
 
@@ -463,10 +464,12 @@ export function updateVaultCellReview(
 export function askVaultQuestion(
   vaultId: string,
   payload: { question: string; document_ids?: string[] | null },
+  options?: { signal?: AbortSignal },
 ): Promise<VaultAskResponse> {
   return apiRequest(`/api/vaults/${encodeURIComponent(vaultId)}/ask`, {
     method: "POST",
     body: payload,
+    signal: options?.signal,
   });
 }
 

@@ -80,6 +80,14 @@ vi.mock("sonner", () => ({
   toast: { success: toastSuccess, error: toastError },
 }));
 
+vi.mock("@/lib/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session")>()),
+  getStoredContext: () => ({
+    company: { id: "comp-1", name: "Test Firm", slug: "test-firm" },
+    user: { id: "user-1", email: "counsel@firm.in", full_name: "Test Counsel" },
+  }),
+}));
+
 import MatterOverviewPage from "@/app/app/matters/[id]/page";
 
 function createClient() {
@@ -149,6 +157,7 @@ const BASE_DATA = {
 
 describe("MatterOverviewPage", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     useMatterWorkspaceMock.mockReset();
     fetchBenchStrategyMock.mockReset();
     fetchMatterIpLinksMock.mockReset();
@@ -1105,6 +1114,81 @@ describe("MatterOverviewPage", () => {
       title: "Unsaved Draft Title",
       opposing_party: "Beta Industries",
     });
+  });
+
+  it("renders opt-in UnsavedDraftBanner inside matter-edit-form, guards dirty edits, allows one-click Cancel, and clears saved draft on save", async () => {
+    const autosaveKey = "caseops.autosave.v1:comp-1:user-1:matter-edit:m-1";
+    window.localStorage.setItem(
+      autosaveKey,
+      JSON.stringify({
+        savedAt: "2026-12-20T10:30:00Z",
+        value: {
+          title: "Recovered Matter Title",
+          opposingParty: "Recovered Opposing Corp",
+        },
+      }),
+    );
+
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    useMatterWorkspaceMock.mockReturnValue({ data: BASE_DATA });
+    fetchBenchStrategyMock.mockResolvedValue(INSUFFICIENT_BENCH);
+
+    const user = userEvent.setup();
+    const page = renderOverviewPage();
+
+    await user.click(page.getByTestId("matter-edit-open"));
+    const form = page.getByTestId("matter-edit-form");
+
+    // Keeps setEditDetailsOpen(true) and does NOT auto-overwrite fields on mount.
+    expect(page.getByTestId("matter-edit-details")).not.toHaveAttribute("hidden");
+    expect(page.getByTestId("matter-edit-title")).toHaveValue("Test Matter");
+    expect(
+      within(form).getByTestId("unsaved-draft-restore-banner"),
+    ).toBeInTheDocument();
+
+    // Opt-in Restore applies saved fields and arms beforeunload guard.
+    await user.click(within(form).getByTestId("unsaved-draft-restore-button"));
+    expect(page.getByTestId("matter-edit-title")).toHaveValue(
+      "Recovered Matter Title",
+    );
+    expect(page.getByTestId("matter-edit-opposing")).toHaveValue(
+      "Recovered Opposing Corp",
+    );
+    expect(
+      within(form).queryByTestId("unsaved-draft-restore-banner"),
+    ).not.toBeInTheDocument();
+
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+
+    // Cancel works in a single click without being intercepted by navigation guard.
+    await user.click(page.getByTestId("matter-edit-cancel"));
+    expect(page.queryByTestId("matter-edit-form")).not.toBeInTheDocument();
+
+    // Reopen, edit, let autosave persist, then save -> clears localStorage.
+    await user.click(page.getByTestId("matter-edit-open"));
+    await replaceText(
+      user,
+      page.getByTestId("matter-edit-title"),
+      "Committed Matter Title",
+    );
+    await waitFor(() =>
+      expect(window.localStorage.getItem(autosaveKey)).not.toBeNull(),
+    );
+
+    await user.click(page.getByTestId("matter-edit-save"));
+    await waitFor(() => expect(updateMatterMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(page.queryByTestId("matter-edit-form")).not.toBeInTheDocument(),
+    );
+    expect(window.localStorage.getItem(autosaveKey)).toBeNull();
+
+    const cleanUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
   });
 });
 

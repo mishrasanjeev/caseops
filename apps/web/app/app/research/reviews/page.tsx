@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
@@ -70,9 +70,20 @@ import {
 import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { can, type Capability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import { codeLabel } from "@/lib/display-labels";
 import { authorityViewerHref } from "@/lib/safe-href";
+import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
 
 const INDEXED_CORPUS_SOURCES = new Set(["ecourts-hc", "ecourts-sc"]);
+const REVIEW_STATUS_OPTIONS = [
+  "ready",
+  "finalized",
+  "published",
+  "running",
+  "queued",
+  "abstained",
+  "failed",
+] as const;
 
 type TargetKind = "matter" | "ip_docket";
 
@@ -83,6 +94,32 @@ export default function IntelligentReviewsPage() {
   const searchParams = useSearchParams();
   const linkedReportId = searchParams.get("report") ?? "";
   const linkedReviewId = searchParams.get("review")?.trim() ?? "";
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    status: "",
+    q: "",
+    matter: "",
+  });
+  const [historyStatus, setHistoryStatus] = useState(urlParams.status);
+  const [historyQuery, setHistoryQuery] = useState(urlParams.q);
+  const [historyMatter, setHistoryMatter] = useState(urlParams.matter);
+  useEffect(() => {
+    setHistoryStatus(urlParams.status);
+  }, [urlParams.status]);
+  useEffect(() => {
+    setHistoryQuery(urlParams.q);
+  }, [urlParams.q]);
+  useEffect(() => {
+    setHistoryMatter(urlParams.matter);
+  }, [urlParams.matter]);
+  const debouncedHistoryQuery = useDebouncedValue(
+    historyQuery.trim().toLowerCase(),
+    250,
+  );
+  const debouncedHistoryMatter = useDebouncedValue(
+    historyMatter.trim().toLowerCase(),
+    250,
+  );
+
   const role = useRole();
   const resolvedCapabilities = useResolvedCapabilities();
   const hasCapability = (capability: Capability) =>
@@ -152,13 +189,52 @@ export default function IntelligentReviewsPage() {
     if (!issue.trim()) setIssue(selectedReport.query);
   }, [selectedReport?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const allReviews = useMemo(
+    () => reviewsQuery.data?.reviews ?? [],
+    [reviewsQuery.data?.reviews],
+  );
+  const normalizedStatus =
+    historyStatus && historyStatus !== "all" ? historyStatus : "";
+  const filteredReviews = useMemo(
+    () =>
+      allReviews.filter((review) => {
+        if (normalizedStatus && review.state !== normalizedStatus) {
+          return false;
+        }
+        if (
+          debouncedHistoryMatter &&
+          !(review.matter_id ?? "").toLowerCase().includes(debouncedHistoryMatter)
+        ) {
+          return false;
+        }
+        if (
+          debouncedHistoryQuery &&
+          !review.issue.toLowerCase().includes(debouncedHistoryQuery) &&
+          !review.id.toLowerCase().includes(debouncedHistoryQuery)
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [allReviews, normalizedStatus, debouncedHistoryMatter, debouncedHistoryQuery],
+  );
+
   useEffect(() => {
-    if (linkedReviewId && linkedReviewId !== selectedReviewId) {
-      setSelectedReviewId(linkedReviewId);
-    } else if (!selectedReviewId && (reviewsQuery.data?.reviews.length ?? 0) > 0) {
-      setSelectedReviewId(reviewsQuery.data?.reviews[0].id ?? null);
+    if (linkedReviewId) {
+      if (linkedReviewId !== selectedReviewId) {
+        setSelectedReviewId(linkedReviewId);
+      }
+      return;
     }
-  }, [linkedReviewId, reviewsQuery.data?.reviews, selectedReviewId]);
+    if (filteredReviews.length > 0) {
+      const stillVisible = filteredReviews.some(
+        (review) => review.id === selectedReviewId,
+      );
+      if (!selectedReviewId || !stillVisible) {
+        setSelectedReviewId(filteredReviews[0].id);
+      }
+    }
+  }, [linkedReviewId, filteredReviews, selectedReviewId]);
 
   const createMutation = useMutation({
     mutationFn: createIntelligentReview,
@@ -495,15 +571,75 @@ export default function IntelligentReviewsPage() {
               <RefreshCw className={reviewsQuery.isFetching ? "h-4 w-4 animate-spin" : "h-4 w-4"} aria-hidden />
             </IconButton>
           </div>
+          <div className="mb-3 flex flex-col gap-2" data-testid="review-history-filters">
+            <Input
+              aria-label="Filter review history"
+              data-testid="review-history-search"
+              placeholder="Filter reviews by issue…"
+              value={historyQuery}
+              onChange={(event) => {
+                const next = event.target.value;
+                setHistoryQuery(next);
+                setUrlParams({ q: next });
+              }}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                aria-label="Filter reviews by status"
+                data-testid="review-history-status"
+                value={historyStatus}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setHistoryStatus(next);
+                  setUrlParams({ status: next });
+                }}
+                className="h-9 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs text-[var(--color-ink)]"
+              >
+                <option value="">All statuses</option>
+                {REVIEW_STATUS_OPTIONS.map((st) => (
+                  <option key={st} value={st}>
+                    {codeLabel(st)}
+                  </option>
+                ))}
+              </select>
+              <Input
+                aria-label="Filter reviews by matter"
+                data-testid="review-history-matter"
+                placeholder="Matter filter…"
+                value={historyMatter}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setHistoryMatter(next);
+                  setUrlParams({ matter: next });
+                }}
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
           {reviewsQuery.isError ? (
-            <QueryErrorState title="Could not load reviews" error={reviewsQuery.error} onRetry={reviewsQuery.refetch} />
+            <QueryErrorState
+              title="Could not load reviews"
+              error={reviewsQuery.error}
+              onRetry={reviewsQuery.refetch}
+            />
           ) : reviewsQuery.isPending ? (
             <p className="text-sm text-[var(--color-mute)]">Loading reviews…</p>
-          ) : (reviewsQuery.data?.reviews.length ?? 0) === 0 ? (
-            <EmptyState icon={Scale} title="No intelligent reviews yet" description="Start with a frozen research report above." />
+          ) : allReviews.length === 0 ? (
+            <EmptyState
+              icon={Scale}
+              title="No intelligent reviews yet"
+              description="Start with a frozen research report above."
+            />
+          ) : filteredReviews.length === 0 ? (
+            <p
+              className="rounded-md border border-[var(--color-line)] bg-white p-3 text-xs text-[var(--color-mute)]"
+              data-testid="review-history-filter-empty"
+            >
+              No reviews match the current filters.
+            </p>
           ) : (
             <div className="grid gap-2">
-              {(reviewsQuery.data?.reviews ?? []).map((review) => (
+              {filteredReviews.map((review) => (
                 <button
                   type="button"
                   key={review.id}
@@ -512,10 +648,14 @@ export default function IntelligentReviewsPage() {
                   className="min-w-0 rounded-md border border-[var(--color-line)] bg-white p-3 text-left transition-colors hover:bg-[var(--color-bg-2)] aria-pressed:border-[var(--color-ink-3)] aria-pressed:bg-[var(--color-bg-2)]"
                 >
                   <div className="flex min-w-0 items-start justify-between gap-2">
-                    <span className="line-clamp-2 min-w-0 text-sm font-medium">{review.issue}</span>
+                    <span className="line-clamp-2 min-w-0 text-sm font-medium">
+                      {review.issue}
+                    </span>
                     <StatusBadge status={review.state} />
                   </div>
-                  <p className="mt-2 text-xs text-[var(--color-mute)]">{formatLegalDate(review.created_at)}</p>
+                  <p className="mt-2 text-xs text-[var(--color-mute)]">
+                    {formatLegalDate(review.created_at)}
+                  </p>
                 </button>
               ))}
             </div>

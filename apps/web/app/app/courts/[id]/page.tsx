@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { OpenJudgmentLink } from "@/components/app/OpenJudgmentLink";
 import {
@@ -36,11 +36,16 @@ import { fetchCourtProfile } from "@/lib/api/endpoints";
 import { forumLevelLabel } from "@/lib/display-labels";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import { useUrlQueryParams } from "@/lib/use-url-query-state";
 
 export default function CourtProfilePage() {
   const params = useParams<{ id: string }>();
   const courtId = params.id;
-  const [judgeSearch, setJudgeSearch] = useState("");
+  const [urlParams, setUrlParams] = useUrlQueryParams({ q: "" });
+  const [judgeSearch, setJudgeSearch] = useState(urlParams.q);
+  useEffect(() => {
+    setJudgeSearch(urlParams.q);
+  }, [urlParams.q]);
   // The judgment viewer reads authority text, which needs authorities:search;
   // a role without it is not offered a link the server would refuse.
   const canReadAuthorities = useCapability("authorities:search");
@@ -218,7 +223,11 @@ export default function CourtProfilePage() {
                   />
                   <Input
                     value={judgeSearch}
-                    onChange={(event) => setJudgeSearch(event.target.value)}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setJudgeSearch(next);
+                      setUrlParams({ q: next });
+                    }}
                     placeholder="Search judges by name..."
                     aria-label="Search judges by name"
                     data-testid="court-judges-search"

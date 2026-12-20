@@ -21,10 +21,11 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { type ChangeEvent, useState } from "react";
+import { type ChangeEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { MatterPicker } from "@/components/app/MatterPicker";
+import { LegalHandoffBar } from "@/components/research/LegalHandoffBar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -65,8 +66,10 @@ import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel, enumLabel } from "@/lib/display-labels";
 import { saveBlob } from "@/lib/download";
 import { internalAppHref } from "@/lib/safe-href";
+import { useUrlQueryParams } from "@/lib/use-url-query-state";
 
 type ActiveTab = "agents" | "builder" | "audio";
+const WORKFLOW_TABS = new Set<ActiveTab>(["agents", "builder", "audio"]);
 
 type BuilderStepDraft = {
   step_id: string;
@@ -188,7 +191,16 @@ function FormattedDeliverableMarkdown({ markdown }: { markdown: string }) {
 
 export default function AgenticWorkflowsAndAudioPage() {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<ActiveTab>("agents");
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    tab: "agents",
+    run: "",
+  });
+  const activeTab: ActiveTab = WORKFLOW_TABS.has(urlParams.tab as ActiveTab)
+    ? (urlParams.tab as ActiveTab)
+    : "agents";
+  const setActiveTab = (next: ActiveTab) => {
+    setUrlParams({ tab: next });
+  };
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
   // Run launch inputs
@@ -196,8 +208,20 @@ export default function AgenticWorkflowsAndAudioPage() {
     "Petition challenging show-cause order dated 12-11-2026 under Section 420 IPC with urgent interim stay prayer.",
   );
   const [runMatterId, setRunMatterId] = useState<string>("");
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(
+    () => urlParams.run || null,
+  );
+  const selectRun = (runId: string | null) => {
+    setSelectedRunId(runId);
+    setUrlParams({ run: runId ?? "" });
+  };
   const [approvalNote, setApprovalNote] = useState<string>("");
+
+  useEffect(() => {
+    if (urlParams.run && urlParams.run !== selectedRunId) {
+      setSelectedRunId(urlParams.run);
+    }
+  }, [urlParams.run, selectedRunId]);
 
   // Deliverable -> Matter draft handoff state
   const [handoffMatterId, setHandoffMatterId] = useState<string>("");
@@ -288,7 +312,7 @@ export default function AgenticWorkflowsAndAudioPage() {
         inputs: { document_text: runContextText },
       }),
     onSuccess: (created) => {
-      setSelectedRunId(created.id);
+      selectRun(created.id);
       toast.success(
         created.status === "awaiting_approval"
           ? `Workflow paused at Partner HITL checkpoint (${created.current_step_id})`
@@ -306,7 +330,7 @@ export default function AgenticWorkflowsAndAudioPage() {
         note: approvalNote.trim() || undefined,
       }),
     onSuccess: (updated) => {
-      setSelectedRunId(updated.id);
+      selectRun(updated.id);
       setApprovalNote("");
       toast.success(
         updated.status === "completed"
@@ -652,7 +676,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                         type="button"
                         size="sm"
                         variant={activeRun?.id === r.id ? "selected" : "outline"}
-                        onClick={() => setSelectedRunId(r.id)}
+                        onClick={() => selectRun(r.id)}
                       >
                         {r.workflow_name.slice(0, 22)} ({enumLabel(r.status)})
                       </Button>
@@ -852,6 +876,14 @@ export default function AgenticWorkflowsAndAudioPage() {
                         <div className="rounded-md border border-[var(--color-line)] bg-white p-3">
                           <FormattedDeliverableMarkdown markdown={activeRun.final_output_markdown} />
                         </div>
+
+                        {activeRun.status === "completed" ? (
+                          <LegalHandoffBar
+                            title={activeRun.workflow_name || "Workflow deliverable"}
+                            summaryBody={activeRun.final_output_markdown}
+                            fixedMatterId={activeRun.matter_id || runMatterId.trim() || null}
+                          />
+                        ) : null}
                       </div>
                     )}
                   </div>

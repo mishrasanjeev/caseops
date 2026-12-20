@@ -230,7 +230,10 @@ describe("ResearchAnswerPanel", () => {
     fireEvent.submit(screen.getByRole("form", { name: "Ask a research question" }));
     expect(await screen.findByTestId("research-answer-pending")).toBeVisible();
     await waitFor(() => expect(screen.getByTestId("research-answer")).toBeVisible(), { timeout: 6000 });
-    expect(createMock).toHaveBeenCalledWith({ query: "Section 138 notice period and procedure?", contextMatterId: null });
+    expect(createMock).toHaveBeenCalledWith(
+      { query: "Section 138 notice period and procedure?", contextMatterId: null },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(screen.getByTestId("research-answer-actions")).toBeVisible();
     // The Short Answer comes before every action control.
     const short = screen.getByTestId("research-short-answer");
@@ -467,5 +470,99 @@ describe("focus engagement on authority cards", () => {
   it("keeps the elapsed counter out of the screen-reader status announcements", () => {
     render(<ResearchAnswerStatus record={answered({ status: "running", answer: null, sources: [] })} />);
     expect(screen.getByTestId("research-answer-elapsed")).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("Wave 3 reading typography, inline verification, URL hydration and cancelable generation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    capabilityMock.mockReturnValue(true);
+    listMock.mockResolvedValue({ items: [] });
+  });
+
+  it("applies proportional serif typography to prose and offers Verify inline buttons without breaking the document grid", () => {
+    const { container } = render(<ResearchAnswerView record={answered()} />);
+    const shortParagraph = screen
+      .getByTestId("research-short-answer")
+      .querySelector("p");
+    expect(shortParagraph).toHaveClass("font-serif", "text-[1.02rem]", "leading-[1.8]");
+
+    const verifyStatute = screen.getByTestId("research-verify-inline-1");
+    const verifyJudgment = screen.getByTestId("research-verify-inline-2");
+    expect(verifyStatute).toHaveTextContent("Verify inline");
+    expect(verifyJudgment).toHaveTextContent("Verify inline");
+
+    fireEvent.click(verifyJudgment);
+    // Portal renders outside research-answer, preserving zero max-w-* and zero m[tby]-* inside research-answer.
+    const article = screen.getByTestId("research-answer");
+    const articleClasses = [...article.querySelectorAll("[class]")].flatMap((el) =>
+      (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean),
+    );
+    expect(articleClasses.filter((c) => c.startsWith("max-w-"))).toEqual([]);
+    expect(articleClasses.filter((c) => /^-?m[tby]-/.test(c))).toEqual([]);
+    expect(container.querySelectorAll("[data-testid='research-answer']")).toHaveLength(1);
+  });
+
+  it("aborts an in-flight createResearchAnswer request when Stop is clicked while preserving pending testids", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    createMock.mockImplementation(
+      (_input: unknown, options?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          capturedSignal = options?.signal;
+          options?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+
+    render(
+      withClient(
+        <ResearchAnswerPanel
+          initialQuestion="Section 138 notice period and procedure?"
+          contextMatterId={null}
+        />,
+      ),
+    );
+
+    fireEvent.submit(screen.getByRole("form", { name: "Ask a research question" }));
+
+    expect(await screen.findByTestId("research-answer-pending")).toBeVisible();
+    expect(screen.getByTestId("research-answer-elapsed")).toBeInTheDocument();
+    expect(screen.getByTestId("research-answer-stages")).toBeInTheDocument();
+
+    const stopButton = screen.getByTestId("research-answer-stop");
+    expect(stopButton).toHaveTextContent("Stop");
+    expect(capturedSignal?.aborted).toBe(false);
+
+    fireEvent.click(stopButton);
+
+    expect(capturedSignal?.aborted).toBe(true);
+    await waitFor(() =>
+      expect(screen.queryByTestId("research-answer-pending")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Legal question")).not.toBeDisabled();
+    expect(screen.getByLabelText("Legal question")).toHaveValue(
+      "Section 138 notice period and procedure?",
+    );
+  });
+
+  it("hydrates a persisted answer via fetchResearchAnswer when initialAnswerId is supplied", async () => {
+    fetchMock.mockResolvedValue(answered({ id: "ans-persisted-7" }));
+    render(
+      withClient(
+        <ResearchAnswerPanel
+          initialQuestion=""
+          contextMatterId={null}
+          initialAnswerId="ans-persisted-7"
+        />,
+      ),
+    );
+    expect(await screen.findByTestId("research-answer")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "ans-persisted-7",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(createMock).not.toHaveBeenCalled();
   });
 });

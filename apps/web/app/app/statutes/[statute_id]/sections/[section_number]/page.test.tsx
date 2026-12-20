@@ -194,4 +194,100 @@ describe("StatuteSectionDetailPage", () => {
       await screen.findByText(/Verified statutory text unavailable/i),
     ).toBeInTheDocument();
   });
+
+  it("renders statutory text in a 72ch serif <div> and loads Previous/Next section links only after section data resolves (concurrency 1)", async () => {
+    const endpointsResearch = await import("@/lib/api/endpoints-research");
+    let releaseSection!: (val: unknown) => void;
+    fetchStatuteSectionMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseSection = resolve;
+        }),
+    );
+    const listSectionsSpy = vi
+      .spyOn(endpointsResearch, "listStatuteSections")
+      .mockResolvedValue({
+        statute: {
+          id: "ipc-1860",
+          short_name: "IPC",
+          long_name: "Indian Penal Code, 1860",
+          enacted_year: 1860,
+          jurisdiction: "india",
+          source_url: null,
+          legal_status: "repealed",
+          verification_status: "verified_official",
+          section_count: 3,
+          catalog_section_count: 3,
+        },
+        sections: [
+          { id: "sec-300", statute_id: "ipc-1860", section_number: "Section 300", section_label: "Murder" },
+          { id: "sec-302", statute_id: "ipc-1860", section_number: "Section 302", section_label: "Punishment for murder" },
+          { id: "sec-304", statute_id: "ipc-1860", section_number: "Section 304", section_label: "Culpable homicide" },
+        ] as Awaited<ReturnType<typeof endpointsResearch.listStatuteSections>>["sections"],
+        catalog_sections: [],
+        verified_section_count: 3,
+        catalog_section_count: 3,
+        total_count: 3,
+      } as unknown as Awaited<ReturnType<typeof endpointsResearch.listStatuteSections>>);
+
+    try {
+      render(withClient(<StatuteSectionDetailPage />));
+      // Initial mount concurrency stays 1: listStatuteSections is gated until fetchStatuteSection resolves
+      expect(fetchStatuteSectionMock).toHaveBeenCalledTimes(1);
+      expect(listSectionsSpy).not.toHaveBeenCalled();
+
+      releaseSection({
+        statute: {
+          id: "ipc-1860",
+          short_name: "IPC",
+          long_name: "Indian Penal Code, 1860",
+        },
+        section: {
+          id: "sec-302",
+          statute_id: "ipc-1860",
+          section_number: "Section 302",
+          section_label: "Punishment for murder",
+          section_text: "Whoever commits murder shall be punished with death.",
+          verification_status: "verified_official",
+          source_version: 1,
+          source_action: {
+            state: "available",
+            label: "Open source",
+            open_url: "/api/source-actions/open?url=official",
+            source_reference: "https://indiacode.gov.in",
+            reason: null,
+            opens_new_tab: true,
+          },
+          section_url: null,
+          parent_section_id: null,
+          ordinal: 2,
+        },
+        parent_section: null,
+        child_sections: [],
+      });
+
+      const textEl = await screen.findByTestId("statute-section-text");
+      expect(textEl.tagName).toBe("DIV");
+      expect(textEl).toHaveClass(
+        "max-w-[72ch]",
+        "whitespace-pre-line",
+        "font-serif",
+        "text-[1.03rem]",
+        "leading-[1.82]",
+      );
+
+      const prevLink = await screen.findByTestId("statute-section-prev");
+      const nextLink = screen.getByTestId("statute-section-next");
+      expect(prevLink).toHaveAttribute(
+        "href",
+        "/app/statutes/ipc-1860/sections/Section%20300",
+      );
+      expect(nextLink).toHaveAttribute(
+        "href",
+        "/app/statutes/ipc-1860/sections/Section%20304",
+      );
+    } finally {
+      listSectionsSpy.mockRestore();
+    }
+  });
 });

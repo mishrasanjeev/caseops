@@ -37,6 +37,28 @@ vi.mock("@/lib/api/client", async (importOriginal) => ({
   ...blobApi,
 }));
 
+const toastMocks = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
+}));
+vi.mock("sonner", () => ({
+  toast: toastMocks,
+}));
+
+const researchMocks = vi.hoisted(() => ({
+  fetchAuthorityDocumentView: vi.fn(),
+  fetchStatuteSection: vi.fn(),
+}));
+vi.mock("@/lib/api/endpoints-research", () => researchMocks);
+
+const matterDocMocks = vi.hoisted(() => ({
+  fetchMatterAttachmentBlob: vi.fn(),
+}));
+vi.mock("@/lib/api/endpoints-matters", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/api/endpoints-matters")>(),
+  ...matterDocMocks,
+}));
+
 function transcriptResponse(format: "pdf" | "txt", options: { accessChanged?: boolean } = {}) {
   const type = format === "pdf" ? "application/pdf" : "text/plain";
   return {
@@ -224,8 +246,14 @@ async function openStoredConversation(user: ReturnType<typeof userEvent.setup>) 
 
 describe("WorkspaceAssistant", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/");
     for (const mock of Object.values(api)) mock.mockReset();
     blobApi.apiBlobDataRequest.mockReset();
+    toastMocks.error.mockReset();
+    toastMocks.success.mockReset();
+    researchMocks.fetchAuthorityDocumentView.mockReset();
+    researchMocks.fetchStatuteSection.mockReset();
+    matterDocMocks.fetchMatterAttachmentBlob.mockReset();
     router.push.mockReset();
     listed({ items: [], limit: 25, offset: 0, has_more: false });
     api.searchAssistantScopes.mockResolvedValue({ query: "TM-42", items: [SCOPE], truncated: false });
@@ -237,6 +265,22 @@ describe("WorkspaceAssistant", () => {
       session: { ...SESSION, version: 2 },
       user_turn: USER_TURN,
       assistant_turn: ASSISTANT_TURN,
+    });
+    researchMocks.fetchAuthorityDocumentView.mockResolvedValue({
+      id: "auth-1",
+      title: "Perkins Eastman Architects DPC v. HSCC (India) Ltd.",
+      citation: "(2020) 20 SCC 760",
+      neutral_citation: "(2020) 20 SCC 760",
+      court_name: "Supreme Court of India",
+      decision_date: "2019-11-26",
+      legal_review_status: "verified",
+      text_state: "available",
+      pages: [
+        {
+          page_number: 1,
+          text: "Unilateral appointment of a sole arbitrator by an interested party is impermissible under Section 12(5).",
+        },
+      ],
     });
   });
 
@@ -1438,5 +1482,154 @@ describe("WorkspaceAssistant", () => {
     });
     expect(screen.getByRole("button", { name: "Ask" })).toBeEnabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("syncs ?session= when opening a conversation, hydrates available ?session= on mount, and prefills ?q= once while preserving ?matterId=", async () => {
+    const secondSession = {
+      ...SESSION,
+      id: "session-2",
+      title: "Ask · Series B SHA Audit",
+    };
+    listed({ items: [SESSION, secondSession] });
+    api.getAssistantSession.mockImplementation(async (id: string) =>
+      id === "session-2" ? secondSession : SESSION,
+    );
+    window.history.replaceState(
+      null,
+      "",
+      "/app/assistant?session=session-2&q=Draft%20counter%20arguments&matterId=matter-1",
+    );
+
+    renderAssistant();
+
+    const box = await screen.findByRole("textbox", { name: "Ask this workspace" });
+    await waitFor(() => {
+      expect(api.getAssistantSession).toHaveBeenCalledWith("session-2");
+      expect(box).toHaveValue("Draft counter arguments");
+    });
+    expect(window.location.search).toContain("session=session-2");
+    expect(window.location.search).toContain("matterId=matter-1");
+    expect(window.location.search).not.toContain("q=");
+  });
+
+  it("renders sibling Preview inline button only on verifiable citations, calls openAssistantCitation first, and opens SourceVerificationDrawer", async () => {
+    const user = userEvent.setup();
+    const authorityCitationTurn: AssistantTurn = {
+      ...ASSISTANT_TURN,
+      citations: [
+        ASSISTANT_TURN.citations[0],
+        {
+          id: "citation-auth-1",
+          ordinal: 1,
+          source_type: "authority",
+          source_id: "auth-1",
+          source_version: "2026-08-27T12:00:00",
+          source_sha256: "b".repeat(64),
+          source_url: "/app/research/authorities/auth-1",
+          label: "Perkins Eastman v. HSCC",
+          excerpt: "impermissible under Section 12(5)",
+          verified_at: "2026-08-27T12:01:00Z",
+        },
+      ],
+    };
+    listed({ items: [SESSION] });
+    api.listAssistantTurns.mockResolvedValue({
+      items: [USER_TURN, authorityCitationTurn],
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+    api.openAssistantCitation.mockResolvedValue({
+      citation_id: "citation-auth-1",
+      source_url: "/app/research/authorities/auth-1",
+    });
+
+    await openStoredConversation(user);
+
+    // Non-document matter overview citation keeps Open source without Preview inline
+    expect(
+      screen.getByRole("button", { name: "Open source: TM-42 · Aster mark" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Preview inline: TM-42 · Aster mark" }),
+    ).toBeNull();
+
+    // Verifiable authority citation renders both Open source (unchanged) and Preview inline
+    expect(
+      screen.getByRole("button", { name: "Open source: Perkins Eastman v. HSCC" }),
+    ).toBeVisible();
+    const previewBtn = screen.getByRole("button", {
+      name: "Preview inline: Perkins Eastman v. HSCC",
+    });
+    expect(previewBtn).toBeVisible();
+
+    await user.click(previewBtn);
+
+    await waitFor(() => {
+      expect(api.openAssistantCitation).toHaveBeenCalledExactlyOnceWith(
+        "session-1",
+        "citation-auth-1",
+      );
+      expect(researchMocks.fetchAuthorityDocumentView).toHaveBeenCalledWith(
+        "auth-1",
+        expect.anything(),
+      );
+    });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(
+      await screen.findByTestId("source-verification-highlight"),
+    ).toHaveTextContent("impermissible under Section 12(5)");
+  });
+
+  it("fires toast.error, never opens SourceVerificationDrawer, and removes both citation buttons when openAssistantCitation rejects on Preview inline", async () => {
+    const user = userEvent.setup();
+    const docCitationTurn: AssistantTurn = {
+      ...ASSISTANT_TURN,
+      citations: [
+        {
+          id: "citation-doc-1",
+          ordinal: 0,
+          source_type: "matter_document",
+          source_id: "att-9",
+          source_version: "2026-08-27T12:00:00",
+          source_sha256: "c".repeat(64),
+          source_url: "/app/matters/matter-1/documents/att-9",
+          label: "Executed_SPA.pdf",
+          excerpt: "Clause 14 Indemnity",
+          verified_at: "2026-08-27T12:01:00Z",
+        },
+      ],
+    };
+    listed({ items: [SESSION] });
+    api.listAssistantTurns.mockResolvedValue({
+      items: [USER_TURN, docCitationTurn],
+      limit: 50,
+      offset: 0,
+      has_more: false,
+    });
+    api.openAssistantCitation.mockRejectedValue(
+      new ApiError(403, "This source is no longer permitted.", null),
+    );
+
+    await openStoredConversation(user);
+
+    const previewBtn = screen.getByRole("button", {
+      name: "Preview inline: Executed_SPA.pdf",
+    });
+    await user.click(previewBtn);
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith(
+        "This source is no longer permitted.",
+      );
+    });
+    expect(matterDocMocks.fetchMatterAttachmentBlob).not.toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: "Open source: Executed_SPA.pdf" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Preview inline: Executed_SPA.pdf" }),
+    ).not.toBeInTheDocument();
   });
 });

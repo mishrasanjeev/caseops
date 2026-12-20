@@ -3,8 +3,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Gavel } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
+import { Button } from "@/components/ui/Button";
 import {
   Card,
   CardContent,
@@ -19,25 +20,49 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { listCourts } from "@/lib/api/endpoints";
 import { forumLevelLabel } from "@/lib/display-labels";
+import { useUrlQueryParams } from "@/lib/use-url-query-state";
+
+const FORUM_FILTER_OPTIONS = [
+  { value: "", label: "All forums" },
+  { value: "supreme_court", label: forumLevelLabel("supreme_court") },
+  { value: "high_court", label: forumLevelLabel("high_court") },
+  { value: "tribunal", label: forumLevelLabel("tribunal") },
+  { value: "lower_court", label: forumLevelLabel("lower_court") },
+] as const;
 
 export default function CourtsIndexPage() {
-  const [filter, setFilter] = useState("");
+  const [urlParams, setUrlParams] = useUrlQueryParams({ forum: "", q: "" });
+  const [forumFilter, setForumFilter] = useState(urlParams.forum);
+  const [filter, setFilter] = useState(urlParams.q);
+  useEffect(() => {
+    setForumFilter(urlParams.forum);
+  }, [urlParams.forum]);
+  useEffect(() => {
+    setFilter(urlParams.q);
+  }, [urlParams.q]);
+
   const courtsQuery = useQuery({
     queryKey: ["courts", "list"],
     queryFn: () => listCourts(),
     staleTime: 10 * 60 * 1000,
   });
 
+  const normalizedForum =
+    forumFilter && forumFilter !== "all" ? forumFilter : "";
+
   const filtered = useMemo(() => {
     const courts = courtsQuery.data?.courts ?? [];
     const needle = filter.trim().toLowerCase();
-    if (needle.length === 0) return courts;
-    return courts.filter((court) =>
-      `${court.name} ${court.short_name} ${court.jurisdiction ?? ""} ${court.seat_city ?? ""}`
+    return courts.filter((court) => {
+      if (normalizedForum && court.forum_level !== normalizedForum) {
+        return false;
+      }
+      if (needle.length === 0) return true;
+      return `${court.name} ${court.short_name} ${court.jurisdiction ?? ""} ${court.seat_city ?? ""}`
         .toLowerCase()
-        .includes(needle),
-    );
-  }, [courtsQuery.data, filter]);
+        .includes(needle);
+    });
+  }, [courtsQuery.data, filter, normalizedForum]);
 
   const grouped = useMemo(() => {
     const bucket = new Map<string, typeof filtered>();
@@ -71,12 +96,44 @@ export default function CourtsIndexPage() {
         }
       />
 
-      <Input
-        value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-        placeholder="Filter by name, city, or jurisdiction…"
-        data-testid="courts-filter"
-      />
+      <div className="flex flex-col gap-3">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label="Filter by forum level"
+          data-testid="courts-forum-filter"
+        >
+          {FORUM_FILTER_OPTIONS.map((option) => {
+            const selected = normalizedForum === option.value;
+            return (
+              <Button
+                key={option.value || "all"}
+                type="button"
+                size="sm"
+                variant={selected ? "selected" : "outline"}
+                aria-pressed={selected}
+                data-testid={`courts-forum-${option.value || "all"}`}
+                onClick={() => {
+                  setForumFilter(option.value);
+                  setUrlParams({ forum: option.value });
+                }}
+              >
+                {option.label}
+              </Button>
+            );
+          })}
+        </div>
+        <Input
+          value={filter}
+          onChange={(event) => {
+            const next = event.target.value;
+            setFilter(next);
+            setUrlParams({ q: next });
+          }}
+          placeholder="Filter by name, city, or jurisdiction…"
+          data-testid="courts-filter"
+        />
+      </div>
 
       {courtsQuery.isPending ? (
         <Skeleton className="h-64 w-full" />

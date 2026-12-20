@@ -42,13 +42,17 @@ export function researchAnswerPending(record: ResearchAnswerRecord | undefined):
   return record?.status === "queued" || record?.status === "running";
 }
 
-export async function createResearchAnswer(input: {
-  query: string;
-  contextMatterId?: string | null;
-}): Promise<ResearchAnswerRecord> {
+export async function createResearchAnswer(
+  input: {
+    query: string;
+    contextMatterId?: string | null;
+  },
+  options: { signal?: AbortSignal } = {},
+): Promise<ResearchAnswerRecord> {
   return apiRequest(BASE, {
     method: "POST",
     body: { query: input.query, context_matter_id: input.contextMatterId ?? null },
+    signal: options.signal,
   });
 }
 

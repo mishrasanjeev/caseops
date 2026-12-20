@@ -78,6 +78,11 @@ import { MATTER_CODE_MESSAGE, normalizeMatterCodeInput } from "@/lib/matter-code
 import { externalHref, internalAppHref } from "@/lib/safe-href";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import {
+  UnsavedDraftBanner,
+  UnsavedNavigationDialog,
+  useUnsavedChangesGuard,
+} from "@/lib/use-unsaved-changes-guard";
+import {
   codeLabel,
   DISPOSED_MATTER_LABEL,
   forumLevelLabel,
@@ -593,6 +598,48 @@ export default function MatterOverviewPage() {
   const [matterEditConcurrencyError, setMatterEditConcurrencyError] = useState<
     string | null
   >(null);
+  const isMatterEditDirty =
+    isEditingMatter &&
+    Boolean(
+      matterDraft &&
+        matterEditBase &&
+        (hasMatterChanges(
+          buildMatterUpdateInput(params.id, matterEditBase, matterDraft),
+        ) ||
+          Boolean(matterDraft.linkClientId)),
+    );
+  const guard = useUnsavedChangesGuard<Partial<MatterEditDraft> | null>({
+    storageKey: `matter-edit:${params.id}`,
+    isDirty: isMatterEditDirty,
+    value: matterDraft,
+    equalsBaseline: (candidate) => {
+      if (!candidate || typeof candidate !== "object") return true;
+      const baselineMatter =
+        matterEditBase ?? (data?.matter as Matter | undefined);
+      if (!baselineMatter) return false;
+      const merged: MatterEditDraft = {
+        ...draftFromMatter(baselineMatter),
+        ...candidate,
+      };
+      return (
+        !hasMatterChanges(
+          buildMatterUpdateInput(params.id, baselineMatter, merged),
+        ) && !merged.linkClientId
+      );
+    },
+    onRestore: (restored) => {
+      if (!restored || typeof restored !== "object") return;
+      setMatterDraft((current) => {
+        const baseMatter =
+          matterEditBase ?? (data?.matter as Matter | undefined);
+        const baseDraft =
+          current ?? (baseMatter ? draftFromMatter(baseMatter) : null);
+        if (!baseDraft) return current;
+        return { ...baseDraft, ...restored };
+      });
+      setEditDetailsOpen(true);
+    },
+  });
   const matterMutation = useMutation({
     mutationFn: async ({ input, linkClientId }: MatterSaveInput) => {
       const savedDetails = hasMatterChanges(input);
@@ -615,6 +662,7 @@ export default function MatterOverviewPage() {
       return updated;
     },
     onSuccess: async (updated, { linkClientId }) => {
+      guard.clearSavedDraft();
       const movedToConflictHold =
         updated &&
         updated.status === "on_hold" &&
@@ -752,7 +800,14 @@ export default function MatterOverviewPage() {
     null;
 
   return (
-    <div className="grid gap-x-8 gap-y-6 lg:grid-cols-3">
+    <>
+      <UnsavedNavigationDialog
+        open={guard.pendingHref !== null}
+        onCancel={guard.cancelPendingNavigation}
+        onConfirmLeave={guard.confirmPendingNavigation}
+        recordLabel={`your edits to "${data.matter.title}"`}
+      />
+      <div className="grid gap-x-8 gap-y-6 lg:grid-cols-3">
       {/* PG-004 follow-up (2026-05-01) — single highest-priority
           item demanding attention on this matter, derived from the
           /api/me/today feed. The card auto-hides when nothing is
@@ -1170,6 +1225,15 @@ export default function MatterOverviewPage() {
               }}
               data-testid="matter-edit-form"
             >
+              {isEditingMatter && guard.restorableDraft ? (
+                <div className="md:col-span-2">
+                  <UnsavedDraftBanner
+                    savedAt={guard.restorableDraft.savedAt}
+                    onRestore={guard.restoreSavedDraft}
+                    onDiscard={guard.discardSavedDraft}
+                  />
+                </div>
+              ) : null}
               {matterEditConcurrencyError ? (
                 <div
                   className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900 md:col-span-2"
@@ -1916,6 +1980,7 @@ export default function MatterOverviewPage() {
           </CardContent>
         </Card>
       ) : null}
-    </div>
+      </div>
+    </>
   );
 }

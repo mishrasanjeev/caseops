@@ -94,11 +94,29 @@ export function refreshStoredContext(fresh: StoredContext): void {
   }
 }
 
+const SCOPED_LOCAL_PREFIXES = [
+  "caseops.autosave.v1:",
+  "caseops.brief_runs.v1:",
+] as const;
+
 export function clearSession(): void {
   if (!hasStorage()) return;
   try {
     window.localStorage.removeItem(LEGACY_TOKEN_KEY);
     window.localStorage.removeItem(CONTEXT_KEY);
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (
+        key &&
+        SCOPED_LOCAL_PREFIXES.some((prefix) => key.startsWith(prefix))
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key);
+    }
     window.dispatchEvent(new Event(EVENT_NAME));
   } catch {
     // Silent clear.

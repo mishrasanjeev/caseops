@@ -73,9 +73,43 @@ import { officialSourceLabel } from "@/lib/official-source-label";
 import { codeLabel } from "@/lib/display-labels";
 import { formatLegalDate } from "@/lib/dates";
 import { internalAppHref } from "@/lib/safe-href";
+import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
+
+function parseCrosswalkPair(value: string): CrosswalkCodePairFilter {
+  return value === "ipc_bns" || value === "crpc_bnss" || value === "iea_bsa"
+    ? value
+    : "all";
+}
 
 export default function StatutesIndexPage() {
-  const [activeView, setActiveView] = useState<"catalog" | "crosswalk">("catalog");
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    tab: "catalog",
+    q: "",
+    status: "",
+    pair: "all",
+  });
+  const [activeView, setActiveView] = useState<"catalog" | "crosswalk">(
+    urlParams.tab === "crosswalk" ? "crosswalk" : "catalog",
+  );
+  const [catalogSearch, setCatalogSearch] = useState(urlParams.q);
+  const [catalogStatusFilter, setCatalogStatusFilter] = useState(
+    urlParams.status,
+  );
+  useEffect(() => {
+    setActiveView(urlParams.tab === "crosswalk" ? "crosswalk" : "catalog");
+  }, [urlParams.tab]);
+  useEffect(() => {
+    setCatalogSearch(urlParams.q);
+  }, [urlParams.q]);
+  useEffect(() => {
+    setCatalogStatusFilter(urlParams.status);
+  }, [urlParams.status]);
+
+  const debouncedCatalogSearch = useDebouncedValue(
+    catalogSearch.trim().toLowerCase(),
+    250,
+  );
+
   const query = useQuery({
     queryKey: ["statutes", "list"],
     queryFn: listStatutes,
@@ -102,6 +136,21 @@ export default function StatutesIndexPage() {
   const data = query.data;
   if (!data) return null;
 
+  const normalizedCatalogStatus =
+    catalogStatusFilter === "enacted" || catalogStatusFilter === "repealed"
+      ? catalogStatusFilter
+      : "";
+  const filteredStatutes = data.statutes.filter((s) => {
+    if (normalizedCatalogStatus) {
+      const legalStatus = s.legal_status ?? "enacted";
+      if (legalStatus !== normalizedCatalogStatus) return false;
+    }
+    if (!debouncedCatalogSearch) return true;
+    return `${s.short_name} ${s.long_name} ${s.enacted_year ?? ""} ${s.id}`
+      .toLowerCase()
+      .includes(debouncedCatalogSearch);
+  });
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -118,9 +167,11 @@ export default function StatutesIndexPage() {
 
       <Tabs
         value={activeView}
-        onValueChange={(next) =>
-          setActiveView(next === "crosswalk" ? "crosswalk" : "catalog")
-        }
+        onValueChange={(next) => {
+          const nextView = next === "crosswalk" ? "crosswalk" : "catalog";
+          setActiveView(nextView);
+          setUrlParams({ tab: nextView });
+        }}
       >
         <TabsList aria-label="Statutes views" className="flex-wrap">
           <TabsTrigger value="catalog" data-testid="statutes-tab-catalog">
@@ -145,66 +196,134 @@ export default function StatutesIndexPage() {
               description="Run the caseops-seed-statutes Cloud Run Job to load the v1 central-acts catalog."
             />
           ) : (
-            <ul
-              className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
-              data-testid="statutes-grid"
-            >
-              {data.statutes.map((s) => (
-                <li key={s.id}>
-                  <Card data-testid={`statute-tile-${s.id}`}>
-                    <CardHeader>
-                      <CardTitle className="flex flex-wrap items-baseline justify-between gap-2 text-base">
-                        <span className="flex min-w-0 items-baseline gap-2">
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative w-full sm:max-w-md">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--color-mute)]"
+                    aria-hidden
+                  />
+                  <Input
+                    aria-label="Filter Bare Acts"
+                    data-testid="statutes-catalog-search"
+                    className="pl-9"
+                    placeholder="Filter Acts by short name, title, or year…"
+                    value={catalogSearch}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setCatalogSearch(next);
+                      setUrlParams({ q: next });
+                    }}
+                  />
+                </div>
+                <div
+                  className="flex flex-wrap items-center gap-2"
+                  role="group"
+                  aria-label="Filter Bare Acts by status"
+                  data-testid="statutes-status-filter"
+                >
+                  {(
+                    [
+                      ["", "All Acts"],
+                      ["enacted", "In force"],
+                      ["repealed", "Repealed"],
+                    ] as const
+                  ).map(([val, label]) => {
+                    const selected = normalizedCatalogStatus === val;
+                    return (
+                      <Button
+                        key={val || "all"}
+                        type="button"
+                        size="sm"
+                        variant={selected ? "selected" : "outline"}
+                        aria-pressed={selected}
+                        data-testid={`statutes-status-${val || "all"}`}
+                        onClick={() => {
+                          setCatalogStatusFilter(val);
+                          setUrlParams({ status: val });
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {filteredStatutes.length === 0 ? (
+                <EmptyState
+                  icon={Search}
+                  title="No matching Acts"
+                  description="Clear the search filter to browse all catalogued Bare Acts."
+                />
+              ) : (
+                <ul
+                  className="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+                  data-testid="statutes-grid"
+                >
+                  {filteredStatutes.map((s) => (
+                    <li key={s.id}>
+                      <Card data-testid={`statute-tile-${s.id}`}>
+                        <CardHeader>
+                          <CardTitle className="flex flex-wrap items-baseline justify-between gap-2 text-base">
+                            <span className="flex min-w-0 items-baseline gap-2">
+                              <Link
+                                href={`/app/statutes/${s.id}`}
+                                className="hover:text-[var(--color-brand-600)] hover:underline"
+                              >
+                                {s.short_name}
+                              </Link>
+                              {s.legal_status === "repealed" ? (
+                                <span data-testid={`statute-tile-repealed-${s.id}`}>
+                                  <Badge tone="neutral">Repealed</Badge>
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="text-xs font-mono text-[var(--color-mute)]">
+                              {s.section_count} verified / {s.catalog_section_count ?? s.section_count} catalogued
+                            </span>
+                          </CardTitle>
+                          <CardDescription>
+                            {s.long_name}
+                            {s.enacted_year ? ` · enacted ${s.enacted_year}` : null}
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent className="flex items-center justify-between text-xs text-[var(--color-mute)]">
                           <Link
                             href={`/app/statutes/${s.id}`}
-                            className="hover:text-[var(--color-brand-600)] hover:underline"
+                            className="font-medium text-[var(--color-brand-600)] hover:underline"
                           >
-                            {s.short_name}
+                            Browse sections →
                           </Link>
-                          {s.legal_status === "repealed" ? (
-                            <span data-testid={`statute-tile-repealed-${s.id}`}>
-                              <Badge tone="neutral">Repealed</Badge>
-                            </span>
+                          {s.source_url ? (
+                            <ExternalSourceLink
+                              href={s.source_url}
+                              fallback="Act source"
+                              aria-label={`Open ${s.short_name} on ${officialSourceLabel(s.source_url)} (new tab)`}
+                              className="inline-flex items-center gap-1 hover:text-[var(--color-ink)]"
+                              data-testid={`statute-tile-source-${s.id}`}
+                            >
+                              {officialSourceLabel(s.source_url)}
+                              <ExternalLink className="h-3 w-3" aria-hidden />
+                            </ExternalSourceLink>
                           ) : null}
-                        </span>
-                        <span className="text-xs font-mono text-[var(--color-mute)]">
-                          {s.section_count} verified / {s.catalog_section_count ?? s.section_count} catalogued
-                        </span>
-                      </CardTitle>
-                      <CardDescription>
-                        {s.long_name}
-                        {s.enacted_year ? ` · enacted ${s.enacted_year}` : null}
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex items-center justify-between text-xs text-[var(--color-mute)]">
-                      <Link
-                        href={`/app/statutes/${s.id}`}
-                        className="font-medium text-[var(--color-brand-600)] hover:underline"
-                      >
-                        Browse sections →
-                      </Link>
-                      {s.source_url ? (
-                        <ExternalSourceLink
-                          href={s.source_url}
-                          fallback="Act source"
-                          aria-label={`Open ${s.short_name} on ${officialSourceLabel(s.source_url)} (new tab)`}
-                          className="inline-flex items-center gap-1 hover:text-[var(--color-ink)]"
-                          data-testid={`statute-tile-source-${s.id}`}
-                        >
-                          {officialSourceLabel(s.source_url)}
-                          <ExternalLink className="h-3 w-3" aria-hidden />
-                        </ExternalSourceLink>
-                      ) : null}
-                    </CardContent>
-                  </Card>
-                </li>
-              ))}
-            </ul>
+                        </CardContent>
+                      </Card>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
         </TabsContent>
 
         <TabsContent value="crosswalk">
-          <StatuteCrosswalkExplorer active={activeView === "crosswalk"} />
+          <StatuteCrosswalkExplorer
+            active={activeView === "crosswalk"}
+            urlQuery={urlParams.q}
+            urlPair={parseCrosswalkPair(urlParams.pair)}
+            onParamsChange={(patch) => setUrlParams(patch)}
+          />
         </TabsContent>
       </Tabs>
     </div>
@@ -762,19 +881,32 @@ const CROSSWALK_FILTER_OPTIONS: Array<{
 
 const CROSSWALK_PAGE_SIZE = 25;
 
-function StatuteCrosswalkExplorer({ active }: { active: boolean }) {
-  const [codePair, setCodePair] = useState<CrosswalkCodePairFilter>("all");
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+function StatuteCrosswalkExplorer({
+  active,
+  urlQuery,
+  urlPair,
+  onParamsChange,
+}: {
+  active: boolean;
+  urlQuery: string;
+  urlPair: CrosswalkCodePairFilter;
+  onParamsChange: (patch: { q?: string; pair?: string }) => void;
+}) {
+  const [codePair, setCodePair] = useState<CrosswalkCodePairFilter>(urlPair);
+  const [searchInput, setSearchInput] = useState(urlQuery);
   const [offset, setOffset] = useState(0);
 
   useEffect(() => {
-    const timer = globalThis.setTimeout(() => {
-      setDebouncedQuery(searchInput.trim());
-      setOffset(0);
-    }, 220);
-    return () => globalThis.clearTimeout(timer);
-  }, [searchInput]);
+    setCodePair(urlPair);
+  }, [urlPair]);
+  useEffect(() => {
+    setSearchInput(urlQuery);
+  }, [urlQuery]);
+
+  const debouncedQuery = useDebouncedValue(searchInput.trim(), 250);
+  useEffect(() => {
+    setOffset(0);
+  }, [debouncedQuery]);
 
   const crosswalkQuery = useQuery({
     queryKey: ["statutes", "crosswalk", codePair, debouncedQuery, offset],
@@ -832,6 +964,7 @@ function StatuteCrosswalkExplorer({ active }: { active: boolean }) {
                 onClick={() => {
                   setCodePair(option.value);
                   setOffset(0);
+                  onParamsChange({ pair: option.value });
                 }}
                 data-testid={`crosswalk-filter-${option.value}`}
               >
@@ -850,7 +983,11 @@ function StatuteCrosswalkExplorer({ active }: { active: boolean }) {
               className="pl-9"
               placeholder="Search section or topic (e.g. 420, 318(4), 438, 65B, bail)..."
               value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
+              onChange={(event) => {
+                const next = event.target.value;
+                setSearchInput(next);
+                onParamsChange({ q: next });
+              }}
             />
           </div>
         </div>

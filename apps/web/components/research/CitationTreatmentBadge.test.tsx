@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -60,7 +60,60 @@ describe("CitationTreatmentBadge", () => {
     expect(badge).toHaveTextContent("4");
   });
 
-  it("renders a safe in-app link when href is provided", () => {
+  it("renders 9 distinct geometric shape icons across all 9 treatment signals", () => {
+    const allNine: CitationSignalColor[] = [
+      "red",
+      "orange",
+      "yellow",
+      "green",
+      "blue_a",
+      "blue_i",
+      "light_blue",
+      "grey",
+      "mixed",
+    ];
+    const observedShapes = new Set<string>();
+    for (const color of allNine) {
+      const { unmount } = render(<CitationTreatmentBadge signalColor={color} />);
+      const shape = screen.getByTestId("citation-treatment-shape");
+      const shapeName = shape.getAttribute("data-signal-shape") ?? "";
+      expect(shapeName).not.toBe("");
+      observedShapes.add(shapeName);
+      unmount();
+    }
+    expect(observedShapes.size).toBe(9);
+  });
+
+  it("toggles an accessible detail popover with aria-expanded, Escape dismissal, and zero max-w-* or m[tby]-* classes", () => {
+    const { container } = render(
+      <CitationTreatmentBadge
+        countsByTreatment={{ overruled: 1, followed: 2 }}
+        count={3}
+      />,
+    );
+    const trigger = screen.getByTestId("citation-treatment-badge");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("citation-treatment-popover")).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const popover = screen.getByTestId("citation-treatment-popover");
+    expect(popover).toHaveTextContent("MIXED · Mixed treatment");
+    expect(popover).toHaveTextContent("Overruled: 1");
+    expect(popover).toHaveTextContent("Followed: 2");
+
+    const allClasses = [...container.querySelectorAll("[class]")].flatMap((el) =>
+      (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean),
+    );
+    expect(allClasses.filter((c) => c.startsWith("max-w-"))).toEqual([]);
+    expect(allClasses.filter((c) => /^-?m[tby]-/.test(c))).toEqual([]);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("citation-treatment-popover")).not.toBeInTheDocument();
+  });
+
+  it("renders a safe in-app link when href is provided and offers signal info popover", () => {
     render(
       <CitationTreatmentBadge
         signalColor="red"
@@ -75,6 +128,11 @@ describe("CitationTreatmentBadge", () => {
       "href",
       "/app/research/authorities/auth-1#citation-treatment",
     );
+    const infoToggle = screen.getByTestId("citation-treatment-details-toggle");
+    expect(infoToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(infoToggle);
+    expect(infoToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("citation-treatment-popover")).toHaveTextContent("RED · Overruled");
   });
 });
 

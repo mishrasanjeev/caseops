@@ -7,6 +7,7 @@ const {
   listVaultsMock,
   listVaultTemplatesMock,
   getVaultDetailMock,
+  getVaultDocumentDetailMock,
   getVaultReviewTableMatrixMock,
   updateVaultCellReviewMock,
   askVaultQuestionMock,
@@ -26,6 +27,7 @@ const {
   listVaultsMock: vi.fn(),
   listVaultTemplatesMock: vi.fn(),
   getVaultDetailMock: vi.fn(),
+  getVaultDocumentDetailMock: vi.fn(),
   getVaultReviewTableMatrixMock: vi.fn(),
   updateVaultCellReviewMock: vi.fn(),
   askVaultQuestionMock: vi.fn(),
@@ -61,6 +63,7 @@ vi.mock("@/lib/api/vaults-knowledge", () => ({
   listVaults: listVaultsMock,
   listVaultTemplates: listVaultTemplatesMock,
   getVaultDetail: getVaultDetailMock,
+  getVaultDocumentDetail: getVaultDocumentDetailMock,
   getVaultReviewTableMatrix: getVaultReviewTableMatrixMock,
   updateVaultCellReview: updateVaultCellReviewMock,
   askVaultQuestion: askVaultQuestionMock,
@@ -155,9 +158,11 @@ const TABLE_FIXTURE = {
 
 describe("VaultsDiligencePage", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app/vaults");
     listVaultsMock.mockReset();
     listVaultTemplatesMock.mockReset();
     getVaultDetailMock.mockReset();
+    getVaultDocumentDetailMock.mockReset();
     getVaultReviewTableMatrixMock.mockReset();
     updateVaultCellReviewMock.mockReset();
     askVaultQuestionMock.mockReset();
@@ -188,6 +193,21 @@ describe("VaultsDiligencePage", () => {
           description: "M&A risk matrix",
           default_doc_classifications: ["spa"],
           columns: TABLE_FIXTURE.columns,
+        },
+      ],
+    });
+    getVaultDocumentDetailMock.mockResolvedValue({
+      ...DOC_FIXTURE,
+      document: DOC_FIXTURE,
+      extracted_text: "Any Change of Control of the Target requires prior written consent.",
+      pages: [
+        {
+          page_number: 23,
+          page: 23,
+          text: "Clause 14.2: Any Change of Control of the Target requires prior written consent.",
+          char_start: 0,
+          char_end: 82,
+          headings: ["Clause 14.2 Change of Control"],
         },
       ],
     });
@@ -257,6 +277,7 @@ describe("VaultsDiligencePage", () => {
     expect(inspector).toHaveTextContent(
       "Any Change of Control of the Target requires prior written consent.",
     );
+    expect(window.location.search).toContain("cell=cell-1");
   });
 
   it("opens Ask this Vault Q&A drawer and renders grounded [Filename, Page N] citations", async () => {
@@ -426,5 +447,116 @@ describe("VaultsDiligencePage", () => {
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith("Excel export backend unavailable");
     });
+  });
+
+  it("hydrates ?vault=&table=&cell= from URL, opens SourceVerificationDrawer on Verify source page, and cancels pending extraction/query via AbortController", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/app/vaults?vault=vlt-1&table=tbl-1&cell=cell-1",
+    );
+    listVaultsMock.mockResolvedValue({ vaults: [VAULT_FIXTURE] });
+    getVaultDetailMock.mockResolvedValue({
+      vault: VAULT_FIXTURE,
+      documents: [DOC_FIXTURE],
+      review_tables: [TABLE_FIXTURE],
+    });
+    getVaultReviewTableMatrixMock.mockResolvedValue({
+      table: TABLE_FIXTURE,
+      documents: [DOC_FIXTURE],
+      cells: [
+        {
+          id: "cell-1",
+          company_id: "comp-1",
+          review_table_id: "tbl-1",
+          vault_document_id: "doc-1",
+          reviewed_by_membership_id: null,
+          column_key: "change_of_control",
+          extracted_value: "Yes — Prior written consent required",
+          normalized_value_json: { boolean: true },
+          verbatim_quote:
+            "Any Change of Control of the Target requires prior written consent.",
+          page_number: 23,
+          section_heading: "Clause 14.2 Change of Control",
+          confidence: 94,
+          risk_level: "high",
+          review_status: "pending",
+          reviewer_note: null,
+          created_at: "2026-12-17T10:10:00Z",
+          updated_at: "2026-12-17T10:10:00Z",
+        },
+      ],
+      summary_stats: {
+        total_cells: 1,
+        populated_cells: 1,
+        approved_cells: 0,
+        flagged_cells: 0,
+        pending_cells: 1,
+        high_risk_cells: 1,
+        total_char_indexed: 124500,
+      },
+    });
+
+    runVaultReviewTableMock.mockImplementation(
+      (_vaultId: string, _tableId: string, options?: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+
+    askVaultQuestionMock.mockImplementation(
+      (
+        _vaultId: string,
+        _payload: { question: string },
+        options?: { signal?: AbortSignal },
+      ) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        }),
+    );
+
+    render(withClient(<VaultsDiligencePage />));
+
+    // Hydrated cell inspector is automatically open from ?cell=cell-1
+    const verifyBtn = await screen.findByTestId("vault-verify-source-page");
+    fireEvent.click(verifyBtn);
+
+    await waitFor(() => {
+      expect(getVaultDocumentDetailMock).toHaveBeenCalledWith("vlt-1", "doc-1");
+    });
+    expect(
+      await screen.findByTestId("source-verification-highlight"),
+    ).toHaveTextContent(
+      "Any Change of Control of the Target requires prior written consent.",
+    );
+    fireEvent.click(screen.getByTestId("source-verification-close"));
+
+    // Start extraction and cancel cleanly via Stop extraction
+    fireEvent.click(screen.getByRole("button", { name: /Run Full Map-Reduce/i }));
+    expect(await screen.findByTestId("vault-extraction-progress")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("vault-stop-extraction"));
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("vault-extraction-progress"),
+      ).not.toBeInTheDocument();
+    });
+    expect(toastErrorMock).not.toHaveBeenCalled();
+
+    // Start Ask Vault Q&A and cancel cleanly via Stop query
+    fireEvent.click(screen.getByRole("button", { name: /Ask this Vault/i }));
+    const askInput = await screen.findByLabelText("Ask Vault question");
+    fireEvent.change(askInput, { target: { value: "Check indemnity cap" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Ask Vault$/i }));
+
+    const stopQueryBtn = await screen.findByTestId("vault-stop-query");
+    fireEvent.click(stopQueryBtn);
+    await waitFor(() => {
+      expect(screen.queryByTestId("vault-stop-query")).not.toBeInTheDocument();
+    });
+    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 });

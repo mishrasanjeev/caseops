@@ -222,4 +222,47 @@ describe("Authority judgment viewer", () => {
     expect(warning).toHaveTextContent(/font-encoding \(CID\) or OCR artifacts/i);
     expect(screen.getByTestId("authority-viewer-page")).toHaveTextContent(rawPageText);
   });
+
+  it("supports sticky compact reader bar Page Jump, Find in judgment highlighting + match navigation, and 72ch serif typography", async () => {
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+    mocks.fetchAuthorityDocumentView.mockResolvedValue(VIEW);
+    renderPage();
+
+    expect(await screen.findByRole("heading", { level: 1, name: TITLE })).toBeInTheDocument();
+
+    const readerBar = screen.getByTestId("authority-sticky-reader-bar");
+    expect(readerBar).toHaveClass("sticky", "top-0", "z-10");
+    expect(screen.getByRole("navigation", { name: "Judgment pages" })).toBeInTheDocument();
+
+    // Verify 72ch reading typography on page text container
+    const pages = screen.getAllByTestId("authority-viewer-page");
+    const proseBlock = pages[0].querySelector(".font-serif");
+    expect(proseBlock).toHaveClass("max-w-[72ch]", "font-serif", "text-[1.03rem]", "leading-[1.82]");
+
+    // Page Jump select scrolls and transfers focus to #authority-page-3
+    const pageSelect = screen.getByTestId("authority-page-jump-select");
+    fireEvent.change(pageSelect, { target: { value: "3" } });
+    expect(scrollSpy).toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.getElementById("authority-page-3"));
+
+    // Find in judgment highlights every occurrence and navigates Next / Previous
+    const findInput = screen.getByTestId("authority-find-input");
+    fireEvent.change(findInput, { target: { value: "W.P.(C) 4521/2019" } });
+
+    const matches = screen.getAllByTestId("authority-find-match");
+    expect(matches).toHaveLength(3);
+    expect(screen.getByTestId("authority-find-count")).toHaveTextContent("1 of 3");
+    expect(matches[0]).toHaveAttribute("data-active-match", "true");
+
+    fireEvent.click(screen.getByTestId("authority-find-next"));
+    expect(screen.getByTestId("authority-find-count")).toHaveTextContent("2 of 3");
+    expect(screen.getAllByTestId("authority-find-match")[1]).toHaveAttribute(
+      "data-active-match",
+      "true",
+    );
+
+    fireEvent.click(screen.getByTestId("authority-find-prev"));
+    expect(screen.getByTestId("authority-find-count")).toHaveTextContent("1 of 3");
+  });
 });

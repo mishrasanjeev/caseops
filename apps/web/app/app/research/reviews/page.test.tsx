@@ -227,6 +227,7 @@ function renderPage() {
 describe("IntelligentReviewsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState(null, "", "/app/research/reviews");
     mocks.searchParams = "report=report-1";
     mocks.fetchReports.mockResolvedValue({ reports: [report] });
     mocks.fetchCore.mockResolvedValue({ assets: [], applications: [], proceedings: [], identifiers: [] });
@@ -705,5 +706,41 @@ describe("IntelligentReviewsPage", () => {
         documentRefs: ["Prior_Use_Invoices_2018.pdf (attachment:att-tm-12)"],
       }),
     );
+  });
+
+  it("hydrates and filters review history by ?status=&q=&matter= with 250ms debounce", async () => {
+    const user = userEvent.setup();
+    mocks.searchParams = "report=report-1&status=finalized";
+    mocks.listReviews.mockResolvedValue({
+      reviews: [
+        reviewFixture({
+          id: "rev-ready",
+          state: "ready",
+          matter_id: "matter-1",
+          issue: "Passing off interim injunction",
+        }),
+        reviewFixture({
+          id: "rev-finalized",
+          state: "finalized",
+          matter_id: "matter-2",
+          issue: "Patent revocation counterclaim",
+        }),
+      ],
+    });
+
+    renderPage();
+    expect(
+      (await screen.findAllByText("Patent revocation counterclaim")).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("Passing off interim injunction")).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByTestId("review-history-status"), "");
+    expect(screen.getAllByText("Passing off interim injunction").length).toBeGreaterThanOrEqual(1);
+
+    await user.type(screen.getByTestId("review-history-matter"), "matter-1");
+    await waitFor(() => {
+      expect(screen.queryByText("Patent revocation counterclaim")).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Passing off interim injunction").length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -216,6 +216,7 @@ const SAMPLE_GC_PANEL: GcPanelDashboardResponse = {
 
 describe("SharedClientSpacesPage", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app/shared-spaces");
     vi.clearAllMocks();
     useCapabilityMock.mockReturnValue(true);
     listMattersMock.mockResolvedValue({
@@ -401,6 +402,7 @@ describe("SharedClientSpacesPage", () => {
         }),
       );
     });
+    expect(window.location.search).toContain("space=space-helios-2");
 
     // Share Vault Review Table via real Vault & Table selectors
     await screen.findByTestId("active-shared-space-card");
@@ -492,9 +494,42 @@ describe("SharedClientSpacesPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("gc-panel-dashboard")).toBeInTheDocument();
     });
+    expect(window.location.search).toContain("tab=gc-panel");
 
     expect(screen.getByText("Shardul Chambers LLP")).toBeInTheDocument();
     expect(screen.getByText("100% On-Track")).toBeInTheDocument();
     expect(screen.getByText(/17-12-2026/)).toBeInTheDocument();
+  });
+
+  it("hydrates ?tab=&space= URL query params on mount", async () => {
+    const secondSpace = {
+      ...SAMPLE_DETAIL,
+      id: "space-orion-2",
+      name: "Project Orion Room",
+      space_slug: "project-orion",
+    };
+    listSharedSpacesMock.mockResolvedValue({
+      spaces: [SAMPLE_DETAIL, secondSpace],
+      total: 2,
+    });
+    getSharedSpaceDetailMock.mockImplementation(async (spaceId: string) =>
+      spaceId === "space-orion-2" ? secondSpace : SAMPLE_DETAIL,
+    );
+    window.history.replaceState(
+      null,
+      "",
+      "/app/shared-spaces?tab=rooms&space=space-orion-2",
+    );
+
+    render(withClient(<SharedClientSpacesPage />));
+
+    await waitFor(() => {
+      expect(getSharedSpaceDetailMock).toHaveBeenCalledWith("space-orion-2");
+    });
+    expect(
+      within(await screen.findByTestId("active-shared-space-card")).getByText(
+        "Project Orion Room",
+      ),
+    ).toBeInTheDocument();
   });
 });
