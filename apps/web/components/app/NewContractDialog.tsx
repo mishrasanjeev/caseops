@@ -2,9 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Plus } from "lucide-react";
+import { ChevronDown, Loader2, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -35,6 +35,8 @@ import {
   createContract,
   type ContractTypeKey,
 } from "@/lib/api/endpoints";
+import { uploadContractAttachment } from "@/lib/api/endpoints-contracts";
+import { cn } from "@/lib/cn";
 import { CONTRACT_CURRENCIES, parseContractValueInput } from "@/lib/contract-commercial";
 import {
   hasLetter,
@@ -182,8 +184,30 @@ const schema = z
 
 type FormValues = z.infer<typeof schema>;
 
+const CORE_FIELDS = [
+  "title",
+  "contract_code",
+  "contract_type_key",
+  "contract_type_notes",
+  "counterparty_name",
+] as const satisfies readonly (keyof FormValues)[];
+
+const DETAIL_FIELDS = [
+  "effective_on",
+  "expires_on",
+  "status",
+  "total_value",
+  "currency",
+  "jurisdiction",
+  "summary",
+] as const satisfies readonly (keyof FormValues)[];
+
 export function NewContractDialog() {
   const [open, setOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const detailsId = `new-contract-details-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const router = useRouter();
   const queryClient = useQueryClient();
   const form = useForm<FormValues>({
@@ -206,13 +230,32 @@ export function NewContractDialog() {
     },
   });
 
+  const getValues = form.getValues;
+  useEffect(() => {
+    if (!open) return;
+    const starting = form.formState.defaultValues ?? {};
+    setDetailsOpen(
+      DETAIL_FIELDS.some((field) => getValues(field) !== (starting[field] ?? "")),
+    );
+  }, [open, form.formState.defaultValues, getValues]);
+
+  const [focusDetail, setFocusDetail] = useState<(typeof DETAIL_FIELDS)[number] | null>(null);
+  const setFocus = form.setFocus;
+  useEffect(() => {
+    if (!focusDetail || !detailsOpen) return;
+    setFocus(focusDetail);
+    setFocusDetail(null);
+  }, [detailsOpen, focusDetail, setFocus]);
+
   const mutation = useMutation({
-    mutationFn: (values: FormValues) => {
+    mutationFn: async (
+      values: FormValues,
+    ): Promise<{ contract: unknown; uploadError: unknown | null }> => {
       const selectedType = CONTRACT_TYPE_OPTIONS.find(
         (option) => option.value === values.contract_type_key,
       );
       const typeNotes = values.contract_type_notes?.trim() || null;
-      return createContract({
+      const created = await createContract({
         title: values.title.trim(),
         contractCode: values.contract_code.trim().toUpperCase(),
         contractType:
@@ -233,13 +276,39 @@ export function NewContractDialog() {
           return parsed.ok ? parsed.minor : null;
         })(),
       });
+      const createdId = (created as { id?: string })?.id;
+      if (selectedFile && createdId) {
+        try {
+          await uploadContractAttachment({
+            contractId: createdId,
+            file: selectedFile,
+          });
+        } catch (uploadError) {
+          return { contract: created, uploadError };
+        }
+      }
+      return { contract: created, uploadError: null };
     },
-    onSuccess: async (contract) => {
-      await queryClient.invalidateQueries({ queryKey: ["contracts", "list"] });
-      toast.success("Contract created");
-      form.reset();
-      setOpen(false);
+    onSuccess: async ({ contract, uploadError }) => {
       const id = (contract as { id?: string })?.id;
+      await queryClient.invalidateQueries({ queryKey: ["contracts", "list"] });
+      if (id) {
+        await queryClient.invalidateQueries({
+          queryKey: ["contracts", id, "workspace"],
+        });
+      }
+      if (uploadError) {
+        toast.error(
+          `Contract created, but document upload failed: ${apiErrorMessage(uploadError, "Upload the file from the contract workspace.")}`,
+        );
+      } else {
+        toast.success("Contract created");
+      }
+      form.reset();
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      setDetailsOpen(false);
+      setOpen(false);
       if (id) router.push(`/app/contracts/${id}`);
     },
     onError: (err) => {
@@ -269,18 +338,30 @@ export function NewContractDialog() {
         <DialogHeader>
           <DialogTitle>Create a new contract</DialogTitle>
           <DialogDescription>
-            Set up the contract record. You can upload the actual document
-            after and let CaseOps extract clauses, obligations, and run the
-            playbook comparison.
+            Set up the contract record and optionally attach the document right
+            away so CaseOps can extract clauses, obligations, and run playbook
+            comparisons.
           </DialogDescription>
         </DialogHeader>
 
         <form
           className="flex flex-col gap-4"
-          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+          onSubmit={form.handleSubmit(
+            (values) => mutation.mutate(values),
+            (errors) => {
+              const firstDetail = DETAIL_FIELDS.find((field) => errors[field]);
+              if (!firstDetail) return;
+              setDetailsOpen(true);
+              const hasCoreError = CORE_FIELDS.some((field) => errors[field]);
+              if (!hasCoreError) {
+                setFocusDetail(firstDetail);
+              }
+            },
+          )}
           noValidate
           aria-label="New contract"
         >
+          {/* Rule R1: 5 core controls visible immediately. */}
           <Field
             id="contract-title"
             label="Title"
@@ -362,147 +443,188 @@ export function NewContractDialog() {
             />
           </Field>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field
-              id="effective-on"
-              label="Effective on"
-              error={form.formState.errors.effective_on?.message}
-            >
-              <Controller
-                control={form.control}
-                name="effective_on"
-                render={({ field }) => (
-                  <Input
-                    id="effective-on"
-                    type="date"
-                    name={field.name}
-                    value={field.value ?? ""}
-                    onChange={(e) => field.onChange(e.target.value)}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
-                    aria-invalid={Boolean(form.formState.errors.effective_on)}
-                  />
-                )}
-              />
-            </Field>
-            <Field
-              id="expires-on"
-              label="Expires on"
-              error={form.formState.errors.expires_on?.message}
-            >
-              <Controller
-                control={form.control}
-                name="expires_on"
-                render={({ field }) => (
-                  <Input
-                    id="expires-on"
-                    type="date"
-                    name={field.name}
-                    value={field.value ?? ""}
-                    onChange={(e) => field.onChange(e.target.value)}
-                    onBlur={field.onBlur}
-                    ref={field.ref}
-                    aria-invalid={Boolean(form.formState.errors.expires_on)}
-                  />
-                )}
-              />
-            </Field>
-          </div>
-
-          <Field
-            id="contract-status"
-            label="Status"
-            error={form.formState.errors.status?.message}
-          >
-            <Select
-              value={form.watch("status")}
-              onValueChange={(value) =>
-                form.setValue("status", value as FormValues["status"], {
-                  shouldValidate: true,
-                })
+          <Field id="new-contract-file" label="Contract document (optional)">
+            <input
+              ref={fileInputRef}
+              id="new-contract-file"
+              data-testid="new-contract-file"
+              type="file"
+              accept=".pdf,.doc,.docx,.txt,.rtf"
+              onChange={(event) =>
+                setSelectedFile(event.target.files?.[0] ?? null)
               }
-            >
-              <SelectTrigger id="contract-status">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="draft">Draft</SelectItem>
-                <SelectItem value="under_review">Under review</SelectItem>
-                <SelectItem value="negotiation">Negotiation</SelectItem>
-                <SelectItem value="executed">Executed</SelectItem>
-                <SelectItem value="expired">Expired</SelectItem>
-                <SelectItem value="terminated">Terminated</SelectItem>
-              </SelectContent>
-            </Select>
+              className="flex w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] file:mr-3 file:rounded file:border-0 file:bg-[var(--color-bg-2)] file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+            />
           </Field>
 
-          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
-            <Field
-              id="contract-value"
-              label="Contract value (optional)"
-              error={form.formState.errors.total_value?.message}
+          <div>
+            <button
+              type="button"
+              aria-expanded={detailsOpen}
+              aria-controls={detailsId}
+              data-testid="new-contract-more-details"
+              onClick={() => setDetailsOpen((current) => !current)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold text-[var(--color-ink-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] max-md:min-h-11"
             >
-              <Input
-                id="contract-value"
-                className="tabular"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder="2,50,000.50"
-                aria-invalid={Boolean(form.formState.errors.total_value)}
-                {...form.register("total_value")}
+              <ChevronDown
+                aria-hidden
+                className={cn("h-4 w-4 transition-transform", detailsOpen ? "" : "-rotate-90")}
               />
-            </Field>
+              More details
+            </button>
+            <p className="text-xs text-[var(--color-mute)]">
+              Effective and expiry dates, status, contract value, jurisdiction, and summary. All optional.
+            </p>
+          </div>
+
+          <div
+            id={detailsId}
+            hidden={!detailsOpen}
+            data-testid="new-contract-details"
+            className={cn("flex flex-col gap-4", !detailsOpen && "hidden")}
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field
+                id="effective-on"
+                label="Effective on"
+                error={form.formState.errors.effective_on?.message}
+              >
+                <Controller
+                  control={form.control}
+                  name="effective_on"
+                  render={({ field }) => (
+                    <Input
+                      id="effective-on"
+                      type="date"
+                      name={field.name}
+                      value={field.value ?? ""}
+                      onChange={(e) => field.onChange(e.target.value)}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      aria-invalid={Boolean(form.formState.errors.effective_on)}
+                    />
+                  )}
+                />
+              </Field>
+              <Field
+                id="expires-on"
+                label="Expires on"
+                error={form.formState.errors.expires_on?.message}
+              >
+                <Controller
+                  control={form.control}
+                  name="expires_on"
+                  render={({ field }) => (
+                    <Input
+                      id="expires-on"
+                      type="date"
+                      name={field.name}
+                      value={field.value ?? ""}
+                      onChange={(e) => field.onChange(e.target.value)}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      aria-invalid={Boolean(form.formState.errors.expires_on)}
+                    />
+                  )}
+                />
+              </Field>
+            </div>
+
             <Field
-              id="contract-currency"
-              label="Currency"
-              error={form.formState.errors.currency?.message}
+              id="contract-status"
+              label="Status"
+              error={form.formState.errors.status?.message}
             >
               <Select
-                value={form.watch("currency")}
+                value={form.watch("status")}
                 onValueChange={(value) =>
-                  form.setValue("currency", value as FormValues["currency"], {
+                  form.setValue("status", value as FormValues["status"], {
                     shouldValidate: true,
                   })
                 }
               >
-                <SelectTrigger id="contract-currency">
+                <SelectTrigger id="contract-status" data-testid="new-contract-status">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {CONTRACT_CURRENCIES.map((code) => (
-                    <SelectItem key={code} value={code}>
-                      {code}
-                    </SelectItem>
-                  ))}
+                  <SelectItem value="draft">Draft</SelectItem>
+                  <SelectItem value="under_review">Under review</SelectItem>
+                  <SelectItem value="negotiation">Negotiation</SelectItem>
+                  <SelectItem value="executed">Executed</SelectItem>
+                  <SelectItem value="expired">Expired</SelectItem>
+                  <SelectItem value="terminated">Terminated</SelectItem>
                 </SelectContent>
               </Select>
             </Field>
-          </div>
 
-          <Field
-            id="jurisdiction"
-            label="Jurisdiction"
-            error={form.formState.errors.jurisdiction?.message}
-          >
-            <Input
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
+              <Field
+                id="contract-value"
+                label="Contract value (optional)"
+                error={form.formState.errors.total_value?.message}
+              >
+                <Input
+                  id="contract-value"
+                  className="tabular"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="2,50,000.50"
+                  aria-invalid={Boolean(form.formState.errors.total_value)}
+                  {...form.register("total_value")}
+                />
+              </Field>
+              <Field
+                id="contract-currency"
+                label="Currency"
+                error={form.formState.errors.currency?.message}
+              >
+                <Select
+                  value={form.watch("currency")}
+                  onValueChange={(value) =>
+                    form.setValue("currency", value as FormValues["currency"], {
+                      shouldValidate: true,
+                    })
+                  }
+                >
+                  <SelectTrigger id="contract-currency">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CONTRACT_CURRENCIES.map((code) => (
+                      <SelectItem key={code} value={code}>
+                        {code}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+
+            <Field
               id="jurisdiction"
-              aria-invalid={Boolean(form.formState.errors.jurisdiction)}
-              {...form.register("jurisdiction")}
-            />
-          </Field>
+              label="Jurisdiction"
+              error={form.formState.errors.jurisdiction?.message}
+            >
+              <Input
+                id="jurisdiction"
+                aria-invalid={Boolean(form.formState.errors.jurisdiction)}
+                {...form.register("jurisdiction")}
+              />
+            </Field>
 
-          <Field
-            id="contract-summary"
-            label="Summary (optional)"
-            error={form.formState.errors.summary?.message}
-          >
-            <Textarea
+            <Field
               id="contract-summary"
-              rows={3}
-              aria-invalid={Boolean(form.formState.errors.summary)}
-              {...form.register("summary")}
-            />
-          </Field>
+              label="Summary (optional)"
+              error={form.formState.errors.summary?.message}
+            >
+              <Textarea
+                id="contract-summary"
+                rows={3}
+                aria-invalid={Boolean(form.formState.errors.summary)}
+                {...form.register("summary")}
+              />
+            </Field>
+          </div>
 
           <DialogFooter>
             <Button

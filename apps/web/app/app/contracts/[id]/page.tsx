@@ -29,6 +29,7 @@ import { ContractMetadataEditor } from "@/components/app/ContractMetadataEditor"
 import { ContractObligationEntry } from "@/components/app/ContractObligationEntry";
 import { ContractTermEntry } from "@/components/app/ContractTermEntry";
 import { TenantPlaybookManager } from "@/components/app/TenantPlaybookManager";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
   Card,
@@ -227,6 +228,8 @@ export default function ContractDetailPage() {
   );
   // ADP-14: tenant playbook compare panel state.
   const [activeTab, setActiveTab] = useState<string>("overview");
+  const [expandedAttachmentMetadataIds, setExpandedAttachmentMetadataIds] =
+    useState<Record<string, boolean>>({});
   const [selectedTenantPlaybookId, setSelectedTenantPlaybookId] =
     useState<string>("__none");
   const [tenantPlaybookCompareResult, setTenantPlaybookCompareResult] =
@@ -726,74 +729,116 @@ export default function ContractDetailPage() {
                         </span>
                       </div>
                       <ul className="divide-y divide-[var(--color-line-2)]">
-                  {group.attachments.map((a) => (
-                    <li
-                      key={a.id}
-                      className="flex flex-col gap-3 py-3 lg:flex-row lg:items-start lg:justify-between"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <FileText className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
-                        <div className="min-w-0">
-                          <div className="break-words text-sm font-medium text-[var(--color-ink)]">
-                            {a.original_filename}
-                          </div>
-                          <div className="mt-0.5 text-xs font-medium text-[var(--color-ink-2)]">
-                            {formatAttachmentRole(a.attachment_role ?? "unclassified")}
-                            {a.parent_attachment_id
-                              ? ` linked to ${attachmentName(attachments, a.parent_attachment_id)}`
-                              : ""}
-                          </div>
-                          {a.notes ? (
-                            <div className="mt-0.5 text-xs text-[var(--color-mute)]">
-                              {a.notes}
+                  {group.attachments.map((a) => {
+                    const metadataExpanded = Boolean(expandedAttachmentMetadataIds[a.id]);
+                    return (
+                      <li
+                        key={a.id}
+                        className="flex flex-col gap-3 py-3"
+                      >
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                          <div className="flex min-w-0 items-start gap-2">
+                            <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+                            <div className="min-w-0">
+                              <div className="break-words text-sm font-medium text-[var(--color-ink)]">
+                                {a.original_filename}
+                              </div>
+                              <div
+                                className="mt-1 flex flex-wrap items-center gap-1.5"
+                                data-testid={`contract-attachment-metadata-summary-${a.id}`}
+                              >
+                                <Badge tone="brand">
+                                  {formatAttachmentRole(a.attachment_role ?? "unclassified")}
+                                </Badge>
+                                {a.document_date ? (
+                                  <Badge tone="neutral">
+                                    {isCalendarDate(a.document_date)
+                                      ? formatLegalDate(a.document_date)
+                                      : a.document_date}
+                                  </Badge>
+                                ) : null}
+                                {a.parent_attachment_id ? (
+                                  <Badge tone="neutral">
+                                    linked to {attachmentName(attachments, a.parent_attachment_id)}
+                                  </Badge>
+                                ) : null}
+                                {a.notes ? (
+                                  <Badge tone="neutral">{a.notes}</Badge>
+                                ) : null}
+                              </div>
+                              <div className="mt-1 break-all text-xs text-[var(--color-mute)]">
+                                {a.content_type ?? "—"} · {(a.size_bytes / 1024).toFixed(0)} KB
+                              </div>
                             </div>
-                          ) : null}
-                          <div className="break-all text-xs text-[var(--color-mute)]">
-                            {a.content_type ?? "—"} · {(a.size_bytes / 1024).toFixed(0)} KB
+                          </div>
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <StatusBadge status={a.processing_status ?? "unknown"} />
+                            <Button size="sm" variant="outline" href={`/app/contracts/${contractId}/attachments/${a.id}/view`}>
+                              <FileText className="h-4 w-4" aria-hidden />View document
+                            </Button>
+                            {canEdit ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                aria-expanded={metadataExpanded}
+                                aria-controls={`contract-attachment-metadata-editor-${a.id}`}
+                                onClick={() =>
+                                  setExpandedAttachmentMetadataIds((prev) => ({
+                                    ...prev,
+                                    [a.id]: !prev[a.id],
+                                  }))
+                                }
+                                data-testid={`toggle-contract-attachment-metadata-${a.id}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit metadata
+                              </Button>
+                            ) : null}
+                            {canUpload ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={replaceAttachmentMutation.isPending}
+                                onClick={() => triggerReplaceUpload(a)}
+                                aria-label={`Re-upload ${a.original_filename}`}
+                                data-testid={`contract-attachment-reupload-${a.id}`}
+                              >
+                                <RefreshCw className="h-4 w-4" aria-hidden /> Re-upload
+                              </Button>
+                            ) : null}
+                            {a.original_filename.toLowerCase().endsWith(".docx") ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setRedlineAttachmentId(a.id);
+                                  setActiveTab("redline");
+                                }}
+                                data-testid={`contract-attachment-redline-${a.id}`}
+                              >
+                                View redline
+                              </Button>
+                            ) : null}
                           </div>
                         </div>
-                      </div>
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <StatusBadge status={a.processing_status ?? "unknown"} />
-                        <Button size="sm" variant="outline" href={`/app/contracts/${contractId}/attachments/${a.id}/view`}>
-                          <FileText className="h-4 w-4" aria-hidden />View document
-                        </Button>
-                        {canUpload ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={replaceAttachmentMutation.isPending}
-                            onClick={() => triggerReplaceUpload(a)}
-                            aria-label={`Re-upload ${a.original_filename}`}
-                            data-testid={`contract-attachment-reupload-${a.id}`}
-                          >
-                            <RefreshCw className="h-4 w-4" aria-hidden /> Re-upload
-                          </Button>
-                        ) : null}
-                        {a.original_filename.toLowerCase().endsWith(".docx") ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setRedlineAttachmentId(a.id);
-                              setActiveTab("redline");
+                        {canEdit && metadataExpanded ? (
+                          <AttachmentMetadataEditor
+                            id={`contract-attachment-metadata-editor-${a.id}`}
+                            contractId={contractId}
+                            attachment={a}
+                            attachments={attachments}
+                            onSaved={async () => {
+                              await invalidateWorkspace();
+                              setExpandedAttachmentMetadataIds((prev) => ({
+                                ...prev,
+                                [a.id]: false,
+                              }));
                             }}
-                            data-testid={`contract-attachment-redline-${a.id}`}
-                          >
-                            View redline
-                          </Button>
+                          />
                         ) : null}
-                      </div>
-                      {canEdit ? (
-                        <AttachmentMetadataEditor
-                          contractId={contractId}
-                          attachment={a}
-                          attachments={attachments}
-                          onSaved={invalidateWorkspace}
-                        />
-                      ) : null}
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                       </ul>
                     </section>
                   ))}
@@ -905,6 +950,23 @@ export default function ContractDetailPage() {
               )}
             </CardContent>
           </Card>
+          <div
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-4 py-2.5 text-xs text-[var(--color-ink-2)]"
+            data-testid="clauses-legal-refs-handoff"
+          >
+            <span>
+              Statutory &amp; legal references ({legal_references.length}) are tracked alongside clauses for classification review.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setActiveTab("legal")}
+              data-testid="switch-to-contract-legal-tab"
+            >
+              Open Legal refs ({legal_references.length})
+            </Button>
+          </div>
           <Card className="mt-4" data-testid="party-perspective-panel">
             <CardHeader>
               <CardTitle>Party-perspective extraction</CardTitle>
@@ -1403,12 +1465,15 @@ export default function ContractDetailPage() {
         </TabsContent>
 
         <TabsContent value="legal">
-          <Card>
-            <CardHeader>
-              <CardTitle>Legal references</CardTitle>
-              <CardDescription>
-                Acts, sections, clauses, and source evidence for contract classification.
-              </CardDescription>
+          <Card data-testid="contract-legal-references-panel">
+            <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+              <div>
+                <CardTitle>Legal references</CardTitle>
+                <CardDescription>
+                  Acts, sections, clauses, and source evidence for contract classification.
+                </CardDescription>
+              </div>
+              <Badge tone="neutral">{legal_references.length}</Badge>
             </CardHeader>
             <CardContent className="flex flex-col gap-5">
               {canEdit ? (
@@ -1809,11 +1874,13 @@ function TermStat({ label, value }: { label: string; value: string | null }) {
 }
 
 function AttachmentMetadataEditor({
+  id,
   contractId,
   attachment,
   attachments,
   onSaved,
 }: {
+  id?: string;
   contractId: string;
   attachment: WorkspaceAttachment;
   attachments: WorkspaceAttachment[];
@@ -1860,7 +1927,10 @@ function AttachmentMetadataEditor({
   });
 
   return (
-    <div className="mt-3 grid gap-2 rounded-md bg-[var(--color-bg-2)] p-3 sm:grid-cols-[0.9fr_0.9fr_0.7fr_1fr_auto]">
+    <div
+      id={id}
+      className="mt-1 grid gap-2 rounded-md bg-[var(--color-bg-2)] p-3 sm:grid-cols-[0.9fr_0.9fr_0.7fr_1fr_auto]"
+    >
       <Select value={role} onValueChange={(value) => setRole(value as typeof role)}>
         <SelectTrigger aria-label={`Role for ${attachment.original_filename}`}>
           <SelectValue />

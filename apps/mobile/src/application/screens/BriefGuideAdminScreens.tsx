@@ -13,6 +13,8 @@ import {
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
+  RecordPickerField,
+  RecordPickerSheet,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -25,7 +27,9 @@ import {
 } from "../../components/BoundRegister";
 import { Empty, ResourceView } from "../../components/Content";
 import { colors, fonts, styles, target } from "../../components/theme";
-import { readFailure } from "../../domain/repository";
+import type { Matter } from "../../domain/contracts";
+import type { LegalIntelVaultsRepository } from "../../domain/legal-intel-vaults";
+import { mutationFailureMessage, readFailure, type Repository } from "../../domain/repository";
 import type {
   AccessReviewCampaign,
   AdminEmployeeRecord,
@@ -34,6 +38,9 @@ import type {
   ProductGuideSearchResult,
   WorkflowsSpacesAdminRepository,
 } from "../../domain/workflows-spaces-admin";
+import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
+import { pickBoundedDocumentBytes } from "../../files/native";
+import type { RequestBytes } from "../../viewer/contracts";
 import { useResource } from "../useResource";
 import type { WorkspaceDestination } from "./WorkspaceHubScreen";
 
@@ -102,26 +109,94 @@ function mapGuideHrefToDestination(href: string): WorkspaceDestination | null {
   return null;
 }
 
+const MAX_BRIEF_UPLOAD_BYTES = 15 * 1024 * 1024;
+
 // ---------------------------------------------------------------------------
 // 1. Opposing Brief & Pleading Analyzer
 // ---------------------------------------------------------------------------
 
 export function BriefAnalyzerScreen({
   repo,
+  repository,
+  parity,
+  onOpenMatter,
   onOpenAuthority,
 }: {
   repo: WorkflowsSpacesAdminRepository;
+  repository?: Repository;
+  parity?: WorkspaceParityRepository;
+  legalIntel?: LegalIntelVaultsRepository;
+  requestBytes?: RequestBytes;
+  onOpenMatter?: (matterId: string) => void;
   onOpenAuthority?: (authorityId: string) => void;
 }) {
+  const toast = useToast();
   const [title, setTitle] = useState("");
   const [courtName, setCourtName] = useState("");
+  const [forumLevel, setForumLevel] = useState<string | null>(null);
+  const [selectedMatter, setSelectedMatter] = useState<{
+    id: string;
+    title: string;
+    subtitle: string;
+  } | null>(null);
+  const [matterPickerOpen, setMatterPickerOpen] = useState(false);
   const [briefText, setBriefText] = useState("");
+  const [uploadedBriefName, setUploadedBriefName] = useState<string | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<BriefAnalysisReport | null>(null);
   const [resultTab, setResultTab] = useState<
     "signals" | "quotes" | "crosswalk" | "counters"
   >("signals");
+
+  const handleUploadBrief = async () => {
+    if (uploadingFile || busy) return;
+    setUploadingFile(true);
+    setError(null);
+    try {
+      const picked = await pickBoundedDocumentBytes({
+        types: [
+          "application/pdf",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "text/plain",
+        ],
+        maxBytes: MAX_BRIEF_UPLOAD_BYTES,
+      });
+      if (!picked) return;
+      try {
+        const extracted = await repo.extractBriefFile({
+          name: picked.name,
+          mimeType: picked.mimeType,
+          bytes: picked.bytes,
+        });
+        setBriefText(extracted.extracted_text);
+        setUploadedBriefName(extracted.filename);
+        if (!title.trim()) {
+          const stem = extracted.filename
+            .replace(/\.[^.]+$/, "")
+            .replace(/[_-]+/g, " ")
+            .trim();
+          if (stem) setTitle(stem);
+        }
+        toast.show(
+          `Extracted ${extracted.char_count.toLocaleString()} chars from ${extracted.filename}`,
+          "success",
+        );
+      } finally {
+        picked.bytes.fill(0);
+      }
+    } catch (err) {
+      setError(
+        mutationFailureMessage(
+          err,
+          "Could not extract text from the selected brief file.",
+        ),
+      );
+    } finally {
+      setUploadingFile(false);
+    }
+  };
 
   const runAudit = async () => {
     if (briefText.trim().length < 20) {
@@ -135,6 +210,8 @@ export function BriefAnalyzerScreen({
         title: title.trim() || undefined,
         brief_text: briefText,
         court_name: courtName.trim() || undefined,
+        matter_id: selectedMatter?.id ?? null,
+        forum_level: forumLevel,
       });
       setReport(res);
       setResultTab("signals");
@@ -163,12 +240,50 @@ export function BriefAnalyzerScreen({
           onChangeText={setTitle}
           placeholder="e.g. Respondent Counter-Affidavit — Delhi HC"
         />
+        <RecordPickerField
+          testID="brief-matter-trigger"
+          clearTestID="brief-matter-clear"
+          label="Linked Matter (optional)"
+          valueLabel={selectedMatter?.title ?? null}
+          valueSubtitle={selectedMatter?.subtitle ?? null}
+          placeholder="Scope audit to a matter & auto-fill court…"
+          onPress={() => setMatterPickerOpen(true)}
+          onClear={() => {
+            setSelectedMatter(null);
+            setForumLevel(null);
+          }}
+        />
+        {selectedMatter && onOpenMatter ? (
+          <ActionChip
+            label="Open Linked Matter"
+            icon="briefcase-outline"
+            variant="ghost"
+            onPress={() => onOpenMatter(selectedMatter.id)}
+          />
+        ) : null}
         <FocusedInput
           label="Court / Forum Context (optional)"
           value={courtName}
           onChangeText={setCourtName}
           placeholder="e.g. High Court of Delhi"
         />
+        <View style={styles.row}>
+          <ActionChip
+            testID="brief-upload-file"
+            label={
+              uploadingFile
+                ? "Extracting brief…"
+                : "Upload brief (.pdf / .docx / .txt)"
+            }
+            icon="cloud-upload-outline"
+            variant="secondary"
+            disabled={uploadingFile || busy}
+            onPress={() => void handleUploadBrief()}
+          />
+          {uploadedBriefName ? (
+            <StatusMarker status="verified" label={uploadedBriefName} />
+          ) : null}
+        </View>
         <FocusedInput
           label={`Brief or Pleading Text (${briefText.trim().length.toLocaleString()} chars)`}
           value={briefText}
@@ -183,7 +298,7 @@ export function BriefAnalyzerScreen({
             label={busy ? "Auditing…" : "Audit Opposing Brief"}
             icon="shield-checkmark-outline"
             variant="primary"
-            disabled={busy || briefText.trim().length < 20}
+            disabled={busy || uploadingFile || briefText.trim().length < 20}
             onPress={runAudit}
           />
           {report ? (
@@ -195,6 +310,56 @@ export function BriefAnalyzerScreen({
           ) : null}
         </View>
       </SurfaceCard>
+
+      <RecordPickerSheet<Matter>
+        testID="brief-matter-picker"
+        visible={matterPickerOpen}
+        title="Select Matter"
+        subtitle="Auto-fills court & forum context if blank"
+        searchPlaceholder="Search matters by title, code, or CNR…"
+        selectedId={selectedMatter?.id ?? null}
+        selectedLabel={selectedMatter?.title ?? null}
+        allowClear
+        loadPage={async (q, cursor, signal) => {
+          if (!repository) return { items: [], nextCursor: null };
+          const page = await repository.matters(q, cursor, signal);
+          return {
+            items: page.matters.map((m) => ({
+              id: m.id,
+              title: m.title,
+              subtitle: [m.matter_code, m.client_name, m.court_name]
+                .filter(Boolean)
+                .join(" · "),
+              badgeStatus: m.status,
+              data: m,
+            })),
+            nextCursor: page.next_cursor,
+          };
+        }}
+        onSelect={(opt) => {
+          setSelectedMatter({
+            id: opt.id,
+            title: opt.title,
+            subtitle: opt.subtitle ?? "",
+          });
+          if (!courtName.trim() && opt.data?.court_name) {
+            setCourtName(opt.data.court_name);
+          }
+          if (parity) {
+            void parity
+              .matterExtendedMeta(opt.id)
+              .then((meta) => {
+                setForumLevel((prev) => prev ?? meta.forum_level);
+              })
+              .catch(() => {});
+          }
+        }}
+        onClear={() => {
+          setSelectedMatter(null);
+          setForumLevel(null);
+        }}
+        onClose={() => setMatterPickerOpen(false)}
+      />
 
       {report ? (
         <View style={{ gap: 12 }}>

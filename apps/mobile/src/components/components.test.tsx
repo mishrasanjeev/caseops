@@ -832,3 +832,237 @@ test("PrivateDocumentViewer renders text and PDF viewer flows, toolbar actions, 
   pdfTree.unmount();
   assert.ok(box.lastPos === null || typeof box.lastPos.page === "number");
 });
+
+test("RecordPickerField and RecordPickerSheet support search, >100 pagination, readFailure transient vs auth/first-page purging, clear, and custom values", async () => {
+  rnMockControls.reset();
+  const { RecordPickerField, RecordPickerSheet } = await import("./BoundRegister.tsx");
+
+  let fieldOpened = 0;
+  let fieldCleared = 0;
+  const fieldTree = renderTree(
+    <>
+      <ChamberIcon name="chevron-up" />
+      <RecordPickerField
+        testID="picker-trigger-empty"
+        label="Client"
+        placeholder="Select client…"
+        helper="Choose existing or custom client"
+        onPress={() => { fieldOpened++; }}
+      />
+      <RecordPickerField
+        testID="picker-trigger-filled"
+        clearTestID="picker-trigger-clear"
+        label="Matter"
+        valueLabel="Sharma v. Acme"
+        valueSubtitle="MAT-2026-001"
+        error="Selection notice"
+        onPress={() => { fieldOpened++; }}
+        onClear={() => { fieldCleared++; }}
+      />
+    </>,
+  );
+  assert.match(fieldTree.textContent(), /Choose existing or custom client/);
+  assert.match(fieldTree.textContent(), /Selection notice/);
+  await fieldTree.press("picker-trigger-empty");
+  await fieldTree.press("picker-trigger-clear");
+  assert.equal(fieldOpened, 1);
+  assert.equal(fieldCleared, 1);
+  fieldTree.unmount();
+
+  // Build a 105-record catalog so item #105 is strictly beyond the first 100 rows.
+  const catalog = Array.from({ length: 105 }, (_, i) => ({
+    id: `rec-${i + 1}`,
+    title: `Matter Record #${i + 1}`,
+    subtitle: `MAT-${String(i + 1).padStart(3, "0")}`,
+    meta: i === 104 ? "OLDEST-ELIGIBLE" : undefined,
+    badgeStatus: "active",
+  }));
+
+  let nextError: unknown = null;
+  let pickedOption: any = null;
+  let clearedCount = 0;
+  let customChosen = "";
+  let closedCount = 0;
+  const loadCalls: Array<{ q: string; cursor: string | null }> = [];
+
+  const loadPage = async (q: string, cursor: string | null) => {
+    loadCalls.push({ q, cursor });
+    if (nextError) {
+      const err = nextError;
+      nextError = null;
+      throw err;
+    }
+    const filtered = q
+      ? catalog.filter((r) => r.title.toLowerCase().includes(q.toLowerCase()))
+      : catalog;
+    if (!cursor) {
+      return {
+        items: filtered.slice(0, 100),
+        nextCursor: filtered.length > 100 ? "cursor-100" : null,
+      };
+    }
+    if (cursor === "cursor-100") {
+      return {
+        items: filtered.slice(100, 105),
+        nextCursor: null,
+      };
+    }
+    return { items: [], nextCursor: null };
+  };
+
+  const sheetTree = renderTree(
+    <RecordPickerSheet
+      testID="rp"
+      visible
+      title="Select Parent Matter"
+      subtitle="Search or load older pages"
+      selectedId="rec-1"
+      selectedLabel="Matter Record #1"
+      allowClear
+      allowCustom
+      customLabel="Use unlisted client"
+      debounceMs={0}
+      loadPage={loadPage}
+      onSelect={(opt) => { pickedOption = opt; }}
+      onClear={() => { clearedCount++; }}
+      onSelectCustom={(val) => { customChosen = val; }}
+      onClose={() => { closedCount++; }}
+    />,
+  );
+  await sheetTree.flush(6);
+  // First 100 loaded, #105 not yet loaded
+  assert.ok(sheetTree.queryByTestId("rp-option-rec-1"));
+  assert.equal(sheetTree.queryByTestId("rp-option-rec-105"), null);
+  assert.ok(sheetTree.queryByTestId("rp-load-more"));
+
+  // 1) Transient 503 failure on next page MUST preserve the already-loaded 100 rows!
+  nextError = Object.assign(new Error("Upstream gateway timeout"), { status: 503 });
+  await sheetTree.press("rp-load-more");
+  await sheetTree.flush(6);
+  assert.ok(sheetTree.queryByTestId("rp-error"), "Error banner shown on transient next-page failure");
+  assert.ok(sheetTree.queryByTestId("rp-option-rec-1"), "Loaded rows preserved on transient 503 next-page failure");
+
+  // 2) Retry / Load more succeeds and reaches record #105 beyond the first 100!
+  await sheetTree.press("rp-load-more");
+  await sheetTree.flush(6);
+  assert.ok(sheetTree.queryByTestId("rp-option-rec-105"), "Record #105 beyond first 100 is reachable");
+  await sheetTree.press("rp-option-rec-105");
+  assert.equal(pickedOption?.id, "rec-105");
+  assert.equal(closedCount, 1);
+
+  // 3) Search + Clear search + Custom value flow + Clear selection flow
+  await sheetTree.changeText("rp-search", "Record #42");
+  await sheetTree.flush(6);
+  assert.ok(sheetTree.queryByTestId("rp-option-rec-42"));
+  assert.equal(sheetTree.queryByTestId("rp-option-rec-1"), null);
+  await sheetTree.press("rp-search-clear");
+  await sheetTree.flush(6);
+  assert.ok(sheetTree.queryByTestId("rp-option-rec-1"));
+
+  await sheetTree.press("rp-custom-toggle");
+  await sheetTree.changeText("rp-custom-input", "  Zenith Holdings Pvt Ltd  ");
+  await sheetTree.press("rp-custom-apply");
+  assert.equal(customChosen, "Zenith Holdings Pvt Ltd");
+
+  await sheetTree.press("rp-clear");
+  assert.equal(clearedCount, 1);
+
+  // 4) Authorization (403) failure on next page MUST purge cached private rows!
+  nextError = Object.assign(new Error("Forbidden"), { status: 403 });
+  await sheetTree.press("rp-load-more");
+  await sheetTree.flush(6);
+  assert.ok(sheetTree.queryByTestId("rp-error"));
+  assert.equal(
+    sheetTree.queryByTestId("rp-option-rec-1"),
+    null,
+    "Cached private rows hidden on 403 authorization error",
+  );
+
+  // 5) First-page 503 failure also hides any cached rows
+  nextError = Object.assign(new Error("Unavailable"), { status: 503 });
+  await sheetTree.press("rp-search-submit");
+  await sheetTree.flush(6);
+  assert.ok(sheetTree.queryByTestId("rp-error"));
+  assert.equal(sheetTree.queryByTestId("rp-option-rec-1"), null);
+  assert.ok(loadCalls.length >= 5);
+  sheetTree.unmount();
+});
+
+test("pickBoundedDocumentBytes stages bounded iOS and Android files (.pdf, .vtt) and always purges staged/picker copies in finally", async () => {
+  rnMockControls.reset();
+  const { pickBoundedDocumentBytes } = await import("../files/native.ts");
+
+  // 1) Invalid maxBytes guard
+  await assert.rejects(() => pickBoundedDocumentBytes({ maxBytes: 0 }), /Invalid bounded upload byte limit/);
+
+  // 2) Canceled picker returns null
+  rnMockControls.documentPickerResult = { canceled: true, assets: [] };
+  assert.equal(await pickBoundedDocumentBytes({ maxBytes: 1024 * 1024 }), null);
+
+  // 3) iOS private cache copy + .vtt caption normalization + finally cleanup
+  rnMockControls.setPlatformOS("ios");
+  const iosPickerUri = "file:///mock-sandbox/Library/Caches/DocumentPicker/deposition.vtt";
+  const vttPayload = new TextEncoder().encode("WEBVTT\n\n00:00.000 --> 00:04.000\nSpeaker 1: Notice served on 10 Dec.");
+  rnMockControls.documentPickerResult = () => {
+    rnMockControls.seedFile(iosPickerUri, vttPayload);
+    return {
+      canceled: false,
+      assets: [
+        {
+          uri: iosPickerUri,
+          name: "deposition.vtt",
+          mimeType: "text/vtt",
+          size: vttPayload.length,
+        },
+      ],
+    };
+  };
+  const pickedVtt = await pickBoundedDocumentBytes({
+    types: ["text/vtt", "text/plain"],
+    maxBytes: 2 * 1024 * 1024,
+  });
+  assert.ok(pickedVtt);
+  assert.equal(pickedVtt.name, "deposition.vtt");
+  assert.equal(pickedVtt.mimeType, "text/vtt");
+  assert.equal(pickedVtt.size, vttPayload.length);
+  assert.equal(new TextDecoder().decode(pickedVtt.bytes), "WEBVTT\n\n00:00.000 --> 00:04.000\nSpeaker 1: Notice served on 10 Dec.");
+  // Verify iOS private picker copy AND staging temp copy were both deleted in finally!
+  assert.equal(rnMockControls.fsFiles.has(iosPickerUri), false);
+  for (const key of rnMockControls.fsFiles.keys()) {
+    assert.equal(key.includes("caseops-matter-files-v1"), false);
+  }
+
+  // 4) Oversized iOS file rejects and cleans up private picker copy
+  const hugeUri = "file:///mock-sandbox/Library/Caches/DocumentPicker/oversized.pdf";
+  rnMockControls.documentPickerResult = () => {
+    rnMockControls.seedFile(hugeUri, new Uint8Array(2048));
+    return {
+      canceled: false,
+      assets: [{ uri: hugeUri, name: "oversized.pdf", mimeType: "application/pdf", size: 2048 }],
+    };
+  };
+  await assert.rejects(() => pickBoundedDocumentBytes({ maxBytes: 512 }));
+  assert.equal(rnMockControls.fsFiles.has(hugeUri), false);
+
+  // 5) Android content/file URI pick preserves provider original while cleaning staged temp copy
+  rnMockControls.setPlatformOS("android");
+  const androidUri = "file:///storage/emulated/0/Download/brief.pdf";
+  const pdfPayload = new TextEncoder().encode("%PDF-1.4 synthetic brief");
+  rnMockControls.seedFile(androidUri, pdfPayload);
+  rnMockControls.documentPickerResult = {
+    canceled: false,
+    assets: [{ uri: androidUri, name: "brief", mimeType: "application/pdf", size: pdfPayload.length }],
+  };
+  const pickedPdf = await pickBoundedDocumentBytes({
+    types: ["application/pdf"],
+    maxBytes: 15 * 1024 * 1024,
+  });
+  assert.ok(pickedPdf);
+  assert.equal(pickedPdf.name, "brief.pdf");
+  assert.equal(pickedPdf.mimeType, "application/pdf");
+  assert.equal(rnMockControls.fsFiles.has(androidUri), true, "Android provider source untouched");
+  for (const key of rnMockControls.fsFiles.keys()) {
+    assert.equal(key.includes("caseops-matter-files-v1"), false, "Owned staging copy cleaned in finally");
+  }
+});
+

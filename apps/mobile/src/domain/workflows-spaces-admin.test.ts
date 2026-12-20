@@ -711,3 +711,210 @@ test("createWorkflowsSpacesAdminRepository covers all 31 endpoints and nested ar
   assert.equal(calls.length, 38);
 });
 
+test("createWorkflowTemplate, expanded shared spaces/audio/brief payloads, and extractBriefFile Expo 58 multipart work cleanly", async () => {
+  const seen: Array<{ path: string; method: string; body: unknown }> = [];
+  const repo = createWorkflowsSpacesAdminRepository(async <T>(
+    path: string,
+    init?: RequestInit,
+  ): Promise<T> => {
+    seen.push({
+      path,
+      method: init?.method ?? "GET",
+      body: init?.body,
+    });
+    if (path === "/api/agentic-workflows/templates" && init?.method === "POST") {
+      const parsed = JSON.parse(String(init.body));
+      return {
+        id: "tpl-custom-99",
+        slug: "custom-dag",
+        name: parsed.name,
+        category: parsed.category,
+        description: parsed.description,
+        steps: parsed.steps,
+        topological_order: ["step_1", "step_2"],
+        is_system_seeded: false,
+        is_active: true,
+        updated_at: "2026-12-20T00:00:00Z",
+      } as T;
+    }
+    if (path === "/api/agentic-workflows/audio-transcripts" && init?.method === "POST") {
+      const parsed = JSON.parse(String(init.body));
+      return {
+        id: "tr-99",
+        matter_id: parsed.matter_id,
+        title: parsed.title,
+        recording_kind: parsed.recording_kind,
+        language_code: parsed.language_code,
+        duration_seconds: 60,
+        media_filename: parsed.media_filename,
+        full_transcript_text: parsed.transcript_or_caption_text,
+        segments: [],
+        contradictions: [],
+        created_at: "2026-12-20T00:00:00Z",
+      } as T;
+    }
+    if (path === "/api/shared-spaces/" && init?.method === "POST") {
+      const parsed = JSON.parse(String(init.body));
+      return {
+        id: "sp-99",
+        name: parsed.name,
+        space_slug: "acme-room",
+        matter_id: parsed.matter_id,
+        client_id: parsed.client_id,
+        vault_id: parsed.vault_id,
+        vault_name: "M&A Vault",
+        status: "active",
+        allow_client_uploads: true,
+        allow_shared_ai_qa: true,
+        require_portal_mfa: false,
+        shared_item_count: 0,
+        comment_count: 0,
+        participants: parsed.participants ?? [],
+        items: [],
+        updated_at: "2026-12-20T00:00:00Z",
+      } as T;
+    }
+    if (path === "/api/shared-spaces/sp-99/items" && init?.method === "POST") {
+      const parsed = JSON.parse(String(init.body));
+      return {
+        item_id: "it-99",
+        item_type: parsed.item_type,
+        title: parsed.title,
+        content_text: parsed.content_text ?? "",
+        vault_review_table_id: parsed.vault_review_table_id,
+        turnaround_due_on: parsed.turnaround_due_on,
+        shared_by_name: "Asha",
+        shared_by_side: "firm",
+        status: "awaiting_client_review",
+        comments: [],
+        shared_at: "2026-12-20T00:00:00Z",
+      } as T;
+    }
+    if (path === "/api/research/brief-analysis/analyze" && init?.method === "POST") {
+      return {
+        title: "Scoped Brief",
+        summary: { citations_audited: 2 },
+        cited_authorities: [],
+        quote_audits: [],
+        statute_references: [],
+        counter_authorities: [],
+      } as T;
+    }
+    if (path === "/api/research/brief-analysis/extract-file" && init?.method === "POST") {
+      const form = init.body as unknown as { get: (k: string) => any };
+      const filePart = form.get("file");
+      assert.ok(filePart && typeof filePart === "object");
+      // Verify Expo 58 multipart contract: { name, type, bytes } (no uri property!)
+      assert.equal("uri" in filePart, false);
+      assert.equal(filePart.name, "Opponent_Reply.pdf");
+      assert.equal(filePart.type, "application/pdf");
+      const buf = await filePart.bytes();
+      assert.ok(buf instanceof Uint8Array && buf.length > 0);
+      assert.equal(new TextDecoder().decode(buf), "%PDF-1.4 content");
+      return {
+        filename: "Opponent_Reply.pdf",
+        file_extension: ".pdf",
+        byte_size: 16,
+        char_count: 48,
+        truncated: false,
+        virus_scan_status: "clean",
+        extracted_text: "Extracted pleading text citing (1992) 1 SCC 719.",
+      } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  });
+
+  const tpl = await repo.createWorkflowTemplate({
+    name: "M&A SPA DAG",
+    category: "corporate_ma",
+    description: "Audits indemnity and routes to Partner HITL",
+    steps: [
+      { step_id: "step_1", node_type: "classify", title: "Classify", description: "Extract", depends_on: [] },
+      { step_id: "step_2", node_type: "human_approval_checkpoint", title: "Partner Sign-Off", description: "Approve", depends_on: ["step_1"] },
+    ],
+  });
+  assert.equal(tpl.id, "tpl-custom-99");
+  assert.deepEqual(tpl.steps[1].depends_on, ["step_1"]);
+
+  const tr = await repo.ingestAudioTranscript({
+    title: "Cross-Exam",
+    recording_kind: "deposition",
+    language_code: "en-IN",
+    transcript_or_caption_text: "00:01 Witness statement",
+    matter_id: "m-1",
+    media_filename: "cross-exam.vtt",
+  });
+  assert.equal(tr.media_filename, "cross-exam.vtt");
+
+  const space = await repo.createSharedSpace({
+    name: "Acme M&A Room",
+    matter_id: "m-1",
+    client_id: "cl-1",
+    vault_id: "v-1",
+    participants: [
+      { email: "gc@acme.in", full_name: "Meera Nair", organization: "Acme", side: "client" },
+    ],
+  });
+  assert.equal(space.matter_id, "m-1");
+  assert.equal(space.client_id, "cl-1");
+  assert.equal(space.vault_id, "v-1");
+  assert.equal(space.participants.length, 1);
+
+  const sharedItem = await repo.addSharedSpaceItem("sp-99", {
+    item_type: "vault_review_table",
+    title: "M&A Matrix Snapshot",
+    content_text: "",
+    vault_review_table_id: "rt-1",
+    turnaround_due_on: "2026-12-28",
+  });
+  assert.equal(sharedItem.vault_review_table_id, "rt-1");
+  assert.equal(sharedItem.turnaround_due_on, "2026-12-28");
+
+  await repo.analyzeBrief({
+    title: "Scoped Brief",
+    brief_text: "Pleading text...",
+    matter_id: "m-1",
+    forum_level: "high_court",
+    court_name: "Delhi High Court",
+  });
+  const analyzeBody = JSON.parse(String(seen[4].body));
+  assert.equal(analyzeBody.matter_id, "m-1");
+  assert.equal(analyzeBody.forum_level, "high_court");
+
+  await assert.rejects(
+    () => repo.extractBriefFile({ name: "empty.pdf", mimeType: "application/pdf", bytes: new Uint8Array(0) }),
+    ContractError,
+  );
+  const originalFormData = globalThis.FormData;
+  class ExpoFormFixture {
+    parts: [string, unknown][] = [];
+    append(name: string, value: unknown) {
+      this.parts.push([name, value]);
+    }
+    get(name: string) {
+      return this.parts.find(([k]) => k === name)?.[1] ?? null;
+    }
+    entries() {
+      return this.parts.values();
+    }
+  }
+  globalThis.FormData = ExpoFormFixture as unknown as typeof FormData;
+  try {
+    const extracted = await repo.extractBriefFile({
+      name: "Opponent Reply.pdf",
+      mimeType: "application/pdf",
+      bytes: new TextEncoder().encode("%PDF-1.4 content"),
+    });
+    assert.equal(extracted.filename, "Opponent_Reply.pdf");
+    assert.match(extracted.extracted_text, /1992/);
+    // Verify post-upload byte snapshot zeroing in finally
+    const sentForm = seen[5].body as unknown as ExpoFormFixture;
+    const sentPart = sentForm.get("file") as { bytes: () => Promise<Uint8Array> };
+    const zeroed = await sentPart.bytes();
+    assert.equal(zeroed.every((b) => b === 0), true);
+  } finally {
+    globalThis.FormData = originalFormData;
+  }
+});
+
+

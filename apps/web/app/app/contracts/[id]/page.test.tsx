@@ -294,7 +294,7 @@ describe("ContractDetailPage", () => {
     expect(screen.getByRole("tab", { name: /Terms/i })).toBeInTheDocument();
   });
 
-  it("reserves automatic height for all eight wrapped contract tabs", async () => {
+  it("reserves automatic height for all eight contract tabs", async () => {
     render(withClient(<ContractDetailPage />));
     expect(await screen.findByText("Vendor MSA")).toBeInTheDocument();
     const tablist = screen.getByRole("tablist");
@@ -309,7 +309,7 @@ describe("ContractDetailPage", () => {
     expect(fetchWorkspaceMock).toHaveBeenCalledWith("c1");
   });
 
-  it("renders legal references, term suggestions, and attachment roles", async () => {
+  it("renders legal references, term suggestions, and collapsed-by-default attachment metadata", async () => {
     fetchWorkspaceMock.mockResolvedValue({
       contract: {
         id: "c1",
@@ -408,8 +408,19 @@ describe("ContractDetailPage", () => {
     expect(screen.getByRole("heading", { name: "Primary contract" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Amendment" })).toBeInTheDocument();
     expect(screen.getByText("Signed source")).toBeInTheDocument();
+    expect(screen.getByText("01-05-2026")).toBeInTheDocument();
     expect(screen.getByText(/linked to msa.pdf/i)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: /Legal refs/i }));
+
+    // Collapsed by default; expands on demand via Edit metadata toggle
+    expect(screen.queryByTestId("save-contract-attachment-metadata-a1")).not.toBeInTheDocument();
+    const toggleBtn = screen.getByTestId("toggle-contract-attachment-metadata-a1");
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("save-contract-attachment-metadata-a1")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: /Clauses/i }));
+    await userEvent.click(screen.getByTestId("switch-to-contract-legal-tab"));
     expect(screen.getByText("Indian Contract Act, 1872")).toBeInTheDocument();
     expect(screen.getByText("loss naturally arose in usual course")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: /Terms/i }));

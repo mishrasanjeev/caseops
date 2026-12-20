@@ -8,6 +8,7 @@ import {
   FileArchive,
   FileSpreadsheet,
   Flag,
+  FolderInput,
   FolderLock,
   MessageSquareQuote,
   Play,
@@ -17,7 +18,9 @@ import {
   Table2,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 
+import { MatterName, MatterPicker } from "@/components/app/MatterPicker";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -33,8 +36,11 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Textarea } from "@/components/ui/Textarea";
-import { enumLabel } from "@/lib/display-labels";
-import { saveBlob } from "@/lib/download";
+import { apiErrorMessage } from "@/lib/api/config";
+import {
+  fetchMatterAttachmentBlob,
+  fetchMatterWorkspace,
+} from "@/lib/api/endpoints";
 import {
   askVaultQuestion,
   createVault,
@@ -51,9 +57,13 @@ import {
   uploadVaultFiles,
   type VaultAskResponse,
   type VaultExtractionCellRecord,
+  type VaultUploadResponse,
 } from "@/lib/api/vaults-knowledge";
+import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
+import { saveBlob } from "@/lib/download";
 
 function riskTone(risk: string | null | undefined): "neutral" | "brand" | "success" | "warning" {
   if (risk === "critical" || risk === "high") return "warning";
@@ -80,9 +90,12 @@ export default function VaultsDiligencePage() {
   const [newVaultMatterId, setNewVaultMatterId] = useState("");
   const [newVaultDesc, setNewVaultDesc] = useState("");
 
-  // Upload state
+  // Upload & Import from Matter state
   const [folderPath, setFolderPath] = useState("/01_DataRoom");
   const [uploadStatusMsg, setUploadStatusMsg] = useState<string | null>(null);
+  const [showImportFromMatter, setShowImportFromMatter] = useState(false);
+  const [importMatterId, setImportMatterId] = useState("");
+  const [selectedAttachmentIds, setSelectedAttachmentIds] = useState<string[]>([]);
 
   // New Review Table + Custom Column Builder state
   const [showNewTableBuilder, setShowNewTableBuilder] = useState(false);
@@ -126,6 +139,27 @@ export default function VaultsDiligencePage() {
     enabled: Boolean(selectedVaultId),
   });
 
+  const activeVault = vaultDetailQuery.data?.vault ?? vaults.find((v) => v.id === selectedVaultId);
+
+  useEffect(() => {
+    setImportMatterId(activeVault?.linked_matter_id ?? "");
+    setSelectedAttachmentIds([]);
+  }, [activeVault?.id, activeVault?.linked_matter_id]);
+
+  const importWorkspaceQuery = useQuery({
+    queryKey: ["matters", importMatterId, "workspace", "vault-import"],
+    queryFn: async () =>
+      (await fetchMatterWorkspace(importMatterId)) as {
+        attachments?: WorkspaceAttachment[];
+      } | null,
+    enabled: showImportFromMatter && Boolean(importMatterId),
+  });
+
+  const matterAttachments = useMemo(
+    () => importWorkspaceQuery.data?.attachments ?? [],
+    [importWorkspaceQuery.data?.attachments],
+  );
+
   useEffect(() => {
     const tables = vaultDetailQuery.data?.review_tables ?? [];
     if (tables.length > 0 && (!selectedTableId || !tables.some((t) => t.id === selectedTableId))) {
@@ -158,6 +192,21 @@ export default function VaultsDiligencePage() {
     setReviewerNoteInput(inspectedCell?.reviewer_note ?? "");
   }, [inspectedCell?.id, inspectedCell?.reviewer_note]);
 
+  const handleUploadResponse = (res: VaultUploadResponse) => {
+    setUploadStatusMsg(
+      `Ingested ${res.uploaded.length} document(s); ${res.deduplicated_skipped.length} SHA-256 duplicate(s) skipped.`,
+    );
+    if ((res.rejected?.length ?? 0) > 0) {
+      toast.warning(
+        `${res.rejected.length} file(s) rejected during Vault upload: ${res.rejected
+          .map((item) => item.filename)
+          .join(", ")}`,
+      );
+    }
+    void queryClient.invalidateQueries({ queryKey: ["vaults", "detail", selectedVaultId] });
+    void queryClient.invalidateQueries({ queryKey: ["vaults", "list"] });
+  };
+
   const createVaultMut = useMutation({
     mutationFn: () =>
       createVault({
@@ -174,16 +223,48 @@ export default function VaultsDiligencePage() {
       setSelectedVaultId(created.id);
       void queryClient.invalidateQueries({ queryKey: ["vaults"] });
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not create diligence Vault."));
+    },
   });
 
   const uploadMut = useMutation({
     mutationFn: (files: File[]) => uploadVaultFiles(selectedVaultId!, files, folderPath),
     onSuccess: (res) => {
-      setUploadStatusMsg(
-        `Ingested ${res.uploaded.length} document(s); ${res.deduplicated_skipped.length} SHA-256 duplicate(s) skipped.`,
+      handleUploadResponse(res);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not upload files to Vault."));
+    },
+  });
+
+  const importMatterAttachmentsMut = useMutation({
+    mutationFn: async () => {
+      if (!selectedVaultId || !importMatterId) {
+        throw new Error("Select a Matter and at least one document to import.");
+      }
+      const chosen = matterAttachments.filter((att) => selectedAttachmentIds.includes(att.id));
+      const files = await Promise.all(
+        chosen.map(async (att) => {
+          const blob = await fetchMatterAttachmentBlob({
+            matterId: importMatterId,
+            attachmentId: att.id,
+          });
+          const filename = att.original_filename || att.filename || `attachment-${att.id}`;
+          return new File([blob], filename, {
+            type: att.content_type || att.mime_type || "application/octet-stream",
+          });
+        }),
       );
-      void queryClient.invalidateQueries({ queryKey: ["vaults", "detail", selectedVaultId] });
-      void queryClient.invalidateQueries({ queryKey: ["vaults", "list"] });
+      return uploadVaultFiles(selectedVaultId, files, folderPath);
+    },
+    onSuccess: (res) => {
+      setSelectedAttachmentIds([]);
+      handleUploadResponse(res);
+      toast.success(`Imported ${res.uploaded.length} document(s) from Matter.`);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not import documents from Matter."));
     },
   });
 
@@ -208,6 +289,9 @@ export default function VaultsDiligencePage() {
         queryKey: ["vaults", "matrix", selectedVaultId, matrix.table.id],
       });
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not create review table."));
+    },
   });
 
   const runExtractionMut = useMutation({
@@ -216,6 +300,9 @@ export default function VaultsDiligencePage() {
       void queryClient.invalidateQueries({
         queryKey: ["vaults", "matrix", selectedVaultId, selectedTableId],
       });
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not run review table extraction."));
     },
   });
 
@@ -230,6 +317,9 @@ export default function VaultsDiligencePage() {
         queryKey: ["vaults", "matrix", selectedVaultId, selectedTableId],
       });
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not update cell review status."));
+    },
   });
 
   const askVaultMut = useMutation({
@@ -237,12 +327,19 @@ export default function VaultsDiligencePage() {
     onSuccess: (res) => {
       setAskAnswer(res);
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not run Vault Q&A."));
+    },
   });
 
   const handleExportXlsx = async () => {
     if (!selectedVaultId || !selectedTableId) return;
-    const { blob } = await downloadVaultMatrixXlsx(selectedVaultId, selectedTableId);
-    saveBlob(blob, `vault-review-matrix-${selectedTableId.slice(0, 8)}.xlsx`);
+    try {
+      const { blob } = await downloadVaultMatrixXlsx(selectedVaultId, selectedTableId);
+      saveBlob(blob, `vault-review-matrix-${selectedTableId.slice(0, 8)}.xlsx`);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not export Excel review matrix."));
+    }
   };
 
   const handleAddCustomColumn = () => {
@@ -266,7 +363,6 @@ export default function VaultsDiligencePage() {
     setCustomColPrompt("");
   };
 
-  const activeVault = vaultDetailQuery.data?.vault ?? vaults.find((v) => v.id === selectedVaultId);
   const documents = vaultDetailQuery.data?.documents ?? [];
   const reviewTables = vaultDetailQuery.data?.review_tables ?? [];
   const matrix = matrixQuery.data;
@@ -306,12 +402,12 @@ export default function VaultsDiligencePage() {
       {showNewVaultForm ? (
         <Card boxed>
           <CardHeader>
-            <CardTitle>Create Secure Diligence Vault</CardTitle>
+            <CardTitle>Create secure diligence Vault</CardTitle>
             <CardDescription>
-              Link to a Matter ID to automatically inherit Matter access controls and Ethical Walls.
+              Link to a Matter to automatically inherit Matter access controls and Ethical Walls.
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-3 md:grid-cols-4">
+          <CardContent className="grid gap-4 md:grid-cols-2">
             <Input
               aria-label="Vault name"
               placeholder="Project Falcon — Series C VDR"
@@ -331,13 +427,24 @@ export default function VaultsDiligencePage() {
               <option value="privacy_cyber">DPDP 2023 &amp; Vendor Risk</option>
               <option value="litigation">Litigation Exhibit Bundle</option>
             </select>
-            <Input
-              aria-label="Optional linked matter ID"
-              placeholder="Linked Matter UUID (optional)"
-              value={newVaultMatterId}
-              onChange={(e) => setNewVaultMatterId(e.target.value)}
-            />
-            <div className="flex items-center gap-2">
+            <div className="md:col-span-2">
+              <MatterPicker
+                id="new-vault-matter"
+                label="Linked Matter (optional)"
+                emptyOptionLabel="No linked Matter"
+                value={newVaultMatterId}
+                onChange={(id) => setNewVaultMatterId(id)}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <Input
+                aria-label="Vault description"
+                placeholder="Scope notes, target entity, and diligence cut-off instructions..."
+                value={newVaultDesc}
+                onChange={(e) => setNewVaultDesc(e.target.value)}
+              />
+            </div>
+            <div className="flex items-center gap-2 md:col-span-2">
               <Button
                 type="button"
                 disabled={!newVaultName.trim() || createVaultMut.isPending}
@@ -352,14 +459,6 @@ export default function VaultsDiligencePage() {
               >
                 Cancel
               </Button>
-            </div>
-            <div className="md:col-span-4">
-              <Input
-                aria-label="Vault description"
-                placeholder="Scope notes, target entity, and diligence cut-off instructions..."
-                value={newVaultDesc}
-                onChange={(e) => setNewVaultDesc(e.target.value)}
-              />
             </div>
           </CardContent>
         </Card>
@@ -435,10 +534,22 @@ export default function VaultsDiligencePage() {
             {activeVault && canUploadDocs ? (
               <Card boxed>
                 <CardHeader>
-                  <CardTitle className="flex items-center gap-1.5">
-                    <FileArchive className="h-4 w-4" />
-                    Bulk File &amp; .ZIP Ingest
-                  </CardTitle>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle className="flex items-center gap-1.5">
+                      <FileArchive className="h-4 w-4" />
+                      Bulk File &amp; .ZIP Ingest
+                    </CardTitle>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="toggle-import-from-matter-btn"
+                      onClick={() => setShowImportFromMatter((prev) => !prev)}
+                    >
+                      <FolderInput className="h-3.5 w-3.5" />
+                      Import from Matter
+                    </Button>
+                  </div>
                   <CardDescription>
                     Supports .pdf, .docx, .txt, .md, .csv, and nested .zip folders with SHA-256 dedup.
                   </CardDescription>
@@ -463,6 +574,83 @@ export default function VaultsDiligencePage() {
                       }
                     }}
                   />
+
+                  {showImportFromMatter ? (
+                    <div
+                      className="flex flex-col gap-2.5 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3"
+                      data-testid="import-from-matter-panel"
+                    >
+                      <MatterPicker
+                        id="vault-import-matter"
+                        label="Source Matter"
+                        emptyOptionLabel="Select a Matter"
+                        value={importMatterId}
+                        onChange={(id) => {
+                          setImportMatterId(id);
+                          setSelectedAttachmentIds([]);
+                        }}
+                      />
+                      {importMatterId ? (
+                        importWorkspaceQuery.isPending ? (
+                          <p className="text-xs text-[var(--color-mute)]">
+                            Loading Matter documents…
+                          </p>
+                        ) : importWorkspaceQuery.isError ? (
+                          <p className="text-xs text-[var(--color-danger-700)]">
+                            Could not load Matter documents.
+                          </p>
+                        ) : matterAttachments.length === 0 ? (
+                          <p className="text-xs text-[var(--color-mute)]">
+                            No documents attached to this Matter yet.
+                          </p>
+                        ) : (
+                          <div className="flex max-h-44 flex-col gap-1.5 overflow-y-auto">
+                            {matterAttachments.map((att) => {
+                              const label =
+                                att.original_filename || att.filename || `attachment-${att.id}`;
+                              const checked = selectedAttachmentIds.includes(att.id);
+                              return (
+                                <label
+                                  key={att.id}
+                                  className="flex cursor-pointer items-center gap-2 rounded border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs text-[var(--color-ink)]"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) => {
+                                      setSelectedAttachmentIds((prev) =>
+                                        e.target.checked
+                                          ? [...prev, att.id]
+                                          : prev.filter((id) => id !== att.id),
+                                      );
+                                    }}
+                                  />
+                                  <span className="truncate font-medium">{label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )
+                      ) : null}
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={
+                            !importMatterId ||
+                            selectedAttachmentIds.length === 0 ||
+                            importMatterAttachmentsMut.isPending
+                          }
+                          onClick={() => importMatterAttachmentsMut.mutate()}
+                        >
+                          {importMatterAttachmentsMut.isPending
+                            ? "Importing…"
+                            : "Import selected"}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+
                   {uploadStatusMsg ? (
                     <p className="text-xs text-green-800">{uploadStatusMsg}</p>
                   ) : null}
@@ -503,6 +691,29 @@ export default function VaultsDiligencePage() {
 
           {/* Main Matrix & Split Citation Inspector */}
           <div className="flex flex-col gap-4 lg:col-span-9">
+            {activeVault ? (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-4 py-3"
+                data-testid="selected-vault-header"
+              >
+                <span className="text-sm font-semibold text-[var(--color-ink)]">
+                  {activeVault.name} ({activeVault.vault_code})
+                </span>
+                {activeVault.linked_matter_id ? (
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--color-ink-2)]">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-brand-700)]" />
+                    <span className="text-[var(--color-mute)]">Linked Matter:</span>
+                    <span className="font-medium text-[var(--color-ink)]">
+                      <MatterName
+                        matterId={activeVault.linked_matter_id}
+                        fallback={activeVault.linked_matter_code ?? "Linked Matter"}
+                      />
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             {showAskDrawer && activeVault ? (
               <Card boxed>
                 <CardHeader>

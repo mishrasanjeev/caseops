@@ -400,6 +400,7 @@ describe("centralized notice management", () => {
     fireEvent.change(within(dialog).getByLabelText("Subject"), {
       target: { value: uploaded.subject },
     });
+    fireEvent.click(within(dialog).getByTestId("notice-more-details-toggle"));
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: /MAT-001/ }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /MAT-002/ }));
     const file = new File(["notice bytes"], "sent-notice.pdf", {
@@ -502,6 +503,7 @@ describe("centralized notice management", () => {
     fireEvent.change(within(dialog).getByLabelText("Owner"), {
       target: { value: "owner-2" },
     });
+    fireEvent.click(within(dialog).getByTestId("notice-more-details-toggle"));
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: /MAT-001/ }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /MAT-002/ }));
     // A notice needs its type (notice_rules); the date defaults to today.
@@ -569,7 +571,14 @@ describe("centralized notice management", () => {
 
     const toggle = screen.getByTestId("notice-filters-toggle");
     const cell = (label: string) => screen.getByLabelText(label).closest("[class*='flex-col']") as HTMLElement;
-    const behind = ["Filter by status", "Filter by owner", "Due from", "Due to"].map(cell);
+    const behind = [
+      "Filter by direction",
+      "Filter by status",
+      "Filter by reply state",
+      "Filter by owner",
+      "Due from",
+      "Due to",
+    ].map(cell);
     const picker = screen.getByLabelText("Filter by matter").closest("[data-testid='matter-picker']") as HTMLElement;
     expect(toggle.parentElement).toHaveClass("lg:hidden");
     expect(toggle).toHaveAccessibleName("Filters");
@@ -842,6 +851,7 @@ describe("centralized notice management", () => {
     fireEvent.change(within(dialog).getByLabelText("Received on"), {
       target: { value: "2026-07-15" },
     });
+    fireEvent.click(within(dialog).getByTestId("notice-more-details-toggle"));
     fireEvent.change(within(dialog).getByLabelText("Mode"), {
       target: { value: "Portal" },
     });
@@ -890,6 +900,66 @@ describe("centralized notice management", () => {
         internal_remarks: "Privilege applies",
         counsel_engaged: "Rao & Co",
       }),
+    );
+  });
+
+  it("discloses optional notice details progressively on create, auto-expands on validation error, and opens expanded on edit", async () => {
+    mockNoticeRegister([notice({ id: "editable-1", subject: "Existing demand" })]);
+    render(withClient(<NoticesPage />));
+
+    fireEvent.click(await screen.findByRole("button", { name: "New notice" }));
+    const createDialog = await screen.findByTestId("create-notice-dialog");
+    const toggle = within(createDialog).getByTestId("notice-more-details-toggle");
+    const detailsSection = within(createDialog).getByTestId("notice-more-details-section");
+
+    // Rule R1: create mode starts collapsed with core fields visible and detail fields mounted under hidden.
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(detailsSection).toHaveAttribute("hidden");
+    expect(within(createDialog).getByLabelText("Direction")).toBeInTheDocument();
+    expect(within(createDialog).getByLabelText("Received on")).toBeInTheDocument();
+    expect(within(createDialog).getByLabelText("Subject")).toBeInTheDocument();
+    expect(within(createDialog).getByLabelText("Notice type")).toBeInTheDocument();
+    expect(within(createDialog).getByLabelText("Owner")).toBeInTheDocument();
+    expect(within(createDialog).getByLabelText("Notice document (optional)")).toBeInTheDocument();
+
+    // Fill core fields, enter an invalid detail value, collapse More details, and verify submit auto-expands and focuses it.
+    fireEvent.change(within(createDialog).getByLabelText("Subject"), {
+      target: { value: "R1 progressive disclosure notice" },
+    });
+    fireEvent.change(within(createDialog).getByLabelText("Notice type"), {
+      target: { value: "Legal notice" },
+    });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(detailsSection).not.toHaveAttribute("hidden");
+    fireEvent.change(within(createDialog).getByLabelText("Amount"), {
+      target: { value: "-50" },
+    });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(detailsSection).toHaveAttribute("hidden");
+
+    fireEvent.click(within(createDialog).getByRole("button", { name: "Create notice" }));
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"));
+    expect(detailsSection).not.toHaveAttribute("hidden");
+    await waitFor(() =>
+      expect(within(createDialog).getByLabelText("Amount")).toHaveFocus(),
+    );
+    expect(within(createDialog).getByTestId("new-notice-amount-error")).toHaveTextContent(
+      "Amount cannot be negative.",
+    );
+    fireEvent.click(within(createDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByTestId("create-notice-dialog")).toBeNull());
+
+    // Edit mode ("Manage details & links") starts expanded by default.
+    fireEvent.click(await screen.findByRole("button", { name: "Manage details & links" }));
+    const editDialog = await screen.findByTestId("create-notice-dialog");
+    expect(within(editDialog).getByTestId("notice-more-details-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(within(editDialog).getByTestId("notice-more-details-section")).not.toHaveAttribute(
+      "hidden",
     );
   });
 
@@ -1202,6 +1272,7 @@ describe("centralized notice management", () => {
     fireEvent.click(await screen.findByRole("button", { name: "New notice" }));
     const dialog = await screen.findByTestId("create-notice-dialog");
     fireEvent.change(within(dialog).getByLabelText("Received on"), { target: { value: "" } });
+    fireEvent.click(within(dialog).getByTestId("notice-more-details-toggle"));
     fireEvent.click(within(dialog).getByLabelText("Reply required"));
     fireEvent.change(within(dialog).getByLabelText("Amount"), { target: { value: "-10" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Create notice" }));
@@ -1229,6 +1300,7 @@ describe("centralized notice management", () => {
     fireEvent.change(within(dialog).getByLabelText("Subject"), { target: { value: "Recovery" } });
     fireEvent.change(within(dialog).getByLabelText("Notice type"), { target: { value: "Recovery notice" } });
     fireEvent.change(within(dialog).getByLabelText("Sent on"), { target: { value: "2099-01-01" } });
+    fireEvent.click(within(dialog).getByTestId("notice-more-details-toggle"));
     fireEvent.change(within(dialog).getByLabelText("Dispute amount"), { target: { value: "100" } });
     fireEvent.change(within(dialog).getByLabelText("Recovered amount"), { target: { value: "100.01" } });
     await waitFor(() => expect(getNoticeUploadPolicyMock).toHaveBeenCalled());

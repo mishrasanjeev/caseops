@@ -296,6 +296,8 @@ async function clientAndMatterFieldValidation({ page, request }) {
   await clientDialog.locator("#client-phone").fill("0000000000");
   await expect(clientDialog.getByText(/valid phone/i)).toBeVisible();
   await clientDialog.locator("#client-phone").fill("+44 20 7946 0958");
+  await clientDialog.getByTestId("new-client-more-details").click();
+  await expect(clientDialog.getByTestId("new-client-details")).toBeVisible();
   await clientDialog.locator("#client-address-1").fill("123456789");
   await expect(clientDialog.getByText(/must include letters/i)).toBeVisible();
   await clientDialog.locator("#client-address-1").fill("10 Downing Street");

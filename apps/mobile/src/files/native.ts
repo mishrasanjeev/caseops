@@ -211,10 +211,13 @@ export const nativeFileStager = {
 };
 
 // Owned by App's picker coordinator, never by the private screen's effect.
-export async function pickFile(): Promise<MatterFileAsset | null> {
+async function pickSingleDocumentAsset(
+  allowedTypes: string[],
+  maxBytes: number,
+): Promise<MatterFileAsset | null> {
   const pick = async (): Promise<MatterFileAsset | null> => {
     const result = await DocumentPicker.getDocumentAsync({
-      type: pickerMimeTypes,
+      type: allowedTypes,
       multiple: false,
       // iOS raw provider URLs may not remain readable after the callback.
       // Own and purge the SDK cache copy; Android retains its content URI.
@@ -241,6 +244,9 @@ export async function pickFile(): Promise<MatterFileAsset | null> {
         "docx",
       "application/msword": "doc",
       "text/plain": "txt",
+      "text/vtt": "vtt",
+      "application/x-subrip": "srt",
+      "text/srt": "srt",
       "image/png": "png",
       "image/jpeg": "jpg",
     };
@@ -268,7 +274,7 @@ export async function pickFile(): Promise<MatterFileAsset | null> {
     return pickPrivateIosCopy(
       pick,
       pickerCacheRoot().uri,
-      MAX_NATIVE_UPLOAD_BYTES,
+      maxBytes,
       (uri) => {
         const file = new File(uri);
         return { exists: file.exists, size: file.size };
@@ -278,6 +284,107 @@ export async function pickFile(): Promise<MatterFileAsset | null> {
     );
   purgeMatterFileTemps();
   return pick();
+}
+
+export async function pickFile(): Promise<MatterFileAsset | null> {
+  return pickSingleDocumentAsset(pickerMimeTypes, MAX_NATIVE_UPLOAD_BYTES);
+}
+
+export async function pickBoundedDocumentBytes(options: {
+  types?: string[];
+  maxBytes: number;
+  signal?: AbortSignal;
+}): Promise<{
+  name: string;
+  mimeType: string;
+  size: number;
+  bytes: Uint8Array;
+} | null> {
+  if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1) {
+    throw new Error("Invalid bounded upload byte limit.");
+  }
+  const limit = Math.min(MAX_NATIVE_UPLOAD_BYTES, options.maxBytes);
+  const allowedTypes =
+    options.types && options.types.length > 0 ? options.types : pickerMimeTypes;
+  const asset = await pickSingleDocumentAsset(allowedTypes, limit);
+  if (!asset) return null;
+
+  let staged: Awaited<ReturnType<typeof nativeFileStager.prepare>> | null = null;
+  try {
+    const trimmedName = (asset.name || "").trim();
+    if (
+      !trimmedName ||
+      trimmedName.length > 255 ||
+      /[\x00-\x1f\x7f/\\]/.test(trimmedName)
+    ) {
+      throw new Error(
+        "Choose a file with a filename of at most 255 characters, without path separators.",
+      );
+    }
+    const dotIdx = trimmedName.lastIndexOf(".");
+    const ext = dotIdx > 0 ? trimmedName.slice(dotIdx + 1).toLowerCase() : "";
+    const isCaptionOrMarkdown =
+      ext === "vtt" || ext === "srt" || ext === "md";
+    const stagingAsset: MatterFileAsset = isCaptionOrMarkdown
+      ? {
+          ...asset,
+          name: `${trimmedName.slice(0, dotIdx)}.txt`,
+          mimeType: "text/plain",
+        }
+      : asset;
+
+    const signal = options.signal ?? new AbortController().signal;
+    staged = await nativeFileStager.prepare(
+      stagingAsset,
+      {
+        company_id: "bounded-document-picker",
+        max_upload_size_bytes: limit,
+        remaining_bytes: limit,
+        state: "ok",
+      },
+      signal,
+    );
+    const stagedFile = new File(
+      stagedMultipartUri(staged.part.uri, root().uri),
+    );
+    const bytes = await stagedFile.bytes();
+    if (
+      !(bytes instanceof Uint8Array) ||
+      bytes.length !== staged.size ||
+      bytes.length > limit
+    ) {
+      throw new Error(
+        "The selected file could not be read within the bounded size limit.",
+      );
+    }
+    if (signal.aborted) {
+      bytes.fill(0);
+      throw new Error("File preparation ended.");
+    }
+    const rawMime = asset.mimeType?.split(";", 1)[0].trim().toLowerCase();
+    const resolvedMime = isCaptionOrMarkdown
+      ? ext === "vtt"
+        ? "text/vtt"
+        : "text/plain"
+      : rawMime && rawMime !== "application/octet-stream"
+        ? rawMime
+        : staged.part.type;
+
+    return {
+      name: trimmedName,
+      mimeType: resolvedMime,
+      size: staged.size,
+      bytes,
+    };
+  } finally {
+    const stagedToDispose = staged;
+    runPrivateFileCleanup([
+      () => {
+        stagedToDispose?.dispose();
+      },
+      () => cleanupPickedFile(asset),
+    ]);
+  }
 }
 
 // Never delete provider-owned content:// or external file:// originals.

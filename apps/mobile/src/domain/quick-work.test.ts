@@ -746,3 +746,15 @@ test("quick-work canonicalizes HH:MM times, lowercase IANA timezones, and collap
   );
   assert.equal(sessionHearingPayload.session_label, "Morning session");
 });
+
+test("COMMON_HEARING_TIMEZONES includes Asia/Kolkata first and new hearing controller defaults timezone to Asia/Kolkata", async () => {
+  const { COMMON_HEARING_TIMEZONES } = await import("./quick-work.ts");
+  assert.equal(COMMON_HEARING_TIMEZONES[0].value, "Asia/Kolkata");
+  assert.ok(COMMON_HEARING_TIMEZONES.some((z) => z.value === "UTC"));
+  assert.ok(COMMON_HEARING_TIMEZONES.some((z) => z.value === "Europe/London"));
+
+  const x = setup({ kind: "hearing" });
+  await x.controller.load();
+  assert.equal(x.controller.getSnapshot().fields.timezone, "Asia/Kolkata");
+});
+

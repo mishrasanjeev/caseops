@@ -20,6 +20,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { MatterPicker } from "@/components/app/MatterPicker";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -36,7 +37,7 @@ import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
-import { safeDownloadName, saveBlob } from "@/lib/download";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
   type ClauseTier,
   createFirmClause,
@@ -56,6 +57,8 @@ import {
 } from "@/lib/api/vaults-knowledge";
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
+import { safeDownloadName, saveBlob } from "@/lib/download";
+import { internalAppHref } from "@/lib/safe-href";
 
 const SAMPLE_COUNTERPARTY_DRAFT = `INDEMNIFICATION: The Seller shall indemnify and hold harmless the Buyer against all losses whatsoever without limitation and on an unlimited, uncapped basis.
 
@@ -107,6 +110,14 @@ function downloadBase64Docx(base64Data: string, filename: string) {
   saveBlob(blob, targetName);
 }
 
+type ImportedDraftSummary = {
+  draft_id: string;
+  matter_id: string;
+  title: string;
+  paragraph_count: number;
+  defined_terms: string[];
+};
+
 export default function FirmKnowledgeStudioPage() {
   const queryClient = useQueryClient();
   const canEditKnowledge = useCapability("contracts:edit");
@@ -135,6 +146,7 @@ export default function FirmKnowledgeStudioPage() {
   // --- Tab 2: 26 Corporate Precedents state ---
   const [precedentQuery, setPrecedentQuery] = useState("");
   const [selectedPrecedentKey, setSelectedPrecedentKey] = useState<string>("sha");
+  const [precedentMatterId, setPrecedentMatterId] = useState("");
   const [partyAInput, setPartyAInput] = useState("");
   const [partyBInput, setPartyBInput] = useState("");
   const [cityInput, setCityInput] = useState("Mumbai");
@@ -144,12 +156,13 @@ export default function FirmKnowledgeStudioPage() {
   // --- Tab 3: Native OOXML Word Playbook Redliner & TOA state ---
   const [redlineStance, setRedlineStance] = useState<PartyStance>("seller");
   const [redlineContractType, setRedlineContractType] = useState("spa");
+  const [redlineMatterId, setRedlineMatterId] = useState("");
   const [redlineText, setRedlineText] = useState(SAMPLE_COUNTERPARTY_DRAFT);
   const [uploadedDocxBase64, setUploadedDocxBase64] = useState<string | null>(null);
   const [uploadedDocxName, setUploadedDocxName] = useState("counterparty_spa.docx");
   const [redlineReport, setRedlineReport] = useState<PlaybookRedlineResponse | null>(null);
   const [standaloneToa, setStandaloneToa] = useState<TableOfAuthoritiesResponse | null>(null);
-  const [importedDraftBanner, setImportedDraftBanner] = useState<string | null>(null);
+  const [importedDraft, setImportedDraft] = useState<ImportedDraftSummary | null>(null);
 
   // --- Tab 4: Market Standards state ---
   const [benchmarkTypeKey, setBenchmarkTypeKey] = useState("all");
@@ -212,6 +225,9 @@ export default function FirmKnowledgeStudioPage() {
       setShowAddClause(false);
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "clauses"] });
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not save clause to Firm Clause Bank."));
+    },
   });
 
   const mineClausesMut = useMutation({
@@ -229,17 +245,26 @@ export default function FirmKnowledgeStudioPage() {
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "clauses"] });
       void queryClient.invalidateQueries({ queryKey: ["knowledge", "market-standards"] });
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not mine clauses from document."));
+    },
   });
 
   const instantiateMut = useMutation({
     mutationFn: () =>
       instantiatePrecedentToDraft(selectedPrecedentKey, {
+        matter_id: precedentMatterId.trim() || null,
         party_a_name: partyAInput.trim() || null,
         party_b_name: partyBInput.trim() || null,
         governing_city: cityInput.trim() || "Mumbai",
       }),
     onSuccess: (res) => {
       setInstantiatedDraft(res);
+    },
+    onError: (err) => {
+      toast.error(
+        apiErrorMessage(err, "Could not instantiate precedent into Drafting Studio."),
+      );
     },
   });
 
@@ -256,6 +281,9 @@ export default function FirmKnowledgeStudioPage() {
       setRedlineReport(res);
       setStandaloneToa(res.table_of_authorities);
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not run OOXML playbook redline."));
+    },
   });
 
   const runToaMut = useMutation({
@@ -267,6 +295,9 @@ export default function FirmKnowledgeStudioPage() {
     onSuccess: (res) => {
       setStandaloneToa(res);
     },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not generate Table of Authorities."));
+    },
   });
 
   const importDocxMut = useMutation({
@@ -274,11 +305,19 @@ export default function FirmKnowledgeStudioPage() {
       importDocxToDraft({
         docx_base64: uploadedDocxBase64 ?? redlineReport?.redlined_docx_base64 ?? "",
         filename: uploadedDocxName,
+        matter_id: redlineMatterId.trim() || null,
       }),
     onSuccess: (res) => {
-      setImportedDraftBanner(
-        `Imported "${res.title}" (${res.paragraph_count} paragraphs, ${res.defined_terms.length} defined terms) into Draft ${res.draft_id.slice(0, 8)}.`,
-      );
+      setImportedDraft({
+        draft_id: res.draft_id,
+        matter_id: res.matter_id,
+        title: res.title,
+        paragraph_count: res.paragraph_count,
+        defined_terms: res.defined_terms,
+      });
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not import .docx into Drafting Studio."));
     },
   });
 
@@ -636,44 +675,57 @@ export default function FirmKnowledgeStudioPage() {
                   </CardHeader>
                   <CardContent className="flex flex-col gap-4">
                     {/* 1-Click Instantiate into Draft */}
-                    <div className="grid gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 md:grid-cols-4">
-                      <Input
-                        aria-label="Party A name"
-                        placeholder="Party A (Acquirer / Customer)"
-                        value={partyAInput}
-                        onChange={(e) => setPartyAInput(e.target.value)}
+                    <div className="space-y-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
+                      <MatterPicker
+                        id="precedent-matter-id"
+                        label="Target Matter (optional)"
+                        emptyOptionLabel="Auto-assign Drafting Workspace Matter"
+                        value={precedentMatterId}
+                        onChange={(id) => setPrecedentMatterId(id)}
                       />
-                      <Input
-                        aria-label="Party B name"
-                        placeholder="Party B (Target / Counterparty)"
-                        value={partyBInput}
-                        onChange={(e) => setPartyBInput(e.target.value)}
-                      />
-                      <Input
-                        aria-label="Governing city"
-                        placeholder="Mumbai / New Delhi / Bengaluru"
-                        value={cityInput}
-                        onChange={(e) => setCityInput(e.target.value)}
-                      />
-                      <Button
-                        type="button"
-                        disabled={!canCreateDraft || instantiateMut.isPending}
-                        onClick={() => instantiateMut.mutate()}
-                        data-testid="instantiate-precedent-btn"
-                      >
-                        <FileText className="h-4 w-4" />
-                        Open in Drafting
-                      </Button>
+                      <div className="grid gap-2 md:grid-cols-4">
+                        <Input
+                          aria-label="Party A name"
+                          placeholder="Party A (Acquirer / Customer)"
+                          value={partyAInput}
+                          onChange={(e) => setPartyAInput(e.target.value)}
+                        />
+                        <Input
+                          aria-label="Party B name"
+                          placeholder="Party B (Target / Counterparty)"
+                          value={partyBInput}
+                          onChange={(e) => setPartyBInput(e.target.value)}
+                        />
+                        <Input
+                          aria-label="Governing city"
+                          placeholder="Mumbai / New Delhi / Bengaluru"
+                          value={cityInput}
+                          onChange={(e) => setCityInput(e.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          disabled={!canCreateDraft || instantiateMut.isPending}
+                          onClick={() => instantiateMut.mutate()}
+                          data-testid="instantiate-precedent-btn"
+                        >
+                          <FileText className="h-4 w-4" />
+                          Open in Drafting
+                        </Button>
+                      </div>
                     </div>
 
                     {instantiatedDraft ? (
-                      <div className="flex items-center justify-between rounded-md border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-900">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-success-300)] bg-[var(--color-success-50)] px-3 py-2 text-xs text-[var(--color-success-700)]">
                         <span>
                           Instantiated <strong>{instantiatedDraft.title}</strong> ({instantiatedDraft.char_count.toLocaleString()} chars) into CaseOps Drafting Studio.
                         </span>
                         <Link
-                          href="/app/drafting"
-                          className="font-semibold underline"
+                          href={
+                            internalAppHref(
+                              `/app/matters/${encodeURIComponent(instantiatedDraft.matter_id)}/drafts/${encodeURIComponent(instantiatedDraft.draft_id)}`,
+                            ) ?? "/app/drafting"
+                          }
+                          className="font-semibold text-[var(--color-brand-700)] underline"
                         >
                           Go to Drafting Studio
                         </Link>
@@ -783,13 +835,39 @@ export default function FirmKnowledgeStudioPage() {
                     onChange={async (e) => {
                       const f = e.target.files?.[0];
                       if (!f) return;
-                      const b64 = await fileToBase64(f);
-                      setUploadedDocxBase64(b64);
-                      setUploadedDocxName(f.name);
+                      try {
+                        const b64 = await fileToBase64(f);
+                        setUploadedDocxBase64(b64);
+                        setUploadedDocxName(f.name);
+                      } catch (err) {
+                        toast.error(
+                          apiErrorMessage(err, "Could not read uploaded .docx file."),
+                        );
+                      }
                     }}
                   />
                 </div>
               </div>
+
+              {uploadedDocxBase64 ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-brand-200)] bg-[var(--color-brand-50)] px-3 py-2 text-xs text-[var(--color-brand-800)]"
+                  data-testid="docx-source-mode-banner"
+                >
+                  <span>
+                    Using uploaded .docx:{" "}
+                    <strong className="font-mono">{uploadedDocxName}</strong>
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setUploadedDocxBase64(null)}
+                  >
+                    Switch to pasted text
+                  </Button>
+                </div>
+              ) : null}
 
               <Textarea
                 aria-label="Counterparty contract text"
@@ -799,6 +877,14 @@ export default function FirmKnowledgeStudioPage() {
                   setRedlineText(e.target.value);
                   setUploadedDocxBase64(null);
                 }}
+              />
+
+              <MatterPicker
+                id="redline-matter-id"
+                label="Target Matter (optional)"
+                emptyOptionLabel="Auto-assign Drafting Workspace Matter"
+                value={redlineMatterId}
+                onChange={(id) => setRedlineMatterId(id)}
               />
 
               <div className="flex flex-wrap items-center gap-2">
@@ -842,14 +928,32 @@ export default function FirmKnowledgeStudioPage() {
                     variant="outline"
                     disabled={importDocxMut.isPending}
                     onClick={() => importDocxMut.mutate()}
+                    data-testid="import-docx-to-draft-btn"
                   >
                     Import .docx to Drafting Studio
                   </Button>
                 ) : null}
               </div>
 
-              {importedDraftBanner ? (
-                <p className="text-xs font-medium text-green-800">{importedDraftBanner}</p>
+              {importedDraft ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-success-300)] bg-[var(--color-success-50)] px-3 py-2 text-xs text-[var(--color-success-700)]"
+                  data-testid="imported-docx-draft-banner"
+                >
+                  <span>
+                    Imported <strong>{importedDraft.title}</strong> ({importedDraft.paragraph_count} paragraphs, {importedDraft.defined_terms.length} defined terms) into Draft {importedDraft.draft_id.slice(0, 8)}.
+                  </span>
+                  <Link
+                    href={
+                      internalAppHref(
+                        `/app/matters/${encodeURIComponent(importedDraft.matter_id)}/drafts/${encodeURIComponent(importedDraft.draft_id)}`,
+                      ) ?? "/app/drafting"
+                    }
+                    className="font-semibold text-[var(--color-brand-700)] underline"
+                  >
+                    Open imported draft in Drafting Studio
+                  </Link>
+                </div>
               ) : null}
 
               {redlineReport ? (

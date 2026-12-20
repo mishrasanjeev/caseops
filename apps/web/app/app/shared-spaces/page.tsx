@@ -13,9 +13,14 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 
+import { MatterPicker } from "@/components/app/MatterPicker";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -26,13 +31,13 @@ import {
   CardTitle,
 } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { enumLabel } from "@/lib/display-labels";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
+import { fetchDraft, listDrafts } from "@/lib/api/endpoints";
 import {
   addSharedSpaceComment,
   addSharedSpaceItem,
@@ -42,11 +47,16 @@ import {
   getSharedSpaceDetail,
   listSharedSpaces,
   type SharedActorSide,
+  type SharedClientSpaceDetailResponse,
   type SharedCommentStance,
   type SharedItemType,
   type SharedSpaceAskResponse,
+  type SharedSpaceCommentRecord,
+  type SharedSpaceParticipantRecord,
 } from "@/lib/api/enterprise-spaces";
+import { getVaultDetail, listVaults } from "@/lib/api/vaults-knowledge";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
+import { enumLabel } from "@/lib/display-labels";
 
 function formatInrMinor(minorUnits: number, currency = "INR"): string {
   const major = minorUnits / 100;
@@ -66,21 +76,31 @@ export default function SharedClientSpacesPage() {
   // Create Space state
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
-  const [newMatterId, setNewMatterId] = useState("");
+  const [newSpaceMatterId, setNewSpaceMatterId] = useState("");
   const [allowUploads, setAllowUploads] = useState(true);
   const [allowAiQa, setAllowAiQa] = useState(true);
   const [requireMfa, setRequireMfa] = useState(false);
 
-  // Share Item state
+  // Inline Participants & invitations builder state
+  const [newParticipants, setNewParticipants] = useState<SharedSpaceParticipantRecord[]>([]);
+  const [participantName, setParticipantName] = useState("");
+  const [participantEmail, setParticipantEmail] = useState("");
+  const [participantOrg, setParticipantOrg] = useState("");
+  const [participantSide, setParticipantSide] = useState<SharedActorSide>("client");
+
+  // Share Item state (firm users always share as "firm")
   const [itemType, setItemType] = useState<SharedItemType>("document");
   const [itemTitle, setItemTitle] = useState("");
   const [itemClauseRef, setItemClauseRef] = useState("");
-  const [itemSide, setItemSide] = useState<SharedActorSide>("firm");
   const [itemDueOn, setItemDueOn] = useState("");
   const [itemContent, setItemContent] = useState("");
+  const [selectedVaultId, setSelectedVaultId] = useState("");
+  const [selectedVaultReviewTableId, setSelectedVaultReviewTableId] = useState("");
+  const [selectedMatterDraftId, setSelectedMatterDraftId] = useState("");
+  const [loadingDraftBody, setLoadingDraftBody] = useState(false);
 
-  // Bilateral Comment state
-  const [commentItemId, setCommentItemId] = useState("");
+  // Inline per-item Bilateral Comment state
+  const [replyingItemId, setReplyingItemId] = useState("");
   const [commentStance, setCommentStance] =
     useState<SharedCommentStance>("counter_redline");
   const [commentRedline, setCommentRedline] = useState("");
@@ -114,33 +134,127 @@ export default function SharedClientSpacesPage() {
     enabled: Boolean(selectedSpaceId),
   });
 
+  const activeSpace = spaceDetailQuery.data;
+
   useEffect(() => {
-    const firstItem = spaceDetailQuery.data?.items?.[0];
-    if (firstItem && !commentItemId) {
-      setCommentItemId(firstItem.item_id);
+    const items = activeSpace?.items ?? [];
+    if (items.length > 0 && (!replyingItemId || !items.some((it) => it.item_id === replyingItemId))) {
+      setReplyingItemId(items[0].item_id);
     }
-  }, [spaceDetailQuery.data, commentItemId]);
+  }, [activeSpace?.items, replyingItemId]);
+
+  // Real Vault & Review Table selector queries when sharing vault_review_table
+  const vaultsForShareQuery = useQuery({
+    queryKey: ["vaults", "list", "shared-spaces-picker"],
+    queryFn: () => listVaults(),
+    enabled: itemType === "vault_review_table",
+  });
+
+  const vaultDetailForShareQuery = useQuery({
+    queryKey: ["vaults", "detail", selectedVaultId, "shared-spaces-picker"],
+    queryFn: () => getVaultDetail(selectedVaultId),
+    enabled: itemType === "vault_review_table" && Boolean(selectedVaultId),
+  });
+
+  // Real Matter Drafts selector query when activeSpace.matter_id is set and sharing deliverable / clause_redline
+  const canLoadFromMatterDrafts =
+    Boolean(activeSpace?.matter_id) &&
+    (itemType === "deliverable" || itemType === "clause_redline");
+
+  const matterDraftsQuery = useQuery({
+    queryKey: ["matters", activeSpace?.matter_id, "drafts", "shared-spaces-picker"],
+    queryFn: () => listDrafts(activeSpace!.matter_id!),
+    enabled: canLoadFromMatterDrafts,
+  });
+
+  const handleAddParticipant = () => {
+    const fullName = participantName.trim();
+    const email = participantEmail.trim();
+    if (!fullName || !email) {
+      toast.error("Enter participant full name and email address.");
+      return;
+    }
+    setNewParticipants((prev) => [
+      ...prev.filter((p) => p.email.toLowerCase() !== email.toLowerCase()),
+      {
+        full_name: fullName,
+        email,
+        organization: participantOrg.trim() || null,
+        side: participantSide,
+      },
+    ]);
+    setParticipantName("");
+    setParticipantEmail("");
+    setParticipantOrg("");
+  };
+
+  const handleSelectMatterDraft = async (draftId: string) => {
+    setSelectedMatterDraftId(draftId);
+    if (!draftId || !activeSpace?.matter_id) return;
+    setLoadingDraftBody(true);
+    try {
+      const fullDraft = await fetchDraft({
+        matterId: activeSpace.matter_id,
+        draftId,
+      });
+      setItemTitle(fullDraft.title);
+      const currentVersion =
+        fullDraft.versions?.find((v) => v.id === fullDraft.current_version_id) ??
+        fullDraft.versions?.[fullDraft.versions.length - 1];
+      const draftBody =
+        (fullDraft as { body?: string | null }).body ??
+        currentVersion?.body ??
+        "";
+      setItemContent(draftBody);
+    } catch (err) {
+      const msg = apiErrorMessage(err, "Could not load Matter draft content.");
+      setErrorBanner(msg);
+      toast.error(msg);
+    } finally {
+      setLoadingDraftBody(false);
+    }
+  };
 
   const createSpaceMutation = useMutation({
-    mutationFn: () =>
-      createSharedSpace({
+    mutationFn: () => {
+      const staged = [...newParticipants];
+      if (participantName.trim() && participantEmail.trim()) {
+        const emailLower = participantEmail.trim().toLowerCase();
+        if (!staged.some((p) => p.email.toLowerCase() === emailLower)) {
+          staged.push({
+            full_name: participantName.trim(),
+            email: participantEmail.trim(),
+            organization: participantOrg.trim() || null,
+            side: participantSide,
+          });
+        }
+      }
+      return createSharedSpace({
         name: newName.trim(),
         description: newDescription.trim() || null,
-        matter_id: newMatterId.trim() || null,
+        matter_id: newSpaceMatterId.trim() || null,
         allow_client_uploads: allowUploads,
         allow_shared_ai_qa: allowAiQa,
         require_portal_mfa: requireMfa,
-      }),
+        participants: staged,
+      });
+    },
     onSuccess: (created) => {
       setErrorBanner(null);
       setNewName("");
       setNewDescription("");
-      setNewMatterId("");
+      setNewSpaceMatterId("");
+      setNewParticipants([]);
+      setParticipantName("");
+      setParticipantEmail("");
+      setParticipantOrg("");
       setSelectedSpaceId(created.id);
       void queryClient.invalidateQueries({ queryKey: ["shared-spaces"] });
     },
     onError: (err) => {
-      setErrorBanner(apiErrorMessage(err, "Could not create shared space."));
+      const msg = apiErrorMessage(err, "Could not create shared space.");
+      setErrorBanner(msg);
+      toast.error(msg);
     },
   });
 
@@ -150,7 +264,9 @@ export default function SharedClientSpacesPage() {
         item_type: itemType,
         title: itemTitle.trim(),
         clause_ref: itemClauseRef.trim() || null,
-        shared_by_side: itemSide,
+        vault_review_table_id:
+          itemType === "vault_review_table" ? selectedVaultReviewTableId || null : null,
+        shared_by_side: "firm",
         turnaround_due_on: itemDueOn || null,
         content_text: itemContent.trim(),
       }),
@@ -159,21 +275,25 @@ export default function SharedClientSpacesPage() {
       setItemTitle("");
       setItemClauseRef("");
       setItemContent("");
-      setCommentItemId(item.item_id);
+      setSelectedVaultReviewTableId("");
+      setSelectedMatterDraftId("");
+      setReplyingItemId(item.item_id);
       void queryClient.invalidateQueries({
         queryKey: ["shared-spaces", "detail", selectedSpaceId],
       });
       void queryClient.invalidateQueries({ queryKey: ["shared-spaces"] });
     },
     onError: (err) => {
-      setErrorBanner(apiErrorMessage(err, "Could not share item into room."));
+      const msg = apiErrorMessage(err, "Could not share item into room.");
+      setErrorBanner(msg);
+      toast.error(msg);
     },
   });
 
   const addCommentMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (targetItemId: string) =>
       addSharedSpaceComment(selectedSpaceId as string, {
-        item_id: commentItemId,
+        item_id: targetItemId,
         stance: commentStance,
         proposed_redline_text: commentRedline.trim() || null,
         body: commentBody.trim(),
@@ -188,7 +308,9 @@ export default function SharedClientSpacesPage() {
       });
     },
     onError: (err) => {
-      setErrorBanner(apiErrorMessage(err, "Could not post redline comment."));
+      const msg = apiErrorMessage(err, "Could not post redline comment.");
+      setErrorBanner(msg);
+      toast.error(msg);
     },
   });
 
@@ -200,9 +322,9 @@ export default function SharedClientSpacesPage() {
       setQaResult(response);
     },
     onError: (err) => {
-      setErrorBanner(
-        apiErrorMessage(err, "Could not run Space-Scoped Grounded Q&A."),
-      );
+      const msg = apiErrorMessage(err, "Could not run Space-Scoped Grounded Q&A.");
+      setErrorBanner(msg);
+      toast.error(msg);
     },
   });
 
@@ -225,14 +347,19 @@ export default function SharedClientSpacesPage() {
 
   const handleShareItem = (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedSpaceId || !itemTitle.trim() || !itemContent.trim()) return;
+    if (!selectedSpaceId || !itemTitle.trim()) return;
+    if (itemType === "vault_review_table") {
+      if (!selectedVaultReviewTableId && !itemContent.trim()) return;
+    } else if (!itemContent.trim()) {
+      return;
+    }
     shareItemMutation.mutate();
   };
 
-  const handlePostComment = (e: FormEvent) => {
+  const handlePostCommentForItem = (e: FormEvent, targetItemId: string) => {
     e.preventDefault();
-    if (!selectedSpaceId || !commentItemId || !commentBody.trim()) return;
-    addCommentMutation.mutate();
+    if (!selectedSpaceId || !targetItemId || !commentBody.trim()) return;
+    addCommentMutation.mutate(targetItemId);
   };
 
   const handleAskQuestion = (e: FormEvent) => {
@@ -241,8 +368,10 @@ export default function SharedClientSpacesPage() {
     askSpaceMutation.mutate();
   };
 
-  const activeSpace = spaceDetailQuery.data;
   const gcPanel = gcPanelQuery.data;
+  const availableVaults = vaultsForShareQuery.data?.vaults ?? [];
+  const availableReviewTables = vaultDetailForShareQuery.data?.review_tables ?? [];
+  const availableMatterDrafts = matterDraftsQuery.data?.drafts ?? [];
 
   return (
     <div className="space-y-6">
@@ -265,7 +394,7 @@ export default function SharedClientSpacesPage() {
 
       {copiedLink ? (
         <div
-          className="flex items-center justify-between rounded-md border border-green-200 bg-green-50 px-4 py-2.5 text-xs text-green-900"
+          className="flex items-center justify-between rounded-md border border-[var(--color-success-300)] bg-[var(--color-success-50)] px-4 py-2.5 text-xs text-[var(--color-success-700)]"
           data-testid="copied-intake-link-banner"
         >
           <span>
@@ -279,7 +408,7 @@ export default function SharedClientSpacesPage() {
       {errorBanner ? (
         <div
           role="alert"
-          className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          className="rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] px-4 py-3 text-sm text-[var(--color-warning-700)]"
         >
           {errorBanner}
         </div>
@@ -295,7 +424,7 @@ export default function SharedClientSpacesPage() {
             onClick={() => setActiveTab("rooms")}
             data-testid="tab-shared-rooms"
           >
-            Shared Deal & Litigation Rooms ({spaces.length})
+            Shared Deal &amp; Litigation Rooms ({spaces.length})
           </TabsTrigger>
           <TabsTrigger
             value="gc-panel"
@@ -316,7 +445,7 @@ export default function SharedClientSpacesPage() {
                     New Shared Client Space
                   </CardTitle>
                   <CardDescription>
-                    Inherits Matter ethical walls & ACLs automatically when linked.
+                    Inherits Matter ethical walls &amp; ACLs automatically when linked.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -333,7 +462,7 @@ export default function SharedClientSpacesPage() {
                       />
                     </div>
                     <div>
-                      <Label htmlFor="space-desc-input">Scope & Purpose</Label>
+                      <Label htmlFor="space-desc-input">Scope &amp; Purpose</Label>
                       <Input
                         id="space-desc-input"
                         data-testid="space-desc-input"
@@ -342,18 +471,104 @@ export default function SharedClientSpacesPage() {
                         onChange={(e) => setNewDescription(e.target.value)}
                       />
                     </div>
-                    <div>
-                      <Label htmlFor="space-matter-input">
-                        Linked Matter ID (optional)
-                      </Label>
-                      <Input
-                        id="space-matter-input"
-                        data-testid="space-matter-input"
-                        placeholder="Matter UUID for ACL & wall inheritance"
-                        value={newMatterId}
-                        onChange={(e) => setNewMatterId(e.target.value)}
-                      />
+                    <MatterPicker
+                      id="space-matter-input"
+                      label="Linked Matter (optional)"
+                      emptyOptionLabel="No linked Matter"
+                      value={newSpaceMatterId}
+                      onChange={(id) => setNewSpaceMatterId(id)}
+                    />
+
+                    {/* Inline Participants & invitations builder */}
+                    <div
+                      className="space-y-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3"
+                      data-testid="space-participants-builder"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-ink)]">
+                        <UserPlus className="h-3.5 w-3.5" aria-hidden />
+                        Participants &amp; invitations
+                      </div>
+                      <div className="grid gap-2">
+                        <Input
+                          aria-label="Participant full name"
+                          placeholder="Full name (e.g. Asha Rao)"
+                          value={participantName}
+                          onChange={(e) => setParticipantName(e.target.value)}
+                        />
+                        <Input
+                          aria-label="Participant email"
+                          type="email"
+                          placeholder="Email (e.g. asha@helioscorp.in)"
+                          value={participantEmail}
+                          onChange={(e) => setParticipantEmail(e.target.value)}
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <Input
+                            aria-label="Participant organization"
+                            placeholder="Organization"
+                            value={participantOrg}
+                            onChange={(e) => setParticipantOrg(e.target.value)}
+                          />
+                          <select
+                            aria-label="Participant side"
+                            className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs text-[var(--color-ink)]"
+                            value={participantSide}
+                            onChange={(e) =>
+                              setParticipantSide(e.target.value as SharedActorSide)
+                            }
+                          >
+                            <option value="client">Client</option>
+                            <option value="outside_counsel">Outside counsel</option>
+                            <option value="firm">Firm</option>
+                          </select>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={handleAddParticipant}
+                          data-testid="add-space-participant-btn"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden />
+                          Add participant
+                        </Button>
+                      </div>
+
+                      {newParticipants.length > 0 ? (
+                        <div className="space-y-1.5 pt-1">
+                          {newParticipants.map((p) => (
+                            <div
+                              key={p.email}
+                              className="flex items-center justify-between gap-2 rounded border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-semibold text-[var(--color-ink)]">
+                                  {p.full_name} ({enumLabel(p.side)})
+                                </div>
+                                <div className="truncate text-[var(--color-mute)]">
+                                  {p.email}
+                                  {p.organization ? ` · ${p.organization}` : ""}
+                                </div>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() =>
+                                  setNewParticipants((prev) =>
+                                    prev.filter((item) => item.email !== p.email),
+                                  )
+                                }
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden />
+                                Remove
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
+
                     <div className="space-y-1.5 pt-1 text-xs text-[var(--color-ink-2)]">
                       <label className="flex items-center gap-2">
                         <input
@@ -369,7 +584,7 @@ export default function SharedClientSpacesPage() {
                           checked={allowAiQa}
                           onChange={(e) => setAllowAiQa(e.target.checked)}
                         />
-                        Enable Space-Scoped Grounded AI Q&A
+                        Enable Space-Scoped Grounded AI Q&amp;A
                       </label>
                       <label className="flex items-center gap-2">
                         <input
@@ -474,12 +689,51 @@ export default function SharedClientSpacesPage() {
                       </div>
                     </CardHeader>
                     <CardContent className="space-y-6">
+                      {/* Room members roster panel */}
+                      <div
+                        className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3.5"
+                        data-testid="room-members-panel"
+                      >
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
+                            <Users className="h-4 w-4" aria-hidden />
+                            Room members ({activeSpace.participants.length})
+                          </div>
+                          <Badge tone="neutral">Bilateral roster</Badge>
+                        </div>
+                        {activeSpace.participants.length === 0 ? (
+                          <p className="text-xs text-[var(--color-mute)]">
+                            No external participants invited to this room yet.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            {activeSpace.participants.map((member) => (
+                              <div
+                                key={`${member.email}-${member.side}`}
+                                className="flex items-center gap-2 rounded-md border border-[var(--color-line)] bg-white px-3 py-1.5 text-xs"
+                              >
+                                <div>
+                                  <span className="font-semibold text-[var(--color-ink)]">
+                                    {member.full_name}
+                                  </span>{" "}
+                                  <span className="text-[var(--color-mute)]">
+                                    ({member.email}
+                                    {member.organization ? ` · ${member.organization}` : ""})
+                                  </span>
+                                </div>
+                                <Badge tone="brand">{enumLabel(member.side)}</Badge>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
                       {/* Space-Scoped Grounded AI Q&A */}
                       <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4">
                         <div className="mb-2 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
                             <Sparkles className="h-4 w-4" aria-hidden />
-                            Space-Scoped Grounded AI Q&A
+                            Space-Scoped Grounded AI Q&amp;A
                           </div>
                           <Badge tone="neutral">
                             Answers strictly from {activeSpace.items.length} shared
@@ -545,10 +799,13 @@ export default function SharedClientSpacesPage() {
                         className="space-y-3 rounded-md border border-[var(--color-line)] p-4"
                         onSubmit={handleShareItem}
                       >
-                        <div className="text-sm font-semibold text-[var(--color-ink)]">
-                          Share Document, Vault Review Table Snapshot, or Redline
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-sm font-semibold text-[var(--color-ink)]">
+                            Share document, Vault review table snapshot, or redline
+                          </div>
+                          <Badge tone="neutral">Sharing as Firm</Badge>
                         </div>
-                        <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
                           <div>
                             <Label htmlFor="share-item-type">Item Type</Label>
                             <select
@@ -556,9 +813,11 @@ export default function SharedClientSpacesPage() {
                               data-testid="share-item-type"
                               className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
                               value={itemType}
-                              onChange={(e) =>
-                                setItemType(e.target.value as SharedItemType)
-                              }
+                              onChange={(e) => {
+                                setItemType(e.target.value as SharedItemType);
+                                setSelectedVaultReviewTableId("");
+                                setSelectedMatterDraftId("");
+                              }}
                             >
                               <option value="document">Scoped Document</option>
                               <option value="vault_review_table">
@@ -569,23 +828,6 @@ export default function SharedClientSpacesPage() {
                               </option>
                               <option value="deliverable">
                                 Outside Counsel Deliverable
-                              </option>
-                            </select>
-                          </div>
-                          <div>
-                            <Label htmlFor="share-item-side">Shared By</Label>
-                            <select
-                              id="share-item-side"
-                              className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
-                              value={itemSide}
-                              onChange={(e) =>
-                                setItemSide(e.target.value as SharedActorSide)
-                              }
-                            >
-                              <option value="firm">Law Firm / In-House</option>
-                              <option value="client">Client Counterparty</option>
-                              <option value="outside_counsel">
-                                Panel Outside Counsel
                               </option>
                             </select>
                           </div>
@@ -601,6 +843,101 @@ export default function SharedClientSpacesPage() {
                             />
                           </div>
                         </div>
+
+                        {itemType === "vault_review_table" ? (
+                          <div
+                            className="grid gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 sm:grid-cols-2"
+                            data-testid="vault-review-table-selector"
+                          >
+                            <div>
+                              <Label htmlFor="share-vault-select">Select Vault</Label>
+                              <select
+                                id="share-vault-select"
+                                data-testid="share-vault-select"
+                                className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                                value={selectedVaultId}
+                                onChange={(e) => {
+                                  setSelectedVaultId(e.target.value);
+                                  setSelectedVaultReviewTableId("");
+                                }}
+                              >
+                                <option value="">Choose a Vault…</option>
+                                {availableVaults.map((v) => (
+                                  <option key={v.id} value={v.id}>
+                                    {v.name} ({v.vault_code})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <Label htmlFor="share-vault-table-select">
+                                Select review table
+                              </Label>
+                              <select
+                                id="share-vault-table-select"
+                                data-testid="share-vault-table-select"
+                                className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                                value={selectedVaultReviewTableId}
+                                disabled={!selectedVaultId}
+                                onChange={(e) => {
+                                  const nextTableId = e.target.value;
+                                  setSelectedVaultReviewTableId(nextTableId);
+                                  const chosenTable = availableReviewTables.find(
+                                    (rt) => rt.id === nextTableId,
+                                  );
+                                  if (chosenTable) {
+                                    setItemTitle(chosenTable.name);
+                                    if (!itemContent.trim()) {
+                                      setItemContent(
+                                        `Vault Review Table snapshot: ${chosenTable.name} (${chosenTable.columns.length} columns)`,
+                                      );
+                                    }
+                                  }
+                                }}
+                              >
+                                <option value="">Choose a review table…</option>
+                                {availableReviewTables.map((rt) => (
+                                  <option key={rt.id} value={rt.id}>
+                                    {rt.name} ({rt.columns.length} cols)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {canLoadFromMatterDrafts ? (
+                          <div
+                            className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3"
+                            data-testid="load-from-matter-drafts-box"
+                          >
+                            <Label htmlFor="share-matter-draft-select">
+                              Load from Matter drafts
+                            </Label>
+                            <select
+                              id="share-matter-draft-select"
+                              data-testid="share-matter-draft-select"
+                              className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                              value={selectedMatterDraftId}
+                              disabled={loadingDraftBody}
+                              onChange={(e) =>
+                                void handleSelectMatterDraft(e.target.value)
+                              }
+                            >
+                              <option value="">
+                                {loadingDraftBody
+                                  ? "Loading draft…"
+                                  : "Select a Matter draft to populate title and content…"}
+                              </option>
+                              {availableMatterDrafts.map((dr) => (
+                                <option key={dr.id} value={dr.id}>
+                                  {dr.title} ({enumLabel(dr.status)})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ) : null}
+
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div>
                             <Label htmlFor="share-item-title">Title</Label>
@@ -636,7 +973,7 @@ export default function SharedClientSpacesPage() {
                             placeholder="Paste scoped clause text or Vault tabular summary to share into this room..."
                             value={itemContent}
                             onChange={(e) => setItemContent(e.target.value)}
-                            required
+                            required={itemType !== "vault_review_table"}
                           />
                         </div>
                         <Button
@@ -650,168 +987,179 @@ export default function SharedClientSpacesPage() {
                         </Button>
                       </form>
 
-                      {/* Shared Items List + Bilateral Redline Comments */}
+                      {/* Shared Items List + Inline Per-Item Bilateral Redline Comments */}
                       <div className="space-y-4">
                         <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                          Shared Room Items & Bilateral Redline Threads (
+                          Shared Room Items &amp; Bilateral Redline Threads (
                           {activeSpace.items.length})
                         </h3>
-                        {activeSpace.items.map((item) => (
-                          <div
-                            key={item.item_id}
-                            className="space-y-2 rounded-md border border-[var(--color-line)] p-4"
-                            data-testid={`shared-item-${item.item_id}`}
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <FileText className="h-4 w-4" aria-hidden />
-                                <span className="font-semibold text-[var(--color-ink)]">
-                                  {item.title}
-                                </span>
-                                {item.clause_ref ? (
-                                  <Badge tone="neutral">{item.clause_ref}</Badge>
-                                ) : null}
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <Badge
-                                  tone={
-                                    item.status === "agreed" ? "success" : "brand"
-                                  }
-                                >
-                                  {enumLabel(item.status)}
-                                </Badge>
-                                {item.turnaround_due_on ? (
-                                  <span className="text-xs text-[var(--color-mute)]">
-                                    Due {formatLegalDate(item.turnaround_due_on)}
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
-                            <p className="whitespace-pre-line text-sm text-[var(--color-ink-2)]">
-                              {item.content_text}
-                            </p>
-                            <p className="text-xs text-[var(--color-mute)]">
-                              Shared by {item.shared_by_name} ({item.shared_by_side})
-                              on {formatLegalDateTime(item.shared_at)}
-                            </p>
+                        {activeSpace.items.map((item) => {
+                          const topLevelComments = (
+                            (activeSpace as SharedClientSpaceDetailResponse & {
+                              comments?: SharedSpaceCommentRecord[];
+                            }).comments ?? []
+                          ).filter((c) => c.item_id === item.item_id);
+                          const commentsById = new Map<string, SharedSpaceCommentRecord>();
+                          for (const c of [...(item.comments ?? []), ...topLevelComments]) {
+                            commentsById.set(c.comment_id, c);
+                          }
+                          const itemComments = [...commentsById.values()];
+                          const isReplyingHere = replyingItemId === item.item_id;
 
-                            {item.comments.length > 0 ? (
-                              <div className="mt-3 space-y-2 border-t border-[var(--color-line)] pt-3">
-                                {item.comments.map((c) => (
-                                  <div
-                                    key={c.comment_id}
-                                    className="rounded bg-[var(--color-bg-2)] p-2.5 text-xs"
-                                  >
-                                    <div className="flex items-center justify-between">
-                                      <span className="font-semibold">
-                                        {c.author_name} ({c.author_side})
-                                      </span>
-                                      <Badge tone="warning">{c.stance}</Badge>
-                                    </div>
-                                    <p className="mt-1 text-[var(--color-ink)]">
-                                      {c.body}
-                                    </p>
-                                    {c.proposed_redline_text ? (
-                                      <p className="mt-1 font-mono text-[var(--color-brand-700)]">
-                                        Proposed Redline: {c.proposed_redline_text}
-                                      </p>
-                                    ) : null}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : null}
-                          </div>
-                        ))}
-
-                        {activeSpace.items.length > 0 ? (
-                          <form
-                            className="space-y-3 rounded-md border border-[var(--color-line)] p-4"
-                            onSubmit={handlePostComment}
-                          >
-                            <div className="flex items-center gap-2 text-sm font-semibold">
-                              <MessageSquarePlus className="h-4 w-4" aria-hidden />
-                              Post Bilateral Redline Comment
-                            </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                              <div>
-                                <Label htmlFor="comment-target-item">
-                                  Target Shared Item
-                                </Label>
-                                <select
-                                  id="comment-target-item"
-                                  data-testid="comment-target-item"
-                                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
-                                  value={commentItemId}
-                                  onChange={(e) => setCommentItemId(e.target.value)}
-                                >
-                                  {activeSpace.items.map((it) => (
-                                    <option key={it.item_id} value={it.item_id}>
-                                      {it.title}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div>
-                                <Label htmlFor="comment-stance">
-                                  Negotiation Stance
-                                </Label>
-                                <select
-                                  id="comment-stance"
-                                  data-testid="comment-stance"
-                                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
-                                  value={commentStance}
-                                  onChange={(e) =>
-                                    setCommentStance(
-                                      e.target.value as SharedCommentStance,
-                                    )
-                                  }
-                                >
-                                  <option value="counter_redline">
-                                    Counter-Redline
-                                  </option>
-                                  <option value="accept">Accept Clause</option>
-                                  <option value="comment">Comment</option>
-                                  <option value="escalate">Escalate to GC</option>
-                                </select>
-                              </div>
-                            </div>
-                            <div>
-                              <Label htmlFor="comment-proposed-redline">
-                                Proposed Redline Wording (optional)
-                              </Label>
-                              <Input
-                                id="comment-proposed-redline"
-                                data-testid="comment-proposed-redline"
-                                placeholder="e.g. Cap aggregate indemnity at 100% of Consideration"
-                                value={commentRedline}
-                                onChange={(e) => setCommentRedline(e.target.value)}
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="comment-body-input">
-                                Comment / Rationale
-                              </Label>
-                              <Textarea
-                                id="comment-body-input"
-                                data-testid="comment-body-input"
-                                rows={2}
-                                placeholder="Explain commercial fallback rationale..."
-                                value={commentBody}
-                                onChange={(e) => setCommentBody(e.target.value)}
-                                required
-                              />
-                            </div>
-                            <Button
-                              type="submit"
-                              size="sm"
-                              variant="secondary"
-                              disabled={addCommentMutation.isPending}
-                              data-testid="post-comment-submit"
+                          return (
+                            <div
+                              key={item.item_id}
+                              className="space-y-3 rounded-md border border-[var(--color-line)] p-4"
+                              data-testid={`shared-item-${item.item_id}`}
                             >
-                              Post Redline Thread Update
-                            </Button>
-                          </form>
-                        ) : null}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <FileText className="h-4 w-4" aria-hidden />
+                                  <span className="font-semibold text-[var(--color-ink)]">
+                                    {item.title}
+                                  </span>
+                                  {item.clause_ref ? (
+                                    <Badge tone="neutral">{item.clause_ref}</Badge>
+                                  ) : null}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <Badge
+                                    tone={
+                                      item.status === "agreed" ? "success" : "brand"
+                                    }
+                                  >
+                                    {enumLabel(item.status)}
+                                  </Badge>
+                                  {item.turnaround_due_on ? (
+                                    <span className="text-xs text-[var(--color-mute)]">
+                                      Due {formatLegalDate(item.turnaround_due_on)}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </div>
+                              <p className="whitespace-pre-line text-sm text-[var(--color-ink-2)]">
+                                {item.content_text}
+                              </p>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-xs text-[var(--color-mute)]">
+                                  Shared by {item.shared_by_name} ({item.shared_by_side})
+                                  on {formatLegalDateTime(item.shared_at)}
+                                </p>
+                                {!isReplyingHere ? (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setReplyingItemId(item.item_id)}
+                                    data-testid={`open-reply-${item.item_id}`}
+                                  >
+                                    <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
+                                    Reply or propose redline
+                                  </Button>
+                                ) : null}
+                              </div>
+
+                              {itemComments.length > 0 ? (
+                                <div className="space-y-2 border-t border-[var(--color-line)] pt-3">
+                                  {itemComments.map((c) => (
+                                    <div
+                                      key={c.comment_id}
+                                      className="rounded bg-[var(--color-bg-2)] p-2.5 text-xs"
+                                    >
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-semibold">
+                                          {c.author_name} ({c.author_side})
+                                        </span>
+                                        <Badge tone="warning">{c.stance}</Badge>
+                                      </div>
+                                      <p className="mt-1 text-[var(--color-ink)]">
+                                        {c.body}
+                                      </p>
+                                      {c.proposed_redline_text ? (
+                                        <p className="mt-1 font-mono text-[var(--color-brand-700)]">
+                                          Proposed Redline: {c.proposed_redline_text}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+
+                              {isReplyingHere ? (
+                                <form
+                                  className="space-y-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3"
+                                  onSubmit={(e) => handlePostCommentForItem(e, item.item_id)}
+                                  data-testid={`inline-comment-form-${item.item_id}`}
+                                >
+                                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-ink)]">
+                                    <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
+                                    Reply or propose redline on {item.title}
+                                  </div>
+                                  <div className="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                      <Label htmlFor={`comment-stance-${item.item_id}`}>
+                                        Negotiation stance
+                                      </Label>
+                                      <select
+                                        id={`comment-stance-${item.item_id}`}
+                                        data-testid="comment-stance"
+                                        className="mt-1 h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs"
+                                        value={commentStance}
+                                        onChange={(e) =>
+                                          setCommentStance(
+                                            e.target.value as SharedCommentStance,
+                                          )
+                                        }
+                                      >
+                                        <option value="counter_redline">
+                                          Counter-Redline
+                                        </option>
+                                        <option value="accept">Accept Clause</option>
+                                        <option value="comment">Comment</option>
+                                        <option value="escalate">Escalate to GC</option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <Label htmlFor={`comment-proposed-redline-${item.item_id}`}>
+                                        Proposed redline wording (optional)
+                                      </Label>
+                                      <Input
+                                        id={`comment-proposed-redline-${item.item_id}`}
+                                        data-testid="comment-proposed-redline"
+                                        placeholder="e.g. Cap aggregate indemnity at 100% of Consideration"
+                                        value={commentRedline}
+                                        onChange={(e) => setCommentRedline(e.target.value)}
+                                      />
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <Label htmlFor={`comment-body-input-${item.item_id}`}>
+                                      Comment / rationale
+                                    </Label>
+                                    <Textarea
+                                      id={`comment-body-input-${item.item_id}`}
+                                      data-testid="comment-body-input"
+                                      rows={2}
+                                      placeholder="Explain commercial fallback rationale..."
+                                      value={commentBody}
+                                      onChange={(e) => setCommentBody(e.target.value)}
+                                      required
+                                    />
+                                  </div>
+                                  <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={addCommentMutation.isPending}
+                                    data-testid="post-comment-submit"
+                                  >
+                                    Post redline reply
+                                  </Button>
+                                </form>
+                              ) : null}
+                            </div>
+                          );
+                        })}
                       </div>
                     </CardContent>
                   </Card>

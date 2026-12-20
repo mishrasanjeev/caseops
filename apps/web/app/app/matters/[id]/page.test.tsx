@@ -1015,4 +1015,96 @@ describe("MatterOverviewPage", () => {
     expect(await screen.findByText("Matter summary")).toBeInTheDocument();
     expect(screen.queryByTestId("matter-overview-documents")).not.toBeInTheDocument();
   });
+
+  it("opens Edit matter with core fields, expanded collapsible details, deduplicated forum summary, and Forum & Court focus handoff", async () => {
+    const endpoints = await import("@/lib/api/endpoints");
+    vi.mocked(endpoints.listCompanyUsers).mockClear();
+    vi.mocked(endpoints.listMatterTags).mockClear();
+    vi.mocked(endpoints.fetchResponsibleLawyerCandidates).mockClear();
+
+    useCapabilityMock.mockImplementation(
+      (capability: string) => capability === "matters:edit",
+    );
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        ...BASE_DATA,
+        matter: {
+          id: "m-1",
+          title: "Minimal Matter",
+          matter_code: "MIN-1",
+          client_name: "Acme Ltd",
+          opposing_party: null,
+          description: null,
+          status: "active",
+          lifecycle_version: 1,
+          practice_area: "Commercial",
+          forum_level: "high_court",
+          court_name: "Delhi High Court",
+          court_forum_number: null,
+          updated_at: "2026-07-15T08:30:00Z",
+        },
+      },
+    });
+    fetchBenchStrategyMock.mockResolvedValue(INSUFFICIENT_BENCH);
+
+    const user = userEvent.setup();
+    const page = renderOverviewPage();
+
+    // Initial mount never enables users, matter-tags, or responsible-lawyer-candidates queries
+    expect(endpoints.listCompanyUsers).not.toHaveBeenCalled();
+    expect(endpoints.listMatterTags).not.toHaveBeenCalled();
+    expect(endpoints.fetchResponsibleLawyerCandidates).not.toHaveBeenCalled();
+
+    await user.click(page.getByTestId("matter-edit-open"));
+
+    // Duplicate raw forum controls are removed in favor of read-only summary + jump button
+    expect(page.queryByTestId("matter-edit-forum-level")).toBeNull();
+    expect(page.queryByTestId("matter-edit-court")).toBeNull();
+    const forumSummary = page.getByTestId("matter-edit-forum-summary");
+    expect(forumSummary).toHaveTextContent("Delhi High Court");
+    expect(forumSummary).toHaveTextContent("High Court");
+
+    // 5 core fields are visible and Edit mode opens with details expanded by default
+    expect(page.getByTestId("matter-edit-title")).toBeVisible();
+    expect(page.getByTestId("matter-edit-code")).toBeVisible();
+    expect(page.getByTestId("matter-edit-status")).toBeVisible();
+    expect(page.getByTestId("matter-edit-practice-area")).toBeVisible();
+    expect(page.getByTestId("matter-edit-client")).toBeVisible();
+
+    const moreToggle = page.getByTestId("matter-edit-more-details");
+    expect(moreToggle).toHaveAttribute("aria-expanded", "true");
+    expect(page.getByTestId("matter-edit-details")).not.toHaveAttribute("hidden");
+
+    // Collapsing and re-expanding More details works cleanly while keeping fields mounted
+    await user.click(moreToggle);
+    expect(moreToggle).toHaveAttribute("aria-expanded", "false");
+    expect(page.getByTestId("matter-edit-details")).toHaveAttribute("hidden");
+    expect(page.getByTestId("matter-edit-opposing")).toHaveValue("");
+
+    // Clicking "Edit in Forum & Court section" scrolls #matter-forum-card and transfers keyboard focus
+    const forumSection = document.getElementById("matter-forum-card")!;
+    const scrollSpy = vi.fn();
+    forumSection.scrollIntoView = scrollSpy;
+    await replaceText(user, page.getByTestId("matter-edit-title"), "Unsaved Draft Title");
+    await user.click(page.getByTestId("matter-edit-forum-jump"));
+    expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    expect(page.getByTestId("matter-forum-edit")).toHaveFocus();
+    expect(page.getByTestId("matter-edit-title")).toHaveValue("Unsaved Draft Title");
+
+    // Expanding More details reveals secondary fields and saves cleanly without touching forum_level / court_name
+    await user.click(moreToggle);
+    expect(moreToggle).toHaveAttribute("aria-expanded", "true");
+    expect(page.getByTestId("matter-edit-details")).not.toHaveAttribute("hidden");
+    await replaceText(user, page.getByTestId("matter-edit-opposing"), "Beta Industries");
+    await user.click(page.getByTestId("matter-edit-save"));
+
+    await waitFor(() => expect(updateMatterMock).toHaveBeenCalledTimes(1));
+    expect(updateMatterMock).toHaveBeenCalledWith({
+      matterId: "m-1",
+      expected_updated_at: "2026-07-15T08:30:00Z",
+      title: "Unsaved Draft Title",
+      opposing_party: "Beta Industries",
+    });
+  });
 });
+

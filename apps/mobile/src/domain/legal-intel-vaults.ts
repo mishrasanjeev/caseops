@@ -1,4 +1,5 @@
 import { ContractError } from "./contracts.ts";
+import { multipartFilename } from "../files/api.ts";
 import type { AuthorizedRequest } from "./repository.ts";
 
 function jsonInit(
@@ -1020,6 +1021,177 @@ export function decodeTribunalOrderParse(raw: unknown): TribunalOrderParse {
 // Unified Repository Factory
 // ---------------------------------------------------------------------------
 
+const BASE64_ALPHABET =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+export function encodeBytesBase64(bytes: Uint8Array): string {
+  let out = "";
+  const len = bytes.length;
+  for (let i = 0; i < len; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < len ? bytes[i + 1] : 0;
+    const b2 = i + 2 < len ? bytes[i + 2] : 0;
+    const triple = (b0 << 16) | (b1 << 8) | b2;
+    out += BASE64_ALPHABET[(triple >> 18) & 0x3f];
+    out += BASE64_ALPHABET[(triple >> 12) & 0x3f];
+    out += i + 1 < len ? BASE64_ALPHABET[(triple >> 6) & 0x3f] : "=";
+    out += i + 2 < len ? BASE64_ALPHABET[triple & 0x3f] : "=";
+  }
+  return out;
+}
+
+export type VaultUploadSkippedItem = {
+  filename: string;
+  folder_path: string;
+  reason: string;
+  existing_document_id: string | null;
+};
+
+export type VaultUploadResult = {
+  vault_id: string;
+  uploaded: VaultDocument[];
+  deduplicated_skipped: VaultUploadSkippedItem[];
+  rejected: VaultUploadSkippedItem[];
+  total_vault_documents: number;
+};
+
+export function decodeVaultUploadResult(raw: unknown): VaultUploadResult {
+  const row = asObj(raw, "vault upload response");
+  const decodeSkipped = (item: unknown): VaultUploadSkippedItem => {
+    const sr = asObj(item, "vault skipped item");
+    return {
+      filename: rawStr(sr.filename, "document"),
+      folder_path: optStr(sr.folder_path) ?? "/",
+      reason: rawStr(sr.reason),
+      existing_document_id: optStr(sr.existing_document_id),
+    };
+  };
+  const uploaded = asArr(row.uploaded, decodeVaultDocument, 200);
+  return {
+    vault_id: optStr(row.vault_id) ?? "",
+    uploaded,
+    deduplicated_skipped: asArr(row.deduplicated_skipped, decodeSkipped, 200),
+    rejected: asArr(row.rejected, decodeSkipped, 200),
+    total_vault_documents: asNum(row.total_vault_documents, uploaded.length),
+  };
+}
+
+export type PlaybookPartyStance =
+  | "buyer"
+  | "seller"
+  | "customer"
+  | "vendor"
+  | "landlord"
+  | "tenant"
+  | "licensor"
+  | "licensee"
+  | "neutral";
+
+export type PlaybookDeviationFinding = {
+  finding_id: string;
+  rule_name: string;
+  clause_category: string;
+  severity: string;
+  party_stance: string;
+  status: string;
+  section_heading: string | null;
+  original_excerpt: string;
+  proposed_rewrite: string;
+  negotiation_rationale: string;
+  word_diff: Array<{ op: string; text: string }>;
+};
+
+export type PlaybookRedlineResult = {
+  filename: string;
+  party_stance: string;
+  contract_type_key: string;
+  overall_risk_score: number;
+  compliant_count: number;
+  deviation_count: number;
+  missing_protection_count: number;
+  findings: PlaybookDeviationFinding[];
+  ooxml_inspection: {
+    insertion_count: number;
+    deletion_count: number;
+    comment_count: number;
+  };
+  redlined_docx_base64: string;
+};
+
+export function decodePlaybookRedline(raw: unknown): PlaybookRedlineResult {
+  const row = asObj(raw, "playbook redline");
+  const insp = optObj(row.ooxml_inspection) ?? {};
+  return {
+    filename: optStr(row.filename) ?? "contract.docx",
+    party_stance: optStr(row.party_stance) ?? "buyer",
+    contract_type_key: optStr(row.contract_type_key) ?? "spa",
+    overall_risk_score: asNum(row.overall_risk_score, 0),
+    compliant_count: asNum(row.compliant_count, 0),
+    deviation_count: asNum(row.deviation_count, 0),
+    missing_protection_count: asNum(row.missing_protection_count, 0),
+    findings: asArr(
+      row.findings,
+      (f) => {
+        const fr = asObj(f, "playbook finding");
+        return {
+          finding_id: optStr(fr.finding_id) ?? "finding",
+          rule_name: reqStr(fr.rule_name, "finding rule_name"),
+          clause_category: optStr(fr.clause_category) ?? "general",
+          severity: optStr(fr.severity) ?? "medium",
+          party_stance: optStr(fr.party_stance) ?? "buyer",
+          status: optStr(fr.status) ?? "deviation",
+          section_heading: optStr(fr.section_heading),
+          original_excerpt: rawStr(fr.original_excerpt),
+          proposed_rewrite: rawStr(fr.proposed_rewrite),
+          negotiation_rationale: rawStr(fr.negotiation_rationale),
+          word_diff: asArr(
+            fr.word_diff,
+            (d) => {
+              const dr = asObj(d, "word diff token");
+              return { op: optStr(dr.op) ?? "equal", text: rawStr(dr.text) };
+            },
+            400,
+          ),
+        };
+      },
+      150,
+    ),
+    ooxml_inspection: {
+      insertion_count: asNum(insp.insertion_count, 0),
+      deletion_count: asNum(insp.deletion_count, 0),
+      comment_count: asNum(insp.comment_count, 0),
+    },
+    redlined_docx_base64: rawStr(row.redlined_docx_base64),
+  };
+}
+
+export type DocxImportToDraftResult = {
+  draft_id: string;
+  version_id: string;
+  matter_id: string;
+  title: string;
+  paragraph_count: number;
+  heading_count: number;
+  table_count: number;
+  defined_terms: string[];
+  markdown_body: string;
+};
+
+export function decodeDocxImportToDraft(raw: unknown): DocxImportToDraftResult {
+  const row = asObj(raw, "docx import to draft");
+  return {
+    draft_id: reqStr(row.draft_id, "draft id"),
+    version_id: optStr(row.version_id) ?? "",
+    matter_id: reqStr(row.matter_id, "matter id"),
+    title: reqStr(row.title, "draft title"),
+    paragraph_count: asNum(row.paragraph_count, 0),
+    heading_count: asNum(row.heading_count, 0),
+    table_count: asNum(row.table_count, 0),
+    defined_terms: asStrArr(row.defined_terms, 100),
+    markdown_body: rawStr(row.markdown_body),
+  };
+}
+
 export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
   const get = (path: string, signal?: AbortSignal) =>
     request<unknown>(path, { signal });
@@ -1039,9 +1211,75 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
         name: string;
         practice_type?: string;
         description?: string | null;
+        linked_matter_id?: string | null;
       },
       signal?: AbortSignal,
-    ) => decodeVault(await request<unknown>("/api/vaults/", jsonInit("POST", payload, signal))),
+    ) =>
+      decodeVault(
+        await request<unknown>(
+          "/api/vaults/",
+          jsonInit(
+            "POST",
+            {
+              name: payload.name.trim(),
+              practice_type: payload.practice_type ?? "corporate_ma",
+              description: payload.description?.trim() || null,
+              linked_matter_id: payload.linked_matter_id?.trim() || null,
+            },
+            signal,
+          ),
+        ),
+      ),
+    uploadVaultFiles: async (
+      vaultId: string,
+      files: ReadonlyArray<{
+        name: string;
+        mimeType: string;
+        bytes: Uint8Array;
+      }>,
+      folderPath = "/",
+      signal?: AbortSignal,
+    ): Promise<VaultUploadResult> => {
+      if (!files.length) {
+        throw new ContractError("vault upload files required");
+      }
+      const snapshots = files.map((f) => {
+        if (!(f.bytes instanceof Uint8Array) || f.bytes.length < 1) {
+          throw new ContractError("vault upload bytes");
+        }
+        return {
+          name: multipartFilename(f.name),
+          type: f.mimeType || "application/octet-stream",
+          data: new Uint8Array(f.bytes),
+        };
+      });
+      const body = new FormData();
+      for (const item of snapshots) {
+        const part = {
+          name: item.name,
+          type: item.type,
+          bytes: async () => item.data,
+        };
+        body.append("files", part as unknown as Blob);
+      }
+      body.append("folder_path", folderPath.trim() || "/");
+      try {
+        return decodeVaultUploadResult(
+          await request<unknown>(
+            `/api/vaults/${encodeURIComponent(vaultId)}/upload`,
+            {
+              method: "POST",
+              body,
+              signal,
+            },
+          ),
+        );
+      } finally {
+        for (const item of snapshots) {
+          item.data.fill(0);
+        }
+      }
+    },
     vaultDetail: async (vaultId: string, signal?: AbortSignal) =>
       decodeVaultDetail(
         await get(`/api/vaults/${encodeURIComponent(vaultId)}`, signal),
@@ -1117,7 +1355,7 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
         ),
       ),
 
-    // Firm Knowledge, Clause Bank, Precedents & Market Standards
+    // Firm Knowledge, Clause Bank, Precedents, Market Standards & Word Redline
     listClauses: async (
       params?: { tier?: string; q?: string },
       signal?: AbortSignal,
@@ -1182,6 +1420,7 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
     instantiatePrecedent: async (
       precedentKey: string,
       payload: {
+        matter_id?: string | null;
         title?: string | null;
         party_a_name?: string | null;
         party_b_name?: string | null;
@@ -1192,7 +1431,17 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
       decodeInstantiatePrecedent(
         await request<unknown>(
           `/api/knowledge/precedents/${encodeURIComponent(precedentKey)}/instantiate`,
-          jsonInit("POST", payload, signal),
+          jsonInit(
+            "POST",
+            {
+              title: payload.title ?? null,
+              party_a_name: payload.party_a_name ?? null,
+              party_b_name: payload.party_b_name ?? null,
+              governing_city: payload.governing_city ?? "Mumbai",
+              matter_id: payload.matter_id?.trim() || null,
+            },
+            signal,
+          ),
         ),
       ),
     marketStandards: async (contractTypeKey?: string, signal?: AbortSignal) => {
@@ -1201,6 +1450,60 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
         await get(`/api/knowledge/market-standards${qs}`, signal),
       );
     },
+    playbookRedline: async (
+      payload: {
+        contract_text?: string | null;
+        docx_base64?: string | null;
+        filename?: string;
+        party_stance?: PlaybookPartyStance;
+        contract_type_key?: string;
+        playbook_id?: string | null;
+        author_name?: string;
+      },
+      signal?: AbortSignal,
+    ): Promise<PlaybookRedlineResult> =>
+      decodePlaybookRedline(
+        await request<unknown>(
+          "/api/knowledge/ooxml/playbook-redline",
+          jsonInit(
+            "POST",
+            {
+              contract_text: payload.contract_text ?? null,
+              docx_base64: payload.docx_base64 ?? null,
+              filename: payload.filename?.trim() || "contract.docx",
+              party_stance: payload.party_stance ?? "buyer",
+              contract_type_key: payload.contract_type_key ?? "spa",
+              playbook_id: payload.playbook_id?.trim() || null,
+              author_name: payload.author_name?.trim() || "CaseOps Legal AI",
+            },
+            signal,
+          ),
+        ),
+      ),
+    importDocxToDraft: async (
+      payload: {
+        docx_base64: string;
+        filename?: string;
+        title?: string | null;
+        matter_id?: string | null;
+      },
+      signal?: AbortSignal,
+    ): Promise<DocxImportToDraftResult> =>
+      decodeDocxImportToDraft(
+        await request<unknown>(
+          "/api/knowledge/ooxml/import-to-draft",
+          jsonInit(
+            "POST",
+            {
+              docx_base64: payload.docx_base64,
+              filename: payload.filename?.trim() || "imported-agreement.docx",
+              title: payload.title?.trim() || null,
+              matter_id: payload.matter_id?.trim() || null,
+            },
+            signal,
+          ),
+        ),
+      ),
 
     // Point-in-Time Statutes & Regulatory Circulars
     statutePointInTime: async (

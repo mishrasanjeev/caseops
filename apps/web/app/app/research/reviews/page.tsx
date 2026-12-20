@@ -53,6 +53,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchAuthorityResearchReports,
   fetchIpCoreRecords,
+  fetchMatterWorkspace,
   type AuthorityResearchReport,
 } from "@/lib/api/endpoints";
 import {
@@ -66,6 +67,7 @@ import {
   type IntelligentReviewAuthority,
   type IntelligentReviewFactInput,
 } from "@/lib/api/intelligent-reviews";
+import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { can, type Capability, useResolvedCapabilities, useRole } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { authorityViewerHref } from "@/lib/safe-href";
@@ -127,6 +129,15 @@ export default function IntelligentReviewsPage() {
     queryFn: () => fetchIpCoreRecords(targetId),
     enabled: targetKind === "ip_docket" && Boolean(targetId),
   });
+  const matterDocumentsQuery = useQuery({
+    queryKey: ["matters", targetId, "workspace", "intelligent-review-docs"],
+    queryFn: async () =>
+      (await fetchMatterWorkspace(targetId)) as {
+        attachments?: WorkspaceAttachment[];
+      } | null,
+    enabled: targetKind === "matter" && Boolean(targetId),
+  });
+  const matterAttachments = matterDocumentsQuery.data?.attachments ?? [];
 
   const reports = reportsQuery.data?.reports ?? [];
   const selectedReport = reports.find((report) => report.id === reportId) ?? null;
@@ -389,6 +400,57 @@ export default function IntelligentReviewsPage() {
               </section>
 
               <Field label="Document references" htmlFor="review-document-refs" hint="One existing document name or reference per line.">
+                {targetKind === "matter" && Boolean(targetId) ? (
+                  <div className="mb-2 flex flex-col gap-1">
+                    <Label
+                      htmlFor="review-pick-matter-doc"
+                      className="text-xs text-[var(--color-mute)]"
+                    >
+                      Pick Matter document
+                    </Label>
+                    <select
+                      id="review-pick-matter-doc"
+                      data-testid="review-pick-matter-doc"
+                      className="h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs text-[var(--color-ink)] disabled:opacity-60"
+                      value=""
+                      disabled={
+                        matterDocumentsQuery.isPending || matterAttachments.length === 0
+                      }
+                      onChange={(event) => {
+                        const attId = event.target.value;
+                        if (!attId) return;
+                        const att = matterAttachments.find((item) => item.id === attId);
+                        if (!att) return;
+                        const filename = att.original_filename || att.filename || att.id;
+                        const refEntry = `${filename} (attachment:${att.id})`;
+                        setDocumentRefs((current) => {
+                          const existingLines = current
+                            .split("\n")
+                            .map((line) => line.trim())
+                            .filter(Boolean);
+                          if (existingLines.includes(refEntry)) return current;
+                          return [...existingLines, refEntry].join("\n");
+                        });
+                      }}
+                    >
+                      <option value="">
+                        {matterDocumentsQuery.isPending
+                          ? "Loading Matter documents…"
+                          : matterAttachments.length === 0
+                            ? "No documents attached to this Matter"
+                            : "Select a Matter document to insert…"}
+                      </option>
+                      {matterAttachments.map((att) => {
+                        const filename = att.original_filename || att.filename || att.id;
+                        return (
+                          <option key={att.id} value={att.id}>
+                            {filename}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                ) : null}
                 <Textarea
                   id="review-document-refs"
                   value={documentRefs}

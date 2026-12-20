@@ -595,3 +595,191 @@ test("createLegalIntelVaultsRepository covers all 23 endpoints across vaults, kn
   assert.equal(calls.length, 24);
 });
 
+test("encodeBytesBase64, uploadVaultFiles Expo 58 multipart, linked_matter_id, instantiatePrecedent matter_id, playbookRedline, and importDocxToDraft work cleanly", async () => {
+  const {
+    createLegalIntelVaultsRepository,
+    decodeDocxImportToDraft,
+    decodePlaybookRedline,
+    encodeBytesBase64,
+  } = await import("./legal-intel-vaults.ts");
+
+  for (const sample of [
+    new Uint8Array([]),
+    new Uint8Array([65]),
+    new Uint8Array([65, 66]),
+    new Uint8Array([65, 66, 67]),
+    new Uint8Array([0, 255, 128, 64, 32, 16, 8, 4, 2, 1]),
+  ]) {
+    assert.equal(encodeBytesBase64(sample), Buffer.from(sample).toString("base64"));
+  }
+
+  assert.throws(() => decodePlaybookRedline(null), ContractError);
+  assert.throws(() => decodeDocxImportToDraft({}), ContractError);
+
+  const seenBodies: Record<string, unknown> = {};
+  const repo = createLegalIntelVaultsRepository(async <T>(
+    path: string,
+    init?: RequestInit,
+  ): Promise<T> => {
+    if (path === "/api/vaults/" && init?.method === "POST") {
+      const parsed = JSON.parse(String(init.body));
+      seenBodies.createVault = parsed;
+      return {
+        id: "v-99",
+        name: parsed.name,
+        vault_code: "VLT-99",
+        practice_type: parsed.practice_type,
+        status: "active",
+        document_count: 0,
+        linked_matter_id: parsed.linked_matter_id,
+      } as T;
+    }
+    if (path === "/api/vaults/v-99/upload" && init?.method === "POST") {
+      const fd = init.body as unknown as { get: (k: string) => any };
+      seenBodies.uploadForm = fd;
+      assert.equal(fd.get("folder_path"), "/agreements");
+      const filePart = fd.get("files");
+      assert.ok(filePart && typeof filePart === "object");
+      assert.equal("uri" in filePart, false);
+      assert.equal(filePart.name, "SPA_Final.pdf");
+      assert.equal(filePart.type, "application/pdf");
+      const buf = await filePart.bytes();
+      assert.ok(buf instanceof Uint8Array && buf.length > 0);
+      assert.equal(new TextDecoder().decode(buf), "%PDF-1.4");
+      return {
+        vault_id: "v-99",
+        uploaded: [{ id: "vd-99", filename: "SPA_Final.pdf", byte_size: 12 }],
+        deduplicated_skipped: [{ filename: "Old.pdf", reason: "duplicate_sha256" }],
+        rejected: [{ filename: "bad.exe", reason: "unsupported_extension" }],
+        total_vault_documents: 1,
+      } as T;
+    }
+    if (path === "/api/knowledge/precedents/spa-in/instantiate" && init?.method === "POST") {
+      const parsed = JSON.parse(String(init.body));
+      seenBodies.instantiate = parsed;
+      return {
+        draft_id: "dr-55",
+        version_id: "ver-1",
+        matter_id: parsed.matter_id,
+        title: parsed.title ?? "SPA",
+        precedent_key: "spa-in",
+        section_count: 10,
+      } as T;
+    }
+    if (path === "/api/knowledge/ooxml/playbook-redline" && init?.method === "POST") {
+      seenBodies.redline = JSON.parse(String(init.body));
+      return {
+        filename: "SPA.docx",
+        party_stance: "buyer",
+        contract_type_key: "spa",
+        overall_risk_score: 58,
+        compliant_count: 3,
+        deviation_count: 1,
+        missing_protection_count: 1,
+        findings: [
+          {
+            finding_id: "f-1",
+            rule_name: "Indemnity Cap",
+            clause_category: "indemnification",
+            severity: "high",
+            party_stance: "buyer",
+            status: "deviation",
+            section_heading: "10.2",
+            original_excerpt: "5% cap",
+            proposed_rewrite: "25% cap",
+            negotiation_rationale: "Market median",
+            word_diff: [{ op: "insert", text: "25%" }],
+          },
+        ],
+        ooxml_inspection: { insertion_count: 1, deletion_count: 1, comment_count: 1 },
+        redlined_docx_base64: "UEsDBBQ=",
+      } as T;
+    }
+    if (path === "/api/knowledge/ooxml/import-to-draft" && init?.method === "POST") {
+      const parsed = JSON.parse(String(init.body));
+      seenBodies.importDocx = parsed;
+      return {
+        draft_id: "dr-88",
+        version_id: "ver-2",
+        matter_id: parsed.matter_id ?? "m-auto",
+        title: parsed.title ?? "Imported SPA",
+        paragraph_count: 12,
+        heading_count: 4,
+        table_count: 1,
+        defined_terms: ["Closing"],
+        markdown_body: "# SPA",
+      } as T;
+    }
+    throw new Error(`Unexpected path: ${path}`);
+  });
+
+  const createdVault = await repo.createVault({
+    name: "Series C Room",
+    practice_type: "corporate_ma",
+    linked_matter_id: "mat-123",
+  });
+  assert.equal(createdVault.linked_matter_id, "mat-123");
+
+  await assert.rejects(() => repo.uploadVaultFiles("v-99", []), ContractError);
+  await assert.rejects(
+    () => repo.uploadVaultFiles("v-99", [{ name: "empty.pdf", mimeType: "application/pdf", bytes: new Uint8Array(0) }]),
+    ContractError,
+  );
+  const originalFormData = globalThis.FormData;
+  class ExpoFormFixture {
+    parts: [string, unknown][] = [];
+    append(name: string, value: unknown) {
+      this.parts.push([name, value]);
+    }
+    get(name: string) {
+      return this.parts.find(([k]) => k === name)?.[1] ?? null;
+    }
+    entries() {
+      return this.parts.values();
+    }
+  }
+  globalThis.FormData = ExpoFormFixture as unknown as typeof FormData;
+  try {
+    const uploadRes = await repo.uploadVaultFiles(
+      "v-99",
+      [{ name: "SPA Final.pdf", mimeType: "application/pdf", bytes: new TextEncoder().encode("%PDF-1.4") }],
+      "/agreements",
+    );
+    assert.equal(uploadRes.uploaded.length, 1);
+    assert.equal(uploadRes.deduplicated_skipped[0].filename, "Old.pdf");
+    assert.equal(uploadRes.rejected[0].filename, "bad.exe");
+    const sentPart = (seenBodies.uploadForm as ExpoFormFixture).get("files") as {
+      bytes: () => Promise<Uint8Array>;
+    };
+    const zeroed = await sentPart.bytes();
+    assert.equal(zeroed.every((b) => b === 0), true);
+  } finally {
+    globalThis.FormData = originalFormData;
+  }
+
+  const inst = await repo.instantiatePrecedent("spa-in", {
+    matter_id: "mat-123",
+    title: "Series C SPA",
+  });
+  assert.equal(inst.matter_id, "mat-123");
+
+  const redline = await repo.playbookRedline({
+    docx_base64: "UEsDBBQ=",
+    filename: "SPA.docx",
+    party_stance: "buyer",
+    contract_type_key: "spa",
+  });
+  assert.equal(redline.deviation_count, 1);
+  assert.equal(redline.ooxml_inspection.insertion_count, 1);
+
+  const imported = await repo.importDocxToDraft({
+    docx_base64: redline.redlined_docx_base64,
+    filename: "SPA.docx",
+    title: "Series C Redlined Draft",
+    matter_id: "mat-123",
+  });
+  assert.equal(imported.draft_id, "dr-88");
+  assert.equal(imported.matter_id, "mat-123");
+});
+
+

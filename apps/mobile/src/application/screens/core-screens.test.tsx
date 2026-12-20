@@ -366,3 +366,176 @@ test("CalendarScreen, NoteEditor, QuickWorkEditor, DraftScreen, FilesScreen, Rea
   assert.match(acctTree.textContent(), /Asha Sharma|Chambers of A\. Sharma/);
   acctTree.unmount();
 });
+
+test("CreateMatterModal progressive <=5 core fields + Client/Court pickers, CalendarScreen Type date toggle, and QuickWorkEditor timezone chips & automatedTest mode", async () => {
+  rnMockControls.reset();
+  const api = createMockMobileApi();
+  const matter = decodeMatter(api.matter);
+  const guard = { current: null as any };
+
+  // 1. CreateMatterModal: <= 5 core fields initially (only 3 TextInputs: title, code, practiceArea; secondary fields hidden)
+  let createdCount = 0;
+  const cm = renderTree(
+    wrap(
+      <CreateMatterModal
+        visible
+        parity={api.parity}
+        onClose={() => {}}
+        onCreated={() => { createdCount++; }}
+      />,
+    ),
+  );
+  await cm.flush(5);
+  assert.equal(cm.findAllByType("TextInput").length, 3);
+  assert.equal(cm.queryByTestId("create-matter-court-trigger"), null);
+
+  // Pick existing client via RecordPickerSheet, then test clear + custom client name
+  await cm.press("create-matter-client-trigger");
+  await cm.flush(6);
+  assert.ok(cm.queryByTestId("create-matter-client-picker-option-cl-1"));
+  await cm.press("create-matter-client-picker-option-cl-1");
+  await cm.flush(4);
+  assert.match(cm.textContent(), /Acme Infra Ltd\./);
+  await cm.press("create-matter-client-clear");
+  await cm.flush(3);
+
+  await cm.press("create-matter-client-trigger");
+  await cm.flush(5);
+  await cm.press("create-matter-client-picker-custom-toggle");
+  await cm.changeText("create-matter-client-picker-custom-input", "Zenith Energy LLP");
+  await cm.press("create-matter-client-picker-custom-apply");
+  await cm.flush(4);
+  assert.match(cm.textContent(), /Zenith Energy LLP/);
+
+  // Reveal secondary details & pick Court / Forum from catalog + custom court fallback
+  await cm.press("create-matter-more-toggle");
+  await cm.flush(4);
+  assert.ok(cm.queryByTestId("create-matter-court-trigger"));
+  await cm.press("create-matter-court-trigger");
+  await cm.flush(6);
+  assert.ok(cm.queryByTestId("create-matter-court-picker-option-court-1"));
+  await cm.press("create-matter-court-picker-option-court-1");
+  await cm.flush(4);
+  assert.match(cm.textContent(), /Delhi High Court/);
+
+  // Fill required core fields and submit
+  const cmInputs = cm.findAllByType("TextInput");
+  await cm.changeText(cmInputs[0], "Zenith Energy v. Grid Corp");
+  await cm.changeText(cmInputs[1], "ARB-2026-108");
+  const createBtn = cm.findPressableByLabel(/Create matter/i);
+  assert.ok(createBtn);
+  await cm.press(createBtn);
+  await cm.flush(6);
+  assert.equal(createdCount, 1);
+  cm.unmount();
+
+  // 2. CalendarScreen: raw YYYY-MM-DD input collapsed by default, opened by "Type date", and auto-open when automatedTest=true
+  rnMockControls.constantsConfig.extra.automatedTest = false;
+  const cal = renderTree(
+    wrap(
+      <CalendarScreen
+        repository={api.repository}
+        parity={api.parity}
+        active
+        openMatter={() => {}}
+        openSource={() => {}}
+      />,
+    ),
+  );
+  await cal.flush(6);
+  assert.equal(cal.queryByTestId("calendar-date-input"), null);
+  assert.equal(cal.queryByTestId("calendar-go-date"), null);
+  await cal.press("calendar-type-date-toggle");
+  await cal.flush(3);
+  assert.ok(cal.queryByTestId("calendar-date-input"));
+  assert.ok(cal.queryByTestId("calendar-go-date"));
+  await cal.changeText("calendar-date-input", "2026-12-24");
+  await cal.press("calendar-go-date");
+  await cal.flush(5);
+  cal.unmount();
+
+  rnMockControls.constantsConfig.extra.automatedTest = true;
+  const calAuto = renderTree(
+    wrap(
+      <CalendarScreen
+        repository={api.repository}
+        parity={api.parity}
+        active
+        openMatter={() => {}}
+        openSource={() => {}}
+      />,
+    ),
+  );
+  await calAuto.flush(5);
+  assert.ok(calAuto.queryByTestId("calendar-date-input"));
+  assert.ok(calAuto.queryByTestId("calendar-go-date"));
+  calAuto.unmount();
+
+  // 3. QuickWorkEditor: Type date toggle, Asia/Kolkata default chip, Custom timezone chip, and automatedTest=true compatibility
+  rnMockControls.constantsConfig.extra.automatedTest = false;
+  const qwTask = renderTree(
+    wrap(
+      <QuickWorkEditor
+        repository={api.repository}
+        matter={matter}
+        target={{ kind: "task" }}
+        capabilities={[...FULL_CAPABILITIES]}
+        guard={guard}
+        onClose={() => {}}
+      />,
+    ),
+  );
+  await qwTask.flush(6);
+  assert.equal(qwTask.queryByTestId("quick-due_on"), null);
+  await qwTask.press("quick-due-type-date-toggle");
+  await qwTask.flush(3);
+  assert.ok(qwTask.queryByTestId("quick-due_on"));
+  qwTask.unmount();
+
+  const qwHearing = renderTree(
+    wrap(
+      <QuickWorkEditor
+        repository={api.repository}
+        matter={matter}
+        target={{ kind: "hearing" }}
+        capabilities={[...FULL_CAPABILITIES]}
+        guard={guard}
+        onClose={() => {}}
+      />,
+    ),
+  );
+  await qwHearing.flush(6);
+  assert.equal(qwHearing.queryByTestId("quick-hearing_on"), null);
+  assert.equal(qwHearing.queryByTestId("quick-timezone"), null);
+  assert.match(qwHearing.textContent(), /Asia\/Kolkata \(IST\)/);
+  const utcChip = qwHearing.findPressableByLabel(/^UTC$/i);
+  if (utcChip) await qwHearing.press(utcChip);
+  await qwHearing.press("quick-timezone-custom-chip");
+  await qwHearing.flush(3);
+  assert.ok(qwHearing.queryByTestId("quick-timezone"));
+  await qwHearing.changeText("quick-timezone", "Australia/Sydney");
+  await qwHearing.press("quick-hearing-type-date-toggle");
+  await qwHearing.flush(3);
+  assert.ok(qwHearing.queryByTestId("quick-hearing_on"));
+  qwHearing.unmount();
+
+  rnMockControls.constantsConfig.extra.automatedTest = true;
+  const qwAuto = renderTree(
+    wrap(
+      <QuickWorkEditor
+        repository={api.repository}
+        matter={matter}
+        target={{ kind: "hearing" }}
+        capabilities={[...FULL_CAPABILITIES]}
+        guard={guard}
+        onClose={() => {}}
+      />,
+    ),
+  );
+  await qwAuto.flush(6);
+  assert.ok(qwAuto.queryByTestId("quick-hearing_on"));
+  assert.ok(qwAuto.queryByTestId("quick-timezone"));
+  qwAuto.unmount();
+  rnMockControls.reset();
+});
+

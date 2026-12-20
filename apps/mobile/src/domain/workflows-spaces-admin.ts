@@ -1,4 +1,5 @@
 import { ContractError } from "./contracts.ts";
+import { multipartFilename } from "../files/api.ts";
 import type { AuthorizedRequest } from "./repository.ts";
 
 function jsonInit(
@@ -263,29 +264,29 @@ export function decodeAgentWorkflowCatalog(v: unknown): AgentWorkflowCatalog {
   };
 }
 
+export function decodeAgentWorkflowTemplate(
+  item: unknown,
+): AgentWorkflowTemplateRecord {
+  const t = asObj(item, "AgentWorkflowTemplateRecord");
+  return {
+    id: reqStr(t.id, "template id"),
+    slug: rawStr(t.slug),
+    name: reqStr(t.name, "template name"),
+    category: rawStr(t.category, "litigation"),
+    description: rawStr(t.description),
+    steps: asArr(t.steps, decodeStepSpec, 50),
+    topological_order: asStrArr(t.topological_order, 50),
+    is_system_seeded: asBool(t.is_system_seeded),
+    is_active: asBool(t.is_active, true),
+    updated_at: rawStr(t.updated_at),
+  };
+}
+
 export function decodeAgentWorkflowTemplates(
   v: unknown,
 ): AgentWorkflowTemplateRecord[] {
   const o = asObj(v, "AgentWorkflowTemplateList");
-  return asArr(
-    o.templates,
-    (item) => {
-      const t = asObj(item, "AgentWorkflowTemplateRecord");
-      return {
-        id: reqStr(t.id, "template id"),
-        slug: rawStr(t.slug),
-        name: reqStr(t.name, "template name"),
-        category: rawStr(t.category, "litigation"),
-        description: rawStr(t.description),
-        steps: asArr(t.steps, decodeStepSpec, 50),
-        topological_order: asStrArr(t.topological_order, 50),
-        is_system_seeded: asBool(t.is_system_seeded),
-        is_active: asBool(t.is_active, true),
-        updated_at: rawStr(t.updated_at),
-      };
-    },
-    200,
-  );
+  return asArr(o.templates, decodeAgentWorkflowTemplate, 200);
 }
 
 export function decodeAgentWorkflowRun(v: unknown): AgentWorkflowRunRecord {
@@ -453,6 +454,7 @@ export type SharedSpaceItem = {
   title: string;
   content_text: string;
   clause_ref: string | null;
+  vault_review_table_id: string | null;
   shared_by_name: string;
   shared_by_side: string;
   turnaround_due_on: string | null;
@@ -469,7 +471,9 @@ export type SharedClientSpace = {
   matter_id: string | null;
   matter_code: string | null;
   matter_title: string | null;
+  client_id: string | null;
   client_name: string | null;
+  vault_id: string | null;
   vault_name: string | null;
   status: string;
   allow_client_uploads: boolean;
@@ -570,6 +574,7 @@ function decodeSharedSpaceItem(v: unknown): SharedSpaceItem {
     title: reqStr(o.title, "item title"),
     content_text: rawStr(o.content_text),
     clause_ref: optStr(o.clause_ref),
+    vault_review_table_id: optStr(o.vault_review_table_id),
     shared_by_name: rawStr(o.shared_by_name, "Firm"),
     shared_by_side: rawStr(o.shared_by_side, "firm"),
     turnaround_due_on: optStr(o.turnaround_due_on),
@@ -589,7 +594,9 @@ export function decodeSharedClientSpace(v: unknown): SharedClientSpace {
     matter_id: optStr(o.matter_id),
     matter_code: optStr(o.matter_code),
     matter_title: optStr(o.matter_title),
+    client_id: optStr(o.client_id),
     client_name: optStr(o.client_name),
+    vault_id: optStr(o.vault_id),
     vault_name: optStr(o.vault_name),
     status: rawStr(o.status, "active"),
     allow_client_uploads: asBool(o.allow_client_uploads, true),
@@ -1452,6 +1459,29 @@ export function decodeTenantAiPolicy(v: unknown): TenantAiPolicyRecord {
 // Repository factory
 // ---------------------------------------------------------------------------
 
+export type BriefFileExtraction = {
+  filename: string;
+  file_extension: string;
+  byte_size: number;
+  char_count: number;
+  truncated: boolean;
+  virus_scan_status: string;
+  extracted_text: string;
+};
+
+export function decodeBriefFileExtraction(v: unknown): BriefFileExtraction {
+  const o = asObj(v, "BriefFileExtraction");
+  return {
+    filename: reqStr(o.filename, "brief filename"),
+    file_extension: rawStr(o.file_extension, "txt"),
+    byte_size: asNum(o.byte_size, 0),
+    char_count: asNum(o.char_count, 0),
+    truncated: asBool(o.truncated, false),
+    virus_scan_status: rawStr(o.virus_scan_status, "clean"),
+    extracted_text: rawStr(o.extracted_text),
+  };
+}
+
 export function createWorkflowsSpacesAdminRepository(
   request: AuthorizedRequest,
 ) {
@@ -1467,6 +1497,44 @@ export function createWorkflowsSpacesAdminRepository(
     workflowTemplates: async (signal?: AbortSignal) =>
       decodeAgentWorkflowTemplates(
         await request("/api/agentic-workflows/templates", { signal }),
+      ),
+    createWorkflowTemplate: async (
+      input: {
+        name: string;
+        slug?: string;
+        category: string;
+        description: string;
+        steps: ReadonlyArray<{
+          step_id: string;
+          node_type: string;
+          title: string;
+          description: string;
+          depends_on: ReadonlyArray<string>;
+        }>;
+      },
+      signal?: AbortSignal,
+    ) =>
+      decodeAgentWorkflowTemplate(
+        await request(
+          "/api/agentic-workflows/templates",
+          jsonInit(
+            "POST",
+            {
+              name: input.name.trim(),
+              slug: input.slug?.trim() || null,
+              category: input.category,
+              description: input.description.trim(),
+              steps: input.steps.map((s) => ({
+                step_id: s.step_id.trim(),
+                node_type: s.node_type,
+                title: s.title.trim(),
+                description: s.description.trim(),
+                depends_on: [...s.depends_on],
+              })),
+            },
+            signal,
+          ),
+        ),
       ),
     workflowRuns: async (matterId?: string, signal?: AbortSignal) =>
       decodeAgentWorkflowRuns(
@@ -1537,6 +1605,7 @@ export function createWorkflowsSpacesAdminRepository(
         recording_kind: RecordingKind;
         language_code: IndicLanguageCode;
         transcript_or_caption_text: string;
+        media_filename?: string | null;
         pleading_reference_text?: string;
         matter_id?: string;
       },
@@ -1553,6 +1622,7 @@ export function createWorkflowsSpacesAdminRepository(
               language_code: input.language_code,
               transcript_or_caption_text:
                 input.transcript_or_caption_text.trim(),
+              media_filename: input.media_filename?.trim() || null,
               pleading_reference_text:
                 input.pleading_reference_text?.trim() || null,
               matter_id: input.matter_id?.trim() || null,
@@ -1595,9 +1665,18 @@ export function createWorkflowsSpacesAdminRepository(
       input: {
         name: string;
         description?: string;
+        matter_id?: string | null;
+        vault_id?: string | null;
+        client_id?: string | null;
         allow_client_uploads?: boolean;
         allow_shared_ai_qa?: boolean;
         require_portal_mfa?: boolean;
+        participants?: ReadonlyArray<{
+          email: string;
+          full_name: string;
+          organization?: string | null;
+          side: "firm" | "client" | "outside_counsel";
+        }>;
       },
       signal?: AbortSignal,
     ) =>
@@ -1609,9 +1688,18 @@ export function createWorkflowsSpacesAdminRepository(
             {
               name: input.name.trim(),
               description: input.description?.trim() || null,
+              matter_id: input.matter_id?.trim() || null,
+              vault_id: input.vault_id?.trim() || null,
+              client_id: input.client_id?.trim() || null,
               allow_client_uploads: input.allow_client_uploads ?? true,
               allow_shared_ai_qa: input.allow_shared_ai_qa ?? true,
               require_portal_mfa: input.require_portal_mfa ?? false,
+              participants: (input.participants ?? []).map((p) => ({
+                email: p.email.trim(),
+                full_name: p.full_name.trim(),
+                organization: p.organization?.trim() || null,
+                side: p.side,
+              })),
             },
             signal,
           ),
@@ -1624,7 +1712,8 @@ export function createWorkflowsSpacesAdminRepository(
         title: string;
         content_text: string;
         clause_ref?: string;
-        turnaround_due_on?: string;
+        vault_review_table_id?: string | null;
+        turnaround_due_on?: string | null;
       },
       signal?: AbortSignal,
     ) =>
@@ -1638,6 +1727,7 @@ export function createWorkflowsSpacesAdminRepository(
               title: input.title.trim(),
               content_text: input.content_text.trim(),
               clause_ref: input.clause_ref?.trim() || null,
+              vault_review_table_id: input.vault_review_table_id?.trim() || null,
               turnaround_due_on: input.turnaround_due_on?.trim() || null,
               shared_by_side: "firm",
               status: "awaiting_client_review",
@@ -1697,6 +1787,8 @@ export function createWorkflowsSpacesAdminRepository(
         title?: string;
         brief_text: string;
         court_name?: string;
+        matter_id?: string | null;
+        forum_level?: string | null;
       },
       signal?: AbortSignal,
     ) =>
@@ -1709,11 +1801,40 @@ export function createWorkflowsSpacesAdminRepository(
               title: input.title?.trim() || null,
               brief_text: input.brief_text.trim(),
               court_name: input.court_name?.trim() || null,
+              matter_id: input.matter_id?.trim() || null,
+              forum_level: input.forum_level?.trim() || null,
             },
             signal,
           ),
         ),
       ),
+    extractBriefFile: async (
+      file: { name: string; mimeType: string; bytes: Uint8Array },
+      signal?: AbortSignal,
+    ): Promise<BriefFileExtraction> => {
+      if (!(file.bytes instanceof Uint8Array) || file.bytes.length < 1) {
+        throw new ContractError("brief upload bytes");
+      }
+      const snapshot = new Uint8Array(file.bytes);
+      const body = new FormData();
+      const part = {
+        name: multipartFilename(file.name),
+        type: file.mimeType || "application/octet-stream",
+        bytes: async () => snapshot,
+      };
+      body.append("file", part as unknown as Blob);
+      try {
+        return decodeBriefFileExtraction(
+          await request("/api/research/brief-analysis/extract-file", {
+            method: "POST",
+            body,
+            signal,
+          }),
+        );
+      } finally {
+        snapshot.fill(0);
+      }
+    },
     productGuideCatalog: async (signal?: AbortSignal) =>
       decodeProductGuideCatalog(
         await request("/api/product-guide/catalog", { signal }),
