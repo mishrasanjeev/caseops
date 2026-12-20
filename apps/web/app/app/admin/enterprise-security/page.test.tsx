@@ -475,7 +475,7 @@ describe("EnterpriseSecurityConsolePage", () => {
       expect(wallSelect).toBeEnabled();
     });
     expect(wallSelect).toHaveTextContent(
-      "MAT-CONF-09 · Managing Partner (owner) — Conflict screen",
+      "MAT-CONF-09 · Managing Partner (Owner) — Conflict screen",
     );
 
     // Search filter queries server directory with q

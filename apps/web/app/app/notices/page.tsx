@@ -1924,7 +1924,7 @@ export default function NoticesPage() {
                 getRowId={(n) => n.id}
                 pinLastColumn
                 searchInputId="notice-search"
-                searchAriaLabel="Search notices"
+                searchAriaLabel="Search"
                 filterPlaceholder="Subject, authority, owner, matter…"
                 rowTestId={(n) => `notice-row-${n.id}`}
                 rowAriaCurrent={(n) => (focusedNoticeId === n.id ? "true" : undefined)}

@@ -872,7 +872,7 @@ export default function EnterpriseSecurityConsolePage() {
                         ) : null}
                         {directoryWalls.map((w) => (
                           <option key={w.id} value={w.id}>
-                            {`${w.matter_code} · ${w.excluded_full_name} (${w.excluded_role}) — ${w.reason ?? "Ethical screen"}`}
+                            {`${w.matter_code} · ${w.excluded_full_name} (${enumLabel(w.excluded_role)}) — ${w.reason ?? "Ethical screen"}`}
                           </option>
                         ))}
                       </select>

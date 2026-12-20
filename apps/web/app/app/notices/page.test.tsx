@@ -585,14 +585,14 @@ describe("centralized notice management", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     for (const element of [...behind, picker]) expect(element).toHaveClass("max-lg:hidden");
     // Search is never behind the button.
-    expect(screen.getByLabelText("Search notices").closest(".max-lg\\:hidden")).toBeNull();
+    expect(screen.getByLabelText("Search").closest(".max-lg\\:hidden")).toBeNull();
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     for (const element of [...behind, picker]) expect(element).not.toHaveClass("max-lg:hidden");
 
     // The count is the filters in force other than the search words.
-    fireEvent.change(screen.getByLabelText("Search notices"), { target: { value: "Alpha" } });
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Alpha" } });
     expect(toggle).toHaveAccessibleName("Filters");
     fireEvent.change(screen.getByLabelText("Filter by status"), { target: { value: "Closed" } });
     fireEvent.change(screen.getByLabelText("Due from"), { target: { value: "2026-08-01" } });
@@ -642,7 +642,7 @@ describe("centralized notice management", () => {
     expect(screen.getByText("Beta summons")).toBeInTheDocument();
     expect(screen.queryByText("Outbound response")).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Search notices"), { target: { value: "Alpha" } });
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Alpha" } });
     await waitFor(() => {
       expect(screen.getByText("Alpha demand")).toBeInTheDocument();
       expect(screen.queryByText("Beta summons")).not.toBeInTheDocument();
@@ -1118,7 +1118,7 @@ describe("centralized notice management", () => {
     render(withClient(<NoticesPage />));
 
     await screen.findByText("Unfiltered first-page row");
-    fireEvent.change(screen.getByLabelText("Search notices"), {
+    fireEvent.change(screen.getByLabelText("Search"), {
       target: { value: "deep server" },
     });
     await screen.findByText("Unfiltered first-page row");
@@ -1243,7 +1243,7 @@ describe("centralized notice management", () => {
     // Changing a server filter creates a new query key: the old first and
     // second cursor pages must disappear, and the replacement starts at a
     // null cursor rather than continuing the stale chain.
-    fireEvent.change(screen.getByLabelText("Search notices"), {
+    fireEvent.change(screen.getByLabelText("Search"), {
       target: { value: "server-only match" },
     });
     expect(await screen.findByText("Server-only match")).toBeInTheDocument();
@@ -1466,7 +1466,7 @@ describe("centralized notice management", () => {
       render(<StrictMode>{withClient(<NoticesPage />)}</StrictMode>);
 
       await waitFor(() => expect(screen.getByTestId("notices-sent-tab")).toHaveAttribute("aria-selected", "true"));
-      expect(screen.getByLabelText("Search notices")).toHaveValue("Outbound response");
+      expect(screen.getByLabelText("Search")).toHaveValue("Outbound response");
       const mark = await screen.findByTestId("notice-opened-from-search");
       const rows = screen.getAllByTestId(/^notice-row-/);
       expect(rows.map((row) => row.getAttribute("data-testid"))).toEqual([`notice-row-${PICKED}`, `notice-row-${TWIN}`]);
@@ -1481,7 +1481,7 @@ describe("centralized notice management", () => {
       expect(window.location.pathname + window.location.search).toBe("/app/notices");
 
       // Searching for something else is the person's own search: the mark goes.
-      fireEvent.change(screen.getByLabelText("Search notices"), { target: { value: "Unrelated" } });
+      fireEvent.change(screen.getByLabelText("Search"), { target: { value: "Unrelated" } });
       expect(await screen.findByText("Unrelated dispatch")).toBeInTheDocument();
       expect(screen.queryByTestId("notice-opened-from-search")).toBeNull();
       expect(screen.queryByTestId(`notice-row-${PICKED}`)).toBeNull();
@@ -1503,7 +1503,7 @@ describe("centralized notice management", () => {
 
       const row = await screen.findByTestId(`notice-row-${PICKED}`);
       expect(within(row).getByTestId("notice-opened-from-search")).toHaveTextContent("Opened from search");
-      expect(screen.getByLabelText("Search notices")).toHaveValue("Notice of \uFB01nal hearing");
+      expect(screen.getByLabelText("Search")).toHaveValue("Notice of \uFB01nal hearing");
       expect(screen.queryByText("No notices match these filters")).not.toBeInTheDocument();
     } finally {
       window.history.pushState({}, "", "/");
@@ -1522,7 +1522,7 @@ describe("centralized notice management", () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Notice not found."));
       expect(getNoticeMock).toHaveBeenCalledExactlyOnceWith(gone);
       expect(await screen.findByText("Alpha demand")).toBeInTheDocument();
-      expect(screen.getByLabelText("Search notices")).toHaveValue("");
+      expect(screen.getByLabelText("Search")).toHaveValue("");
       expect(screen.getByTestId("notices-received-tab")).toHaveAttribute("aria-selected", "true");
       expect(screen.queryByTestId("notice-opened-from-search")).toBeNull();
     } finally {
