@@ -429,7 +429,7 @@ function JudgmentText({ doc }: { doc: AuthorityDocumentView }) {
 
       <div
         data-testid="authority-sticky-reader-bar"
-        className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-line)] bg-white/95 px-3 py-2 shadow-sm backdrop-blur"
+        className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-2 shadow-sm"
       >
         {numbered ? (
           <select

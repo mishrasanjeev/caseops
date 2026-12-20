@@ -175,13 +175,13 @@ export default function LitigationAnalyticsPage() {
           onClick={() => setTribunalDrawerOpen(true)}
         >
           <Building2 className="mr-1.5 h-4 w-4" aria-hidden />
-          10-Tribunal Coverage & Order Parser
+          10-tribunal coverage &amp; order parser
         </Button>
       </div>
 
       <PageHeader
-        eyebrow="Empirical Bench, Counsel & Procedural Vehicle Intelligence"
-        title="Litigation Analytics & Citation Crosswalk"
+        eyebrow="Empirical Bench, Counsel & Procedural Intelligence"
+        title="Litigation analytics & citation crosswalk"
         description="Analyze motion grant rates with Wilson 95% confidence intervals, p25/p50/p75/p90 disposal duration quantiles, authoring vs. dissenting judge profiles with verbatim doctrinal quotes, entity-resolved counsel analytics, and 10-tribunal coverage."
       />
 
@@ -190,11 +190,11 @@ export default function LitigationAnalyticsPage() {
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <Link2 className="h-4 w-4" aria-hidden />
-            Parallel Citation Alias Crosswalk Resolver
+            Parallel citation alias crosswalk resolver
           </CardTitle>
           <CardDescription>
-            Resolve any Indian parallel reporter (`SCC`, `AIR`, `INSC`, `2024:DHC:1234`, `SCR`,
-            `SCALE`, `DLT`, `BomCR`, `ITR`, `CompCas`, `IBC`) or docket number to its canonical
+            Resolve any Indian parallel reporter (SCC, AIR, INSC, 2024:DHC:1234, SCR,
+            SCALE, DLT, BomCR, ITR, CompCas, IBC) or docket number to its canonical
             authority and complete parallel citation cluster.
           </CardDescription>
         </CardHeader>
@@ -230,7 +230,7 @@ export default function LitigationAnalyticsPage() {
           </form>
 
           {aliasMutation.isError ? (
-            <p className="text-xs text-rose-700" role="alert">
+            <p className="text-xs text-[var(--color-danger-700)]" role="alert">
               {apiErrorMessage(aliasMutation.error, "Could not resolve citation alias.")}
             </p>
           ) : null}
@@ -282,7 +282,7 @@ export default function LitigationAnalyticsPage() {
       {/* Global Forum Filter */}
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1 sm:max-w-sm">
-          <Label htmlFor="analytics-court-filter">Filter analytics by Court or Tribunal</Label>
+          <Label htmlFor="analytics-court-filter">Filter analytics by court or tribunal</Label>
           <Input
             id="analytics-court-filter"
             data-testid="analytics-court-filter"
@@ -310,15 +310,15 @@ export default function LitigationAnalyticsPage() {
         <TabsList aria-label="Litigation analytics views" className="flex-wrap">
           <TabsTrigger value="motions" data-testid="analytics-tab-motions">
             <BarChart3 className="mr-1.5 h-4 w-4" aria-hidden />
-            Motion Grant Rates & Duration Quantiles
+            Motion grant rates &amp; duration quantiles
           </TabsTrigger>
           <TabsTrigger value="judges" data-testid="analytics-tab-judges">
             <Gavel className="mr-1.5 h-4 w-4" aria-hidden />
-            Judge Context & Doctrinal Quotes
+            Judge context &amp; doctrinal quotes
           </TabsTrigger>
           <TabsTrigger value="counsel" data-testid="analytics-tab-counsel">
             <Briefcase className="mr-1.5 h-4 w-4" aria-hidden />
-            Counsel & Law Firm Analytics
+            Counsel &amp; law firm analytics
           </TabsTrigger>
         </TabsList>
 
@@ -329,7 +329,7 @@ export default function LitigationAnalyticsPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle className="text-base">
-                    Procedural Vehicle Outcomes, Wilson 95% CIs & Disposal Quantiles
+                    Procedural vehicle outcomes, Wilson 95% CIs &amp; disposal quantiles
                   </CardTitle>
                   <CardDescription>
                     Empirical grant, partial-grant, and dismissal rates alongside filing-to-disposal
@@ -347,7 +347,7 @@ export default function LitigationAnalyticsPage() {
                     onChange={(e) => setMotionFilter(e.target.value)}
                     className="flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
                   >
-                    <option value="">All 11 Procedural Vehicles</option>
+                    <option value="">All 11 procedural vehicles</option>
                     <option value="cpc_o7_r11">CPC Order VII Rule 11</option>
                     <option value="cpc_o39_r1_2">CPC Order XXXIX Rules 1 & 2</option>
                     <option value="arb_s9">Arbitration Act Section 9</option>
@@ -386,13 +386,13 @@ export default function LitigationAnalyticsPage() {
                   >
                     <thead>
                       <tr className="border-b border-[var(--color-rule)] text-xs font-semibold text-[var(--color-mute)]">
-                        <th className="py-2.5 pr-3">Procedural Vehicle</th>
+                        <th className="py-2.5 pr-3">Procedural vehicle</th>
                         <th className="px-2 py-2.5 text-right">Decided</th>
                         <th className="px-2 py-2.5 text-right">Grant %</th>
                         <th className="px-2 py-2.5 text-right">Partial %</th>
                         <th className="px-2 py-2.5 text-right">Dismiss %</th>
                         <th className="px-2 py-2.5 text-right">Wilson 95% CI</th>
-                        <th className="px-2 py-2.5 text-right">p25 / p50 / p75 / p90 (Days)</th>
+                        <th className="px-2 py-2.5 text-right">p25 / p50 / p75 / p90 (days)</th>
                         <th className="pl-2 py-2.5 text-right">Dataset</th>
                       </tr>
                     </thead>
@@ -409,13 +409,13 @@ export default function LitigationAnalyticsPage() {
                           <td className="px-2 py-3 text-right font-mono text-xs">
                             {row.total_decided}
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs font-semibold text-emerald-800">
+                          <td className="px-2 py-3 text-right font-mono text-xs font-semibold text-[var(--color-success-700)]">
                             {pct(row.grant_rate)}
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs text-amber-800">
+                          <td className="px-2 py-3 text-right font-mono text-xs text-[var(--color-warning-700)]">
                             {pct(row.partial_grant_rate)}
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs text-rose-800">
+                          <td className="px-2 py-3 text-right font-mono text-xs text-[var(--color-danger-700)]">
                             {pct(row.dismissal_rate)}
                           </td>
                           <td className="px-2 py-3 text-right font-mono text-xs text-[var(--color-mute)]">
@@ -446,7 +446,7 @@ export default function LitigationAnalyticsPage() {
         {/* Tab 2: Judge Context & Doctrinal Quotes */}
         <TabsContent value="judges" className="flex min-w-0 flex-col gap-4">
           <div className="max-w-md">
-            <Label htmlFor="judge-search-input">Search Judge by name</Label>
+            <Label htmlFor="judge-search-input">Search judge by name</Label>
             <Input
               id="judge-search-input"
               data-testid="judge-search-input"
@@ -493,7 +493,7 @@ export default function LitigationAnalyticsPage() {
                     </CardHeader>
                     <CardContent className="flex flex-col gap-3 text-sm">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone="success">Grant / Allow rate: {pct(j.grant_rate)}</Badge>
+                        <Badge tone="success">Grant / allow rate: {pct(j.grant_rate)}</Badge>
                         <Badge tone="neutral">
                           Wilson 95% CI: [{pct(j.wilson_ci_lower)} – {pct(j.wilson_ci_upper)}]
                         </Badge>
@@ -502,7 +502,7 @@ export default function LitigationAnalyticsPage() {
                       {j.top_cited_authorities.length > 0 ? (
                         <div>
                           <div className="text-xs font-semibold text-[var(--color-mute)]">
-                            Frequently Cited Authorities
+                            Frequently cited authorities
                           </div>
                           <ul className="mt-1 flex flex-wrap gap-1.5">
                             {j.top_cited_authorities.map((auth) => (
@@ -520,7 +520,7 @@ export default function LitigationAnalyticsPage() {
                         <div className="flex flex-col gap-2">
                           <div className="flex items-center gap-1 text-xs font-semibold text-[var(--color-mute)]">
                             <Quote className="h-3.5 w-3.5" aria-hidden />
-                            Verbatim Doctrinal Quotes (Lexis Context)
+                            Verbatim doctrinal quotes
                           </div>
                           {j.doctrinal_quotes.map((q, qIdx) => (
                             <blockquote
@@ -549,7 +549,7 @@ export default function LitigationAnalyticsPage() {
         <TabsContent value="counsel" className="flex min-w-0 flex-col gap-4">
           <div className="max-w-md">
             <Label htmlFor="counsel-search-input">
-              Search Senior Advocate, Counsel, or Law Firm
+              Search Senior Advocate, counsel, or law firm
             </Label>
             <Input
               id="counsel-search-input"
@@ -624,7 +624,7 @@ export default function LitigationAnalyticsPage() {
           data-testid="tribunal-explorer-drawer"
         >
           <DialogHeader>
-            <DialogTitle>10-Tribunal Coverage Registry & Order Parser</DialogTitle>
+            <DialogTitle>10-tribunal coverage registry &amp; order parser</DialogTitle>
             <DialogDescription>
               Full adjudicatory coverage across NCLT, NCLAT, ITAT, SAT, APTEL, CESTAT, NGT, CAT,
               CCI, and NCDRC with deterministic coram, docket, statutory provision, and operative
@@ -657,7 +657,7 @@ export default function LitigationAnalyticsPage() {
             <div className="flex flex-col gap-2 border-t border-[var(--color-line)] pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label htmlFor="tribunal-order-textarea">
-                  Deterministic Tribunal Order / Judgment Parser
+                  Tribunal order / judgment parser
                 </Label>
                 <select
                   aria-label="Tribunal hint"
@@ -714,11 +714,11 @@ export default function LitigationAnalyticsPage() {
                   </div>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
                     <div>
-                      <strong>Judicial Members:</strong>{" "}
+                      <strong>Judicial members:</strong>{" "}
                       {parseOrderMutation.data.coram_judicial_members.join("; ") || "—"}
                     </div>
                     <div>
-                      <strong>Technical / Expert Members:</strong>{" "}
+                      <strong>Technical / expert members:</strong>{" "}
                       {parseOrderMutation.data.coram_technical_members.join("; ") || "—"}
                     </div>
                   </div>

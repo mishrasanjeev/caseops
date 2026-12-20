@@ -198,19 +198,29 @@ export function CalendarScreen({
     rangeDotsCache ? { cache: rangeDotsCache } : undefined,
   );
 
-  const dotsByDay = useMemo(() => {
-    const map = new Map<string, string[]>();
-    if (rangeDots.resource.state !== "ready") return map;
+  const { dotsByDay, countByDay } = useMemo(() => {
+    const dots = new Map<string, string[]>();
+    const counts = new Map<string, number>();
+    if (rangeDots.resource.state !== "ready") return { dotsByDay: dots, countByDay: counts };
     for (const ev of rangeDots.resource.data) {
+      counts.set(ev.occurs_on, (counts.get(ev.occurs_on) ?? 0) + 1);
       const col = eventKindColor(ev.display_type || ev.kind);
-      const list = map.get(ev.occurs_on) ?? [];
+      const list = dots.get(ev.occurs_on) ?? [];
       if (!list.includes(col) && list.length < 3) {
         list.push(col);
-        map.set(ev.occurs_on, list);
+        dots.set(ev.occurs_on, list);
       }
     }
-    return map;
+    return { dotsByDay: dots, countByDay: counts };
   }, [rangeDots.resource]);
+
+  const cellAccessibilityLabel = (iso: string, selected: boolean): string => {
+    const count =
+      countByDay.get(iso) ??
+      (selected && agenda.resource.state === "ready" ? agenda.resource.data.length : 0);
+    const countLabel = count === 0 ? "no items" : count === 1 ? "1 item" : `${count} items`;
+    return selected ? `${iso}, ${countLabel}, selected` : `${iso}, ${countLabel}`;
+  };
 
   const select = (next: string) => {
     dateOnly(next);
@@ -417,6 +427,7 @@ export function CalendarScreen({
                 <Pressable
                   key={iso}
                   accessibilityRole="button"
+                  accessibilityLabel={cellAccessibilityLabel(iso, selected)}
                   accessibilityState={{ selected }}
                   onPress={() => select(iso)}
                   style={{
@@ -479,6 +490,7 @@ export function CalendarScreen({
                     <Pressable
                       key={iso}
                       accessibilityRole="button"
+                      accessibilityLabel={cellAccessibilityLabel(iso, selected)}
                       accessibilityState={{ selected }}
                       onPress={() => select(iso)}
                       style={{

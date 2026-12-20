@@ -130,7 +130,7 @@ function KnowledgeGraphView({
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="brand">LI-S11</Badge>
+                <Badge tone="brand">Knowledge graph</Badge>
                 <Badge tone={data.summary.status === "completed" ? "success" : "warning"}>
                   {statusLabel(data.summary.status)}
                 </Badge>

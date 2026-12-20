@@ -194,7 +194,7 @@ export default function CaseOpsOutlookTaskpanePage() {
             CaseOps for Microsoft Outlook
           </span>
           <Badge tone={outlookDetected ? "success" : "brand"}>
-            {outlookDetected ? "Mailbox Live" : "Taskpane Preview"}
+            {outlookDetected ? "Mailbox live" : "Taskpane preview"}
           </Badge>
         </div>
         <p className="text-xs text-[var(--color-mute)]">
@@ -229,7 +229,7 @@ export default function CaseOpsOutlookTaskpanePage() {
       {statusMsg && (
         <div
           role="status"
-          className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+          className="rounded-md border border-[var(--color-success-300)] bg-[var(--color-success-50)] px-3 py-2 text-xs text-[var(--color-success-700)]"
         >
           {statusMsg}
         </div>
@@ -237,7 +237,7 @@ export default function CaseOpsOutlookTaskpanePage() {
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+          className="rounded-md border border-[var(--color-danger-200)] bg-[var(--color-danger-50)] px-3 py-2 text-xs text-[var(--color-danger-700)]"
         >
           {errorMsg}
         </div>
@@ -391,7 +391,7 @@ export default function CaseOpsOutlookTaskpanePage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-xs">
-              <div className="rounded border border-emerald-200 bg-emerald-50 p-2 text-emerald-900">
+              <div className="rounded border border-[var(--color-success-300)] bg-[var(--color-success-50)] p-2 text-[var(--color-success-700)]">
                 <p className="flex items-center gap-1 font-semibold">
                   <FolderCheck className="h-3.5 w-3.5" aria-hidden />
                   Logged communication: {filedResult.communication_id}

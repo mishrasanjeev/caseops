@@ -293,9 +293,9 @@ describe("AgenticWorkflowsAndAudioPage", () => {
     render(withClient(<AgenticWorkflowsAndAudioPage />));
 
     await user.click(await screen.findByTestId("tab-builder"));
-    await user.type(screen.getByLabelText("Template Name"), "HC Appeal Pack");
+    await user.type(screen.getByLabelText("Template name"), "HC Appeal Pack");
     await user.type(
-      screen.getByLabelText("Workflow Description"),
+      screen.getByLabelText("Workflow description"),
       "Custom firm commercial appeal pipeline",
     );
 
@@ -321,7 +321,7 @@ describe("AgenticWorkflowsAndAudioPage", () => {
       screen.getByText(/At \[01:25\], Witness PW-1 reverses pleading polarity/),
     ).toBeInTheDocument();
 
-    const titleInput = screen.getByLabelText("Recording / Proceeding Title");
+    const titleInput = screen.getByLabelText("Recording / proceeding title");
     await user.clear(titleInput);
 
     const vttFile = new File(

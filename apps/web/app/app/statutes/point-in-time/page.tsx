@@ -23,6 +23,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { DateInput } from "@/components/ui/DateInput";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { Input } from "@/components/ui/Input";
@@ -205,8 +206,8 @@ export default function PointInTimeStatutesPage() {
       </div>
 
       <PageHeader
-        eyebrow="Temporal Legislation & Regulatory Intelligence"
-        title="Point-in-Time Statutes & Regulatory Circulars"
+        eyebrow="Point-in-Time Legislation & Regulatory Intelligence"
+        title="Point-in-time statutes & regulatory circulars"
         description="Inspect exact statutory text in force on any historical DD-MM-YYYY date, view word-level amendment redlines with Gazette provenance, and trace RBI, SEBI, MCA, CBIC/GST, and IBBI circular supersession chains."
       />
 
@@ -221,18 +222,18 @@ export default function PointInTimeStatutesPage() {
         <TabsList aria-label="Point-in-time and circulars views" className="flex-wrap">
           <TabsTrigger value="statutes" data-testid="pit-tab-statutes">
             <History className="mr-1.5 h-4 w-4" aria-hidden />
-            Statutory Time-Travel & Redlines
+            Statutory time-travel &amp; redlines
           </TabsTrigger>
           <TabsTrigger value="circulars" data-testid="pit-tab-circulars">
             <Landmark className="mr-1.5 h-4 w-4" aria-hidden />
-            Regulatory Circulars & Supersession Chains
+            Regulatory circulars &amp; supersession chains
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="statutes" className="flex min-w-0 flex-col gap-6">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Historical Time-Travel Controls</CardTitle>
+              <CardTitle className="text-base">Historical time-travel controls</CardTitle>
               <CardDescription>
                 Choose an Act, provision, and target calendar date (DD-MM-YYYY) to reconstruct
                 the exact text in force and compare word-level legislative amendments.
@@ -262,7 +263,7 @@ export default function PointInTimeStatutesPage() {
               </div>
 
               <div className="flex min-w-0 flex-col gap-1.5">
-                <Label htmlFor="pit-section-select">Section / Order-Rule</Label>
+                <Label htmlFor="pit-section-select">Section / order-rule</Label>
                 <select
                   id="pit-section-select"
                   data-testid="pit-section-select"
@@ -286,10 +287,9 @@ export default function PointInTimeStatutesPage() {
 
               <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="pit-as-of-date">In force on date (DD-MM-YYYY)</Label>
-                <Input
+                <DateInput
                   id="pit-as-of-date"
                   data-testid="pit-as-of-date"
-                  type="date"
                   value={asOfDate}
                   onChange={(e) => {
                     const nextDate = e.target.value;
@@ -301,10 +301,9 @@ export default function PointInTimeStatutesPage() {
 
               <div className="flex min-w-0 flex-col gap-1.5">
                 <Label htmlFor="pit-compare-date">Compare against date (DD-MM-YYYY)</Label>
-                <Input
+                <DateInput
                   id="pit-compare-date"
                   data-testid="pit-compare-date"
-                  type="date"
                   value={compareToDate}
                   onChange={(e) => setCompareToDate(e.target.value)}
                 />
@@ -313,16 +312,17 @@ export default function PointInTimeStatutesPage() {
               <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4">
                 <span className="text-xs text-[var(--color-mute)]">Quick milestones:</span>
                 {[
-                  { label: "Pre-2015 Era (01-01-2012)", iso: "2012-01-01" },
-                  { label: "Post-2015 Amendment (01-06-2016)", iso: "2016-06-01" },
-                  { label: "Post-2019 Amendment (15-01-2020)", iso: "2020-01-15" },
-                  { label: "Current Law", iso: todayLocalDateInput() },
+                  { label: "Pre-2015 era (01-01-2012)", iso: "2012-01-01" },
+                  { label: "Post-2015 amendment (01-06-2016)", iso: "2016-06-01" },
+                  { label: "Post-2019 amendment (15-01-2020)", iso: "2020-01-15" },
+                  { label: "Current law", iso: todayLocalDateInput() },
                 ].map((preset) => (
                   <Button
                     key={preset.label}
                     type="button"
                     variant="secondary"
                     size="sm"
+                    aria-pressed={asOfDate === preset.iso}
                     onClick={() => {
                       setAsOfDate(preset.iso);
                       setUrlParams({ date: preset.iso });
@@ -400,7 +400,7 @@ export default function PointInTimeStatutesPage() {
 
                 <Card data-testid="pit-gazette-metadata-card">
                   <CardHeader>
-                    <CardTitle className="text-base">Amending Act & Gazette Provenance</CardTitle>
+                    <CardTitle className="text-base">Amending Act &amp; Gazette provenance</CardTitle>
                     <CardDescription>
                       Verified statutory commencement and Gazette notification metadata.
                     </CardDescription>
@@ -426,7 +426,7 @@ export default function PointInTimeStatutesPage() {
                     </div>
                     <div>
                       <div className="text-xs text-[var(--color-mute)]">
-                        Gazette Notification Reference
+                        Gazette notification reference
                       </div>
                       <div className="font-mono text-xs text-[var(--color-ink)]">
                         {pitQuery.data.active_version?.gazette_notification_ref ?? "—"}
@@ -452,7 +452,7 @@ export default function PointInTimeStatutesPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <CardTitle className="flex items-center gap-2 text-base">
                         <FileDiff className="h-4 w-4" aria-hidden />
-                        Word-Level Amendment Redline
+                        Word-level amendment redline
                       </CardTitle>
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone="success">
@@ -483,7 +483,7 @@ export default function PointInTimeStatutesPage() {
                           return (
                             <ins
                               key={`add-${idx}`}
-                              className="mx-0.5 rounded bg-emerald-50 px-1 py-0.5 font-medium text-emerald-900 no-underline ring-1 ring-emerald-200"
+                              className="mx-0.5 rounded bg-[var(--color-success-50)] px-1 py-0.5 font-medium text-[var(--color-success-700)] no-underline ring-1 ring-[var(--color-success-300)]"
                             >
                               {tok.text}
                             </ins>
@@ -493,7 +493,7 @@ export default function PointInTimeStatutesPage() {
                           return (
                             <del
                               key={`rem-${idx}`}
-                              className="mx-0.5 rounded bg-rose-50 px-1 py-0.5 text-rose-900 line-through ring-1 ring-rose-200"
+                              className="mx-0.5 rounded bg-[var(--color-danger-50)] px-1 py-0.5 text-[var(--color-danger-700)] line-through ring-1 ring-[var(--color-danger-200)]"
                             >
                               {tok.text}
                             </del>
@@ -513,7 +513,7 @@ export default function PointInTimeStatutesPage() {
               <Card data-testid="pit-timeline-card">
                 <CardHeader>
                   <CardTitle className="text-base">
-                    Complete Amendment Timeline ({pitQuery.data.timeline.length} versions)
+                    Complete amendment timeline ({pitQuery.data.timeline.length} versions)
                   </CardTitle>
                   <CardDescription>
                     Select any historical enactment to jump directly to its commencement date.
@@ -551,6 +551,7 @@ export default function PointInTimeStatutesPage() {
                           <Button
                             type="button"
                             size="sm"
+                            aria-pressed={isSelected}
                             variant={isSelected ? "primary" : "secondary"}
                             onClick={() => {
                               setAsOfDate(ver.effective_from);
@@ -573,7 +574,7 @@ export default function PointInTimeStatutesPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">
-                Regulatory Circulars & Master Directions Explorer
+                Regulatory circulars &amp; master directions explorer
               </CardTitle>
               <CardDescription>
                 Search across RBI, SEBI, MCA, CBIC/GST, and IBBI circulars with full predecessor
@@ -591,6 +592,7 @@ export default function PointInTimeStatutesPage() {
                     key={reg}
                     type="button"
                     size="sm"
+                    aria-pressed={selectedRegulator === reg}
                     variant={selectedRegulator === reg ? "primary" : "secondary"}
                     data-testid={`regulator-pill-${reg}`}
                     onClick={() => {
@@ -598,7 +600,7 @@ export default function PointInTimeStatutesPage() {
                       setUrlParams({ regulator: reg });
                     }}
                   >
-                    {reg === "ALL" ? "All Regulators" : codeLabel(reg, REGULATOR_LABELS)}
+                    {reg === "ALL" ? "All regulators" : codeLabel(reg, REGULATOR_LABELS)}
                   </Button>
                 ))}
               </div>
@@ -648,7 +650,7 @@ export default function PointInTimeStatutesPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle className="flex items-center gap-2 text-base">
                     <GitBranch className="h-4 w-4" aria-hidden />
-                    Supersession Lineage ({chainQuery.data.chain.length} linked instruments)
+                    Supersession lineage ({chainQuery.data.chain.length} linked instruments)
                   </CardTitle>
                   <Button
                     type="button"

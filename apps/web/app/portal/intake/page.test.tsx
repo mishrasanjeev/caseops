@@ -83,6 +83,9 @@ describe("ZeroSeatBusinessIntakePortalPage", () => {
       },
     });
 
+    const desiredByInput = screen.getByLabelText("Target completion date");
+    expect(desiredByInput).toHaveAttribute("data-date-input", "date");
+
     fireEvent.click(screen.getByTestId("intake-submit-button"));
 
     await waitFor(() => {
@@ -103,7 +106,7 @@ describe("ZeroSeatBusinessIntakePortalPage", () => {
       "INT-20261217-REQ123",
     );
     expect(screen.getByText("Commercial & Contracts")).toBeInTheDocument();
-    expect(screen.getByText("Zero Lawyer Seats Consumed")).toBeInTheDocument();
+    expect(screen.getByText("Zero lawyer seats consumed")).toBeInTheDocument();
     expect(screen.getByTestId("intake-conflict-summary")).toHaveTextContent(
       "Party screening queued for confidential review by the Legal Conflicts Desk.",
     );

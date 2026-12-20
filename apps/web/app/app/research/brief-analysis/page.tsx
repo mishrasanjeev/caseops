@@ -328,12 +328,12 @@ export default function OpposingBriefAnalysisPage() {
         className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
       >
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-        Back to Legal Research
+        Back to legal research
       </Link>
 
       <PageHeader
         eyebrow="Legal Research"
-        title="Opposing Brief & Pleading Analyzer"
+        title="Opposing brief & pleading analyzer"
         description="Audit opposing written submissions, bail petitions, or counter-affidavits against the CaseOps judgment corpus: check Shepard's good-law signals, detect altered quotes and ellipsis omissions, crosswalk pre-2024 criminal code sections, and surface verified counter-authorities."
       />
 
@@ -359,6 +359,7 @@ export default function OpposingBriefAnalysisPage() {
                   >
                     <button
                       type="button"
+                      aria-pressed={isCurrent}
                       onClick={() => {
                         setAnalysisResult(run.response);
                         if (!pickerMatterId && run.matterId) {
@@ -642,7 +643,7 @@ export default function OpposingBriefAnalysisPage() {
                 <Scale className="h-4 w-4" aria-hidden />
                 {analyzeMutation.isPending
                   ? "Analyzing opposing brief…"
-                  : "Analyze Opposing Brief"}
+                  : "Analyze opposing brief"}
               </Button>
             </div>
           </div>
@@ -672,7 +673,7 @@ export default function OpposingBriefAnalysisPage() {
               <CardHeader className="pb-2">
                 <CardDescription className="flex items-center gap-1.5 text-xs">
                   <BookOpen className="h-3.5 w-3.5" aria-hidden />
-                  Citations Audited
+                  Citations audited
                 </CardDescription>
                 <CardTitle className="text-2xl font-bold">
                   {analysis.summary.citations_audited}
@@ -691,7 +692,7 @@ export default function OpposingBriefAnalysisPage() {
               <CardHeader className="pb-2">
                 <CardDescription className="flex items-center gap-1.5 text-xs">
                   <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
-                  Adverse / Caution Signals
+                  Adverse / caution signals
                 </CardDescription>
                 <CardTitle className="text-2xl font-bold">
                   {analysis.summary.adverse_or_caution_signals}
@@ -712,7 +713,7 @@ export default function OpposingBriefAnalysisPage() {
               <CardHeader className="pb-2">
                 <CardDescription className="flex items-center gap-1.5 text-xs">
                   <Quote className="h-3.5 w-3.5" aria-hidden />
-                  Quote Discrepancies
+                  Quote discrepancies
                 </CardDescription>
                 <CardTitle className="text-2xl font-bold">
                   {analysis.summary.quote_discrepancies}
@@ -728,7 +729,7 @@ export default function OpposingBriefAnalysisPage() {
               <CardHeader className="pb-2">
                 <CardDescription className="flex items-center gap-1.5 text-xs">
                   <Scale className="h-3.5 w-3.5" aria-hidden />
-                  Counter-Authorities Found
+                  Counter-authorities found
                 </CardDescription>
                 <CardTitle className="text-2xl font-bold">
                   {analysis.summary.counter_authorities_found}
@@ -758,16 +759,16 @@ export default function OpposingBriefAnalysisPage() {
           >
             <TabsList aria-label="Brief analysis sections" className="flex-wrap">
               <TabsTrigger value="authorities" data-testid="tab-cited-authorities">
-                Cited Authorities & Shepard&apos;s Signals ({analysis.cited_authorities.length})
+                Cited authorities &amp; Shepard&apos;s signals ({analysis.cited_authorities.length})
               </TabsTrigger>
               <TabsTrigger value="quotes" data-testid="tab-quote-audit">
-                Quote Accuracy Audit ({analysis.quote_audits.length})
+                Quote accuracy audit ({analysis.quote_audits.length})
               </TabsTrigger>
               <TabsTrigger value="statutes" data-testid="tab-statute-crosswalk">
-                Statutes & New-Code Crosswalk ({analysis.statute_references.length})
+                Statutes &amp; new-code crosswalk ({analysis.statute_references.length})
               </TabsTrigger>
               <TabsTrigger value="counters" data-testid="tab-counter-authorities">
-                Recommended Counter-Authorities ({analysis.counter_authorities.length})
+                Recommended counter-authorities ({analysis.counter_authorities.length})
               </TabsTrigger>
             </TabsList>
 
@@ -917,8 +918,8 @@ function CitedAuthoritiesSection({
               </p>
 
               {item.adverse_citing_samples.length > 0 ? (
-                <div className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50/70 p-3">
-                  <p className="text-xs font-semibold text-amber-950">
+                <div className="space-y-1.5 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3">
+                  <p className="text-xs font-semibold text-[var(--color-warning-700)]">
                     Subsequent judicial treatment flagging this authority:
                   </p>
                   <ul className="space-y-1.5">
@@ -929,7 +930,7 @@ function CitedAuthoritiesSection({
                         )}`,
                       );
                       return (
-                        <li key={sample.citing_authority_id} className="text-xs text-amber-950">
+                        <li key={sample.citing_authority_id} className="text-xs text-[var(--color-warning-700)]">
                           <span className="font-semibold">{sample.treatment_label}</span> in{" "}
                           {citingHref ? (
                             <Link
@@ -946,7 +947,7 @@ function CitedAuthoritiesSection({
                             ? ` · ${formatLegalDate(sample.citing_decision_date)}`
                             : ""}
                           {sample.evidence_text ? (
-                            <span className="block text-[11px] text-amber-900 mt-0.5">
+                            <span className="mt-0.5 block text-[11px] text-[var(--color-warning-700)]">
                               &ldquo;{sample.evidence_text}&rdquo;
                             </span>
                           ) : null}
@@ -1071,7 +1072,7 @@ function QuoteAccuracySection({
               <div className="grid gap-3 lg:grid-cols-2">
                 <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 space-y-1.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-mute)]">
-                    Opposing Brief Quote
+                    Opposing brief quote
                   </p>
                   <p className="text-xs text-[var(--color-ink)] whitespace-pre-line">
                     &ldquo;{item.quoted_text}&rdquo;
@@ -1080,7 +1081,7 @@ function QuoteAccuracySection({
 
                 <div className="rounded-md border border-[var(--color-line)] bg-white p-3 space-y-1.5">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--color-mute)]">
-                    Actual Corpus Judgment Text
+                    Actual corpus judgment text
                   </p>
                   {item.actual_corpus_passage ? (
                     <p className="text-xs text-[var(--color-ink-2)] whitespace-pre-line">
@@ -1096,7 +1097,7 @@ function QuoteAccuracySection({
               </div>
 
               {item.omitted_text ? (
-                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
+                <div className="space-y-1 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3 text-xs text-[var(--color-warning-700)]">
                   <p className="font-semibold">
                     Omitted intervening words in original judgment:
                   </p>

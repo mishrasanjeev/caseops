@@ -94,7 +94,7 @@ const BUILDER_NODE_TYPES = [
   { value: "playbook_redline", label: "Redline" },
   { value: "draft_section", label: "Draft" },
   { value: "conditional_branch", label: "Branch" },
-  { value: "human_approval_checkpoint", label: "Partner HITL" },
+  { value: "human_approval_checkpoint", label: "Partner approval" },
 ];
 
 const INDIC_LANGUAGES: { value: IndicLanguageCode; label: string }[] = [
@@ -707,7 +707,7 @@ export function AgenticWorkflowsScreen({
           }
           message={
             hitlDecision?.approved
-              ? `Resume "${hitlDecision.run.workflow_name}" past the Human-in-the-Loop checkpoint?`
+              ? `Resume "${hitlDecision.run.workflow_name}" past the partner approval checkpoint?`
               : `Halt "${hitlDecision?.run.workflow_name}" at the Partner checkpoint?`
           }
           confirmLabel={
@@ -845,13 +845,13 @@ export function AgenticWorkflowsScreen({
         testID="screen-agentic-workflows"
         eyebrow="Durable Legal Automation"
         title="Agentic Workflows & Audio"
-        subtitle="Pre-built multi-step legal agents with Partner HITL checkpoints & diarized transcripts"
+        subtitle="Pre-built multi-step legal agents with Partner approval checkpoints & diarized transcripts"
       />
 
       <HorizontalTabStrip
         tabs={[
           { value: "agents" as const, label: "Legal Agents" },
-          { value: "runs" as const, label: "Runs & HITL" },
+          { value: "runs" as const, label: "Runs & Approvals" },
           { value: "audio" as const, label: "Audio Transcripts" },
         ]}
         value={tab}
@@ -930,7 +930,7 @@ export function AgenticWorkflowsScreen({
                             {tpl.name}
                           </Text>
                         </View>
-                        <StatusMarker status="active" label="Custom DAG" />
+                        <StatusMarker status="active" label="Custom workflow" />
                       </View>
                       <Text style={styles.body}>{tpl.description}</Text>
                       <View style={{ gap: 3, paddingTop: 2 }}>
@@ -1022,7 +1022,7 @@ export function AgenticWorkflowsScreen({
                         {agent.has_hitl_checkpoint ? (
                           <StatusMarker
                             status="awaiting_approval"
-                            label="Partner HITL"
+                            label="Partner approval"
                           />
                         ) : null}
                       </View>
@@ -1114,7 +1114,7 @@ export function AgenticWorkflowsScreen({
                     },
                     {
                       key: "hitl",
-                      label: "Partner HITL",
+                      label: "Partner approval",
                       value: String(
                         readyRuns.filter(
                           (r) => r.status === "awaiting_approval",
@@ -1346,7 +1346,7 @@ export function AgenticWorkflowsScreen({
         title={activeLaunchName}
         subtitle={
           activeLaunchHasHitl
-            ? "Includes Partner HITL approval checkpoint before finalization"
+            ? "Includes Partner approval checkpoint before finalization"
             : "Durable multi-step execution"
         }
         onClose={() => {
@@ -1424,7 +1424,7 @@ export function AgenticWorkflowsScreen({
         testID="wf-builder-modal"
         visible={builderOpen}
         title="Build Custom Workflow Template"
-        subtitle="Define multi-step legal DAG nodes and preceding-step dependencies"
+        subtitle="Define multi-step legal workflow steps and preceding-step dependencies"
         onClose={() => !builderBusy && setBuilderOpen(false)}
       >
         {builderError ? (
@@ -1450,13 +1450,13 @@ export function AgenticWorkflowsScreen({
           label="Workflow Description *"
           value={tplDesc}
           onChangeText={setTplDesc}
-          placeholder="Describe what this automated DAG checks and produces..."
+          placeholder="Describe what this automated workflow checks and produces..."
           multiline
           minHeight={72}
         />
 
         <SectionRule
-          title="Workflow Steps (DAG)"
+          title="Workflow steps"
           count={tplSteps.length}
           actionLabel="Add Step"
           onAction={addBuilderStep}
@@ -3233,7 +3233,12 @@ export function SharedSpacesScreen({
           }}
         >
           <Text style={styles.body}>Allow Client Uploads</Text>
-          <Switch value={allowUploads} onValueChange={setAllowUploads} />
+          <Switch
+            accessibilityLabel="Allow Client Uploads"
+            accessibilityState={{ checked: Boolean(allowUploads) }}
+            value={allowUploads}
+            onValueChange={setAllowUploads}
+          />
         </View>
         <View
           style={{
@@ -3244,7 +3249,12 @@ export function SharedSpacesScreen({
           }}
         >
           <Text style={styles.body}>Allow Space-Scoped AI Q&A</Text>
-          <Switch value={allowAiQa} onValueChange={setAllowAiQa} />
+          <Switch
+            accessibilityLabel="Allow Space-Scoped AI Q&A"
+            accessibilityState={{ checked: Boolean(allowAiQa) }}
+            value={allowAiQa}
+            onValueChange={setAllowAiQa}
+          />
         </View>
         <View
           style={{
@@ -3255,7 +3265,12 @@ export function SharedSpacesScreen({
           }}
         >
           <Text style={styles.body}>Require Portal MFA</Text>
-          <Switch value={requireMfa} onValueChange={setRequireMfa} />
+          <Switch
+            accessibilityLabel="Require Portal MFA"
+            accessibilityState={{ checked: Boolean(requireMfa) }}
+            value={requireMfa}
+            onValueChange={setRequireMfa}
+          />
         </View>
         <View style={[styles.row, { justifyContent: "flex-end" }]}>
           <ActionChip

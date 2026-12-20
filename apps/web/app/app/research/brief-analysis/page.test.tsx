@@ -322,7 +322,7 @@ describe("OpposingBriefAnalysisPage", () => {
     render(withClient(<OpposingBriefAnalysisPage />));
 
     expect(
-      screen.getByText("Opposing Brief & Pleading Analyzer"),
+      screen.getByText("Opposing brief & pleading analyzer"),
     ).toBeInTheDocument();
     const submitBtn = screen.getByTestId("analyze-brief-submit");
     expect(submitBtn).toBeDisabled();

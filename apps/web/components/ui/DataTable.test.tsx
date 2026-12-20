@@ -46,7 +46,12 @@ describe("DataTable", () => {
     unmount();
     render(<DataTable completeData columns={columns} data={rows} />);
     const plainRow = screen.getByText("Bravo").closest("tr") as HTMLElement;
+    const plainTable = plainRow.closest("table") as HTMLElement;
+    const plainCells = Array.from(plainRow.querySelectorAll("td"));
     expect(plainRow.innerHTML).not.toMatch(/sticky/);
+    expect(plainTable.parentElement?.className).toMatch(/@container/);
+    expect(plainTable.className).toMatch(/@max-\[40rem\]:stacked-table/);
+    expect(plainCells.map((cell) => cell.dataset.label)).toEqual(["Name", "Due"]);
   });
 
   it("labels Previous and Next pagination buttons for screen readers", () => {

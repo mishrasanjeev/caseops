@@ -47,7 +47,10 @@ export const TabsContent = forwardRef<
   return (
     <TabsPrimitive.Content
       ref={ref}
-      className={cn("mt-4 focus-visible:outline-none", className)}
+      className={cn(
+        "mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:rounded-sm",
+        className,
+      )}
       {...props}
     />
   );

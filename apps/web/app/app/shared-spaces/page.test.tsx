@@ -497,7 +497,7 @@ describe("SharedClientSpacesPage", () => {
     expect(window.location.search).toContain("tab=gc-panel");
 
     expect(screen.getByText("Shardul Chambers LLP")).toBeInTheDocument();
-    expect(screen.getByText("100% On-Track")).toBeInTheDocument();
+    expect(screen.getByText("100% on-track")).toBeInTheDocument();
     expect(screen.getByText(/17-12-2026/)).toBeInTheDocument();
   });
 

@@ -13,11 +13,16 @@ export const BRAND_FONT_FAMILIES = {
   monoBold: "JetBrainsMono-Bold",
 } as const;
 
-let loaded = false;
+let settled = false;
 let inFlight: Promise<boolean> | null = null;
 
+export function resetBrandFontsForTest(): void {
+  settled = false;
+  inFlight = null;
+}
+
 async function loadBrandFontsOnce(): Promise<boolean> {
-  if (loaded) return true;
+  if (settled) return true;
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
@@ -34,26 +39,29 @@ async function loadBrandFontsOnce(): Promise<boolean> {
         "JetBrainsMono-Medium": require("../../assets/fonts/JetBrainsMono-Medium.ttf"),
         "JetBrainsMono-Bold": require("../../assets/fonts/JetBrainsMono-Bold.ttf"),
       });
-      loaded = true;
-      return true;
     } catch {
-      return false;
+      // Gracefully settle with system fallback typefaces when expo-font fails or is unavailable.
+    } finally {
+      settled = true;
+      inFlight = null;
     }
+    return true;
   })();
   return inFlight;
 }
 
 /**
  * Loads vendored SIL OFL 1.1 brand typefaces (Geist, Newsreader, JetBrains Mono)
- * asynchronously without blocking first paint or Node unit tests.
+ * asynchronously without blocking first paint or Node unit tests. Always settles
+ * to `true` even if `expo-font` rejects in headless environments.
  */
 export function useBrandFonts(): boolean {
-  const [ready, setReady] = useState(loaded);
+  const [ready, setReady] = useState(settled);
   useEffect(() => {
-    if (loaded) return;
+    if (settled) return;
     let active = true;
-    void loadBrandFontsOnce().then((ok) => {
-      if (active && ok) setReady(true);
+    void loadBrandFontsOnce().finally(() => {
+      if (active) setReady(true);
     });
     return () => {
       active = false;

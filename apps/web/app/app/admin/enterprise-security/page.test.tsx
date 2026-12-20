@@ -431,7 +431,7 @@ describe("EnterpriseSecurityConsolePage", () => {
 
     // Tab 3 Save persists DLP enforcement mode and SIEM format
     fireEvent.click(screen.getByTestId("tab-cmek-dlp-siem"));
-    fireEvent.change(screen.getByLabelText("DLP Enforcement Action"), {
+    fireEvent.change(screen.getByLabelText("DLP enforcement action"), {
       target: { value: "block" },
     });
     fireEvent.click(screen.getByText("Structured JSON"));

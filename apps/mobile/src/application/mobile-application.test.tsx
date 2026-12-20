@@ -398,3 +398,70 @@ test("MobileApplication renders iPad Left Rail + 2-pane Matters split view, univ
   offlineTree.unmount();
   await purgeCourtroomCache();
 });
+
+test("MobileApplication wires AssistantScreen citation taps to Matter Summary and Legal Research reader", async () => {
+  rnMockControls.reset();
+  const api = createMockMobileApi();
+  const { clearTransientWorkspaceState } = await import("./MobileApplication.tsx");
+  clearTransientWorkspaceState();
+
+  const viewerStub = {
+    requestBytes: async () => ({
+      bytes: new Uint8Array(0),
+      contentType: "text/plain",
+      status: 200,
+      contentRange: null,
+      cacheControl: "private, no-store",
+    }),
+    sha256: async () => "a".repeat(64),
+    subscribeInvalidation: () => () => {},
+  };
+
+  const tree = renderTree(
+    <MobileApplication
+      request={api.request}
+      identity={TEST_IDENTITY}
+      sessionKey="sess-asst-cite-1"
+      fontsReady
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={viewerStub}
+      onSignOut={async () => {}}
+    />,
+  );
+  await tree.flush(8);
+
+  // Navigate to Assistant via Today quick action
+  await tree.press("today-quick-assistant");
+  await tree.flush(8);
+  const convBtn = tree.findPressableByLabel(/Injunction Strategy/i);
+  assert.ok(convBtn, "Expected seeded Assistant conversation");
+  await tree.press(convBtn);
+  await tree.flush(8);
+
+  // Tap matter citation -> pushes Matter Summary screen
+  const matterCit = tree.findByTestId("assistant-citation-0");
+  await tree.press(matterCit);
+  await tree.flush(8);
+  assert.match(tree.textContent(), /Sharma v\. Acme|MAT-2026-001/);
+
+  // Navigate back to Assistant, reopen conversation, and tap authority citation -> pushes Legal Research authority reader
+  await tree.press("back");
+  await tree.flush(8);
+  const convBtn2 = tree.findPressableByLabel(/Injunction Strategy/i);
+  assert.ok(convBtn2, "Expected seeded Assistant conversation after returning");
+  await tree.press(convBtn2);
+  await tree.flush(8);
+  const authCit = tree.findByTestId("assistant-citation-1");
+  await tree.press(authCit);
+  await tree.flush(8);
+  assert.match(tree.textContent(), /Legal Research|Authority|Treatment|Dalpat/i);
+  tree.unmount();
+  clearTransientWorkspaceState();
+});
+

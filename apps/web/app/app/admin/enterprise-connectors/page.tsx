@@ -243,8 +243,8 @@ export default function EnterpriseConnectorsAdminPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         eyebrow="Workspace Administration"
-        title="Enterprise DMS, Microsoft 365, eSign & Office Add-in Hub"
-        description="Configure iManage Work, NetDocuments, Microsoft 365 SharePoint/OneDrive/Outlook with Ethical-Wall ACL Mirroring, DocuSign & Aadhaar eSign, Google Workspace Native Export, and centralized Word/Outlook Add-in deployment."
+        title="Enterprise DMS, Microsoft 365, eSign & Office add-in hub"
+        description="Configure iManage Work, NetDocuments, Microsoft 365 SharePoint/OneDrive/Outlook with ethical-wall ACL mirroring, DocuSign & Aadhaar eSign, Google Workspace native export, and centralized Word/Outlook add-in deployment."
         actions={
           <Button
             type="button"
@@ -261,9 +261,9 @@ export default function EnterpriseConnectorsAdminPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-7">
           <CardHeader>
-            <CardTitle as="h2">Enterprise Connectors &amp; Ethical-Wall Mirroring</CardTitle>
+            <CardTitle as="h2">Enterprise connectors &amp; ethical-wall mirroring</CardTitle>
             <CardDescription>
-              Select a provider to configure endpoints and mirror CaseOps EthicalWall + MatterAccessGrant ACLs automatically.
+              Select a provider to configure endpoints and mirror CaseOps ethical walls and matter access grants automatically.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -274,6 +274,7 @@ export default function EnterpriseConnectorsAdminPage() {
                   <button
                     key={p.key}
                     type="button"
+                    aria-pressed={selectedProvider === p.key}
                     onClick={() => {
                       setSelectedProvider(p.key);
                       setDisplayName(existing?.display_name ?? p.label);
@@ -285,20 +286,20 @@ export default function EnterpriseConnectorsAdminPage() {
                     }}
                     className={`rounded-md border p-3 text-left transition ${
                       selectedProvider === p.key
-                        ? "border-indigo-600 bg-indigo-50"
-                        : "border-slate-200 bg-white hover:border-slate-300"
+                        ? "border-[var(--color-brand-600)] bg-[var(--color-brand-50)]"
+                        : "border-[var(--color-line)] bg-[var(--color-surface)] hover:border-[var(--color-rule)]"
                     }`}
                     data-testid={`select-provider-${p.key}`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-900">
+                      <span className="text-xs font-semibold text-[var(--color-ink)]">
                         {p.label}
                       </span>
                       <Badge tone={existing ? "success" : "neutral"}>
                         {enumLabel(existing ? existing.status : "not_configured")}
                       </Badge>
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-xs text-slate-500">
+                    <div className="mt-1 flex items-center justify-between text-xs text-[var(--color-mute)]">
                       <span>{p.categoryLabel}</span>
                       {existing?.last_synced_at && (
                         <span>
@@ -311,10 +312,10 @@ export default function EnterpriseConnectorsAdminPage() {
               })}
             </div>
 
-            <div className="space-y-3 rounded-md border border-slate-200 bg-slate-50 p-4">
+            <div className="space-y-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
-                  <Label htmlFor="conn-display-name">Connector Display Name</Label>
+                  <Label htmlFor="conn-display-name">Connector display name</Label>
                   <Input
                     id="conn-display-name"
                     value={displayName}
@@ -323,7 +324,7 @@ export default function EnterpriseConnectorsAdminPage() {
                 </div>
                 <div>
                   <Label htmlFor="conn-tenant-id">
-                    External Tenant / Cabinet / Library ID
+                    External tenant / cabinet / library ID
                   </Label>
                   <Input
                     id="conn-tenant-id"
@@ -334,7 +335,7 @@ export default function EnterpriseConnectorsAdminPage() {
               </div>
 
               <div>
-                <Label htmlFor="conn-endpoint">Provider API / Library Endpoint URL</Label>
+                <Label htmlFor="conn-endpoint">Provider API / library endpoint URL</Label>
                 <Input
                   id="conn-endpoint"
                   value={endpointUrl}
@@ -342,20 +343,20 @@ export default function EnterpriseConnectorsAdminPage() {
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-800">
+              <label className="flex items-center gap-2 text-xs font-medium text-[var(--color-ink-2)]">
                 <input
                   type="checkbox"
                   checked={mirrorEthicalWalls}
                   onChange={(e) => setMirrorEthicalWalls(e.target.checked)}
                   data-testid="mirror-ethical-walls-toggle"
                 />
-                <Lock className="h-3.5 w-3.5 text-indigo-700" aria-hidden />
-                Mirror CaseOps Ethical Walls &amp; MatterAccessGrants to external DMS / SharePoint ACLs
+                <Lock className="h-3.5 w-3.5 text-[var(--color-brand-700)]" aria-hidden />
+                Mirror CaseOps ethical walls &amp; matter access grants to external DMS / SharePoint ACLs
               </label>
 
               <div>
                 <Label htmlFor="sync-matter-id">
-                  Optional Matter ID for Ethical-Wall ACL Sync Test
+                  Optional Matter ID for ethical-wall ACL sync test
                 </Label>
                 <Input
                   id="sync-matter-id"
@@ -373,7 +374,7 @@ export default function EnterpriseConnectorsAdminPage() {
                   data-testid="save-connector-btn"
                 >
                   <PlugZap className="h-4 w-4" aria-hidden />
-                  Save Connector Configuration
+                  Save connector configuration
                 </Button>
                 <Button
                   type="button"
@@ -383,17 +384,17 @@ export default function EnterpriseConnectorsAdminPage() {
                   data-testid="test-connector-sync-btn"
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden />
-                  Run Sync &amp; Ethical-Wall Preview
+                  Run sync &amp; ethical-wall preview
                 </Button>
               </div>
 
               {syncPreview && (
                 <div
-                  className="rounded border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900"
+                  className="rounded border border-[var(--color-success-300)] bg-[var(--color-success-50)] p-3 text-xs text-[var(--color-success-700)]"
                   data-testid="connector-sync-preview"
                 >
                   <p className="font-semibold">
-                    Synced Target: {syncPreview.workspace_target} ({syncPreview.provider_key})
+                    Synced target: {syncPreview.workspace_target} ({syncPreview.provider_key})
                   </p>
                   {syncPreview.ethical_wall_acl && (
                     <p className="mt-1 font-mono">
@@ -410,19 +411,19 @@ export default function EnterpriseConnectorsAdminPage() {
         <div className="flex flex-col gap-6 lg:col-span-5">
           <Card>
             <CardHeader>
-              <CardTitle as="h2">DMS Document Version Check-In</CardTitle>
+              <CardTitle as="h2">DMS document version check-in</CardTitle>
               <CardDescription>
-                Check redlined `.docx` versions into iManage, NetDocuments, SharePoint, or OneDrive with mirrored ethical walls.
+                Check redlined .docx versions into iManage, NetDocuments, SharePoint, or OneDrive with mirrored ethical walls.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div>
-                <Label htmlFor="dms-provider">Target DMS Provider</Label>
+                <Label htmlFor="dms-provider">Target DMS provider</Label>
                 <select
                   id="dms-provider"
                   value={dmsProvider}
                   onChange={(e) => setDmsProvider(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                  className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                 >
                   <option value="imanage_work">iManage Work 10</option>
                   <option value="netdocuments">NetDocuments</option>
@@ -441,7 +442,7 @@ export default function EnterpriseConnectorsAdminPage() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label htmlFor="dms-doc-title">Document Title</Label>
+                  <Label htmlFor="dms-doc-title">Document title</Label>
                   <Input
                     id="dms-doc-title"
                     value={dmsDocTitle}
@@ -465,18 +466,18 @@ export default function EnterpriseConnectorsAdminPage() {
                 data-testid="dms-checkin-btn"
               >
                 <UploadCloud className="h-4 w-4" aria-hidden />
-                Check In New DMS Version
+                Check in new DMS version
               </Button>
               {dmsCheckinResult && (
                 <div
-                  className="rounded border border-slate-200 bg-slate-50 p-2.5 text-xs"
+                  className="rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-2.5 text-xs"
                   data-testid="dms-checkin-result"
                 >
-                  <p className="font-semibold text-slate-900">
+                  <p className="font-semibold text-[var(--color-ink)]">
                     {dmsCheckinResult.dms_document_number} — Version v{dmsCheckinResult.version_number}
                   </p>
-                  <p className="text-slate-600">
-                    Checked in {dmsCheckinResult.checked_in_at_dmy} | Ethical Wall Mirrored:{" "}
+                  <p className="text-[var(--color-mute)]">
+                    Checked in {dmsCheckinResult.checked_in_at_dmy} | Ethical wall mirrored:{" "}
                     {dmsCheckinResult.ethical_wall_acl_mirrored ? "Yes" : "No"}
                   </p>
                 </div>
@@ -486,29 +487,29 @@ export default function EnterpriseConnectorsAdminPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle as="h2">DocuSign &amp; Aadhaar eSign Ceremony Handoff</CardTitle>
+              <CardTitle as="h2">DocuSign &amp; Aadhaar eSign ceremony handoff</CardTitle>
               <CardDescription>
-                IT Act Schedule II Aadhaar eSign (masked 4-digit Virtual ID + State e-Stamp) and DocuSign Enterprise envelopes.
+                IT Act Schedule II Aadhaar eSign (masked 4-digit Virtual ID + state e-Stamp) and DocuSign Enterprise envelopes.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label htmlFor="esign-provider">eSign Provider</Label>
+                  <Label htmlFor="esign-provider">eSign provider</Label>
                   <select
                     id="esign-provider"
                     value={esignProvider}
                     onChange={(e) =>
                       setEsignProvider(e.target.value as "docusign" | "aadhaar_esign")
                     }
-                    className="mt-1 h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   >
                     <option value="aadhaar_esign">Aadhaar eSign + e-Stamp</option>
                     <option value="docusign">DocuSign Enterprise</option>
                   </select>
                 </div>
                 <div>
-                  <Label htmlFor="estamp-state">e-Stamp State Code</Label>
+                  <Label htmlFor="estamp-state">e-Stamp state code</Label>
                   <Input
                     id="estamp-state"
                     value={estampState}
@@ -517,7 +518,7 @@ export default function EnterpriseConnectorsAdminPage() {
                 </div>
               </div>
               <div>
-                <Label htmlFor="esign-doc-title">Execution Document Title</Label>
+                <Label htmlFor="esign-doc-title">Execution document title</Label>
                 <Input
                   id="esign-doc-title"
                   value={esignTitle}
@@ -526,7 +527,7 @@ export default function EnterpriseConnectorsAdminPage() {
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label htmlFor="signer-name">Signatory Name</Label>
+                  <Label htmlFor="signer-name">Signatory name</Label>
                   <Input
                     id="signer-name"
                     value={signerName}
@@ -534,7 +535,7 @@ export default function EnterpriseConnectorsAdminPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="signer-email">Signatory Email</Label>
+                  <Label htmlFor="signer-email">Signatory email</Label>
                   <Input
                     id="signer-email"
                     value={signerEmail}
@@ -545,7 +546,7 @@ export default function EnterpriseConnectorsAdminPage() {
               {esignProvider === "aadhaar_esign" && (
                 <div>
                   <Label htmlFor="signer-vid">
-                    Masked Aadhaar Virtual ID (Last 4 Digits Only — UIDAI Redacted)
+                    Masked Aadhaar Virtual ID (last 4 digits only — UIDAI redacted)
                   </Label>
                   <Input
                     id="signer-vid"
@@ -563,11 +564,11 @@ export default function EnterpriseConnectorsAdminPage() {
                 data-testid="create-esign-btn"
               >
                 <FileSignature className="h-4 w-4" aria-hidden />
-                Create Signing Envelope Handoff
+                Create signing envelope handoff
               </Button>
               {esignResult && (
                 <div
-                  className="rounded border border-emerald-200 bg-emerald-50 p-2.5 text-xs text-emerald-900"
+                  className="rounded border border-[var(--color-success-300)] bg-[var(--color-success-50)] p-2.5 text-xs text-[var(--color-success-700)]"
                   data-testid="esign-handoff-result"
                 >
                   <p className="flex items-center gap-1 font-semibold">
@@ -586,7 +587,7 @@ export default function EnterpriseConnectorsAdminPage() {
             <CardHeader>
               <CardTitle as="h2" className="flex items-center gap-1.5 text-base">
                 <FolderSync className="h-4 w-4" aria-hidden />
-                Google Workspace Native MIME Export Table
+                Google Workspace native MIME export table
               </CardTitle>
               <CardDescription>
                 Native Google Docs, Sheets, and Slides automatically convert without HTTP 409 rejection.
@@ -596,9 +597,9 @@ export default function EnterpriseConnectorsAdminPage() {
               {(exportMapQuery.data?.exports ?? []).map((item) => (
                 <div
                   key={item.source_mime_type}
-                  className="flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                  className="flex items-center justify-between rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs"
                 >
-                  <span className="font-mono text-slate-700">
+                  <span className="font-mono text-[var(--color-ink-2)]">
                     {codeLabel(item.source_mime_type)}
                   </span>
                   <Badge tone="brand">

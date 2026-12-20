@@ -75,7 +75,7 @@ type LocalUiCommand = {
 
 export default function App() {
   usePreventScreenCapture();
-  useBrandFonts();
+  const fontsReady = useBrandFonts();
   const [privateView, setPrivateView] = useState<{
     identity: SessionIdentity;
     entry: "default" | "account";
@@ -973,7 +973,7 @@ export default function App() {
                   paddingHorizontal: 16,
                   paddingVertical: 12,
                   color: "#B91C1C",
-                  fontFamily: "Geist-Medium",
+                  fontFamily: fontsReady ? "Geist-Medium" : undefined,
                   fontSize: 13.5,
                   lineHeight: 19,
                 }}
@@ -987,6 +987,7 @@ export default function App() {
             identity={identity}
             request={runtime.request}
             viewer={runtime.viewer}
+            fontsReady={fontsReady}
             apiOrigin={runtime.apiOrigin}
             recordPolicy={runtime.recordPolicy}
             recordLinks={

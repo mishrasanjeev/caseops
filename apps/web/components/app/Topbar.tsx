@@ -63,7 +63,7 @@ export function Topbar() {
   }
 
   return (
-    <header className="relative flex h-13 items-center gap-3 border-b border-[var(--color-line)] bg-[var(--color-surface)]/95 px-4 backdrop-blur-sm md:px-7">
+    <header className="relative flex h-13 items-center gap-3 border-b border-[var(--color-line)] bg-[var(--color-surface)] px-4 md:px-7">
       <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <DialogTrigger asChild>
           <Tooltip label="Open navigation menu">
