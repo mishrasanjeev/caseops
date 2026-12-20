@@ -362,28 +362,28 @@ export default function FirmKnowledgeStudioPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Phase 3 · Institutional Knowledge & Native Word OOXML"
-        title="Firm Knowledge, Precedents & Word Playbook Redliner"
-        description="Curate approved Preferred / Fallback / Walk-Away clauses, instantiate 26 statutory-checked Indian Corporate & M&A precedents, benchmark deal percentiles, and generate genuine Microsoft Word Track-Changes (.docx) redlines with lawyer margin rationale comments."
+        eyebrow="Institutional Knowledge & Word Redlines"
+        title="Firm knowledge, precedents & Word playbook redliner"
+        description="Curate approved preferred, fallback, and walk-away clauses, instantiate 26 statutory-checked Indian corporate & M&A precedents, benchmark deal percentiles, and generate genuine Microsoft Word Track-Changes (.docx) redlines with lawyer margin rationale comments."
       />
 
       <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsList aria-label="Firm Knowledge Studio Tabs">
+        <TabsList aria-label="Firm knowledge studio tabs">
           <TabsTrigger value="clauses">
             <BookMarked className="mr-1.5 h-4 w-4" />
-            Clause Bank &amp; Deal Miner
+            Clause bank &amp; deal miner
           </TabsTrigger>
           <TabsTrigger value="precedents">
             <Library className="mr-1.5 h-4 w-4" />
-            26 Corporate &amp; M&amp;A Precedents
+            26 corporate &amp; M&amp;A precedents
           </TabsTrigger>
           <TabsTrigger value="redliner">
             <FileCode2 className="mr-1.5 h-4 w-4" />
-            Native OOXML Word Redliner
+            Native OOXML Word redliner
           </TabsTrigger>
           <TabsTrigger value="benchmarks">
             <BarChart3 className="mr-1.5 h-4 w-4" />
-            Market Standards Benchmarks
+            Market standards benchmarks
           </TabsTrigger>
         </TabsList>
 
@@ -395,19 +395,20 @@ export default function FirmKnowledgeStudioPage() {
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <CardTitle>Approved Firm Clause Bank ({clauses.length})</CardTitle>
+                      <CardTitle>Approved firm clause bank ({clauses.length})</CardTitle>
                       <CardDescription>
-                        Filter by category, party stance, and Preferred / Fallback / Walk-Away negotiation tier.
+                        Filter by category, party stance, and preferred, fallback, or walk-away negotiation tier.
                       </CardDescription>
                     </div>
                     {canEditKnowledge ? (
                       <Button
                         type="button"
                         size="sm"
+                        aria-pressed={showAddClause}
                         onClick={() => setShowAddClause((p) => !p)}
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        Add Approved Clause
+                        Add approved clause
                       </Button>
                     ) : null}
                   </div>
@@ -479,7 +480,7 @@ export default function FirmKnowledgeStudioPage() {
                         disabled={!newClauseTitle.trim() || !newClauseText.trim()}
                         onClick={() => createClauseMut.mutate()}
                       >
-                        Save Clause
+                        Save clause
                       </Button>
                     </div>
                   </CardContent>
@@ -502,12 +503,12 @@ export default function FirmKnowledgeStudioPage() {
                       value={filterCategory}
                       onChange={(e) => setFilterCategory(e.target.value)}
                     >
-                      <option value="">All Categories</option>
+                      <option value="">All categories</option>
                       <option value="indemnification">Indemnification</option>
-                      <option value="limitation_of_liability">Limitation of Liability</option>
-                      <option value="dispute_resolution">Dispute Resolution</option>
+                      <option value="limitation_of_liability">Limitation of liability</option>
+                      <option value="dispute_resolution">Dispute resolution</option>
                       <option value="termination">Termination</option>
-                      <option value="data_protection">Data Protection (DPDP)</option>
+                      <option value="data_protection">Data protection (DPDP)</option>
                       <option value="confidentiality">Confidentiality</option>
                     </select>
                     <select
@@ -516,7 +517,7 @@ export default function FirmKnowledgeStudioPage() {
                       value={filterStance}
                       onChange={(e) => setFilterStance(e.target.value)}
                     >
-                      <option value="">All Stances</option>
+                      <option value="">All stances</option>
                       <option value="buyer">Buyer</option>
                       <option value="seller">Seller</option>
                       <option value="customer">Customer</option>
@@ -529,11 +530,11 @@ export default function FirmKnowledgeStudioPage() {
                       value={filterTier}
                       onChange={(e) => setFilterTier(e.target.value)}
                     >
-                      <option value="">All Tiers</option>
+                      <option value="">All tiers</option>
                       <option value="preferred">Preferred</option>
                       <option value="fallback_1">Fallback 1</option>
                       <option value="fallback_2">Fallback 2</option>
-                      <option value="walk_away">Walk-Away</option>
+                      <option value="walk_away">Walk-away</option>
                     </select>
                   </div>
 
@@ -541,7 +542,7 @@ export default function FirmKnowledgeStudioPage() {
                     <Skeleton className="h-40 w-full" />
                   ) : clausesQuery.isError ? (
                     <QueryErrorState
-                      title="Could not load Firm Clause Bank"
+                      title="Could not load firm clause bank"
                       error={clausesQuery.error}
                       onRetry={() => void clausesQuery.refetch()}
                     />
@@ -598,7 +599,7 @@ export default function FirmKnowledgeStudioPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Pickaxe className="h-4 w-4" />
-                    Deal Clause Miner
+                    Deal clause miner
                   </CardTitle>
                   <CardDescription>
                     Paste an executed agreement to auto-segment clauses, classify tiers, and harvest deal metrics into Market Standards.
@@ -611,11 +612,11 @@ export default function FirmKnowledgeStudioPage() {
                     value={minerStance}
                     onChange={(e) => setMinerStance(e.target.value as PartyStance)}
                   >
-                    <option value="buyer">Mined as Buyer Position</option>
-                    <option value="seller">Mined as Seller Position</option>
-                    <option value="customer">Mined as Customer Position</option>
-                    <option value="vendor">Mined as Vendor Position</option>
-                    <option value="neutral">Mined as Neutral Precedent</option>
+                    <option value="buyer">Mined as buyer position</option>
+                    <option value="seller">Mined as seller position</option>
+                    <option value="customer">Mined as customer position</option>
+                    <option value="vendor">Mined as vendor position</option>
+                    <option value="neutral">Mined as neutral precedent</option>
                   </select>
                   <Textarea
                     aria-label="Executed agreement text to mine"
@@ -630,10 +631,10 @@ export default function FirmKnowledgeStudioPage() {
                     onClick={() => mineClausesMut.mutate()}
                   >
                     <Sparkles className="h-4 w-4" />
-                    Mine &amp; Bank Clauses
+                    Mine &amp; bank clauses
                   </Button>
                   {minerResultMsg ? (
-                    <p className="text-xs font-medium text-green-800">{minerResultMsg}</p>
+                    <p className="text-xs font-medium text-[var(--color-success-700)]">{minerResultMsg}</p>
                   ) : null}
                 </CardContent>
               </Card>
@@ -647,9 +648,9 @@ export default function FirmKnowledgeStudioPage() {
             <div className="flex flex-col gap-3 lg:col-span-4">
               <Card boxed>
                 <CardHeader>
-                  <CardTitle>26 Corporate &amp; M&amp;A Precedents ({precedents.length})</CardTitle>
+                  <CardTitle>26 corporate &amp; M&amp;A precedents ({precedents.length})</CardTitle>
                   <CardDescription>
-                    Companies Act 2013, FEMA, DPDP 2023 &amp; Stamp Duty checked
+                    Companies Act 2013, FEMA, DPDP 2023 &amp; stamp duty checked
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2.5">
@@ -667,6 +668,7 @@ export default function FirmKnowledgeStudioPage() {
                       <button
                         key={prec.precedent_key}
                         type="button"
+                        aria-pressed={selectedPrecedentKey === prec.precedent_key}
                         onClick={() => {
                           setSelectedPrecedentKey(prec.precedent_key);
                           setInstantiatedDraft(null);
@@ -748,7 +750,7 @@ export default function FirmKnowledgeStudioPage() {
                           data-testid="instantiate-precedent-btn"
                         >
                           <FileText className="h-4 w-4" />
-                          Open in Drafting
+                          Open in drafting
                         </Button>
                       </div>
                     </div>
@@ -774,15 +776,15 @@ export default function FirmKnowledgeStudioPage() {
                     {/* Stamp Duty & Statutory Checklist */}
                     <div className="rounded-md border border-[var(--color-line)] p-3 text-xs">
                       <div className="mb-1.5 font-semibold text-[var(--color-ink)]">
-                        Stamp Duty &amp; Statutory Compliance Checklist
+                        Stamp duty &amp; statutory compliance checklist
                       </div>
                       <p className="mb-2 text-[var(--color-mute)]">
-                        <strong>Stamp Duty:</strong> {precedentDetail.stamp_duty_summary}
+                        <strong>Stamp duty:</strong> {precedentDetail.stamp_duty_summary}
                       </p>
                       <ul className="flex flex-col gap-1.5">
                         {precedentDetail.statutory_checklist.map((item, idx) => (
                           <li key={idx} className="flex items-start gap-2">
-                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-green-700" />
+                            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--color-success-700)]" />
                             <span>
                               <strong>{item.statute_or_regulator}:</strong> {item.requirement}
                             </span>
@@ -792,8 +794,8 @@ export default function FirmKnowledgeStudioPage() {
                     </div>
 
                     {/* Attorney Practice Notes */}
-                    <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">
-                      <div className="mb-1 font-semibold">Attorney Practice Notes</div>
+                    <div className="rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3 text-xs text-[var(--color-warning-700)]">
+                      <div className="mb-1 font-semibold">Attorney practice notes</div>
                       <ul className="list-disc space-y-1 pl-4">
                         {precedentDetail.attorney_practice_notes.map((note, i) => (
                           <li key={i}>{note}</li>
@@ -815,7 +817,7 @@ export default function FirmKnowledgeStudioPage() {
                             {sec.body}
                           </p>
                           <p className="italic text-[var(--color-mute)]">
-                            Practice Note: {sec.practice_note}
+                            Practice note: {sec.practice_note}
                           </p>
                         </div>
                       ))}
@@ -833,9 +835,9 @@ export default function FirmKnowledgeStudioPage() {
         <TabsContent value="redliner" className="flex flex-col gap-6">
           <Card boxed>
             <CardHeader>
-              <CardTitle>Native Microsoft Word OOXML Playbook Redliner</CardTitle>
+              <CardTitle>Native Microsoft Word OOXML playbook redliner</CardTitle>
               <CardDescription>
-                Evaluates counterparty drafts against your party stance, renders live word-level redlines + margin rationale comments, and exports a genuine Word Track-Changes (.docx) with &lt;w:ins&gt;, &lt;w:del&gt;, and word/comments.xml.
+                Evaluates counterparty drafts against your party stance, renders live word-level redlines and margin rationale comments, and exports a genuine Word Track-Changes (.docx) file.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
@@ -863,7 +865,7 @@ export default function FirmKnowledgeStudioPage() {
                   <option value="sha">Shareholders&apos; Agreement (SHA)</option>
                   <option value="msa">Enterprise MSA / SaaS</option>
                   <option value="lease">Commercial Lease Deed</option>
-                  <option value="nda">Non-Disclosure Agreement</option>
+                  <option value="nda">Non-Disclosure Agreement (NDA)</option>
                 </select>
                 <div className="flex items-center md:col-span-2">
                   <input
@@ -934,7 +936,7 @@ export default function FirmKnowledgeStudioPage() {
                   data-testid="run-ooxml-redline-btn"
                 >
                   <Scale className="h-4 w-4" />
-                  Run Playbook &amp; Build OOXML Redline
+                  Run playbook &amp; build OOXML redline
                 </Button>
                 <Button
                   type="button"
@@ -943,7 +945,7 @@ export default function FirmKnowledgeStudioPage() {
                   onClick={() => runToaMut.mutate()}
                 >
                   <Gavel className="h-4 w-4" />
-                  Generate Table of Authorities
+                  Generate table of authorities
                 </Button>
                 {redlineReport ? (
                   <Button
@@ -958,7 +960,7 @@ export default function FirmKnowledgeStudioPage() {
                     data-testid="download-ooxml-docx-btn"
                   >
                     <Download className="h-4 w-4" />
-                    Download Native Word Track-Changes (.docx)
+                    Download native Word Track-Changes (.docx)
                   </Button>
                 ) : null}
                 {(uploadedDocxBase64 || redlineReport?.redlined_docx_base64) && canCreateDraft ? (
@@ -1000,16 +1002,16 @@ export default function FirmKnowledgeStudioPage() {
                   {/* OOXML Round-Trip Verification Summary */}
                   <div className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-xs">
                     <Badge tone="warning">
-                      Risk Score: {redlineReport.overall_risk_score}/100
+                      Risk score: {redlineReport.overall_risk_score}/100
                     </Badge>
                     <Badge tone="brand">
-                      Deviations: {redlineReport.deviation_count} · Missing Protections:{" "}
+                      Deviations: {redlineReport.deviation_count} · Missing protections:{" "}
                       {redlineReport.missing_protection_count}
                     </Badge>
                     <Badge tone="success">
-                      OOXML Verified: {redlineReport.ooxml_inspection.insertion_count} &lt;w:ins&gt; ·{" "}
-                      {redlineReport.ooxml_inspection.deletion_count} &lt;w:del&gt; ·{" "}
-                      {redlineReport.ooxml_inspection.comment_count} Margin Comments
+                      OOXML verified: {redlineReport.ooxml_inspection.insertion_count} insertions ·{" "}
+                      {redlineReport.ooxml_inspection.deletion_count} deletions ·{" "}
+                      {redlineReport.ooxml_inspection.comment_count} margin comments
                     </Badge>
                   </div>
 
@@ -1042,14 +1044,14 @@ export default function FirmKnowledgeStudioPage() {
                               tok.op === "delete" ? (
                                 <del
                                   key={idx}
-                                  className="bg-red-100 text-red-900 line-through"
+                                  className="rounded-xs bg-[var(--color-danger-50)] px-0.5 text-[var(--color-danger-700)] ring-1 ring-[var(--color-danger-200)] line-through"
                                 >
                                   {tok.text}
                                 </del>
                               ) : tok.op === "insert" ? (
                                 <ins
                                   key={idx}
-                                  className="bg-green-100 font-medium text-green-950 underline"
+                                  className="rounded-xs bg-[var(--color-success-50)] px-0.5 font-medium text-[var(--color-success-700)] ring-1 ring-[var(--color-success-300)] underline"
                                 >
                                   {tok.text}
                                 </ins>
@@ -1061,12 +1063,12 @@ export default function FirmKnowledgeStudioPage() {
                         </div>
 
                         {/* Right-Margin Rationale Comment Bubble */}
-                        <div className="flex flex-col justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 lg:col-span-4">
+                        <div className="flex flex-col justify-between gap-2 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3 text-xs text-[var(--color-warning-700)] lg:col-span-4">
                           <div className="flex items-center gap-1.5 font-semibold">
                             <MessageSquareWarning className="h-3.5 w-3.5" />
                             {finding.comment_id
                               ? `Word Comment #${finding.comment_id} · CaseOps Legal AI`
-                              : "Playbook Compliance Note"}
+                              : "Playbook compliance note"}
                           </div>
                           <p className="leading-relaxed">{finding.negotiation_rationale}</p>
                         </div>
@@ -1080,10 +1082,10 @@ export default function FirmKnowledgeStudioPage() {
                 <Card boxed>
                   <CardHeader>
                     <CardTitle>
-                      Automatic Table of Authorities ({standaloneToa.total_authorities} cited)
+                      Automatic table of authorities ({standaloneToa.total_authorities} cited)
                     </CardTitle>
                     <CardDescription>
-                      Grouped into Supreme Court Judgments, High Court / Tribunal Decisions, and Statutes &amp; Rules.
+                      Grouped into Supreme Court judgments, High Court / tribunal decisions, and statutes &amp; rules.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="grid gap-4 text-xs md:grid-cols-3">
@@ -1101,7 +1103,7 @@ export default function FirmKnowledgeStudioPage() {
                     </div>
                     <div>
                       <h4 className="mb-1.5 font-semibold text-[var(--color-ink)]">
-                        High Courts &amp; Tribunals ({standaloneToa.high_court_tribunal_cases.length})
+                        High Courts &amp; tribunals ({standaloneToa.high_court_tribunal_cases.length})
                       </h4>
                       <ul className="space-y-1">
                         {standaloneToa.high_court_tribunal_cases.map((a) => (
@@ -1113,7 +1115,7 @@ export default function FirmKnowledgeStudioPage() {
                     </div>
                     <div>
                       <h4 className="mb-1.5 font-semibold text-[var(--color-ink)]">
-                        Statutes &amp; Rules ({standaloneToa.statutes_and_rules.length})
+                        Statutes &amp; rules ({standaloneToa.statutes_and_rules.length})
                       </h4>
                       <ul className="space-y-1">
                         {standaloneToa.statutes_and_rules.map((a) => (
@@ -1136,9 +1138,9 @@ export default function FirmKnowledgeStudioPage() {
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <CardTitle>Indian Deal-Term Market Standards &amp; Percentiles</CardTitle>
+                  <CardTitle>Indian deal-term market standards &amp; percentiles</CardTitle>
                   <CardDescription>
-                    Calibrated p25 / p50 (Market Median) / p75 / p90 benchmarks combining Indian corporate deal norms with your firm&apos;s Clause Bank &amp; Vault matrices
+                    Calibrated p25 / p50 (market median) / p75 / p90 benchmarks combining Indian corporate deal norms with your firm&apos;s Clause Bank &amp; Vault matrices
                     {benchmarks ? ` · As of ${formatLegalDate(benchmarks.as_of_date)}` : ""}.
                   </CardDescription>
                 </div>
@@ -1148,7 +1150,7 @@ export default function FirmKnowledgeStudioPage() {
                   value={benchmarkTypeKey}
                   onChange={(e) => setBenchmarkTypeKey(e.target.value)}
                 >
-                  <option value="all">All M&amp;A &amp; Commercial Cohorts</option>
+                  <option value="all">All M&amp;A &amp; commercial cohorts</option>
                   <option value="spa">M&amp;A Share Purchase (SPA)</option>
                   <option value="msa">Enterprise MSA &amp; SaaS</option>
                 </select>
@@ -1201,11 +1203,11 @@ export default function FirmKnowledgeStudioPage() {
                             <span>p90: {m.p90}</span>
                           </div>
                           <div className="flex flex-wrap justify-between gap-1 pt-1 text-[11px]">
-                            <span className="text-green-800">
-                              <strong>Market Standard:</strong> {m.market_standard_band}
+                            <span className="text-[var(--color-success-700)]">
+                              <strong>Market standard:</strong> {m.market_standard_band}
                             </span>
-                            <span className="text-amber-800">
-                              <strong>Off-Market:</strong> {m.off_market_threshold}
+                            <span className="text-[var(--color-warning-700)]">
+                              <strong>Off-market:</strong> {m.off_market_threshold}
                             </span>
                           </div>
                           <p className="text-[11px] text-[var(--color-mute)]">

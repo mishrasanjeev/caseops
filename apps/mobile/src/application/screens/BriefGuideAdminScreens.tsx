@@ -1346,6 +1346,11 @@ export function AdminGovernanceScreen({
                         </Text>
                       </View>
                       <Switch
+                        accessibilityLabel="Team-Scoped Matter Visibility"
+                        accessibilityState={{
+                          checked: Boolean(readyTeams.team_scoping_enabled),
+                          disabled: !canTeams,
+                        }}
                         value={readyTeams.team_scoping_enabled}
                         disabled={!canTeams}
                         onValueChange={(next) => setScopingConfirm(next)}
@@ -1856,6 +1861,11 @@ export function AdminGovernanceScreen({
                     >
                       <Text style={styles.body}>Workspace Assistant Enabled</Text>
                       <Switch
+                        accessibilityLabel="Workspace Assistant Enabled"
+                        accessibilityState={{
+                          checked: Boolean(policy.workspace_assistant_enabled),
+                          disabled: policyBusy,
+                        }}
                         value={policy.workspace_assistant_enabled}
                         disabled={policyBusy}
                         onValueChange={(next) =>
@@ -1878,6 +1888,11 @@ export function AdminGovernanceScreen({
                         Predictive Bench Strategy Analytics
                       </Text>
                       <Switch
+                        accessibilityLabel="Predictive Bench Strategy Analytics"
+                        accessibilityState={{
+                          checked: Boolean(policy.predictive_bench_strategy_enabled),
+                          disabled: policyBusy,
+                        }}
                         value={policy.predictive_bench_strategy_enabled}
                         disabled={policyBusy}
                         onValueChange={(next) =>

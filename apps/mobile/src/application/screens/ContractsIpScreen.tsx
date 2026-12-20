@@ -2472,6 +2472,10 @@ export function NotificationPrefsScreen({
                       </View>
                       <Switch
                         accessibilityLabel={`${formatEnumLabel(ch)} notifications`}
+                        accessibilityState={{
+                          checked: Boolean(data.channels[ch]),
+                          disabled: saving || !configured,
+                        }}
                         value={data.channels[ch]}
                         disabled={saving || !configured}
                         thumbColor="#FFFFFF"
@@ -2510,6 +2514,10 @@ export function NotificationPrefsScreen({
                       </Text>
                       <Switch
                         accessibilityLabel={`${formatEnumLabel(catKey)} alerts`}
+                        accessibilityState={{
+                          checked: Boolean(enabled),
+                          disabled: saving,
+                        }}
                         value={enabled}
                         disabled={saving}
                         thumbColor="#FFFFFF"

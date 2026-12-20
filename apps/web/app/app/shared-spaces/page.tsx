@@ -30,6 +30,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { DateInput } from "@/components/ui/DateInput";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
@@ -399,9 +400,9 @@ export default function SharedClientSpacesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Phase 5 · Bilateral Collaboration & GC Operations"
-        title="Shared Client Spaces & Cross-Firm GC Panel"
-        description="Collaborate bilaterally in walled deal & litigation rooms, exchange Vault Review Tables and clause redlines, run room-isolated AI Q&A, and govern outside counsel SLAs."
+        eyebrow="Bilateral Collaboration & GC Operations"
+        title="Shared client spaces & cross-firm GC panel"
+        description="Collaborate bilaterally in walled deal & litigation rooms, exchange Vault review tables and clause redlines, run room-isolated AI Q&A, and govern outside counsel SLAs."
         actions={
           <Button
             variant="outline"
@@ -410,7 +411,7 @@ export default function SharedClientSpacesPage() {
             data-testid="copy-zero-seat-intake-link"
           >
             <Copy className="h-4 w-4" aria-hidden />
-            Copy Zero-Seat Business Intake Link
+            Copy zero-seat business intake link
           </Button>
         }
       />
@@ -421,10 +422,10 @@ export default function SharedClientSpacesPage() {
           data-testid="copied-intake-link-banner"
         >
           <span>
-            Zero-Seat Business Intake URL copied:{" "}
+            Zero-seat business intake URL copied:{" "}
             <code className="font-mono font-semibold">{copiedLink}</code>
           </span>
-          <Badge tone="success">Zero Lawyer Seats Consumed</Badge>
+          <Badge tone="success">Zero lawyer seats consumed</Badge>
         </div>
       ) : null}
 
@@ -447,14 +448,14 @@ export default function SharedClientSpacesPage() {
             onClick={() => setActiveTab("rooms")}
             data-testid="tab-shared-rooms"
           >
-            Shared Deal &amp; Litigation Rooms ({spaces.length})
+            Shared deal &amp; litigation rooms ({spaces.length})
           </TabsTrigger>
           <TabsTrigger
             value="gc-panel"
             onClick={() => setActiveTab("gc-panel")}
             data-testid="tab-gc-panel"
           >
-            Cross-Firm GC Panel Overview
+            Cross-firm GC panel overview
           </TabsTrigger>
         </TabsList>
 
@@ -465,7 +466,7 @@ export default function SharedClientSpacesPage() {
               <Card boxed>
                 <CardHeader>
                   <CardTitle className="text-base">
-                    New Shared Client Space
+                    New shared client space
                   </CardTitle>
                   <CardDescription>
                     Inherits Matter ethical walls &amp; ACLs automatically when linked.
@@ -474,7 +475,7 @@ export default function SharedClientSpacesPage() {
                 <CardContent>
                   <form className="space-y-3" onSubmit={handleCreateSpace}>
                     <div>
-                      <Label htmlFor="space-name-input">Room Name</Label>
+                      <Label htmlFor="space-name-input">Room name</Label>
                       <Input
                         id="space-name-input"
                         data-testid="space-name-input"
@@ -485,7 +486,7 @@ export default function SharedClientSpacesPage() {
                       />
                     </div>
                     <div>
-                      <Label htmlFor="space-desc-input">Scope &amp; Purpose</Label>
+                      <Label htmlFor="space-desc-input">Scope &amp; purpose</Label>
                       <Input
                         id="space-desc-input"
                         data-testid="space-desc-input"
@@ -607,7 +608,7 @@ export default function SharedClientSpacesPage() {
                           checked={allowAiQa}
                           onChange={(e) => setAllowAiQa(e.target.checked)}
                         />
-                        Enable Space-Scoped Grounded AI Q&amp;A
+                        Enable space-scoped grounded AI Q&amp;A
                       </label>
                       <label className="flex items-center gap-2">
                         <input
@@ -626,7 +627,7 @@ export default function SharedClientSpacesPage() {
                       data-testid="create-space-submit"
                     >
                       <Plus className="h-4 w-4" aria-hidden />
-                      Create Shared Space
+                      Create shared space
                     </Button>
                   </form>
                 </CardContent>
@@ -634,7 +635,7 @@ export default function SharedClientSpacesPage() {
 
               <Card boxed>
                 <CardHeader>
-                  <CardTitle className="text-base">Active Rooms</CardTitle>
+                  <CardTitle className="text-base">Active rooms</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2">
                   {spaces.length === 0 ? (
@@ -646,6 +647,7 @@ export default function SharedClientSpacesPage() {
                       <button
                         key={sp.id}
                         type="button"
+                        aria-pressed={selectedSpaceId === sp.id}
                         onClick={() => {
                           hydratedUrlSpaceRef.current = sp.id;
                           setSelectedSpaceId(sp.id);
@@ -683,8 +685,8 @@ export default function SharedClientSpacesPage() {
             <div className="space-y-6 lg:col-span-8">
               {!activeSpace ? (
                 <EmptyState
-                  title="Select or create a Shared Client Space"
-                  description="Choose a deal room or litigation room on the left to share documents, Vault Review Table snapshots, bilateral redlines, and run Space-Scoped AI Q&A."
+                  title="Select or create a shared client space"
+                  description="Choose a deal room or litigation room on the left to share documents, Vault review table snapshots, bilateral redlines, and run space-scoped AI Q&A."
                 />
               ) : (
                 <>
@@ -703,7 +705,7 @@ export default function SharedClientSpacesPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge tone="success">
                             <Lock className="h-3 w-3" aria-hidden />
-                            Internal Notes Excluded
+                            Internal notes excluded
                           </Badge>
                           {activeSpace.matter_code ? (
                             <Badge tone="brand">
@@ -758,7 +760,7 @@ export default function SharedClientSpacesPage() {
                         <div className="mb-2 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
                             <Sparkles className="h-4 w-4" aria-hidden />
-                            Space-Scoped Grounded AI Q&amp;A
+                            Space-scoped grounded AI Q&amp;A
                           </div>
                           <Badge tone="neutral">
                             Answers strictly from {activeSpace.items.length} shared
@@ -785,7 +787,7 @@ export default function SharedClientSpacesPage() {
                             data-testid="space-ask-submit"
                           >
                             <Send className="h-4 w-4" aria-hidden />
-                            Ask Room AI
+                            Ask room AI
                           </Button>
                         </form>
 
@@ -800,7 +802,7 @@ export default function SharedClientSpacesPage() {
                             {qaResult.citations.length > 0 ? (
                               <div className="space-y-1.5 border-t border-[var(--color-line)] pt-2">
                                 <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-mute)]">
-                                  Provenance Citations
+                                  Provenance citations
                                 </span>
                                 {qaResult.citations.map((cit) => (
                                   <div
@@ -828,11 +830,11 @@ export default function SharedClientSpacesPage() {
                           <div className="text-sm font-semibold text-[var(--color-ink)]">
                             Share document, Vault review table snapshot, or redline
                           </div>
-                          <Badge tone="neutral">Sharing as Firm</Badge>
+                          <Badge tone="neutral">Sharing as firm</Badge>
                         </div>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div>
-                            <Label htmlFor="share-item-type">Item Type</Label>
+                            <Label htmlFor="share-item-type">Item type</Label>
                             <select
                               id="share-item-type"
                               data-testid="share-item-type"
@@ -844,25 +846,24 @@ export default function SharedClientSpacesPage() {
                                 setSelectedMatterDraftId("");
                               }}
                             >
-                              <option value="document">Scoped Document</option>
+                              <option value="document">Scoped document</option>
                               <option value="vault_review_table">
-                                Vault Review Table Snapshot
+                                Vault review table snapshot
                               </option>
                               <option value="clause_redline">
-                                Clause Redline Excerpt
+                                Clause redline excerpt
                               </option>
                               <option value="deliverable">
-                                Outside Counsel Deliverable
+                                Outside counsel deliverable
                               </option>
                             </select>
                           </div>
                           <div>
                             <Label htmlFor="share-item-due">
-                              Turnaround SLA Due
+                              Turnaround SLA due (DD-MM-YYYY)
                             </Label>
-                            <Input
+                            <DateInput
                               id="share-item-due"
-                              type="date"
                               value={itemDueOn}
                               onChange={(e) => setItemDueOn(e.target.value)}
                             />
@@ -875,7 +876,7 @@ export default function SharedClientSpacesPage() {
                             data-testid="vault-review-table-selector"
                           >
                             <div>
-                              <Label htmlFor="share-vault-select">Select Vault</Label>
+                              <Label htmlFor="share-vault-select">Select vault</Label>
                               <select
                                 id="share-vault-select"
                                 data-testid="share-vault-select"
@@ -886,7 +887,7 @@ export default function SharedClientSpacesPage() {
                                   setSelectedVaultReviewTableId("");
                                 }}
                               >
-                                <option value="">Choose a Vault…</option>
+                                <option value="">Choose a vault…</option>
                                 {availableVaults.map((v) => (
                                   <option key={v.id} value={v.id}>
                                     {v.name} ({v.vault_code})
@@ -977,7 +978,7 @@ export default function SharedClientSpacesPage() {
                           </div>
                           <div>
                             <Label htmlFor="share-item-clause">
-                              Clause Reference (optional)
+                              Clause reference (optional)
                             </Label>
                             <Input
                               id="share-item-clause"
@@ -989,7 +990,7 @@ export default function SharedClientSpacesPage() {
                         </div>
                         <div>
                           <Label htmlFor="share-item-content">
-                            Scoped Content / Vault Table Extract
+                            Scoped content / Vault table extract
                           </Label>
                           <Textarea
                             id="share-item-content"
@@ -1008,14 +1009,14 @@ export default function SharedClientSpacesPage() {
                           data-testid="share-item-submit"
                         >
                           <FileSpreadsheet className="h-4 w-4" aria-hidden />
-                          Share Into Client Space
+                          Share into client space
                         </Button>
                       </form>
 
                       {/* Shared Items List + Inline Per-Item Bilateral Redline Comments */}
                       <div className="space-y-4">
                         <h3 className="text-sm font-semibold text-[var(--color-ink)]">
-                          Shared Room Items &amp; Bilateral Redline Threads (
+                          Shared room items &amp; bilateral redline threads (
                           {activeSpace.items.length})
                         </h3>
                         {activeSpace.items.map((item) => {
@@ -1102,7 +1103,7 @@ export default function SharedClientSpacesPage() {
                                       </p>
                                       {c.proposed_redline_text ? (
                                         <p className="mt-1 font-mono text-[var(--color-brand-700)]">
-                                          Proposed Redline: {c.proposed_redline_text}
+                                          Proposed redline: {c.proposed_redline_text}
                                         </p>
                                       ) : null}
                                     </div>
@@ -1137,9 +1138,9 @@ export default function SharedClientSpacesPage() {
                                         }
                                       >
                                         <option value="counter_redline">
-                                          Counter-Redline
+                                          Counter-redline
                                         </option>
-                                        <option value="accept">Accept Clause</option>
+                                        <option value="accept">Accept clause</option>
                                         <option value="comment">Comment</option>
                                         <option value="escalate">Escalate to GC</option>
                                       </select>
@@ -1201,7 +1202,7 @@ export default function SharedClientSpacesPage() {
                 <Card boxed>
                   <CardContent className="pt-4">
                     <div className="text-xs uppercase text-[var(--color-mute)]">
-                      Active Shared Matters
+                      Active shared matters
                     </div>
                     <div className="mt-1 text-2xl font-bold text-[var(--color-ink)]">
                       {gcPanel.active_shared_matters_count}
@@ -1216,10 +1217,10 @@ export default function SharedClientSpacesPage() {
                 <Card boxed>
                   <CardContent className="pt-4">
                     <div className="text-xs uppercase text-[var(--color-mute)]">
-                      Outside Counsel Panel
+                      Outside counsel panel
                     </div>
                     <div className="mt-1 text-2xl font-bold text-[var(--color-ink)]">
-                      {gcPanel.outside_counsel_firms_count} Firms
+                      {gcPanel.outside_counsel_firms_count} firms
                     </div>
                     <div className="mt-1 text-xs text-[var(--color-mute)]">
                       Avg turnaround: {gcPanel.avg_redline_turnaround_hours}h
@@ -1230,10 +1231,10 @@ export default function SharedClientSpacesPage() {
                 <Card boxed>
                   <CardContent className="pt-4">
                     <div className="text-xs uppercase text-[var(--color-mute)]">
-                      Deliverable Turnaround SLA
+                      Deliverable turnaround SLA
                     </div>
                     <div className="mt-1 text-2xl font-bold text-[var(--color-ink)]">
-                      {gcPanel.on_track_sla_pct}% On-Track
+                      {gcPanel.on_track_sla_pct}% on-track
                     </div>
                     <div className="mt-1 text-xs text-[var(--color-mute)]">
                       {gcPanel.pending_deliverables_count} pending ·{" "}
@@ -1245,7 +1246,7 @@ export default function SharedClientSpacesPage() {
                 <Card boxed>
                   <CardContent className="pt-4">
                     <div className="text-xs uppercase text-[var(--color-mute)]">
-                      Outside Counsel Spend
+                      Outside counsel spend
                     </div>
                     <div className="mt-1 text-2xl font-bold text-[var(--color-ink)]">
                       {formatInrMinor(
@@ -1270,7 +1271,7 @@ export default function SharedClientSpacesPage() {
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-base">
                       <Building2 className="h-4 w-4" aria-hidden />
-                      Panel Outside Counsel Firms
+                      Panel outside counsel firms
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -1309,7 +1310,7 @@ export default function SharedClientSpacesPage() {
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-base">
                       <ShieldCheck className="h-4 w-4" aria-hidden />
-                      Pending Shared Deliverables & Redlines
+                      Pending shared deliverables &amp; redlines
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -1347,7 +1348,7 @@ export default function SharedClientSpacesPage() {
             </div>
           ) : (
             <p className="text-sm text-[var(--color-mute)]">
-              Loading Cross-Firm GC Panel metrics...
+              Loading cross-firm GC panel metrics...
             </p>
           )}
         </TabsContent>

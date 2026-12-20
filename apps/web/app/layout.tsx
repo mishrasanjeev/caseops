@@ -13,21 +13,13 @@ import { siteConfig } from "@/lib/site";
 // packages are SIL OFL-licensed and ship as part of the bundle,
 // so the build succeeds offline.
 //
-// The font CSS files declare @font-face with the same names the
-// fallback chain in globals.css points at ("Atkinson Hyperlegible",
-// "Libre Caslon Text", "JetBrains Mono"), so no other code changes
-// are needed.
-import "@fontsource/atkinson-hyperlegible/400.css";
-import "@fontsource/atkinson-hyperlegible/700.css";
-import "@fontsource/libre-caslon-text/400.css";
-import "@fontsource/libre-caslon-text/700.css";
-import "@fontsource/libre-caslon-text/400-italic.css";
+// The font CSS files declare @font-face for the active Modern Chambers
+// pairing shared across product and public pages in globals.css:
+// "JetBrains Mono" (@fontsource/jetbrains-mono), "Geist Variable"
+// (@fontsource-variable/geist), and "Newsreader Variable" with optical
+// sizing (@fontsource-variable/newsreader).
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
-// The public pages' faces (see "Public pages" in globals.css). Each file only
-// declares @font-face rules, so a product page that never uses a face never
-// downloads it. Newsreader ships its optical-size axis: the display cut is
-// what a large headline is set in.
 import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/newsreader/opsz.css";
 import "@fontsource-variable/newsreader/opsz-italic.css";

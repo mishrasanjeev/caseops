@@ -32,12 +32,70 @@ import { Empty } from "../../components/Content";
 import { colors, fonts, radii, styles, target } from "../../components/theme";
 import type {
   AiResearchRepository,
+  AssistantCitation,
   AssistantScopeOption,
   AssistantSessionSummary,
   AssistantTurn,
 } from "../../domain/ai-research";
 import { mutationFailureMessage, readFailure } from "../../domain/repository";
 import { useResource } from "../useResource";
+
+export type AssistantScreenProps = {
+  repo: AiResearchRepository;
+  companyId: string;
+  companyName: string;
+  capabilities?: string[];
+  initialScope?: { scope_type: "matter"; scope_id: string; label: string };
+  initialSessionId?: string;
+  backHandler?: MutableRefObject<(() => boolean) | null>;
+  onActiveChatChange?: (open: boolean) => void;
+  openMatter?: (matterId: string) => void;
+  openAuthority?: (authorityId: string) => void;
+};
+
+type CitationNavTarget =
+  | { kind: "matter"; id: string }
+  | { kind: "authority"; id: string };
+
+function decodePathSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function resolveCitationTarget(cit: AssistantCitation): CitationNavTarget | null {
+  if (cit.matter_id) return { kind: "matter", id: cit.matter_id };
+  if (cit.authority_id) return { kind: "authority", id: cit.authority_id };
+  if (cit.source_url) {
+    const matterMatch = cit.source_url.match(/^\/app\/matters\/([^/?#]+)/);
+    if (matterMatch?.[1]) {
+      return { kind: "matter", id: decodePathSegment(matterMatch[1]) };
+    }
+    const authMatch = cit.source_url.match(/^\/app\/research\/authorities\/([^/?#]+)/);
+    if (authMatch?.[1]) {
+      return { kind: "authority", id: decodePathSegment(authMatch[1]) };
+    }
+  }
+  const refId = cit.record_id || cit.source_id;
+  if (!refId) return null;
+  const sourceType = (cit.source_type || "").toLowerCase();
+  if (
+    sourceType === "matter" ||
+    (sourceType.startsWith("matter_") && sourceType !== "matter_document")
+  ) {
+    return { kind: "matter", id: refId };
+  }
+  if (
+    sourceType === "authority" ||
+    sourceType === "authority_document" ||
+    sourceType === "judgment"
+  ) {
+    return { kind: "authority", id: refId };
+  }
+  return null;
+}
 
 export function AssistantScreen({
   repo,
@@ -48,16 +106,9 @@ export function AssistantScreen({
   initialSessionId,
   backHandler,
   onActiveChatChange,
-}: {
-  repo: AiResearchRepository;
-  companyId: string;
-  companyName: string;
-  capabilities?: string[];
-  initialScope?: { scope_type: "matter"; scope_id: string; label: string };
-  initialSessionId?: string;
-  backHandler?: MutableRefObject<(() => boolean) | null>;
-  onActiveChatChange?: (open: boolean) => void;
-}) {
+  openMatter,
+  openAuthority,
+}: AssistantScreenProps) {
   const toast = useToast();
   const canUseAssistant = Boolean(capabilities?.includes("ai:generate"));
 
@@ -443,32 +494,85 @@ export function AssistantScreen({
                         <Text style={styles.sectionLabel}>
                           Cited sources ({turn.citations.length})
                         </Text>
-                        {turn.citations.map((cit, i) => (
-                          <View
-                            key={`${cit.id}-${i}`}
-                            style={{
-                              backgroundColor: colors.background,
-                              borderRadius: radii.sm,
-                              padding: 9,
-                              gap: 2,
-                            }}
-                          >
-                            <Text
+                        {turn.citations.map((cit, i) => {
+                          const navTarget = resolveCitationTarget(cit);
+                          const onPressCitation =
+                            navTarget?.kind === "matter" && openMatter
+                              ? () => openMatter(navTarget.id)
+                              : navTarget?.kind === "authority" && openAuthority
+                                ? () => openAuthority(navTarget.id)
+                                : undefined;
+                          const citationContent = (
+                            <>
+                              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                                <Text
+                                  style={{
+                                    color: colors.ink,
+                                    fontFamily: fonts.sansSemiBold,
+                                    fontSize: 13,
+                                  }}
+                                >
+                                  [{i + 1}] {cit.label}
+                                </Text>
+                                {cit.excerpt ? (
+                                  <Text style={[styles.label, { fontSize: 12 }]}>
+                                    {cit.excerpt}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              {onPressCitation ? (
+                                <ChamberIcon
+                                  name="chevron-forward"
+                                  size={16}
+                                  color={colors.brand}
+                                />
+                              ) : null}
+                            </>
+                          );
+                          if (onPressCitation && navTarget) {
+                            return (
+                              <Pressable
+                                key={`${cit.id}-${i}`}
+                                testID={`assistant-citation-${i}`}
+                                accessibilityRole="button"
+                                accessibilityLabel={
+                                  navTarget.kind === "matter"
+                                    ? `Open cited matter: ${cit.label}`
+                                    : `Open cited authority: ${cit.label}`
+                                }
+                                onPress={onPressCitation}
+                                style={({ pressed }) => ({
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: 8,
+                                  minHeight: target,
+                                  backgroundColor: pressed
+                                    ? colors.surfaceMuted
+                                    : colors.background,
+                                  borderRadius: radii.sm,
+                                  borderWidth: 1,
+                                  borderColor: colors.lineSubtle,
+                                  padding: 9,
+                                })}
+                              >
+                                {citationContent}
+                              </Pressable>
+                            );
+                          }
+                          return (
+                            <View
+                              key={`${cit.id}-${i}`}
                               style={{
-                                color: colors.ink,
-                                fontFamily: fonts.sansSemiBold,
-                                fontSize: 13,
+                                backgroundColor: colors.background,
+                                borderRadius: radii.sm,
+                                padding: 9,
+                                gap: 2,
                               }}
                             >
-                              [{i + 1}] {cit.label}
-                            </Text>
-                            {cit.excerpt ? (
-                              <Text style={[styles.label, { fontSize: 12 }]}>
-                                {cit.excerpt}
-                              </Text>
-                            ) : null}
-                          </View>
-                        ))}
+                              {citationContent}
+                            </View>
+                          );
+                        })}
                       </View>
                     ) : null}
 

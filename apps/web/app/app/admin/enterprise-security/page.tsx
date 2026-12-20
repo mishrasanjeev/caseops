@@ -448,15 +448,15 @@ export default function EnterpriseSecurityConsolePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Phase 5 · Tier-1 Enterprise Security & Substantive AI Release Gate"
-        title="Enterprise IAM, Owner-Proof Walls, CMEK/DLP/DPDP & LegalBench"
-        description="Govern SAML 2.0 / OIDC SSO, SCIM 2.0 instant offboarding, Dual-Custodian Owner-Proof Ethical Walls, Mumbai Cloud KMS CMEK, Outbound Prompt DLP, India DPDP Act 2023 compliance, and the 6-suite CaseOps LegalBench harness."
+        eyebrow="Enterprise Security & AI Governance"
+        title="Enterprise IAM, owner-proof walls, CMEK/DLP/DPDP & LegalBench"
+        description="Govern SAML 2.0 / OIDC SSO, SCIM 2.0 instant offboarding, dual-custodian owner-proof ethical walls, Mumbai Cloud KMS CMEK, outbound prompt DLP, India DPDP Act 2023 compliance, and the 6-suite CaseOps LegalBench harness."
       />
 
       {alertMessage ? (
         <div
           role="alert"
-          className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          className="rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] px-4 py-3 text-sm text-[var(--color-warning-700)]"
         >
           {alertMessage}
         </div>
@@ -472,21 +472,21 @@ export default function EnterpriseSecurityConsolePage() {
             onClick={() => setActiveTab("sso-scim")}
             data-testid="tab-sso-scim"
           >
-            1. SAML 2.0 / OIDC & SCIM 2.0
+            1. SAML 2.0 / OIDC &amp; SCIM 2.0
           </TabsTrigger>
           <TabsTrigger
             value="walls-reviews"
             onClick={() => setActiveTab("walls-reviews")}
             data-testid="tab-walls-reviews"
           >
-            2. Owner-Proof Walls & 10k Access Reviews
+            2. Owner-proof walls &amp; 10k access reviews
           </TabsTrigger>
           <TabsTrigger
             value="cmek-dlp-siem"
             onClick={() => setActiveTab("cmek-dlp-siem")}
             data-testid="tab-cmek-dlp-siem"
           >
-            3. Cloud KMS CMEK, DLP & SIEM
+            3. Cloud KMS CMEK, DLP &amp; SIEM
           </TabsTrigger>
           <TabsTrigger
             value="dpdp"
@@ -511,7 +511,7 @@ export default function EnterpriseSecurityConsolePage() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Shield className="h-4 w-4" aria-hidden />
-                  Enterprise SSO (SAML 2.0 / OIDC) Configuration
+                  Enterprise SSO (SAML 2.0 / OIDC) configuration
                 </CardTitle>
                 <CardDescription>
                   SP Entity ID:{" "}
@@ -524,7 +524,7 @@ export default function EnterpriseSecurityConsolePage() {
                 <form className="space-y-3" onSubmit={handleSaveIam}>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
-                      <Label htmlFor="iam-sso-protocol">SSO Protocol</Label>
+                      <Label htmlFor="iam-sso-protocol">SSO protocol</Label>
                       <select
                         id="iam-sso-protocol"
                         data-testid="iam-sso-protocol"
@@ -542,7 +542,7 @@ export default function EnterpriseSecurityConsolePage() {
                       </select>
                     </div>
                     <div>
-                      <Label htmlFor="iam-idp-provider">IdP Provider</Label>
+                      <Label htmlFor="iam-idp-provider">IdP provider</Label>
                       <Input
                         id="iam-idp-provider"
                         placeholder="okta / entra_id / google_workspace"
@@ -555,7 +555,7 @@ export default function EnterpriseSecurityConsolePage() {
                     <>
                       <div>
                         <Label htmlFor="iam-oidc-issuer">
-                          OIDC Issuer URL
+                          OIDC issuer URL
                         </Label>
                         <Input
                           id="iam-oidc-issuer"
@@ -567,7 +567,7 @@ export default function EnterpriseSecurityConsolePage() {
                       </div>
                       <div>
                         <Label htmlFor="iam-oidc-client-id">
-                          OIDC Client ID
+                          OIDC client ID
                         </Label>
                         <Input
                           id="iam-oidc-client-id"
@@ -582,7 +582,7 @@ export default function EnterpriseSecurityConsolePage() {
                     <>
                       <div>
                         <Label htmlFor="iam-idp-entity">
-                          SAML IdP Entity ID / Issuer
+                          SAML IdP entity ID / issuer
                         </Label>
                         <Input
                           id="iam-idp-entity"
@@ -604,7 +604,7 @@ export default function EnterpriseSecurityConsolePage() {
                   )}
                   <div>
                     <Label htmlFor="iam-verified-domains">
-                      Verified Corporate Domains (comma-separated)
+                      Verified corporate domains (comma-separated)
                     </Label>
                     <Input
                       id="iam-verified-domains"
@@ -639,7 +639,7 @@ export default function EnterpriseSecurityConsolePage() {
                       disabled={savePolicyMutation.isPending}
                       data-testid="save-iam-policy-btn"
                     >
-                      Save Enterprise IAM Policy
+                      Save enterprise IAM policy
                     </Button>
                     <Button
                       type="button"
@@ -649,7 +649,7 @@ export default function EnterpriseSecurityConsolePage() {
                       data-testid="preview-saml-metadata-btn"
                     >
                       <FileCode2 className="h-4 w-4" aria-hidden />
-                      Preview SP Metadata XML
+                      Preview SP metadata XML
                     </Button>
                   </div>
                 </form>
@@ -665,7 +665,7 @@ export default function EnterpriseSecurityConsolePage() {
 
                 <div className="mt-4 space-y-2 border-t border-[var(--color-line)] pt-4">
                   <Label htmlFor="saml-assertion-xml">
-                    XXE-Safe SAML 2.0 Assertion Validator
+                    XXE-safe SAML 2.0 assertion validator
                   </Label>
                   <Textarea
                     id="saml-assertion-xml"
@@ -681,12 +681,12 @@ export default function EnterpriseSecurityConsolePage() {
                     disabled={!samlTestXml.trim()}
                     onClick={() => validateSamlMutation.mutate()}
                   >
-                    Validate SAML Assertion
+                    Validate SAML assertion
                   </Button>
                   {samlValidationResult ? (
-                    <div className="rounded bg-green-50 p-2.5 text-xs text-green-900">
+                    <div className="rounded bg-[var(--color-success-50)] p-2.5 text-xs text-[var(--color-success-700)]">
                       Verified {samlValidationResult.subject_email} (Issuer:{" "}
-                      {samlValidationResult.issuer}) · XXE Guard Active
+                      {samlValidationResult.issuer}) · XXE guard active
                     </div>
                   ) : null}
                 </div>
@@ -698,7 +698,7 @@ export default function EnterpriseSecurityConsolePage() {
                 <div className="flex items-center justify-between">
                   <CardTitle className="flex items-center gap-2 text-base">
                     <KeyRound className="h-4 w-4" aria-hidden />
-                    SCIM 2.0 Automated Provisioning & Instant Offboarding
+                    SCIM 2.0 automated provisioning &amp; instant offboarding
                   </CardTitle>
                   <Button
                     size="sm"
@@ -706,7 +706,7 @@ export default function EnterpriseSecurityConsolePage() {
                     onClick={() => issueTokenMutation.mutate()}
                     data-testid="issue-scim-token-btn"
                   >
-                    Rotate SCIM Token
+                    Rotate SCIM token
                   </Button>
                 </div>
                 <CardDescription>
@@ -717,11 +717,11 @@ export default function EnterpriseSecurityConsolePage() {
               <CardContent className="space-y-4">
                 {issuedScimToken ? (
                   <div
-                    className="rounded-md border border-green-300 bg-green-50 p-3 text-xs text-green-950"
+                    className="rounded-md border border-[var(--color-success-300)] bg-[var(--color-success-50)] p-3 text-xs text-[var(--color-success-700)]"
                     data-testid="issued-scim-token-box"
                   >
                     <div className="font-semibold">
-                      One-Time SCIM 2.0 Bearer Token:
+                      One-time SCIM 2.0 bearer token:
                     </div>
                     <code className="mt-1 block break-all font-mono font-bold">
                       {issuedScimToken.token}
@@ -742,7 +742,7 @@ export default function EnterpriseSecurityConsolePage() {
                   />
                   <Input
                     aria-label="SCIM full name"
-                    placeholder="Full Name"
+                    placeholder="Full name"
                     value={scimNewName}
                     onChange={(e) => setScimNewName(e.target.value)}
                   />
@@ -812,14 +812,14 @@ export default function EnterpriseSecurityConsolePage() {
           </div>
         </TabsContent>
 
-        {/* TAB 2: DUAL-CUSTODIAN OWNER-PROOF WALLS & 10K CURSOR ACCESS REVIEWS */}
+        {/* TAB 2: DUAL-CUSTODIAN OWNER-PROOF WALLS & ACCESS REVIEWS */}
         <TabsContent value="walls-reviews" className="space-y-6">
           <div className="grid gap-6 lg:grid-cols-2">
             <Card boxed>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Lock className="h-4 w-4" aria-hidden />
-                  Dual-Custodian Owner-Proof Ethical Walls
+                  Dual-custodian owner-proof ethical walls
                 </CardTitle>
                 <CardDescription>
                   Screens even Workspace Owners when two distinct admin/owner
@@ -914,7 +914,7 @@ export default function EnterpriseSecurityConsolePage() {
                       <div className="text-[var(--color-mute)]">
                         Custodian 1: {pol.primary_custodian_name || "Assigned"}{" "}
                         · Custodian 2:{" "}
-                        {pol.secondary_custodian_name || "Pending Co-Sign"}
+                        {pol.secondary_custodian_name || "Pending co-sign"}
                         {pol.second_approved_at
                           ? ` · Activated ${formatLegalDateTime(pol.second_approved_at)}`
                           : ""}
@@ -929,7 +929,7 @@ export default function EnterpriseSecurityConsolePage() {
                           }
                           data-testid={`cosign-wall-${pol.ethical_wall_id}`}
                         >
-                          Co-Sign & Activate (Custodian 2)
+                          Co-sign &amp; activate (Custodian 2)
                         </Button>
                       ) : null}
                     </div>
@@ -941,11 +941,10 @@ export default function EnterpriseSecurityConsolePage() {
             <Card boxed>
               <CardHeader>
                 <CardTitle className="text-base">
-                  10,000+ Seat Keyset Cursor Access Review Feed
+                  Enterprise access review feed (10,000+ seats)
                 </CardTitle>
                 <CardDescription>
-                  O(limit) primary-key cursor pagination with zero 200-seat
-                  ceiling.
+                  Paginated access review across large workspaces with no 200-seat ceiling.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -979,7 +978,7 @@ export default function EnterpriseSecurityConsolePage() {
                     disabled={!reviewCursor}
                     onClick={() => setReviewCursor(null)}
                   >
-                    First Page
+                    First page
                   </Button>
                   <Button
                     type="button"
@@ -993,7 +992,7 @@ export default function EnterpriseSecurityConsolePage() {
                     }
                     data-testid="cursor-next-page-btn"
                   >
-                    Next Cursor Page
+                    Next page
                   </Button>
                 </div>
               </CardContent>
@@ -1007,17 +1006,16 @@ export default function EnterpriseSecurityConsolePage() {
             <Card boxed>
               <CardHeader>
                 <CardTitle className="text-base">
-                  Cloud KMS CMEK / BYOK & Mumbai Residency Attestation
+                  Cloud KMS CMEK / BYOK &amp; Mumbai residency attestation
                 </CardTitle>
                 <CardDescription>
-                  AES-256-GCM envelope DEK wrap/unwrap verification with tenant
-                  AAD binding.
+                  AES-256-GCM envelope key wrap and unwrap verification with tenant binding.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div>
                   <Label htmlFor="cmek-region-select">
-                    Data Residency Region
+                    Data residency region
                   </Label>
                   <select
                     id="cmek-region-select"
@@ -1035,7 +1033,7 @@ export default function EnterpriseSecurityConsolePage() {
                   </select>
                 </div>
                 <div>
-                  <Label htmlFor="cmek-uri-input">Cloud KMS Key URI</Label>
+                  <Label htmlFor="cmek-uri-input">Cloud KMS key URI</Label>
                   <Input
                     id="cmek-uri-input"
                     placeholder="gcp-kms://projects/firm/locations/asia-south1/keyRings/..."
@@ -1050,17 +1048,17 @@ export default function EnterpriseSecurityConsolePage() {
                   data-testid="verify-cmek-btn"
                 >
                   <ShieldCheck className="h-4 w-4" aria-hidden />
-                  Verify AES-256-GCM CMEK Envelope
+                  Verify AES-256-GCM CMEK envelope
                 </Button>
 
                 {cmekAttestation ? (
                   <div
-                    className="space-y-1 rounded-md border border-green-200 bg-green-50 p-3 text-xs text-green-950"
+                    className="space-y-1 rounded-md border border-[var(--color-success-300)] bg-[var(--color-success-50)] p-3 text-xs text-[var(--color-success-700)]"
                     data-testid="cmek-attestation-box"
                   >
                     <div className="font-semibold">
-                      {cmekAttestation.algorithm} Round-Trip Verified · Mumbai
-                      Residency:{" "}
+                      {cmekAttestation.algorithm} round-trip verified · Mumbai
+                      residency:{" "}
                       {cmekAttestation.mumbai_residency_compliant
                         ? "Compliant (asia-south1)"
                         : cmekAttestation.data_residency_region}
@@ -1077,15 +1075,15 @@ export default function EnterpriseSecurityConsolePage() {
             <Card boxed>
               <CardHeader>
                 <CardTitle className="text-base">
-                  Outbound Prompt DLP Live Scanner (PAN / Aadhaar / GSTIN / MNPI)
+                  Outbound prompt DLP live scanner (PAN / Aadhaar / GSTIN / MNPI)
                 </CardTitle>
                 <CardDescription>
-                  Deterministic linear-time scrubbing before external LLM egress.
+                  Deterministic linear-time scrubbing before external AI egress.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div>
-                  <Label htmlFor="dlp-mode-select">DLP Enforcement Action</Label>
+                  <Label htmlFor="dlp-mode-select">DLP enforcement action</Label>
                   <select
                     id="dlp-mode-select"
                     className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
@@ -1094,12 +1092,12 @@ export default function EnterpriseSecurityConsolePage() {
                       setDlpMode(e.target.value as "redact" | "block")
                     }
                   >
-                    <option value="redact">Redact PII, Secrets & MNPI</option>
-                    <option value="block">Block Egress Fail-Closed</option>
+                    <option value="redact">Redact PII, secrets &amp; MNPI</option>
+                    <option value="block">Block egress fail-closed</option>
                   </select>
                 </div>
                 <div>
-                  <Label htmlFor="dlp-prompt-textarea">Test Outbound Prompt</Label>
+                  <Label htmlFor="dlp-prompt-textarea">Test outbound prompt</Label>
                   <Textarea
                     id="dlp-prompt-textarea"
                     data-testid="dlp-prompt-textarea"
@@ -1114,7 +1112,7 @@ export default function EnterpriseSecurityConsolePage() {
                   onClick={() => scanDlpMutation.mutate()}
                   data-testid="run-dlp-scan-btn"
                 >
-                  Scan & Scrub Outbound Prompt
+                  Scan &amp; scrub outbound prompt
                 </Button>
 
                 {dlpScanResult ? (
@@ -1144,12 +1142,13 @@ export default function EnterpriseSecurityConsolePage() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base">
-                  SIEM Audit Stream Preview (Sentinel / Splunk / Datadog)
+                  SIEM audit stream preview (Sentinel / Splunk / Datadog)
                 </CardTitle>
                 <div className="flex gap-2">
                   <Button
                     type="button"
                     size="sm"
+                    aria-pressed={siemFormat === "cef"}
                     variant={siemFormat === "cef" ? "selected" : "outline"}
                     onClick={() => setSiemFormat("cef")}
                   >
@@ -1158,6 +1157,7 @@ export default function EnterpriseSecurityConsolePage() {
                   <Button
                     type="button"
                     size="sm"
+                    aria-pressed={siemFormat === "json"}
                     variant={siemFormat === "json" ? "selected" : "outline"}
                     onClick={() => setSiemFormat("json")}
                   >
@@ -1197,17 +1197,17 @@ export default function EnterpriseSecurityConsolePage() {
             <Card boxed className="lg:col-span-5">
               <CardHeader>
                 <CardTitle className="text-base">
-                  New India DPDP Act 2023 Compliance Job
+                  New India DPDP Act 2023 compliance job
                 </CardTitle>
                 <CardDescription>
-                  Right-to-Erasure checks live Legal Holds first and blocks
+                  Right-to-erasure checks live legal holds first and blocks
                   fail-closed when preservation obligations apply.
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <form className="space-y-3" onSubmit={handleCreateDpdp}>
                   <div>
-                    <Label htmlFor="dpdp-job-type">Statutory Workflow</Label>
+                    <Label htmlFor="dpdp-job-type">Statutory workflow</Label>
                     <select
                       id="dpdp-job-type"
                       data-testid="dpdp-job-type"
@@ -1220,16 +1220,16 @@ export default function EnterpriseSecurityConsolePage() {
                       }
                     >
                       <option value="dsar_export">
-                        Section 11 — Data Principal Access & Export (DSAR)
+                        Section 11 — Data Principal access &amp; export (DSAR)
                       </option>
                       <option value="subject_erasure">
-                        Section 12(3) — Right-to-Erasure (Legal-Hold Gated)
+                        Section 12(3) — Right-to-erasure (legal-hold gated)
                       </option>
                     </select>
                   </div>
                   <div>
                     <Label htmlFor="dpdp-principal-input">
-                      Data Principal Email / Identifier
+                      Data Principal email / identifier
                     </Label>
                     <Input
                       id="dpdp-principal-input"
@@ -1242,7 +1242,7 @@ export default function EnterpriseSecurityConsolePage() {
                   </div>
                   <div>
                     <Label htmlFor="dpdp-reason-input">
-                      Grievance / Ticket Reference
+                      Grievance / ticket reference
                     </Label>
                     <Input
                       id="dpdp-reason-input"
@@ -1257,7 +1257,7 @@ export default function EnterpriseSecurityConsolePage() {
                     disabled={createDpdpMutation.isPending}
                     data-testid="create-dpdp-job-btn"
                   >
-                    Register DPDP Compliance Job
+                    Register DPDP compliance job
                   </Button>
                 </form>
               </CardContent>
@@ -1266,7 +1266,7 @@ export default function EnterpriseSecurityConsolePage() {
             <Card boxed className="lg:col-span-7">
               <CardHeader>
                 <CardTitle className="text-base">
-                  DPDP Compliance Ledger & Cryptographic Receipts
+                  DPDP compliance ledger &amp; cryptographic receipts
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -1280,8 +1280,8 @@ export default function EnterpriseSecurityConsolePage() {
                       <div>
                         <span className="font-semibold text-[var(--color-ink)]">
                           {job.job_type === "dsar_export"
-                            ? "DSAR Export"
-                            : "Right-to-Erasure"}
+                            ? "DSAR export"
+                            : "Right-to-erasure"}
                         </span>{" "}
                         · {job.data_principal_identifier}
                       </div>
@@ -1299,9 +1299,9 @@ export default function EnterpriseSecurityConsolePage() {
                     </div>
 
                     {job.blocking_hold_ids.length > 0 ? (
-                      <div className="flex items-center gap-1.5 rounded bg-amber-50 px-2.5 py-1.5 text-amber-900">
+                      <div className="flex items-center gap-1.5 rounded bg-[var(--color-warning-50)] px-2.5 py-1.5 text-[var(--color-warning-700)]">
                         <ShieldAlert className="h-4 w-4" aria-hidden />
-                        Blocked fail-closed by active Legal Hold(s):{" "}
+                        Blocked fail-closed by active legal hold(s):{" "}
                         {job.blocking_hold_ids.join(", ")}
                       </div>
                     ) : null}
@@ -1329,7 +1329,7 @@ export default function EnterpriseSecurityConsolePage() {
                           data-testid={`execute-dpdp-${job.id}`}
                         >
                           <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-                          Execute Job
+                          Execute job
                         </Button>
                       </div>
                     )}
@@ -1348,13 +1348,13 @@ export default function EnterpriseSecurityConsolePage() {
                 <div>
                   <CardTitle className="flex items-center gap-2 text-lg">
                     <Scale className="h-5 w-5" aria-hidden />
-                    CaseOps LegalBench Continuous Substantive Evaluation Harness
+                    CaseOps LegalBench continuous substantive evaluation harness
                   </CardTitle>
                   <CardDescription>
                     {legalBenchSuitesQuery.data?.suites.length ?? 6} lawyer-curated
                     benchmark suites ({legalBenchSuitesQuery.data?.total_golden_tasks ?? 31}{" "}
-                    golden tasks) across India, UK, US & Singapore common law ·
-                    Release-gate threshold: 90.0% F1 & Rubric.
+                    golden tasks) across India, UK, US &amp; Singapore common law ·
+                    Release-gate threshold: 90.0% F1 &amp; rubric.
                   </CardDescription>
                 </div>
                 <Button
@@ -1364,7 +1364,7 @@ export default function EnterpriseSecurityConsolePage() {
                   data-testid="run-legalbench-btn"
                 >
                   <Play className="h-4 w-4" aria-hidden />
-                  Run All 6 LegalBench Suites
+                  Run all 6 LegalBench suites
                 </Button>
               </div>
             </CardHeader>
@@ -1377,7 +1377,7 @@ export default function EnterpriseSecurityConsolePage() {
                   <div className="grid gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 sm:grid-cols-5">
                     <div>
                       <div className="text-xs uppercase text-[var(--color-mute)]">
-                        Release Gate
+                        Release gate
                       </div>
                       <div className="mt-1">
                         <Badge
@@ -1408,7 +1408,7 @@ export default function EnterpriseSecurityConsolePage() {
                     </div>
                     <div>
                       <div className="text-xs uppercase text-[var(--color-mute)]">
-                        Precision / Recall
+                        Precision / recall
                       </div>
                       <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
                         {(legalBenchReport.aggregate_precision * 100).toFixed(1)}%
@@ -1418,7 +1418,7 @@ export default function EnterpriseSecurityConsolePage() {
                     </div>
                     <div>
                       <div className="text-xs uppercase text-[var(--color-mute)]">
-                        Rubric Score
+                        Rubric score
                       </div>
                       <div className="mt-0.5 text-xl font-bold text-[var(--color-ink)]">
                         {legalBenchReport.aggregate_rubric_score.toFixed(1)} / 100
@@ -1426,7 +1426,7 @@ export default function EnterpriseSecurityConsolePage() {
                     </div>
                     <div>
                       <div className="text-xs uppercase text-[var(--color-mute)]">
-                        Tasks & Latency
+                        Tasks &amp; latency
                       </div>
                       <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
                         {legalBenchReport.total_passed_tasks}/

@@ -230,7 +230,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
       {
         key: "agentic-workflows",
         title: "Agentic Workflows & Audio",
-        subtitle: "25 legal agents, Partner HITL checkpoints & hearing audio",
+        subtitle: "25 legal agents, Partner approval checkpoints & hearing audio",
         icon: "git-branch-outline",
         accent: colors.brand,
         anyCapability: ["authorities:search", "ai:generate", "drafts:review"],

@@ -63,7 +63,7 @@ import {
   startAgentWorkflowRun,
 } from "@/lib/api/workflows-office-dms";
 import { formatLegalDateTime } from "@/lib/dates";
-import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { enumLabel } from "@/lib/display-labels";
 import { saveBlob } from "@/lib/download";
 import { internalAppHref } from "@/lib/safe-href";
 import { useUrlQueryParams } from "@/lib/use-url-query-state";
@@ -79,24 +79,24 @@ type BuilderStepDraft = {
 };
 
 const CATEGORY_FILTERS: Array<{ key: string; label: string }> = [
-  { key: "all", label: "All 25 Agents" },
+  { key: "all", label: "All 25 agents" },
   { key: "litigation", label: "Litigation" },
   { key: "corporate_ma", label: "Corporate & M&A" },
   { key: "contracting", label: "Contracting" },
-  { key: "ip_prosecution", label: "IP Prosecution" },
+  { key: "ip_prosecution", label: "IP prosecution" },
   { key: "regulatory_gc", label: "Regulatory / GC" },
 ];
 
 const NODE_TYPE_OPTIONS: Array<{ value: AgentNodeType; label: string }> = [
-  { value: "document_ingest", label: "Document Ingest & SHA-256" },
-  { value: "classify", label: "Jurisdiction & Posture Classify" },
-  { value: "vault_extract", label: "Vault Fact & Quantum Extract" },
-  { value: "hybrid_research", label: "Hybrid Precedent & Statute Research" },
-  { value: "shepards_verify", label: "Shepard's & IPC/BNS Crosswalk Verify" },
-  { value: "playbook_redline", label: "Playbook Clause Redline" },
-  { value: "conditional_branch", label: "Conditional Risk Branch" },
-  { value: "human_approval_checkpoint", label: "Partner HITL Approval Checkpoint" },
-  { value: "draft_section", label: "Grounded Legal Section Synthesis" },
+  { value: "document_ingest", label: "Document ingest & SHA-256" },
+  { value: "classify", label: "Jurisdiction & posture classification" },
+  { value: "vault_extract", label: "Vault fact & quantum extraction" },
+  { value: "hybrid_research", label: "Hybrid precedent & statute research" },
+  { value: "shepards_verify", label: "Shepard's & IPC/BNS crosswalk verification" },
+  { value: "playbook_redline", label: "Playbook clause redline" },
+  { value: "conditional_branch", label: "Conditional risk branch" },
+  { value: "human_approval_checkpoint", label: "Partner approval checkpoint" },
+  { value: "draft_section", label: "Grounded legal section drafting" },
 ];
 
 const INDIC_LANGUAGES: Array<{ code: IndicLanguageCode; label: string }> = [
@@ -315,7 +315,7 @@ export default function AgenticWorkflowsAndAudioPage() {
       selectRun(created.id);
       toast.success(
         created.status === "awaiting_approval"
-          ? `Workflow paused at Partner HITL checkpoint (${created.current_step_id})`
+          ? `Workflow paused at partner approval checkpoint (${created.current_step_id})`
           : `Workflow completed: ${created.workflow_name}`,
       );
       void queryClient.invalidateQueries({ queryKey: ["agent-workflow-runs"] });
@@ -334,13 +334,13 @@ export default function AgenticWorkflowsAndAudioPage() {
       setApprovalNote("");
       toast.success(
         updated.status === "completed"
-          ? "Partner approved — downstream DAG steps synthesized"
+          ? "Partner approved — downstream workflow steps completed"
           : `Workflow updated to ${updated.status}`,
       );
       void queryClient.invalidateQueries({ queryKey: ["agent-workflow-runs"] });
     },
     onError: (err) =>
-      toast.error(apiErrorMessage(err, "Could not submit Partner HITL decision.")),
+      toast.error(apiErrorMessage(err, "Could not submit partner approval decision.")),
   });
 
   const saveTemplateMutation = useMutation({
@@ -360,13 +360,13 @@ export default function AgenticWorkflowsAndAudioPage() {
       });
     },
     onSuccess: (tpl) => {
-      toast.success(`Saved custom DAG template: ${tpl.name}`);
+      toast.success(`Saved custom workflow template: ${tpl.name}`);
       setBuilderName("");
       setBuilderDescription("");
       void queryClient.invalidateQueries({ queryKey: ["agent-workflow-templates"] });
     },
     onError: (err) =>
-      toast.error(apiErrorMessage(err, "DAG validation failed — check step dependencies.")),
+      toast.error(apiErrorMessage(err, "Workflow validation failed — check step dependencies.")),
   });
 
   const ingestTranscriptMutation = useMutation({
@@ -533,9 +533,9 @@ export default function AgenticWorkflowsAndAudioPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Temporal Durable Agentic Runtime"
-        title="Agentic Legal Workflows, No-Code Builder & Audio Transcripts"
-        description="Execute 25 pre-built multi-step legal workflow DAGs with Partner HITL checkpoints, compose custom firm DAG templates, and audit speaker-diarized hearing/deposition transcripts across 7 Indian languages."
+        eyebrow="Legal Workflows & Hearing Transcripts"
+        title="Legal workflows, custom builder & hearing transcripts"
+        description="Execute 25 pre-built multi-step legal workflows with partner approval checkpoints, compose custom firm workflow templates, and audit speaker-diarized hearing and deposition transcripts across 7 Indian languages."
       />
 
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Workflow workspace tabs">
@@ -549,7 +549,7 @@ export default function AgenticWorkflowsAndAudioPage() {
           data-testid="tab-agents"
         >
           <Sparkles className="h-4 w-4" aria-hidden />
-          25 Legal Workflow Agents
+          25 legal workflow agents
         </Button>
         <Button
           type="button"
@@ -561,7 +561,7 @@ export default function AgenticWorkflowsAndAudioPage() {
           data-testid="tab-builder"
         >
           <GitBranch className="h-4 w-4" aria-hidden />
-          Visual No-Code Workflow Builder
+          Visual workflow builder
         </Button>
         <Button
           type="button"
@@ -573,7 +573,7 @@ export default function AgenticWorkflowsAndAudioPage() {
           data-testid="tab-audio"
         >
           <FileAudio className="h-4 w-4" aria-hidden />
-          Hearing &amp; Deposition Audio Transcripts
+          Hearing &amp; deposition audio transcripts
         </Button>
       </div>
 
@@ -589,7 +589,7 @@ export default function AgenticWorkflowsAndAudioPage() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <div>
-                  <Label htmlFor="wf-context-text">Document / Pleading / Contract Input</Label>
+                  <Label htmlFor="wf-context-text">Document / pleading / contract input</Label>
                   <textarea
                     id="wf-context-text"
                     rows={3}
@@ -614,6 +614,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                   key={cat.key}
                   type="button"
                   size="sm"
+                  aria-pressed={categoryFilter === cat.key}
                   variant={categoryFilter === cat.key ? "selected" : "outline"}
                   onClick={() => setCategoryFilter(cat.key)}
                 >
@@ -629,7 +630,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     <div className="flex items-center justify-between gap-2">
                       <Badge tone="brand">{agent.category_label}</Badge>
                       {agent.has_hitl_checkpoint && (
-                        <Badge tone="warning">Partner HITL Gate</Badge>
+                        <Badge tone="warning">Partner approval gate</Badge>
                       )}
                     </div>
                     <CardTitle as="h3" className="mt-2 text-base">
@@ -639,7 +640,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                   </CardHeader>
                   <CardContent className="flex items-center justify-between gap-2">
                     <span className="text-xs text-[var(--color-mute)]">
-                      {agent.steps.length} DAG nodes
+                      {agent.steps.length} workflow steps
                     </span>
                     <Button
                       type="button"
@@ -651,7 +652,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                       data-testid={`launch-agent-${agent.key}`}
                     >
                       <Play className="h-3.5 w-3.5" aria-hidden />
-                      Launch Run
+                      Launch run
                     </Button>
                   </CardContent>
                 </Card>
@@ -662,9 +663,9 @@ export default function AgenticWorkflowsAndAudioPage() {
           <div className="flex flex-col gap-4 lg:col-span-5">
             <Card>
               <CardHeader>
-                <CardTitle as="h2">Live DAG Trace &amp; Partner HITL Checkpoints</CardTitle>
+                <CardTitle as="h2">Live workflow trace &amp; partner approval checkpoints</CardTitle>
                 <CardDescription>
-                  Backend mode: {enumLabel(catalogQuery.data?.durable_backend_mode ?? "db_checkpointed_local")} ({codeLabel(catalogQuery.data?.temporal_workflow_type ?? "CaseOpsLegalAgentDagWorkflow")})
+                  Execution mode: {enumLabel(catalogQuery.data?.durable_backend_mode ?? "db_checkpointed_local")}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -675,6 +676,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                         key={r.id}
                         type="button"
                         size="sm"
+                        aria-pressed={activeRun?.id === r.id}
                         variant={activeRun?.id === r.id ? "selected" : "outline"}
                         onClick={() => selectRun(r.id)}
                       >
@@ -686,7 +688,7 @@ export default function AgenticWorkflowsAndAudioPage() {
 
                 {!activeRun ? (
                   <p className="text-sm text-[var(--color-mute)]">
-                    Launch any of the 25 Legal Workflow Agents to inspect its DAG step trace and Partner HITL checkpoint.
+                    Launch any of the 25 legal workflow agents to inspect its step trace and partner approval checkpoint.
                   </p>
                 ) : (
                   <div className="space-y-4" data-testid="active-workflow-run">
@@ -708,7 +710,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                         </Badge>
                       </div>
                       <p className="mt-1 font-mono text-xs text-[var(--color-ink-2)]">
-                        Temporal ID: {activeRun.temporal_workflow_id}
+                        Run reference: {activeRun.temporal_workflow_id}
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--color-mute)]">
                         Started: {formatLegalDateTime(activeRun.started_at)}
@@ -748,7 +750,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                         data-testid="hitl-approval-box"
                       >
                         <p className="text-xs font-semibold text-[var(--color-warning-700)]">
-                          Partner HITL Gate Active at Step: {activeRun.current_step_id}
+                          Partner approval gate active at step: {activeRun.current_step_id}
                         </p>
                         <Input
                           aria-label="Partner approval note"
@@ -770,7 +772,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                             data-testid="hitl-approve-btn"
                           >
                             <CheckCircle2 className="h-4 w-4" aria-hidden />
-                            Approve &amp; Resume DAG
+                            Approve &amp; resume workflow
                           </Button>
                           <Button
                             type="button"
@@ -786,7 +788,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                             data-testid="hitl-reject-btn"
                           >
                             <XCircle className="h-4 w-4" aria-hidden />
-                            Halt at Gate
+                            Halt at gate
                           </Button>
                         </div>
                       </div>
@@ -898,15 +900,15 @@ export default function AgenticWorkflowsAndAudioPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-7">
             <CardHeader>
-              <CardTitle as="h2">Compose custom firm workflow DAG</CardTitle>
+              <CardTitle as="h2">Compose custom firm workflow</CardTitle>
               <CardDescription>
-                Kahn&apos;s algorithm automatically validates acyclic `depends_on` edges and computes deterministic topological execution order.
+                Automatically validates step dependencies and runs steps in deterministic order without cycles.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
-                  <Label htmlFor="tpl-name">Template Name</Label>
+                  <Label htmlFor="tpl-name">Template name</Label>
                   <Input
                     id="tpl-name"
                     placeholder="e.g., High Court Commercial Appeal Pack"
@@ -915,7 +917,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="tpl-cat">Practice Category</Label>
+                  <Label htmlFor="tpl-cat">Practice category</Label>
                   <select
                     id="tpl-cat"
                     value={builderCategory}
@@ -927,14 +929,14 @@ export default function AgenticWorkflowsAndAudioPage() {
                     <option value="litigation">Litigation</option>
                     <option value="corporate_ma">Corporate &amp; M&amp;A</option>
                     <option value="contracting">Contracting</option>
-                    <option value="ip_prosecution">IP Prosecution</option>
+                    <option value="ip_prosecution">IP prosecution</option>
                     <option value="regulatory_gc">Regulatory / GC</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <Label htmlFor="tpl-desc">Workflow Description</Label>
+                <Label htmlFor="tpl-desc">Workflow description</Label>
                 <Input
                   id="tpl-desc"
                   placeholder="Describe what this firm workflow verifies and drafts..."
@@ -946,7 +948,7 @@ export default function AgenticWorkflowsAndAudioPage() {
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-[var(--color-ink)]">
-                    DAG Step Nodes ({builderSteps.length})
+                    Workflow steps ({builderSteps.length})
                   </span>
                   <Button
                     type="button"
@@ -970,7 +972,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     }}
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden />
-                    Add DAG Node
+                    Add workflow step
                   </Button>
                 </div>
 
@@ -1053,7 +1055,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                           />
                         </div>
                         <div className="md:col-span-5">
-                          <Label htmlFor={`step-type-${index}`}>Node Executor</Label>
+                          <Label htmlFor={`step-type-${index}`}>Step action</Label>
                           <select
                             id={`step-type-${index}`}
                             value={step.node_type}
@@ -1075,7 +1077,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                           </select>
                         </div>
                         <div className="md:col-span-4">
-                          <Label htmlFor={`step-title-${index}`}>Step Title</Label>
+                          <Label htmlFor={`step-title-${index}`}>Step title</Label>
                           <Input
                             id={`step-title-${index}`}
                             value={step.title}
@@ -1141,14 +1143,14 @@ export default function AgenticWorkflowsAndAudioPage() {
                 data-testid="save-custom-template-btn"
               >
                 <Layers className="h-4 w-4" aria-hidden />
-                Validate DAG &amp; Save Firm Template
+                Validate &amp; save firm template
               </Button>
             </CardContent>
           </Card>
 
           <Card className="lg:col-span-5">
             <CardHeader>
-              <CardTitle as="h2">Saved Firm Templates</CardTitle>
+              <CardTitle as="h2">Saved firm templates</CardTitle>
               <CardDescription>
                 Reusable custom multi-step workflows validated for your workspace.
               </CardDescription>
@@ -1156,7 +1158,7 @@ export default function AgenticWorkflowsAndAudioPage() {
             <CardContent className="space-y-3">
               {(templatesQuery.data?.templates ?? []).length === 0 ? (
                 <p className="text-sm text-[var(--color-mute)]">
-                  No custom templates saved yet. Use the No-Code Builder to publish your first firm DAG.
+                  No custom templates saved yet. Use the workflow builder to publish your first firm workflow.
                 </p>
               ) : (
                 (templatesQuery.data?.templates ?? []).map((tpl) => (
@@ -1185,7 +1187,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                           launchRunMutation.mutate({ template_id: tpl.id });
                         }}
                       >
-                        Run Template
+                        Run template
                       </Button>
                     </div>
                   </div>
@@ -1200,14 +1202,14 @@ export default function AgenticWorkflowsAndAudioPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-5">
             <CardHeader>
-              <CardTitle as="h2">Ingest Hearing / Deposition Transcript</CardTitle>
+              <CardTitle as="h2">Ingest hearing / deposition transcript</CardTitle>
               <CardDescription>
-                Supports WebVTT (`.vtt`), SRT (`.srt`), `[MM:SS]` logs, Indic languages, and Pleading Contradiction Detection.
+                Supports WebVTT (.vtt), SRT (.srt), [MM:SS] logs, Indic languages, and pleading contradiction detection.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div>
-                <Label htmlFor="audio-title">Recording / Proceeding Title</Label>
+                <Label htmlFor="audio-title">Recording / proceeding title</Label>
                 <Input
                   id="audio-title"
                   value={audioTitle}
@@ -1225,22 +1227,22 @@ export default function AgenticWorkflowsAndAudioPage() {
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
-                  <Label htmlFor="audio-kind">Proceeding Kind</Label>
+                  <Label htmlFor="audio-kind">Proceeding kind</Label>
                   <select
                     id="audio-kind"
                     value={recordingKind}
                     onChange={(e) => setRecordingKind(e.target.value as RecordingKind)}
                     className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   >
-                    <option value="court_hearing">Court Hearing</option>
-                    <option value="deposition">Witness Deposition</option>
-                    <option value="arbitration_sitting">Arbitration Sitting</option>
-                    <option value="witness_interview">Witness Interview</option>
-                    <option value="client_conference">Client Conference</option>
+                    <option value="court_hearing">Court hearing</option>
+                    <option value="deposition">Witness deposition</option>
+                    <option value="arbitration_sitting">Arbitration sitting</option>
+                    <option value="witness_interview">Witness interview</option>
+                    <option value="client_conference">Client conference</option>
                   </select>
                 </div>
                 <div>
-                  <Label htmlFor="audio-lang">Language Tag</Label>
+                  <Label htmlFor="audio-lang">Language</Label>
                   <select
                     id="audio-lang"
                     value={languageCode}
@@ -1279,7 +1281,7 @@ export default function AgenticWorkflowsAndAudioPage() {
 
               <div>
                 <Label htmlFor="audio-payload">
-                  WebVTT / SRT / Timestamped Transcript Payload
+                  WebVTT / SRT / timestamped transcript
                 </Label>
                 <textarea
                   id="audio-payload"
@@ -1292,7 +1294,7 @@ export default function AgenticWorkflowsAndAudioPage() {
 
               <div>
                 <Label htmlFor="pleading-ref">
-                  Written Pleading / Affidavit Reference (Contradiction Check)
+                  Written pleading / affidavit reference (contradiction check)
                 </Label>
                 <textarea
                   id="pleading-ref"
@@ -1314,7 +1316,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                 data-testid="ingest-audio-btn"
               >
                 <FileAudio className="h-4 w-4" aria-hidden />
-                Diarize &amp; Detect Contradictions
+                Diarize &amp; detect contradictions
               </Button>
             </CardContent>
           </Card>
@@ -1322,7 +1324,7 @@ export default function AgenticWorkflowsAndAudioPage() {
           <div className="flex flex-col gap-4 lg:col-span-7">
             <Card>
               <CardHeader>
-                <CardTitle as="h2">Timestamped `[MM:SS]` Transcript Search</CardTitle>
+                <CardTitle as="h2">Timestamped [MM:SS] transcript search</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex gap-2">
@@ -1346,7 +1348,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                 {transcriptSearchResult.data && (
                   <div className="space-y-2" data-testid="audio-search-hits">
                     <p className="text-xs text-[var(--color-mute)]">
-                      {transcriptSearchResult.data.total_hits} pinpoint `[MM:SS]` match(es)
+                      {transcriptSearchResult.data.total_hits} pinpoint [MM:SS] match(es)
                     </p>
                     {transcriptSearchResult.data.hits.map((hit, idx) => (
                       <div
@@ -1389,7 +1391,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     <div className="space-y-2 rounded-md border border-[var(--color-danger-200)] bg-[var(--color-danger-50)] p-3">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-danger-700)]">
                         <ShieldAlert className="h-4 w-4" aria-hidden />
-                        Pleading Contradictions Detected ({tr.contradictions.length})
+                        Pleading contradictions detected ({tr.contradictions.length})
                       </div>
                       {tr.contradictions.map((c) => (
                         <div key={c.contradiction_id} className="text-xs text-[var(--color-danger-700)]">
@@ -1404,7 +1406,7 @@ export default function AgenticWorkflowsAndAudioPage() {
 
                   <div className="space-y-1.5">
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
-                      Speaker-Diarized Timeline
+                      Speaker-diarized timeline
                     </p>
                     {tr.segments.map((seg) => (
                       <div

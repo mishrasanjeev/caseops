@@ -23,6 +23,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { DateInput } from "@/components/ui/DateInput";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { Textarea } from "@/components/ui/Textarea";
@@ -43,11 +44,11 @@ const CATEGORY_OPTIONS: Array<{
   value: BusinessIntakeCategory;
   label: string;
 }> = [
-  { value: "contract_review", label: "Contract Review & Commercial Redline" },
-  { value: "vendor_onboarding", label: "Vendor Onboarding & DPA Review" },
-  { value: "dispute_notice", label: "Dispute, Legal Notice or Summons" },
-  { value: "regulatory_query", label: "Regulatory / Statutory Advisory" },
-  { value: "employment", label: "Employment & HR Legal Request" },
+  { value: "contract_review", label: "Contract review & commercial redline" },
+  { value: "vendor_onboarding", label: "Vendor onboarding & DPA review" },
+  { value: "dispute_notice", label: "Dispute, legal notice or summons" },
+  { value: "regulatory_query", label: "Regulatory / statutory advisory" },
+  { value: "employment", label: "Employment & HR legal request" },
 ];
 
 export default function ZeroSeatBusinessIntakePortalPage() {
@@ -227,15 +228,15 @@ export default function ZeroSeatBusinessIntakePortalPage() {
       <header className="flex items-center justify-between border-b border-[var(--color-line)] px-6 py-4 md:px-10">
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold tracking-tight text-[var(--color-ink)]">
-            CaseOps · Corporate Legal Front-Door
+            CaseOps · Corporate legal front-door
           </span>
-          <Badge tone="brand">Zero-Seat Business Intake</Badge>
+          <Badge tone="brand">Zero-seat business intake</Badge>
         </div>
         <Link
           href="/portal/sign-in"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
         >
-          <ArrowLeft className="h-4 w-4" aria-hidden /> Client Portal Sign-In
+          <ArrowLeft className="h-4 w-4" aria-hidden /> Client portal sign-in
         </Link>
       </header>
 
@@ -246,14 +247,14 @@ export default function ZeroSeatBusinessIntakePortalPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <CheckCircle2
-                    className="h-5 w-5 text-green-700"
+                    className="h-5 w-5 text-[var(--color-success-700)]"
                     aria-hidden
                   />
                   <CardTitle as="h1" className="text-lg">
-                    Legal Request Submitted & Triaged
+                    Legal request submitted &amp; triaged
                   </CardTitle>
                 </div>
-                <Badge tone="success">Zero Lawyer Seats Consumed</Badge>
+                <Badge tone="success">Zero lawyer seats consumed</Badge>
               </div>
               <CardDescription>
                 Routed directly to {receipt.company_name}&apos;s General Counsel
@@ -264,7 +265,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
               <div className="grid gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 sm:grid-cols-2">
                 <div>
                   <div className="text-xs uppercase text-[var(--color-mute)]">
-                    Tracking Reference
+                    Tracking reference
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-2">
                     <span
@@ -287,7 +288,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                 </div>
                 <div>
                   <div className="text-xs uppercase text-[var(--color-mute)]">
-                    Routed Practice Area
+                    Routed practice area
                   </div>
                   <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
                     {receipt.recommended_practice_area}
@@ -295,7 +296,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                 </div>
                 <div>
                   <div className="text-xs uppercase text-[var(--color-mute)]">
-                    Automated Triage Priority
+                    Automated triage priority
                   </div>
                   <div className="mt-1">
                     <Badge
@@ -312,7 +313,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                 </div>
                 <div>
                   <div className="text-xs uppercase text-[var(--color-mute)]">
-                    First-Response Target SLA
+                    First-response target SLA
                   </div>
                   <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
                     Within {receipt.target_sla_hours} hours
@@ -323,7 +324,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
               <div className="rounded-md border border-[var(--color-line)] p-3.5 text-sm">
                 <div className="flex items-center gap-2 font-semibold text-[var(--color-ink)]">
                   <ShieldCheck
-                    className="h-4 w-4 text-green-700"
+                    className="h-4 w-4 text-[var(--color-success-700)]"
                     aria-hidden
                   />
                   Conflict-of-interest screening
@@ -344,7 +345,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                 data-testid="intake-submit-another"
               >
                 <ClipboardCheck className="h-4 w-4" aria-hidden />
-                Submit Another Business Request
+                Submit another business request
               </Button>
             </CardContent>
           </Card>
@@ -352,7 +353,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
           <Card boxed>
             <CardHeader>
               <CardTitle as="h1" className="text-xl">
-                Business-Unit Legal Intake Request
+                Business-unit legal intake request
               </CardTitle>
               <CardDescription>
                 Submit contract reviews, vendor onboarding, regulatory queries,
@@ -364,7 +365,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
               {errorMessage ? (
                 <div
                   role="alert"
-                  className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+                  className="mb-4 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] px-3.5 py-2.5 text-xs text-[var(--color-warning-700)]"
                 >
                   {errorMessage}
                 </div>
@@ -374,7 +375,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <Label htmlFor="intake-company-slug">
-                      Workspace Handle
+                      Workspace handle
                     </Label>
                     <Input
                       id="intake-company-slug"
@@ -387,7 +388,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   </div>
                   <div>
                     <Label htmlFor="intake-business-unit">
-                      Business Unit / Department
+                      Business unit / department
                     </Label>
                     <Input
                       id="intake-business-unit"
@@ -402,7 +403,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <Label htmlFor="intake-requester-name">Your Full Name</Label>
+                    <Label htmlFor="intake-requester-name">Your full name</Label>
                     <Input
                       id="intake-requester-name"
                       data-testid="intake-requester-name"
@@ -414,7 +415,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   </div>
                   <div>
                     <Label htmlFor="intake-requester-email">
-                      Corporate Email
+                      Corporate email
                     </Label>
                     <Input
                       id="intake-requester-email"
@@ -430,7 +431,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <Label htmlFor="intake-category">Request Category</Label>
+                    <Label htmlFor="intake-category">Request category</Label>
                     <select
                       id="intake-category"
                       data-testid="intake-category"
@@ -448,7 +449,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                     </select>
                   </div>
                   <div>
-                    <Label htmlFor="intake-urgency">Business Urgency</Label>
+                    <Label htmlFor="intake-urgency">Business urgency</Label>
                     <select
                       id="intake-urgency"
                       data-testid="intake-urgency"
@@ -458,18 +459,18 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                         setUrgency(e.target.value as BusinessIntakeUrgency)
                       }
                     >
-                      <option value="low">Low — Standard Queue</option>
-                      <option value="medium">Medium — This Week</option>
-                      <option value="high">High — Quarter-End / Priority</option>
+                      <option value="low">Low — standard queue</option>
+                      <option value="medium">Medium — this week</option>
+                      <option value="high">High — quarter-end / priority</option>
                       <option value="urgent">
-                        Urgent — Statutory Notice / Escalation
+                        Urgent — statutory notice / escalation
                       </option>
                     </select>
                   </div>
                 </div>
 
                 <div>
-                  <Label htmlFor="intake-title">Request Title</Label>
+                  <Label htmlFor="intake-title">Request title</Label>
                   <Input
                     id="intake-title"
                     data-testid="intake-title"
@@ -483,7 +484,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div>
                     <Label htmlFor="intake-counterparty">
-                      Counterparty (Pre-Conflict Check)
+                      Counterparty (pre-conflict check)
                     </Label>
                     <Input
                       id="intake-counterparty"
@@ -495,7 +496,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   </div>
                   <div>
                     <Label htmlFor="intake-value-inr">
-                      Deal Value (INR, optional)
+                      Deal value (INR, optional)
                     </Label>
                     <Input
                       id="intake-value-inr"
@@ -508,11 +509,10 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   </div>
                   <div>
                     <Label htmlFor="intake-desired-by">
-                      Target Completion Date
+                      Target completion date
                     </Label>
-                    <Input
+                    <DateInput
                       id="intake-desired-by"
-                      type="date"
                       value={desiredBy}
                       onChange={(e) => setDesiredBy(e.target.value)}
                     />
@@ -521,7 +521,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
 
                 <div>
                   <Label htmlFor="intake-description">
-                    Background, Key Commercial Terms & Specific Questions
+                    Background, key commercial terms &amp; specific questions
                   </Label>
                   <Textarea
                     id="intake-description"
@@ -536,7 +536,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
 
                 <div>
                   <Label htmlFor="intake-attachment-input">
-                    Supporting Document (PDF, DOCX, or TXT — optional)
+                    Supporting document (PDF, DOCX, or TXT — optional)
                   </Label>
                   <input
                     id="intake-attachment-input"
@@ -581,7 +581,7 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   data-testid="intake-submit-button"
                 >
                   <Send className="h-4 w-4" aria-hidden />
-                  Submit Request to Legal Intake Desk
+                  Submit request to legal intake desk
                 </Button>
               </form>
             </CardContent>

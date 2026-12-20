@@ -492,29 +492,31 @@ export default function VaultsDiligencePage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        eyebrow="Phase 3 · Diligence & Bulk Extraction"
-        title="CaseOps Vaults & Review Matrices"
-        description="Ingest multi-file data rooms and .zip archives with ethical-wall inheritance, run 100% full-document hierarchical Map-Reduce across 15 diligence templates, inspect verbatim page citations, and export styled Excel matrices."
+        eyebrow="Diligence & Bulk Extraction"
+        title="CaseOps Vaults & review matrices"
+        description="Ingest multi-file data rooms and .zip archives with ethical-wall inheritance, run 100% full-document extraction across 15 diligence templates, inspect verbatim page citations, and export styled Excel matrices."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {selectedVaultId ? (
               <Button
                 type="button"
                 variant="outline"
+                aria-pressed={showAskDrawer}
                 onClick={() => setShowAskDrawer((prev) => !prev)}
               >
                 <MessageSquareQuote className="h-4 w-4" />
-                Ask this Vault
+                Ask this vault
               </Button>
             ) : null}
             {canCreateVault ? (
               <Button
                 type="button"
+                aria-pressed={showNewVaultForm}
                 onClick={() => setShowNewVaultForm((prev) => !prev)}
                 data-testid="toggle-new-vault-btn"
               >
                 <Plus className="h-4 w-4" />
-                New Diligence Vault
+                New diligence vault
               </Button>
             ) : null}
           </div>
@@ -524,9 +526,9 @@ export default function VaultsDiligencePage() {
       {showNewVaultForm ? (
         <Card boxed>
           <CardHeader>
-            <CardTitle>Create secure diligence Vault</CardTitle>
+            <CardTitle>Create secure diligence vault</CardTitle>
             <CardDescription>
-              Link to a Matter to automatically inherit Matter access controls and Ethical Walls.
+              Link to a Matter to automatically inherit Matter access controls and ethical walls.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
@@ -572,7 +574,7 @@ export default function VaultsDiligencePage() {
                 disabled={!newVaultName.trim() || createVaultMut.isPending}
                 onClick={() => createVaultMut.mutate()}
               >
-                Create Vault
+                Create vault
               </Button>
               <Button
                 type="button"
@@ -593,15 +595,15 @@ export default function VaultsDiligencePage() {
         </div>
       ) : vaultsQuery.isError ? (
         <QueryErrorState
-          title="Could not load workspace Vaults"
+          title="Could not load workspace vaults"
           error={vaultsQuery.error}
           onRetry={() => void vaultsQuery.refetch()}
         />
       ) : vaults.length === 0 ? (
         <EmptyState
           icon={FolderLock}
-          title="No diligence Vaults yet"
-          description="Create a Vault to upload multi-document .zip data rooms and run 15-template structured extraction matrices."
+          title="No diligence vaults yet"
+          description="Create a vault to upload multi-document .zip data rooms and run 15-template structured extraction matrices."
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-12">
@@ -609,7 +611,7 @@ export default function VaultsDiligencePage() {
           <div className="flex flex-col gap-4 lg:col-span-3">
             <Card boxed>
               <CardHeader>
-                <CardTitle>Workspace Vaults ({vaults.length})</CardTitle>
+                <CardTitle>Workspace vaults ({vaults.length})</CardTitle>
                 <CardDescription>Tenant-isolated &amp; ethical-wall fenced</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-2">
@@ -619,6 +621,7 @@ export default function VaultsDiligencePage() {
                     <button
                       key={v.id}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => {
                         hydratedUrlVaultRef.current = v.id;
                         hydratedUrlTableRef.current = "";
@@ -648,7 +651,7 @@ export default function VaultsDiligencePage() {
                         {v.linked_matter_id ? (
                           <Badge tone="brand">
                             <ShieldCheck className="h-3 w-3" />
-                            {v.linked_matter_code ?? "Matter-Linked"}
+                            {v.linked_matter_code ?? "Matter-linked"}
                           </Badge>
                         ) : null}
                       </div>
@@ -664,12 +667,13 @@ export default function VaultsDiligencePage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="flex items-center gap-1.5">
                       <FileArchive className="h-4 w-4" />
-                      Bulk File &amp; .ZIP Ingest
+                      Bulk file &amp; .zip ingest
                     </CardTitle>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
+                      aria-pressed={showImportFromMatter}
                       data-testid="toggle-import-from-matter-btn"
                       onClick={() => setShowImportFromMatter((prev) => !prev)}
                     >
@@ -678,7 +682,7 @@ export default function VaultsDiligencePage() {
                     </Button>
                   </div>
                   <CardDescription>
-                    Supports .pdf, .docx, .txt, .md, .csv, and nested .zip folders with SHA-256 dedup.
+                    Supports .pdf, .docx, .txt, .md, .csv, and nested .zip folders with SHA-256 deduplication.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2.5">
@@ -779,7 +783,7 @@ export default function VaultsDiligencePage() {
                   ) : null}
 
                   {uploadStatusMsg ? (
-                    <p className="text-xs text-green-800">{uploadStatusMsg}</p>
+                    <p className="text-xs text-[var(--color-success-700)]">{uploadStatusMsg}</p>
                   ) : null}
                 </CardContent>
               </Card>
@@ -787,12 +791,12 @@ export default function VaultsDiligencePage() {
 
             <Card boxed>
               <CardHeader>
-                <CardTitle>Vault Documents ({documents.length})</CardTitle>
+                <CardTitle>Vault documents ({documents.length})</CardTitle>
               </CardHeader>
               <CardContent className="flex max-h-64 flex-col gap-1.5 overflow-y-auto">
                 {documents.length === 0 ? (
                   <p className="text-xs text-[var(--color-mute)]">
-                    Upload agreements or a .zip bundle to populate this Vault.
+                    Upload agreements or a .zip bundle to populate this vault.
                   </p>
                 ) : (
                   documents.map((doc) => (
@@ -846,7 +850,7 @@ export default function VaultsDiligencePage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Sparkles className="h-4 w-4" />
-                    Ask this Vault — Grounded Multi-Document Q&amp;A
+                    Ask this vault — grounded multi-document Q&amp;A
                   </CardTitle>
                   <CardDescription>
                     Scans 100% of every document in {activeVault.name} and cites [Filename, Page N].
@@ -880,10 +884,10 @@ export default function VaultsDiligencePage() {
                       {askVaultMut.isPending ? (
                         <>
                           <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                          Scanning Vault…
+                          Scanning vault…
                         </>
                       ) : (
-                        "Ask Vault"
+                        "Ask vault"
                       )}
                     </Button>
                   </div>
@@ -941,10 +945,10 @@ export default function VaultsDiligencePage() {
                   <div>
                     <CardTitle className="flex items-center gap-2">
                       <Table2 className="h-4 w-4" />
-                      Diligence Review Matrix
+                      Diligence review matrix
                     </CardTitle>
                     <CardDescription>
-                      15 built-in legal templates + custom typed extraction columns · Zero 30k-char truncation
+                      15 built-in legal templates + custom typed extraction columns · Full-document coverage
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -981,11 +985,12 @@ export default function VaultsDiligencePage() {
                         type="button"
                         size="sm"
                         variant="outline"
+                        aria-pressed={showNewTableBuilder}
                         onClick={() => setShowNewTableBuilder((prev) => !prev)}
                         data-testid="new-review-table-btn"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        New Review Table
+                        New review table
                       </Button>
                     ) : null}
                     {runExtractionMut.isPending ? (
@@ -1012,7 +1017,7 @@ export default function VaultsDiligencePage() {
                         ) : (
                           <Play className="h-3.5 w-3.5" />
                         )}
-                        Run Full Map-Reduce
+                        Run full-document review
                       </Button>
                     ) : null}
                     {selectedTableId ? (
@@ -1024,7 +1029,7 @@ export default function VaultsDiligencePage() {
                         data-testid="export-xlsx-btn"
                       >
                         <Download className="h-3.5 w-3.5" />
-                        Export .xlsx Matrix
+                        Export .xlsx matrix
                       </Button>
                     ) : null}
                   </div>
@@ -1037,7 +1042,7 @@ export default function VaultsDiligencePage() {
                   >
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-brand-700)]" aria-hidden />
                     <span>
-                      Running hierarchical Map-Reduce extraction across {documents.length || 1} Vault document(s)…
+                      Running full-document extraction across {documents.length || 1} vault document(s)…
                     </span>
                   </div>
                 ) : null}
@@ -1058,7 +1063,7 @@ export default function VaultsDiligencePage() {
                       value={selectedTemplateKey}
                       onChange={(e) => setSelectedTemplateKey(e.target.value)}
                     >
-                      <option value="">Custom Columns Only</option>
+                      <option value="">Custom columns only</option>
                       {templates.map((tpl) => (
                         <option key={tpl.template_key} value={tpl.template_key}>
                           {tpl.name} ({tpl.columns.length} columns)
@@ -1081,11 +1086,11 @@ export default function VaultsDiligencePage() {
                       value={customColType}
                       onChange={(e) => setCustomColType(e.target.value as ReviewColumnDataType)}
                     >
-                      <option value="text">Text Summary</option>
-                      <option value="boolean">Yes / No Boolean</option>
+                      <option value="text">Text summary</option>
+                      <option value="boolean">Yes / No</option>
                       <option value="currency">Currency / Cap %</option>
                       <option value="date">Date / Duration</option>
-                      <option value="risk_rating">Risk Rating</option>
+                      <option value="risk_rating">Risk rating</option>
                     </select>
                     <Input
                       aria-label="Custom extraction instructions"
@@ -1094,7 +1099,7 @@ export default function VaultsDiligencePage() {
                       onChange={(e) => setCustomColPrompt(e.target.value)}
                     />
                     <Button type="button" variant="outline" onClick={handleAddCustomColumn}>
-                      Add Custom Column
+                      Add custom column
                     </Button>
                   </div>
 
@@ -1121,7 +1126,7 @@ export default function VaultsDiligencePage() {
                       disabled={createTableMut.isPending}
                       onClick={() => createTableMut.mutate()}
                     >
-                      Create &amp; Run Extraction
+                      Create &amp; run extraction
                     </Button>
                   </div>
                 </CardContent>
@@ -1139,7 +1144,7 @@ export default function VaultsDiligencePage() {
                         Approved: {matrix.summary_stats.approved_cells}
                       </Badge>
                       <Badge tone="warning">
-                        High/Critical Risk: {matrix.summary_stats.high_risk_cells}
+                        High/critical risk: {matrix.summary_stats.high_risk_cells}
                       </Badge>
                       <Badge tone="neutral">
                         Flagged: {matrix.summary_stats.flagged_cells} · Pending:{" "}
@@ -1223,12 +1228,12 @@ export default function VaultsDiligencePage() {
                                             {cell.review_status === "approved" ? (
                                               <CheckCircle2
                                                 aria-label="Approved cell"
-                                                className="h-3.5 w-3.5 text-green-700"
+                                                className="h-3.5 w-3.5 text-[var(--color-success-700)]"
                                               />
                                             ) : cell.review_status === "flagged" ? (
                                               <AlertTriangle
                                                 aria-label="Flagged cell"
-                                                className="h-3.5 w-3.5 text-amber-700"
+                                                className="h-3.5 w-3.5 text-[var(--color-warning-700)]"
                                               />
                                             ) : null}
                                           </div>
@@ -1254,7 +1259,7 @@ export default function VaultsDiligencePage() {
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
-                                Cell Citation &amp; Page Inspector
+                                Cell citation &amp; page inspector
                               </span>
                               <h4 className="text-sm font-semibold text-[var(--color-ink)]">
                                 {matrix.table.columns.find((c) => c.key === inspectedCell.column_key)
@@ -1313,7 +1318,7 @@ export default function VaultsDiligencePage() {
 
                           <div className="rounded border border-[var(--color-line)] bg-white p-2.5 text-xs">
                             <div className="mb-1 font-semibold text-[var(--color-ink)]">
-                              Extracted Synthesis
+                              Extracted synthesis
                             </div>
                             <p className="text-[var(--color-ink-2)]">
                               {inspectedCell.extracted_value}
@@ -1322,7 +1327,7 @@ export default function VaultsDiligencePage() {
 
                           <div className="rounded border border-[var(--color-line)] bg-white p-2.5 text-xs">
                             <div className="mb-1 font-semibold text-[var(--color-ink)]">
-                              Verified Verbatim Quote
+                              Verified verbatim quote
                             </div>
                             <blockquote className="border-l-2 border-[var(--color-brand-500)] pl-2.5 italic text-[var(--color-ink-2)]">
                               &ldquo;{inspectedCell.verbatim_quote ?? "No verbatim quote available."}&rdquo;
@@ -1345,7 +1350,7 @@ export default function VaultsDiligencePage() {
                                 onClick={() => reviewCellMut.mutate("approved")}
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
-                                Approve Cell
+                                Approve cell
                               </Button>
                               <Button
                                 type="button"
@@ -1355,7 +1360,7 @@ export default function VaultsDiligencePage() {
                                 onClick={() => reviewCellMut.mutate("flagged")}
                               >
                                 <Flag className="h-3.5 w-3.5" />
-                                Flag Risk
+                                Flag risk
                               </Button>
                             </div>
                           ) : null}
@@ -1366,7 +1371,7 @@ export default function VaultsDiligencePage() {
                 ) : (
                   <EmptyState
                     icon={FileSpreadsheet}
-                    title="No Review Table selected"
+                    title="No review table selected"
                     description="Choose one of the 15 built-in diligence templates or build custom extraction columns to generate your review matrix."
                   />
                 )}

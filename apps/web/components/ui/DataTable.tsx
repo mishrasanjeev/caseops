@@ -177,8 +177,8 @@ export function DataTable<TData, TValue>({
         </div>
       </div>
 
-      <div className={cn("overflow-x-auto border-b border-[var(--color-line)]", pinLastColumn && "@container")}>
-        <table className={cn("w-full text-sm", pinLastColumn && "@max-[40rem]:stacked-table @max-[40rem]:px-4")}>
+      <div className="overflow-x-auto border-b border-[var(--color-line)] @container">
+        <table className="w-full text-sm @max-[40rem]:stacked-table @max-[40rem]:px-4">
           <thead>
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id} className="border-b border-[var(--color-rule)]">
@@ -256,7 +256,7 @@ export function DataTable<TData, TValue>({
                       return (
                         <td
                           key={cell.id}
-                          data-label={pinLastColumn && typeof cell.column.columnDef.header === "string" ? cell.column.columnDef.header : undefined}
+                          data-label={typeof cell.column.columnDef.header === "string" ? cell.column.columnDef.header : undefined}
                           className={cn(
                             "px-3 py-2.5 text-[var(--color-ink-2)]",
                             pinLastColumn && index === cells.length - 1 && PINNED_CELL,

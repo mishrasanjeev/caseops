@@ -213,4 +213,74 @@ describe("visual system: contrast (WCAG 2.1 AA)", () => {
       }
     }
   });
+
+  it("keeps OKLCH Badge success and warning tones readable on their own tints", () => {
+    expect(contrast(token("--color-success-700"), token("--color-success-50"))).toBeGreaterThanOrEqual(TEXT_FLOOR);
+    expect(contrast(token("--color-warning-700"), token("--color-warning-50"))).toBeGreaterThanOrEqual(TEXT_FLOOR);
+  });
+});
+
+function shippedStyleAndSourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === "node_modules" || entry.name === ".next") return [];
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return shippedStyleAndSourceFiles(full);
+    return /\.(?:tsx?|css)$/.test(entry.name) &&
+      !/\.(?:test|spec)\.tsx?$/.test(entry.name) &&
+      !entry.name.endsWith(".d.ts")
+      ? [full]
+      : [];
+  });
+}
+
+describe("visual system: Modern Chambers guardrails", () => {
+  it("uses zero backdrop-blur utilities anywhere in shipped app or component sources", () => {
+    // Compose the token so Tailwind scanning this test file does not emit a dead utility.
+    const prefix = `${"backdrop"}-${"blur"}`;
+    const blurUtility = new RegExp(`\\b${prefix}(?:-[^\\s"'` + "`" + `]+)?`, "g");
+    // Self-check: ensure plain, sized, and arbitrary blur utilities are all caught.
+    expect(`bg-white ${prefix} ${prefix}-sm ${prefix}-[2px]`.match(blurUtility)).toEqual([
+      prefix,
+      `${prefix}-sm`,
+      `${prefix}-[2px]`,
+    ]);
+
+    const shipped = [
+      ...shippedStyleAndSourceFiles(path.join(webRoot, "app")),
+      ...shippedStyleAndSourceFiles(path.join(webRoot, "components")),
+    ];
+    expect(shipped.length).toBeGreaterThan(100);
+    const offenders: string[] = [];
+    for (const file of shipped) {
+      const text = readFileSync(file, "utf8");
+      if (blurUtility.test(text)) {
+        offenders.push(path.relative(webRoot, file).split(path.sep).join("/"));
+      }
+      blurUtility.lastIndex = 0;
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("does not import retired Atkinson Hyperlegible or Libre Caslon font stylesheets in app/layout.tsx", () => {
+    const layout = read("app", "layout.tsx");
+    expect(layout).not.toContain("@fontsource/atkinson-hyperlegible");
+    expect(layout).not.toContain("@fontsource/libre-caslon-text");
+    expect(layout).toContain('import "@fontsource/jetbrains-mono/400.css";');
+    expect(layout).toContain('import "@fontsource/jetbrains-mono/500.css";');
+    expect(layout).toContain('import "@fontsource-variable/geist/wght.css";');
+    expect(layout).toContain('import "@fontsource-variable/newsreader/opsz.css";');
+    expect(layout).toContain('import "@fontsource-variable/newsreader/opsz-italic.css";');
+  });
+
+  it("styles Badge success and warning tones with OKLCH CSS variables instead of raw green/amber utilities", () => {
+    const badge = read("components", "ui", "Badge.tsx");
+    const rawGreenOrAmber = new RegExp(`\\b(?:bg|text|border)-(?:${"green"}|${"amber"})-\\d+\\b`);
+    expect(badge).not.toMatch(rawGreenOrAmber);
+    expect(badge).toContain("bg-[var(--color-success-50)]");
+    expect(badge).toContain("text-[var(--color-success-700)]");
+    expect(badge).toContain("border-[var(--color-success-300)]");
+    expect(badge).toContain("bg-[var(--color-warning-50)]");
+    expect(badge).toContain("text-[var(--color-warning-700)]");
+    expect(badge).toContain("border-[var(--color-warning-300)]");
+  });
 });

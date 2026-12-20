@@ -151,11 +151,16 @@ describe("table rows stay reachable (B4-ADJ-13)", () => {
     expect(mislabelled).toEqual([]);
   });
 
-  it("pins the matters list's action column through DataTable", () => {
+  it("stacks every DataTable below 40rem and pins the matters list's action column above it", () => {
     const table = readFileSync(path.join(webRoot, "components/ui/DataTable.tsx"), "utf8");
     expect(table).toMatch(/PINNED_CELL = "@min-\[40rem\]:sticky @min-\[40rem\]:right-0 /);
-    // Below 40rem the pinned column would cover the row, so the table stacks instead.
-    expect(table).toMatch(/pinLastColumn && "@max-\[40rem\]:stacked-table/);
+    // Every DataTable stacks into labelled rows below 40rem, not only pinned ones.
+    expect(table).toMatch(/className="overflow-x-auto border-b border-\[var\(--color-line\)\] @container"/);
+    expect(table).toMatch(/<table className="w-full text-sm @max-\[40rem\]:stacked-table @max-\[40rem\]:px-4">/);
+    expect(table).toMatch(/data-label=\{typeof cell\.column\.columnDef\.header === "string" \? cell\.column\.columnDef\.header : undefined\}/);
+    expect(table).not.toMatch(/pinLastColumn\s*&&\s*"@container"/);
+    expect(table).not.toMatch(/pinLastColumn\s*&&\s*"@max-\[40rem\]:stacked-table/);
+    expect(table).not.toMatch(/data-label=\{pinLastColumn\s*&&/);
     expect(table).toMatch(/pinLastColumn && index === cells\.length - 1 && PINNED_CELL/);
     const matters = readFileSync(path.join(webRoot, "app/app/matters/page.tsx"), "utf8");
     expect(matters).toMatch(/pinLastColumn=\{canEditMatters \|\| canArchiveMatters\}/);

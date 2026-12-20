@@ -1824,6 +1824,16 @@ function ApplicationContent({
                 initialSessionId={route.initialSessionId}
                 backHandler={screenBackRef}
                 onActiveChatChange={setAssistantChatOpen}
+                openMatter={(matterId) =>
+                  push({ type: "matter", matterId, section: "Summary" })
+                }
+                openAuthority={(authorityId) =>
+                  push({
+                    type: "research",
+                    initialTab: "search",
+                    initialAuthorityId: authorityId,
+                  })
+                }
               />
             ) : route.type === "research" ? (
               <ResearchScreen

@@ -13,7 +13,7 @@ import {
   TEST_USER_ID,
 } from "../../../test-support/mock-api.ts";
 import { ToastProvider } from "../../components/BoundRegister.tsx";
-import { decodeMatter, decodeToday } from "../../domain/contracts.ts";
+import { decodeMatter, decodeToday, localDay } from "../../domain/contracts.ts";
 import { AccountScreen } from "./AccountScreen.tsx";
 import { CalendarScreen } from "./CalendarScreen.tsx";
 import { DraftScreen } from "./DraftScreen.tsx";
@@ -757,5 +757,116 @@ test("Wave 5 Track B: WorkScreen native draft copy, MatterScreen backHandler + m
   rtTree.unmount();
   rnMockControls.reset();
 });
+
+test("CalendarScreen day cells expose full date, item count, and selection state for VoiceOver and TalkBack", async () => {
+  rnMockControls.reset();
+  const api = createMockMobileApi();
+  const todayIso = localDay();
+  const customParity: typeof api.parity = {
+    ...api.parity,
+    calendarRange: async () => [
+      {
+        id: "ev-1",
+        occurs_on: todayIso,
+        kind: "hearing",
+        display_type: "hearing",
+        title: "Interim Hearing",
+        matter_id: TEST_MATTER_ID,
+        matter_title: "Sharma v. Acme",
+        matter_code: "MAT-2026-001",
+        status: "scheduled",
+        ip_docket_id: null,
+        detail: "Court 4",
+        court_label: "Delhi High Court",
+        hearing_time: "10:30",
+        time_status: "exact",
+        session_label: null,
+        timezone: "Asia/Kolkata",
+        source_type: "hearing",
+        source_id: "ev-1",
+        is_overdue: false,
+        is_completed: false,
+      },
+      {
+        id: "ev-2",
+        occurs_on: todayIso,
+        kind: "task_date",
+        display_type: "task_date",
+        title: "File Rejoinder",
+        matter_id: TEST_MATTER_ID,
+        matter_title: "Sharma v. Acme",
+        matter_code: "MAT-2026-001",
+        status: "todo",
+        ip_docket_id: null,
+        detail: null,
+        court_label: null,
+        hearing_time: null,
+        time_status: null,
+        session_label: null,
+        timezone: null,
+        source_type: "task",
+        source_id: "ev-2",
+        is_overdue: false,
+        is_completed: false,
+      },
+    ],
+  };
+
+  const calTree = renderTree(
+    wrap(
+      <CalendarScreen
+        repository={api.repository}
+        parity={customParity}
+        active
+        openMatter={() => {}}
+      />,
+    ),
+  );
+  await calTree.flush(8);
+
+  const weekCells = calTree.findAll(
+    (n: any) =>
+      n.type === "Pressable" &&
+      typeof n.props?.accessibilityLabel === "string" &&
+      /^\d{4}-\d{2}-\d{2}, /.test(n.props.accessibilityLabel),
+  );
+  assert.equal(weekCells.length, 7);
+  const selectedWeekCell = weekCells.find((n: any) => n.props?.accessibilityState?.selected === true);
+  assert.ok(selectedWeekCell, "Expected selected day cell in Week strip");
+  assert.equal(
+    selectedWeekCell.props.accessibilityLabel,
+    `${todayIso}, 2 items, selected`,
+  );
+  const unselectedWeekCell = weekCells.find(
+    (n: any) => n.props?.accessibilityState?.selected === false,
+  );
+  assert.ok(unselectedWeekCell);
+  assert.match(unselectedWeekCell.props.accessibilityLabel, /^\d{4}-\d{2}-\d{2}, no items$/);
+
+  // Switch to Month view and verify month grid day cells carry explicit accessibility labels too
+  const monthBtn = calTree.findPressableByLabel(/^\s*Month\s*$/i);
+  assert.ok(monthBtn);
+  await calTree.press(monthBtn);
+  await calTree.flush(8);
+
+  const monthCells = calTree.findAll(
+    (n: any) =>
+      n.type === "Pressable" &&
+      typeof n.props?.accessibilityLabel === "string" &&
+      /^\d{4}-\d{2}-\d{2}, /.test(n.props.accessibilityLabel),
+  );
+  assert.ok(monthCells.length >= 28, `Expected month grid cells, found ${monthCells.length}`);
+  const selectedMonthCell = monthCells.find(
+    (n: any) => n.props?.accessibilityState?.selected === true,
+  );
+  assert.ok(selectedMonthCell);
+  assert.equal(
+    selectedMonthCell.props.accessibilityLabel,
+    `${todayIso}, 2 items, selected`,
+  );
+  calTree.unmount();
+  rnMockControls.reset();
+});
+
 
 

@@ -536,7 +536,7 @@ describe("VaultsDiligencePage", () => {
     fireEvent.click(screen.getByTestId("source-verification-close"));
 
     // Start extraction and cancel cleanly via Stop extraction
-    fireEvent.click(screen.getByRole("button", { name: /Run Full Map-Reduce/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Run full-document review/i }));
     expect(await screen.findByTestId("vault-extraction-progress")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("vault-stop-extraction"));
     await waitFor(() => {

@@ -1153,6 +1153,58 @@ async function trademarkClearConflictScrollAndMobile({ page, request, browser })
     } finally {
       await mobileCtx.close();
     }
+
+    // --- iPad / tablet multi-viewport check (1024x768) on /app/matters ---
+    const tabletContext = await browser.newContext({
+      viewport: { width: 1024, height: 768 },
+      storageState: { cookies: [], origins: [] },
+    });
+    const tabletPage = await tabletContext.newPage();
+    try {
+      await signInThroughUi(tabletPage, cfg);
+      await tabletPage.goto(`${cfg.webBase}/app/matters`);
+      await tabletPage.waitForLoadState("networkidle");
+
+      const heading = tabletPage.getByRole("heading", { name: /Matter portfolio/i }).first();
+      const searchInput = tabletPage.locator("#matter-filter-q");
+      const applyAction = tabletPage.getByRole("button", { name: /Apply/i }).first();
+      await expect(heading).toBeVisible({ timeout: 25_000 });
+      await expect(searchInput).toBeVisible({ timeout: 25_000 });
+      await expect(applyAction).toBeVisible({ timeout: 25_000 });
+
+      /** @type {Array<[string, import("@playwright/test").Locator]>} */
+      const primaryControls = [
+        ["Matter portfolio heading", heading],
+        ["Matter search input", searchInput],
+        ["Matter Apply action", applyAction],
+      ];
+      for (const [label, locator] of primaryControls) {
+        const box = await locator.boundingBox();
+        expect(box, `${label} should render within 1024x768 viewport`).not.toBeNull();
+        if (box) {
+          expect(box.x, `${label} left edge`).toBeGreaterThanOrEqual(0);
+          expect(box.y, `${label} top edge`).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width, `${label} right edge`).toBeLessThanOrEqual(1024 + 2);
+          expect(box.y + box.height, `${label} bottom edge`).toBeLessThanOrEqual(768 + 2);
+        }
+      }
+
+      const tabletOverflow = await tabletPage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(tabletOverflow, "iPad 1024x768 horizontal overflow on /app/matters").toBeLessThanOrEqual(2);
+
+      await searchInput.focus();
+      await expect(searchInput).toBeFocused();
+      await tabletPage.keyboard.press("Tab");
+      const focusMoved = await tabletPage.evaluate(() => {
+        const active = document.activeElement;
+        return Boolean(active && active !== document.body && active.id !== "matter-filter-q");
+      });
+      expect(focusMoved, "Keyboard Tab should move focus cleanly from #matter-filter-q").toBe(true);
+    } finally {
+      await tabletContext.close();
+    }
   } finally {
     if (createdMatterId) {
       await disposeMatterIfActive(request, cfg, headers, createdMatterId);

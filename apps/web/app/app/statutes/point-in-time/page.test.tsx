@@ -254,13 +254,17 @@ describe("PointInTimeStatutesPage", () => {
     });
   });
 
-  it("renders DD-MM-YYYY point-in-time statutory text, Gazette metadata, and <ins>/<del> redline diff", async () => {
+  it("renders DD-MM-YYYY point-in-time statutory text, DateInput fields, Gazette metadata, and <ins>/<del> redline diff", async () => {
     render(withClient(<PointInTimeStatutesPage />));
 
     const activeCard = await screen.findByTestId("pit-active-version-card");
     expect(activeCard).toBeInTheDocument();
     expect(screen.getByText(/CG-DL-E-09082019-210412/)).toBeInTheDocument();
     expect(within(activeCard).getByText(/15-01-2020/)).toBeInTheDocument();
+
+    const compareDateInput = screen.getByTestId("pit-compare-date");
+    expect(compareDateInput).toHaveAttribute("data-date-input", "date");
+    expect(compareDateInput).toHaveValue("01-06-2016");
 
     const redlineBox = screen.getByTestId("pit-redline-tokens");
     expect(redlineBox.querySelector("ins")?.textContent).toBe("arbitral institution designated");

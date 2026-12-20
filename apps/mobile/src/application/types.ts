@@ -36,6 +36,7 @@ export type MobileApplicationProps = {
     ViewerPorts,
     "requestBytes" | "requestDocxPreview" | "sha256" | "subscribeInvalidation"
   >;
+  fontsReady?: boolean;
   onSignOut: () => Promise<void>;
 };
 

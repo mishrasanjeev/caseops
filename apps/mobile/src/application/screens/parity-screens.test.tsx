@@ -591,3 +591,124 @@ test("Wave 5 Track B: IpSuiteScreen native docket detail + FlatList, ResearchScr
   rnMockControls.reset();
 });
 
+test("AssistantScreen renders navigable matter and authority citations as Pressable buttons and keeps non-navigable citations read-only", async () => {
+  rnMockControls.reset();
+  const api = createMockMobileApi();
+  const openedMatters: string[] = [];
+  const openedAuthorities: string[] = [];
+
+  const tree = renderTree(
+    wrap(
+      <AssistantScreen
+        repo={api.aiResearch}
+        companyId={TEST_COMPANY_ID}
+        companyName="Chambers of A. Sharma"
+        capabilities={[...FULL_CAPABILITIES, "ai:generate"]}
+        initialSessionId="s-1"
+        openMatter={(id) => openedMatters.push(id)}
+        openAuthority={(id) => openedAuthorities.push(id)}
+      />,
+    ),
+  );
+  await tree.flush(10);
+
+  // Citation 0 links to TEST_MATTER_ID via matter_id
+  const matterCit = tree.findByTestId("assistant-citation-0");
+  assert.equal(matterCit.props.accessibilityRole, "button");
+  assert.match(String(matterCit.props.accessibilityLabel), /Open cited matter: Order\.pdf/);
+  await tree.press(matterCit);
+  assert.deepEqual(openedMatters, [TEST_MATTER_ID]);
+
+  // Citation 1 links to auth-1 via authority_id
+  const authCit = tree.findByTestId("assistant-citation-1");
+  assert.equal(authCit.props.accessibilityRole, "button");
+  assert.match(
+    String(authCit.props.accessibilityLabel),
+    /Open cited authority: Dalpat Kumar v\. Prahlad Singh/,
+  );
+  await tree.press(authCit);
+  assert.deepEqual(openedAuthorities, ["auth-1"]);
+
+  // Citation 2 is a non-navigable note -> rendered read-only, not a Pressable button
+  assert.equal(tree.queryByTestId("assistant-citation-2"), null);
+  assert.match(tree.textContent(), /Internal bench memo/);
+  tree.unmount();
+
+  // Also prove source_url and record_id + source_type citation resolution paths
+  const customRepo: typeof api.aiResearch = {
+    ...api.aiResearch,
+    listAssistantTurns: async () => ({
+      items: [
+        {
+          id: "t-custom",
+          sequence: 1,
+          role: "assistant",
+          status: "completed",
+          render_status: "visible",
+          content: "Grounded summary.",
+          citations: [
+            {
+              id: "c-url-m",
+              label: "Matter via URL",
+              excerpt: null,
+              source_type: "matter_document",
+              source_url: "/app/matters/matter-url-1?tab=files",
+            },
+            {
+              id: "c-url-a",
+              label: "Authority via URL",
+              excerpt: null,
+              source_type: "authority_document",
+              source_url: "/app/research/authorities/auth-url-9",
+            },
+            {
+              id: "c-rec-m",
+              label: "Matter via record_id",
+              excerpt: null,
+              source_type: "matter",
+              record_id: "matter-rec-2",
+            },
+            {
+              id: "c-rec-a",
+              label: "Authority via source_id",
+              excerpt: null,
+              source_type: "authority_document",
+              source_id: "auth-src-3",
+            },
+          ],
+          suggested_searches: [],
+          proposed_actions: [],
+          created_at: "2026-12-20T00:00:00Z",
+        },
+      ],
+      next_cursor: null,
+      has_more: false,
+    }),
+  };
+  const customMatters: string[] = [];
+  const customAuths: string[] = [];
+  const tree2 = renderTree(
+    wrap(
+      <AssistantScreen
+        repo={customRepo}
+        companyId={TEST_COMPANY_ID}
+        companyName="Chambers of A. Sharma"
+        capabilities={[...FULL_CAPABILITIES, "ai:generate"]}
+        initialSessionId="s-1"
+        openMatter={(id) => customMatters.push(id)}
+        openAuthority={(id) => customAuths.push(id)}
+      />,
+    ),
+  );
+  await tree2.flush(10);
+  await tree2.press("assistant-citation-0");
+  await tree2.press("assistant-citation-1");
+  await tree2.press("assistant-citation-2");
+  await tree2.press("assistant-citation-3");
+  assert.deepEqual(customMatters, ["matter-url-1", "matter-rec-2"]);
+  assert.deepEqual(customAuths, ["auth-url-9", "auth-src-3"]);
+  tree2.unmount();
+  rnMockControls.reset();
+});
+
+

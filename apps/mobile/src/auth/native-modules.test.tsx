@@ -20,7 +20,11 @@ import {
   pickFile,
   purgeMatterFileTemps,
 } from "../files/native.ts";
-import { BRAND_FONT_FAMILIES, useBrandFonts } from "../components/brand-fonts.ts";
+import {
+  BRAND_FONT_FAMILIES,
+  resetBrandFontsForTest,
+  useBrandFonts,
+} from "../components/brand-fonts.ts";
 import { colors, fonts, radii, styles, target } from "../components/theme.ts";
 
 const INSTALL_UUID = "11111111-2222-4333-8444-555555555555";
@@ -271,7 +275,7 @@ test("files/native handles Android & iOS picking, staging, multipart encoding, c
   purgeMatterFileTemps();
 });
 
-test("brand-fonts hook loads vendored faces and theme helpers resolve tones on iOS and Android", async () => {
+test("brand-fonts hook loads vendored faces, settles cleanly on expo-font failure, and theme helpers resolve tones", async () => {
   rnMockControls.reset();
   assert.equal(BRAND_FONT_FAMILIES.serif, "Newsreader-Regular");
   assert.equal(BRAND_FONT_FAMILIES.sans, "Geist-Regular");
@@ -282,13 +286,27 @@ test("brand-fonts hook loads vendored faces and theme helpers resolve tones on i
     return React.createElement("Text", { testID: "font-ready" }, ready ? "loaded" : "loading");
   }
 
+  // Headless / expo-font rejection path still settles cleanly to ready (never hangs)
+  resetBrandFontsForTest();
+  rnMockControls.expoFontFail = true;
+  const failTree = renderTree(React.createElement(FontProbe));
+  await failTree.flush(5);
+  assert.equal(failTree.textContent(failTree.findByTestId("font-ready")), "loaded");
+  failTree.unmount();
+
+  // Standard success path + concurrent mount deduplication + already-settled fast path
+  resetBrandFontsForTest();
+  rnMockControls.expoFontFail = false;
   const tree = renderTree(React.createElement(FontProbe));
+  const concurrent = renderTree(React.createElement(FontProbe));
   await tree.flush(5);
+  await concurrent.flush(5);
   assert.equal(tree.textContent(tree.findByTestId("font-ready")), "loaded");
-  // Second mount hits already-loaded fast path
+  assert.equal(concurrent.textContent(concurrent.findByTestId("font-ready")), "loaded");
   const tree2 = renderTree(React.createElement(FontProbe));
   assert.equal(tree2.textContent(tree2.findByTestId("font-ready")), "loaded");
   tree.unmount();
+  concurrent.unmount();
   tree2.unmount();
 
   assert.ok(colors.ink.startsWith("#"));

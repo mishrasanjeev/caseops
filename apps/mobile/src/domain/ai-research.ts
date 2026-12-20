@@ -254,6 +254,11 @@ export type AssistantCitation = {
   label: string;
   excerpt: string | null;
   source_type: string | null;
+  source_id?: string | null;
+  source_url?: string | null;
+  matter_id?: string | null;
+  authority_id?: string | null;
+  record_id?: string | null;
 };
 
 export type AssistantProposedAction = {
@@ -556,6 +561,11 @@ function decodeTurn(raw: unknown): AssistantTurn {
         label: optStr(co.label) ?? optStr(co.title) ?? optStr(co.source_label) ?? "Cited record",
         excerpt: optStr(co.excerpt) ?? optStr(co.snippet),
         source_type: optStr(co.source_type) ?? optStr(co.kind),
+        source_id: optStr(co.source_id),
+        source_url: optStr(co.source_url),
+        matter_id: optStr(co.matter_id),
+        authority_id: optStr(co.authority_id) ?? optStr(co.authority_document_id),
+        record_id: optStr(co.record_id),
       };
     }),
     suggested_searches: asArr(r.suggested_searches, (x) => String(x)),

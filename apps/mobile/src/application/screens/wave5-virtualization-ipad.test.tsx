@@ -380,7 +380,7 @@ test("AgenticWorkflowsScreen virtualizes runs and audio lists with FlatList + de
   await wfTree.flush(8);
 
   // Runs tab -> FlatList + debounced filter
-  const runsTab = wfTree.findPressableByLabel(/Runs & HITL/i);
+  const runsTab = wfTree.findPressableByLabel(/Runs & Approvals/i);
   assert.ok(runsTab);
   await wfTree.press(runsTab);
   await wfTree.flush(8);

@@ -323,7 +323,7 @@ export default function CaseOpsWordTaskpanePage() {
             CaseOps for Microsoft Word
           </span>
           <Badge tone={wordHostDetected ? "success" : "brand"}>
-            {wordHostDetected ? "Word Live" : "Taskpane Preview"}
+            {wordHostDetected ? "Word live" : "Taskpane preview"}
           </Badge>
         </div>
         <p className="text-xs text-[var(--color-mute)]">
@@ -359,7 +359,7 @@ export default function CaseOpsWordTaskpanePage() {
       {statusBanner && (
         <div
           role="status"
-          className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+          className="rounded-md border border-[var(--color-success-300)] bg-[var(--color-success-50)] px-3 py-2 text-xs text-[var(--color-success-700)]"
         >
           {statusBanner}
         </div>
@@ -367,7 +367,7 @@ export default function CaseOpsWordTaskpanePage() {
       {errorBanner && (
         <div
           role="alert"
-          className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+          className="rounded-md border border-[var(--color-danger-200)] bg-[var(--color-danger-50)] px-3 py-2 text-xs text-[var(--color-danger-700)]"
         >
           {errorBanner}
         </div>
@@ -460,8 +460,8 @@ export default function CaseOpsWordTaskpanePage() {
                   }
                   className="mt-1 h-9 w-full rounded border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
                 >
-                  <option value="customer">Customer / Buyer</option>
-                  <option value="vendor">Vendor / Provider</option>
+                  <option value="customer">Customer / buyer</option>
+                  <option value="vendor">Vendor / provider</option>
                   <option value="mutual">Mutual</option>
                   <option value="licensor">Licensor</option>
                   <option value="licensee">Licensee</option>
@@ -475,9 +475,9 @@ export default function CaseOpsWordTaskpanePage() {
                   onChange={(e) => setContractType(e.target.value)}
                   className="mt-1 h-9 w-full rounded border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
                 >
-                  <option value="msa">Master Services (MSA)</option>
+                  <option value="msa">Master services (MSA)</option>
                   <option value="nda">NDA</option>
-                  <option value="dpa">DPDP Data Processing</option>
+                  <option value="dpa">DPDP data processing</option>
                   <option value="sha">Shareholders (SHA)</option>
                 </select>
               </div>
@@ -520,10 +520,10 @@ export default function CaseOpsWordTaskpanePage() {
                         {enumLabel(f.severity)}
                       </Badge>
                     </div>
-                    <p className="text-rose-800 line-through">
+                    <p className="text-[var(--color-danger-700)] line-through">
                       {f.original_excerpt}
                     </p>
-                    <p className="font-medium text-emerald-800">
+                    <p className="font-medium text-[var(--color-success-700)]">
                       {f.replacement_text}
                     </p>
                     <p className="text-[var(--color-mute)]">{f.rationale}</p>

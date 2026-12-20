@@ -11,8 +11,8 @@ type BadgeProps = {
 const tones: Record<NonNullable<BadgeProps["tone"]>, string> = {
   neutral: "bg-[var(--color-bg-2)] text-[var(--color-ink-2)] border-[var(--color-line)]",
   brand: "bg-[var(--color-brand-50)] text-[var(--color-brand-700)] border-[var(--color-brand-100)]",
-  success: "bg-green-50 text-green-800 border-green-100",
-  warning: "bg-amber-50 text-amber-800 border-amber-100",
+  success: "bg-[var(--color-success-50)] text-[var(--color-success-700)] border-[var(--color-success-300)]",
+  warning: "bg-[var(--color-warning-50)] text-[var(--color-warning-700)] border-[var(--color-warning-300)]",
 };
 
 export function Badge({ tone = "neutral", className, children }: BadgeProps) {
