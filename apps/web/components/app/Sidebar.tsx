@@ -40,7 +40,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 
 import { Logo } from "@/components/marketing/Logo";
 import {
@@ -119,6 +119,83 @@ const NAV_ITEMS: NavItem[] = PRODUCT_GUIDE_CATALOG.commands.map((command) => {
 // click away (UX rework rule R1: eight links and three group headers in view).
 const SECTION_LABEL = PRODUCT_GUIDE_CATALOG.navigation_groups;
 const PRIMARY_GROUP: NavItem["section"] = "primary";
+
+// Domain clusters inside the single "More" <ul>. Every link stays directly
+// inside that <ul> (separated by <li role="presentation"> headings) so
+// disclosure controls and E2E helpers reading closest("ul").id keep working.
+const MORE_CLUSTERS: readonly {
+  id: string;
+  label: string;
+  hrefs: readonly string[];
+}[] = [
+  {
+    id: "ai-workflows",
+    label: "AI & workflows",
+    hrefs: [
+      "/app/assistant",
+      "/app/workflows",
+      "/app/recommendations",
+      "/app/intake",
+      "/app/portfolio",
+    ],
+  },
+  {
+    id: "contracts-diligence",
+    label: "Contracts & diligence",
+    hrefs: [
+      "/app/contracts",
+      "/app/vaults",
+      "/app/knowledge",
+      "/app/shared-spaces",
+      "/app/outside-counsel",
+    ],
+  },
+  {
+    id: "court-reference",
+    label: "Court & reference",
+    hrefs: [
+      "/app/hearings",
+      "/app/cause-list",
+      "/app/courts",
+      "/app/courts/litigation-analytics",
+      "/app/statutes",
+      "/app/statutes/point-in-time",
+      "/app/case-tracking",
+    ],
+  },
+  {
+    id: "workspace-files",
+    label: "Workspace & files",
+    hrefs: [
+      "/app/mailbox",
+      "/app/drive",
+      "/app/imports",
+      "/app/notification-preferences",
+      "/app/guide",
+    ],
+  },
+];
+
+function partitionMoreItems(items: NavItem[]): Array<{ id: string; label: string; items: NavItem[] }> {
+  const byHref = new Map(items.map((item) => [item.href, item]));
+  const placed = new Set<string>();
+  const clusters = MORE_CLUSTERS.map((cluster) => {
+    const matched: NavItem[] = [];
+    for (const href of cluster.hrefs) {
+      const item = byHref.get(href);
+      if (item) {
+        matched.push(item);
+        placed.add(href);
+      }
+    }
+    return { id: cluster.id, label: cluster.label, items: matched };
+  });
+  const unclustered = items.filter((item) => !placed.has(item.href));
+  if (unclustered.length > 0) {
+    clusters[clusters.length - 1].items.push(...unclustered);
+  }
+  return clusters.filter((cluster) => cluster.items.length > 0);
+}
 
 // Each group header expands and collapses its pages (Nov 24 workbook row 3).
 // The groups a person has opened are remembered in this browser. The group
@@ -262,25 +339,44 @@ export function SidebarBody({
                 />
               </button>
               <ul id={listId} hidden={!expanded} className="flex flex-col gap-0.5">
-                {group.items.map((item) => (
-                  <li key={item.href}>
-                    <NavLink
-                      item={item}
-                      active={item.href === activeHref}
-                      onNavigate={onNavigate}
-                    />
-                  </li>
-                ))}
+                {group.key === "more"
+                  ? partitionMoreItems(group.items).map((cluster, clusterIndex) => (
+                      <Fragment key={cluster.id}>
+                        {cluster.items.map((item, itemIndex) => (
+                          <li key={item.href}>
+                            {itemIndex === 0 ? (
+                              <div
+                                data-testid={`sidebar-more-cluster-${cluster.id}`}
+                                className={cn(
+                                  "px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-[var(--color-side-mute)]",
+                                  clusterIndex > 0 ? "pt-2.5" : "pt-1",
+                                )}
+                              >
+                                {cluster.label}
+                              </div>
+                            ) : null}
+                            <NavLink
+                              item={item}
+                              active={item.href === activeHref}
+                              onNavigate={onNavigate}
+                            />
+                          </li>
+                        ))}
+                      </Fragment>
+                    ))
+                  : group.items.map((item) => (
+                      <li key={item.href}>
+                        <NavLink
+                          item={item}
+                          active={item.href === activeHref}
+                          onNavigate={onNavigate}
+                        />
+                      </li>
+                    ))}
               </ul>
             </div>
           );
         })}
-        <div className="mt-auto rounded-lg border border-[var(--color-side-line)] bg-[var(--color-side-2)]/40 p-3">
-          <div className="text-xs font-semibold text-white">Early access</div>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--color-side-mute)]">
-            Pilot build. Tell us what we should ship next.
-          </p>
-        </div>
       </nav>
     </>
   );

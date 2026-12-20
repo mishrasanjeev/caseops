@@ -5,11 +5,15 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import {
+  PasswordComplexityChecklist,
+  passwordPolicyField,
+} from "@/components/account/PasswordComplexityChecklist";
 import { Logo } from "@/components/marketing/Logo";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -19,13 +23,42 @@ import { completePasswordReset } from "@/lib/api/auth";
 import { apiErrorMessage } from "@/lib/api/config";
 import { storeSession } from "@/lib/session";
 
+export const PASSWORD_RESET_TOKEN_STORAGE_KEY = "caseops.account.reset.token.v1";
+
+function readStoredResetToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return (window.sessionStorage.getItem(PASSWORD_RESET_TOKEN_STORAGE_KEY) ?? "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredResetToken(value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(PASSWORD_RESET_TOKEN_STORAGE_KEY, value);
+  } catch {
+    // Storage may be blocked in restricted contexts; keep the token in memory.
+  }
+}
+
+function clearStoredResetToken(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PASSWORD_RESET_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage removal failures.
+  }
+}
+
 // Password-reset tokens expire 60 minutes after issue (vs 24h for
 // account setup). Otherwise the contract is identical: same
 // AccountSetupCompleteRequest schema, same AuthSessionResponse, same
 // session cookie semantics.
 const schema = z
   .object({
-    password: z.string().min(12, "Use at least 12 characters."),
+    password: passwordPolicyField,
     confirmPassword: z.string(),
   })
   .refine((values) => values.password === values.confirmPassword, {
@@ -38,27 +71,42 @@ type FormValues = z.infer<typeof schema>;
 export function ResetPasswordForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const [token] = useState(() => (params.get("token") ?? "").trim());
+  const [token, setToken] = useState(() => (params.get("token") ?? "").trim());
+
+  const clearToken = useCallback(() => {
+    clearStoredResetToken();
+    setToken("");
+  }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !token) return;
-    const current = new URLSearchParams(window.location.search);
-    if (!current.has("token")) return;
-    current.delete("token");
-    const cleanQuery = current.toString();
-    const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
-    window.history.replaceState(window.history.state, "", cleanUrl);
+    if (typeof window === "undefined") return;
+    if (token) {
+      writeStoredResetToken(token);
+      const current = new URLSearchParams(window.location.search);
+      if (!current.has("token")) return;
+      current.delete("token");
+      const cleanQuery = current.toString();
+      const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
+      window.history.replaceState(window.history.state, "", cleanUrl);
+      return;
+    }
+    const stored = readStoredResetToken();
+    if (stored) {
+      setToken(stored);
+    }
   }, [token]);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { password: "", confirmPassword: "" },
   });
+  const passwordValue = form.watch("password") ?? "";
 
   const mutation = useMutation({
     mutationFn: (values: FormValues) =>
       completePasswordReset({ token, password: values.password }),
     onSuccess: (session) => {
+      clearStoredResetToken();
       storeSession(session);
       toast.success(
         `Password reset complete. Welcome back, ${session.user.full_name.split(" ")[0]}.`,
@@ -80,6 +128,7 @@ export function ResetPasswordForm() {
         <Logo />
         <Link
           href="/sign-in"
+          onClick={clearStoredResetToken}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden /> Back to sign in
@@ -108,6 +157,7 @@ export function ResetPasswordForm() {
               <SubmitErrorState
                 error={mutation.error}
                 onDismiss={() => mutation.reset()}
+                onLeave={clearToken}
               />
             ) : (
               <form
@@ -120,6 +170,7 @@ export function ResetPasswordForm() {
                   id="password"
                   label="New password"
                   error={form.formState.errors.password?.message}
+                  extraDescribedBy="reset-password-requirements"
                 >
                   {({ invalid, describedBy }) => (
                     <PasswordInput
@@ -132,6 +183,11 @@ export function ResetPasswordForm() {
                     />
                   )}
                 </FieldGroup>
+
+                <PasswordComplexityChecklist
+                  id="reset-password-requirements"
+                  password={passwordValue}
+                />
 
                 <FieldGroup
                   id="confirm-password"
@@ -166,6 +222,17 @@ export function ResetPasswordForm() {
                     "Reset password"
                   )}
                 </Button>
+
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={clearToken}
+                    className="text-xs font-medium text-[var(--color-mute)] underline-offset-4 hover:text-[var(--color-ink)] hover:underline"
+                    data-testid="reset-password-clear-token"
+                  >
+                    Cancel and clear reset link
+                  </button>
+                </div>
               </form>
             )}
           </CardContent>
@@ -199,9 +266,11 @@ function MissingTokenState({ title, body }: { title: string; body: string }) {
 function SubmitErrorState({
   error,
   onDismiss,
+  onLeave,
 }: {
   error: unknown;
   onDismiss: () => void;
+  onLeave: () => void;
 }) {
   const message = apiErrorMessage(
     error,
@@ -228,6 +297,7 @@ function SubmitErrorState({
         </button>
         <Link
           href="/account/forgot-password"
+          onClick={onLeave}
           className="text-sm font-medium text-[var(--color-mute)] underline-offset-4 hover:underline"
         >
           Request a new reset link
@@ -241,18 +311,21 @@ function FieldGroup({
   id,
   label,
   error,
+  extraDescribedBy,
   children,
 }: {
   id: string;
   label: string;
   error?: string;
+  extraDescribedBy?: string;
   children: (state: { invalid: boolean; describedBy: string | undefined }) => React.ReactNode;
 }) {
   const errorId = error ? `${id}-error` : undefined;
+  const describedBy = [extraDescribedBy, errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      {children({ invalid: Boolean(error), describedBy: errorId })}
+      {children({ invalid: Boolean(error), describedBy })}
       {error ? (
         <p
           id={errorId}

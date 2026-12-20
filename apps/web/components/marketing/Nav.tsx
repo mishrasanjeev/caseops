@@ -24,27 +24,30 @@ export function Nav() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-[var(--color-line)] bg-[var(--color-bg)]">
-      <Container className="flex h-16 items-center justify-between">
+      <Container className="flex h-16 items-center justify-between gap-4">
         <Logo />
 
-        <nav className="hidden lg:flex lg:items-center lg:gap-8" aria-label="Primary">
+        <nav className="hidden lg:flex lg:items-center lg:gap-5 xl:gap-7" aria-label="Primary">
           {siteConfig.nav.primary.map((item) => (
             <a
               key={item.href}
               href={marketingHref(item.href)}
-              className="text-sm text-[var(--color-ink-2)] transition-colors hover:text-[var(--color-ink)]"
+              className="whitespace-nowrap text-sm text-[var(--color-ink-2)] transition-colors hover:text-[var(--color-ink)]"
             >
               {item.label}
             </a>
           ))}
         </nav>
 
-        <div className="hidden items-center gap-3 lg:flex">
-          <Button href="/sign-in" variant="ghost" size="sm">
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          <Button href="/sign-in" variant="ghost" size="sm" className="whitespace-nowrap">
             Sign in
           </Button>
-          <Button href="/#cta" variant="primary" size="sm">
+          <Button href="/#cta" variant="outline" size="sm" className="whitespace-nowrap">
             Request a demo
+          </Button>
+          <Button href="/sign-in?tab=new" variant="primary" size="sm" className="whitespace-nowrap">
+            Start 14-day trial
           </Button>
         </div>
 
@@ -78,11 +81,14 @@ export function Nav() {
               </a>
             ))}
             <div className="mt-3 flex flex-col gap-2">
-              <Button href="/sign-in" variant="outline" size="md">
-                Sign in
+              <Button href="/sign-in?tab=new" variant="primary" size="md" onClick={() => setOpen(false)}>
+                Start 14-day trial
               </Button>
-              <Button href="/#cta" variant="primary" size="md">
+              <Button href="/#cta" variant="outline" size="md" onClick={() => setOpen(false)}>
                 Request a demo
+              </Button>
+              <Button href="/sign-in" variant="ghost" size="md" onClick={() => setOpen(false)}>
+                Sign in
               </Button>
             </div>
           </Container>

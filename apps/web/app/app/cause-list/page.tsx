@@ -19,7 +19,6 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   downloadCauseListPdf,
@@ -300,7 +299,8 @@ export default function CauseListPage() {
               type="button"
               size="sm"
               variant={dateFrom === todayDay && dateTo === todayDay ? "selected" : "outline"}
-              data-testid="cause-list-quick-today"
+              aria-pressed={dateFrom === todayDay && dateTo === todayDay}
+              data-testid="cause-list-preset-today"
               onClick={() => {
                 setDateFrom(todayDay);
                 setDateTo(todayDay);
@@ -315,7 +315,8 @@ export default function CauseListPage() {
               type="button"
               size="sm"
               variant={dateFrom === defaultDay && dateTo === defaultDay ? "selected" : "outline"}
-              data-testid="cause-list-quick-tomorrow"
+              aria-pressed={dateFrom === defaultDay && dateTo === defaultDay}
+              data-testid="cause-list-preset-tomorrow"
               onClick={() => {
                 setDateFrom(defaultDay);
                 setDateTo(defaultDay);
@@ -593,16 +594,23 @@ function CauseListTableRow({
       (option) => option.label.toLocaleLowerCase() === currentLawyer.toLocaleLowerCase(),
     );
 
+  const matterId = (row as CauseListRow & { matter_id?: string | null }).matter_id;
   const rowHref = internalAppHref(
-    row.source === "matters" && row.source_ref
-      ? `/app/matters/${encodeURIComponent(row.source_ref)}/hearings`
-      : row.file_number !== MISSING
-        ? `/app/matters?q=${encodeURIComponent(row.file_number)}`
-        : row.case_number !== MISSING
-          ? `/app/matters?q=${encodeURIComponent(row.case_number)}`
-          : row.case_title !== MISSING
-            ? `/app/matters?q=${encodeURIComponent(row.case_title)}`
-            : null,
+    matterId
+      ? `/app/matters/${encodeURIComponent(matterId)}/hearings${
+          row.source === "hearings" && row.source_ref
+            ? `?hearing=${encodeURIComponent(row.source_ref)}`
+            : ""
+        }`
+      : row.source === "matters" && row.source_ref
+        ? `/app/matters/${encodeURIComponent(row.source_ref)}/hearings`
+        : row.file_number !== MISSING
+          ? `/app/matters?q=${encodeURIComponent(row.file_number)}`
+          : row.case_number !== MISSING
+            ? `/app/matters?q=${encodeURIComponent(row.case_number)}`
+            : row.case_title !== MISSING
+              ? `/app/matters?q=${encodeURIComponent(row.case_title)}`
+              : null,
   );
 
   return (
@@ -622,7 +630,18 @@ function CauseListTableRow({
           )}
         </td>
         <td className="px-3 py-2">{row.court_name}</td>
-        <td className="px-3 py-2">{row.case_number}</td>
+        <td className="px-3 py-2">
+          {rowHref && row.case_number !== MISSING ? (
+            <Link
+              href={rowHref}
+              className="font-medium text-[var(--color-ink-2)] underline-offset-4 hover:underline"
+            >
+              {row.case_number}
+            </Link>
+          ) : (
+            row.case_number
+          )}
+        </td>
         <td className="px-3 py-2">
           {rowHref && row.case_title !== MISSING ? (
             <Link
@@ -649,14 +668,30 @@ function CauseListTableRow({
         </td>
         <td className="px-3 py-2">
           {row.missing_field_warnings.length ? (
-            <div className="flex flex-col gap-0.5">
-              <StatusBadge status="pending" />
-              <span className="text-xs text-[var(--color-mute)]">
+            <div className="flex flex-col gap-1">
+              <span
+                className="inline-flex w-fit items-center gap-1.5 rounded-[var(--badge-radius)] border border-[var(--color-warn-border)] bg-[var(--color-warn-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--color-ink)]"
+                data-testid={`cause-list-warning-badge-${row.serial_number}`}
+              >
+                <span
+                  aria-hidden
+                  className="h-2 w-2 shrink-0 rounded-[1px] bg-[var(--color-warning-600)]"
+                />
+                {row.missing_field_warnings.length}{" "}
+                {row.missing_field_warnings.length === 1 ? "warning" : "warnings"}
+              </span>
+              <span className="text-xs text-[var(--color-ink-2)]">
                 {row.missing_field_warnings.join("; ")}
               </span>
             </div>
           ) : (
-            <StatusBadge status="completed" />
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-[var(--color-ink-2)]">
+              <span
+                aria-hidden
+                className="h-2 w-2 shrink-0 rounded-[1px] bg-[var(--color-success-600)]"
+              />
+              Ready
+            </span>
           )}
         </td>
         <td className="sticky right-0 bg-white px-3 py-2 text-right">

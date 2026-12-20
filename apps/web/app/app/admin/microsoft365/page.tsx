@@ -132,6 +132,35 @@ export default function Microsoft365AdminPage() {
         }
       />
 
+      <nav
+        aria-label="Integration connectors"
+        data-testid="admin-integrations-subnav"
+        className="flex max-w-full flex-wrap items-center gap-1.5 border-b border-[var(--color-line)] pb-2"
+      >
+        {[
+          { path: "/app/admin/integrations", label: "Integrations" },
+          { path: "/app/admin/microsoft365", label: "Microsoft 365" },
+          { path: "/app/admin/outlook", label: "Outlook Calendar Sync" },
+          { path: "/app/admin/enterprise-connectors", label: "DMS & Word Add-in" },
+        ].map((item) => {
+          const active = item.path === "/app/admin/microsoft365";
+          return (
+            <Link
+              key={item.path}
+              href={item.path}
+              aria-current={active ? "page" : undefined}
+              className={
+                active
+                  ? "inline-flex items-center rounded-md bg-[var(--color-brand-50)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-brand-700)]"
+                  : "inline-flex items-center rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--color-ink-2)] transition-colors hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)]"
+              }
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+
       {query.isPending ? (
         <Card>
           <CardContent className="space-y-3">

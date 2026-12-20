@@ -501,4 +501,43 @@ describe("StatutesIndexPage", () => {
       expect(screen.queryByTestId("statute-tile-ipc-1860")).not.toBeInTheDocument();
     });
   });
+
+  it("renders Bare Acts catalog above LegalUpdatesPanel, links Point-in-time & circulars, and hands keyboard focus to Legal updates", async () => {
+    const user = userEvent.setup();
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+    listStatutesMock.mockResolvedValue({
+      statutes: [
+        {
+          id: "bns-2023",
+          short_name: "BNS",
+          long_name: "Bharatiya Nyaya Sanhita, 2023",
+          enacted_year: 2023,
+          jurisdiction: "india",
+          source_url: null,
+          legal_status: "enacted",
+          section_count: 358,
+        },
+      ],
+      total_section_count: 358,
+    });
+
+    render(withClient(<StatutesIndexPage />));
+
+    const pitLink = await screen.findByTestId("statutes-point-in-time-link");
+    expect(pitLink).toHaveAttribute("href", "/app/statutes/point-in-time");
+    expect(pitLink).toHaveTextContent("Point-in-time & circulars");
+
+    const catalogSearch = screen.getByTestId("statutes-catalog-search");
+    const grid = screen.getByTestId("statutes-grid");
+    const legalUpdates = screen.getByTestId("legal-update-center");
+
+    // Bare Acts search + grid appear BEFORE LegalUpdatesPanel, which remains mounted below.
+    expect(catalogSearch.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(grid.compareDocumentPosition(legalUpdates) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await user.click(screen.getByTestId("statutes-jump-legal-updates"));
+    expect(legalUpdates).toHaveFocus();
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+  });
 });

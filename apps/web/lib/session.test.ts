@@ -112,15 +112,20 @@ describe("session storage helpers", () => {
     expect(getStoredContext()).toBeNull();
   });
 
-  it("clearSession wipes the context and any legacy token entry", () => {
+  it("clearSession wipes the context, legacy token entry, and scoped search recents", () => {
     storeSession(buildSession());
     // Simulate a legacy token entry left over from the pre-cookie era.
     window.localStorage.setItem(TOKEN_KEY, "legacy-token-from-old-bundle");
+    window.localStorage.setItem(
+      "caseops.search.recents.v1:co-1:u-1",
+      JSON.stringify([{ label: "Rao v. Union", href: "/app/matters/m-1" }]),
+    );
     clearSession();
     expect(getStoredToken()).toBeNull();
     expect(getStoredContext()).toBeNull();
     expect(window.localStorage.getItem(TOKEN_KEY)).toBeNull();
     expect(window.localStorage.getItem(CONTEXT_KEY)).toBeNull();
+    expect(window.localStorage.getItem("caseops.search.recents.v1:co-1:u-1")).toBeNull();
   });
 
   it("dispatches caseops:session-change on store and clear", () => {

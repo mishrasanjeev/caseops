@@ -446,7 +446,9 @@ function GoogleDriveDocumentsPanel({
 }) {
   return (
     <div
-      className="rounded-lg border border-[var(--color-line)] bg-white p-4"
+      id="matter-documents-drive"
+      tabIndex={-1}
+      className="scroll-mt-6 rounded-lg border border-[var(--color-line)] bg-white p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
       data-testid="matter-google-drive-panel"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1231,8 +1233,74 @@ export default function MatterDocumentsPage() {
     });
   }
 
+  function jumpToSection(sectionId: string) {
+    const target = document.getElementById(sectionId);
+    if (!target) return;
+    target.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    target.focus({ preventScroll: true });
+  }
+
+  const quickJumpBar = (
+    <nav
+      aria-label="Document workspace actions"
+      data-testid="matter-documents-quick-jump"
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] px-3 py-2"
+    >
+      <span className="text-xs font-medium text-[var(--color-mute)]">Quick actions:</span>
+      {canUpload ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => jumpToSection("matter-documents-upload")}
+          data-testid="matter-documents-jump-upload"
+        >
+          <Upload className="h-3.5 w-3.5" aria-hidden />
+          Upload document
+        </Button>
+      ) : null}
+      {canUpload ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => jumpToSection("matter-documents-drive")}
+          data-testid="matter-documents-jump-drive"
+        >
+          <HardDrive className="h-3.5 w-3.5" aria-hidden />
+          Import from Drive
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => jumpToSection("matter-documents-qa")}
+        data-testid="matter-documents-jump-qa"
+      >
+        <MessageSquareText className="h-3.5 w-3.5" aria-hidden />
+        Ask case file
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => jumpToSection("matter-documents-affidavit")}
+        data-testid="matter-documents-jump-affidavit"
+      >
+        <ClipboardList className="h-3.5 w-3.5" aria-hidden />
+        Affidavit
+      </Button>
+    </nav>
+  );
+
   const uploader = canUpload ? (
-    <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4">
+    <div
+      id="matter-documents-upload"
+      tabIndex={-1}
+      data-testid="matter-documents-upload-section"
+      className="scroll-mt-6 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+    >
       <div className="grid gap-3 lg:grid-cols-[1.1fr_1.1fr_0.9fr_0.7fr]">
         <div>
           <Label
@@ -1272,7 +1340,7 @@ export default function MatterDocumentsPage() {
           <p id="upload-document-type-hint" className="mt-1 text-xs text-[var(--color-mute)]">
             Record notices from the{" "}
             <Link
-              href={`/app/matters/${matterId}/notices`}
+              href={`/app/matters/${encodeURIComponent(matterId)}/notices`}
               className="underline underline-offset-2"
               data-testid="matter-attachment-notices-link"
             >
@@ -1485,12 +1553,9 @@ export default function MatterDocumentsPage() {
 
   if (attachments.length === 0) {
     return (
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-5">
         {deletedStatusRegion}
-        {uploader}
-        {googleDrivePanel}
-        {askCaseFileSection}
-        {affidavitSection}
+        {quickJumpBar}
         <EmptyState
           icon={FileText}
           title="No documents attached yet"
@@ -1500,18 +1565,19 @@ export default function MatterDocumentsPage() {
               : "Nothing has been uploaded to this matter yet. Ask a team member with document-manage access to add files."
           }
         />
+        {uploader}
+        {googleDrivePanel}
+        {askCaseFileSection}
+        {affidavitSection}
         {deleteDialog}
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {deletedStatusRegion}
-      {uploader}
-      {googleDrivePanel}
-      {askCaseFileSection}
-      {affidavitSection}
+      {quickJumpBar}
       {/* BUG-043 (Hari 2026-05-11): document search bar. Filters the
           rendered groups in-place so the lifecycle structure is
           preserved when a query is active. The "Showing N of M" hint
@@ -1743,7 +1809,7 @@ export default function MatterDocumentsPage() {
                     const isPending = pendingId === doc.id;
                     const canRetry = canManage && RETRY_STATUSES.has(status);
                     const canReindex = canManage && REINDEX_STATUSES.has(status);
-                    const viewHref = `/app/matters/${matterId}/documents/${doc.id}/view`;
+                    const viewHref = `/app/matters/${encodeURIComponent(matterId)}/documents/${encodeURIComponent(doc.id)}/view`;
                     const docName = doc.original_filename ?? doc.filename ?? "Untitled";
                     const ocrEligible = isRenditionEligible(doc);
                     const docRenditions = renditionsByAttachment.get(doc.id) ?? [];
@@ -2139,6 +2205,10 @@ export default function MatterDocumentsPage() {
         </CardContent>
       </Card>
       )}
+      {uploader}
+      {googleDrivePanel}
+      {askCaseFileSection}
+      {affidavitSection}
       <OcrTranslateDialog
         matterId={matterId}
         attachment={ocrTarget}
@@ -2332,7 +2402,12 @@ function AskCaseFileSection({
   }
 
   return (
-    <Card data-testid="matter-file-qa-section">
+    <Card
+      id="matter-documents-qa"
+      tabIndex={-1}
+      className="scroll-mt-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:rounded-[var(--radius-md)]"
+      data-testid="matter-file-qa-section"
+    >
       <CardContent className="p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
@@ -2864,7 +2939,12 @@ function AffidavitIntelligenceSection({
   );
 
   return (
-    <Card data-testid="affidavit-intelligence-section">
+    <Card
+      id="matter-documents-affidavit"
+      tabIndex={-1}
+      className="scroll-mt-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:rounded-[var(--radius-md)]"
+      data-testid="affidavit-intelligence-section"
+    >
       <CardContent className="p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>

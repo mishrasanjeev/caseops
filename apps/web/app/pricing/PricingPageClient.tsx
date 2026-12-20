@@ -1,11 +1,9 @@
 "use client";
 
 import { Check, Loader2, Mail, ShieldCheck } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { DemoRequestForm } from "@/components/marketing/DemoRequestForm";
 
-import { Logo } from "@/components/marketing/Logo";
+import { DemoRequestForm } from "@/components/marketing/DemoRequestForm";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import {
@@ -182,28 +180,7 @@ export function PricingPageClient() {
   }
 
   return (
-    <main className="min-h-screen bg-[var(--color-bg)]">
-      <header className="border-b border-[var(--color-line)] bg-[var(--color-bg)]">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4">
-          <Logo />
-          <div className="flex items-center gap-2">
-            <Link
-              href="/sign-in"
-              className="rounded-md px-3 py-2 text-sm font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
-            >
-              Sign in
-            </Link>
-            <Button href="#pricing-request" size="sm" variant="outline">
-              <Mail className="h-4 w-4" aria-hidden />
-              Talk to sales
-            </Button>
-            <Button href={TRIAL_HREF} size="sm" className="hidden sm:inline-flex">
-              Start 14-day trial
-            </Button>
-          </div>
-        </div>
-      </header>
-
+    <main id="main" tabIndex={-1} className="min-h-screen bg-[var(--color-bg)] focus:outline-none">
       <section className="mx-auto grid max-w-7xl gap-8 px-5 pb-10 pt-12 md:pt-16 lg:grid-cols-[0.8fr_1.2fr] lg:items-end">
         <div>
           <div className="flex items-center gap-2 text-[0.8125rem] font-medium text-[var(--color-mute)]">
@@ -218,8 +195,12 @@ export function PricingPageClient() {
             tracking, and the limits shown are the limits the product applies.
             Start with a 14-day trial; no card needed.
           </p>
-          <div className="mt-5">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             <Button href={TRIAL_HREF}>Start 14-day trial</Button>
+            <Button href="#pricing-request" variant="outline">
+              <Mail className="h-4 w-4" aria-hidden />
+              Talk to sales
+            </Button>
           </div>
         </div>
         <div className="grid overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-line)] sm:grid-cols-3">

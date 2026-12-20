@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
   Briefcase,
+  Clock,
   Contact,
   CornerDownLeft,
   FileSignature,
@@ -31,6 +32,7 @@ import { cn } from "@/lib/cn";
 import { NEW_MATTER_LINK } from "@/lib/new-matter-link";
 import { PRODUCT_GUIDE_CATALOG } from "@/lib/product-guide";
 import { internalAppHref } from "@/lib/safe-href";
+import { useSession } from "@/lib/use-session";
 
 // One box for finding things in the workspace: an action, a page, a matter, a
 // contract, a document, a client, a notice, or an indexed authority. Each list
@@ -84,17 +86,108 @@ const GROUP_ICON = {
   Authorities: LibraryBig,
 } as const;
 
-// Things to do, as distinct from places to go. An action is listed only when
-// the page it lands on opens its form from the link, and only to a person who
-// may do it. A hearing and a draft are made on a matter, so they have no
-// link of their own to open.
+export const SEARCH_RECENTS_KEY_PREFIX = "caseops.search.recents.v1:";
+const MAX_RECENTS = 6;
+
+type RecentEntry = {
+  id: string;
+  group: Result["group"];
+  label: string;
+  detail: string;
+  href: string;
+};
+
+const VALID_GROUPS = new Set<string>(GROUPS);
+
+function recentsStorageKey(
+  companyId: string | undefined,
+  userId: string | undefined,
+): string | null {
+  if (!companyId || !userId) return null;
+  return `${SEARCH_RECENTS_KEY_PREFIX}${companyId}:${userId}`;
+}
+
+function readStoredRecents(storageKey: string | null): RecentEntry[] {
+  if (!storageKey || typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const entries: RecentEntry[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (entries.length >= MAX_RECENTS) break;
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.label !== "string" || !record.label.trim()) continue;
+      if (typeof record.href !== "string") continue;
+      const safeHref = internalAppHref(record.href);
+      if (!safeHref || seen.has(safeHref)) continue;
+      const group =
+        typeof record.group === "string" && VALID_GROUPS.has(record.group)
+          ? (record.group as Result["group"])
+          : "Pages";
+      const detail = typeof record.detail === "string" ? record.detail : "";
+      seen.add(safeHref);
+      entries.push({
+        id: `recent-${entries.length}-${safeHref}`,
+        group,
+        label: record.label,
+        detail,
+        href: safeHref,
+      });
+    }
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredRecent(
+  storageKey: string | null,
+  current: RecentEntry[],
+  selected: Pick<Result, "group" | "label" | "detail" | "href">,
+): RecentEntry[] {
+  const safeHref = internalAppHref(selected.href);
+  if (!storageKey || !safeHref) return current;
+  const next: RecentEntry[] = [
+    {
+      id: `recent-0-${safeHref}`,
+      group: selected.group,
+      label: selected.label,
+      detail: selected.detail,
+      href: safeHref,
+    },
+  ];
+  for (const item of current) {
+    if (next.length >= MAX_RECENTS) break;
+    if (item.href === safeHref) continue;
+    next.push({ ...item, id: `recent-${next.length}-${item.href}` });
+  }
+  try {
+    window.localStorage.setItem(
+      storageKey,
+      JSON.stringify(
+        next.map(({ group, label, detail, href }) => ({ group, label, detail, href })),
+      ),
+    );
+  } catch {
+    // Private browsing or quota errors must never block navigation.
+  }
+  return next;
+}
+
+// Things to do, as distinct from places to go. Each action is gated by its
+// required capability and uses strict word-prefix matching so fragments inside
+// unrelated words (such as "ter") never trigger an action match.
 const ACTIONS: readonly {
   id: string;
   label: string;
   detail: string;
   href: string;
   words: string;
-  capability: Capability;
+  capability: Capability | null;
 }[] = [
   {
     id: "new-matter",
@@ -111,6 +204,54 @@ const ACTIONS: readonly {
     href: "/app/notices?new=1",
     words: "new notice create add record log",
     capability: "documents:upload",
+  },
+  {
+    id: "new-contract",
+    label: "New contract",
+    detail: "Open the New contract form",
+    href: "/app/contracts?new=1",
+    words: "new contract create add agreement",
+    capability: "contracts:create",
+  },
+  {
+    id: "new-client",
+    label: "New client",
+    detail: "Open the New client form",
+    href: "/app/clients?new=1",
+    words: "new client create add company contact",
+    capability: "clients:create",
+  },
+  {
+    id: "ask-workspace",
+    label: "Ask Workspace",
+    detail: "Ask questions grounded in permitted records",
+    href: "/app/assistant",
+    words: "ask workspace assistant chat question ai",
+    capability: "ai:generate",
+  },
+  {
+    id: "opposing-brief-audit",
+    label: "Opposing brief audit",
+    detail: "Audit citations and propositions in an opposing brief",
+    href: "/app/research/brief-analysis",
+    words: "opposing brief audit analysis citation check",
+    capability: "authorities:search",
+  },
+  {
+    id: "diligence-vaults",
+    label: "Diligence vaults",
+    detail: "Open bulk diligence vaults and review matrices",
+    href: "/app/vaults",
+    words: "diligence vaults data room review extraction",
+    capability: null,
+  },
+  {
+    id: "agentic-workflows",
+    label: "Agentic workflows",
+    detail: "Run multi-step legal workflow agents",
+    href: "/app/workflows",
+    words: "agentic workflows builder run automation",
+    capability: "ai:generate",
   },
 ];
 
@@ -194,6 +335,14 @@ export function WorkspaceSearch() {
   const searching = open && typed.length >= MIN_CHARS && query.length >= MIN_CHARS;
   const words = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query]);
 
+  const { context } = useSession();
+  const storageKey = recentsStorageKey(context?.company?.id, context?.user?.id);
+  const [recents, setRecents] = useState<RecentEntry[]>(() => readStoredRecents(storageKey));
+
+  useEffect(() => {
+    setRecents(readStoredRecents(storageKey));
+  }, [storageKey]);
+
   const role = useRole();
   const resolved = useResolvedCapabilities();
   const canSeeClients = useCapability("clients:view");
@@ -208,15 +357,15 @@ export function WorkspaceSearch() {
   });
   const contractsQuery = useQuery({
     queryKey: ["workspace-search", "contracts", query],
-    queryFn: () => listContracts({ q: query, limit: PER_GROUP }),
+    queryFn: ({ signal }) => listContracts({ q: query, limit: PER_GROUP }, { signal }),
     enabled: searching,
     staleTime: 30_000,
   });
   const documentsQuery = useQuery({
     queryKey: ["workspace-search", "documents", query],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       try {
-        return await searchAssistantScopes(query, PER_GROUP * 2);
+        return await searchAssistantScopes(query, PER_GROUP * 2, { signal });
       } catch (err) {
         // Workspaces with assistant disabled return 403/503; treat as no document
         // matches rather than flagging an unrelated search failure.
@@ -245,10 +394,24 @@ export function WorkspaceSearch() {
   });
   const authoritiesQuery = useQuery({
     queryKey: ["workspace-search", "authorities", query],
-    queryFn: () => searchAuthorities({ query, mode: "keyword", limit: PER_GROUP }),
+    queryFn: ({ signal }) => searchAuthorities({ query, mode: "keyword", limit: PER_GROUP }, { signal }),
     enabled: searching && canSearchAuthorities,
     staleTime: 60_000,
   });
+
+  const quickActions = useMemo<Result[]>(() => {
+    const allows = (capability: Capability) =>
+      resolved ? resolved.includes(capability) : can(role, capability);
+    return ACTIONS.filter(
+      (action) => action.capability === null || allows(action.capability),
+    ).map((action) => ({
+      id: `quick-action-${action.id}`,
+      group: "Actions" as const,
+      label: action.label,
+      detail: action.detail,
+      href: action.href,
+    }));
+  }, [resolved, role]);
 
   // Each group shows its first five and says so when there are more, so a
   // short list is never mistaken for the whole answer.
@@ -257,7 +420,10 @@ export function WorkspaceSearch() {
       resolved ? resolved.includes(capability) : can(role, capability);
     const pageMatches = searching ? matchingPages(query, allows) : [];
     const actions: Result[] = searching
-      ? ACTIONS.filter((action) => allows(action.capability) && asksFor(action, words)).map((action) => ({
+      ? ACTIONS.filter(
+          (action) =>
+            (action.capability === null || allows(action.capability)) && asksFor(action, words),
+        ).map((action) => ({
           id: `action-${action.id}`,
           group: "Actions" as const,
           label: action.label,
@@ -451,8 +617,21 @@ export function WorkspaceSearch() {
       ? `${searchableLists.slice(0, -1).join(", ")} and ${searchableLists[searchableLists.length - 1]}`
       : searchableLists.join(" and ");
 
+  const emptyOptions = useMemo<Result[]>(
+    () => [...recents, ...quickActions],
+    [quickActions, recents],
+  );
+  const emptyOptionIds = useMemo(
+    () => emptyOptions.map((entry) => entry.id),
+    [emptyOptions],
+  );
+  const emptyPanelOpen = open && typed.length === 0 && emptyOptions.length > 0;
+
   const domId = (id: string) => `${listId}-${id}`;
   const pickedShown = searching && picked !== null && optionIds.includes(picked) ? picked : null;
+  const pickedEmpty =
+    emptyPanelOpen && picked !== null && emptyOptionIds.includes(picked) ? picked : null;
+  const activeOptionId = searching ? pickedShown : pickedEmpty;
   const topWorkspaceResult = results.find((entry) => entry.group !== "Authorities");
   const topAutoResultId =
     searching && query === typed && pickedShown === null && topWorkspaceResult
@@ -460,10 +639,10 @@ export function WorkspaceSearch() {
       : null;
 
   useEffect(() => {
-    if (!pickedShown) return;
+    if (!activeOptionId) return;
     // Keep the picked row in view while arrowing through a list that scrolls.
-    document.getElementById(`${listId}-${pickedShown}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [pickedShown, listId]);
+    document.getElementById(`${listId}-${activeOptionId}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeOptionId, listId]);
 
   useEffect(() => {
     if (!open) {
@@ -518,15 +697,32 @@ export function WorkspaceSearch() {
   }
 
   function go(result: Result) {
+    const safeHref = internalAppHref(result.href);
+    if (!safeHref) return;
+    setRecents((current) =>
+      saveStoredRecent(storageKey, current, {
+        group: result.group,
+        label: result.label,
+        detail: result.detail,
+        href: safeHref,
+      }),
+    );
     setOpen(false);
     setPicked(null);
     setValue("");
-    if (result.href.split(/[?#]/)[0] === pathname && result.href !== pathname) router.replace(result.href);
-    else router.push(result.href);
+    if (safeHref.split(/[?#]/)[0] === pathname && safeHref !== pathname) router.replace(safeHref);
+    else router.push(safeHref);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (emptyPanelOpen && pickedEmpty) {
+      const pickedEmptyResult = emptyOptions.find((entry) => entry.id === pickedEmpty);
+      if (pickedEmptyResult) {
+        go(pickedEmptyResult);
+        return;
+      }
+    }
     if (typed.length < MIN_CHARS) {
       toast.error("Type at least two characters to search.");
       return;
@@ -562,6 +758,17 @@ export function WorkspaceSearch() {
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    if (typed.length === 0 && emptyOptions.length > 0) {
+      event.preventDefault();
+      setOpen(true);
+      const at = pickedEmpty ? emptyOptionIds.indexOf(pickedEmpty) : -1;
+      const next =
+        event.key === "ArrowDown"
+          ? (at + 1) % emptyOptionIds.length
+          : (at <= 0 ? emptyOptionIds.length : at) - 1;
+      setPicked(emptyOptionIds[next]);
+      return;
+    }
     if (typed.length < MIN_CHARS) return;
     event.preventDefault();
     setOpen(true);
@@ -614,10 +821,10 @@ export function WorkspaceSearch() {
           aria-label="Search the workspace"
           type="search"
           role="combobox"
-          aria-expanded={searching}
+          aria-expanded={searching || emptyPanelOpen}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={pickedShown ? domId(pickedShown) : undefined}
+          aria-activedescendant={activeOptionId ? domId(activeOptionId) : undefined}
           autoComplete="off"
           data-testid="workspace-search-input"
         />
@@ -628,6 +835,86 @@ export function WorkspaceSearch() {
           {shortcut}
         </kbd>
       </div>
+      {emptyPanelOpen ? (
+        <div
+          data-testid="workspace-search-empty-panel"
+          tabIndex={-1}
+          className="absolute inset-x-3 top-full z-40 max-h-[45vh] overflow-y-auto rounded-lg border border-[var(--color-line)] bg-white p-1 shadow-[var(--shadow-raised)] focus:outline-none md:inset-x-auto md:left-0 md:mt-1 md:max-h-[70vh] md:w-[30rem] md:max-w-[calc(100vw-20rem)]"
+        >
+          <div id={listId} role="listbox" aria-label="Recent and quick actions">
+            {recents.length > 0 ? (
+              <div role="group" aria-label="Recent" className="pb-1">
+                <div
+                  aria-hidden
+                  className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
+                >
+                  Recent
+                </div>
+                {recents.map((entry) => (
+                  <div
+                    key={entry.id}
+                    id={domId(entry.id)}
+                    role="option"
+                    aria-selected={pickedEmpty === entry.id}
+                    onClick={() => go(entry)}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 hover:bg-[var(--color-bg-2)] md:min-h-10",
+                      pickedEmpty === entry.id && "bg-[var(--color-bg-2)]",
+                    )}
+                  >
+                    <Clock className="h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-[var(--color-ink)]">
+                        {entry.label}
+                      </span>
+                      {entry.detail ? (
+                        <span className="block truncate text-xs text-[var(--color-mute)]">
+                          {entry.detail}
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {quickActions.length > 0 ? (
+              <div role="group" aria-label="Quick actions" className="pb-1">
+                <div
+                  aria-hidden
+                  className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
+                >
+                  Quick actions
+                </div>
+                {quickActions.map((action) => (
+                  <div
+                    key={action.id}
+                    id={domId(action.id)}
+                    role="option"
+                    aria-selected={pickedEmpty === action.id}
+                    onClick={() => go(action)}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 hover:bg-[var(--color-bg-2)] md:min-h-10",
+                      pickedEmpty === action.id && "bg-[var(--color-bg-2)]",
+                    )}
+                  >
+                    <Plus className="h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-[var(--color-ink)]">
+                        {action.label}
+                      </span>
+                      {action.detail ? (
+                        <span className="block truncate text-xs text-[var(--color-mute)]">
+                          {action.detail}
+                        </span>
+                      ) : null}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {searching ? (
         // On a phone the panel hangs from the top bar across the screen, and
         // stays short enough to clear the on-screen keyboard; from a tablet up

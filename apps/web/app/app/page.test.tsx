@@ -18,7 +18,10 @@ vi.mock("@/lib/api/endpoints", () => ({
   fetchTodayView: fetchTodayViewMock,
 }));
 
-const { role } = vi.hoisted(() => ({ role: { current: "owner" } }));
+const { role, companyType } = vi.hoisted(() => ({
+  role: { current: "owner" },
+  companyType: { current: undefined as "law_firm" | "corporate_legal" | "solo" | undefined },
+}));
 
 vi.mock("@/lib/use-session", () => ({
   useSession: () => ({
@@ -26,7 +29,10 @@ vi.mock("@/lib/use-session", () => ({
     token: null,
     context: {
       user: { full_name: "QA Owner" },
-      company: { slug: "caseops-qa" },
+      company: {
+        slug: "caseops-qa",
+        ...(companyType.current ? { company_type: companyType.current } : {}),
+      },
       membership: { role: role.current },
     },
     signOut: vi.fn(),
@@ -83,6 +89,7 @@ describe("DashboardPage", () => {
     fetchMatterDashboardSummaryMock.mockReset();
     replaceMock.mockReset();
     role.current = "owner";
+    companyType.current = undefined;
   });
 
   // P0-1 (2026-05-15): Home (/app) is the portfolio dashboard. It must
@@ -341,5 +348,74 @@ describe("DashboardPage", () => {
 
     expect(await screen.findByText("20-12-2026")).toBeInTheDocument();
     expect(screen.queryByText(/20 Dec 2026/i)).toBeNull();
+  });
+
+  it("adapts FirstSteps for corporate_legal empty workspaces while keeping 3 steps and 1 CTA link", async () => {
+    companyType.current = "corporate_legal";
+    fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
+
+    render(withClient(<DashboardPage />));
+
+    const steps = await screen.findByTestId("home-first-steps");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Start with your legal register" }),
+    ).toBeInTheDocument();
+    expect([...steps.querySelectorAll("ol > li p:first-of-type")].map((node) => node.textContent)).toEqual([
+      "Create your first matter",
+      "Track compliance & notice deadlines",
+      "Upload governing agreements",
+    ]);
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent("Create a matter");
+    expect(links[0]).toHaveAttribute("href", "/app/matters?new=1");
+    expect(screen.queryByTestId("home-quick-actions")).toBeNull();
+  });
+
+  it("adapts FirstSteps for solo empty workspaces while keeping 3 steps and 1 CTA link", async () => {
+    companyType.current = "solo";
+    fetchMatterDashboardSummaryMock.mockResolvedValue(EMPTY_SUMMARY);
+
+    render(withClient(<DashboardPage />));
+
+    const steps = await screen.findByTestId("home-first-steps");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Start your chamber register" }),
+    ).toBeInTheDocument();
+    expect([...steps.querySelectorAll("ol > li p:first-of-type")].map((node) => node.textContent)).toEqual([
+      "Create your first matter",
+      "Add your next hearing date",
+      "Upload key pleadings or orders",
+    ]);
+    const links = screen.getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent("Create a matter");
+    expect(links[0]).toHaveAttribute("href", "/app/matters?new=1");
+  });
+
+  it("renders quick actions on non-empty Home and gates Invite team by company:manage_users", async () => {
+    fetchMatterDashboardSummaryMock.mockResolvedValue({
+      ...EMPTY_SUMMARY,
+      total_visible_count: 2,
+      active_matters_count: 2,
+    });
+
+    const { unmount } = render(withClient(<DashboardPage />));
+    const ownerQuickActions = await screen.findByTestId("home-quick-actions");
+    expect(ownerQuickActions.querySelector('a[href="/app/assistant"]')).toHaveTextContent("Ask Workspace");
+    expect(ownerQuickActions.querySelector('a[href="/app/imports"]')).toHaveTextContent("Import matters/docs");
+    expect(ownerQuickActions.querySelector('a[href="/app/admin/employees"]')).toHaveTextContent("Invite team");
+    expect(ownerQuickActions.querySelector('a[href="/app/calendar"]')).toHaveTextContent("Connect calendar");
+    // Needs-you strip stays at 4 tiles undisturbed.
+    expect(screen.getByTestId("home-needs-you").querySelectorAll("a")).toHaveLength(4);
+    unmount();
+
+    role.current = "member";
+    render(withClient(<DashboardPage />));
+    const memberQuickActions = await screen.findByTestId("home-quick-actions");
+    expect(memberQuickActions.querySelector('a[href="/app/assistant"]')).toHaveTextContent("Ask Workspace");
+    expect(memberQuickActions.querySelector('a[href="/app/imports"]')).toHaveTextContent("Import matters/docs");
+    expect(memberQuickActions.querySelector('a[href="/app/admin/employees"]')).toBeNull();
+    expect(memberQuickActions.querySelector('a[href="/app/calendar"]')).toHaveTextContent("Connect calendar");
   });
 });

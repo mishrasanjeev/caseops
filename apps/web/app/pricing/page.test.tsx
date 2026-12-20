@@ -113,4 +113,40 @@ describe("PricingPage", () => {
       expect(screen.queryByText(/Firm and GC plans only/)).not.toBeInTheDocument();
     }
   });
+
+  it("wraps /pricing in SkipLink, shared marketing Nav, main landmark, and Footer without duplicate headers", async () => {
+    render(<PricingPage />);
+
+    expect(await screen.findByRole("heading", { level: 1, name: /Published prices/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveAttribute("href", "#main");
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main");
+    expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+    expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Talk to sales/i })).toHaveAttribute("href", "#pricing-request");
+  });
+
+  it("announces accessible inline validation errors on DemoRequestForm before calling the API", async () => {
+    const user = userEvent.setup();
+    render(<PricingPage />);
+    await screen.findByText("Solo Pro");
+
+    await user.click(screen.getByRole("button", { name: "Request a conversation" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Review the request fields and try again.",
+    );
+    expect(screen.getByLabelText("Full name")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Work email")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Role")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Enter your full name (at least 2 characters).")).toBeInTheDocument();
+    expect(screen.getByText("Enter a valid work email address.")).toBeInTheDocument();
+    expect(screen.getByText("Select your role.")).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input) === "/api/demo-request"),
+    ).toBe(false);
+
+    await user.type(screen.getByLabelText("Full name"), "Asha Rao");
+    expect(screen.getByLabelText("Full name")).not.toHaveAttribute("aria-invalid");
+  });
 });

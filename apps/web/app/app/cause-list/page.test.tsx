@@ -430,5 +430,103 @@ describe("CauseListPage", () => {
     expect(screen.queryByTestId("cause-list-row-1")).not.toBeInTheDocument();
     expect(screen.getByText("No preview yet")).toBeInTheDocument();
   });
+
+  it("supports one-click Today and Tomorrow presets that immediately preview, links rows, and renders high-contrast warning badges", async () => {
+    const user = userEvent.setup();
+    const today = new Date();
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(
+      today.getDate(),
+    ).padStart(2, "0")}`;
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowStr = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(
+      tomorrow.getDate(),
+    ).padStart(2, "0")}`;
+
+    await renderArrived();
+
+    // Initial row links directly to the matter hearing and displays high-contrast warning badge.
+    const row = screen.getByTestId("cause-list-row-1");
+    expect(within(row).getByRole("link", { name: "GBA-2026-001" })).toHaveAttribute(
+      "href",
+      "/app/matters/matter-1/hearings?hearing=hearing-1",
+    );
+    expect(within(row).getByRole("link", { name: "CS(COMM) 1/2026" })).toHaveAttribute(
+      "href",
+      "/app/matters/matter-1/hearings?hearing=hearing-1",
+    );
+    expect(within(row).getByRole("link", { name: "GBA Client v Respondent" })).toHaveAttribute(
+      "href",
+      "/app/matters/matter-1/hearings?hearing=hearing-1",
+    );
+    expect(within(row).getByTestId("cause-list-warning-badge-1")).toHaveTextContent("1 warning");
+    expect(within(row).getByText("Judge name not available")).toBeInTheDocument();
+
+    // Tomorrow preset starts selected.
+    const todayBtn = screen.getByTestId("cause-list-preset-today");
+    const tomorrowBtn = screen.getByTestId("cause-list-preset-tomorrow");
+    expect(tomorrowBtn).toHaveAttribute("aria-pressed", "true");
+    expect(todayBtn).toHaveAttribute("aria-pressed", "false");
+
+    // Clicking Today updates From/To and immediately runs preview.
+    previewCauseListMock.mockResolvedValueOnce({
+      rows: [
+        {
+          serial_number: 1,
+          file_number: "GBA-2026-002",
+          court_name: "Delhi High Court",
+          case_number: "CS(COMM) 2/2026",
+          case_title: "Today Matter v State",
+          judge_name: "Hon. Justice Verma",
+          court_number: "5",
+          item_number: "2",
+          court_item: "5/2",
+          lawyers_appearing: "Arjun Mehta",
+          hearing_date: todayStr,
+          source: "hearings",
+          source_ref: "hearing-2",
+          overridden_fields: [],
+          missing_field_warnings: [],
+        },
+      ],
+      row_count: 1,
+      generated_at: "2026-06-06T10:00:00Z",
+    });
+
+    await user.click(todayBtn);
+    await waitFor(() =>
+      expect(previewCauseListMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          date_from: todayStr,
+          date_to: todayStr,
+          overrides: [],
+        }),
+      ),
+    );
+    expect(screen.getByLabelText("From")).toHaveValue(isoToDisplayDate(todayStr));
+    expect(screen.getByLabelText("To")).toHaveValue(isoToDisplayDate(todayStr));
+    expect(todayBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Fallback link (no matter_id) routes cleanly to Matters search and shows Ready when no warnings.
+    const todayRow = await screen.findByTestId("cause-list-row-1");
+    expect(within(todayRow).getByRole("link", { name: "GBA-2026-002" })).toHaveAttribute(
+      "href",
+      "/app/matters?q=GBA-2026-002",
+    );
+    expect(within(todayRow).getByText("Ready")).toBeInTheDocument();
+
+    // Clicking Tomorrow switches back and immediately previews tomorrow.
+    await user.click(tomorrowBtn);
+    await waitFor(() =>
+      expect(previewCauseListMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          date_from: tomorrowStr,
+          date_to: tomorrowStr,
+          overrides: [],
+        }),
+      ),
+    );
+    expect(tomorrowBtn).toHaveAttribute("aria-pressed", "true");
+  });
 });
 

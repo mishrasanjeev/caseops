@@ -325,4 +325,105 @@ describe("TodayPage smoke", () => {
     expect(screen.getByText(/Due today/)).toBeInTheDocument();
     expect(screen.getByText(/in 4d/)).toBeInTheDocument();
   });
+
+  it("sorts non-empty streams before zero-count cards while preserving relative priority order", async () => {
+    const matter = { id: "m-2", matter_code: "COM-2", title: "Alpha v. Beta" };
+    vi.spyOn(endpoints, "fetchTodayView").mockResolvedValue({
+      today: "2026-12-20",
+      horizon_days: 7,
+      hearings_next_7d: [],
+      deadlines_next_7d: [],
+      tasks_due_or_overdue: [
+        { id: "t-1", matter, title: "Draft reply", due_on: "2026-12-21", status: "todo", priority: "high", overdue: false },
+      ],
+      drafts_in_review: [],
+      ip_coverage_actions: [],
+      overdue_invoices: [
+        {
+          id: "inv-1",
+          matter,
+          invoice_number: "INV-001",
+          total_amount_minor: 500000,
+          currency: "INR",
+          due_on: "2026-12-01",
+          days_overdue: 19,
+          status: "issued",
+        },
+      ],
+    } as unknown as endpoints.TodayView);
+
+    renderWithQuery(<TodayPage />);
+
+    const grid = await screen.findByTestId("today-streams-grid");
+    const ids = Array.from(grid.children).map((el) => el.id);
+    // Non-empty (tasks, invoices) come first in priority order; empty (hearings, deadlines, drafts) follow.
+    expect(ids).toEqual([
+      "today-tasks",
+      "today-invoices",
+      "today-hearings",
+      "today-deadlines",
+      "today-drafts",
+    ]);
+    for (const id of ids) {
+      expect(document.getElementById(id)).toHaveAttribute("tabindex", "-1");
+    }
+
+    const nav = screen.getByTestId("today-section-nav");
+    const navLinks = within(nav).getAllByRole("link");
+    expect(navLinks.map((link) => link.getAttribute("href"))).toEqual([
+      "#today-tasks",
+      "#today-invoices",
+      "#today-hearings",
+      "#today-deadlines",
+      "#today-drafts",
+    ]);
+  });
+
+  it("transfers keyboard focus when clicking a Today section nav pill and on initial URL hash", async () => {
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
+    window.history.replaceState(null, "", "/app/today#today-tasks");
+    try {
+      const matter = { id: "m-3", matter_code: "LIT-3", title: "Gamma v. Delta" };
+      vi.spyOn(endpoints, "fetchTodayView").mockResolvedValue({
+        today: "2026-12-20",
+        horizon_days: 7,
+        hearings_next_7d: [
+          {
+            id: "h-1",
+            matter,
+            hearing_on: "2026-12-21",
+            forum_name: "Delhi High Court",
+            judge_name: null,
+            purpose: "Arguments",
+          },
+        ],
+        deadlines_next_7d: [],
+        tasks_due_or_overdue: [
+          { id: "t-1", matter, title: "Serve notice", due_on: "2026-12-21", status: "todo", priority: "normal", overdue: false },
+        ],
+        drafts_in_review: [],
+        ip_coverage_actions: [],
+        overdue_invoices: [],
+      } as unknown as endpoints.TodayView);
+
+      renderWithQuery(<TodayPage />);
+
+      // Initial hash focus handoff on mount.
+      await waitFor(() => {
+        expect(document.getElementById("today-tasks")).toHaveFocus();
+      });
+
+      // Clicking a nav pill scrolls and transfers focus to the target card.
+      const hearingsPill = screen.getByTestId("today-nav-today-hearings");
+      hearingsPill.click();
+      await waitFor(() => {
+        expect(document.getElementById("today-hearings")).toHaveFocus();
+      });
+      expect(window.location.hash).toBe("#today-hearings");
+      expect(scrollSpy).toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", "/app/today");
+    }
+  });
 });

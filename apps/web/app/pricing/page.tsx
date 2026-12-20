@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
 
+import { Footer } from "@/components/marketing/Footer";
+import { Nav } from "@/components/marketing/Nav";
+import { SkipLink } from "@/components/ui/SkipLink";
+
 import { PricingPageClient } from "./PricingPageClient";
 
 export const metadata: Metadata = {
@@ -10,5 +14,12 @@ export const metadata: Metadata = {
 };
 
 export default function PricingPage() {
-  return <PricingPageClient />;
+  return (
+    <>
+      <SkipLink />
+      <Nav />
+      <PricingPageClient />
+      <Footer />
+    </>
+  );
 }

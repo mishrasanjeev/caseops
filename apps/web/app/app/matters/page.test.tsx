@@ -704,4 +704,21 @@ describe("MattersPage — Uday 2026-11-29 tag and claim filters", () => {
       expect.objectContaining({ exclude_status: "disposed", status: undefined }),
     );
   });
+
+  it("applies server-side filters when pressing Enter in the filter search input", async () => {
+    listMatterTagsMock.mockResolvedValue({ tags: [] });
+    listMattersMock.mockResolvedValue({ matters: [], next_cursor: null });
+    render(withClient(<MattersPage />));
+    await waitFor(() => expect(listMattersMock).toHaveBeenCalledTimes(1));
+
+    const searchInput = await screen.findByLabelText("Search");
+    fireEvent.change(searchInput, { target: { value: "Delhi HC" } });
+    fireEvent.keyDown(searchInput, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(listMattersMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: "Delhi HC" }),
+      ),
+    );
+  });
 });

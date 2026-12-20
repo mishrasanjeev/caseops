@@ -37,7 +37,10 @@ vi.mock("sonner", () => ({
   toast: { success: toastSuccess, error: toastError },
 }));
 
-import { AccountSetupForm as AccountSetupPage } from "@/app/account/setup/AccountSetupForm";
+import {
+  ACCOUNT_SETUP_TOKEN_STORAGE_KEY,
+  AccountSetupForm as AccountSetupPage,
+} from "@/app/account/setup/AccountSetupForm";
 
 function withClient(children: ReactNode) {
   const client = new QueryClient({
@@ -54,6 +57,8 @@ describe("AccountSetupPage", () => {
     searchParamsGetMock.mockReset();
     toastSuccess.mockReset();
     toastError.mockReset();
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/account/setup");
   });
 
   it("renders the h1 heading for screen readers", () => {
@@ -77,11 +82,36 @@ describe("AccountSetupPage", () => {
     expect(completeAccountSetupMock).not.toHaveBeenCalled();
   });
 
-  it("rejects passwords shorter than 12 chars and mismatched confirms", async () => {
+  it("scrubs ?token from URL, backs it up in sessionStorage across reload, and clears it on cancel", async () => {
+    window.history.replaceState(null, "", "/account/setup?token=setup-token-reload&utm=keep");
+    searchParamsGetMock.mockReturnValue("setup-token-reload");
+    const { unmount } = render(withClient(<AccountSetupPage />));
+
+    await waitFor(() => {
+      expect(window.location.search).toBe("?utm=keep");
+      expect(window.sessionStorage.getItem(ACCOUNT_SETUP_TOKEN_STORAGE_KEY)).toBe(
+        "setup-token-reload",
+      );
+    });
+    unmount();
+
+    // Simulate reload after URL scrubbing: query param is absent, token comes from sessionStorage.
+    searchParamsGetMock.mockReturnValue(null);
+    const user = userEvent.setup();
+    render(withClient(<AccountSetupPage />));
+
+    expect(await screen.findByTestId("account-setup-password")).toBeInTheDocument();
+    await user.click(screen.getByTestId("account-setup-clear-token"));
+    expect(window.sessionStorage.getItem(ACCOUNT_SETUP_TOKEN_STORAGE_KEY)).toBeNull();
+    expect(screen.getByTestId("account-setup-missing-token")).toBeInTheDocument();
+  });
+
+  it("renders live 6-rule checklist and rejects short, non-compliant, or mismatched passwords", async () => {
     searchParamsGetMock.mockReturnValue("setup-token-abc");
     const user = userEvent.setup();
     render(withClient(<AccountSetupPage />));
 
+    expect(screen.getByTestId("password-complexity-checklist")).toBeInTheDocument();
     await user.type(screen.getByTestId("account-setup-password"), "short");
     await user.type(screen.getByTestId("account-setup-confirm"), "different");
     await user.click(screen.getByTestId("account-setup-submit"));
@@ -94,9 +124,19 @@ describe("AccountSetupPage", () => {
     ).toBeInTheDocument();
     // Mutation never fired.
     expect(completeAccountSetupMock).not.toHaveBeenCalled();
+
+    // Meets length/upper/lower/digit, but misses symbol.
+    await user.clear(screen.getByTestId("account-setup-password"));
+    await user.clear(screen.getByTestId("account-setup-confirm"));
+    await user.type(screen.getByTestId("account-setup-password"), "NoSymbolPass12");
+    await user.type(screen.getByTestId("account-setup-confirm"), "NoSymbolPass12");
+    expect(screen.getByTestId("password-rule-symbol")).toHaveAttribute("data-met", "false");
+    await user.click(screen.getByTestId("account-setup-submit"));
+    expect(await screen.findByText(/include at least one symbol/i)).toBeInTheDocument();
+    expect(completeAccountSetupMock).not.toHaveBeenCalled();
   });
 
-  it("calls completeAccountSetup, stores session, and redirects to /app on success", async () => {
+  it("calls completeAccountSetup, clears sessionStorage token, stores session, and redirects to /app on success", async () => {
     searchParamsGetMock.mockReturnValue("setup-token-abc");
     completeAccountSetupMock.mockResolvedValue({
       access_token: "t",
@@ -125,6 +165,7 @@ describe("AccountSetupPage", () => {
 
     await user.type(screen.getByTestId("account-setup-password"), "ValidPass1234!");
     await user.type(screen.getByTestId("account-setup-confirm"), "ValidPass1234!");
+    expect(screen.getByText("6/6")).toBeInTheDocument();
     await user.click(screen.getByTestId("account-setup-submit"));
 
     await waitFor(() => expect(completeAccountSetupMock).toHaveBeenCalledTimes(1));
@@ -133,6 +174,7 @@ describe("AccountSetupPage", () => {
       password: "ValidPass1234!",
     });
     await waitFor(() => expect(storeSessionMock).toHaveBeenCalledTimes(1));
+    expect(window.sessionStorage.getItem(ACCOUNT_SETUP_TOKEN_STORAGE_KEY)).toBeNull();
     expect(routerReplaceMock).toHaveBeenCalledWith("/app");
     expect(toastSuccess).toHaveBeenCalled();
   });

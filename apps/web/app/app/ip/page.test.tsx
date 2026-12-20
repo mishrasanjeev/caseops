@@ -3711,4 +3711,40 @@ describe("IpDocketPage", () => {
     expect(previewBtn).toBeEnabled();
     expect(previewIpDocketEventMock).not.toHaveBeenCalled();
   });
+
+  it("places IpAutomationReadiness below the primary IP docket work area (Rule R3)", async () => {
+    window.history.replaceState(null, "", "/app/ip");
+    fetchIpWorkspaceReadinessMock.mockResolvedValue({
+      workspace_available: true,
+      manual_docketing_available: true,
+      timezone: "Asia/Kolkata",
+      configuration_status: {
+        configured: true,
+        enabled: true,
+        last_test_status: "passed",
+        missing_requirements: [],
+      },
+      features: [
+        {
+          feature_id: "registry_sync",
+          available: false,
+          reason: "provider_not_configured",
+          blocked_reasons: ["provider_not_configured"],
+          missing_capabilities: [],
+          manual_fallback_feature_id: "manual_docketing",
+        },
+      ],
+      domains: [],
+    });
+    fetchIpDocketsMock.mockResolvedValue({ dockets: [activeDocket()], count: 1 });
+
+    render(withClient(<IpDocketPage />));
+    const docketRow = await screen.findByTestId("ip-docket-ip-1");
+    const automationSummary = await screen.findByTestId("ip-automation-summary");
+
+    expect(
+      docketRow.compareDocumentPosition(automationSummary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
 });
+

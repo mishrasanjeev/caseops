@@ -202,4 +202,20 @@ describe("AdminOutlookConfigurationPage", () => {
     expect(await screen.findByTestId("outlook-config-test-results")).toBeInTheDocument();
     expect(screen.getByText("Graph probe")).toBeInTheDocument();
   });
+
+  it("renders the shared integration connectors cross-navigation bar with Outlook active", async () => {
+    render(withClient(<AdminOutlookConfigurationPage />));
+
+    const nav = await screen.findByTestId("admin-integrations-subnav");
+    expect(nav.querySelector('a[href="/app/admin/integrations"]')).toHaveTextContent("Integrations");
+    expect(nav.querySelector('a[href="/app/admin/microsoft365"]')).toHaveTextContent("Microsoft 365");
+    expect(nav.querySelector('a[href="/app/admin/outlook"]')).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(nav.querySelector('a[href="/app/admin/enterprise-connectors"]')).toHaveTextContent(
+      "DMS & Word Add-in",
+    );
+  });
 });
+

@@ -97,6 +97,7 @@ export function refreshStoredContext(fresh: StoredContext): void {
 const SCOPED_LOCAL_PREFIXES = [
   "caseops.autosave.v1:",
   "caseops.brief_runs.v1:",
+  "caseops.search.recents.v1:",
 ] as const;
 
 export function clearSession(): void {
