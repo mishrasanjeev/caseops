@@ -17,7 +17,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { MatterPicker } from "@/components/app/MatterPicker";
@@ -78,9 +78,8 @@ export default function SharedClientSpacesPage() {
   const setActiveTab = (next: "rooms" | "gc-panel") => {
     setUrlParams({ tab: next });
   };
-  const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(
-    () => urlParams.space || null,
-  );
+  const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(null);
+  const hydratedUrlSpaceRef = useRef("");
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -134,17 +133,19 @@ export default function SharedClientSpacesPage() {
   const spaces = spacesQuery.data?.spaces ?? [];
 
   useEffect(() => {
-    if (urlParams.space && urlParams.space !== selectedSpaceId) {
-      setSelectedSpaceId(urlParams.space);
+    if (spaces.length === 0) return;
+    if (urlParams.space && hydratedUrlSpaceRef.current !== urlParams.space) {
+      const matched = spaces.find((sp) => sp.id === urlParams.space);
+      if (matched) {
+        hydratedUrlSpaceRef.current = matched.id;
+        if (matched.id !== selectedSpaceId) {
+          setSelectedSpaceId(matched.id);
+        }
+        return;
+      }
     }
-  }, [urlParams.space, selectedSpaceId]);
-
-  useEffect(() => {
-    if (!selectedSpaceId && spaces.length > 0) {
-      const fromUrl = urlParams.space
-        ? spaces.find((sp) => sp.id === urlParams.space)?.id
-        : undefined;
-      setSelectedSpaceId(fromUrl ?? spaces[0].id);
+    if (!selectedSpaceId) {
+      setSelectedSpaceId(spaces[0].id);
     }
   }, [selectedSpaceId, spaces, urlParams.space]);
 
@@ -268,6 +269,7 @@ export default function SharedClientSpacesPage() {
       setParticipantName("");
       setParticipantEmail("");
       setParticipantOrg("");
+      hydratedUrlSpaceRef.current = created.id;
       setSelectedSpaceId(created.id);
       setUrlParams({ space: created.id });
       void queryClient.invalidateQueries({ queryKey: ["shared-spaces"] });
@@ -645,6 +647,7 @@ export default function SharedClientSpacesPage() {
                         key={sp.id}
                         type="button"
                         onClick={() => {
+                          hydratedUrlSpaceRef.current = sp.id;
                           setSelectedSpaceId(sp.id);
                           setUrlParams({ space: sp.id });
                           setQaResult(null);

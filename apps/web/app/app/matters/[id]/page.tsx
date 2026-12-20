@@ -1225,7 +1225,7 @@ export default function MatterOverviewPage() {
               }}
               data-testid="matter-edit-form"
             >
-              {isEditingMatter && guard.restorableDraft ? (
+              {guard.restorableDraft ? (
                 <div className="md:col-span-2">
                   <UnsavedDraftBanner
                     savedAt={guard.restorableDraft.savedAt}

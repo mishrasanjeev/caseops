@@ -227,14 +227,15 @@ export default function IntelligentReviewsPage() {
       return;
     }
     if (filteredReviews.length > 0) {
-      const stillVisible = filteredReviews.some(
-        (review) => review.id === selectedReviewId,
-      );
-      if (!selectedReviewId || !stillVisible) {
+      const isFilteredOut =
+        Boolean(selectedReviewId) &&
+        allReviews.some((review) => review.id === selectedReviewId) &&
+        !filteredReviews.some((review) => review.id === selectedReviewId);
+      if (!selectedReviewId || isFilteredOut) {
         setSelectedReviewId(filteredReviews[0].id);
       }
     }
-  }, [linkedReviewId, filteredReviews, selectedReviewId]);
+  }, [allReviews, linkedReviewId, filteredReviews, selectedReviewId]);
 
   const createMutation = useMutation({
     mutationFn: createIntelligentReview,

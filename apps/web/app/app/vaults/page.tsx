@@ -100,15 +100,12 @@ export default function VaultsDiligencePage() {
     cell: "",
   });
 
-  const [selectedVaultId, setSelectedVaultId] = useState<string | null>(
-    () => urlParams.vault || null,
-  );
-  const [selectedTableId, setSelectedTableId] = useState<string | null>(
-    () => urlParams.table || null,
-  );
-  const [selectedCellKey, setSelectedCellKey] = useState<string | null>(
-    () => urlParams.cell || null,
-  );
+  const [selectedVaultId, setSelectedVaultId] = useState<string | null>(null);
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [selectedCellKey, setSelectedCellKey] = useState<string | null>(null);
+  const hydratedUrlVaultRef = useRef("");
+  const hydratedUrlTableRef = useRef("");
+  const hydratedUrlCellRef = useRef("");
   const [verificationTarget, setVerificationTarget] =
     useState<SourceVerificationTarget | null>(null);
 
@@ -167,32 +164,19 @@ export default function VaultsDiligencePage() {
   const templates = templatesQuery.data?.templates ?? [];
 
   useEffect(() => {
-    if (urlParams.vault && urlParams.vault !== selectedVaultId) {
-      setSelectedVaultId(urlParams.vault);
+    if (vaults.length === 0) return;
+    if (urlParams.vault && hydratedUrlVaultRef.current !== urlParams.vault) {
+      const matched = vaults.find((v) => v.id === urlParams.vault);
+      if (matched) {
+        hydratedUrlVaultRef.current = matched.id;
+        if (matched.id !== selectedVaultId) {
+          setSelectedVaultId(matched.id);
+        }
+        return;
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlParams.vault]);
-
-  useEffect(() => {
-    if (urlParams.table && urlParams.table !== selectedTableId) {
-      setSelectedTableId(urlParams.table);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlParams.table]);
-
-  useEffect(() => {
-    if (urlParams.cell && urlParams.cell !== selectedCellKey) {
-      setSelectedCellKey(urlParams.cell);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlParams.cell]);
-
-  useEffect(() => {
-    if (!selectedVaultId && vaults.length > 0) {
-      const fromUrl = urlParams.vault
-        ? vaults.find((v) => v.id === urlParams.vault)?.id
-        : undefined;
-      setSelectedVaultId(fromUrl ?? vaults[0].id);
+    if (!selectedVaultId) {
+      setSelectedVaultId(vaults[0].id);
     }
   }, [selectedVaultId, urlParams.vault, vaults]);
 
@@ -225,13 +209,28 @@ export default function VaultsDiligencePage() {
 
   useEffect(() => {
     const tables = vaultDetailQuery.data?.review_tables ?? [];
-    if (tables.length > 0 && (!selectedTableId || !tables.some((t) => t.id === selectedTableId))) {
-      const fromUrl = urlParams.table
-        ? tables.find((t) => t.id === urlParams.table)?.id
-        : undefined;
-      setSelectedTableId(fromUrl ?? tables[0].id);
-    } else if (vaultDetailQuery.isSuccess && tables.length === 0) {
-      setSelectedTableId(null);
+    if (tables.length === 0) {
+      if (vaultDetailQuery.isSuccess && selectedTableId !== null) {
+        setSelectedTableId(null);
+      }
+      return;
+    }
+    if (urlParams.table && hydratedUrlTableRef.current !== urlParams.table) {
+      const matched = tables.find((t) => t.id === urlParams.table);
+      if (matched) {
+        hydratedUrlTableRef.current = matched.id;
+        if (matched.id !== selectedTableId) {
+          setSelectedTableId(matched.id);
+        }
+        return;
+      }
+    }
+    if (
+      !selectedTableId ||
+      (!tables.some((t) => t.id === selectedTableId) &&
+        hydratedUrlTableRef.current !== selectedTableId)
+    ) {
+      setSelectedTableId(tables[0].id);
     }
   }, [vaultDetailQuery.data?.review_tables, vaultDetailQuery.isSuccess, selectedTableId, urlParams.table]);
 
@@ -240,6 +239,19 @@ export default function VaultsDiligencePage() {
     queryFn: () => getVaultReviewTableMatrix(selectedVaultId!, selectedTableId!),
     enabled: Boolean(selectedVaultId && selectedTableId),
   });
+
+  useEffect(() => {
+    const cells = matrixQuery.data?.cells ?? [];
+    if (!urlParams.cell || cells.length === 0) return;
+    if (hydratedUrlCellRef.current === urlParams.cell) return;
+    const matched = cells.find(
+      (c) => c.id === urlParams.cell || `${c.vault_document_id}::${c.column_key}` === urlParams.cell,
+    );
+    if (matched) {
+      hydratedUrlCellRef.current = matched.id;
+      setSelectedCellKey(matched.id);
+    }
+  }, [matrixQuery.data?.cells, urlParams.cell]);
 
   const cellByDocAndCol = useMemo(() => {
     const map = new Map<string, VaultExtractionCellRecord>();
@@ -288,6 +300,9 @@ export default function VaultsDiligencePage() {
       setNewVaultDesc("");
       setNewVaultMatterId("");
       setShowNewVaultForm(false);
+      hydratedUrlVaultRef.current = created.id;
+      hydratedUrlTableRef.current = "";
+      hydratedUrlCellRef.current = "";
       setSelectedVaultId(created.id);
       setSelectedTableId(null);
       setSelectedCellKey(null);
@@ -354,6 +369,8 @@ export default function VaultsDiligencePage() {
       setShowNewTableBuilder(false);
       setNewTableName("");
       setCustomColumns([]);
+      hydratedUrlTableRef.current = matrix.table.id;
+      hydratedUrlCellRef.current = "";
       setSelectedTableId(matrix.table.id);
       setSelectedCellKey(null);
       setUrlParams({
@@ -603,6 +620,9 @@ export default function VaultsDiligencePage() {
                       key={v.id}
                       type="button"
                       onClick={() => {
+                        hydratedUrlVaultRef.current = v.id;
+                        hydratedUrlTableRef.current = "";
+                        hydratedUrlCellRef.current = "";
                         setSelectedVaultId(v.id);
                         setSelectedTableId(null);
                         setSelectedCellKey(null);
@@ -934,11 +954,17 @@ export default function VaultsDiligencePage() {
                         className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
                         value={selectedTableId ?? ""}
                         onChange={(e) => {
-                          setSelectedTableId(e.target.value);
+                          const chosen = reviewTables.find(
+                            (rt) => rt.id === e.target.value,
+                          );
+                          if (!chosen) return;
+                          hydratedUrlTableRef.current = chosen.id;
+                          hydratedUrlCellRef.current = "";
+                          setSelectedTableId(chosen.id);
                           setSelectedCellKey(null);
                           setUrlParams({
                             vault: selectedVaultId ?? "",
-                            table: e.target.value,
+                            table: chosen.id,
                             cell: "",
                           });
                         }}

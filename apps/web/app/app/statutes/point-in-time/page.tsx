@@ -12,7 +12,7 @@ import {
   Search,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -127,18 +127,32 @@ export default function PointInTimeStatutesPage() {
 
   const debouncedCircularSearch = useDebouncedValue(circularSearch.trim(), 250);
 
+  const [knownStatutes, setKnownStatutes] = useState(DEFAULT_STATUTE_OPTIONS);
+
+  const resolvedStatuteId = useMemo(
+    () =>
+      knownStatutes.find((s) => s.statute_id === selectedStatuteId)?.statute_id ??
+      DEFAULT_STATUTE_OPTIONS[0].statute_id,
+    [knownStatutes, selectedStatuteId],
+  );
+
+  const resolvedRegulator = useMemo(
+    () => REGULATOR_TABS.find((r) => r === selectedRegulator) ?? "ALL",
+    [selectedRegulator],
+  );
+
   const pitQuery = useQuery({
     queryKey: [
       "research-intel",
       "point-in-time",
-      selectedStatuteId,
+      resolvedStatuteId,
       selectedSection,
       asOfDate,
       compareToDate,
     ],
     queryFn: () =>
       fetchStatutePointInTime({
-        statuteId: selectedStatuteId,
+        statuteId: resolvedStatuteId,
         asOfDate,
         compareToDate: compareToDate || undefined,
         sectionNumber: selectedSection || undefined,
@@ -146,17 +160,24 @@ export default function PointInTimeStatutesPage() {
     enabled: activeWorkspaceTab === "statutes",
   });
 
+  useEffect(() => {
+    const available = pitQuery.data?.available_statutes;
+    if (available && available.length > 0) {
+      setKnownStatutes(available);
+    }
+  }, [pitQuery.data?.available_statutes]);
+
   const circularsQuery = useQuery({
     queryKey: [
       "research-intel",
       "circulars",
-      selectedRegulator,
+      resolvedRegulator,
       circularStatusFilter,
       debouncedCircularSearch,
     ],
     queryFn: () =>
       listRegulatoryCirculars({
-        regulatorCode: selectedRegulator === "ALL" ? undefined : selectedRegulator,
+        regulatorCode: resolvedRegulator === "ALL" ? undefined : resolvedRegulator,
         legalStatus: circularStatusFilter === "ALL" ? undefined : circularStatusFilter,
         query: debouncedCircularSearch || undefined,
       }),
@@ -169,10 +190,7 @@ export default function PointInTimeStatutesPage() {
     enabled: Boolean(selectedChainCircularId),
   });
 
-  const statuteOptions =
-    pitQuery.data?.available_statutes && pitQuery.data.available_statutes.length > 0
-      ? pitQuery.data.available_statutes
-      : DEFAULT_STATUTE_OPTIONS;
+  const statuteOptions = knownStatutes;
 
   return (
     <div className="flex min-w-0 flex-col gap-6">

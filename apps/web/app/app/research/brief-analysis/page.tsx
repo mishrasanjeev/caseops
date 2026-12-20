@@ -46,6 +46,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchMatterAttachmentBlob,
   fetchMatterWorkspace,
+  listMatters,
 } from "@/lib/api/endpoints";
 import {
   COUNTER_AUTHORITY_REASON_LABELS,
@@ -146,7 +147,10 @@ export default function OpposingBriefAnalysisPage() {
     matter: "",
   });
 
-  const [matterId, setMatterId] = useState(() => urlParams.matter || "");
+  const [pickerMatterId, setPickerMatterId] = useState(
+    () => urlParams.matter || "",
+  );
+  const [matterId, setMatterId] = useState("");
   const [selectedAttachmentId, setSelectedAttachmentId] = useState("");
   const [title, setTitle] = useState("");
   const [courtName, setCourtName] = useState("");
@@ -174,8 +178,8 @@ export default function OpposingBriefAnalysisPage() {
   }, []);
 
   useEffect(() => {
-    if (urlParams.matter && urlParams.matter !== matterId) {
-      setMatterId(urlParams.matter);
+    if (urlParams.matter && urlParams.matter !== pickerMatterId) {
+      setPickerMatterId(urlParams.matter);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlParams.matter]);
@@ -185,9 +189,28 @@ export default function OpposingBriefAnalysisPage() {
     const saved = getPersistedBriefRun(urlParams.run);
     if (!saved) return;
     setAnalysisResult(saved.response);
-    setMatterId((prev) => prev || saved.matterId || "");
+    setPickerMatterId((prev) => prev || saved.matterId || "");
     setCourtName((prev) => prev || saved.courtFilter || "");
   }, [urlParams.run]);
+
+  const verifyMatterQuery = useQuery({
+    queryKey: ["matters", "by-id", "brief-analysis", pickerMatterId],
+    queryFn: async () => {
+      const page = await listMatters({ id: pickerMatterId, limit: 1 });
+      return page.matters.find((m) => m.id === pickerMatterId) ?? null;
+    },
+    enabled: Boolean(pickerMatterId) && matterId !== pickerMatterId,
+  });
+
+  useEffect(() => {
+    if (!pickerMatterId) {
+      if (matterId) setMatterId("");
+      return;
+    }
+    if (verifyMatterQuery.data?.id) {
+      setMatterId(verifyMatterQuery.data.id);
+    }
+  }, [matterId, pickerMatterId, verifyMatterQuery.data?.id]);
 
   const matterWorkspaceQuery = useQuery({
     queryKey: ["matters", matterId, "workspace", "brief-analysis"],
@@ -338,15 +361,17 @@ export default function OpposingBriefAnalysisPage() {
                       type="button"
                       onClick={() => {
                         setAnalysisResult(run.response);
-                        if (!matterId && run.matterId) {
-                          setMatterId(run.matterId);
+                        if (!pickerMatterId && run.matterId) {
+                          setPickerMatterId(run.matterId);
                         }
                         if (!courtName && run.courtFilter) {
                           setCourtName(run.courtFilter);
                         }
                         setUrlParams({
                           run: run.id,
-                          ...(run.matterId && !matterId ? { matter: run.matterId } : {}),
+                          ...(run.matterId && !pickerMatterId
+                            ? { matter: run.matterId }
+                            : {}),
                         });
                       }}
                       className="max-w-56 truncate font-medium hover:underline"
@@ -424,11 +449,12 @@ export default function OpposingBriefAnalysisPage() {
               id="brief-matter-picker"
               label="Linked Matter (optional)"
               emptyOptionLabel="Standalone analysis (no linked Matter)"
-              value={matterId}
-              onChange={(id) => {
-                setMatterId(id);
+              value={pickerMatterId}
+              onChange={(id, matter) => {
+                setPickerMatterId(id);
+                setMatterId(matter?.id ?? "");
                 setSelectedAttachmentId("");
-                setUrlParams({ matter: id });
+                setUrlParams({ matter: matter?.id ?? "" });
               }}
             />
 

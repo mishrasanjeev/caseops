@@ -743,4 +743,54 @@ describe("IntelligentReviewsPage", () => {
     });
     expect(screen.getAllByText("Passing off interim injunction").length).toBeGreaterThanOrEqual(1);
   });
+
+  it("keeps a newly created second review selected instead of snapping back to an older finalized review while listReviews refetches", async () => {
+    const user = userEvent.setup();
+    const firstFinalized = reviewFixture({
+      id: "rev-old-finalized",
+      state: "finalized",
+      lawyer_notes: "Old finalized notes",
+    });
+    const secondReady = reviewFixture({
+      id: "rev-new-ready",
+      state: "ready",
+      lawyer_notes: "",
+    });
+    const deferred: { resolve: ((val: { reviews: unknown[] }) => void) | null } = {
+      resolve: null,
+    };
+    mocks.listReviews
+      .mockResolvedValueOnce({ reviews: [firstFinalized] })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            deferred.resolve = resolve;
+          }),
+      );
+    mocks.getReview.mockImplementation(async (id: string) =>
+      id === "rev-new-ready" ? secondReady : firstFinalized,
+    );
+    mocks.create.mockResolvedValue(secondReady);
+
+    renderPage();
+    const detail = await screen.findByTestId("intelligent-review-detail");
+    expect(within(detail).getByLabelText("Review notes")).toBeDisabled();
+
+    const target = screen.getByRole("combobox", { name: "Matter target" });
+    await waitFor(() => expect(target).toBeEnabled());
+    await user.selectOptions(target, "matter-1");
+    await user.click(screen.getByRole("button", { name: "Generate review" }));
+
+    await waitFor(() => {
+      expect(mocks.getReview).toHaveBeenCalledWith("rev-new-ready");
+      const liveDetail = screen.getByTestId("intelligent-review-detail");
+      expect(within(liveDetail).getByLabelText("Review notes")).toBeEnabled();
+    });
+
+    deferred.resolve?.({ reviews: [secondReady, firstFinalized] });
+    await waitFor(() => {
+      const liveDetail = screen.getByTestId("intelligent-review-detail");
+      expect(within(liveDetail).getByLabelText("Review notes")).toBeEnabled();
+    });
+  });
 });
