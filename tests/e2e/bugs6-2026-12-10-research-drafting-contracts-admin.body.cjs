@@ -207,6 +207,7 @@ async function contractsPlaybookObligationsTermsAndClauses({ page, request }) {
     await page.getByLabel("Title").fill("123456789");
     await page.getByLabel("Code").fill("987654");
     await page.getByLabel("Counterparty (optional)").fill("@@@###");
+    await page.getByTestId("new-contract-more-details").click();
     await page.getByLabel("Effective on").fill("2027-06-01");
     await page.getByLabel("Expires on").fill("2027-01-01");
     await page.getByLabel("Jurisdiction").fill("12345");

@@ -86,6 +86,24 @@ export function createMockMobileApi() {
     id: "dr-1",
     matter_id: TEST_MATTER_ID,
     title: "Application for Interim Injunction",
+    versions: [
+      {
+        id: "version-current",
+        draft_id: "dr-1",
+        revision: 2,
+        body: "1. The applicant seeks an ad-interim injunction under Order XXXIX Rules 1 and 2 CPC.",
+        citations: ["(1992) 1 SCC 719"],
+        verified_citation_count: 1,
+      },
+      {
+        id: "version-1",
+        draft_id: "dr-1",
+        revision: 1,
+        body: "Initial draft petition.",
+        citations: [],
+        verified_citation_count: 0,
+      },
+    ],
   });
   const workspace = workspaceFixture({
     matter,
@@ -101,14 +119,21 @@ export function createMockMobileApi() {
     ],
     tasks: [
       {
-        id: "tsk-1",
+        id: "33333333-3333-4333-8333-333333333333",
         matter_id: TEST_MATTER_ID,
         title: "File rejoinder affidavit",
+        description: null,
         status: "todo",
+        priority: "high",
+        source_type: "user",
         due_on: "2026-12-22",
         owner_name: "Asha Sharma",
+        updated_at: "2026-12-18T10:00:00Z",
+        cancelled_by_matter_disposal: false,
+        immutable_lifecycle_history: false,
       },
     ],
+    hearings: [],
     activity: [
       {
         id: "act-1",
@@ -282,7 +307,10 @@ export function createMockMobileApi() {
     matter_id: TEST_MATTER_ID,
     matter_code: "MAT-2026-001",
     matter_title: matter.title,
+    client_id: "cl-1",
     client_name: "Acme Infra Ltd.",
+    vault_id: "v-1",
+    vault_name: "M&A Diligence Room",
     status: "active",
     allow_client_uploads: true,
     allow_shared_ai_qa: true,
@@ -314,15 +342,23 @@ export function createMockMobileApi() {
     matter_id: TEST_MATTER_ID,
     title: "Delhi HC Hearing Dec 18",
     recording_kind: "court_hearing",
-    language_code: "en",
+    language_code: "en-IN",
+    duration_seconds: 95,
+    media_filename: "hearing-dec18.vtt",
     status: "completed",
     transcript_text: "Counsel submitted that the notice was served on 10 December.",
-    segments: [{ start_seconds: 0, end_seconds: 15, speaker: "Justice Mehta", text: "List on 20 December." }],
+    full_transcript_text: "Counsel submitted that the notice was served on 10 December.",
+    segments: [{ segment_index: 0, start_ms: 0, end_ms: 15000, timestamp_label: "00:00", start_seconds: 0, end_seconds: 15, speaker: "Justice Mehta", text: "List on 20 December." }],
     contradictions: [
       {
+        contradiction_id: "c-1",
         claim: "Service date",
+        timestamp_label: "00:05",
+        speaker: "Counsel",
+        oral_statement: "Notice was served on 10 December",
         transcript_excerpt: "10 December",
         pleading_excerpt: "14 December",
+        conflict_type: "date_discrepancy",
         severity: "high",
         explanation: "Four-day discrepancy",
       },
@@ -1370,6 +1406,18 @@ export function createMockMobileApi() {
         recent_authorities: [{ authority_document_id: "auth-1", title: "Dalpat Kumar v. Prahlad Singh", decision_date: "2026-12-01", neutral_citation: "2026 DHC 1" }],
       } as T;
     }
+    if (basePath === "/api/research/brief-analysis/extract-file") {
+      return {
+        filename: "Opponent_Brief.pdf",
+        file_extension: ".pdf",
+        byte_size: 4096,
+        char_count: 98,
+        truncated: false,
+        virus_scan_status: "clean",
+        extracted_text:
+          "Respondent relies on Dashrath Rupsingh Rathod (2014) 9 SCC 129 and Section 420 IPC for territorial venue.",
+      } as T;
+    }
     if (basePath.startsWith("/api/research/brief-analysis")) {
       return {
         title: "Opposing Brief Audit",
@@ -1389,6 +1437,15 @@ export function createMockMobileApi() {
     }
     if (basePath === "/api/vaults/" && method === "GET") return { vaults: [vaultObj] } as T;
     if (basePath === "/api/vaults/" && method === "POST") return vaultObj as T;
+    if (basePath.startsWith("/api/vaults/") && basePath.endsWith("/upload") && method === "POST") {
+      return {
+        vault_id: "v-1",
+        uploaded: [vaultDoc],
+        deduplicated_skipped: [],
+        rejected: [],
+        total_vault_documents: 3,
+      } as T;
+    }
     if (basePath === "/api/vaults/v-1") return { vault: vaultObj, documents: [vaultDoc], review_tables: [vaultMatrix.table] } as T;
     if (basePath.startsWith("/api/vaults/v-1/documents/")) return vaultDoc as T;
     if (basePath.includes("/review-tables")) return vaultMatrix as T;
@@ -1414,6 +1471,50 @@ export function createMockMobileApi() {
         vault_cell_sample_count: 45,
         numeric_benchmarks: [{ metric_key: "cap", metric_label: "Indemnity Cap", unit: "%", p25: 10, p50_median: 20, p75: 30, p90: 50, sample_size: 20, market_standard_band: "15%-25%" }],
         categorical_benchmarks: [{ metric_key: "law", metric_label: "Governing Law", sample_size: 20, distribution: [{ label: "India", percentage: 90, is_market_standard: true }] }],
+      } as T;
+    }
+    if (basePath === "/api/knowledge/ooxml/playbook-redline") {
+      return {
+        filename: "SPA_Draft.docx",
+        party_stance: "buyer",
+        contract_type_key: "spa",
+        overall_risk_score: 64,
+        compliant_count: 4,
+        deviation_count: 1,
+        missing_protection_count: 1,
+        findings: [
+          {
+            finding_id: "f-1",
+            rule_name: "Indemnity Cap",
+            clause_category: "indemnification",
+            severity: "high",
+            party_stance: "buyer",
+            status: "deviation",
+            section_heading: "Clause 10.2",
+            original_excerpt: "Aggregate liability capped at 5% of purchase price.",
+            proposed_rewrite: "Aggregate liability capped at 25% of purchase price.",
+            negotiation_rationale: "Market median for Indian M&A SPA is 20-25%.",
+            word_diff: [
+              { op: "delete", text: "5%" },
+              { op: "insert", text: "25%" },
+            ],
+          },
+        ],
+        ooxml_inspection: { insertion_count: 2, deletion_count: 1, comment_count: 1 },
+        redlined_docx_base64: "UEsDBBQAAAAIA",
+      } as T;
+    }
+    if (basePath === "/api/knowledge/ooxml/import-to-draft") {
+      return {
+        draft_id: "dr-1",
+        version_id: "v-1",
+        matter_id: TEST_MATTER_ID,
+        title: "Imported SPA Redline",
+        paragraph_count: 14,
+        heading_count: 5,
+        table_count: 1,
+        defined_terms: ["Purchase Price", "Closing Date"],
+        markdown_body: "# Share Purchase Agreement\n\n## 1. Definitions",
       } as T;
     }
     if (basePath.includes("/point-in-time")) {
@@ -1447,10 +1548,26 @@ export function createMockMobileApi() {
 
     // Workflows, Shared Spaces, Product Guide, Admin Governance
     if (basePath.startsWith("/api/agentic-workflows/catalog")) {
-      return { total_builtin_agents: 1, categories: ["litigation"], agents: [{ key: "brief-audit", name: "Opposition Brief Audit", category: "litigation", description: "Checks citations", has_hitl_checkpoint: true, steps: [{ step_id: "s1", node_type: "classify", title: "Extract", description: "Extract cites", depends_on: [] }] }] } as T;
+      return { total_builtin_agents: 1, categories: ["litigation"], agents: [{ key: "brief-audit", name: "Opposition Brief Audit", category: "litigation", description: "Checks citations", has_hitl_checkpoint: true, steps: [{ step_id: "s1", node_type: "classify", title: "Extract", description: "Extract cites", depends_on: [] }, { step_id: "s2", node_type: "human_approval_checkpoint", title: "Partner Review", description: "Approve cites", depends_on: ["s1"] }] }] } as T;
     }
     if (basePath === "/api/agentic-workflows/templates") {
-      return { templates: [{ id: "tpl-1", name: "Custom Diligence", category: "corporate", description: "Checks clauses", steps: [{ step_id: "s1", node_type: "classify", title: "Extract", description: "Check", depends_on: [] }], is_system_seeded: false, updated_at: "2026-12-19" }] } as T;
+      const tpl = {
+        id: "tpl-1",
+        slug: "custom-diligence",
+        name: "Custom Diligence",
+        category: "corporate_ma",
+        description: "Checks clauses",
+        steps: [
+          { step_id: "s1", node_type: "classify", title: "Extract", description: "Check", depends_on: [] },
+          { step_id: "s2", node_type: "human_approval_checkpoint", title: "Partner Sign-off", description: "Review", depends_on: ["s1"] },
+        ],
+        topological_order: ["s1", "s2"],
+        is_system_seeded: false,
+        is_active: true,
+        updated_at: "2026-12-19",
+      };
+      if (method === "POST") return tpl as T;
+      return { templates: [tpl] } as T;
     }
     if (basePath.startsWith("/api/agentic-workflows/runs")) {
       if (method === "POST" || basePath.includes("/run-1")) return runObj as T;

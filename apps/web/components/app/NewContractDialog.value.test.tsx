@@ -38,6 +38,7 @@ describe("NewContractDialog value and currency", { timeout: 15_000 }, () => {
   it("sends the typed value in minor units with the default INR currency", async () => {
     createMock.mockResolvedValue({ id: "c-1" });
     const user = await open();
+    await user.click(screen.getByTestId("new-contract-more-details"));
     fireEvent.change(screen.getByLabelText("Contract value (optional)"), { target: { value: "2,50,000.50" } });
     await user.click(screen.getByTestId("new-contract-submit"));
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
@@ -55,6 +56,7 @@ describe("NewContractDialog value and currency", { timeout: 15_000 }, () => {
   it("sends a Rs 5,000 crore contract value exactly", async () => {
     createMock.mockResolvedValue({ id: "c-3" });
     const user = await open();
+    await user.click(screen.getByTestId("new-contract-more-details"));
     fireEvent.change(screen.getByLabelText("Contract value (optional)"), { target: { value: "50,00,00,00,000" } });
     await user.click(screen.getByTestId("new-contract-submit"));
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
@@ -63,6 +65,7 @@ describe("NewContractDialog value and currency", { timeout: 15_000 }, () => {
 
   it("refuses a value above the server bound without calling the API", async () => {
     const user = await open();
+    await user.click(screen.getByTestId("new-contract-more-details"));
     fireEvent.change(screen.getByLabelText("Contract value (optional)"), { target: { value: "90071992547409.92" } });
     await user.click(screen.getByTestId("new-contract-submit"));
     expect(await screen.findByText("That contract value is larger than CaseOps can store.")).toBeInTheDocument();

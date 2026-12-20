@@ -22,6 +22,7 @@ const {
   issueScimBearerTokenMock,
   listScimUsersMock,
   listOwnerProofWallPoliciesMock,
+  initiateOwnerProofWallPolicyMock,
   listAccessReviewMembersCursorMock,
   verifyCmekEnvelopeMock,
   scanPromptDlpMock,
@@ -30,6 +31,8 @@ const {
   executeDpdpJobMock,
   listLegalBenchSuitesMock,
   runLegalBenchEvaluationMock,
+  listMatterEthicalWallsMock,
+  toastErrorMock,
 } = vi.hoisted(() => ({
   getEnterpriseIamPolicyMock: vi.fn(),
   updateEnterpriseIamPolicyMock: vi.fn(),
@@ -37,6 +40,7 @@ const {
   issueScimBearerTokenMock: vi.fn(),
   listScimUsersMock: vi.fn(),
   listOwnerProofWallPoliciesMock: vi.fn(),
+  initiateOwnerProofWallPolicyMock: vi.fn(),
   listAccessReviewMembersCursorMock: vi.fn(),
   verifyCmekEnvelopeMock: vi.fn(),
   scanPromptDlpMock: vi.fn(),
@@ -45,6 +49,19 @@ const {
   executeDpdpJobMock: vi.fn(),
   listLegalBenchSuitesMock: vi.fn(),
   runLegalBenchEvaluationMock: vi.fn(),
+  listMatterEthicalWallsMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: toastErrorMock,
+    success: vi.fn(),
+  },
+}));
+
+vi.mock("@/lib/api/matter-ethical-walls", () => ({
+  listMatterEthicalWalls: listMatterEthicalWallsMock,
 }));
 
 vi.mock("@/lib/api/enterprise-spaces", async (load) => ({
@@ -55,6 +72,7 @@ vi.mock("@/lib/api/enterprise-spaces", async (load) => ({
   issueScimBearerToken: issueScimBearerTokenMock,
   listScimUsers: listScimUsersMock,
   listOwnerProofWallPolicies: listOwnerProofWallPoliciesMock,
+  initiateOwnerProofWallPolicy: initiateOwnerProofWallPolicyMock,
   listAccessReviewMembersCursor: listAccessReviewMembersCursorMock,
   verifyCmekEnvelope: verifyCmekEnvelopeMock,
   scanPromptDlp: scanPromptDlpMock,
@@ -231,12 +249,35 @@ const SAMPLE_SUITES: LegalBenchSuiteCatalogResponse = {
   release_gate_threshold: 0.9,
 };
 
+const SAMPLE_DIRECTORY_WALLS = {
+  walls: [
+    {
+      id: "wall-dir-1",
+      matter_id: "mat-9",
+      matter_code: "MAT-CONF-09",
+      matter_title: "Project Helios M&A",
+      excluded_membership_id: "mem-owner-1",
+      excluded_full_name: "Managing Partner",
+      excluded_email: "managing.partner@asterlegal.in",
+      excluded_role: "owner" as const,
+      excluded_membership_active: true,
+      enforced: true,
+      reason: "Conflict screen",
+      created_by_membership_id: "mem-admin-1",
+      created_by_full_name: "General Counsel Admin 1",
+      created_at: "2026-12-17T09:00:00Z",
+    },
+  ],
+  truncated: false,
+};
+
 describe("EnterpriseSecurityConsolePage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getEnterpriseIamPolicyMock.mockResolvedValue(SAMPLE_POLICY);
     listScimUsersMock.mockResolvedValue(SAMPLE_SCIM);
     listOwnerProofWallPoliciesMock.mockResolvedValue(SAMPLE_WALLS);
+    listMatterEthicalWallsMock.mockResolvedValue(SAMPLE_DIRECTORY_WALLS);
     listAccessReviewMembersCursorMock.mockResolvedValue(SAMPLE_CURSOR);
     getSiemPreviewMock.mockResolvedValue(SAMPLE_SIEM);
     listDpdpJobsMock.mockResolvedValue(SAMPLE_DPDP);
@@ -404,5 +445,75 @@ describe("EnterpriseSecurityConsolePage", () => {
         }),
       );
     });
+  });
+
+  it("queries listMatterEthicalWalls only on Tab 2, renders searchable ethical-wall picker, initiates Owner-Proof lock, and toasts errors", async () => {
+    initiateOwnerProofWallPolicyMock.mockResolvedValueOnce(
+      SAMPLE_WALLS.policies[0],
+    );
+    render(withClient(<EnterpriseSecurityConsolePage />));
+
+    await waitFor(() => {
+      expect(screen.getByText("Meera Iyer")).toBeInTheDocument();
+    });
+    // Must stay gated off while on Tab 1 (sso-scim)
+    expect(listMatterEthicalWallsMock).not.toHaveBeenCalled();
+
+    // Switch to Tab 2 (walls-reviews)
+    fireEvent.click(screen.getByTestId("tab-walls-reviews"));
+    await waitFor(() => {
+      expect(listMatterEthicalWallsMock).toHaveBeenCalledWith(
+        expect.anything(),
+        { q: undefined },
+      );
+    });
+
+    const wallSelect = screen.getByTestId(
+      "owner-proof-wall-id-input",
+    ) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(wallSelect).toBeEnabled();
+    });
+    expect(wallSelect).toHaveTextContent(
+      "MAT-CONF-09 · Managing Partner (owner) — Conflict screen",
+    );
+
+    // Search filter queries server directory with q
+    fireEvent.change(screen.getByTestId("owner-proof-wall-search"), {
+      target: { value: "MAT-CONF-09" },
+    });
+    await waitFor(() => {
+      expect(listMatterEthicalWallsMock).toHaveBeenCalledWith(
+        expect.anything(),
+        { q: "MAT-CONF-09" },
+      );
+      expect(wallSelect).toBeEnabled();
+    });
+
+    // Select wall and initiate Owner-Proof policy
+    fireEvent.change(wallSelect, { target: { value: "wall-dir-1" } });
+    expect(wallSelect.value).toBe("wall-dir-1");
+    fireEvent.click(screen.getByTestId("initiate-owner-proof-btn"));
+    await waitFor(() => {
+      expect(initiateOwnerProofWallPolicyMock).toHaveBeenCalledWith(
+        "wall-dir-1",
+        true,
+      );
+    });
+
+    // Failing mutation triggers both inline alert and toast.error
+    initiateOwnerProofWallPolicyMock.mockRejectedValueOnce(
+      new Error("Custodian conflict on wall initiation"),
+    );
+    fireEvent.change(wallSelect, { target: { value: "wall-dir-1" } });
+    fireEvent.click(screen.getByTestId("initiate-owner-proof-btn"));
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "Custodian conflict on wall initiation",
+      );
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Custodian conflict on wall initiation",
+    );
   });
 });

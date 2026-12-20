@@ -39,10 +39,11 @@ describe("New client form tax identifiers", () => {
   });
 
   it("blocks submit on a malformed PAN or GSTIN and says what the format is", async () => {
-    const { dialog } = await openDialog();
+    const { user, dialog } = await openDialog();
     fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Synthetic Traders Pvt Ltd" } });
     const submit = dialog.getByRole("button", { name: "Add client" });
     expect(submit).toBeEnabled();
+    await user.click(dialog.getByTestId("new-client-more-details"));
     fireEvent.change(dialog.getByLabelText("PAN (optional)"), { target: { value: "ABCDE12345" } });
     expect(dialog.getByText(/PAN must be 10 characters/)).toBeInTheDocument();
     expect(submit).toBeDisabled();
@@ -57,6 +58,7 @@ describe("New client form tax identifiers", () => {
     createClientMock.mockResolvedValue({ id: "client-1" });
     const { user, dialog } = await openDialog();
     fireEvent.change(dialog.getByLabelText("Name"), { target: { value: "Synthetic Traders Pvt Ltd" } });
+    await user.click(dialog.getByTestId("new-client-more-details"));
     fireEvent.change(dialog.getByLabelText("PAN (optional)"), { target: { value: " abcde1234f" } });
     fireEvent.change(dialog.getByLabelText("GSTIN (optional)"), { target: { value: "27abcde1234f1z5 " } });
     fireEvent.change(dialog.getByLabelText("Internal notes (optional)"), { target: { value: " Retainer on file " } });

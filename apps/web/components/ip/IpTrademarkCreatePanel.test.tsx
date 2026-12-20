@@ -3,9 +3,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createManualTrademarkApplicationMock, fetchIpNiceClassesMock, listMattersMock } = vi.hoisted(() => ({
+const {
+  createManualTrademarkApplicationMock,
+  fetchIpNiceClassesMock,
+  fetchMatterWorkspaceMock,
+  listMattersMock,
+} = vi.hoisted(() => ({
   createManualTrademarkApplicationMock: vi.fn(),
   fetchIpNiceClassesMock: vi.fn(),
+  fetchMatterWorkspaceMock: vi.fn(),
   listMattersMock: vi.fn(),
 }));
 
@@ -13,6 +19,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   TRADEMARK_MARK_KINDS: ["word", "device", "composite", "label", "colour", "shape", "sound", "other"],
   createManualTrademarkApplication: createManualTrademarkApplicationMock,
   fetchIpNiceClasses: fetchIpNiceClassesMock,
+  fetchMatterWorkspace: fetchMatterWorkspaceMock,
   listMatters: listMattersMock,
 }));
 
@@ -80,6 +87,7 @@ describe("IpTrademarkCreatePanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fetchIpNiceClassesMock.mockResolvedValue(catalogue());
+    fetchMatterWorkspaceMock.mockResolvedValue({ attachments: [] });
     listMattersMock.mockResolvedValue({ matters: MATTERS, next_cursor: null });
     createManualTrademarkApplicationMock.mockResolvedValue(created);
   });
@@ -291,5 +299,71 @@ describe("IpTrademarkCreatePanel", () => {
       expect.objectContaining({ confirmDuplicate: true }),
     ));
     expect(onCreated).toHaveBeenCalledWith(created.docket);
+  });
+
+  it("populates Representation evidence reference in 1 click from Pick from Matter documents when a Matter is selected", async () => {
+    const user = userEvent.setup();
+    fetchMatterWorkspaceMock.mockResolvedValue({
+      attachments: [
+        {
+          id: "att-logo-1",
+          original_filename: "aster-logo-specimen.pdf",
+          content_type: "application/pdf",
+        },
+      ],
+    });
+    renderPanel();
+
+    expect(screen.queryByTestId("ip-tm-matter-doc-picker")).not.toBeInTheDocument();
+
+    const matter = screen.getByRole("combobox", { name: "Matter" });
+    await waitFor(() => expect(matter).toBeEnabled());
+    await user.selectOptions(matter, "matter-aster");
+
+    await waitFor(() => expect(fetchMatterWorkspaceMock).toHaveBeenCalledWith("matter-aster"));
+    const docPicker = await screen.findByTestId("ip-tm-matter-doc-picker");
+    await waitFor(() => expect(docPicker).toBeEnabled());
+
+    await user.selectOptions(docPicker, "att-logo-1");
+    expect(screen.getByLabelText("Representation evidence reference")).toHaveValue("attachment:att-logo-1");
+
+    await user.type(screen.getByLabelText("Docket title"), "Aster logo filing");
+    await user.type(screen.getByLabelText("Word mark"), "ASTER");
+    await user.type(screen.getByLabelText("Applicant"), "Aster Applicant LLP");
+    const picker = screen.getByRole("combobox", { name: "Nice class, row 1" });
+    await waitFor(() => expect(picker).toBeEnabled());
+    await user.click(picker);
+    await user.type(picker, "9");
+    await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: /^Class 9, goods:/ }));
+    await user.type(screen.getByLabelText("Goods and services, row 1"), "Downloadable software");
+
+    await user.click(screen.getByRole("button", { name: "Create application" }));
+    await waitFor(() => expect(createManualTrademarkApplicationMock).toHaveBeenCalledTimes(1));
+    expect(createManualTrademarkApplicationMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        matterId: "matter-aster",
+        evidenceReference: "attachment:att-logo-1",
+      }),
+    );
+  });
+
+  it("collapses secondary registry and access options by default and auto-expands them on validation errors", async () => {
+    const user = userEvent.setup();
+    createManualTrademarkApplicationMock.mockRejectedValueOnce(
+      new ApiError(422, "Validation failed", {
+        errors: [{ loc: ["body", "office"], msg: "Unsupported registry office." }],
+      }),
+    );
+    renderPanel();
+
+    const moreToggle = screen.getByTestId("ip-tm-more-options-toggle");
+    expect(moreToggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.getElementById("ip-tm-office")?.closest("[hidden]")).not.toBeNull();
+
+    await fillApplication(user);
+    await user.click(screen.getByRole("button", { name: "Create application" }));
+
+    await waitFor(() => expect(moreToggle).toHaveAttribute("aria-expanded", "true"));
+    expect(screen.getByText("Unsupported registry office.")).toBeVisible();
   });
 });

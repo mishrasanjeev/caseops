@@ -17,10 +17,12 @@ import { ApiError, apiErrorMessage, apiFieldErrors, apiValidationIssues, isApiEr
 import {
   TRADEMARK_MARK_KINDS,
   createManualTrademarkApplication,
+  fetchMatterWorkspace,
   listMatters,
   type IpDocket,
   type TrademarkMarkKind,
 } from "@/lib/api/endpoints";
+import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { todayLocalDateInput } from "@/lib/dates";
 import {
   addressTextError,
@@ -325,11 +327,22 @@ export function IpTrademarkCreatePanel({
   const [numberSource, setNumberSource] = useState("manual");
   const [numberEffectiveFrom, setNumberEffectiveFrom] = useState(TODAY);
   const [pendingAllocation, setPendingAllocation] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [rowErrors, setRowErrors] = useState<RowErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [duplicateConflict, setDuplicateConflict] = useState<DuplicateConflict | null>(null);
+
+  const matterWorkspaceQuery = useQuery({
+    queryKey: ["matters", matterId, "workspace", "ip-tm-evidence-picker"],
+    queryFn: async () =>
+      (await fetchMatterWorkspace(matterId)) as {
+        attachments?: WorkspaceAttachment[];
+      } | null,
+    enabled: Boolean(matterId),
+  });
+  const matterAttachments = matterWorkspaceQuery.data?.attachments ?? [];
 
   const markTouched = (fieldId: string) => {
     setTouched((current) => (current[fieldId] ? current : { ...current, [fieldId]: true }));
@@ -407,6 +420,9 @@ export function IpTrademarkCreatePanel({
         if (CONTROL_IDS.has(key)) placed[key] = message;
         else if (!key.includes("classes")) unplaced.push(message);
       }
+      if (placed[FIELD_IDS.jurisdiction] || placed[FIELD_IDS.office]) {
+        setMoreOpen(true);
+      }
       setRowErrors(byRow);
       setFieldErrors(placed);
       if (classes.edition) {
@@ -430,6 +446,18 @@ export function IpTrademarkCreatePanel({
   const clientEvidenceError = evidenceReferenceError(evidence, "Representation evidence reference", { required: true, minLength: 3, maxLength: 500 });
   const clientJurisdictionError = meaningfulTextError(jurisdiction, "Jurisdiction", { required: true, minLength: 2, maxLength: 80 });
   const clientOfficeError = meaningfulTextError(office, "Registry office", { required: true, minLength: 2, maxLength: 120 });
+
+  useEffect(() => {
+    if (
+      clientJurisdictionError ||
+      clientOfficeError ||
+      fieldErrors[FIELD_IDS.jurisdiction] ||
+      fieldErrors[FIELD_IDS.office]
+    ) {
+      setMoreOpen(true);
+    }
+  }, [clientJurisdictionError, clientOfficeError, fieldErrors]);
+
   const clientAppNumberError = ipIdentifierError(applicationNumber, "Application number", {
     required: filingPhase === "filed" && !pendingAllocation,
     maxLength: 120,
@@ -646,31 +674,62 @@ export function IpTrademarkCreatePanel({
           </select>
           {fieldErrors[FIELD_IDS.markKind] ? <p id={`${FIELD_IDS.markKind}-error`} className={ERROR_CLASS}>{fieldErrors[FIELD_IDS.markKind]}</p> : null}
         </div>
-        <TextField
-          id={FIELD_IDS.evidence}
-          label="Representation evidence reference"
-          value={evidence}
-          placeholder="attachment:… or drive:…"
-          error={visibleFieldError(FIELD_IDS.evidence, clientEvidenceError, evidence)}
-          onBlur={() => markTouched(FIELD_IDS.evidence)}
-          onChange={(event) => { setEvidence(event.target.value); clearServerFieldError(FIELD_IDS.evidence); }}
-        />
-        <TextField
-          id={FIELD_IDS.jurisdiction}
-          label="Jurisdiction"
-          value={jurisdiction}
-          error={visibleFieldError(FIELD_IDS.jurisdiction, clientJurisdictionError, jurisdiction)}
-          onBlur={() => markTouched(FIELD_IDS.jurisdiction)}
-          onChange={(event) => { setJurisdiction(event.target.value.toUpperCase()); clearServerFieldError(FIELD_IDS.jurisdiction); }}
-        />
-        <TextField
-          id={FIELD_IDS.office}
-          label="Registry office"
-          value={office}
-          error={visibleFieldError(FIELD_IDS.office, clientOfficeError, office)}
-          onBlur={() => markTouched(FIELD_IDS.office)}
-          onChange={(event) => { setOffice(event.target.value); clearServerFieldError(FIELD_IDS.office); }}
-        />
+
+        <div className="flex min-w-0 flex-col gap-2 md:col-span-2">
+          {matterId ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              <Label htmlFor="ip-tm-matter-doc-picker">Pick from Matter documents</Label>
+              <select
+                id="ip-tm-matter-doc-picker"
+                data-testid="ip-tm-matter-doc-picker"
+                className={`${SELECT_CLASS} disabled:opacity-60`}
+                value={
+                  evidence.startsWith("attachment:") &&
+                  matterAttachments.some((att) => `attachment:${att.id}` === evidence)
+                    ? evidence.slice("attachment:".length)
+                    : ""
+                }
+                disabled={
+                  matterWorkspaceQuery.isPending ||
+                  matterWorkspaceQuery.isError ||
+                  matterAttachments.length === 0
+                }
+                onChange={(event) => {
+                  const attId = event.target.value;
+                  if (!attId) return;
+                  setEvidence(`attachment:${attId}`);
+                  clearServerFieldError(FIELD_IDS.evidence);
+                }}
+              >
+                <option value="">
+                  {matterWorkspaceQuery.isPending
+                    ? "Loading Matter documents…"
+                    : matterAttachments.length === 0
+                      ? "No documents attached to this Matter"
+                      : "Select a Matter document to populate evidence reference…"}
+                </option>
+                {matterAttachments.map((att) => {
+                  const name = att.original_filename || att.filename || att.id;
+                  return (
+                    <option key={att.id} value={att.id}>
+                      {name}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          ) : null}
+          <TextField
+            id={FIELD_IDS.evidence}
+            label="Representation evidence reference"
+            value={evidence}
+            placeholder="attachment:… or drive:…"
+            error={visibleFieldError(FIELD_IDS.evidence, clientEvidenceError, evidence)}
+            onBlur={() => markTouched(FIELD_IDS.evidence)}
+            onChange={(event) => { setEvidence(event.target.value); clearServerFieldError(FIELD_IDS.evidence); }}
+          />
+        </div>
+
         <div className="flex min-w-0 flex-col gap-1">
           <Label htmlFor={FIELD_IDS.phase}>Filing phase</Label>
           <select
@@ -723,10 +782,47 @@ export function IpTrademarkCreatePanel({
             Registry source confirms the application number is still pending allocation
           </label>
         ) : null}
-        <label className="flex min-w-0 items-start gap-2 text-sm md:col-span-2">
-          <input type="checkbox" className="mt-1" checked={restricted} onChange={(event) => { setRestricted(event.target.checked); setDuplicateConflict(null); }} />
-          Restrict this pre-engagement record to explicitly granted members
-        </label>
+
+        <div className="flex min-w-0 flex-col gap-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 md:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--color-mute)]">
+              Registry &amp; access defaults: <strong className="text-[var(--color-ink)]">{jurisdiction || "IN"} · {office || "IP India"}</strong>
+              {restricted ? " · Restricted access" : ""}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-expanded={moreOpen}
+              data-testid="ip-tm-more-options-toggle"
+              onClick={() => setMoreOpen((current) => !current)}
+            >
+              {moreOpen ? "Hide registry & access options" : "More registry & access options"}
+            </Button>
+          </div>
+          <div hidden={!moreOpen} className="grid min-w-0 gap-4 md:grid-cols-2">
+            <TextField
+              id={FIELD_IDS.jurisdiction}
+              label="Jurisdiction"
+              value={jurisdiction}
+              error={visibleFieldError(FIELD_IDS.jurisdiction, clientJurisdictionError, jurisdiction)}
+              onBlur={() => markTouched(FIELD_IDS.jurisdiction)}
+              onChange={(event) => { setJurisdiction(event.target.value.toUpperCase()); clearServerFieldError(FIELD_IDS.jurisdiction); }}
+            />
+            <TextField
+              id={FIELD_IDS.office}
+              label="Registry office"
+              value={office}
+              error={visibleFieldError(FIELD_IDS.office, clientOfficeError, office)}
+              onBlur={() => markTouched(FIELD_IDS.office)}
+              onChange={(event) => { setOffice(event.target.value); clearServerFieldError(FIELD_IDS.office); }}
+            />
+            <label className="flex min-w-0 items-start gap-2 text-sm md:col-span-2">
+              <input type="checkbox" className="mt-1" checked={restricted} onChange={(event) => { setRestricted(event.target.checked); setDuplicateConflict(null); }} />
+              Restrict this pre-engagement record to explicitly granted members
+            </label>
+          </div>
+        </div>
         {duplicateConflict ? (
           <div
             role="alert"

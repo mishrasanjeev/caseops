@@ -270,6 +270,15 @@ export function createQuickWorkRepository(request: AuthorizedRequest) {
   };
 }
 export type QuickWorkRepository = ReturnType<typeof createQuickWorkRepository>;
+export const COMMON_HEARING_TIMEZONES = [
+  { value: "Asia/Kolkata", label: "Asia/Kolkata (IST)" },
+  { value: "UTC", label: "UTC" },
+  { value: "Asia/Dubai", label: "Asia/Dubai" },
+  { value: "Asia/Singapore", label: "Asia/Singapore" },
+  { value: "Europe/London", label: "Europe/London" },
+  { value: "America/New_York", label: "America/New_York" },
+] as const;
+
 export function quickDefaults(kind: QuickKind): QuickFields {
   return kind === "task"
     ? {
@@ -289,7 +298,7 @@ export function quickDefaults(kind: QuickKind): QuickFields {
         time_status: "time_not_published",
         hearing_time: "",
         session_label: "",
-        timezone: "",
+        timezone: "Asia/Kolkata",
         create_follow_up: "yes",
       };
 }

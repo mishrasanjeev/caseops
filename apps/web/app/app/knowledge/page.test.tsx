@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,10 @@ const {
   getMarketStandardsBenchmarksMock,
   runOoxmlPlaybookRedlineMock,
   instantiatePrecedentToDraftMock,
+  importDocxToDraftMock,
+  listMattersMock,
   useCapabilityMock,
+  toastErrorMock,
 } = vi.hoisted(() => ({
   listFirmClausesMock: vi.fn(),
   listCorporatePrecedentsMock: vi.fn(),
@@ -19,7 +22,21 @@ const {
   getMarketStandardsBenchmarksMock: vi.fn(),
   runOoxmlPlaybookRedlineMock: vi.fn(),
   instantiatePrecedentToDraftMock: vi.fn(),
+  importDocxToDraftMock: vi.fn(),
+  listMattersMock: vi.fn(),
   useCapabilityMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: toastErrorMock,
+    success: vi.fn(),
+  },
+}));
+
+vi.mock("@/lib/api/endpoints", () => ({
+  listMatters: listMattersMock,
 }));
 
 vi.mock("@/lib/api/vaults-knowledge", () => ({
@@ -31,7 +48,7 @@ vi.mock("@/lib/api/vaults-knowledge", () => ({
   instantiatePrecedentToDraft: instantiatePrecedentToDraftMock,
   getMarketStandardsBenchmarks: getMarketStandardsBenchmarksMock,
   runOoxmlPlaybookRedline: runOoxmlPlaybookRedlineMock,
-  importDocxToDraft: vi.fn(),
+  importDocxToDraft: importDocxToDraftMock,
   generateTableOfAuthorities: vi.fn(),
 }));
 
@@ -48,6 +65,18 @@ function withClient(children: ReactNode) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
+const SAMPLE_MATTER = {
+  id: "mat-1",
+  company_id: "comp-1",
+  matter_code: "MAT-CORP-01",
+  title: "Series B SHA Transaction",
+  client_name: "Aurelia Tech Pvt Ltd",
+  status: "active",
+  is_active: true,
+  updated_at: "2026-12-17T09:00:00Z",
+  created_at: "2026-12-17T09:00:00Z",
+};
+
 describe("FirmKnowledgeStudioPage", () => {
   beforeEach(() => {
     listFirmClausesMock.mockReset();
@@ -56,9 +85,16 @@ describe("FirmKnowledgeStudioPage", () => {
     getMarketStandardsBenchmarksMock.mockReset();
     runOoxmlPlaybookRedlineMock.mockReset();
     instantiatePrecedentToDraftMock.mockReset();
+    importDocxToDraftMock.mockReset();
+    listMattersMock.mockReset();
     useCapabilityMock.mockReset();
+    toastErrorMock.mockReset();
 
     useCapabilityMock.mockReturnValue(true);
+    listMattersMock.mockResolvedValue({
+      matters: [SAMPLE_MATTER],
+      next_cursor: null,
+    });
 
     listFirmClausesMock.mockResolvedValue({
       total_count: 1,
@@ -177,7 +213,7 @@ describe("FirmKnowledgeStudioPage", () => {
     expect(screen.getByText("Updated 17-12-2026")).toBeInTheDocument();
   });
 
-  it("switches to 26 Corporate Precedents tab and instantiates into Drafting Studio", async () => {
+  it("switches to 26 Corporate Precedents tab, picks Target Matter, and links directly to instantiated draft", async () => {
     const user = userEvent.setup();
     instantiatePrecedentToDraftMock.mockResolvedValue({
       draft_id: "drf-1",
@@ -195,11 +231,26 @@ describe("FirmKnowledgeStudioPage", () => {
     expect(
       await screen.findByText(/Mirror all SHA transfer restrictions in AoA\./i),
     ).toBeInTheDocument();
+
+    const matterSelect = screen.getByLabelText("Target Matter (optional)");
+    await waitFor(() => {
+      expect((matterSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(matterSelect, { target: { value: "mat-1" } });
+
     fireEvent.click(screen.getByTestId("instantiate-precedent-btn"));
-    expect(await screen.findByText(/Go to Drafting Studio/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(instantiatePrecedentToDraftMock).toHaveBeenCalledWith(
+        "sha",
+        expect.objectContaining({ matter_id: "mat-1" }),
+      );
+    });
+
+    const draftLink = await screen.findByRole("link", { name: /Go to Drafting Studio/i });
+    expect(draftLink).toHaveAttribute("href", "/app/matters/mat-1/drafts/drf-1");
   });
 
-  it("runs Native OOXML Word Playbook Redliner and renders <ins>/<del> + margin rationale bubbles", async () => {
+  it("runs Native OOXML Word Playbook Redliner, handles .docx source mode & Matter import, and surfaces error toasts", async () => {
     const user = userEvent.setup();
     runOoxmlPlaybookRedlineMock.mockResolvedValue({
       filename: "counterparty_spa.docx",
@@ -257,15 +308,66 @@ describe("FirmKnowledgeStudioPage", () => {
         formatted_markdown: "## Table of Authorities",
       },
     });
+    importDocxToDraftMock.mockResolvedValue({
+      draft_id: "drf-99",
+      version_id: "ver-99",
+      matter_id: "mat-1",
+      title: "Counterparty SPA Redline",
+      paragraph_count: 14,
+      heading_count: 3,
+      table_count: 0,
+      defined_terms: ["Seller", "Buyer"],
+      markdown_body: "# SPA",
+    });
 
     render(withClient(<FirmKnowledgeStudioPage />));
     await user.click(await screen.findByRole("tab", { name: /Native OOXML Word Redliner/i }));
+
+    // Upload a .docx file and verify explicit source mode banner + clear button
+    const docxInput = await screen.findByLabelText("Upload counterparty docx");
+    const validDocx = new File(["PK\x03\x04mock"], "counterparty_v2.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    fireEvent.change(docxInput, { target: { files: [validDocx] } });
+
+    const modeBanner = await screen.findByTestId("docx-source-mode-banner");
+    expect(modeBanner).toHaveTextContent("Using uploaded .docx: counterparty_v2.docx");
+    fireEvent.click(screen.getByRole("button", { name: /Switch to pasted text/i }));
+    expect(screen.queryByTestId("docx-source-mode-banner")).toBeNull();
+
+    // Oversized file triggers toast.error cleanly
+    const hugeDocx = new File(["x"], "huge.docx");
+    Object.defineProperty(hugeDocx, "size", { value: 20 * 1024 * 1024 });
+    fireEvent.change(docxInput, { target: { files: [hugeDocx] } });
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "DOCX file exceeds the 15 MiB size limit.",
+      );
+    });
 
     fireEvent.click(await screen.findByTestId("run-ooxml-redline-btn"));
     const preview = await screen.findByTestId("ooxml-redline-preview");
     expect(preview).toHaveTextContent("twenty percent (20%) of Purchase Price");
     expect(preview).toHaveTextContent("Word Comment #1 · CaseOps Legal AI");
     expect(screen.getByTestId("download-ooxml-docx-btn")).toBeInTheDocument();
+
+    // Select Target Matter and import .docx to Drafting Studio
+    const matterSelect = screen.getByLabelText("Target Matter (optional)");
+    await waitFor(() => {
+      expect((matterSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(matterSelect, { target: { value: "mat-1" } });
+
+    fireEvent.click(screen.getByTestId("import-docx-to-draft-btn"));
+    await waitFor(() => {
+      expect(importDocxToDraftMock).toHaveBeenCalledWith(
+        expect.objectContaining({ matter_id: "mat-1" }),
+      );
+    });
+    const importedLink = await screen.findByRole("link", {
+      name: /Open imported draft in Drafting Studio/i,
+    });
+    expect(importedLink).toHaveAttribute("href", "/app/matters/mat-1/drafts/drf-99");
   });
 
   it("renders Market Standards Benchmarks p25/p50/p75/p90 percentiles", async () => {

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,7 +10,18 @@ const {
   getVaultReviewTableMatrixMock,
   updateVaultCellReviewMock,
   askVaultQuestionMock,
+  createVaultMock,
+  uploadVaultFilesMock,
+  createVaultReviewTableMock,
+  runVaultReviewTableMock,
+  downloadVaultMatrixXlsxMock,
+  listMattersMock,
+  fetchMatterWorkspaceMock,
+  fetchMatterAttachmentBlobMock,
   useCapabilityMock,
+  toastErrorMock,
+  toastWarningMock,
+  toastSuccessMock,
 } = vi.hoisted(() => ({
   listVaultsMock: vi.fn(),
   listVaultTemplatesMock: vi.fn(),
@@ -18,7 +29,32 @@ const {
   getVaultReviewTableMatrixMock: vi.fn(),
   updateVaultCellReviewMock: vi.fn(),
   askVaultQuestionMock: vi.fn(),
+  createVaultMock: vi.fn(),
+  uploadVaultFilesMock: vi.fn(),
+  createVaultReviewTableMock: vi.fn(),
+  runVaultReviewTableMock: vi.fn(),
+  downloadVaultMatrixXlsxMock: vi.fn(),
+  listMattersMock: vi.fn(),
+  fetchMatterWorkspaceMock: vi.fn(),
+  fetchMatterAttachmentBlobMock: vi.fn(),
   useCapabilityMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+  toastWarningMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: toastErrorMock,
+    warning: toastWarningMock,
+    success: toastSuccessMock,
+  },
+}));
+
+vi.mock("@/lib/api/endpoints", () => ({
+  listMatters: listMattersMock,
+  fetchMatterWorkspace: fetchMatterWorkspaceMock,
+  fetchMatterAttachmentBlob: fetchMatterAttachmentBlobMock,
 }));
 
 vi.mock("@/lib/api/vaults-knowledge", () => ({
@@ -28,11 +64,11 @@ vi.mock("@/lib/api/vaults-knowledge", () => ({
   getVaultReviewTableMatrix: getVaultReviewTableMatrixMock,
   updateVaultCellReview: updateVaultCellReviewMock,
   askVaultQuestion: askVaultQuestionMock,
-  createVault: vi.fn(),
-  uploadVaultFiles: vi.fn(),
-  createVaultReviewTable: vi.fn(),
-  runVaultReviewTable: vi.fn(),
-  downloadVaultMatrixXlsx: vi.fn(),
+  createVault: createVaultMock,
+  uploadVaultFiles: uploadVaultFilesMock,
+  createVaultReviewTable: createVaultReviewTableMock,
+  runVaultReviewTable: runVaultReviewTableMock,
+  downloadVaultMatrixXlsx: downloadVaultMatrixXlsxMock,
 }));
 
 vi.mock("@/lib/capabilities", () => ({
@@ -47,6 +83,18 @@ function withClient(children: ReactNode) {
   });
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
+
+const MATTER_FIXTURE = {
+  id: "mat-1",
+  company_id: "comp-1",
+  matter_code: "MAT-FALCON-01",
+  title: "Project Falcon Acquisition",
+  client_name: "Falcon Holdings Ltd",
+  status: "active",
+  is_active: true,
+  updated_at: "2026-12-17T10:00:00Z",
+  created_at: "2026-12-17T10:00:00Z",
+};
 
 const VAULT_FIXTURE = {
   id: "vlt-1",
@@ -113,9 +161,24 @@ describe("VaultsDiligencePage", () => {
     getVaultReviewTableMatrixMock.mockReset();
     updateVaultCellReviewMock.mockReset();
     askVaultQuestionMock.mockReset();
+    createVaultMock.mockReset();
+    uploadVaultFilesMock.mockReset();
+    createVaultReviewTableMock.mockReset();
+    runVaultReviewTableMock.mockReset();
+    downloadVaultMatrixXlsxMock.mockReset();
+    listMattersMock.mockReset();
+    fetchMatterWorkspaceMock.mockReset();
+    fetchMatterAttachmentBlobMock.mockReset();
     useCapabilityMock.mockReset();
+    toastErrorMock.mockReset();
+    toastWarningMock.mockReset();
+    toastSuccessMock.mockReset();
 
     useCapabilityMock.mockReturnValue(true);
+    listMattersMock.mockResolvedValue({
+      matters: [MATTER_FIXTURE],
+      next_cursor: null,
+    });
     listVaultTemplatesMock.mockResolvedValue({
       templates: [
         {
@@ -130,7 +193,7 @@ describe("VaultsDiligencePage", () => {
     });
   });
 
-  it("renders Vault list, matter-link badge, DD-MM-YYYY date, and extraction matrix", async () => {
+  it("renders Vault list, matter-link badge, MatterName header, DD-MM-YYYY date, and extraction matrix", async () => {
     listVaultsMock.mockResolvedValue({ vaults: [VAULT_FIXTURE] });
     getVaultDetailMock.mockResolvedValue({
       vault: VAULT_FIXTURE,
@@ -178,6 +241,11 @@ describe("VaultsDiligencePage", () => {
     expect(await screen.findByText("VLT-FALCON-01")).toBeInTheDocument();
     expect(screen.getByText("MAT-FALCON-01")).toBeInTheDocument();
     expect(screen.getByText("17-12-2026")).toBeInTheDocument();
+
+    const header = await screen.findByTestId("selected-vault-header");
+    await waitFor(() => {
+      expect(header).toHaveTextContent("MAT-FALCON-01 · Project Falcon Acquisition");
+    });
 
     const cellText = await screen.findByText(
       /Yes — Prior written consent of Buyer required on CoC/i,
@@ -227,5 +295,136 @@ describe("VaultsDiligencePage", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Ask Vault$/i }));
 
     expect(await screen.findByText("[Falcon_Master_SPA.docx, Page 23]")).toBeInTheDocument();
+  });
+
+  it("creates a Vault with MatterPicker and imports selected Matter attachments into the Vault", async () => {
+    listVaultsMock.mockResolvedValue({ vaults: [VAULT_FIXTURE] });
+    getVaultDetailMock.mockResolvedValue({
+      vault: VAULT_FIXTURE,
+      documents: [DOC_FIXTURE],
+      review_tables: [TABLE_FIXTURE],
+    });
+    getVaultReviewTableMatrixMock.mockResolvedValue({
+      table: TABLE_FIXTURE,
+      documents: [DOC_FIXTURE],
+      cells: [],
+      summary_stats: {
+        total_cells: 0,
+        populated_cells: 0,
+        approved_cells: 0,
+        flagged_cells: 0,
+        pending_cells: 0,
+        high_risk_cells: 0,
+        total_char_indexed: 0,
+      },
+    });
+    createVaultMock.mockResolvedValue({
+      ...VAULT_FIXTURE,
+      id: "vlt-2",
+      name: "Project Eagle VDR",
+    });
+    fetchMatterWorkspaceMock.mockResolvedValue({
+      attachments: [
+        {
+          id: "att-101",
+          original_filename: "Shareholders_Agreement_Executed.pdf",
+          content_type: "application/pdf",
+          created_at: "2026-12-17T10:00:00Z",
+        },
+      ],
+    });
+    fetchMatterAttachmentBlobMock.mockResolvedValue(
+      new Blob(["%PDF-1.4 mock"], { type: "application/pdf" }),
+    );
+    uploadVaultFilesMock.mockResolvedValue({
+      vault_id: "vlt-1",
+      uploaded: [DOC_FIXTURE],
+      deduplicated_skipped: [],
+      rejected: [
+        {
+          filename: "corrupt.bin",
+          folder_path: "/01_DataRoom",
+          reason: "unsupported_extension",
+        },
+      ],
+      total_vault_documents: 2,
+    });
+
+    render(withClient(<VaultsDiligencePage />));
+
+    // Open New Vault form and select Matter via MatterPicker
+    fireEvent.click(await screen.findByTestId("toggle-new-vault-btn"));
+    const pickerSelect = await screen.findByLabelText("Linked Matter (optional)");
+    await waitFor(() => {
+      expect((pickerSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(pickerSelect, { target: { value: "mat-1" } });
+    fireEvent.change(screen.getByLabelText("Vault name"), {
+      target: { value: "Project Eagle VDR" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Create Vault$/i }));
+
+    await waitFor(() => {
+      expect(createVaultMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Project Eagle VDR",
+          linked_matter_id: "mat-1",
+        }),
+      );
+    });
+
+    // Open Import from Matter panel (pre-selected with linked_matter_id "mat-1")
+    fireEvent.click(await screen.findByTestId("toggle-import-from-matter-btn"));
+    const checkbox = await screen.findByLabelText("Shareholders_Agreement_Executed.pdf");
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: /Import selected/i }));
+
+    await waitFor(() => {
+      expect(fetchMatterAttachmentBlobMock).toHaveBeenCalledWith({
+        matterId: "mat-1",
+        attachmentId: "att-101",
+      });
+      expect(uploadVaultFilesMock).toHaveBeenCalledTimes(1);
+    });
+    const [calledVaultId, calledFiles, calledFolder] = uploadVaultFilesMock.mock.calls[0];
+    expect(calledVaultId).toBe("vlt-2");
+    expect(calledFolder).toBe("/01_DataRoom");
+    expect(calledFiles[0]).toBeInstanceOf(File);
+    expect(calledFiles[0].name).toBe("Shareholders_Agreement_Executed.pdf");
+    expect(toastWarningMock).toHaveBeenCalledWith(
+      expect.stringContaining("corrupt.bin"),
+    );
+  });
+
+  it("surfaces error toasts when Vault mutations or Excel export fail", async () => {
+    listVaultsMock.mockResolvedValue({ vaults: [VAULT_FIXTURE] });
+    getVaultDetailMock.mockResolvedValue({
+      vault: VAULT_FIXTURE,
+      documents: [DOC_FIXTURE],
+      review_tables: [TABLE_FIXTURE],
+    });
+    getVaultReviewTableMatrixMock.mockResolvedValue({
+      table: TABLE_FIXTURE,
+      documents: [DOC_FIXTURE],
+      cells: [],
+      summary_stats: {
+        total_cells: 0,
+        populated_cells: 0,
+        approved_cells: 0,
+        flagged_cells: 0,
+        pending_cells: 0,
+        high_risk_cells: 0,
+        total_char_indexed: 0,
+      },
+    });
+    downloadVaultMatrixXlsxMock.mockRejectedValue(new Error("Excel export backend unavailable"));
+
+    render(withClient(<VaultsDiligencePage />));
+    const exportBtn = await screen.findByTestId("export-xlsx-btn");
+    fireEvent.click(exportBtn);
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("Excel export backend unavailable");
+    });
   });
 });

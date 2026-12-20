@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,13 +9,16 @@ import {
   CheckCircle2,
   FileText,
   FileUp,
+  FolderOpen,
   Quote,
   Scale,
   ShieldAlert,
 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type ChangeEvent } from "react";
+import { toast } from "sonner";
 
+import { MatterPicker } from "@/components/app/MatterPicker";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -33,6 +36,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Textarea } from "@/components/ui/Textarea";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
+  fetchMatterAttachmentBlob,
+  fetchMatterWorkspace,
+} from "@/lib/api/endpoints";
+import {
   COUNTER_AUTHORITY_REASON_LABELS,
   CROSSWALK_VERIFICATION_STATUS_LABELS,
   QUOTE_VERIFICATION_STATUS_LABELS,
@@ -48,6 +55,7 @@ import {
   type BriefQuoteAuditItem,
   type BriefStatuteAuditItem,
 } from "@/lib/api/endpoints-brief-and-crosswalk";
+import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
 import { CITATION_SIGNAL_SPECS, type CitationSignalColor } from "@/lib/citation-treatment";
 import { cn } from "@/lib/cn";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
@@ -88,6 +96,8 @@ function SignalPill({
 
 export default function OpposingBriefAnalysisPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [matterId, setMatterId] = useState("");
+  const [selectedAttachmentId, setSelectedAttachmentId] = useState("");
   const [title, setTitle] = useState("");
   const [courtName, setCourtName] = useState("");
   const [forumLevel, setForumLevel] = useState<"" | AuthorityForumLevel>("");
@@ -98,6 +108,17 @@ export default function OpposingBriefAnalysisPage() {
     "authorities" | "quotes" | "statutes" | "counters"
   >("authorities");
 
+  const matterWorkspaceQuery = useQuery({
+    queryKey: ["matters", matterId, "workspace", "brief-analysis"],
+    queryFn: async () =>
+      (await fetchMatterWorkspace(matterId)) as {
+        attachments?: WorkspaceAttachment[];
+      } | null,
+    enabled: Boolean(matterId),
+  });
+
+  const matterAttachments = matterWorkspaceQuery.data?.attachments ?? [];
+
   const extractMutation = useMutation({
     mutationFn: extractOpposingBriefFile,
     onSuccess: (extracted) => {
@@ -107,10 +128,50 @@ export default function OpposingBriefAnalysisPage() {
         setTitle(extracted.filename);
       }
     },
+    onError: (err) => {
+      toast.error(
+        apiErrorMessage(err, "Could not extract text from the uploaded file."),
+      );
+    },
+  });
+
+  const loadMatterDocMutation = useMutation({
+    mutationFn: async (att: WorkspaceAttachment) => {
+      const blob = await fetchMatterAttachmentBlob({
+        matterId,
+        attachmentId: att.id,
+      });
+      const filename =
+        att.original_filename || att.filename || `matter-document-${att.id}.pdf`;
+      const file = new File([blob], filename, {
+        type: att.content_type || att.mime_type || "application/octet-stream",
+      });
+      return extractOpposingBriefFile(file);
+    },
+    onSuccess: (extracted) => {
+      setUploadedInfo(extracted);
+      setBriefText(extracted.extracted_text);
+      if (!title.trim()) {
+        setTitle(extracted.filename);
+      }
+    },
+    onError: (err) => {
+      toast.error(
+        apiErrorMessage(err, "Could not load and extract Matter document."),
+      );
+    },
   });
 
   const analyzeMutation = useMutation({
     mutationFn: analyzeOpposingBrief,
+    onError: (err) => {
+      toast.error(
+        apiErrorMessage(
+          err,
+          "Could not complete brief analysis. Check the brief text and try again.",
+        ),
+      );
+    },
   });
 
   const handleFileSelected = (event: ChangeEvent<HTMLInputElement>) => {
@@ -120,12 +181,22 @@ export default function OpposingBriefAnalysisPage() {
     event.target.value = "";
   };
 
+  const handleMatterAttachmentSelect = (attachmentId: string) => {
+    setSelectedAttachmentId(attachmentId);
+    if (!attachmentId) return;
+    const att = matterAttachments.find((item) => item.id === attachmentId);
+    if (!att) return;
+    loadMatterDocMutation.mutate(att);
+  };
+
   const trimmedLength = briefText.trim().length;
+  const isBusyExtracting =
+    extractMutation.isPending || loadMatterDocMutation.isPending;
   const canAnalyze =
     trimmedLength >= 20 &&
     trimmedLength <= 250_000 &&
     !analyzeMutation.isPending &&
-    !extractMutation.isPending;
+    !isBusyExtracting;
 
   const analysis: BriefAnalysisResponse | null = analyzeMutation.data ?? null;
 
@@ -171,12 +242,12 @@ export default function OpposingBriefAnalysisPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={extractMutation.isPending}
+                disabled={isBusyExtracting}
                 onClick={() => fileInputRef.current?.click()}
                 data-testid="brief-upload-trigger"
               >
                 <FileUp className="h-4 w-4" aria-hidden />
-                {extractMutation.isPending
+                {isBusyExtracting
                   ? "Scanning & extracting…"
                   : "Upload .pdf / .docx / .txt"}
               </Button>
@@ -185,6 +256,63 @@ export default function OpposingBriefAnalysisPage() {
         </CardHeader>
 
         <CardContent className="space-y-4">
+          <div className="grid gap-3 md:grid-cols-2">
+            <MatterPicker
+              id="brief-matter-picker"
+              label="Linked Matter (optional)"
+              emptyOptionLabel="Standalone analysis (no linked Matter)"
+              value={matterId}
+              onChange={(id) => {
+                setMatterId(id);
+                setSelectedAttachmentId("");
+              }}
+            />
+
+            {matterId ? (
+              <div
+                className="space-y-1.5 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3"
+                data-testid="brief-matter-documents-box"
+              >
+                <Label
+                  htmlFor="brief-matter-document-select"
+                  className="flex items-center gap-1.5"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" aria-hidden />
+                  Load from Matter documents
+                </Label>
+                <select
+                  id="brief-matter-document-select"
+                  data-testid="brief-matter-document-select"
+                  className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] disabled:opacity-60"
+                  value={selectedAttachmentId}
+                  disabled={
+                    matterWorkspaceQuery.isPending ||
+                    isBusyExtracting ||
+                    matterAttachments.length === 0
+                  }
+                  onChange={(e) => handleMatterAttachmentSelect(e.target.value)}
+                >
+                  <option value="">
+                    {matterWorkspaceQuery.isPending
+                      ? "Loading Matter documents…"
+                      : matterAttachments.length === 0
+                        ? "No documents attached to this Matter"
+                        : "Choose a Matter document to extract…"}
+                  </option>
+                  {matterAttachments.map((att) => {
+                    const name =
+                      att.original_filename || att.filename || `attachment-${att.id}`;
+                    return (
+                      <option key={att.id} value={att.id}>
+                        {name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            ) : null}
+          </div>
+
           {uploadedInfo ? (
             <div
               className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)]"
@@ -201,14 +329,14 @@ export default function OpposingBriefAnalysisPage() {
             </div>
           ) : null}
 
-          {extractMutation.isError ? (
+          {extractMutation.isError || loadMatterDocMutation.isError ? (
             <p
               role="alert"
               className="text-sm text-[var(--color-danger-500)]"
               data-testid="brief-extract-error"
             >
               {apiErrorMessage(
-                extractMutation.error,
+                extractMutation.error ?? loadMatterDocMutation.error,
                 "Could not extract text from the uploaded file.",
               )}
             </p>
@@ -317,6 +445,7 @@ export default function OpposingBriefAnalysisPage() {
                     brief_text: briefText.trim(),
                     forum_level: forumLevel || undefined,
                     court_name: courtName.trim() || undefined,
+                    matter_id: matterId.trim() || undefined,
                   })
                 }
               >

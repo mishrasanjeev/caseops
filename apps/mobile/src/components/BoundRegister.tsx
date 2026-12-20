@@ -13,6 +13,8 @@ import {
   View,
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
+import { ContractError } from "../domain/contracts";
+import { errorStatus, readFailure, type ReadFailure } from "../domain/repository";
 import {
   cardShadow,
   colors,
@@ -42,6 +44,7 @@ const ICON_MAP: Partial<Record<string, MappedGlyph>> = {
   "chevron-back": { family: "feather", name: "chevron-left" },
   "chevron-forward": { family: "feather", name: "chevron-right" },
   "chevron-down": { family: "feather", name: "chevron-down" },
+  "chevron-up": { family: "feather", name: "chevron-up" },
   "search-outline": { family: "feather", name: "search" },
   search: { family: "feather", name: "search" },
   "notifications-outline": { family: "feather", name: "bell" },
@@ -2164,5 +2167,563 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         </View>
       ) : null}
     </ToastContext.Provider>
+  );
+}
+
+export type RecordPickerOption<T = unknown> = {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  meta?: string | null;
+  badgeLabel?: string | null;
+  badgeStatus?: string | null;
+  data?: T;
+};
+
+export type RecordPickerPage<T = unknown> = {
+  items: ReadonlyArray<RecordPickerOption<T>>;
+  nextCursor?: string | null;
+};
+
+function isTransientNextPageFailure(err: unknown, failure: ReadFailure): boolean {
+  if (failure.kind === "offline") return true;
+  if (failure.kind === "restricted" || failure.kind === "contract") return false;
+  const status = errorStatus(err);
+  return status !== null && [429, 502, 503, 504].includes(status);
+}
+
+export function RecordPickerField({
+  label,
+  valueLabel,
+  valueSubtitle,
+  placeholder = "Select record…",
+  onPress,
+  onClear,
+  disabled = false,
+  helper,
+  error,
+  icon = "chevron-down",
+  testID,
+  clearTestID,
+}: {
+  label: string;
+  valueLabel?: string | null;
+  valueSubtitle?: string | null;
+  placeholder?: string;
+  onPress: () => void;
+  onClear?: () => void;
+  disabled?: boolean;
+  helper?: string | null;
+  error?: string | null;
+  icon?: IconName;
+  testID?: string;
+  clearTestID?: string;
+}) {
+  const hasValue = Boolean(valueLabel && valueLabel.trim());
+  return (
+    <View style={{ gap: 5 }}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          backgroundColor: colors.surface,
+          borderWidth: 1,
+          borderColor: error ? colors.danger : colors.borderInteractive,
+          borderRadius: radii.lg,
+          minHeight: target,
+          opacity: disabled ? 0.6 : 1,
+          ...cardShadow,
+        }}
+      >
+        <Pressable
+          testID={testID}
+          accessibilityRole="button"
+          accessibilityLabel={
+            hasValue ? `${label}: ${valueLabel}` : `${label}: ${placeholder}`
+          }
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={onPress}
+          style={({ pressed }) => ({
+            flex: 1,
+            minHeight: target,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingLeft: 13,
+            paddingRight: hasValue && onClear && !disabled ? 4 : 12,
+            paddingVertical: 9,
+            gap: 8,
+            opacity: pressed ? 0.78 : 1,
+          })}
+        >
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text
+              numberOfLines={1}
+              style={{
+                color: hasValue ? colors.ink : colors.muted,
+                fontFamily: hasValue ? fonts.sansMedium : fonts.sans,
+                fontSize: 14.5,
+                lineHeight: 20,
+              }}
+            >
+              {hasValue ? valueLabel : placeholder}
+            </Text>
+            {hasValue && valueSubtitle ? (
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: colors.muted,
+                  fontFamily: fonts.sans,
+                  fontSize: 12.5,
+                  lineHeight: 17,
+                }}
+              >
+                {valueSubtitle}
+              </Text>
+            ) : null}
+          </View>
+          <ChamberIcon name={icon} size={17} color={colors.muted} />
+        </Pressable>
+        {hasValue && onClear && !disabled ? (
+          <Pressable
+            testID={clearTestID}
+            accessibilityRole="button"
+            accessibilityLabel={`Clear ${label}`}
+            onPress={onClear}
+            style={{
+              minWidth: target,
+              minHeight: target,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <ChamberIcon name="close-circle" size={17} color={colors.muted} />
+          </Pressable>
+        ) : null}
+      </View>
+      {error ? (
+        <Text
+          accessibilityRole="alert"
+          style={{ color: colors.danger, fontFamily: fonts.sansMedium, fontSize: 12.5 }}
+        >
+          {error}
+        </Text>
+      ) : helper ? (
+        <Text style={styles.label}>{helper}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+export function RecordPickerSheet<T = unknown>({
+  visible,
+  title,
+  subtitle,
+  searchPlaceholder = "Search records…",
+  selectedId,
+  selectedLabel,
+  allowClear = false,
+  clearLabel = "Clear selection",
+  allowCustom = false,
+  customLabel = "Use custom value",
+  customPlaceholder = "Enter custom value…",
+  initialCustomValue = "",
+  onSelectCustom,
+  loadPage,
+  onSelect,
+  onClear,
+  onClose,
+  emptyTitle = "No matching records",
+  emptyMessage = "Try adjusting your search terms.",
+  debounceMs = 180,
+  testID,
+}: {
+  visible: boolean;
+  title: string;
+  subtitle?: string;
+  searchPlaceholder?: string;
+  selectedId?: string | null;
+  selectedLabel?: string | null;
+  allowClear?: boolean;
+  clearLabel?: string;
+  allowCustom?: boolean;
+  customLabel?: string;
+  customPlaceholder?: string;
+  initialCustomValue?: string;
+  onSelectCustom?: (customValue: string) => void;
+  loadPage: (
+    query: string,
+    cursor: string | null,
+    signal: AbortSignal,
+  ) => Promise<RecordPickerPage<T>>;
+  onSelect: (option: RecordPickerOption<T>) => void;
+  onClear?: () => void;
+  onClose: () => void;
+  emptyTitle?: string;
+  emptyMessage?: string;
+  debounceMs?: number;
+  testID?: string;
+}) {
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [items, setItems] = useState<RecordPickerOption<T>[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [failure, setFailure] = useState<ReadFailure | null>(null);
+  const [customMode, setCustomMode] = useState(false);
+  const [customValue, setCustomValue] = useState(initialCustomValue);
+
+  const loadPageRef = useRef(loadPage);
+  loadPageRef.current = loadPage;
+  const seenCursorsRef = useRef<Set<string>>(new Set());
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!visible) {
+      activeAbortRef.current?.abort();
+      activeAbortRef.current = null;
+      setSearchInput("");
+      setDebouncedQuery("");
+      setCustomMode(false);
+      return;
+    }
+    setCustomValue(initialCustomValue);
+  }, [visible, initialCustomValue]);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (searchInput === debouncedQuery) return;
+    if (debounceMs <= 0) {
+      setDebouncedQuery(searchInput);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchInput);
+    }, debounceMs);
+    return () => clearTimeout(timer);
+  }, [visible, searchInput, debouncedQuery, debounceMs]);
+
+  useEffect(() => {
+    if (!visible) return;
+    activeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    activeAbortRef.current = ctrl;
+    const seq = ++requestSeqRef.current;
+    seenCursorsRef.current = new Set();
+    setLoading(true);
+    setLoadingMore(false);
+    setFailure(null);
+
+    void loadPageRef
+      .current(debouncedQuery.trim(), null, ctrl.signal)
+      .then((page) => {
+        if (ctrl.signal.aborted || seq !== requestSeqRef.current) return;
+        const next = page.nextCursor ?? null;
+        if (next !== null && !next.trim()) {
+          throw new ContractError("continuation cursor");
+        }
+        if (next !== null) {
+          seenCursorsRef.current.add(next);
+        }
+        const unique: RecordPickerOption<T>[] = [];
+        const seenIds = new Set<string>();
+        for (const opt of page.items) {
+          if (!seenIds.has(opt.id)) {
+            seenIds.add(opt.id);
+            unique.push(opt);
+          }
+        }
+        setItems(unique);
+        setNextCursor(next);
+        setFailure(null);
+      })
+      .catch((err: unknown) => {
+        if (ctrl.signal.aborted || seq !== requestSeqRef.current) return;
+        // First-page, authorization, policy and unknown errors always hide cached private rows.
+        setItems([]);
+        setNextCursor(null);
+        setFailure(readFailure(err));
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted && seq === requestSeqRef.current) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      ctrl.abort();
+    };
+  }, [visible, debouncedQuery, reloadNonce]);
+
+  const handleLoadMore = async () => {
+    if (!visible || loading || loadingMore || !nextCursor) return;
+    const cursorToLoad = nextCursor;
+    activeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    activeAbortRef.current = ctrl;
+    const seq = ++requestSeqRef.current;
+    setLoadingMore(true);
+    setFailure(null);
+
+    try {
+      const page = await loadPageRef.current(
+        debouncedQuery.trim(),
+        cursorToLoad,
+        ctrl.signal,
+      );
+      if (ctrl.signal.aborted || seq !== requestSeqRef.current) return;
+      const next = page.nextCursor ?? null;
+      if (
+        next !== null &&
+        (!next.trim() || next === cursorToLoad || seenCursorsRef.current.has(next))
+      ) {
+        throw new ContractError("repeating continuation");
+      }
+      if (next !== null) {
+        seenCursorsRef.current.add(next);
+      }
+      setItems((prev) => {
+        const seenIds = new Set(prev.map((item) => item.id));
+        const merged = [...prev];
+        for (const opt of page.items) {
+          if (!seenIds.has(opt.id)) {
+            seenIds.add(opt.id);
+            merged.push(opt);
+          }
+        }
+        return merged;
+      });
+      setNextCursor(next);
+      setFailure(null);
+    } catch (err: unknown) {
+      if (ctrl.signal.aborted || seq !== requestSeqRef.current) return;
+      const mapped = readFailure(err);
+      if (!isTransientNextPageFailure(err, mapped)) {
+        // Authorization, policy, contract, and unknown errors hide cached private data.
+        setItems([]);
+        setNextCursor(null);
+      }
+      setFailure(mapped);
+    } finally {
+      if (!ctrl.signal.aborted && seq === requestSeqRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  };
+
+  const hasSelection = Boolean(
+    (selectedId && selectedId.trim()) || (selectedLabel && selectedLabel.trim()),
+  );
+
+  return (
+    <SheetModal
+      visible={visible}
+      title={title}
+      subtitle={subtitle}
+      onClose={onClose}
+      testID={testID}
+    >
+      <SearchBar
+        testID={testID ? `${testID}-search` : "record-picker-search"}
+        submitTestID={testID ? `${testID}-search-submit` : "record-picker-search-submit"}
+        clearTestID={testID ? `${testID}-search-clear` : "record-picker-search-clear"}
+        value={searchInput}
+        onChangeText={setSearchInput}
+        onSubmit={() => {
+          if (searchInput === debouncedQuery) {
+            setReloadNonce((n) => n + 1);
+          } else {
+            setDebouncedQuery(searchInput);
+          }
+        }}
+        showClear={searchInput.length > 0 || debouncedQuery.length > 0}
+        onClear={() => {
+          setSearchInput("");
+          setDebouncedQuery("");
+        }}
+        placeholder={searchPlaceholder}
+      />
+
+      {hasSelection ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8,
+            backgroundColor: colors.tonal,
+            borderRadius: radii.md,
+            paddingHorizontal: 12,
+            paddingVertical: 9,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={styles.sectionLabel}>Currently selected</Text>
+            <Text
+              numberOfLines={1}
+              style={[styles.body, { fontFamily: fonts.sansSemiBold }]}
+            >
+              {selectedLabel || selectedId}
+            </Text>
+          </View>
+          {allowClear && onClear ? (
+            <ActionChip
+              testID={testID ? `${testID}-clear` : "record-picker-clear"}
+              label={clearLabel}
+              icon="close-circle"
+              variant="outline"
+              onPress={() => {
+                onClear();
+                onClose();
+              }}
+            />
+          ) : null}
+        </View>
+      ) : null}
+
+      {allowCustom && onSelectCustom ? (
+        <View style={{ gap: 8 }}>
+          <ActionChip
+            testID={testID ? `${testID}-custom-toggle` : "record-picker-custom-toggle"}
+            label={customMode ? "Browse directory records" : customLabel}
+            icon={customMode ? "list-outline" : "create-outline"}
+            variant="secondary"
+            onPress={() => {
+              if (!customMode && searchInput.trim() && !customValue.trim()) {
+                setCustomValue(searchInput.trim());
+              }
+              setCustomMode((v) => !v);
+            }}
+          />
+          {customMode ? (
+            <SurfaceCard>
+              <FocusedInput
+                testID={testID ? `${testID}-custom-input` : "record-picker-custom-input"}
+                label={customLabel}
+                value={customValue}
+                onChangeText={setCustomValue}
+                placeholder={customPlaceholder}
+              />
+              <ActionChip
+                testID={testID ? `${testID}-custom-apply` : "record-picker-custom-apply"}
+                label="Apply custom value"
+                icon="checkmark-outline"
+                variant="primary"
+                disabled={!customValue.trim()}
+                onPress={() => {
+                  const trimmed = customValue.trim();
+                  if (!trimmed) return;
+                  onSelectCustom(trimmed);
+                  onClose();
+                }}
+              />
+            </SurfaceCard>
+          ) : null}
+        </View>
+      ) : null}
+
+      {failure ? (
+        <InlineBanner
+          testID={testID ? `${testID}-error` : "record-picker-error"}
+          tone="danger"
+          title={failure.title}
+          message={failure.message}
+          actionLabel="Retry"
+          onAction={() => {
+            if (items.length > 0 && nextCursor) {
+              void handleLoadMore();
+            } else {
+              setReloadNonce((n) => n + 1);
+            }
+          }}
+        />
+      ) : null}
+
+      {loading ? (
+        <SkeletonRows count={3} />
+      ) : items.length === 0 && !failure ? (
+        <SurfaceCard>
+          <Text style={styles.heading}>{emptyTitle}</Text>
+          <Text style={styles.muted}>{emptyMessage}</Text>
+        </SurfaceCard>
+      ) : (
+        <View style={{ gap: 8 }}>
+          {items.map((option) => {
+            const isSelected = Boolean(selectedId && option.id === selectedId);
+            return (
+              <SurfaceCard
+                key={option.id}
+                testID={
+                  testID
+                    ? `${testID}-option-${option.id}`
+                    : `record-picker-option-${option.id}`
+                }
+                accentColor={isSelected ? colors.success : undefined}
+                onPress={() => {
+                  onSelect(option);
+                  onClose();
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                  }}
+                >
+                  <Text
+                    style={{
+                      flex: 1,
+                      color: colors.ink,
+                      fontFamily: fonts.sansSemiBold,
+                      fontSize: 15,
+                      lineHeight: 20,
+                    }}
+                  >
+                    {option.title}
+                  </Text>
+                  {isSelected ? (
+                    <StatusMarker status="verified" label="Selected" />
+                  ) : option.badgeStatus || option.badgeLabel ? (
+                    <StatusMarker
+                      status={option.badgeStatus ?? "info"}
+                      label={option.badgeLabel ?? undefined}
+                    />
+                  ) : null}
+                </View>
+                {option.subtitle ? (
+                  <Text style={styles.muted}>{option.subtitle}</Text>
+                ) : null}
+                {option.meta ? (
+                  <Text style={[styles.mono, { fontSize: 12, color: colors.muted }]}>
+                    {option.meta}
+                  </Text>
+                ) : null}
+              </SurfaceCard>
+            );
+          })}
+          {nextCursor ? (
+            <ActionChip
+              testID={testID ? `${testID}-load-more` : "record-picker-load-more"}
+              label={loadingMore ? "Loading…" : "Load more"}
+              icon="chevron-down"
+              variant="outline"
+              fullWidth
+              disabled={loadingMore}
+              onPress={() => {
+                void handleLoadMore();
+              }}
+            />
+          ) : null}
+        </View>
+      )}
+    </SheetModal>
   );
 }

@@ -1519,12 +1519,26 @@ function ApplicationContent({
             ) : route.type === "vaults" ? (
               <VaultsScreen
                 repo={legalIntelVaults}
+                repository={repository}
+                parity={parity}
+                legalIntel={legalIntelVaults}
+                requestBytes={viewer?.requestBytes}
+                onOpenMatter={(matterId) =>
+                  push({ type: "matter", matterId, section: "Summary" })
+                }
                 capabilities={identity.capabilities}
                 backHandler={screenBackRef}
               />
             ) : route.type === "knowledge" ? (
               <KnowledgeScreen
                 repo={legalIntelVaults}
+                repository={repository}
+                parity={parity}
+                legalIntel={legalIntelVaults}
+                requestBytes={viewer?.requestBytes}
+                onOpenMatter={(matterId) =>
+                  push({ type: "matter", matterId, section: "Summary" })
+                }
                 capabilities={identity.capabilities}
                 onOpenDraft={(matterId, draftId) =>
                   push({ type: "draft", matterId, draftId })
@@ -1534,12 +1548,23 @@ function ApplicationContent({
             ) : route.type === "agentic-workflows" ? (
               <AgenticWorkflowsScreen
                 repo={workflowsSpacesAdmin}
+                repository={repository}
+                parity={parity}
+                legalIntel={legalIntelVaults}
+                requestBytes={viewer?.requestBytes}
+                onOpenMatter={(matterId) =>
+                  push({ type: "matter", matterId, section: "Summary" })
+                }
                 capabilities={identity.capabilities}
                 backHandler={screenBackRef}
               />
             ) : route.type === "shared-spaces" ? (
               <SharedSpacesScreen
                 repo={workflowsSpacesAdmin}
+                repository={repository}
+                parity={parity}
+                legalIntel={legalIntelVaults}
+                requestBytes={viewer?.requestBytes}
                 capabilities={identity.capabilities}
                 onOpenMatter={(matterId) =>
                   push({ type: "matter", matterId, section: "Summary" })
@@ -1549,6 +1574,13 @@ function ApplicationContent({
             ) : route.type === "brief-analyzer" ? (
               <BriefAnalyzerScreen
                 repo={workflowsSpacesAdmin}
+                repository={repository}
+                parity={parity}
+                legalIntel={legalIntelVaults}
+                requestBytes={viewer?.requestBytes}
+                onOpenMatter={(matterId) =>
+                  push({ type: "matter", matterId, section: "Summary" })
+                }
                 onOpenAuthority={(authorityId) =>
                   push({
                     type: "research",

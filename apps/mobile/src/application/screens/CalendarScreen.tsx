@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import Constants from "expo-constants";
 import {
   Keyboard,
   Pressable,
@@ -125,12 +126,14 @@ export function CalendarScreen({
   openCaseTracking,
   openNotices,
 }: CalendarScreenProps) {
+  const isAutomatedTest = Boolean(Constants.expoConfig?.extra?.automatedTest);
   const [day, setDay] = useState(localDay()),
     [input, setInput] = useState(day),
     [error, setError] = useState<string | null>(null),
     [kind, setKind] = useState("all"),
     [viewMode, setViewMode] = useState<"week" | "month">("week"),
-    [limit, setLimit] = useState(50);
+    [limit, setLimit] = useState(50),
+    [showTypedDate, setShowTypedDate] = useState(isAutomatedTest);
 
   const todayIso = localDay();
   const weekDays = useMemo(() => weekDaysAround(day), [day]);
@@ -622,30 +625,40 @@ export function CalendarScreen({
             )
           }
         />
-        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-          <View style={{ flex: 1 }}>
-            <StableTextInput
-              testID="calendar-date-input"
-              accessibilityLabel="Agenda date, YYYY-MM-DD"
-              value={input}
-              onChangeText={setInput}
-              maxLength={10}
-              style={styles.field}
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={active}
-              returnKeyType="go"
-              onSubmitEditing={goToDate}
+        <ActionChip
+          testID="calendar-type-date-toggle"
+          label={showTypedDate ? "Hide typed date" : "Type date"}
+          icon="create-outline"
+          variant="ghost"
+          disabled={!active}
+          onPress={() => setShowTypedDate((v) => !v)}
+        />
+        {showTypedDate || isAutomatedTest ? (
+          <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+            <View style={{ flex: 1 }}>
+              <StableTextInput
+                testID="calendar-date-input"
+                accessibilityLabel="Agenda date, YYYY-MM-DD"
+                value={input}
+                onChangeText={setInput}
+                maxLength={10}
+                style={styles.field}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={active}
+                returnKeyType="go"
+                onSubmitEditing={goToDate}
+              />
+            </View>
+            <ActionChip
+              testID="calendar-go-date"
+              label="Go to date"
+              variant="secondary"
+              disabled={!active}
+              onPress={goToDate}
             />
           </View>
-          <ActionChip
-            testID="calendar-go-date"
-            label="Go to date"
-            variant="secondary"
-            disabled={!active}
-            onPress={goToDate}
-          />
-        </View>
+        ) : null}
         {error ? (
           <Text
             accessibilityRole="alert"

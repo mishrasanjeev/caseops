@@ -714,3 +714,301 @@ test("Deep drill-down views: Research authority/statute/court/answer, Contracts 
   rtPack.unmount();
 });
 
+test("Wave 2 Mobile Track C end-to-end: Workflows DAG builder & .vtt picker, Shared Spaces pickers/roster/item sharing, Brief upload, Vault upload & Matter import, Knowledge Word Redline & .docx import", async () => {
+  rnMockControls.reset();
+  rnMockControls.setPlatformOS("android");
+  const api = createMockMobileApi();
+
+  // 1. AgenticWorkflowsScreen: step dependency labels, Matter picker on Launch, Custom Workflow Template Builder with dependency chips, Audio .vtt file picker
+  const wf = renderTree(
+    wrap(
+      <AgenticWorkflowsScreen
+        repo={api.workflowsAdmin}
+        repository={api.repository}
+        parity={api.parity}
+        legalIntel={api.legalIntel}
+        capabilities={[...FULL_CAPABILITIES]}
+      />,
+    ),
+  );
+  await wf.flush(8);
+  assert.match(wf.textContent(), /Depends on: Extract/);
+
+  // Launch Agent with Matter picker
+  await wf.press("launch-agent-brief-audit");
+  await wf.flush(4);
+  await wf.press("wf-launch-matter-trigger");
+  await wf.flush(6);
+  await wf.press(`wf-launch-matter-picker-option-${TEST_MATTER_ID}`);
+  await wf.flush(4);
+  await wf.press("wf-launch-submit");
+  await wf.flush(8);
+  // Return from run detail to Legal Agents tab
+  await pressMatching(wf, /All Runs/i, 5);
+  await pressMatching(wf, /Legal Agents/i, 6);
+
+  // Custom Workflow Template Builder + dependency chip toggle
+  await wf.press("wf-create-template-open");
+  await wf.flush(4);
+  await wf.changeText("wf-builder-name", "M&A SPA Clause & Partner Gate");
+  await wf.changeText("wf-builder-desc", "Audits indemnity cap and routes to Partner HITL");
+  await wf.press("wf-builder-add-step");
+  await wf.flush(3);
+  await wf.press("wf-dep-step_3-step_1");
+  await wf.flush(3);
+  await wf.press("wf-builder-save");
+  await wf.flush(6);
+
+  // Audio Transcript Ingest with .vtt file picker + Matter picker
+  await pressMatching(wf, /Audio Transcripts/i, 6);
+  await wf.press("audio-ingest-open");
+  await wf.flush(4);
+  const vttUri = "file:///storage/emulated/0/Download/cross_exam.vtt";
+  const vttBytes = new TextEncoder().encode("WEBVTT\n\n00:00.000 --> 00:06.000\nWitness: The notice was served on 10 December.");
+  rnMockControls.seedFile(vttUri, vttBytes);
+  rnMockControls.documentPickerResult = {
+    canceled: false,
+    assets: [{ uri: vttUri, name: "cross_exam.vtt", mimeType: "text/vtt", size: vttBytes.length }],
+  };
+  await wf.press("audio-pick-caption-file");
+  await wf.flush(6);
+  assert.match(wf.textContent(), /cross_exam\.vtt/);
+  await wf.press("audio-ingest-matter-trigger");
+  await wf.flush(6);
+  await wf.press(`audio-ingest-matter-picker-option-${TEST_MATTER_ID}`);
+  await wf.flush(4);
+  await wf.press("audio-ingest-submit");
+  await wf.flush(8);
+  wf.unmount();
+
+  // 2. SharedSpacesScreen: Create Space with Matter/Client/Vault pickers + Participant Invites, Participants Roster, and Item Sharing pickers
+  const sp = renderTree(
+    wrap(
+      <SharedSpacesScreen
+        repo={api.workflowsAdmin}
+        repository={api.repository}
+        parity={api.parity}
+        legalIntel={api.legalIntel}
+        capabilities={[...FULL_CAPABILITIES]}
+        onOpenMatter={() => {}}
+      />,
+    ),
+  );
+  await sp.flush(8);
+  await sp.press("create-shared-space-open");
+  await sp.flush(4);
+  await sp.changeText("space-create-name", "Series B SPA Deal Room");
+  await sp.press("space-create-matter-trigger");
+  await sp.flush(6);
+  await sp.press(`space-create-matter-picker-option-${TEST_MATTER_ID}`);
+  await sp.flush(4);
+  await sp.press("space-create-client-trigger");
+  await sp.flush(6);
+  await sp.press("space-create-client-picker-option-cl-1");
+  await sp.flush(4);
+  await sp.press("space-create-vault-trigger");
+  await sp.flush(6);
+  await sp.press("space-create-vault-picker-option-v-1");
+  await sp.flush(4);
+
+  await sp.changeText("space-part-name", "Rohan Kapoor");
+  await sp.changeText("space-part-email", "rohan@acme.in");
+  await sp.changeText("space-part-org", "Acme Infra");
+  await sp.press("space-part-add");
+  await sp.flush(3);
+  assert.match(sp.textContent(), /Rohan Kapoor/);
+  await sp.press("space-create-submit");
+  await sp.flush(8);
+
+  // Space detail renders full Participants Roster
+  assert.ok(sp.queryByTestId("space-participants-roster"));
+  assert.match(sp.textContent(), /Participants Roster/);
+  assert.match(sp.textContent(), /Meera Nair/);
+  assert.match(sp.textContent(), /gc@acme\.in/);
+
+  // Share Into Space: Document (Matter Draft picker + local text file picker), Clause Redline (Firm Clause picker), Review Snapshot (Review Table picker)
+  await sp.press("space-add-item");
+  await sp.flush(4);
+  await sp.press("space-share-draft-trigger");
+  await sp.flush(6);
+  await sp.press("space-share-draft-picker-option-dr-1");
+  await sp.flush(4);
+  const localNoteUri = "file:///storage/emulated/0/Download/deliverable.txt";
+  const localNoteBytes = new TextEncoder().encode("Scoped deliverable summary for external client review.");
+  rnMockControls.seedFile(localNoteUri, localNoteBytes);
+  rnMockControls.documentPickerResult = {
+    canceled: false,
+    assets: [{ uri: localNoteUri, name: "deliverable.txt", mimeType: "text/plain", size: localNoteBytes.length }],
+  };
+  await sp.press("space-share-pick-file");
+  await sp.flush(6);
+  await pressMatching(sp, /Clause Redline/i, 4);
+  await sp.press("space-share-clause-trigger");
+  await sp.flush(6);
+  await sp.press("space-share-clause-picker-option-cl-1");
+  await sp.flush(4);
+  await pressMatching(sp, /Review Snapshot/i, 4);
+  await sp.press("space-share-table-trigger");
+  await sp.flush(6);
+  await sp.press("space-share-table-picker-option-rt-1");
+  await sp.flush(4);
+  await sp.press("space-share-submit");
+  await sp.flush(6);
+  sp.unmount();
+
+  // 3. BriefAnalyzerScreen: Matter picker (auto-filling court) + Upload brief (.pdf)
+  const brief = renderTree(
+    wrap(
+      <BriefAnalyzerScreen
+        repo={api.workflowsAdmin}
+        repository={api.repository}
+        parity={api.parity}
+        onOpenAuthority={() => {}}
+        onOpenMatter={() => {}}
+      />,
+    ),
+  );
+  await brief.flush(6);
+  await brief.press("brief-matter-trigger");
+  await brief.flush(6);
+  await brief.press(`brief-matter-picker-option-${TEST_MATTER_ID}`);
+  await brief.flush(4);
+  const briefPdfUri = "file:///storage/emulated/0/Download/Opponent_Brief.pdf";
+  const briefPdfBytes = new TextEncoder().encode("%PDF-1.4 opponent brief");
+  rnMockControls.seedFile(briefPdfUri, briefPdfBytes);
+  rnMockControls.documentPickerResult = {
+    canceled: false,
+    assets: [{ uri: briefPdfUri, name: "Opponent_Brief.pdf", mimeType: "application/pdf", size: briefPdfBytes.length }],
+  };
+  await brief.press("brief-upload-file");
+  await brief.flush(6);
+  assert.match(brief.textContent(), /Opponent_Brief\.pdf/);
+  await brief.press("brief-analyze-submit");
+  await brief.flush(8);
+  assert.match(brief.textContent(), /Dashrath|Bridgestone/);
+  brief.unmount();
+
+  // 4. VaultsScreen: Linked Matter picker on Create Vault + Upload file + Import Matter file (requestBytes)
+  let requestedDownloadPaths: string[] = [];
+  const requestBytes = async (path: string) => {
+    requestedDownloadPaths.push(path);
+    return {
+      bytes: new TextEncoder().encode("%PDF-1.4 Petition attachment bytes"),
+      contentType: "application/pdf",
+      status: 200,
+      contentRange: null,
+      cacheControl: "private, no-store",
+    };
+  };
+  const vaults = renderTree(
+    wrap(
+      <VaultsScreen
+        repo={api.legalIntel}
+        repository={api.repository}
+        requestBytes={requestBytes}
+        capabilities={[...FULL_CAPABILITIES]}
+        onOpenMatter={() => {}}
+      />,
+    ),
+  );
+  await vaults.flush(8);
+  await vaults.press("vaults-new-toggle");
+  await vaults.flush(4);
+  await vaults.changeText("vault-create-name", "Series C Data Room");
+  await vaults.press("vault-create-matter-trigger");
+  await vaults.flush(6);
+  await vaults.press(`vault-create-matter-picker-option-${TEST_MATTER_ID}`);
+  await vaults.flush(4);
+  await vaults.press("vault-create-submit");
+  await vaults.flush(8);
+
+  // Now inside Vault Detail: Upload local file + Import Matter file
+  const vaultPdfUri = "file:///storage/emulated/0/Download/Term_Sheet.pdf";
+  const vaultPdfBytes = new TextEncoder().encode("%PDF-1.4 term sheet");
+  rnMockControls.seedFile(vaultPdfUri, vaultPdfBytes);
+  rnMockControls.documentPickerResult = {
+    canceled: false,
+    assets: [{ uri: vaultPdfUri, name: "Term_Sheet.pdf", mimeType: "application/pdf", size: vaultPdfBytes.length }],
+  };
+  await vaults.press("vault-upload-file");
+  await vaults.flush(6);
+
+  await vaults.press("vault-import-matter-file");
+  await vaults.flush(6);
+  await vaults.press(`vault-import-matter-picker-option-${TEST_MATTER_ID}`);
+  await vaults.flush(6);
+  await vaults.press("vault-import-attachment-picker-option-22222222-2222-4222-8222-222222222222");
+  await vaults.flush(8);
+  assert.ok(
+    requestedDownloadPaths.includes(
+      `/api/matters/${TEST_MATTER_ID}/attachments/22222222-2222-4222-8222-222222222222/download`,
+    ),
+  );
+  vaults.unmount();
+
+  // 5. KnowledgeScreen: Precedent Target Matter picker + Word Redline tab (.docx pick, playbookRedline, importDocxToDraft)
+  const openedDrafts: Array<{ matterId: string; draftId: string }> = [];
+  const know = renderTree(
+    wrap(
+      <KnowledgeScreen
+        repo={api.legalIntel}
+        repository={api.repository}
+        capabilities={[...FULL_CAPABILITIES]}
+        onOpenDraft={(matterId, draftId) => {
+          openedDrafts.push({ matterId, draftId });
+        }}
+      />,
+    ),
+  );
+  await know.flush(8);
+  await know.press("knowledge-tab-precedents");
+  await know.flush(6);
+  await know.press("precedent-card-spa-in");
+  await know.flush(6);
+  await know.press("precedent-matter-trigger");
+  await know.flush(6);
+  await know.press(`precedent-matter-picker-option-${TEST_MATTER_ID}`);
+  await know.flush(4);
+  await know.press("precedent-instantiate-submit");
+  await know.flush(6);
+  assert.equal(openedDrafts.length, 1);
+  assert.equal(openedDrafts[0].matterId, TEST_MATTER_ID);
+  await pressMatching(know, /All Precedents/i, 5);
+
+  await know.press("knowledge-tab-redline");
+  await know.flush(5);
+  const docxUri = "file:///storage/emulated/0/Download/Counterparty_SPA.docx";
+  const docxBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]);
+  rnMockControls.seedFile(docxUri, docxBytes);
+  rnMockControls.documentPickerResult = {
+    canceled: false,
+    assets: [
+      {
+        uri: docxUri,
+        name: "Counterparty_SPA.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        size: docxBytes.length,
+      },
+    ],
+  };
+  await know.press("redline-pick-docx");
+  await know.flush(6);
+  assert.match(know.textContent(), /Counterparty_SPA\.docx/);
+  await know.press("redline-run-submit");
+  await know.flush(8);
+  assert.match(know.textContent(), /Native Word Tracked Changes Generated/);
+  assert.match(know.textContent(), /Indemnity Cap/);
+
+  await know.press("redline-import-matter-trigger");
+  await know.flush(6);
+  await know.press(`redline-import-matter-picker-option-${TEST_MATTER_ID}`);
+  await know.flush(4);
+  await know.press("redline-import-to-draft");
+  await know.flush(8);
+  assert.equal(openedDrafts.length, 2);
+  assert.equal(openedDrafts[1].draftId, "dr-1");
+  know.unmount();
+  rnMockControls.reset();
+});
+
+

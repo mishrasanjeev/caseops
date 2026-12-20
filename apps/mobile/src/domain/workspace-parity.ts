@@ -628,6 +628,44 @@ export function createWorkspaceParityRepository(
     },
 
     // --- Matters CRUD & Extended Cockpit ---
+    async listCourts(
+      forumLevel?: string,
+      q?: string,
+      signal?: AbortSignal,
+    ): Promise<{
+      id: string;
+      name: string;
+      short_name: string | null;
+      forum_level: string;
+      jurisdiction: string | null;
+      seat_city: string | null;
+    }[]> {
+      const params = new URLSearchParams();
+      if (forumLevel?.trim()) params.set("forum_level", forumLevel.trim());
+      const qs = params.toString() ? `?${params}` : "";
+      const raw = asObj(await get(`/api/courts/${qs}`, signal), "courts catalog");
+      const all = asArr(raw.courts, (item) => {
+        const o = asObj(item, "court");
+        return {
+          id: reqStr(o.id, "court id"),
+          name: reqStr(o.name, "court name"),
+          short_name: optStr(o.short_name),
+          forum_level: optStr(o.forum_level) ?? (forumLevel?.trim() || "high_court"),
+          jurisdiction: optStr(o.jurisdiction),
+          seat_city: optStr(o.seat_city),
+        };
+      });
+      const needle = q?.trim().toLowerCase() ?? "";
+      if (!needle) return all;
+      return all.filter(
+        (c) =>
+          c.name.toLowerCase().includes(needle) ||
+          (c.short_name ?? "").toLowerCase().includes(needle) ||
+          (c.jurisdiction ?? "").toLowerCase().includes(needle) ||
+          (c.seat_city ?? "").toLowerCase().includes(needle),
+      );
+    },
+
     async checkMatterCode(code: string, signal?: AbortSignal) {
       const raw = asObj(
         await get(`/api/matters/code-available?${new URLSearchParams({ code })}`, signal),

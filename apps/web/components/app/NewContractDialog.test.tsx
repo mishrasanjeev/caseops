@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createMock, toastSuccess, toastError, routerPush } = vi.hoisted(() => ({
+const { createMock, uploadMock, toastSuccess, toastError, routerPush } = vi.hoisted(() => ({
   createMock: vi.fn(),
+  uploadMock: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   routerPush: vi.fn(),
@@ -18,6 +19,10 @@ vi.mock("@/lib/api/endpoints", () => ({
     { value: "other", label: "Other" },
   ],
   createContract: createMock,
+}));
+
+vi.mock("@/lib/api/endpoints-contracts", () => ({
+  uploadContractAttachment: uploadMock,
 }));
 
 vi.mock("sonner", () => ({
@@ -44,6 +49,7 @@ function withClient(children: ReactNode) {
 describe("NewContractDialog", { timeout: 15_000 }, () => {
   beforeEach(() => {
     createMock.mockReset();
+    uploadMock.mockReset();
     toastSuccess.mockReset();
     toastError.mockReset();
     routerPush.mockReset();
@@ -67,7 +73,62 @@ describe("NewContractDialog", { timeout: 15_000 }, () => {
     expect(call.title).toBe("MSA with Acme India");
     expect(call.contractTypeKey).toBe("master_services_agreement");
     expect(call.counterpartyName).toBe("Acme India Pvt Ltd");
+    expect(uploadMock).not.toHaveBeenCalled();
     await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/app/contracts/c-123"));
+  });
+
+  it("uploads an optional contract document after creation, and still closes/navigates with an error toast if upload fails", async () => {
+    const user = userEvent.setup();
+    createMock.mockResolvedValueOnce({ id: "c-file-ok" }).mockResolvedValueOnce({ id: "c-file-fail" });
+    uploadMock.mockResolvedValueOnce({ id: "att-1" }).mockRejectedValueOnce(new Error("Virus scan unavailable"));
+
+    render(withClient(<NewContractDialog />));
+    await user.click(screen.getByTestId("new-contract-trigger"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Supply Agreement" } });
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "SUP-01" } });
+    const pdf = new File(["%PDF-1.4"], "supply.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByTestId("new-contract-file"), pdf);
+    await user.click(screen.getByTestId("new-contract-submit"));
+
+    await waitFor(() =>
+      expect(uploadMock).toHaveBeenCalledWith({ contractId: "c-file-ok", file: pdf }),
+    );
+    expect(toastSuccess).toHaveBeenCalledWith("Contract created");
+    expect(routerPush).toHaveBeenCalledWith("/app/contracts/c-file-ok");
+
+    // Second creation: upload fails after create succeeds -> still closes & navigates without double-creating.
+    await user.click(screen.getByTestId("new-contract-trigger"));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Retry Agreement" } });
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "SUP-02" } });
+    await user.upload(screen.getByTestId("new-contract-file"), pdf);
+    await user.click(screen.getByTestId("new-contract-submit"));
+
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith("/app/contracts/c-file-fail"));
+    expect(toastError).toHaveBeenCalledWith(
+      expect.stringContaining("Contract created, but document upload failed"),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps optional contract details collapsed under More details and auto-opens on detail validation error", async () => {
+    const user = userEvent.setup();
+    render(withClient(<NewContractDialog />));
+    await user.click(screen.getByTestId("new-contract-trigger"));
+
+    const toggle = screen.getByTestId("new-contract-more-details");
+    const details = screen.getByTestId("new-contract-details");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(details).toHaveAttribute("hidden");
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Valid Title" } });
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "VAL-01" } });
+    fireEvent.change(screen.getByLabelText("Jurisdiction"), { target: { value: "12345" } });
+    await user.click(screen.getByTestId("new-contract-submit"));
+
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"));
+    expect(details).not.toHaveAttribute("hidden");
+    expect(screen.getByText(/Jurisdiction must contain letters/i)).toBeInTheDocument();
+    expect(createMock).not.toHaveBeenCalled();
   });
 
   it("rejects a bad contract code and does not call the API", async () => {

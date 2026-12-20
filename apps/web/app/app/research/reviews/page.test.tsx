@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   fetchCore: vi.fn(),
+  fetchMatterWorkspace: vi.fn(),
   fetchReports: vi.fn(),
   fetchDocket: vi.fn(),
   fetchDockets: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   fetchIpCoreRecords: mocks.fetchCore,
   fetchIpDocket: mocks.fetchDocket,
   fetchIpDockets: mocks.fetchDockets,
+  fetchMatterWorkspace: mocks.fetchMatterWorkspace,
   listMatters: mocks.listMatters,
 }));
 
@@ -228,6 +230,7 @@ describe("IntelligentReviewsPage", () => {
     mocks.searchParams = "report=report-1";
     mocks.fetchReports.mockResolvedValue({ reports: [report] });
     mocks.fetchCore.mockResolvedValue({ assets: [], applications: [], proceedings: [], identifiers: [] });
+    mocks.fetchMatterWorkspace.mockResolvedValue({ attachments: [] });
     mocks.fetchDockets.mockResolvedValue({ dockets: [], count: 0, has_more: false, next_cursor: null, total_count: 0 });
     mocks.listMatters.mockResolvedValue({
       matters: [{ id: "matter-1", matter_code: "IP-101", title: "Aster opposition", status: "active" }],
@@ -656,6 +659,51 @@ describe("IntelligentReviewsPage", () => {
     const detail = within(await screen.findByTestId("intelligent-review-detail"));
     expect(detail.getByTestId("intelligent-review-progress-message")).toHaveTextContent(
       /Verifying frozen sources and generating the review/,
+    );
+  });
+
+  it("loads Matter documents only after a Matter target is chosen and inserts selected document reference", async () => {
+    const user = userEvent.setup();
+    mocks.listReviews.mockResolvedValue({ reviews: [] });
+    mocks.fetchMatterWorkspace.mockResolvedValue({
+      attachments: [
+        {
+          id: "att-tm-12",
+          original_filename: "Prior_Use_Invoices_2018.pdf",
+          created_at: "2026-08-20T08:00:00Z",
+        },
+      ],
+    });
+    mocks.create.mockResolvedValue(reviewFixture({ state: "queued", progress: 0 }));
+
+    renderPage();
+    await screen.findByText("Opposition authorities");
+
+    // Gated: never called on initial mount before targetId is chosen
+    expect(mocks.fetchMatterWorkspace).not.toHaveBeenCalled();
+
+    const target = screen.getByRole("combobox", { name: "Matter target" });
+    await waitFor(() => expect(target).toBeEnabled());
+    await user.selectOptions(target, "matter-1");
+
+    await waitFor(() => {
+      expect(mocks.fetchMatterWorkspace).toHaveBeenCalledWith("matter-1");
+    });
+
+    const docPicker = await screen.findByTestId("review-pick-matter-doc");
+    await waitFor(() => expect(docPicker).toBeEnabled());
+    await user.selectOptions(docPicker, "att-tm-12");
+
+    const refsTextarea = screen.getByLabelText("Document references");
+    expect(refsTextarea).toHaveValue("Prior_Use_Invoices_2018.pdf (attachment:att-tm-12)");
+
+    await user.click(screen.getByRole("button", { name: "Generate review" }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(mocks.create.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        matterId: "matter-1",
+        documentRefs: ["Prior_Use_Invoices_2018.pdf (attachment:att-tm-12)"],
+      }),
     );
   });
 });

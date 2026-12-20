@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { RefObject } from "react";
+import Constants from "expo-constants";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -10,12 +11,17 @@ import {
 } from "react-native";
 import { NativeButton, NativeSegments } from "../../components/NativeControls";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
-import { formatEnumLabel } from "../../components/BoundRegister";
+import {
+  ActionChip,
+  FilterChipRow,
+  formatEnumLabel,
+} from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
 import { StableTextInput } from "../../components/StableTextInput";
 import { localDay } from "../../domain/contracts";
 import type { Matter } from "../../domain/contracts";
 import {
+  COMMON_HEARING_TIMEZONES,
   createQuickWorkController,
   hearingStatuses,
   taskStatuses,
@@ -39,6 +45,10 @@ export function QuickWorkEditor({
   guard: RefObject<LeaveGuard | null>;
   onClose: () => void;
 }) {
+  const isAutomatedTest = Boolean(Constants.expoConfig?.extra?.automatedTest);
+  const [showTypedDate, setShowTypedDate] = useState(isAutomatedTest);
+  const [customTimezoneMode, setCustomTimezoneMode] = useState(false);
+
   const controller = useMemo(
     () =>
       createQuickWorkController(
@@ -154,6 +164,14 @@ export function QuickWorkEditor({
         {label}: {formatEnumLabel(state.fields[key] ?? "")}
       </Text>
     );
+
+  const currentTz = state.fields.timezone || "Asia/Kolkata";
+  const isPresetTz = COMMON_HEARING_TIMEZONES.some(
+    (item) => item.value === currentTz,
+  );
+  const showCustomTimezone =
+    customTimezoneMode || (!isPresetTz && Boolean(state.fields.timezone));
+
   return (
     <KeyboardAvoidingView
       style={styles.fill}
@@ -199,25 +217,55 @@ export function QuickWorkEditor({
           <View style={[styles.card, { gap: 14 }]}>
             {field("title", "Task title")}
             {field("description", "Description", 4000, true)}
-            {field("due_on", "Due date (YYYY-MM-DD, optional)", 10)}
-            {editing ? (
-              <NativeDatePicker
-                value={
-                  /^\d{4}-\d{2}-\d{2}$/.test(state.fields.due_on || "")
-                    ? state.fields.due_on
-                    : localDay()
-                }
-                label="Choose due date"
-                confirmLabel="Set due date"
-                onChange={(picked) => controller.change("due_on", picked)}
-                onClear={
-                  state.fields.due_on
-                    ? () => controller.change("due_on", "")
-                    : undefined
-                }
-                onInvalidDate={() => {}}
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>
+                Due date{state.fields.due_on ? ` · ${state.fields.due_on}` : " (optional)"}
+              </Text>
+              {editing ? (
+                <NativeDatePicker
+                  value={
+                    /^\d{4}-\d{2}-\d{2}$/.test(state.fields.due_on || "")
+                      ? state.fields.due_on
+                      : localDay()
+                  }
+                  label="Choose due date"
+                  confirmLabel="Set due date"
+                  onChange={(picked) => controller.change("due_on", picked)}
+                  onClear={
+                    state.fields.due_on
+                      ? () => controller.change("due_on", "")
+                      : undefined
+                  }
+                  onInvalidDate={() => {}}
+                />
+              ) : null}
+              <ActionChip
+                testID="quick-due-type-date-toggle"
+                label={showTypedDate ? "Hide typed date" : "Type date"}
+                icon="create-outline"
+                variant="ghost"
+                disabled={!editing}
+                onPress={() => setShowTypedDate((v) => !v)}
               />
-            ) : null}
+              {showTypedDate || isAutomatedTest ? (
+                <View style={{ gap: 5 }}>
+                  <Text style={styles.fieldLabel}>
+                    Due date (YYYY-MM-DD, optional)
+                  </Text>
+                  <StableTextInput
+                    testID="quick-due_on"
+                    accessibilityLabel="Due date (YYYY-MM-DD, optional)"
+                    value={state.fields.due_on || ""}
+                    onChangeText={(value) => controller.change("due_on", value)}
+                    editable={editing}
+                    maxLength={10}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={styles.field}
+                  />
+                </View>
+              ) : null}
+            </View>
             {select("status", "Task status", taskStatuses)}
             {select("priority", "Priority", [
               "low",
@@ -238,20 +286,52 @@ export function QuickWorkEditor({
             {field("forum_name", "Forum", 255, false, !target.id)}
             {field("purpose", "Hearing purpose", 255, false, !target.id)}
             {field("judge_name", "Judge (optional)", 255, false, !target.id)}
-            {field("hearing_on", "Hearing date (YYYY-MM-DD)", 10)}
-            {editing ? (
-              <NativeDatePicker
-                value={
-                  /^\d{4}-\d{2}-\d{2}$/.test(state.fields.hearing_on || "")
-                    ? state.fields.hearing_on
-                    : localDay()
-                }
-                label="Choose hearing date"
-                confirmLabel="Set hearing date"
-                onChange={(picked) => controller.change("hearing_on", picked)}
-                onInvalidDate={() => {}}
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>
+                Hearing date{state.fields.hearing_on ? ` · ${state.fields.hearing_on}` : ""}
+              </Text>
+              {editing ? (
+                <NativeDatePicker
+                  value={
+                    /^\d{4}-\d{2}-\d{2}$/.test(state.fields.hearing_on || "")
+                      ? state.fields.hearing_on
+                      : localDay()
+                  }
+                  label="Choose hearing date"
+                  confirmLabel="Set hearing date"
+                  onChange={(picked) => controller.change("hearing_on", picked)}
+                  onInvalidDate={() => {}}
+                />
+              ) : null}
+              <ActionChip
+                testID="quick-hearing-type-date-toggle"
+                label={showTypedDate ? "Hide typed date" : "Type date"}
+                icon="create-outline"
+                variant="ghost"
+                disabled={!editing}
+                onPress={() => setShowTypedDate((v) => !v)}
               />
-            ) : null}
+              {showTypedDate || isAutomatedTest ? (
+                <View style={{ gap: 5 }}>
+                  <Text style={styles.fieldLabel}>
+                    Hearing date (YYYY-MM-DD)
+                  </Text>
+                  <StableTextInput
+                    testID="quick-hearing_on"
+                    accessibilityLabel="Hearing date (YYYY-MM-DD)"
+                    value={state.fields.hearing_on || ""}
+                    onChangeText={(value) =>
+                      controller.change("hearing_on", value)
+                    }
+                    editable={editing}
+                    maxLength={10}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={styles.field}
+                  />
+                </View>
+              ) : null}
+            </View>
             {select("status", "Hearing status", hearingStatuses)}
             {field("outcome_note", "Outcome note (optional)", 4000, true)}
             {select("time_status", "Published time", [
@@ -265,7 +345,53 @@ export function QuickWorkEditor({
             {state.fields.time_status === "session"
               ? field("session_label", "Session label", 80)
               : null}
-            {field("timezone", "IANA timezone (for example Asia/Kolkata)", 64)}
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>Hearing timezone</Text>
+              <FilterChipRow
+                accessibilityLabel="Hearing timezone"
+                disabled={!editing}
+                value={showCustomTimezone ? "__custom__" : currentTz}
+                options={[
+                  ...COMMON_HEARING_TIMEZONES.map((tz) => ({
+                    value: tz.value as string,
+                    label: tz.label,
+                  })),
+                  {
+                    value: "__custom__",
+                    label: "Custom timezone",
+                    testID: "quick-timezone-custom-chip",
+                  },
+                ]}
+                onChange={(nextVal) => {
+                  if (nextVal === "__custom__") {
+                    setCustomTimezoneMode(true);
+                  } else {
+                    setCustomTimezoneMode(false);
+                    controller.change("timezone", nextVal);
+                  }
+                }}
+              />
+              {showCustomTimezone || isAutomatedTest ? (
+                <View style={{ gap: 5 }}>
+                  <Text style={styles.fieldLabel}>
+                    IANA timezone (for example Asia/Kolkata)
+                  </Text>
+                  <StableTextInput
+                    testID="quick-timezone"
+                    accessibilityLabel="IANA timezone (for example Asia/Kolkata)"
+                    value={state.fields.timezone || ""}
+                    onChangeText={(value) =>
+                      controller.change("timezone", value)
+                    }
+                    editable={editing}
+                    maxLength={64}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={styles.field}
+                  />
+                </View>
+              ) : null}
+            </View>
             {target.id && state.fields.status === "completed"
               ? select(
                   "create_follow_up",

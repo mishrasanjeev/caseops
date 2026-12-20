@@ -158,7 +158,15 @@ test("StatutesAnalyticsScreens, VaultsKnowledgeScreens, WorkflowsSpacesScreens, 
   }
   anaTree.unmount();
 
-  const vTree = renderTree(wrap(<VaultsScreen repo={api.legalIntel} capabilities={[...FULL_CAPABILITIES]} />));
+  const vTree = renderTree(
+    wrap(
+      <VaultsScreen
+        repo={api.legalIntel}
+        repository={api.repository}
+        capabilities={[...FULL_CAPABILITIES]}
+      />,
+    ),
+  );
   await vTree.flush(8);
   assert.match(vTree.textContent(), /M&A Diligence Room|Vault/i);
   const openVault = vTree.findPressableByLabel(/M&A Diligence Room/i);
@@ -172,9 +180,17 @@ test("StatutesAnalyticsScreens, VaultsKnowledgeScreens, WorkflowsSpacesScreens, 
   }
   vTree.unmount();
 
-  const kTree = renderTree(wrap(<KnowledgeScreen repo={api.legalIntel} capabilities={[...FULL_CAPABILITIES]} />));
+  const kTree = renderTree(
+    wrap(
+      <KnowledgeScreen
+        repo={api.legalIntel}
+        repository={api.repository}
+        capabilities={[...FULL_CAPABILITIES]}
+      />,
+    ),
+  );
   await kTree.flush(8);
-  for (const tab of ["Clauses", "Precedents", "Market"]) {
+  for (const tab of ["Clauses", "Precedents", "Market", "Word Redline"]) {
     const btn = kTree.findPressableByLabel(new RegExp(tab, "i"));
     if (btn) {
       await kTree.press(btn);
@@ -183,7 +199,15 @@ test("StatutesAnalyticsScreens, VaultsKnowledgeScreens, WorkflowsSpacesScreens, 
   }
   kTree.unmount();
 
-  const wfTree = renderTree(wrap(<AgenticWorkflowsScreen repo={api.workflowsAdmin} capabilities={[...FULL_CAPABILITIES]} />));
+  const wfTree = renderTree(
+    wrap(
+      <AgenticWorkflowsScreen
+        repo={api.workflowsAdmin}
+        repository={api.repository}
+        capabilities={[...FULL_CAPABILITIES]}
+      />,
+    ),
+  );
   await wfTree.flush(8);
   for (const tab of ["Runs", "Catalog", "Audio", "Transcripts"]) {
     const btn = wfTree.findPressableByLabel(new RegExp(tab, "i"));
@@ -194,7 +218,17 @@ test("StatutesAnalyticsScreens, VaultsKnowledgeScreens, WorkflowsSpacesScreens, 
   }
   wfTree.unmount();
 
-  const spTree = renderTree(wrap(<SharedSpacesScreen repo={api.workflowsAdmin} capabilities={[...FULL_CAPABILITIES]} />));
+  const spTree = renderTree(
+    wrap(
+      <SharedSpacesScreen
+        repo={api.workflowsAdmin}
+        repository={api.repository}
+        parity={api.parity}
+        legalIntel={api.legalIntel}
+        capabilities={[...FULL_CAPABILITIES]}
+      />,
+    ),
+  );
   await spTree.flush(8);
   assert.match(spTree.textContent(), /Acme Acquisition Room|Shared/i);
   const gcTab = spTree.findPressableByLabel(/GC Panel/i);
@@ -209,12 +243,21 @@ test("StatutesAnalyticsScreens, VaultsKnowledgeScreens, WorkflowsSpacesScreens, 
   }
   spTree.unmount();
 
-  const briefTree = renderTree(wrap(<BriefAnalyzerScreen repo={api.workflowsAdmin} onOpenAuthority={() => {}} />));
+  const briefTree = renderTree(
+    wrap(
+      <BriefAnalyzerScreen
+        repo={api.workflowsAdmin}
+        repository={api.repository}
+        parity={api.parity}
+        onOpenAuthority={() => {}}
+      />,
+    ),
+  );
   await briefTree.flush(5);
   const briefInputs = briefTree.findAllByType("TextInput");
   if (briefInputs.length >= 2) {
     await briefTree.changeText(briefInputs[0], "Opposing Brief");
-    await briefTree.changeText(briefInputs[1], "Relies on (2014) 9 SCC 129 and IPC s. 420.");
+    await briefTree.changeText(briefInputs[briefInputs.length - 1], "Relies on (2014) 9 SCC 129 and IPC s. 420.");
   }
   const analyzeBtn = briefTree.findPressableByLabel(/Analyze|Audit/i);
   if (analyzeBtn) {

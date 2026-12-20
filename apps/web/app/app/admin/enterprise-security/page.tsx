@@ -17,6 +17,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -62,6 +63,7 @@ import {
   type SamlAssertionValidateResponse,
   type ScimTokenIssueResponse,
 } from "@/lib/api/enterprise-spaces";
+import { listMatterEthicalWalls } from "@/lib/api/matter-ethical-walls";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 
 type ConsoleTab =
@@ -75,6 +77,12 @@ export default function EnterpriseSecurityConsolePage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ConsoleTab>("sso-scim");
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
+
+  const reportMutationError = (err: unknown, fallback: string) => {
+    const message = apiErrorMessage(err, fallback);
+    setAlertMessage(message);
+    toast.error(message);
+  };
 
   // Tab 1: SSO & SCIM state
   const [ssoProtocol, setSsoProtocol] = useState<"disabled" | "saml2" | "oidc">(
@@ -102,6 +110,7 @@ export default function EnterpriseSecurityConsolePage() {
 
   // Tab 2: Owner-Proof Walls & Cursor Access Reviews
   const [wallIdInput, setWallIdInput] = useState("");
+  const [wallSearch, setWallSearch] = useState("");
   const [reviewCursor, setReviewCursor] = useState<string | null>(null);
 
   // Tab 3: CMEK, DLP & SIEM
@@ -164,6 +173,16 @@ export default function EnterpriseSecurityConsolePage() {
     queryKey: ["enterprise-security", "owner-proof-walls"],
     queryFn: () => listOwnerProofWallPolicies(),
   });
+
+  const trimmedWallSearch = wallSearch.trim();
+  const ethicalWallsDirectoryQuery = useQuery({
+    queryKey: ["enterprise-security", "ethical-walls-directory", trimmedWallSearch],
+    queryFn: ({ signal }) =>
+      listMatterEthicalWalls(signal, { q: trimmedWallSearch || undefined }),
+    enabled: activeTab === "walls-reviews",
+    placeholderData: (previousData) => previousData,
+  });
+  const directoryWalls = ethicalWallsDirectoryQuery.data?.walls ?? [];
 
   const cursorReviewsQuery = useQuery({
     queryKey: ["enterprise-security", "cursor-reviews", reviewCursor],
@@ -240,8 +259,7 @@ export default function EnterpriseSecurityConsolePage() {
         queryKey: ["enterprise-security", "iam-policy"],
       });
     },
-    onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "Failed to update IAM policy.")),
+    onError: (err) => reportMutationError(err, "Failed to update IAM policy."),
   });
 
   const loadMetadataMutation = useMutation({
@@ -251,7 +269,7 @@ export default function EnterpriseSecurityConsolePage() {
       setMetadataXmlPreview(xml);
     },
     onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "Could not load SAML metadata.")),
+      reportMutationError(err, "Could not load SAML metadata."),
   });
 
   const validateSamlMutation = useMutation({
@@ -262,9 +280,7 @@ export default function EnterpriseSecurityConsolePage() {
       setSamlValidationResult(res);
     },
     onError: (err) =>
-      setAlertMessage(
-        apiErrorMessage(err, "SAML assertion validation failed."),
-      ),
+      reportMutationError(err, "SAML assertion validation failed."),
   });
 
   const issueTokenMutation = useMutation({
@@ -276,8 +292,7 @@ export default function EnterpriseSecurityConsolePage() {
         queryKey: ["enterprise-security", "iam-policy"],
       });
     },
-    onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "Failed to issue SCIM token.")),
+    onError: (err) => reportMutationError(err, "Failed to issue SCIM token."),
   });
 
   const provisionScimMutation = useMutation({
@@ -297,7 +312,7 @@ export default function EnterpriseSecurityConsolePage() {
       });
     },
     onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "SCIM user provisioning failed.")),
+      reportMutationError(err, "SCIM user provisioning failed."),
   });
 
   const offboardScimMutation = useMutation({
@@ -309,8 +324,7 @@ export default function EnterpriseSecurityConsolePage() {
         queryKey: ["enterprise-security", "scim-users"],
       });
     },
-    onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "SCIM deactivation failed.")),
+    onError: (err) => reportMutationError(err, "SCIM deactivation failed."),
   });
 
   const initiateWallMutation = useMutation({
@@ -323,8 +337,9 @@ export default function EnterpriseSecurityConsolePage() {
       });
     },
     onError: (err) =>
-      setAlertMessage(
-        apiErrorMessage(err, "Could not initiate Owner-Proof wall policy."),
+      reportMutationError(
+        err,
+        "Could not initiate Owner-Proof wall policy.",
       ),
   });
 
@@ -338,9 +353,7 @@ export default function EnterpriseSecurityConsolePage() {
       });
     },
     onError: (err) =>
-      setAlertMessage(
-        apiErrorMessage(err, "Dual-custodian co-sign rejected."),
-      ),
+      reportMutationError(err, "Dual-custodian co-sign rejected."),
   });
 
   const verifyCmekMutation = useMutation({
@@ -353,8 +366,7 @@ export default function EnterpriseSecurityConsolePage() {
       setAlertMessage(null);
       setCmekAttestation(res);
     },
-    onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "CMEK envelope test failed.")),
+    onError: (err) => reportMutationError(err, "CMEK envelope test failed."),
   });
 
   const scanDlpMutation = useMutation({
@@ -367,8 +379,7 @@ export default function EnterpriseSecurityConsolePage() {
       setAlertMessage(null);
       setDlpScanResult(res);
     },
-    onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "DLP prompt scan failed.")),
+    onError: (err) => reportMutationError(err, "DLP prompt scan failed."),
   });
 
   const createDpdpMutation = useMutation({
@@ -386,8 +397,7 @@ export default function EnterpriseSecurityConsolePage() {
         queryKey: ["enterprise-security", "dpdp-jobs"],
       });
     },
-    onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "Could not create DPDP job.")),
+    onError: (err) => reportMutationError(err, "Could not create DPDP job."),
   });
 
   const executeDpdpMutation = useMutation({
@@ -398,8 +408,7 @@ export default function EnterpriseSecurityConsolePage() {
         queryKey: ["enterprise-security", "dpdp-jobs"],
       });
     },
-    onError: (err) =>
-      setAlertMessage(apiErrorMessage(err, "DPDP job execution failed.")),
+    onError: (err) => reportMutationError(err, "DPDP job execution failed."),
   });
 
   const runLegalBenchMutation = useMutation({
@@ -410,9 +419,7 @@ export default function EnterpriseSecurityConsolePage() {
       setLegalBenchReport(report);
     },
     onError: (err) =>
-      setAlertMessage(
-        apiErrorMessage(err, "LegalBench evaluation run failed."),
-      ),
+      reportMutationError(err, "LegalBench evaluation run failed."),
   });
 
   const handleSaveIam = (e: FormEvent) => {
@@ -820,20 +827,65 @@ export default function EnterpriseSecurityConsolePage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <form className="flex gap-2" onSubmit={handleInitiateWall}>
-                  <Input
-                    data-testid="owner-proof-wall-id-input"
-                    placeholder="Enter Ethical Wall ID to initiate Owner-Proof lock"
-                    value={wallIdInput}
-                    onChange={(e) => setWallIdInput(e.target.value)}
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    data-testid="initiate-owner-proof-btn"
-                  >
-                    Initiate (Custodian 1)
-                  </Button>
+                <form className="space-y-3" onSubmit={handleInitiateWall}>
+                  <div className="space-y-1">
+                    <Label htmlFor="owner-proof-wall-search">
+                      Find ethical wall (optional)
+                    </Label>
+                    <Input
+                      id="owner-proof-wall-search"
+                      data-testid="owner-proof-wall-search"
+                      type="search"
+                      placeholder="Filter by Matter code, member, or reason…"
+                      value={wallSearch}
+                      onChange={(e) => setWallSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <Label htmlFor="owner-proof-wall-id-input">
+                        Ethical wall
+                      </Label>
+                      <select
+                        id="owner-proof-wall-id-input"
+                        data-testid="owner-proof-wall-id-input"
+                        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:opacity-60"
+                        value={wallIdInput}
+                        disabled={
+                          (ethicalWallsDirectoryQuery.isPending ||
+                            ethicalWallsDirectoryQuery.isError ||
+                            directoryWalls.length === 0) &&
+                          !wallIdInput
+                        }
+                        onChange={(e) => setWallIdInput(e.target.value)}
+                      >
+                        <option value="">
+                          {ethicalWallsDirectoryQuery.isPending
+                            ? "Loading ethical walls…"
+                            : directoryWalls.length === 0
+                              ? "No ethical walls found"
+                              : "Select an ethical wall to initiate Owner-Proof lock…"}
+                        </option>
+                        {wallIdInput &&
+                        !directoryWalls.some((w) => w.id === wallIdInput) ? (
+                          <option value={wallIdInput}>{wallIdInput}</option>
+                        ) : null}
+                        {directoryWalls.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {`${w.matter_code} · ${w.excluded_full_name} (${w.excluded_role}) — ${w.reason ?? "Ethical screen"}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={!wallIdInput.trim() || initiateWallMutation.isPending}
+                      data-testid="initiate-owner-proof-btn"
+                    >
+                      Initiate (Custodian 1)
+                    </Button>
+                  </div>
                 </form>
 
                 <div className="space-y-2">

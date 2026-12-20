@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronDown,
   ClipboardList,
   Loader2,
   MessageSquareText,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 
 import { CounselRecommendationsCard } from "@/components/app/CounselRecommendationsCard";
@@ -51,6 +52,7 @@ import {
 import { CLIENT_KYC_LINK_REQUIRED_MESSAGE } from "@/lib/api/matters-ext";
 import type { Matter } from "@/lib/api/schemas";
 import { useCapability } from "@/lib/capabilities";
+import { cn } from "@/lib/cn";
 import {
   formatLegalDate,
   formatLegalDateTime,
@@ -78,7 +80,7 @@ import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import {
   codeLabel,
   DISPOSED_MATTER_LABEL,
-  FORUM_LEVEL_LABELS,
+  forumLevelLabel,
 } from "@/lib/display-labels";
 
 const COURT_ORDER_SOURCE_LABELS: Record<string, string> = {
@@ -150,8 +152,6 @@ type MatterEditDraft = {
   cnrNumber: string;
   status: "intake" | "active" | "on_hold" | "disposed";
   practiceArea: string;
-  forumLevel: string;
-  courtName: string;
   courtForumNumber: string;
   judgeName: string;
   nextHearingOn: string;
@@ -173,16 +173,35 @@ const STATUS_OPTIONS: Array<{
   { value: "on_hold", label: "On hold" },
 ];
 
-const FORUM_LEVEL_OPTIONS = (
-  [
-    "lower_court",
-    "high_court",
-    "supreme_court",
-    "tribunal",
-    "arbitration",
-    "advisory",
-  ] as const
-).map((value) => ({ value, label: FORUM_LEVEL_LABELS[value] }));
+const MATTER_EDIT_DETAIL_ERROR_KEYS: Array<keyof MatterEditDraft> = [
+  "opposingParty",
+  "temporaryECaseNumber",
+  "caseNumber",
+  "cnrNumber",
+  "courtForumNumber",
+  "judgeName",
+  "nextHearingOn",
+  "claimAmount",
+  "claimNotes",
+  "description",
+];
+
+function hasPopulatedMatterDetails(matter: Matter): boolean {
+  return Boolean(
+    matter.tags?.length ||
+      matter.description ||
+      matter.temporary_e_case_number ||
+      matter.case_number ||
+      matter.cnr_number ||
+      matter.next_hearing_on ||
+      matter.claim_amount_minor != null ||
+      matter.claim_amount_notes ||
+      matter.opposing_party ||
+      matter.court_forum_number ||
+      matter.judge_name ||
+      matter.responsible_lawyer_membership_id,
+  );
+}
 
 function blankToNull(value: string): string | null {
   const trimmed = value.trim();
@@ -202,8 +221,6 @@ function draftFromMatter(matter: Matter): MatterEditDraft {
     cnrNumber: matter.cnr_number ?? "",
     status: matter.status as MatterEditDraft["status"],
     practiceArea: matter.practice_area ?? "",
-    forumLevel: matter.forum_level ?? "",
-    courtName: matter.court_name ?? "",
     courtForumNumber: matter.court_forum_number ?? "",
     judgeName: matter.judge_name ?? "",
     nextHearingOn: matter.next_hearing_on ?? "",
@@ -236,13 +253,11 @@ function buildMatterUpdateInput(
   const title = draft.title.trim();
   const matterCode = normalizeMatterCodeInput(draft.matterCode);
   const practiceArea = draft.practiceArea.trim();
-  const forumLevel = draft.forumLevel.trim();
   const clientName = blankToNull(draft.clientName);
   const opposingParty = blankToNull(draft.opposingParty);
   const caseNumber = blankToNull(draft.caseNumber);
   const temporaryECaseNumber = blankToNull(draft.temporaryECaseNumber);
   const cnrNumber = blankToNull(draft.cnrNumber);
-  const courtName = blankToNull(draft.courtName);
   const courtForumNumber = blankToNull(draft.courtForumNumber);
   const judgeName = blankToNull(draft.judgeName);
   const nextHearingOn = draft.nextHearingOn || null;
@@ -264,8 +279,6 @@ function buildMatterUpdateInput(
   if (practiceArea !== (matter.practice_area ?? "")) {
     input.practice_area = practiceArea;
   }
-  if (forumLevel !== (matter.forum_level ?? "")) input.forum_level = forumLevel;
-  if (courtName !== (matter.court_name ?? null)) input.court_name = courtName;
   if (courtForumNumber !== (matter.court_forum_number ?? null)) {
     input.court_forum_number = courtForumNumber;
   }
@@ -387,13 +400,6 @@ function validateMatterEditDraft(
   if (draft.cnrNumber.trim() !== (base.cnr_number ?? "").trim()) {
     const err = cnrError(draft.cnrNumber);
     if (err) errors.cnrNumber = err;
-  }
-  if (draft.courtName.trim() !== (base.court_name ?? "").trim()) {
-    const err = meaningfulTextError(draft.courtName, "Court / forum name", {
-      minLength: 2,
-      maxLength: 255,
-    });
-    if (err) errors.courtName = err;
   }
   if (draft.courtForumNumber.trim() !== (base.court_forum_number ?? "").trim()) {
     const err = courtForumNumberError(draft.courtForumNumber);
@@ -571,7 +577,9 @@ export default function MatterOverviewPage() {
   const matterClients = useMatterClients(params.id, Boolean(data));
   const primaryClient =
     matterClients.data?.clients.find((client) => client.is_primary) ?? null;
+  const editDetailsId = useId();
   const [isEditingMatter, setIsEditingMatter] = useState(false);
+  const [editDetailsOpen, setEditDetailsOpen] = useState(false);
   // Offer only members the save accepts (walls, restriction, team, linked IP).
   const responsibleCandidates = useQuery({
     queryKey: ["matters", params.id, "responsible-lawyer-candidates"],
@@ -630,6 +638,7 @@ export default function MatterOverviewPage() {
         matterEditBase?.status !== "on_hold" &&
         matterDraft?.status !== "on_hold";
       setIsEditingMatter(false);
+      setEditDetailsOpen(false);
       setMatterDraft(null);
       setMatterEditBase(null);
       setMatterEditConcurrencyError(null);
@@ -652,6 +661,7 @@ export default function MatterOverviewPage() {
         // Saved details moved the concurrency token; close the editor on the
         // fresh record instead of inviting a stale retry.
         setIsEditingMatter(false);
+        setEditDetailsOpen(false);
         setMatterDraft(null);
         setMatterEditBase(null);
         setMatterEditConcurrencyError(null);
@@ -679,6 +689,7 @@ export default function MatterOverviewPage() {
     if (matterStatus !== "disposed") return;
     if (matterEditConcurrencyError) return;
     setIsEditingMatter(false);
+    setEditDetailsOpen(false);
     setMatterDraft(null);
     setMatterEditBase(null);
   }, [matterStatus, matterEditConcurrencyError]);
@@ -714,6 +725,9 @@ export default function MatterOverviewPage() {
       ? validateMatterEditDraft(matterDraft, matterEditBase)
       : {};
   const hasMatterEditErrors = Object.keys(matterEditErrors).length > 0;
+  const hasMatterEditDetailErrors = MATTER_EDIT_DETAIL_ERROR_KEYS.some((key) =>
+    Boolean(matterEditErrors[key]),
+  );
 
   function beginMatterEdit(matter: Matter) {
     // Freeze both the comparison record and OCC token for the lifetime of the
@@ -721,6 +735,7 @@ export default function MatterOverviewPage() {
     // while retaining the user's older draft.
     setMatterEditBase({ ...matter });
     setMatterDraft(draftFromMatter(matter));
+    setEditDetailsOpen(hasPopulatedMatterDetails(matter));
     setIsEditingMatter(true);
     setMatterEditConcurrencyError(null);
   }
@@ -1119,6 +1134,7 @@ export default function MatterOverviewPage() {
                 onClick={() => {
                   if (isEditingMatter) {
                     setIsEditingMatter(false);
+                    setEditDetailsOpen(false);
                     setMatterDraft(null);
                     setMatterEditBase(null);
                     setMatterEditConcurrencyError(null);
@@ -1145,7 +1161,12 @@ export default function MatterOverviewPage() {
               noValidate
               onSubmit={(event) => {
                 event.preventDefault();
-                if (hasMatterEditErrors) return;
+                if (hasMatterEditErrors) {
+                  if (hasMatterEditDetailErrors) {
+                    setEditDetailsOpen(true);
+                  }
+                  return;
+                }
                 const input = buildMatterUpdateInput(
                   params.id,
                   matterEditBase,
@@ -1153,6 +1174,7 @@ export default function MatterOverviewPage() {
                 );
                 if (!hasMatterChanges(input) && !matterDraft.linkClientId) {
                   setIsEditingMatter(false);
+                  setEditDetailsOpen(false);
                   setMatterDraft(null);
                   setMatterEditBase(null);
                   toast.success("No matter changes to save.");
@@ -1263,24 +1285,6 @@ export default function MatterOverviewPage() {
                   </p>
                 ) : null}
               </div>
-              <div>
-                <Label htmlFor="matter-edit-forum-level">Forum level</Label>
-                <select
-                  id="matter-edit-forum-level"
-                  className="mt-1.5 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
-                  value={matterDraft.forumLevel}
-                  onChange={(event) =>
-                    updateMatterDraft({ forumLevel: event.target.value })
-                  }
-                  data-testid="matter-edit-forum-level"
-                >
-                  {FORUM_LEVEL_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
               {primaryClient ? (
                 <div>
                   <div className="text-sm font-medium text-[var(--color-ink)]">
@@ -1353,291 +1357,343 @@ export default function MatterOverviewPage() {
                   ) : null}
                 </div>
               )}
-              <div>
-                <Label htmlFor="matter-edit-opposing">Opposing party</Label>
-                <Input
-                  id="matter-edit-opposing"
-                  className="mt-1.5"
-                  value={matterDraft.opposingParty}
-                  aria-invalid={Boolean(matterEditErrors.opposingParty) || undefined}
-                  aria-describedby={matterEditErrors.opposingParty ? "matter-edit-opposing-error" : undefined}
-                  onChange={(event) =>
-                    updateMatterDraft({ opposingParty: event.target.value })
-                  }
-                  data-testid="matter-edit-opposing"
-                />
-                {matterEditErrors.opposingParty ? (
-                  <p id="matter-edit-opposing-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
-                    {matterEditErrors.opposingParty}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label htmlFor="matter-edit-temporary-e-case-number">
-                  Temporary E-Case number
-                </Label>
-                <Input
-                  id="matter-edit-temporary-e-case-number"
-                  className="mt-1.5"
-                  value={matterDraft.temporaryECaseNumber}
-                  maxLength={120}
-                  aria-invalid={Boolean(matterEditErrors.temporaryECaseNumber) || undefined}
-                  aria-describedby={matterEditErrors.temporaryECaseNumber ? "matter-edit-temp-case-error" : undefined}
-                  onChange={(event) =>
-                    updateMatterDraft({
-                      temporaryECaseNumber: event.target.value,
-                    })
-                  }
-                  data-testid="matter-edit-temporary-e-case-number"
-                />
-                {matterEditErrors.temporaryECaseNumber ? (
-                  <p id="matter-edit-temp-case-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
-                    {matterEditErrors.temporaryECaseNumber}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label htmlFor="matter-edit-case-number">Case number</Label>
-                <Input
-                  id="matter-edit-case-number"
-                  className="mt-1.5"
-                  value={matterDraft.caseNumber}
-                  aria-invalid={Boolean(matterEditErrors.caseNumber) || undefined}
-                  aria-describedby={matterEditErrors.caseNumber ? "matter-edit-case-number-error" : undefined}
-                  onChange={(event) =>
-                    updateMatterDraft({ caseNumber: event.target.value })
-                  }
-                  data-testid="matter-edit-case-number"
-                />
-                {matterEditErrors.caseNumber ? (
-                  <p id="matter-edit-case-number-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
-                    {matterEditErrors.caseNumber}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label htmlFor="matter-edit-cnr-number">CNR number</Label>
-                <Input
-                  id="matter-edit-cnr-number"
-                  className="mt-1.5"
-                  value={matterDraft.cnrNumber}
-                  aria-invalid={Boolean(matterEditErrors.cnrNumber) || undefined}
-                  aria-describedby={matterEditErrors.cnrNumber ? "matter-edit-cnr-error" : undefined}
-                  onChange={(event) =>
-                    updateMatterDraft({ cnrNumber: event.target.value })
-                  }
-                  data-testid="matter-edit-cnr-number"
-                />
-                {matterEditErrors.cnrNumber ? (
-                  <p id="matter-edit-cnr-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
-                    {matterEditErrors.cnrNumber}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label htmlFor="matter-edit-court">Court / forum name</Label>
-                <Input
-                  id="matter-edit-court"
-                  className="mt-1.5"
-                  value={matterDraft.courtName}
-                  aria-invalid={Boolean(matterEditErrors.courtName) || undefined}
-                  aria-describedby={matterEditErrors.courtName ? "matter-edit-court-error" : undefined}
-                  onChange={(event) =>
-                    updateMatterDraft({ courtName: event.target.value })
-                  }
-                  data-testid="matter-edit-court"
-                />
-                {matterEditErrors.courtName ? (
-                  <p id="matter-edit-court-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
-                    {matterEditErrors.courtName}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label htmlFor="matter-edit-court-forum-number">
-                  Court / forum number
-                </Label>
-                <Input
-                  id="matter-edit-court-forum-number"
-                  className="mt-1.5"
-                  value={matterDraft.courtForumNumber}
-                  maxLength={120}
-                  aria-invalid={Boolean(matterEditErrors.courtForumNumber) || undefined}
-                  aria-describedby={
-                    matterEditErrors.courtForumNumber
-                      ? "matter-edit-court-forum-number-error"
-                      : undefined
-                  }
-                  onChange={(event) =>
-                    updateMatterDraft({ courtForumNumber: event.target.value })
-                  }
-                  data-testid="matter-edit-court-forum-number"
-                />
-                {matterEditErrors.courtForumNumber ? (
-                  <p
-                    id="matter-edit-court-forum-number-error"
-                    role="alert"
-                    className="mt-1 text-xs text-[var(--color-danger-500)]"
-                  >
-                    {matterEditErrors.courtForumNumber}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label htmlFor="matter-edit-judge">Judge / bench</Label>
-                <Input
-                  id="matter-edit-judge"
-                  className="mt-1.5"
-                  value={matterDraft.judgeName}
-                  aria-invalid={Boolean(matterEditErrors.judgeName) || undefined}
-                  aria-describedby={matterEditErrors.judgeName ? "matter-edit-judge-error" : undefined}
-                  onChange={(event) =>
-                    updateMatterDraft({ judgeName: event.target.value })
-                  }
-                  data-testid="matter-edit-judge"
-                />
-                {matterEditErrors.judgeName ? (
-                  <p id="matter-edit-judge-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
-                    {matterEditErrors.judgeName}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label htmlFor="matter-edit-next-hearing">Next hearing</Label>
-                <Input
-                  id="matter-edit-next-hearing"
-                  className="mt-1.5"
-                  type="date"
-                  value={matterDraft.nextHearingOn}
-                  aria-invalid={Boolean(matterEditErrors.nextHearingOn) || undefined}
-                  aria-describedby={matterEditErrors.nextHearingOn ? "matter-edit-hearing-error" : undefined}
-                  onChange={(event) =>
-                    updateMatterDraft({ nextHearingOn: event.target.value })
-                  }
-                  data-testid="matter-edit-next-hearing"
-                />
-                {matterEditErrors.nextHearingOn ? (
-                  <p id="matter-edit-hearing-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
-                    {matterEditErrors.nextHearingOn}
-                  </p>
-                ) : null}
-              </div>
-              <div>
-                <Label htmlFor="matter-edit-claim-amount">Claim amount</Label>
-                <Input
-                  id="matter-edit-claim-amount"
-                  className="mt-1.5"
-                  inputMode="decimal"
-                  placeholder="e.g. 2,50,000"
-                  value={matterDraft.claimAmount}
-                  aria-invalid={claimDraftError(matterDraft) ? true : undefined}
-                  aria-describedby="matter-edit-claim-help"
-                  onChange={(event) =>
-                    updateMatterDraft({ claimAmount: event.target.value })
-                  }
-                  data-testid="matter-edit-claim-amount"
-                />
-                <p
-                  id="matter-edit-claim-help"
-                  className={
-                    claimDraftError(matterDraft)
-                      ? "mt-1 text-xs text-[var(--color-danger-500)]"
-                      : "mt-1 text-xs text-[var(--color-mute)]"
-                  }
-                  role={claimDraftError(matterDraft) ? "alert" : undefined}
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2.5 md:col-span-2"
+                data-testid="matter-edit-forum-summary"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[var(--color-mute)]">
+                    Forum &amp; court
+                  </div>
+                  <div className="mt-0.5 break-words text-sm font-medium text-[var(--color-ink)]">
+                    {data.matter.court_name || "No court selected"}
+                    {" · "}
+                    <span className="font-normal text-[var(--color-ink-2)]">
+                      {forumLevelLabel(data.matter.forum_level, "Uncategorized")}
+                    </span>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const forumSection = document.getElementById("matter-forum-card");
+                    forumSection?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+                    const focusTarget =
+                      (forumSection?.querySelector(
+                        '[data-testid="matter-forum-edit"], select, input, button',
+                      ) as HTMLElement | null) ?? forumSection;
+                    focusTarget?.focus({ preventScroll: true });
+                  }}
+                  data-testid="matter-edit-forum-jump"
                 >
-                  {claimDraftError(matterDraft) ??
-                    "Amount in dispute. Leave blank if there is no claim."}
+                  Edit in Forum &amp; Court section
+                </Button>
+              </div>
+              <div className="border-t border-[var(--color-line-2)] pt-2 md:col-span-2">
+                <button
+                  type="button"
+                  aria-expanded={editDetailsOpen}
+                  aria-controls={editDetailsId}
+                  onClick={() => setEditDetailsOpen((open) => !open)}
+                  data-testid="matter-edit-more-details"
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold text-[var(--color-ink-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] max-md:min-h-11"
+                >
+                  <ChevronDown
+                    aria-hidden
+                    className={cn(
+                      "h-4 w-4 transition-transform",
+                      editDetailsOpen ? "" : "-rotate-90",
+                    )}
+                  />
+                  More details
+                </button>
+                <p className="text-xs text-[var(--color-mute)]">
+                  Opposing party, case &amp; CNR numbers, bench, next hearing, claim, responsible lawyer, summary and tags.
                 </p>
+                {!editDetailsOpen && hasMatterEditDetailErrors ? (
+                  <p role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                    Expand More details to review validation errors before saving.
+                  </p>
+                ) : null}
               </div>
-              <div>
-                <Label htmlFor="matter-edit-claim-currency">Claim currency</Label>
-                <select
-                  id="matter-edit-claim-currency"
-                  className="mt-1.5 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
-                  value={matterDraft.claimCurrency}
-                  onChange={(event) =>
-                    updateMatterDraft({ claimCurrency: event.target.value })
-                  }
-                  data-testid="matter-edit-claim-currency"
-                >
-                  {claimCurrencyOptions(matterEditBase.claim_currency).map((code) => (
-                    <option key={code} value={code}>
-                      {code}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="md:col-span-2">
-                <Label htmlFor="matter-edit-responsible-lawyer">Responsible lawyer</Label>
-                <PersonPicker
-                  id="matter-edit-responsible-lawyer"
-                  className="mt-1.5"
-                  value={matterDraft.responsibleLawyerId}
-                  onlyMembershipIds={responsibleCandidates.data?.membership_ids ?? []}
-                  disabled={!responsibleCandidates.isSuccess}
-                  emptyText={
-                    responsibleCandidates.isError
-                      ? "Could not check who can be responsible for this matter."
-                      : responsibleCandidates.isSuccess
-                        ? "No colleague with access to this matter can be named."
-                        : "Checking who can be responsible for this matter…"
-                  }
-                  placeholder="No responsible lawyer"
-                  onChange={(membershipId) =>
-                    updateMatterDraft({ responsibleLawyerId: membershipId })
-                  }
-                />
-              </div>
-              <div className="md:col-span-2">
-                <Label htmlFor="matter-edit-claim-notes">Claim notes</Label>
-                <Input
-                  id="matter-edit-claim-notes"
-                  className="mt-1.5"
-                  value={matterDraft.claimNotes}
-                  maxLength={2000}
-                  placeholder="Basis of the amount, e.g. principal plus interest to filing"
-                  aria-invalid={Boolean(matterEditErrors.claimNotes) || undefined}
-                  aria-describedby={
-                    matterEditErrors.claimNotes ? "matter-edit-claim-notes-error" : undefined
-                  }
-                  onChange={(event) =>
-                    updateMatterDraft({ claimNotes: event.target.value })
-                  }
-                  data-testid="matter-edit-claim-notes"
-                />
-                {matterEditErrors.claimNotes ? (
+              <div
+                id={editDetailsId}
+                hidden={!editDetailsOpen}
+                data-testid="matter-edit-details"
+                className={cn(
+                  "grid gap-3 md:col-span-2 md:grid-cols-2",
+                  !editDetailsOpen && "hidden",
+                )}
+              >
+                <div>
+                  <Label htmlFor="matter-edit-opposing">Opposing party</Label>
+                  <Input
+                    id="matter-edit-opposing"
+                    className="mt-1.5"
+                    value={matterDraft.opposingParty}
+                    aria-invalid={Boolean(matterEditErrors.opposingParty) || undefined}
+                    aria-describedby={matterEditErrors.opposingParty ? "matter-edit-opposing-error" : undefined}
+                    onChange={(event) =>
+                      updateMatterDraft({ opposingParty: event.target.value })
+                    }
+                    data-testid="matter-edit-opposing"
+                  />
+                  {matterEditErrors.opposingParty ? (
+                    <p id="matter-edit-opposing-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.opposingParty}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-temporary-e-case-number">
+                    Temporary E-Case number
+                  </Label>
+                  <Input
+                    id="matter-edit-temporary-e-case-number"
+                    className="mt-1.5"
+                    value={matterDraft.temporaryECaseNumber}
+                    maxLength={120}
+                    aria-invalid={Boolean(matterEditErrors.temporaryECaseNumber) || undefined}
+                    aria-describedby={matterEditErrors.temporaryECaseNumber ? "matter-edit-temp-case-error" : undefined}
+                    onChange={(event) =>
+                      updateMatterDraft({
+                        temporaryECaseNumber: event.target.value,
+                      })
+                    }
+                    data-testid="matter-edit-temporary-e-case-number"
+                  />
+                  {matterEditErrors.temporaryECaseNumber ? (
+                    <p id="matter-edit-temp-case-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.temporaryECaseNumber}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-case-number">Case number</Label>
+                  <Input
+                    id="matter-edit-case-number"
+                    className="mt-1.5"
+                    value={matterDraft.caseNumber}
+                    aria-invalid={Boolean(matterEditErrors.caseNumber) || undefined}
+                    aria-describedby={matterEditErrors.caseNumber ? "matter-edit-case-number-error" : undefined}
+                    onChange={(event) =>
+                      updateMatterDraft({ caseNumber: event.target.value })
+                    }
+                    data-testid="matter-edit-case-number"
+                  />
+                  {matterEditErrors.caseNumber ? (
+                    <p id="matter-edit-case-number-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.caseNumber}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-cnr-number">CNR number</Label>
+                  <Input
+                    id="matter-edit-cnr-number"
+                    className="mt-1.5"
+                    value={matterDraft.cnrNumber}
+                    aria-invalid={Boolean(matterEditErrors.cnrNumber) || undefined}
+                    aria-describedby={matterEditErrors.cnrNumber ? "matter-edit-cnr-error" : undefined}
+                    onChange={(event) =>
+                      updateMatterDraft({ cnrNumber: event.target.value })
+                    }
+                    data-testid="matter-edit-cnr-number"
+                  />
+                  {matterEditErrors.cnrNumber ? (
+                    <p id="matter-edit-cnr-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.cnrNumber}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-court-forum-number">
+                    Court / forum number
+                  </Label>
+                  <Input
+                    id="matter-edit-court-forum-number"
+                    className="mt-1.5"
+                    value={matterDraft.courtForumNumber}
+                    maxLength={120}
+                    aria-invalid={Boolean(matterEditErrors.courtForumNumber) || undefined}
+                    aria-describedby={
+                      matterEditErrors.courtForumNumber
+                        ? "matter-edit-court-forum-number-error"
+                        : undefined
+                    }
+                    onChange={(event) =>
+                      updateMatterDraft({ courtForumNumber: event.target.value })
+                    }
+                    data-testid="matter-edit-court-forum-number"
+                  />
+                  {matterEditErrors.courtForumNumber ? (
+                    <p
+                      id="matter-edit-court-forum-number-error"
+                      role="alert"
+                      className="mt-1 text-xs text-[var(--color-danger-500)]"
+                    >
+                      {matterEditErrors.courtForumNumber}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-judge">Judge / bench</Label>
+                  <Input
+                    id="matter-edit-judge"
+                    className="mt-1.5"
+                    value={matterDraft.judgeName}
+                    aria-invalid={Boolean(matterEditErrors.judgeName) || undefined}
+                    aria-describedby={matterEditErrors.judgeName ? "matter-edit-judge-error" : undefined}
+                    onChange={(event) =>
+                      updateMatterDraft({ judgeName: event.target.value })
+                    }
+                    data-testid="matter-edit-judge"
+                  />
+                  {matterEditErrors.judgeName ? (
+                    <p id="matter-edit-judge-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.judgeName}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-next-hearing">Next hearing</Label>
+                  <Input
+                    id="matter-edit-next-hearing"
+                    className="mt-1.5"
+                    type="date"
+                    value={matterDraft.nextHearingOn}
+                    aria-invalid={Boolean(matterEditErrors.nextHearingOn) || undefined}
+                    aria-describedby={matterEditErrors.nextHearingOn ? "matter-edit-hearing-error" : undefined}
+                    onChange={(event) =>
+                      updateMatterDraft({ nextHearingOn: event.target.value })
+                    }
+                    data-testid="matter-edit-next-hearing"
+                  />
+                  {matterEditErrors.nextHearingOn ? (
+                    <p id="matter-edit-hearing-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.nextHearingOn}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-claim-amount">Claim amount</Label>
+                  <Input
+                    id="matter-edit-claim-amount"
+                    className="mt-1.5"
+                    inputMode="decimal"
+                    placeholder="e.g. 2,50,000"
+                    value={matterDraft.claimAmount}
+                    aria-invalid={claimDraftError(matterDraft) ? true : undefined}
+                    aria-describedby="matter-edit-claim-help"
+                    onChange={(event) =>
+                      updateMatterDraft({ claimAmount: event.target.value })
+                    }
+                    data-testid="matter-edit-claim-amount"
+                  />
                   <p
-                    id="matter-edit-claim-notes-error"
-                    role="alert"
-                    className="mt-1 text-xs text-[var(--color-danger-500)]"
+                    id="matter-edit-claim-help"
+                    className={
+                      claimDraftError(matterDraft)
+                        ? "mt-1 text-xs text-[var(--color-danger-500)]"
+                        : "mt-1 text-xs text-[var(--color-mute)]"
+                    }
+                    role={claimDraftError(matterDraft) ? "alert" : undefined}
                   >
-                    {matterEditErrors.claimNotes}
+                    {claimDraftError(matterDraft) ??
+                      "Amount in dispute. Leave blank if there is no claim."}
                   </p>
-                ) : null}
-              </div>
-              <div className="md:col-span-2">
-                <Label htmlFor="matter-edit-description">Summary</Label>
-                <Textarea
-                  id="matter-edit-description"
-                  className="mt-1.5 min-h-28"
-                  value={matterDraft.description}
-                  aria-invalid={Boolean(matterEditErrors.description) || undefined}
-                  aria-describedby={matterEditErrors.description ? "matter-edit-description-error" : undefined}
-                  onChange={(event) =>
-                    updateMatterDraft({ description: event.target.value })
-                  }
-                  data-testid="matter-edit-description"
-                />
-                {matterEditErrors.description ? (
-                  <p id="matter-edit-description-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
-                    {matterEditErrors.description}
-                  </p>
-                ) : null}
-              </div>
-              {/* BUG-010: Tag management lives exclusively inside Edit Matter mode */}
-              <div className="md:col-span-2">
-                <MatterTagsSection matter={data.matter} editable />
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-claim-currency">Claim currency</Label>
+                  <select
+                    id="matter-edit-claim-currency"
+                    className="mt-1.5 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                    value={matterDraft.claimCurrency}
+                    onChange={(event) =>
+                      updateMatterDraft({ claimCurrency: event.target.value })
+                    }
+                    data-testid="matter-edit-claim-currency"
+                  >
+                    {claimCurrencyOptions(matterEditBase.claim_currency).map((code) => (
+                      <option key={code} value={code}>
+                        {code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <Label htmlFor="matter-edit-claim-notes">Claim notes</Label>
+                  <Input
+                    id="matter-edit-claim-notes"
+                    className="mt-1.5"
+                    value={matterDraft.claimNotes}
+                    maxLength={2000}
+                    placeholder="Basis of the amount, e.g. principal plus interest to filing"
+                    aria-invalid={Boolean(matterEditErrors.claimNotes) || undefined}
+                    aria-describedby={
+                      matterEditErrors.claimNotes ? "matter-edit-claim-notes-error" : undefined
+                    }
+                    onChange={(event) =>
+                      updateMatterDraft({ claimNotes: event.target.value })
+                    }
+                    data-testid="matter-edit-claim-notes"
+                  />
+                  {matterEditErrors.claimNotes ? (
+                    <p
+                      id="matter-edit-claim-notes-error"
+                      role="alert"
+                      className="mt-1 text-xs text-[var(--color-danger-500)]"
+                    >
+                      {matterEditErrors.claimNotes}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="md:col-span-2">
+                  <Label htmlFor="matter-edit-responsible-lawyer">Responsible lawyer</Label>
+                  <PersonPicker
+                    id="matter-edit-responsible-lawyer"
+                    className="mt-1.5"
+                    value={matterDraft.responsibleLawyerId}
+                    onlyMembershipIds={responsibleCandidates.data?.membership_ids ?? []}
+                    disabled={!responsibleCandidates.isSuccess}
+                    emptyText={
+                      responsibleCandidates.isError
+                        ? "Could not check who can be responsible for this matter."
+                        : responsibleCandidates.isSuccess
+                          ? "No colleague with access to this matter can be named."
+                          : "Checking who can be responsible for this matter…"
+                    }
+                    placeholder="No responsible lawyer"
+                    onChange={(membershipId) =>
+                      updateMatterDraft({ responsibleLawyerId: membershipId })
+                    }
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <Label htmlFor="matter-edit-description">Summary</Label>
+                  <Textarea
+                    id="matter-edit-description"
+                    className="mt-1.5 min-h-28"
+                    value={matterDraft.description}
+                    aria-invalid={Boolean(matterEditErrors.description) || undefined}
+                    aria-describedby={matterEditErrors.description ? "matter-edit-description-error" : undefined}
+                    onChange={(event) =>
+                      updateMatterDraft({ description: event.target.value })
+                    }
+                    data-testid="matter-edit-description"
+                  />
+                  {matterEditErrors.description ? (
+                    <p id="matter-edit-description-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.description}
+                    </p>
+                  ) : null}
+                </div>
+                {/* BUG-010: Tag management lives exclusively inside Edit Matter mode */}
+                <div className="md:col-span-2">
+                  <MatterTagsSection matter={data.matter} editable />
+                </div>
               </div>
               <div className="flex justify-end gap-2 md:col-span-2">
                 <Button
@@ -1645,6 +1701,7 @@ export default function MatterOverviewPage() {
                   variant="outline"
                   onClick={() => {
                     setIsEditingMatter(false);
+                    setEditDetailsOpen(false);
                     setMatterDraft(null);
                     setMatterEditConcurrencyError(null);
                   }}
@@ -1767,7 +1824,13 @@ export default function MatterOverviewPage() {
 
       <MatterClientsCard className="lg:col-span-3" matter={data.matter} />
 
-      <MatterForumCard matter={data.matter} />
+      <div
+        id="matter-forum-card"
+        tabIndex={-1}
+        className="min-w-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+      >
+        <MatterForumCard matter={data.matter} />
+      </div>
 
       {/* Nov 24 workbook row 6: in a one-third column (335px at 1366px)
           Suggested Counsel could only stack its cards. Bench strategy

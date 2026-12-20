@@ -131,6 +131,7 @@ describe("BUG-013 & BUG-047 Client KYC and validation UI", () => {
     fireEvent.change(screen.getByTestId("new-client-name"), { target: { value: "Valid Corp LLP" } });
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "not-an-email" } });
     fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "abc123" } });
+    await user.click(screen.getByTestId("new-client-more-details"));
     fireEvent.change(screen.getByLabelText("Postal code"), { target: { value: "12345" } });
     expect(screen.getByText(/valid email/i)).toBeInTheDocument();
     expect(screen.getByText(/Phone cannot contain letters/i)).toBeInTheDocument();

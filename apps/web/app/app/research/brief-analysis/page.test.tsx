@@ -8,12 +8,40 @@ import type {
   BriefFileExtractionResponse,
 } from "@/lib/api/endpoints-brief-and-crosswalk";
 
-const { analyzeOpposingBriefMock, extractOpposingBriefFileMock } = vi.hoisted(
-  () => ({
-    analyzeOpposingBriefMock: vi.fn(),
-    extractOpposingBriefFileMock: vi.fn(),
-  }),
-);
+const {
+  analyzeOpposingBriefMock,
+  extractOpposingBriefFileMock,
+  listMattersMock,
+  fetchMatterWorkspaceMock,
+  fetchMatterAttachmentBlobMock,
+  useCapabilityMock,
+  toastErrorMock,
+} = vi.hoisted(() => ({
+  analyzeOpposingBriefMock: vi.fn(),
+  extractOpposingBriefFileMock: vi.fn(),
+  listMattersMock: vi.fn(),
+  fetchMatterWorkspaceMock: vi.fn(),
+  fetchMatterAttachmentBlobMock: vi.fn(),
+  useCapabilityMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: toastErrorMock,
+    success: vi.fn(),
+  },
+}));
+
+vi.mock("@/lib/api/endpoints", () => ({
+  listMatters: listMattersMock,
+  fetchMatterWorkspace: fetchMatterWorkspaceMock,
+  fetchMatterAttachmentBlob: fetchMatterAttachmentBlobMock,
+}));
+
+vi.mock("@/lib/capabilities", () => ({
+  useCapability: useCapabilityMock,
+}));
 
 vi.mock("@/lib/api/endpoints-brief-and-crosswalk", async (load) => ({
   ...(await load<typeof import("@/lib/api/endpoints-brief-and-crosswalk")>()),
@@ -201,6 +229,39 @@ describe("OpposingBriefAnalysisPage", () => {
   beforeEach(() => {
     analyzeOpposingBriefMock.mockReset();
     extractOpposingBriefFileMock.mockReset();
+    listMattersMock.mockReset();
+    fetchMatterWorkspaceMock.mockReset();
+    fetchMatterAttachmentBlobMock.mockReset();
+    useCapabilityMock.mockReset();
+    toastErrorMock.mockReset();
+
+    useCapabilityMock.mockReturnValue(true);
+    listMattersMock.mockResolvedValue({
+      matters: [
+        {
+          id: "mat-412",
+          company_id: "comp-1",
+          matter_code: "CRL-412-2026",
+          title: "State v. Old Precedent Directors",
+          client_name: "Respondent No. 2",
+          status: "active",
+          is_active: true,
+          updated_at: "2026-12-17T06:00:00Z",
+          created_at: "2026-12-17T06:00:00Z",
+        },
+      ],
+      next_cursor: null,
+    });
+    fetchMatterWorkspaceMock.mockResolvedValue({
+      attachments: [
+        {
+          id: "att-brief-1",
+          original_filename: "Opponent_Written_Submissions.pdf",
+          content_type: "application/pdf",
+          created_at: "2026-12-17T05:00:00Z",
+        },
+      ],
+    });
   });
 
   it("renders analyzer controls and disables submit when brief text is under 20 characters", () => {
@@ -304,5 +365,58 @@ describe("OpposingBriefAnalysisPage", () => {
       "opposing_reply_brief.pdf",
     );
     expect(screen.getByTestId("analyze-brief-submit")).not.toBeDisabled();
+  });
+
+  it("links a Matter via MatterPicker, loads an opposing brief from Matter documents, and passes matter_id to analyzeOpposingBrief", async () => {
+    fetchMatterAttachmentBlobMock.mockResolvedValueOnce(
+      new Blob(["%PDF-1.4 matter brief"], { type: "application/pdf" }),
+    );
+    extractOpposingBriefFileMock.mockResolvedValueOnce({
+      filename: "Opponent_Written_Submissions.pdf",
+      file_extension: "pdf",
+      byte_size: 8192,
+      char_count: 96,
+      truncated: false,
+      virus_scan_status: "clean",
+      extracted_text:
+        "Opponent submissions relying on (2018) 5 SCC 101 under Section 420 IPC for quashing petition.",
+    });
+    analyzeOpposingBriefMock.mockResolvedValueOnce(SAMPLE_RESPONSE);
+
+    render(withClient(<OpposingBriefAnalysisPage />));
+
+    const matterSelect = await screen.findByLabelText("Linked Matter (optional)");
+    await waitFor(() => {
+      expect((matterSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(matterSelect, { target: { value: "mat-412" } });
+
+    const docSelect = await screen.findByTestId("brief-matter-document-select");
+    await waitFor(() => {
+      expect((docSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(docSelect, { target: { value: "att-brief-1" } });
+
+    await waitFor(() => {
+      expect(fetchMatterAttachmentBlobMock).toHaveBeenCalledWith({
+        matterId: "mat-412",
+        attachmentId: "att-brief-1",
+      });
+      expect(extractOpposingBriefFileMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("brief-text-input")).toHaveValue(
+        "Opponent submissions relying on (2018) 5 SCC 101 under Section 420 IPC for quashing petition.",
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("analyze-brief-submit"));
+    await waitFor(() => {
+      expect(analyzeOpposingBriefMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          matter_id: "mat-412",
+          title: "Opponent_Written_Submissions.pdf",
+        }),
+        expect.anything(),
+      );
+    });
   });
 });

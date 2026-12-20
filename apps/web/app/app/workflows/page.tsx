@@ -2,8 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
   FileAudio,
+  FilePlus2,
   GitBranch,
   Layers,
   Play,
@@ -11,11 +17,14 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  Trash2,
   XCircle,
 } from "lucide-react";
-import { useState } from "react";
+import Link from "next/link";
+import { type ChangeEvent, useState } from "react";
 import { toast } from "sonner";
 
+import { MatterPicker } from "@/components/app/MatterPicker";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -28,8 +37,13 @@ import {
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { apiDownloadRequest } from "@/lib/api/client";
 import { apiErrorMessage } from "@/lib/api/config";
-import { codeLabel, enumLabel } from "@/lib/display-labels";
+import {
+  createDraft,
+  draftDocxUrl,
+  saveDraftEdits,
+} from "@/lib/api/endpoints";
 import {
   type AgentNodeType,
   type AgentWorkflowCategory,
@@ -48,8 +62,18 @@ import {
   startAgentWorkflowRun,
 } from "@/lib/api/workflows-office-dms";
 import { formatLegalDateTime } from "@/lib/dates";
+import { codeLabel, enumLabel } from "@/lib/display-labels";
+import { saveBlob } from "@/lib/download";
+import { internalAppHref } from "@/lib/safe-href";
 
 type ActiveTab = "agents" | "builder" | "audio";
+
+type BuilderStepDraft = {
+  step_id: string;
+  node_type: AgentNodeType;
+  title: string;
+  depends_on: string[];
+};
 
 const CATEGORY_FILTERS: Array<{ key: string; label: string }> = [
   { key: "all", label: "All 25 Agents" },
@@ -82,6 +106,86 @@ const INDIC_LANGUAGES: Array<{ code: IndicLanguageCode; label: string }> = [
   { code: "kn-IN", label: "Kannada (ಕನ್ನಡ) — kn-IN" },
 ];
 
+function sanitizeAcyclicSteps(steps: BuilderStepDraft[]): BuilderStepDraft[] {
+  return steps.map((step, idx) => {
+    const allowedPreceding = new Set(
+      steps
+        .slice(0, idx)
+        .map((s) => s.step_id.trim())
+        .filter(Boolean),
+    );
+    return {
+      ...step,
+      depends_on: step.depends_on.filter((dep) => allowedPreceding.has(dep)),
+    };
+  });
+}
+
+async function readTranscriptFileText(file: File): Promise<string> {
+  if (typeof file.text === "function") {
+    return file.text();
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error("Could not read transcript file."));
+    reader.readAsText(file);
+  });
+}
+
+function FormattedDeliverableMarkdown({ markdown }: { markdown: string }) {
+  const lines = markdown.split(/\r?\n/);
+  return (
+    <div
+      className="space-y-2 text-sm leading-relaxed text-[var(--color-ink)]"
+      data-testid="formatted-workflow-deliverable"
+    >
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) {
+          return <div key={idx} className="h-1" />;
+        }
+        if (line.startsWith("### ")) {
+          return (
+            <h4 key={idx} className="pt-1 text-sm font-semibold text-[var(--color-ink)]">
+              {line.slice(4)}
+            </h4>
+          );
+        }
+        if (line.startsWith("## ")) {
+          return (
+            <h3 key={idx} className="pt-1 text-base font-semibold text-[var(--color-ink)]">
+              {line.slice(3)}
+            </h3>
+          );
+        }
+        if (line.startsWith("# ")) {
+          return (
+            <h2 key={idx} className="pt-1 text-lg font-semibold text-[var(--color-ink)]">
+              {line.slice(2)}
+            </h2>
+          );
+        }
+        if (line.startsWith("- ") || line.startsWith("* ")) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-2">
+              <span aria-hidden className="text-[var(--color-brand-700)]">
+                •
+              </span>
+              <span className="min-w-0 break-words">{line.slice(2)}</span>
+            </div>
+          );
+        }
+        return (
+          <p key={idx} className="break-words text-[var(--color-ink-2)]">
+            {rawLine}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AgenticWorkflowsAndAudioPage() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<ActiveTab>("agents");
@@ -95,37 +199,42 @@ export default function AgenticWorkflowsAndAudioPage() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [approvalNote, setApprovalNote] = useState<string>("");
 
+  // Deliverable -> Matter draft handoff state
+  const [handoffMatterId, setHandoffMatterId] = useState<string>("");
+  const [showHandoffMatterPrompt, setShowHandoffMatterPrompt] = useState<boolean>(false);
+  const [savedDraftByRunId, setSavedDraftByRunId] = useState<
+    Record<string, { matterId: string; draftId: string }>
+  >({});
+
   // No-Code DAG Builder state
   const [builderName, setBuilderName] = useState<string>("");
   const [builderCategory, setBuilderCategory] =
     useState<AgentWorkflowCategory>("litigation");
   const [builderDescription, setBuilderDescription] = useState<string>("");
-  const [builderSteps, setBuilderSteps] = useState<
-    Array<{ step_id: string; node_type: AgentNodeType; title: string; depends_on_csv: string }>
-  >([
+  const [builderSteps, setBuilderSteps] = useState<BuilderStepDraft[]>([
     {
       step_id: "ingest_doc",
       node_type: "document_ingest",
       title: "Ingest Pleading / Agreement",
-      depends_on_csv: "",
+      depends_on: [],
     },
     {
       step_id: "verify_law",
       node_type: "shepards_verify",
       title: "Shepard's & Crosswalk Check",
-      depends_on_csv: "ingest_doc",
+      depends_on: ["ingest_doc"],
     },
     {
       step_id: "partner_review",
       node_type: "human_approval_checkpoint",
       title: "Partner Sign-Off Gate",
-      depends_on_csv: "verify_law",
+      depends_on: ["verify_law"],
     },
     {
       step_id: "draft_memo",
       node_type: "draft_section",
       title: "Draft Verified Legal Output",
-      depends_on_csv: "partner_review",
+      depends_on: ["partner_review"],
     },
   ]);
 
@@ -133,6 +242,7 @@ export default function AgenticWorkflowsAndAudioPage() {
   const [audioTitle, setAudioTitle] = useState<string>(
     "Commercial Suit PW-1 Cross-Examination Sitting",
   );
+  const [uploadedMediaFilename, setUploadedMediaFilename] = useState<string | null>(null);
   const [recordingKind, setRecordingKind] = useState<RecordingKind>("deposition");
   const [languageCode, setLanguageCode] = useState<IndicLanguageCode>("en-IN");
   const [transcriptPayload, setTranscriptPayload] = useState<string>(
@@ -184,7 +294,7 @@ export default function AgenticWorkflowsAndAudioPage() {
           ? `Workflow paused at Partner HITL checkpoint (${created.current_step_id})`
           : `Workflow completed: ${created.workflow_name}`,
       );
-      queryClient.invalidateQueries({ queryKey: ["agent-workflow-runs"] });
+      void queryClient.invalidateQueries({ queryKey: ["agent-workflow-runs"] });
     },
     onError: (err) => toast.error(apiErrorMessage(err, "Could not launch workflow run.")),
   });
@@ -203,7 +313,7 @@ export default function AgenticWorkflowsAndAudioPage() {
           ? "Partner approved — downstream DAG steps synthesized"
           : `Workflow updated to ${updated.status}`,
       );
-      queryClient.invalidateQueries({ queryKey: ["agent-workflow-runs"] });
+      void queryClient.invalidateQueries({ queryKey: ["agent-workflow-runs"] });
     },
     onError: (err) =>
       toast.error(apiErrorMessage(err, "Could not submit Partner HITL decision.")),
@@ -211,14 +321,12 @@ export default function AgenticWorkflowsAndAudioPage() {
 
   const saveTemplateMutation = useMutation({
     mutationFn: () => {
-      const formattedSteps: AgentWorkflowStepSpec[] = builderSteps.map((st) => ({
+      const sanitized = sanitizeAcyclicSteps(builderSteps);
+      const formattedSteps: AgentWorkflowStepSpec[] = sanitized.map((st) => ({
         step_id: st.step_id.trim(),
         node_type: st.node_type,
         title: st.title.trim(),
-        depends_on: st.depends_on_csv
-          .split(",")
-          .map((d) => d.trim())
-          .filter(Boolean),
+        depends_on: st.depends_on,
       }));
       return createAgentWorkflowTemplate({
         name: builderName.trim(),
@@ -231,7 +339,7 @@ export default function AgenticWorkflowsAndAudioPage() {
       toast.success(`Saved custom DAG template: ${tpl.name}`);
       setBuilderName("");
       setBuilderDescription("");
-      queryClient.invalidateQueries({ queryKey: ["agent-workflow-templates"] });
+      void queryClient.invalidateQueries({ queryKey: ["agent-workflow-templates"] });
     },
     onError: (err) =>
       toast.error(apiErrorMessage(err, "DAG validation failed — check step dependencies.")),
@@ -244,6 +352,7 @@ export default function AgenticWorkflowsAndAudioPage() {
         recording_kind: recordingKind,
         language_code: languageCode,
         transcript_or_caption_text: transcriptPayload,
+        media_filename: uploadedMediaFilename || undefined,
         pleading_reference_text: pleadingReference.trim() || undefined,
         matter_id: runMatterId.trim() || undefined,
       }),
@@ -251,7 +360,7 @@ export default function AgenticWorkflowsAndAudioPage() {
       toast.success(
         `Indexed ${record.segments.length} diarized segments (${record.contradictions.length} contradiction alert(s))`,
       );
-      queryClient.invalidateQueries({ queryKey: ["audio-transcripts"] });
+      void queryClient.invalidateQueries({ queryKey: ["audio-transcripts"] });
     },
     onError: (err) =>
       toast.error(apiErrorMessage(err, "Could not ingest hearing/deposition transcript.")),
@@ -260,6 +369,142 @@ export default function AgenticWorkflowsAndAudioPage() {
   const runs: AgentWorkflowRunRecord[] = runsQuery.data?.runs ?? [];
   const activeRun: AgentWorkflowRunRecord | null =
     runs.find((r) => r.id === selectedRunId) ?? runs[0] ?? null;
+
+  const ensureRunSavedToDraft = async (
+    run: AgentWorkflowRunRecord,
+    matterId: string,
+  ): Promise<{ matterId: string; draftId: string }> => {
+    const existing = savedDraftByRunId[run.id];
+    if (existing && existing.matterId === matterId) {
+      return existing;
+    }
+    const runWithOptionalTitle = run as AgentWorkflowRunRecord & { title?: string | null };
+    const title = runWithOptionalTitle.title || run.workflow_name || "Workflow deliverable";
+    const created = await createDraft({
+      matterId,
+      title,
+      draftType: "memo",
+    });
+    await saveDraftEdits({
+      matterId,
+      draftId: created.id,
+      body: run.final_output_markdown ?? "",
+    });
+    const record = { matterId, draftId: created.id };
+    setSavedDraftByRunId((prev) => ({ ...prev, [run.id]: record }));
+    setShowHandoffMatterPrompt(false);
+    return record;
+  };
+
+  const saveToDraftMutation = useMutation({
+    mutationFn: async (params: { run: AgentWorkflowRunRecord; matterId: string }) =>
+      ensureRunSavedToDraft(params.run, params.matterId),
+    onSuccess: () => {
+      toast.success("Saved workflow deliverable to Matter drafts.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not save deliverable to Matter drafts."));
+    },
+  });
+
+  const exportDocxMutation = useMutation({
+    mutationFn: async (params: { run: AgentWorkflowRunRecord; matterId: string }) => {
+      const saved = await ensureRunSavedToDraft(params.run, params.matterId);
+      const { blob } = await apiDownloadRequest(draftDocxUrl(saved.matterId, saved.draftId));
+      const safeSlug =
+        (params.run.workflow_name || "workflow-deliverable")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "") || "workflow-deliverable";
+      saveBlob(blob, `${safeSlug}.docx`);
+      return saved;
+    },
+    onSuccess: () => {
+      toast.success("Exported workflow deliverable as DOCX.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not export workflow deliverable as DOCX."));
+    },
+  });
+
+  const resolvedHandoffMatterId =
+    activeRun?.matter_id || runMatterId.trim() || handoffMatterId.trim();
+  const savedDraftForActiveRun = activeRun ? savedDraftByRunId[activeRun.id] : undefined;
+
+  const handleCopyDeliverable = async () => {
+    if (!activeRun?.final_output_markdown) return;
+    try {
+      await navigator.clipboard.writeText(activeRun.final_output_markdown);
+      toast.success("Copied deliverable to clipboard.");
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not copy deliverable to clipboard."));
+    }
+  };
+
+  const handleSaveToMatterDrafts = () => {
+    if (!activeRun?.final_output_markdown) return;
+    if (!resolvedHandoffMatterId) {
+      setShowHandoffMatterPrompt(true);
+      return;
+    }
+    saveToDraftMutation.mutate({ run: activeRun, matterId: resolvedHandoffMatterId });
+  };
+
+  const handleExportWorkflowDocx = () => {
+    if (!activeRun?.final_output_markdown) return;
+    if (!resolvedHandoffMatterId) {
+      setShowHandoffMatterPrompt(true);
+      return;
+    }
+    exportDocxMutation.mutate({ run: activeRun, matterId: resolvedHandoffMatterId });
+  };
+
+  const handleAudioFileUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await readTranscriptFileText(file);
+      setTranscriptPayload(content);
+      setUploadedMediaFilename(file.name);
+      if (!audioTitle.trim()) {
+        const derivedTitle = file.name.replace(/\.(vtt|srt|txt)$/i, "").trim();
+        if (derivedTitle) {
+          setAudioTitle(derivedTitle);
+        }
+      }
+      toast.success(`Loaded transcript file: ${file.name}`);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not read uploaded transcript file."));
+    }
+  };
+
+  const handleMoveStep = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= builderSteps.length) return;
+    const copy = [...builderSteps];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(targetIndex, 0, moved);
+    setBuilderSteps(sanitizeAcyclicSteps(copy));
+  };
+
+  const handleDeleteStep = (index: number) => {
+    if (builderSteps.length <= 1) return;
+    const copy = builderSteps.filter((_, i) => i !== index);
+    setBuilderSteps(sanitizeAcyclicSteps(copy));
+  };
+
+  const handleToggleStepDependency = (index: number, depStepId: string) => {
+    const copy = [...builderSteps];
+    const current = copy[index];
+    const exists = current.depends_on.includes(depStepId);
+    copy[index] = {
+      ...current,
+      depends_on: exists
+        ? current.depends_on.filter((d) => d !== depStepId)
+        : [...current.depends_on, depStepId],
+    };
+    setBuilderSteps(sanitizeAcyclicSteps(copy));
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -313,9 +558,9 @@ export default function AgenticWorkflowsAndAudioPage() {
           <div className="flex flex-col gap-4 lg:col-span-7">
             <Card>
               <CardHeader>
-                <CardTitle as="h2">Execution Input Context</CardTitle>
+                <CardTitle as="h2">Execution input context</CardTitle>
                 <CardDescription>
-                  Provide pleading, agreement, or notice text and optional Matter ID (ethical walls enforced automatically).
+                  Provide pleading, agreement, or notice text and optional linked Matter (ethical walls enforced automatically).
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -326,18 +571,16 @@ export default function AgenticWorkflowsAndAudioPage() {
                     rows={3}
                     value={runContextText}
                     onChange={(e) => setRunContextText(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                    className="mt-1 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
                   />
                 </div>
-                <div>
-                  <Label htmlFor="wf-matter-id">Optional Linked Matter ID</Label>
-                  <Input
-                    id="wf-matter-id"
-                    placeholder="Leave blank for workspace-level run"
-                    value={runMatterId}
-                    onChange={(e) => setRunMatterId(e.target.value)}
-                  />
-                </div>
+                <MatterPicker
+                  id="wf-matter-id"
+                  label="Linked Matter (optional)"
+                  emptyOptionLabel="Workspace-level (no linked Matter)"
+                  value={runMatterId}
+                  onChange={(id) => setRunMatterId(id)}
+                />
               </CardContent>
             </Card>
 
@@ -371,7 +614,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     <CardDescription>{agent.description}</CardDescription>
                   </CardHeader>
                   <CardContent className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-[var(--color-mute)]">
                       {agent.steps.length} DAG nodes
                     </span>
                     <Button
@@ -418,14 +661,14 @@ export default function AgenticWorkflowsAndAudioPage() {
                 )}
 
                 {!activeRun ? (
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-[var(--color-mute)]">
                     Launch any of the 25 Legal Workflow Agents to inspect its DAG step trace and Partner HITL checkpoint.
                   </p>
                 ) : (
                   <div className="space-y-4" data-testid="active-workflow-run">
-                    <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                    <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">
+                        <span className="font-semibold text-[var(--color-ink)]">
                           {activeRun.workflow_name}
                         </span>
                         <Badge
@@ -440,10 +683,10 @@ export default function AgenticWorkflowsAndAudioPage() {
                           {enumLabel(activeRun.status)}
                         </Badge>
                       </div>
-                      <p className="mt-1 font-mono text-xs text-slate-600">
+                      <p className="mt-1 font-mono text-xs text-[var(--color-ink-2)]">
                         Temporal ID: {activeRun.temporal_workflow_id}
                       </p>
-                      <p className="mt-0.5 text-xs text-slate-500">
+                      <p className="mt-0.5 text-xs text-[var(--color-mute)]">
                         Started: {formatLegalDateTime(activeRun.started_at)}
                       </p>
                     </div>
@@ -452,10 +695,10 @@ export default function AgenticWorkflowsAndAudioPage() {
                       {activeRun.step_results.map((st) => (
                         <div
                           key={st.step_id}
-                          className="rounded-md border border-slate-200 bg-white p-2.5 text-xs"
+                          className="rounded-md border border-[var(--color-line)] bg-white p-2.5 text-xs"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-slate-900">
+                            <span className="font-medium text-[var(--color-ink)]">
                               {st.title} ({enumLabel(st.node_type)})
                             </span>
                             <Badge
@@ -470,17 +713,17 @@ export default function AgenticWorkflowsAndAudioPage() {
                               {enumLabel(st.status)}
                             </Badge>
                           </div>
-                          <p className="mt-1 text-slate-600">{st.summary}</p>
+                          <p className="mt-1 text-[var(--color-ink-2)]">{st.summary}</p>
                         </div>
                       ))}
                     </div>
 
                     {activeRun.status === "awaiting_approval" && (
                       <div
-                        className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3"
+                        className="space-y-3 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3"
                         data-testid="hitl-approval-box"
                       >
-                        <p className="text-xs font-semibold text-amber-900">
+                        <p className="text-xs font-semibold text-[var(--color-warning-700)]">
                           Partner HITL Gate Active at Step: {activeRun.current_step_id}
                         </p>
                         <Input
@@ -526,13 +769,89 @@ export default function AgenticWorkflowsAndAudioPage() {
                     )}
 
                     {activeRun.final_output_markdown && (
-                      <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
-                        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                          Synthesized Work-Product
-                        </p>
-                        <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800">
-                          {activeRun.final_output_markdown}
-                        </pre>
+                      <div className="space-y-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                            Synthesized work-product
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleCopyDeliverable()}
+                              data-testid="copy-workflow-output-btn"
+                            >
+                              <Copy className="h-3.5 w-3.5" aria-hidden />
+                              Copy
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={saveToDraftMutation.isPending}
+                              onClick={handleSaveToMatterDrafts}
+                              data-testid="save-workflow-to-draft-btn"
+                            >
+                              <FilePlus2 className="h-3.5 w-3.5" aria-hidden />
+                              {saveToDraftMutation.isPending
+                                ? "Saving…"
+                                : "Save to Matter drafts"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              disabled={exportDocxMutation.isPending}
+                              onClick={handleExportWorkflowDocx}
+                              data-testid="export-workflow-docx-btn"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden />
+                              {exportDocxMutation.isPending ? "Exporting…" : "Export DOCX"}
+                            </Button>
+                          </div>
+                        </div>
+
+                        {showHandoffMatterPrompt && !(activeRun.matter_id || runMatterId.trim()) ? (
+                          <div
+                            className="space-y-2 rounded-md border border-[var(--color-line)] bg-white p-3"
+                            data-testid="workflow-handoff-matter-prompt"
+                          >
+                            <p className="text-xs font-medium text-[var(--color-ink)]">
+                              Choose a target Matter to save or export this deliverable:
+                            </p>
+                            <MatterPicker
+                              id="workflow-handoff-matter"
+                              label="Target Matter for deliverable"
+                              emptyOptionLabel="Select a Matter"
+                              value={handoffMatterId}
+                              onChange={(id) => setHandoffMatterId(id)}
+                            />
+                          </div>
+                        ) : null}
+
+                        {savedDraftForActiveRun ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-success-300)] bg-[var(--color-success-50)] px-3 py-2 text-xs">
+                            <span className="font-medium text-[var(--color-success-700)]">
+                              Saved to Matter drafts.
+                            </span>
+                            <Link
+                              href={
+                                internalAppHref(
+                                  `/app/matters/${encodeURIComponent(savedDraftForActiveRun.matterId)}/drafts/${encodeURIComponent(savedDraftForActiveRun.draftId)}`,
+                                ) ?? "/app/drafting"
+                              }
+                              className="inline-flex items-center gap-1 font-semibold text-[var(--color-brand-700)] hover:underline"
+                            >
+                              Open in Drafting Studio
+                              <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                            </Link>
+                          </div>
+                        ) : null}
+
+                        <div className="rounded-md border border-[var(--color-line)] bg-white p-3">
+                          <FormattedDeliverableMarkdown markdown={activeRun.final_output_markdown} />
+                        </div>
                       </div>
                     )}
                   </div>
@@ -547,7 +866,7 @@ export default function AgenticWorkflowsAndAudioPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-7">
             <CardHeader>
-              <CardTitle as="h2">Compose Custom Firm Workflow DAG</CardTitle>
+              <CardTitle as="h2">Compose custom firm workflow DAG</CardTitle>
               <CardDescription>
                 Kahn&apos;s algorithm automatically validates acyclic `depends_on` edges and computes deterministic topological execution order.
               </CardDescription>
@@ -571,7 +890,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     onChange={(e) =>
                       setBuilderCategory(e.target.value as AgentWorkflowCategory)
                     }
-                    className="mt-1 h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   >
                     <option value="litigation">Litigation</option>
                     <option value="corporate_ma">Corporate &amp; M&amp;A</option>
@@ -592,9 +911,9 @@ export default function AgenticWorkflowsAndAudioPage() {
                 />
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-slate-800">
+                  <span className="text-sm font-semibold text-[var(--color-ink)]">
                     DAG Step Nodes ({builderSteps.length})
                   </span>
                   <Button
@@ -603,17 +922,19 @@ export default function AgenticWorkflowsAndAudioPage() {
                     variant="outline"
                     onClick={() => {
                       const prevId =
-                        builderSteps[builderSteps.length - 1]?.step_id ?? "";
+                        builderSteps[builderSteps.length - 1]?.step_id.trim() ?? "";
                       const nextIdx = builderSteps.length + 1;
-                      setBuilderSteps([
-                        ...builderSteps,
-                        {
-                          step_id: `step_${nextIdx}`,
-                          node_type: "draft_section",
-                          title: `Stage ${nextIdx} Synthesis`,
-                          depends_on_csv: prevId,
-                        },
-                      ]);
+                      setBuilderSteps(
+                        sanitizeAcyclicSteps([
+                          ...builderSteps,
+                          {
+                            step_id: `step_${nextIdx}`,
+                            node_type: "draft_section",
+                            title: `Stage ${nextIdx} Synthesis`,
+                            depends_on: prevId ? [prevId] : [],
+                          },
+                        ]),
+                      );
                     }}
                   >
                     <Plus className="h-3.5 w-3.5" aria-hidden />
@@ -621,72 +942,160 @@ export default function AgenticWorkflowsAndAudioPage() {
                   </Button>
                 </div>
 
-                {builderSteps.map((step, index) => (
-                  <div
-                    key={index}
-                    className="grid grid-cols-1 gap-2 rounded-md border border-slate-200 bg-slate-50 p-3 md:grid-cols-12"
-                  >
-                    <div className="md:col-span-3">
-                      <Label htmlFor={`step-id-${index}`}>Step ID</Label>
-                      <Input
-                        id={`step-id-${index}`}
-                        value={step.step_id}
-                        onChange={(e) => {
-                          const copy = [...builderSteps];
-                          copy[index] = { ...step, step_id: e.target.value };
-                          setBuilderSteps(copy);
-                        }}
-                      />
+                {builderSteps.map((step, index) => {
+                  const precedingSteps = builderSteps.slice(0, index);
+                  return (
+                    <div
+                      key={index}
+                      className="space-y-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3"
+                      data-testid={`builder-step-${index}`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold text-[var(--color-brand-700)]">
+                          Step {index + 1}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={index === 0}
+                            onClick={() => handleMoveStep(index, -1)}
+                            data-testid={`move-step-up-${index}`}
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" aria-hidden />
+                            Move up
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={index === builderSteps.length - 1}
+                            onClick={() => handleMoveStep(index, 1)}
+                            data-testid={`move-step-down-${index}`}
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+                            Move down
+                          </Button>
+                          {builderSteps.length > 1 ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleDeleteStep(index)}
+                              data-testid={`remove-step-${index}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                              Remove
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
+                        <div className="md:col-span-3">
+                          <Label htmlFor={`step-id-${index}`}>Step ID</Label>
+                          <Input
+                            id={`step-id-${index}`}
+                            value={step.step_id}
+                            onChange={(e) => {
+                              const oldId = step.step_id.trim();
+                              const nextId = e.target.value;
+                              const nextTrimmed = nextId.trim();
+                              const copy = builderSteps.map((st, idx) => {
+                                if (idx === index) {
+                                  return { ...st, step_id: nextId };
+                                }
+                                if (idx > index && oldId) {
+                                  return {
+                                    ...st,
+                                    depends_on: nextTrimmed
+                                      ? st.depends_on.map((d) => (d === oldId ? nextTrimmed : d))
+                                      : st.depends_on.filter((d) => d !== oldId),
+                                  };
+                                }
+                                return st;
+                              });
+                              setBuilderSteps(sanitizeAcyclicSteps(copy));
+                            }}
+                          />
+                        </div>
+                        <div className="md:col-span-5">
+                          <Label htmlFor={`step-type-${index}`}>Node Executor</Label>
+                          <select
+                            id={`step-type-${index}`}
+                            value={step.node_type}
+                            onChange={(e) => {
+                              const copy = [...builderSteps];
+                              copy[index] = {
+                                ...step,
+                                node_type: e.target.value as AgentNodeType,
+                              };
+                              setBuilderSteps(copy);
+                            }}
+                            className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
+                          >
+                            {NODE_TYPE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="md:col-span-4">
+                          <Label htmlFor={`step-title-${index}`}>Step Title</Label>
+                          <Input
+                            id={`step-title-${index}`}
+                            value={step.title}
+                            onChange={(e) => {
+                              const copy = [...builderSteps];
+                              copy[index] = { ...step, title: e.target.value };
+                              setBuilderSteps(copy);
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="block text-xs font-medium text-[var(--color-mute)]">
+                          Runs after
+                        </span>
+                        {precedingSteps.length === 0 ? (
+                          <span className="text-xs text-[var(--color-mute)]">
+                            Entry step (runs first)
+                          </span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {precedingSteps.map((prevStep) => {
+                              const prevId = prevStep.step_id.trim();
+                              if (!prevId) return null;
+                              const checked = step.depends_on.includes(prevId);
+                              return (
+                                <label
+                                  key={prevId}
+                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                                    checked
+                                      ? "border-[var(--color-brand-700)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
+                                      : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)]"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => handleToggleStepDependency(index, prevId)}
+                                  />
+                                  <span>
+                                    {prevStep.title || prevId} ({prevId})
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                    <div className="md:col-span-4">
-                      <Label htmlFor={`step-type-${index}`}>Node Executor</Label>
-                      <select
-                        id={`step-type-${index}`}
-                        value={step.node_type}
-                        onChange={(e) => {
-                          const copy = [...builderSteps];
-                          copy[index] = {
-                            ...step,
-                            node_type: e.target.value as AgentNodeType,
-                          };
-                          setBuilderSteps(copy);
-                        }}
-                        className="mt-1 h-10 w-full rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900"
-                      >
-                        {NODE_TYPE_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="md:col-span-3">
-                      <Label htmlFor={`step-title-${index}`}>Step Title</Label>
-                      <Input
-                        id={`step-title-${index}`}
-                        value={step.title}
-                        onChange={(e) => {
-                          const copy = [...builderSteps];
-                          copy[index] = { ...step, title: e.target.value };
-                          setBuilderSteps(copy);
-                        }}
-                      />
-                    </div>
-                    <div className="md:col-span-2">
-                      <Label htmlFor={`step-dep-${index}`}>Depends On</Label>
-                      <Input
-                        id={`step-dep-${index}`}
-                        placeholder="root"
-                        value={step.depends_on_csv}
-                        onChange={(e) => {
-                          const copy = [...builderSteps];
-                          copy[index] = { ...step, depends_on_csv: e.target.value };
-                          setBuilderSteps(copy);
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <Button
@@ -714,25 +1123,25 @@ export default function AgenticWorkflowsAndAudioPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               {(templatesQuery.data?.templates ?? []).length === 0 ? (
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-[var(--color-mute)]">
                   No custom templates saved yet. Use the No-Code Builder to publish your first firm DAG.
                 </p>
               ) : (
                 (templatesQuery.data?.templates ?? []).map((tpl) => (
                   <div
                     key={tpl.id}
-                    className="rounded-md border border-slate-200 bg-white p-3"
+                    className="rounded-md border border-[var(--color-line)] bg-white p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900">{tpl.name}</span>
+                      <span className="font-semibold text-[var(--color-ink)]">{tpl.name}</span>
                       <Badge tone="brand">{tpl.category}</Badge>
                     </div>
-                    <p className="mt-1 text-xs text-slate-600">{tpl.description}</p>
-                    <p className="mt-1 font-mono text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-[var(--color-ink-2)]">{tpl.description}</p>
+                    <p className="mt-1 font-mono text-xs text-[var(--color-mute)]">
                       Order: {tpl.topological_order.join(" -> ")}
                     </p>
                     <div className="mt-2 flex items-center justify-between">
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-[var(--color-mute)]">
                         {formatLegalDateTime(tpl.created_at)}
                       </span>
                       <Button
@@ -774,6 +1183,14 @@ export default function AgenticWorkflowsAndAudioPage() {
                 />
               </div>
 
+              <MatterPicker
+                id="audio-matter-id"
+                label="Linked Matter (optional)"
+                emptyOptionLabel="Workspace-level (no linked Matter)"
+                value={runMatterId}
+                onChange={(id) => setRunMatterId(id)}
+              />
+
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <div>
                   <Label htmlFor="audio-kind">Proceeding Kind</Label>
@@ -781,7 +1198,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     id="audio-kind"
                     value={recordingKind}
                     onChange={(e) => setRecordingKind(e.target.value as RecordingKind)}
-                    className="mt-1 h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   >
                     <option value="court_hearing">Court Hearing</option>
                     <option value="deposition">Witness Deposition</option>
@@ -798,7 +1215,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     onChange={(e) =>
                       setLanguageCode(e.target.value as IndicLanguageCode)
                     }
-                    className="mt-1 h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   >
                     {INDIC_LANGUAGES.map((lang) => (
                       <option key={lang.code} value={lang.code}>
@@ -810,6 +1227,25 @@ export default function AgenticWorkflowsAndAudioPage() {
               </div>
 
               <div>
+                <Label htmlFor="audio-file-upload">
+                  Upload transcript file (.vtt, .srt, .txt)
+                </Label>
+                <input
+                  id="audio-file-upload"
+                  type="file"
+                  accept=".vtt,.srt,.txt"
+                  data-testid="audio-file-input"
+                  onChange={(e) => void handleAudioFileUpload(e)}
+                  className="mt-1 block w-full text-xs text-[var(--color-ink)]"
+                />
+                {uploadedMediaFilename ? (
+                  <p className="mt-1 text-xs text-[var(--color-mute)]">
+                    Loaded file: <span className="font-mono">{uploadedMediaFilename}</span>
+                  </p>
+                ) : null}
+              </div>
+
+              <div>
                 <Label htmlFor="audio-payload">
                   WebVTT / SRT / Timestamped Transcript Payload
                 </Label>
@@ -818,7 +1254,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                   rows={5}
                   value={transcriptPayload}
                   onChange={(e) => setTranscriptPayload(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900"
+                  className="mt-1 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 font-mono text-xs text-[var(--color-ink)]"
                 />
               </div>
 
@@ -831,7 +1267,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                   rows={3}
                   value={pleadingReference}
                   onChange={(e) => setPleadingReference(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                  className="mt-1 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-xs text-[var(--color-ink)]"
                 />
               </div>
 
@@ -877,22 +1313,22 @@ export default function AgenticWorkflowsAndAudioPage() {
 
                 {transcriptSearchResult.data && (
                   <div className="space-y-2" data-testid="audio-search-hits">
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[var(--color-mute)]">
                       {transcriptSearchResult.data.total_hits} pinpoint `[MM:SS]` match(es)
                     </p>
                     {transcriptSearchResult.data.hits.map((hit, idx) => (
                       <div
                         key={`${hit.transcript_id}-${idx}`}
-                        className="rounded border border-slate-200 bg-slate-50 p-2 text-xs"
+                        className="rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-2 text-xs"
                       >
-                        <span className="font-mono font-semibold text-indigo-700">
+                        <span className="font-mono font-semibold text-[var(--color-brand-700)]">
                           {hit.timestamp_label}
                         </span>{" "}
-                        <span className="font-semibold text-slate-900">
+                        <span className="font-semibold text-[var(--color-ink)]">
                           {hit.speaker}
                         </span>{" "}
-                        <span className="text-slate-500">({hit.title})</span>:{" "}
-                        <span className="text-slate-800">{hit.matched_text}</span>
+                        <span className="text-[var(--color-mute)]">({hit.title})</span>:{" "}
+                        <span className="text-[var(--color-ink-2)]">{hit.matched_text}</span>
                       </div>
                     ))}
                   </div>
@@ -918,13 +1354,13 @@ export default function AgenticWorkflowsAndAudioPage() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {tr.contradictions.length > 0 && (
-                    <div className="space-y-2 rounded-md border border-rose-200 bg-rose-50 p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-900">
+                    <div className="space-y-2 rounded-md border border-[var(--color-danger-200)] bg-[var(--color-danger-50)] p-3">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-danger-700)]">
                         <ShieldAlert className="h-4 w-4" aria-hidden />
                         Pleading Contradictions Detected ({tr.contradictions.length})
                       </div>
                       {tr.contradictions.map((c) => (
-                        <div key={c.contradiction_id} className="text-xs text-rose-900">
+                        <div key={c.contradiction_id} className="text-xs text-[var(--color-danger-700)]">
                           <p className="font-semibold">
                             {c.timestamp_label} {c.speaker} ({enumLabel(c.conflict_type)})
                           </p>
@@ -935,30 +1371,28 @@ export default function AgenticWorkflowsAndAudioPage() {
                   )}
 
                   <div className="space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
                       Speaker-Diarized Timeline
                     </p>
                     {tr.segments.map((seg) => (
                       <div
                         key={seg.segment_index}
-                        className="rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                        className="rounded border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs"
                       >
-                        <span className="font-mono font-semibold text-indigo-700">
+                        <span className="font-mono font-semibold text-[var(--color-brand-700)]">
                           {seg.timestamp_label}
                         </span>{" "}
-                        <span className="font-semibold text-slate-900">
+                        <span className="font-semibold text-[var(--color-ink)]">
                           {seg.speaker}:
                         </span>{" "}
-                        <span className="text-slate-700">{seg.text}</span>
+                        <span className="text-[var(--color-ink-2)]">{seg.text}</span>
                       </div>
                     ))}
                   </div>
 
                   {tr.summary_markdown && (
-                    <div className="rounded border border-slate-200 bg-slate-50 p-3">
-                      <pre className="whitespace-pre-wrap font-sans text-xs text-slate-800">
-                        {tr.summary_markdown}
-                      </pre>
+                    <div className="rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
+                      <FormattedDeliverableMarkdown markdown={tr.summary_markdown} />
                     </div>
                   )}
                 </CardContent>

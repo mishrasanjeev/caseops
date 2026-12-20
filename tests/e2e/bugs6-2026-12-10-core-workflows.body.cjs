@@ -524,6 +524,7 @@ async function clientsKycAndValidation({ page, request }) {
     await addClientDialog.getByTestId("new-client-name").fill(clientName);
     await addClientDialog.getByRole("textbox", { name: "Email", exact: true }).fill("not-an-email");
     await addClientDialog.getByRole("textbox", { name: "Phone", exact: true }).fill("abc123");
+    await addClientDialog.getByTestId("new-client-more-details").click();
     await addClientDialog.getByRole("textbox", { name: "Postal code", exact: true }).fill("12345");
     await expect(addClientDialog.getByText(/valid email/i)).toBeVisible();
     await expect(addClientDialog.getByText(/Phone cannot contain letters/i)).toBeVisible();

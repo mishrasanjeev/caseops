@@ -16,6 +16,8 @@ import {
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
+  RecordPickerField,
+  RecordPickerSheet,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -26,18 +28,25 @@ import {
   useToast,
 } from "../../components/BoundRegister";
 import { colors, fonts, radii, styles } from "../../components/theme";
-import { mutationFailureMessage } from "../../domain/repository";
-import type {
-  CellReviewStatus,
-  CorporatePrecedentDetail,
-  FirmClause,
-  LegalIntelVaultsRepository,
-  VaultAskAnswer,
-  VaultDocumentDetail,
-  VaultExtractionCell,
-  VaultRecord,
-  VaultReviewTableMatrix,
+import type { Attachment, Matter } from "../../domain/contracts";
+import {
+  encodeBytesBase64,
+  type CellReviewStatus,
+  type CorporatePrecedentDetail,
+  type FirmClause,
+  type LegalIntelVaultsRepository,
+  type PlaybookPartyStance,
+  type PlaybookRedlineResult,
+  type VaultAskAnswer,
+  type VaultDocumentDetail,
+  type VaultExtractionCell,
+  type VaultRecord,
+  type VaultReviewTableMatrix,
 } from "../../domain/legal-intel-vaults";
+import { mutationFailureMessage, type Repository } from "../../domain/repository";
+import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
+import { pickBoundedDocumentBytes } from "../../files/native";
+import type { RequestBytes } from "../../viewer/contracts";
 import { useResource } from "../useResource";
 
 function formatBytes(bytes: number): string {
@@ -50,6 +59,33 @@ function formatBytes(bytes: number): string {
 function pctLabel(ratio: number): string {
   const pct = ratio <= 1 ? ratio * 100 : ratio;
   return `${Math.round(pct)}%`;
+}
+
+const MAX_VAULT_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_DOCX_REDLINE_BYTES = 15 * 1024 * 1024;
+
+type MatterPickerRef = { id: string; title: string; subtitle?: string };
+
+async function loadMatterPickerOptions(
+  repository: Repository | undefined,
+  query: string,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
+  if (!repository) return { items: [], nextCursor: null };
+  const page = await repository.matters(query, cursor, signal);
+  return {
+    items: page.matters.map((m: Matter) => ({
+      id: m.id,
+      title: m.title,
+      subtitle: [m.matter_code, m.client_name, m.court_name]
+        .filter(Boolean)
+        .join(" · "),
+      badgeStatus: m.status,
+      data: m,
+    })),
+    nextCursor: page.next_cursor,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -66,10 +102,18 @@ const VAULT_PRACTICES = [
 
 export function VaultsScreen({
   repo,
+  repository,
+  requestBytes,
+  onOpenMatter,
   capabilities,
   backHandler,
 }: {
   repo: LegalIntelVaultsRepository;
+  repository?: Repository;
+  parity?: WorkspaceParityRepository;
+  legalIntel?: LegalIntelVaultsRepository;
+  requestBytes?: RequestBytes;
+  onOpenMatter?: (matterId: string) => void;
   capabilities?: string[];
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
 }) {
@@ -80,7 +124,8 @@ export function VaultsScreen({
         cap === "contracts:edit" ||
         cap === "contracts:create" ||
         cap === "documents:upload" ||
-        cap === "matters:write",
+        cap === "matters:write" ||
+        cap === "vaults:write",
     ),
   );
 
@@ -97,7 +142,20 @@ export function VaultsScreen({
   const [newName, setNewName] = useState("");
   const [newPractice, setNewPractice] = useState("corporate_ma");
   const [newDesc, setNewDesc] = useState("");
+  const [newLinkedMatter, setNewLinkedMatter] =
+    useState<MatterPickerRef | null>(null);
+  const [createMatterPickerOpen, setCreateMatterPickerOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+
+  // Vault upload & import from matter state
+  const [uploadingVaultFile, setUploadingVaultFile] = useState(false);
+  const [importMatterPickerOpen, setImportMatterPickerOpen] = useState(false);
+  const [importMatter, setImportMatter] = useState<MatterPickerRef | null>(
+    null,
+  );
+  const [importAttachmentPickerOpen, setImportAttachmentPickerOpen] =
+    useState(false);
+  const [importingMatterFile, setImportingMatterFile] = useState(false);
 
   // Create review table form
   const [showCreateTable, setShowCreateTable] = useState(false);
@@ -194,9 +252,11 @@ export function VaultsScreen({
         name: newName.trim(),
         practice_type: newPractice,
         description: newDesc.trim() || null,
+        linked_matter_id: newLinkedMatter?.id ?? null,
       });
       setNewName("");
       setNewDesc("");
+      setNewLinkedMatter(null);
       setShowCreate(false);
       vaultsRes.reload();
       setSelectedVaultId(created.id);
@@ -205,6 +265,79 @@ export function VaultsScreen({
       toast.show(mutationFailureMessage(error, "Could not create vault."), "danger");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleUploadLocalFile() {
+    if (!selectedVaultId || uploadingVaultFile || importingMatterFile) return;
+    setUploadingVaultFile(true);
+    try {
+      const picked = await pickBoundedDocumentBytes({
+        maxBytes: MAX_VAULT_UPLOAD_BYTES,
+      });
+      if (!picked) return;
+      try {
+        const res = await repo.uploadVaultFiles(selectedVaultId, [
+          {
+            name: picked.name,
+            mimeType: picked.mimeType,
+            bytes: picked.bytes,
+          },
+        ]);
+        detailRes.reload();
+        vaultsRes.reload();
+        toast.show(
+          res.uploaded.length > 0
+            ? `Uploaded ${picked.name} to vault`
+            : `${picked.name} already indexed in vault`,
+          "success",
+        );
+      } finally {
+        picked.bytes.fill(0);
+      }
+    } catch (error) {
+      toast.show(
+        mutationFailureMessage(error, "Could not upload file to vault."),
+        "danger",
+      );
+    } finally {
+      setUploadingVaultFile(false);
+    }
+  }
+
+  async function handleImportMatterAttachment(
+    matterId: string,
+    attachment: Attachment,
+  ) {
+    if (!selectedVaultId || !requestBytes || importingMatterFile) return;
+    setImportingMatterFile(true);
+    try {
+      const fetched = await requestBytes(
+        `/api/matters/${encodeURIComponent(matterId)}/attachments/${encodeURIComponent(attachment.id)}/download`,
+        { maxBytes: MAX_VAULT_UPLOAD_BYTES },
+      );
+      try {
+        const filename = attachment.filename?.trim() || "matter-document.pdf";
+        await repo.uploadVaultFiles(selectedVaultId, [
+          {
+            name: filename,
+            mimeType: fetched.contentType || "application/octet-stream",
+            bytes: fetched.bytes,
+          },
+        ]);
+        detailRes.reload();
+        vaultsRes.reload();
+        toast.show(`Imported ${filename} into vault`, "success");
+      } finally {
+        fetched.bytes.fill(0);
+      }
+    } catch (error) {
+      toast.show(
+        mutationFailureMessage(error, "Could not import matter file into vault."),
+        "danger",
+      );
+    } finally {
+      setImportingMatterFile(false);
     }
   }
 
@@ -324,7 +457,7 @@ export function VaultsScreen({
       <ScrollView contentContainerStyle={styles.content}>
         <ActionChip
           label="Back to Vault"
-          icon="arrow-back-outline"
+          icon="chevron-back"
           variant="outline"
           onPress={() => setSelectedDocId(null)}
         />
@@ -392,14 +525,14 @@ export function VaultsScreen({
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           <ActionChip
             label="Back to Vault"
-            icon="arrow-back-outline"
+            icon="chevron-back"
             variant="outline"
             onPress={() => setSelectedTableId(null)}
           />
           {canWrite ? (
             <ActionChip
               label={busyTable ? "Running..." : "Run Extraction"}
-              icon="play-outline"
+              icon="refresh-outline"
               variant="primary"
               disabled={busyTable}
               onPress={handleRunTable}
@@ -539,7 +672,7 @@ export function VaultsScreen({
                               />
                               <ActionChip
                                 label="Flag"
-                                icon="flag-outline"
+                                icon="warning-outline"
                                 variant={
                                   cell.review_status === "flagged"
                                     ? "dangerSolid"
@@ -576,7 +709,7 @@ export function VaultsScreen({
         >
           <ActionChip
             label="All Vaults"
-            icon="arrow-back-outline"
+            icon="chevron-back"
             variant="outline"
             onPress={() => {
               setSelectedVaultId(null);
@@ -596,6 +729,28 @@ export function VaultsScreen({
                     `${detail.documents.length} document${detail.documents.length === 1 ? "" : "s"} · ${detail.review_tables.length} review table${detail.review_tables.length === 1 ? "" : "s"}`
                   }
                 />
+                {detail.vault.linked_matter_id ? (
+                  <View style={styles.row}>
+                    <StatusMarker
+                      status="info"
+                      label={
+                        detail.vault.linked_matter_code
+                          ? `Matter ${detail.vault.linked_matter_code}`
+                          : "Linked Matter"
+                      }
+                    />
+                    {onOpenMatter ? (
+                      <ActionChip
+                        label="Open Matter"
+                        icon="briefcase-outline"
+                        variant="outline"
+                        onPress={() =>
+                          onOpenMatter(detail.vault.linked_matter_id!)
+                        }
+                      />
+                    ) : null}
+                  </View>
+                ) : null}
                 <HorizontalTabStrip
                   value={detailTab}
                   onChange={setDetailTab}
@@ -621,14 +776,44 @@ export function VaultsScreen({
                 />
 
                 {detailTab === "documents" ? (
-                  detail.documents.length === 0 ? (
-                    <Empty
-                      title="No documents in this vault"
-                      message="Upload files from CaseOps Web or linked matters to index and query them here."
-                    />
-                  ) : (
-                    <View style={{ gap: 10 }}>
-                      {detail.documents.map((doc) => (
+                  <View style={{ gap: 10 }}>
+                    {canWrite ? (
+                      <View style={styles.row}>
+                        <ActionChip
+                          testID="vault-upload-file"
+                          label={
+                            uploadingVaultFile
+                              ? "Uploading…"
+                              : "Upload file"
+                          }
+                          icon="cloud-upload-outline"
+                          variant="primary"
+                          disabled={uploadingVaultFile || importingMatterFile}
+                          onPress={() => void handleUploadLocalFile()}
+                        />
+                        {repository && requestBytes ? (
+                          <ActionChip
+                            testID="vault-import-matter-file"
+                            label={
+                              importingMatterFile
+                                ? "Importing…"
+                                : "Import Matter file"
+                            }
+                            icon="folder-open-outline"
+                            variant="secondary"
+                            disabled={uploadingVaultFile || importingMatterFile}
+                            onPress={() => setImportMatterPickerOpen(true)}
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
+                    {detail.documents.length === 0 ? (
+                      <Empty
+                        title="No documents in this vault"
+                        message="Upload local files or import matter attachments to index and query them here."
+                      />
+                    ) : (
+                      detail.documents.map((doc) => (
                         <SurfaceCard
                           key={doc.id}
                           onPress={() => setSelectedDocId(doc.id)}
@@ -662,9 +847,9 @@ export function VaultsScreen({
                               : ""}
                           </Text>
                         </SurfaceCard>
-                      ))}
-                    </View>
-                  )
+                      ))
+                    )}
+                  </View>
                 ) : null}
 
                 {detailTab === "tables" ? (
@@ -853,6 +1038,69 @@ export function VaultsScreen({
               </View>
             )}
           </ResourceView>
+
+          <RecordPickerSheet<Matter>
+            testID="vault-import-matter-picker"
+            visible={importMatterPickerOpen}
+            title="Import From Matter"
+            subtitle="Choose a matter to inspect its uploaded attachments"
+            searchPlaceholder="Search matters by title, code, or CNR…"
+            loadPage={(q, cursor, signal) =>
+              loadMatterPickerOptions(repository, q, cursor, signal)
+            }
+            onSelect={(opt) => {
+              setImportMatter({
+                id: opt.id,
+                title: opt.title,
+                subtitle: opt.subtitle ?? undefined,
+              });
+              setImportMatterPickerOpen(false);
+              setImportAttachmentPickerOpen(true);
+            }}
+            onClose={() => setImportMatterPickerOpen(false)}
+          />
+
+          <RecordPickerSheet<Attachment>
+            testID="vault-import-attachment-picker"
+            visible={importAttachmentPickerOpen}
+            title={
+              importMatter
+                ? `Files in ${importMatter.title}`
+                : "Select Matter File"
+            }
+            subtitle="Downloads authorized bytes (max 25 MiB) and indexes into vault"
+            searchPlaceholder="Filter attachments by filename…"
+            emptyTitle="No attachments in this matter"
+            emptyMessage="Upload documents in the Matter Files tab first."
+            loadPage={async (q, _cursor, signal) => {
+              if (!repository || !importMatter) {
+                return { items: [], nextCursor: null };
+              }
+              const ws = await repository.workspace(importMatter.id, signal);
+              const needle = q.trim().toLowerCase();
+              const filtered = needle
+                ? ws.attachments.filter((a) =>
+                    (a.filename ?? "").toLowerCase().includes(needle),
+                  )
+                : ws.attachments;
+              return {
+                items: filtered.map((att) => ({
+                  id: att.id,
+                  title: att.filename || "Attachment",
+                  subtitle: formatShortDate(att.created_at),
+                  badgeStatus: att.processing_status ?? "indexed",
+                  data: att,
+                })),
+                nextCursor: null,
+              };
+            }}
+            onSelect={(opt) => {
+              if (importMatter && opt.data) {
+                void handleImportMatterAttachment(importMatter.id, opt.data);
+              }
+            }}
+            onClose={() => setImportAttachmentPickerOpen(false)}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     );
@@ -914,6 +1162,16 @@ export function VaultsScreen({
                 options={VAULT_PRACTICES}
               />
             </View>
+            <RecordPickerField
+              testID="vault-create-matter-trigger"
+              clearTestID="vault-create-matter-clear"
+              label="Linked Matter (optional)"
+              valueLabel={newLinkedMatter?.title ?? null}
+              valueSubtitle={newLinkedMatter?.subtitle ?? null}
+              placeholder="Link vault to a matter…"
+              onPress={() => setCreateMatterPickerOpen(true)}
+              onClear={() => setNewLinkedMatter(null)}
+            />
             <FocusedInput
               label="Description (optional)"
               value={newDesc}
@@ -933,6 +1191,28 @@ export function VaultsScreen({
             />
           </SurfaceCard>
         ) : null}
+
+        <RecordPickerSheet<Matter>
+          testID="vault-create-matter-picker"
+          visible={createMatterPickerOpen}
+          title="Select Linked Matter"
+          searchPlaceholder="Search matters by title, code, or CNR…"
+          selectedId={newLinkedMatter?.id ?? null}
+          selectedLabel={newLinkedMatter?.title ?? null}
+          allowClear
+          loadPage={(q, cursor, signal) =>
+            loadMatterPickerOptions(repository, q, cursor, signal)
+          }
+          onSelect={(opt) =>
+            setNewLinkedMatter({
+              id: opt.id,
+              title: opt.title,
+              subtitle: opt.subtitle ?? undefined,
+            })
+          }
+          onClear={() => setNewLinkedMatter(null)}
+          onClose={() => setCreateMatterPickerOpen(false)}
+        />
 
         <ResourceView resource={vaultsRes.resource} reload={vaultsRes.reload}>
           {() =>
@@ -1044,21 +1324,41 @@ const MARKET_CONTRACT_TYPES = [
   { value: "employment", label: "Employment" },
 ];
 
+const REDLINE_STANCES: { value: PlaybookPartyStance; label: string }[] = [
+  { value: "buyer", label: "Buyer" },
+  { value: "seller", label: "Seller" },
+  { value: "customer", label: "Customer" },
+  { value: "vendor", label: "Vendor" },
+  { value: "licensor", label: "Licensor" },
+  { value: "licensee", label: "Licensee" },
+  { value: "neutral", label: "Neutral" },
+];
+
 export function KnowledgeScreen({
   repo,
+  repository,
   capabilities,
   onOpenDraft,
+  onOpenMatter,
   backHandler,
 }: {
   repo: LegalIntelVaultsRepository;
+  repository?: Repository;
+  parity?: WorkspaceParityRepository;
+  legalIntel?: LegalIntelVaultsRepository;
+  requestBytes?: RequestBytes;
   capabilities?: string[];
   onOpenDraft?: (matterId: string, draftId: string) => void;
+  onOpenMatter?: (matterId: string) => void;
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
   const canWrite = Boolean(
     capabilities?.some(
       (cap) =>
+        cap === "knowledge:write" ||
+        cap === "drafts:write" ||
+        cap === "contracts:write" ||
         cap === "contracts:edit" ||
         cap === "drafts:create" ||
         cap === "drafts:edit" ||
@@ -1066,9 +1366,9 @@ export function KnowledgeScreen({
     ),
   );
 
-  const [tab, setTab] = useState<"clauses" | "precedents" | "benchmarks">(
-    "clauses",
-  );
+  const [tab, setTab] = useState<
+    "clauses" | "precedents" | "benchmarks" | "redline"
+  >("clauses");
   const [clauseQuery, setClauseQuery] = useState("");
   const [clauseTier, setClauseTier] = useState("all");
   const [expandedClauseId, setExpandedClauseId] = useState<string | null>(null);
@@ -1084,6 +1384,9 @@ export function KnowledgeScreen({
   // Precedents
   const [precQuery, setPrecQuery] = useState("");
   const [selectedPrecKey, setSelectedPrecKey] = useState<string | null>(null);
+  const [precTargetMatter, setPrecTargetMatter] =
+    useState<MatterPickerRef | null>(null);
+  const [precMatterPickerOpen, setPrecMatterPickerOpen] = useState(false);
   const [partyA, setPartyA] = useState("");
   const [partyB, setPartyB] = useState("");
   const [city, setCity] = useState("Mumbai");
@@ -1091,6 +1394,30 @@ export function KnowledgeScreen({
 
   // Market standards
   const [contractTypeKey, setContractTypeKey] = useState("msa");
+
+  // Word Redline & OOXML Import
+  const [redlineStance, setRedlineStance] =
+    useState<PlaybookPartyStance>("buyer");
+  const [redlineContractType, setRedlineContractType] = useState("spa");
+  const [redlineDocxBase64, setRedlineDocxBase64] = useState<string | null>(
+    null,
+  );
+  const [redlineDocxFilename, setRedlineDocxFilename] = useState<string | null>(
+    null,
+  );
+  const [redlineDocxSize, setRedlineDocxSize] = useState<number>(0);
+  const [redlinePickingDocx, setRedlinePickingDocx] = useState(false);
+  const [redlineContractText, setRedlineContractText] = useState("");
+  const [redlineRunning, setRedlineRunning] = useState(false);
+  const [redlineError, setRedlineError] = useState<string | null>(null);
+  const [redlineResult, setRedlineResult] =
+    useState<PlaybookRedlineResult | null>(null);
+
+  const [importTargetMatter, setImportTargetMatter] =
+    useState<MatterPickerRef | null>(null);
+  const [importMatterPickerOpen, setImportMatterPickerOpen] = useState(false);
+  const [importDraftTitle, setImportDraftTitle] = useState("");
+  const [importingDocx, setImportingDocx] = useState(false);
 
   const clausesRes = useResource(
     `knowledge-clauses-${clauseTier}-${clauseQuery}`,
@@ -1161,6 +1488,7 @@ export function KnowledgeScreen({
     setInstantiating(true);
     try {
       const res = await repo.instantiatePrecedent(prec.precedent_key, {
+        matter_id: precTargetMatter?.id ?? null,
         title: `${prec.title}${partyA.trim() ? ` — ${partyA.trim()}` : ""}`,
         party_a_name: partyA.trim() || null,
         party_b_name: partyB.trim() || null,
@@ -1169,6 +1497,8 @@ export function KnowledgeScreen({
       toast.show(`Created draft (${res.section_count} sections)`, "success");
       if (onOpenDraft) {
         onOpenDraft(res.matter_id, res.draft_id);
+      } else if (onOpenMatter) {
+        onOpenMatter(res.matter_id);
       }
     } catch (error) {
       toast.show(
@@ -1177,6 +1507,112 @@ export function KnowledgeScreen({
       );
     } finally {
       setInstantiating(false);
+    }
+  }
+
+  async function handlePickRedlineDocx() {
+    if (redlinePickingDocx || redlineRunning || importingDocx) return;
+    setRedlinePickingDocx(true);
+    setRedlineError(null);
+    let pickedBytes: Uint8Array | null = null;
+    try {
+      const picked = await pickBoundedDocumentBytes({
+        types: [
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ],
+        maxBytes: MAX_DOCX_REDLINE_BYTES,
+      });
+      if (!picked) return;
+      pickedBytes = picked.bytes;
+      const b64 = encodeBytesBase64(picked.bytes);
+      setRedlineDocxBase64(b64);
+      setRedlineDocxFilename(picked.name);
+      setRedlineDocxSize(picked.size);
+      setRedlineResult(null);
+      if (!importDraftTitle.trim()) {
+        const stem = picked.name.replace(/\.[^.]+$/, "").trim();
+        if (stem) setImportDraftTitle(stem);
+      }
+      toast.show(`Staged ${picked.name}`, "success");
+    } catch (error) {
+      setRedlineError(
+        mutationFailureMessage(error, "Could not stage .docx agreement."),
+      );
+    } finally {
+      pickedBytes?.fill(0);
+      setRedlinePickingDocx(false);
+    }
+  }
+
+  async function handleRunPlaybookRedline() {
+    if (redlineRunning) return;
+    if (!redlineDocxBase64 && redlineContractText.trim().length < 20) {
+      setRedlineError(
+        "Pick a .docx agreement or paste at least 20 characters of contract text.",
+      );
+      return;
+    }
+    setRedlineRunning(true);
+    setRedlineError(null);
+    try {
+      const res = await repo.playbookRedline({
+        contract_text: redlineContractText.trim() || null,
+        docx_base64: redlineDocxBase64,
+        filename: redlineDocxFilename || "contract.docx",
+        party_stance: redlineStance,
+        contract_type_key: redlineContractType,
+      });
+      setRedlineResult(res);
+      toast.show(
+        `Playbook audit complete (${res.deviation_count} deviation${res.deviation_count === 1 ? "" : "s"})`,
+        "success",
+      );
+    } catch (error) {
+      setRedlineError(
+        mutationFailureMessage(error, "Could not run playbook redline."),
+      );
+    } finally {
+      setRedlineRunning(false);
+    }
+  }
+
+  async function handleImportDocxToDraft() {
+    if (importingDocx) return;
+    const activeBase64 =
+      redlineResult?.redlined_docx_base64 || redlineDocxBase64;
+    if (!activeBase64) {
+      setRedlineError(
+        "Pick a .docx file (or run a Playbook Redline first) to import into a Matter draft.",
+      );
+      return;
+    }
+    setImportingDocx(true);
+    setRedlineError(null);
+    try {
+      const res = await repo.importDocxToDraft({
+        docx_base64: activeBase64,
+        filename:
+          redlineResult?.filename ||
+          redlineDocxFilename ||
+          "imported-agreement.docx",
+        title: importDraftTitle.trim() || null,
+        matter_id: importTargetMatter?.id ?? null,
+      });
+      toast.show(
+        `Imported "${res.title}" (${res.paragraph_count} paragraphs)`,
+        "success",
+      );
+      if (onOpenDraft) {
+        onOpenDraft(res.matter_id, res.draft_id);
+      } else if (onOpenMatter) {
+        onOpenMatter(res.matter_id);
+      }
+    } catch (error) {
+      setRedlineError(
+        mutationFailureMessage(error, "Could not import .docx into Matter draft."),
+      );
+    } finally {
+      setImportingDocx(false);
     }
   }
 
@@ -1229,6 +1665,16 @@ export function KnowledgeScreen({
                     <SectionRule
                       title="Instantiate Into Draft"
                       icon="document-text-outline"
+                    />
+                    <RecordPickerField
+                      testID="precedent-matter-trigger"
+                      clearTestID="precedent-matter-clear"
+                      label="Target Matter (optional)"
+                      valueLabel={precTargetMatter?.title ?? null}
+                      valueSubtitle={precTargetMatter?.subtitle ?? null}
+                      placeholder="Select target matter (or auto-create workspace)…"
+                      onPress={() => setPrecMatterPickerOpen(true)}
+                      onClear={() => setPrecTargetMatter(null)}
                     />
                     <FocusedInput
                       label="Party A (optional)"
@@ -1343,6 +1789,28 @@ export function KnowledgeScreen({
               </View>
             )}
           </ResourceView>
+
+          <RecordPickerSheet<Matter>
+            testID="precedent-matter-picker"
+            visible={precMatterPickerOpen}
+            title="Select Target Matter"
+            searchPlaceholder="Search matters by title, code, or CNR…"
+            selectedId={precTargetMatter?.id ?? null}
+            selectedLabel={precTargetMatter?.title ?? null}
+            allowClear
+            loadPage={(q, cursor, signal) =>
+              loadMatterPickerOptions(repository, q, cursor, signal)
+            }
+            onSelect={(opt) =>
+              setPrecTargetMatter({
+                id: opt.id,
+                title: opt.title,
+                subtitle: opt.subtitle ?? undefined,
+              })
+            }
+            onClear={() => setPrecTargetMatter(null)}
+            onClose={() => setPrecMatterPickerOpen(false)}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     );
@@ -1361,7 +1829,7 @@ export function KnowledgeScreen({
           testID="screen-knowledge"
           eyebrow="Firm Knowledge Base"
           title="Clause Bank & Precedents"
-          subtitle="Approved clauses, Indian corporate precedents, and live market-standard benchmarks"
+          subtitle="Approved clauses, Indian corporate precedents, live market benchmarks & Word playbook redlines"
         />
 
         <HorizontalTabStrip
@@ -1382,6 +1850,11 @@ export function KnowledgeScreen({
               value: "benchmarks",
               label: "Market Standards",
               testID: "knowledge-tab-benchmarks",
+            },
+            {
+              value: "redline",
+              label: "Word Redline",
+              testID: "knowledge-tab-redline",
             },
           ]}
         />
@@ -1741,6 +2214,270 @@ export function KnowledgeScreen({
                 </View>
               )}
             </ResourceView>
+          </View>
+        ) : null}
+
+        {tab === "redline" ? (
+          <View style={{ gap: 12 }}>
+            {redlineError ? (
+              <InlineBanner tone="danger" message={redlineError} />
+            ) : null}
+
+            <SurfaceCard>
+              <SectionRule
+                title="OOXML Playbook Redline"
+                icon="git-compare-outline"
+              />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Contract Type</Text>
+                <FilterChipRow
+                  value={redlineContractType}
+                  onChange={setRedlineContractType}
+                  options={MARKET_CONTRACT_TYPES}
+                />
+              </View>
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Client Party Stance</Text>
+                <FilterChipRow
+                  value={redlineStance}
+                  onChange={setRedlineStance}
+                  options={REDLINE_STANCES}
+                />
+              </View>
+
+              <View style={styles.row}>
+                <ActionChip
+                  testID="redline-pick-docx"
+                  label={
+                    redlinePickingDocx
+                      ? "Reading .docx…"
+                      : "Pick .docx agreement"
+                  }
+                  icon="cloud-upload-outline"
+                  variant="secondary"
+                  disabled={redlinePickingDocx || redlineRunning || importingDocx}
+                  onPress={() => void handlePickRedlineDocx()}
+                />
+                {redlineDocxFilename ? (
+                  <>
+                    <StatusMarker
+                      status="verified"
+                      label={`${redlineDocxFilename} (${formatBytes(redlineDocxSize)})`}
+                    />
+                    <ActionChip
+                      testID="redline-clear-docx"
+                      label="Clear"
+                      icon="close-outline"
+                      variant="outline"
+                      onPress={() => {
+                        setRedlineDocxBase64(null);
+                        setRedlineDocxFilename(null);
+                        setRedlineDocxSize(0);
+                      }}
+                    />
+                  </>
+                ) : null}
+              </View>
+
+              <FocusedInput
+                testID="redline-contract-text"
+                label="Or Paste Contract Text (fallback when no .docx is picked)"
+                value={redlineContractText}
+                onChangeText={setRedlineContractText}
+                placeholder="Paste counterparty agreement or indemnity/liability clauses to audit against firm playbook..."
+                multiline
+                minHeight={100}
+              />
+
+              <ActionChip
+                testID="redline-run-submit"
+                label={
+                  redlineRunning
+                    ? "Running Playbook Redline…"
+                    : "Run Playbook Redline"
+                }
+                icon="sparkles-outline"
+                variant="primary"
+                fullWidth
+                disabled={redlineRunning}
+                onPress={() => void handleRunPlaybookRedline()}
+              />
+            </SurfaceCard>
+
+            {redlineResult ? (
+              <View style={{ gap: 10 }}>
+                <CounterStrip
+                  items={[
+                    {
+                      key: "risk",
+                      label: "Risk Score",
+                      value: `${Math.round(redlineResult.overall_risk_score)}`,
+                      tone:
+                        redlineResult.overall_risk_score >= 60
+                          ? "danger"
+                          : redlineResult.overall_risk_score >= 30
+                            ? "warning"
+                            : "success",
+                    },
+                    {
+                      key: "deviations",
+                      label: "Deviations",
+                      value: redlineResult.deviation_count,
+                      tone:
+                        redlineResult.deviation_count > 0 ? "danger" : "success",
+                    },
+                    {
+                      key: "missing",
+                      label: "Missing Clauses",
+                      value: redlineResult.missing_protection_count,
+                      tone:
+                        redlineResult.missing_protection_count > 0
+                          ? "warning"
+                          : "default",
+                    },
+                    {
+                      key: "compliant",
+                      label: "Compliant",
+                      value: redlineResult.compliant_count,
+                      tone: "success",
+                    },
+                  ]}
+                />
+
+                <SurfaceCard>
+                  <Text style={styles.sectionLabel}>
+                    Native Word Tracked Changes Generated
+                  </Text>
+                  <Text style={styles.body}>
+                    {redlineResult.ooxml_inspection.insertion_count} insertion(s)
+                    · {redlineResult.ooxml_inspection.deletion_count} deletion(s)
+                    · {redlineResult.ooxml_inspection.comment_count} margin
+                    comment(s)
+                  </Text>
+                </SurfaceCard>
+
+                {redlineResult.findings.map((f) => (
+                  <SurfaceCard
+                    key={f.finding_id}
+                    accentColor={
+                      f.severity === "high" || f.severity === "critical"
+                        ? colors.danger
+                        : f.status === "compliant"
+                          ? colors.success
+                          : colors.warning
+                    }
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          flex: 1,
+                          color: colors.ink,
+                          fontFamily: fonts.sansSemiBold,
+                          fontSize: 15,
+                        }}
+                      >
+                        {f.rule_name}
+                      </Text>
+                      <StatusMarker status={f.status} />
+                    </View>
+                    <Text style={styles.label}>
+                      {formatEnumLabel(f.clause_category)} ·{" "}
+                      {formatEnumLabel(f.severity)} severity
+                      {f.section_heading ? ` · ${f.section_heading}` : ""}
+                    </Text>
+                    {f.original_excerpt ? (
+                      <Text style={styles.muted}>
+                        Original: {f.original_excerpt}
+                      </Text>
+                    ) : null}
+                    {f.proposed_rewrite ? (
+                      <Text style={styles.body}>
+                        Proposed: {f.proposed_rewrite}
+                      </Text>
+                    ) : null}
+                    {f.negotiation_rationale ? (
+                      <InlineBanner
+                        tone="info"
+                        title="Negotiation Rationale"
+                        message={f.negotiation_rationale}
+                      />
+                    ) : null}
+                  </SurfaceCard>
+                ))}
+              </View>
+            ) : null}
+
+            {canWrite ? (
+              <SurfaceCard accentColor={colors.accent}>
+                <SectionRule
+                  title="Import .docx to Matter Draft"
+                  icon="document-attach-outline"
+                />
+                <RecordPickerField
+                  testID="redline-import-matter-trigger"
+                  clearTestID="redline-import-matter-clear"
+                  label="Target Matter (optional)"
+                  valueLabel={importTargetMatter?.title ?? null}
+                  valueSubtitle={importTargetMatter?.subtitle ?? null}
+                  placeholder="Select matter to receive imported draft…"
+                  onPress={() => setImportMatterPickerOpen(true)}
+                  onClear={() => setImportTargetMatter(null)}
+                />
+                <FocusedInput
+                  testID="redline-import-title"
+                  label="Draft Title (optional)"
+                  value={importDraftTitle}
+                  onChangeText={setImportDraftTitle}
+                  placeholder="e.g. Acme Series B SPA — Playbook Redline"
+                />
+                <ActionChip
+                  testID="redline-import-to-draft"
+                  label={
+                    importingDocx
+                      ? "Importing .docx…"
+                      : "Import .docx to Matter draft"
+                  }
+                  icon="arrow-forward-circle-outline"
+                  variant="primary"
+                  fullWidth
+                  disabled={
+                    importingDocx ||
+                    (!redlineDocxBase64 &&
+                      !redlineResult?.redlined_docx_base64)
+                  }
+                  onPress={() => void handleImportDocxToDraft()}
+                />
+              </SurfaceCard>
+            ) : null}
+
+            <RecordPickerSheet<Matter>
+              testID="redline-import-matter-picker"
+              visible={importMatterPickerOpen}
+              title="Select Target Matter for Draft Import"
+              searchPlaceholder="Search matters by title, code, or CNR…"
+              selectedId={importTargetMatter?.id ?? null}
+              selectedLabel={importTargetMatter?.title ?? null}
+              allowClear
+              loadPage={(q, cursor, signal) =>
+                loadMatterPickerOptions(repository, q, cursor, signal)
+              }
+              onSelect={(opt) =>
+                setImportTargetMatter({
+                  id: opt.id,
+                  title: opt.title,
+                  subtitle: opt.subtitle ?? undefined,
+                })
+              }
+              onClear={() => setImportTargetMatter(null)}
+              onClose={() => setImportMatterPickerOpen(false)}
+            />
           </View>
         ) : null}
       </ScrollView>

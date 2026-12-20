@@ -7,6 +7,8 @@ import {
   FilterChipRow,
   FocusedInput,
   InlineBanner,
+  RecordPickerField,
+  RecordPickerSheet,
   SearchBar,
   SectionRule,
   SheetModal,
@@ -34,7 +36,7 @@ import { useResource } from "../useResource";
 import { NoticesScreen } from "./PracticeOpsScreen";
 
 // ============================================================================
-// CREATE MATTER MODAL (live matter-code check + progressive disclosure)
+// CREATE MATTER MODAL (live matter-code check + <=5 core fields + pickers)
 // ============================================================================
 export function CreateMatterModal({
   visible,
@@ -53,10 +55,16 @@ export function CreateMatterModal({
   const [practiceArea, setPracticeArea] = useState("Commercial Litigation");
   const [forumLevel, setForumLevel] =
     useState<MatterCreateInput["forum_level"]>("high_court");
-  const [showMore, setShowMore] = useState(false);
+  const [clientId, setClientId] = useState<string | null>(null);
   const [clientName, setClientName] = useState("");
-  const [opposingParty, setOpposingParty] = useState("");
+  const [clientSubtitle, setClientSubtitle] = useState<string | null>(null);
+  const [clientPickerOpen, setClientPickerOpen] = useState(false);
+
+  const [showMore, setShowMore] = useState(false);
   const [courtName, setCourtName] = useState("");
+  const [courtSubtitle, setCourtSubtitle] = useState<string | null>(null);
+  const [courtPickerOpen, setCourtPickerOpen] = useState(false);
+  const [opposingParty, setOpposingParty] = useState("");
   const [caseNumber, setCaseNumber] = useState("");
   const [cnrNumber, setCnrNumber] = useState("");
   const [codeCheck, setCodeCheck] = useState<{
@@ -108,6 +116,7 @@ export function CreateMatterModal({
         practice_area: practiceArea.trim() || "Litigation",
         forum_level: forumLevel,
         status: "active",
+        client_id: clientId,
         client_name: clientName.trim() || null,
         opposing_party: opposingParty.trim() || null,
         court_name: courtName.trim() || null,
@@ -116,9 +125,12 @@ export function CreateMatterModal({
       });
       setTitle("");
       setCode("");
+      setClientId(null);
       setClientName("");
+      setClientSubtitle(null);
       setOpposingParty("");
       setCourtName("");
+      setCourtSubtitle(null);
       setCaseNumber("");
       setCnrNumber("");
       setCodeCheck(null);
@@ -189,9 +201,24 @@ export function CreateMatterModal({
           ]}
         />
       </View>
+      <RecordPickerField
+        testID="create-matter-client-trigger"
+        clearTestID="create-matter-client-clear"
+        label="Client"
+        valueLabel={clientName || null}
+        valueSubtitle={clientSubtitle}
+        placeholder="Select existing client or enter new name…"
+        onPress={() => setClientPickerOpen(true)}
+        onClear={() => {
+          setClientId(null);
+          setClientName("");
+          setClientSubtitle(null);
+        }}
+      />
 
       <ActionChip
-        label={showMore ? "Hide additional details" : "More details (client, court, CNR)"}
+        testID="create-matter-more-toggle"
+        label={showMore ? "Hide additional details" : "More details (court, party, CNR)"}
         icon={showMore ? "chevron-up" : "chevron-down"}
         variant="ghost"
         onPress={() => setShowMore((v) => !v)}
@@ -199,23 +226,24 @@ export function CreateMatterModal({
 
       {showMore ? (
         <View style={{ gap: 10 }}>
-          <FocusedInput
-            label="Client name"
-            value={clientName}
-            onChangeText={setClientName}
-            placeholder="Client name"
+          <RecordPickerField
+            testID="create-matter-court-trigger"
+            clearTestID="create-matter-court-clear"
+            label="Court / Forum"
+            valueLabel={courtName || null}
+            valueSubtitle={courtSubtitle}
+            placeholder="Select court / bench or enter unlisted forum…"
+            onPress={() => setCourtPickerOpen(true)}
+            onClear={() => {
+              setCourtName("");
+              setCourtSubtitle(null);
+            }}
           />
           <FocusedInput
             label="Opposing party"
             value={opposingParty}
             onChangeText={setOpposingParty}
             placeholder="Respondent / defendant"
-          />
-          <FocusedInput
-            label="Court / Forum name"
-            value={courtName}
-            onChangeText={setCourtName}
-            placeholder="e.g., High Court of Delhi"
           />
           <FocusedInput
             label="Case number"
@@ -241,6 +269,93 @@ export function CreateMatterModal({
         fullWidth
         disabled={saving || (codeCheck !== null && !codeCheck.available)}
         onPress={() => void handleSave()}
+      />
+
+      <RecordPickerSheet
+        testID="create-matter-client-picker"
+        visible={clientPickerOpen}
+        title="Select Client"
+        subtitle="Search existing firm clients or use a new client name"
+        searchPlaceholder="Search client directory…"
+        selectedId={clientId}
+        selectedLabel={clientName || null}
+        allowClear
+        allowCustom
+        customLabel="Use new client name"
+        customPlaceholder="e.g., Acme Infrastructure Pvt. Ltd."
+        initialCustomValue={clientId ? "" : clientName}
+        loadPage={async (q, cursor, signal) => {
+          const page = await parity.listClients(q, cursor, signal);
+          return {
+            items: page.clients.map((c) => ({
+              id: c.id,
+              title: c.name,
+              subtitle: [formatEnumLabel(c.client_type), c.city]
+                .filter(Boolean)
+                .join(" · "),
+              badgeStatus: c.is_active ? "active" : "inactive",
+            })),
+            nextCursor: page.next_cursor,
+          };
+        }}
+        onSelect={(opt) => {
+          setClientId(opt.id);
+          setClientName(opt.title);
+          setClientSubtitle(opt.subtitle ?? null);
+        }}
+        onSelectCustom={(val) => {
+          setClientId(null);
+          setClientName(val);
+          setClientSubtitle("Custom client name");
+        }}
+        onClear={() => {
+          setClientId(null);
+          setClientName("");
+          setClientSubtitle(null);
+        }}
+        onClose={() => setClientPickerOpen(false)}
+      />
+
+      <RecordPickerSheet
+        testID="create-matter-court-picker"
+        visible={courtPickerOpen}
+        title="Select Court / Forum"
+        subtitle={`Catalog courts for ${formatEnumLabel(forumLevel)}`}
+        searchPlaceholder="Search court name, short code, or city…"
+        selectedLabel={courtName || null}
+        allowClear
+        allowCustom
+        customLabel="Use unlisted court / forum"
+        customPlaceholder="e.g., Arbitral Tribunal (DIAC, New Delhi)"
+        initialCustomValue={courtName}
+        loadPage={async (q, _cursor, signal) => {
+          const courts = await parity.listCourts(forumLevel, q, signal);
+          return {
+            items: courts.map((ct) => ({
+              id: ct.id,
+              title: ct.name,
+              subtitle: [ct.short_name, ct.seat_city || ct.jurisdiction]
+                .filter(Boolean)
+                .join(" · "),
+              badgeStatus: ct.forum_level,
+              badgeLabel: formatEnumLabel(ct.forum_level),
+            })),
+            nextCursor: null,
+          };
+        }}
+        onSelect={(opt) => {
+          setCourtName(opt.title);
+          setCourtSubtitle(opt.subtitle ?? null);
+        }}
+        onSelectCustom={(val) => {
+          setCourtName(val);
+          setCourtSubtitle("Unlisted court / forum");
+        }}
+        onClear={() => {
+          setCourtName("");
+          setCourtSubtitle(null);
+        }}
+        onClose={() => setCourtPickerOpen(false)}
       />
     </SheetModal>
   );

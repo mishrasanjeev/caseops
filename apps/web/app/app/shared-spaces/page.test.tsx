@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +18,14 @@ const {
   addSharedSpaceCommentMock,
   askSharedSpaceMock,
   getGcPanelDashboardMock,
+  listMattersMock,
+  listDraftsMock,
+  fetchDraftMock,
+  listVaultsMock,
+  getVaultDetailMock,
+  useCapabilityMock,
+  toastErrorMock,
+  toastSuccessMock,
 } = vi.hoisted(() => ({
   listSharedSpacesMock: vi.fn(),
   createSharedSpaceMock: vi.fn(),
@@ -26,6 +34,36 @@ const {
   addSharedSpaceCommentMock: vi.fn(),
   askSharedSpaceMock: vi.fn(),
   getGcPanelDashboardMock: vi.fn(),
+  listMattersMock: vi.fn(),
+  listDraftsMock: vi.fn(),
+  fetchDraftMock: vi.fn(),
+  listVaultsMock: vi.fn(),
+  getVaultDetailMock: vi.fn(),
+  useCapabilityMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: toastErrorMock,
+    success: toastSuccessMock,
+  },
+}));
+
+vi.mock("@/lib/api/endpoints", () => ({
+  listMatters: listMattersMock,
+  listDrafts: listDraftsMock,
+  fetchDraft: fetchDraftMock,
+}));
+
+vi.mock("@/lib/api/vaults-knowledge", () => ({
+  listVaults: listVaultsMock,
+  getVaultDetail: getVaultDetailMock,
+}));
+
+vi.mock("@/lib/capabilities", () => ({
+  useCapability: useCapabilityMock,
 }));
 
 vi.mock("@/lib/api/enterprise-spaces", async (load) => ({
@@ -51,6 +89,18 @@ function withClient(children: ReactNode) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
+const SAMPLE_MATTER = {
+  id: "mat-1",
+  company_id: "comp-1",
+  matter_code: "MAT-2026-09",
+  title: "Project Helios Acquisition",
+  client_name: "Helios Ventures Pvt Ltd",
+  status: "active",
+  is_active: true,
+  updated_at: "2026-12-17T08:00:00Z",
+  created_at: "2026-12-17T08:00:00Z",
+};
+
 const SAMPLE_DETAIL: SharedClientSpaceDetailResponse = {
   id: "space-helios-1",
   company_id: "comp-1",
@@ -71,7 +121,14 @@ const SAMPLE_DETAIL: SharedClientSpaceDetailResponse = {
   require_portal_mfa: false,
   shared_item_count: 1,
   comment_count: 1,
-  participants: [],
+  participants: [
+    {
+      full_name: "Asha Rao",
+      email: "asha@helioscorp.in",
+      organization: "Helios Ventures Pvt Ltd",
+      side: "client",
+    },
+  ],
   created_at: "2026-12-17T08:00:00Z",
   updated_at: "2026-12-17T09:00:00Z",
   items: [
@@ -160,12 +217,61 @@ const SAMPLE_GC_PANEL: GcPanelDashboardResponse = {
 describe("SharedClientSpacesPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useCapabilityMock.mockReturnValue(true);
+    listMattersMock.mockResolvedValue({
+      matters: [SAMPLE_MATTER],
+      next_cursor: null,
+    });
+    listDraftsMock.mockResolvedValue({
+      drafts: [
+        {
+          id: "dr-10",
+          title: "Indemnity Counter-Proposal Memo",
+          status: "in_review",
+          current_version_id: "ver-1",
+          versions: [],
+        },
+      ],
+    });
+    fetchDraftMock.mockResolvedValue({
+      id: "dr-10",
+      title: "Indemnity Counter-Proposal Memo",
+      status: "in_review",
+      current_version_id: "ver-1",
+      versions: [
+        {
+          id: "ver-1",
+          revision: 1,
+          body: "Seller agrees to split general warranty cap at INR 95 Crore.",
+        },
+      ],
+    });
+    listVaultsMock.mockResolvedValue({
+      vaults: [
+        {
+          id: "vlt-1",
+          name: "Project Helios VDR",
+          vault_code: "VLT-HEL-01",
+        },
+      ],
+    });
+    getVaultDetailMock.mockResolvedValue({
+      vault: { id: "vlt-1", name: "Project Helios VDR", vault_code: "VLT-HEL-01" },
+      documents: [],
+      review_tables: [
+        {
+          id: "tbl-99",
+          name: "SPA Material Contracts Matrix",
+          columns: [{ key: "coc", label: "Change of Control" }],
+        },
+      ],
+    });
     listSharedSpacesMock.mockResolvedValue(SAMPLE_LIST);
     getSharedSpaceDetailMock.mockResolvedValue(SAMPLE_DETAIL);
     getGcPanelDashboardMock.mockResolvedValue(SAMPLE_GC_PANEL);
   });
 
-  it("renders shared space items, runs Space-Scoped Grounded AI Q&A, and copies zero-seat intake link", async () => {
+  it("renders shared space items, room members roster, Space-Scoped Grounded AI Q&A, and copies zero-seat intake link", async () => {
     const qaMockResponse: SharedSpaceAskResponse = {
       space_id: "space-helios-1",
       question: "What is the indemnity cap?",
@@ -196,6 +302,14 @@ describe("SharedClientSpacesPage", () => {
       ).toBeInTheDocument();
     });
 
+    // Room members roster displays activeSpace.participants
+    const roster = screen.getByTestId("room-members-panel");
+    expect(roster).toHaveTextContent("Asha Rao");
+    expect(roster).toHaveTextContent("asha@helioscorp.in");
+
+    // Spoofable #share-item-side dropdown is gone
+    expect(document.getElementById("share-item-side")).toBeNull();
+
     expect(
       screen.getAllByText("SPA Clause 14 Indemnity Cap Matrix").length,
     ).toBeGreaterThan(0);
@@ -221,6 +335,149 @@ describe("SharedClientSpacesPage", () => {
     expect(
       screen.getAllByText(/\[Shared Item 1: SPA Clause 14 Indemnity Cap Matrix\]/).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("creates a room with MatterPicker & participants, shares Vault Review Table & Matter drafts as firm, and posts inline per-item comments", async () => {
+    createSharedSpaceMock.mockResolvedValue({
+      ...SAMPLE_DETAIL,
+      id: "space-helios-2",
+      name: "Project Orion Litigation Room",
+    });
+    addSharedSpaceItemMock.mockResolvedValue({
+      item_id: "item-vault-2",
+      item_type: "vault_review_table",
+      title: "SPA Material Contracts Matrix",
+      content_text: "Vault Review Table snapshot",
+      vault_review_table_id: "tbl-99",
+      table_rows_snapshot: [],
+      shared_by_name: "Sanjay Mishra",
+      shared_by_side: "firm",
+      turnaround_due_on: null,
+      status: "shared",
+      comments: [],
+      shared_at: "2026-12-17T10:00:00Z",
+    });
+    addSharedSpaceCommentMock.mockRejectedValueOnce(new Error("Comment lock conflict"));
+
+    render(withClient(<SharedClientSpacesPage />));
+
+    const matterSelect = await screen.findByLabelText("Linked Matter (optional)");
+    await waitFor(() => {
+      expect((matterSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(matterSelect, { target: { value: "mat-1" } });
+
+    fireEvent.change(screen.getByTestId("space-name-input"), {
+      target: { value: "Project Orion Litigation Room" },
+    });
+    fireEvent.change(screen.getByLabelText("Participant full name"), {
+      target: { value: "Rohan Mehta" },
+    });
+    fireEvent.change(screen.getByLabelText("Participant email"), {
+      target: { value: "rohan@orion.in" },
+    });
+    fireEvent.change(screen.getByLabelText("Participant organization"), {
+      target: { value: "Orion Holdings" },
+    });
+    fireEvent.change(screen.getByLabelText("Participant side"), {
+      target: { value: "outside_counsel" },
+    });
+    fireEvent.click(screen.getByTestId("add-space-participant-btn"));
+    fireEvent.click(screen.getByTestId("create-space-submit"));
+
+    await waitFor(() => {
+      expect(createSharedSpaceMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "Project Orion Litigation Room",
+          matter_id: "mat-1",
+          participants: [
+            {
+              full_name: "Rohan Mehta",
+              email: "rohan@orion.in",
+              organization: "Orion Holdings",
+              side: "outside_counsel",
+            },
+          ],
+        }),
+      );
+    });
+
+    // Share Vault Review Table via real Vault & Table selectors
+    await screen.findByTestId("active-shared-space-card");
+    fireEvent.change(screen.getByTestId("share-item-type"), {
+      target: { value: "vault_review_table" },
+    });
+    const vaultSelect = await screen.findByTestId("share-vault-select");
+    await waitFor(() => {
+      expect((vaultSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(vaultSelect, { target: { value: "vlt-1" } });
+
+    const tableSelect = await screen.findByTestId("share-vault-table-select");
+    await waitFor(() => {
+      expect((tableSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(tableSelect, { target: { value: "tbl-99" } });
+    expect(screen.getByTestId("share-item-title")).toHaveValue(
+      "SPA Material Contracts Matrix",
+    );
+
+    fireEvent.click(screen.getByTestId("share-item-submit"));
+    await waitFor(() => {
+      expect(addSharedSpaceItemMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          item_type: "vault_review_table",
+          title: "SPA Material Contracts Matrix",
+          vault_review_table_id: "tbl-99",
+          shared_by_side: "firm",
+        }),
+      );
+    });
+
+    // Load from Matter drafts when sharing deliverable
+    fireEvent.change(screen.getByTestId("share-item-type"), {
+      target: { value: "deliverable" },
+    });
+    const draftSelect = await screen.findByTestId("share-matter-draft-select");
+    await waitFor(() => {
+      expect((draftSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(draftSelect, { target: { value: "dr-10" } });
+    await waitFor(() => {
+      expect(fetchDraftMock).toHaveBeenCalledWith({
+        matterId: "mat-1",
+        draftId: "dr-10",
+      });
+      expect(screen.getByTestId("share-item-title")).toHaveValue(
+        "Indemnity Counter-Proposal Memo",
+      );
+      expect(screen.getByTestId("share-item-content")).toHaveValue(
+        "Seller agrees to split general warranty cap at INR 95 Crore.",
+      );
+    });
+
+    // Inline comment form sits directly inside shared-item-item-indemnity-1 and fires toast.error on rejection
+    const itemCard = screen.getByTestId("shared-item-item-indemnity-1");
+    expect(
+      within(itemCard).getByText("Buyer requested higher tax basket; proposing split cap."),
+    ).toBeInTheDocument();
+    fireEvent.change(within(itemCard).getByTestId("comment-body-input"), {
+      target: { value: "Proposing 95 Cr compromise cap." },
+    });
+    fireEvent.click(within(itemCard).getByTestId("post-comment-submit"));
+
+    await waitFor(() => {
+      expect(addSharedSpaceCommentMock).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          item_id: "item-indemnity-1",
+          body: "Proposing 95 Cr compromise cap.",
+          author_side: "firm",
+        }),
+      );
+      expect(toastErrorMock).toHaveBeenCalledWith("Comment lock conflict");
+    });
   });
 
   it("switches to Cross-Firm GC Panel Overview and renders outside counsel spend & SLA metrics", async () => {

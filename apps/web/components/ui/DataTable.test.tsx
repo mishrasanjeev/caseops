@@ -54,6 +54,31 @@ describe("DataTable", () => {
     expect(screen.getByRole("button", { name: /Previous page/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Next page/i })).toBeInTheDocument();
   });
+
+  it("applies custom search input id/label and per-row testid, aria-current, and className", () => {
+    render(
+      <DataTable
+        completeData
+        columns={columns}
+        data={rows}
+        searchInputId="custom-table-search"
+        searchAriaLabel="Search custom records"
+        rowTestId={(row) => `custom-row-${row.id}`}
+        rowAriaCurrent={(row) => (row.id === "2" ? "true" : undefined)}
+        rowClassName={(row) => (row.id === "2" ? "bg-[var(--color-brand-50)]" : undefined)}
+      />,
+    );
+    const searchInput = screen.getByLabelText("Search custom records");
+    expect(searchInput).toHaveAttribute("id", "custom-table-search");
+
+    const row1 = screen.getByTestId("custom-row-1");
+    expect(row1).not.toHaveAttribute("aria-current");
+    expect(row1.className).not.toContain("bg-[var(--color-brand-50)]");
+
+    const row2 = screen.getByTestId("custom-row-2");
+    expect(row2).toHaveAttribute("aria-current", "true");
+    expect(row2.className).toContain("bg-[var(--color-brand-50)]");
+  });
 });
 
 describe("DataTable data contract", () => {

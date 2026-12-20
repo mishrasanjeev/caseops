@@ -14,6 +14,8 @@ import {
   FocusedInput,
   HorizontalTabStrip,
   InlineBanner,
+  RecordPickerField,
+  RecordPickerSheet,
   RegisterHeader,
   SearchBar,
   SectionRule,
@@ -27,10 +29,24 @@ import {
   useToast,
 } from "../../components/BoundRegister";
 import { Empty, ResourceView } from "../../components/Content";
+import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, radii, styles, target } from "../../components/theme";
-import { readFailure } from "../../domain/repository";
+import { localDay, type Draft, type Matter } from "../../domain/contracts";
+import type {
+  FirmClause,
+  LegalIntelVaultsRepository,
+  VaultRecord,
+  VaultReviewTable,
+} from "../../domain/legal-intel-vaults";
+import {
+  mutationFailureMessage,
+  readFailure,
+  type Repository,
+} from "../../domain/repository";
 import type {
   AgentWorkflowRunRecord,
+  AgentWorkflowStepSpec,
+  AgentWorkflowTemplateRecord,
   AudioTranscriptRecord,
   AudioTranscriptSearchResult,
   BuiltinAgentWorkflowItem,
@@ -43,6 +59,12 @@ import type {
   SharedSpaceItem,
   WorkflowsSpacesAdminRepository,
 } from "../../domain/workflows-spaces-admin";
+import type {
+  ClientRecord,
+  WorkspaceParityRepository,
+} from "../../domain/workspace-parity";
+import { pickBoundedDocumentBytes } from "../../files/native";
+import type { RequestBytes } from "../../viewer/contracts";
 import { useResource } from "../useResource";
 
 function hasCap(capabilities: string[] | undefined, cap: string): boolean {
@@ -57,6 +79,20 @@ const WORKFLOW_CATEGORIES = [
   { value: "contracting", label: "Contracting" },
   { value: "ip_prosecution", label: "IP" },
   { value: "regulatory_gc", label: "Regulatory & GC" },
+];
+
+const BUILDER_CATEGORIES = WORKFLOW_CATEGORIES.filter((c) => c.value !== "all");
+
+const BUILDER_NODE_TYPES = [
+  { value: "document_ingest", label: "Ingest" },
+  { value: "classify", label: "Classify" },
+  { value: "vault_extract", label: "Vault Extract" },
+  { value: "hybrid_research", label: "Research" },
+  { value: "shepards_verify", label: "Citation Verify" },
+  { value: "playbook_redline", label: "Redline" },
+  { value: "draft_section", label: "Draft" },
+  { value: "conditional_branch", label: "Branch" },
+  { value: "human_approval_checkpoint", label: "Partner HITL" },
 ];
 
 const INDIC_LANGUAGES: { value: IndicLanguageCode; label: string }[] = [
@@ -77,22 +113,77 @@ const RECORDING_KINDS: { value: RecordingKind; label: string }[] = [
   { value: "client_conference", label: "Conference" },
 ];
 
+const MAX_CAPTION_FILE_BYTES = 2 * 1024 * 1024;
+
+type PickedRecordRef = { id: string; title: string; subtitle?: string };
+
+function formatStepDependencies(
+  step: AgentWorkflowStepSpec,
+  allSteps: ReadonlyArray<AgentWorkflowStepSpec>,
+): string | null {
+  if (!step.depends_on || step.depends_on.length === 0) return null;
+  const byId = new Map(allSteps.map((s) => [s.step_id, s.title]));
+  return step.depends_on.map((depId) => byId.get(depId) ?? depId).join(", ");
+}
+
+async function loadMatterOptions(
+  repository: Repository | undefined,
+  query: string,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
+  if (!repository) return { items: [], nextCursor: null };
+  const page = await repository.matters(query, cursor, signal);
+  return {
+    items: page.matters.map((m: Matter) => ({
+      id: m.id,
+      title: m.title,
+      subtitle: [m.matter_code, m.client_name, m.court_name]
+        .filter(Boolean)
+        .join(" · "),
+      badgeStatus: m.status,
+      data: m,
+    })),
+    nextCursor: page.next_cursor,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 1. Agentic Workflows & Audio Transcript Intelligence
 // ---------------------------------------------------------------------------
 
+type BuilderDraftStep = {
+  step_id: string;
+  node_type: string;
+  title: string;
+  description: string;
+  depends_on: string[];
+};
+
 export function AgenticWorkflowsScreen({
   repo,
+  repository,
+  onOpenMatter,
   capabilities,
   backHandler,
 }: {
   repo: WorkflowsSpacesAdminRepository;
+  repository?: Repository;
+  parity?: WorkspaceParityRepository;
+  legalIntel?: LegalIntelVaultsRepository;
+  requestBytes?: RequestBytes;
+  onOpenMatter?: (matterId: string) => void;
   capabilities?: string[];
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
-  const canLaunch = hasCap(capabilities, "ai:generate");
-  const canApprove = hasCap(capabilities, "drafts:review");
+  const canLaunch =
+    hasCap(capabilities, "ai:generate") ||
+    hasCap(capabilities, "workflows:write");
+  const canApprove =
+    hasCap(capabilities, "drafts:review") ||
+    hasCap(capabilities, "drafts:write") ||
+    hasCap(capabilities, "workflows:write");
 
   const [tab, setTab] = useState<"agents" | "runs" | "audio">("agents");
   const [category, setCategory] = useState<string>("all");
@@ -102,10 +193,40 @@ export function AgenticWorkflowsScreen({
 
   const [launchAgent, setLaunchAgent] =
     useState<BuiltinAgentWorkflowItem | null>(null);
-  const [launchMatterId, setLaunchMatterId] = useState("");
+  const [launchTemplate, setLaunchTemplate] =
+    useState<AgentWorkflowTemplateRecord | null>(null);
+  const [launchMatter, setLaunchMatter] = useState<PickedRecordRef | null>(
+    null,
+  );
+  const [launchMatterPickerOpen, setLaunchMatterPickerOpen] = useState(false);
   const [launchContext, setLaunchContext] = useState("");
   const [launchBusy, setLaunchBusy] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
+
+  // Custom Workflow Template Builder state
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [tplName, setTplName] = useState("");
+  const [tplCategory, setTplCategory] = useState("litigation");
+  const [tplDesc, setTplDesc] = useState("");
+  const [tplSteps, setTplSteps] = useState<BuilderDraftStep[]>([
+    {
+      step_id: "step_1",
+      node_type: "document_ingest",
+      title: "Ingest & Classify Record",
+      description: "Extract structured claims and exhibits",
+      depends_on: [],
+    },
+    {
+      step_id: "step_2",
+      node_type: "human_approval_checkpoint",
+      title: "Partner Approval Checkpoint",
+      description: "Review extracted findings before final output",
+      depends_on: ["step_1"],
+    },
+  ]);
+  const [builderStepCounter, setBuilderStepCounter] = useState(2);
+  const [builderBusy, setBuilderBusy] = useState(false);
+  const [builderError, setBuilderError] = useState<string | null>(null);
 
   const [hitlDecision, setHitlDecision] = useState<{
     run: AgentWorkflowRunRecord;
@@ -124,7 +245,15 @@ export function AgenticWorkflowsScreen({
   const [ingestKind, setIngestKind] = useState<RecordingKind>("court_hearing");
   const [ingestLang, setIngestLang] = useState<IndicLanguageCode>("en-IN");
   const [ingestText, setIngestText] = useState("");
+  const [ingestMediaFilename, setIngestMediaFilename] = useState<string | null>(
+    null,
+  );
+  const [ingestMatter, setIngestMatter] = useState<PickedRecordRef | null>(
+    null,
+  );
+  const [ingestMatterPickerOpen, setIngestMatterPickerOpen] = useState(false);
   const [ingestPleading, setIngestPleading] = useState("");
+  const [ingestPickingFile, setIngestPickingFile] = useState(false);
   const [ingestBusy, setIngestBusy] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
 
@@ -152,6 +281,11 @@ export function AgenticWorkflowsScreen({
       repo.workflowCatalog(category === "all" ? undefined : category, signal),
     tab === "agents",
   );
+  const templatesRes = useResource(
+    "wf-custom-templates",
+    (signal) => repo.workflowTemplates(signal),
+    tab === "agents",
+  );
   const runsRes = useResource(
     "wf-runs",
     (signal) => repo.workflowRuns(undefined, signal),
@@ -169,20 +303,22 @@ export function AgenticWorkflowsScreen({
   );
 
   const submitLaunch = async () => {
-    if (!launchAgent) return;
+    if (!launchAgent && !launchTemplate) return;
     setLaunchBusy(true);
     setLaunchError(null);
     try {
       const run = await repo.startWorkflowRun({
-        builtin_template_key: launchAgent.key,
-        matter_id: launchMatterId.trim() || undefined,
+        builtin_template_key: launchAgent?.key,
+        template_id: launchTemplate?.id,
+        matter_id: launchMatter?.id || undefined,
         inputs: launchContext.trim()
           ? { instructions: launchContext.trim() }
           : {},
         auto_approve: false,
       });
       setLaunchAgent(null);
-      setLaunchMatterId("");
+      setLaunchTemplate(null);
+      setLaunchMatter(null);
       setLaunchContext("");
       toast.show(`Started "${run.workflow_name}"`, "success");
       setTab("runs");
@@ -192,6 +328,83 @@ export function AgenticWorkflowsScreen({
       setLaunchError(readFailure(err).message);
     } finally {
       setLaunchBusy(false);
+    }
+  };
+
+  const addBuilderStep = () => {
+    const nextNum = builderStepCounter + 1;
+    const prevId = tplSteps.length > 0 ? tplSteps[tplSteps.length - 1].step_id : null;
+    setBuilderStepCounter(nextNum);
+    setTplSteps((prev) => [
+      ...prev,
+      {
+        step_id: `step_${nextNum}`,
+        node_type: "classify",
+        title: `Step ${nextNum}`,
+        description: "",
+        depends_on: prevId ? [prevId] : [],
+      },
+    ]);
+  };
+
+  const removeBuilderStep = (stepId: string) => {
+    setTplSteps((prev) => {
+      if (prev.length <= 1) return prev;
+      return prev
+        .filter((s) => s.step_id !== stepId)
+        .map((s) => ({
+          ...s,
+          depends_on: s.depends_on.filter((dep) => dep !== stepId),
+        }));
+    });
+  };
+
+  const toggleStepDependency = (stepIndex: number, depStepId: string) => {
+    setTplSteps((prev) =>
+      prev.map((step, idx) => {
+        if (idx !== stepIndex) return step;
+        const exists = step.depends_on.includes(depStepId);
+        return {
+          ...step,
+          depends_on: exists
+            ? step.depends_on.filter((d) => d !== depStepId)
+            : [...step.depends_on, depStepId],
+        };
+      }),
+    );
+  };
+
+  const submitCreateTemplate = async () => {
+    if (tplName.trim().length < 3 || tplDesc.trim().length < 5) {
+      setBuilderError(
+        "Enter a template name (3+ chars) and description (5+ chars).",
+      );
+      return;
+    }
+    if (tplSteps.length === 0 || tplSteps.some((s) => s.title.trim().length < 2)) {
+      setBuilderError("Every workflow step must have a title (2+ chars).");
+      return;
+    }
+    setBuilderBusy(true);
+    setBuilderError(null);
+    try {
+      const created = await repo.createWorkflowTemplate({
+        name: tplName.trim(),
+        category: tplCategory,
+        description: tplDesc.trim(),
+        steps: tplSteps,
+      });
+      setBuilderOpen(false);
+      setTplName("");
+      setTplDesc("");
+      templatesRes.reload();
+      toast.show(`Saved workflow "${created.name}"`, "success");
+    } catch (err) {
+      setBuilderError(
+        mutationFailureMessage(err, "Could not save custom workflow template."),
+      );
+    } finally {
+      setBuilderBusy(false);
     }
   };
 
@@ -239,6 +452,45 @@ export function AgenticWorkflowsScreen({
     }
   };
 
+  const handlePickCaptionFile = async () => {
+    if (ingestPickingFile || ingestBusy) return;
+    setIngestPickingFile(true);
+    setIngestError(null);
+    try {
+      const picked = await pickBoundedDocumentBytes({
+        types: [
+          "text/plain",
+          "text/vtt",
+          "application/x-subrip",
+          "application/octet-stream",
+        ],
+        maxBytes: MAX_CAPTION_FILE_BYTES,
+      });
+      if (!picked) return;
+      try {
+        const decoded = new TextDecoder("utf-8").decode(picked.bytes);
+        setIngestText(decoded);
+        setIngestMediaFilename(picked.name);
+        if (!ingestTitle.trim()) {
+          const stem = picked.name
+            .replace(/\.[^.]+$/, "")
+            .replace(/[_-]+/g, " ")
+            .trim();
+          if (stem) setIngestTitle(stem);
+        }
+        toast.show(`Loaded ${picked.name}`, "success");
+      } finally {
+        picked.bytes.fill(0);
+      }
+    } catch (err) {
+      setIngestError(
+        mutationFailureMessage(err, "Could not read transcript/caption file."),
+      );
+    } finally {
+      setIngestPickingFile(false);
+    }
+  };
+
   const submitIngest = async () => {
     if (ingestTitle.trim().length < 2 || ingestText.trim().length < 5) {
       setIngestError("Enter a title and transcript/caption text.");
@@ -252,11 +504,15 @@ export function AgenticWorkflowsScreen({
         recording_kind: ingestKind,
         language_code: ingestLang,
         transcript_or_caption_text: ingestText,
+        media_filename: ingestMediaFilename,
+        matter_id: ingestMatter?.id || undefined,
         pleading_reference_text: ingestPleading || undefined,
       });
       setIngestOpen(false);
       setIngestTitle("");
       setIngestText("");
+      setIngestMediaFilename(null);
+      setIngestMatter(null);
       setIngestPleading("");
       toast.show("Transcript diarized & audited.", "success");
       setSelectedTranscript(rec);
@@ -302,6 +558,14 @@ export function AgenticWorkflowsScreen({
                 <StatusMarker status={run.status} />
                 {run.current_step_id ? (
                   <Text style={styles.mono}>Step: {run.current_step_id}</Text>
+                ) : null}
+                {run.matter_id && onOpenMatter ? (
+                  <ActionChip
+                    label="Open Matter"
+                    icon="briefcase-outline"
+                    variant="outline"
+                    onPress={() => onOpenMatter(run.matter_id!)}
+                  />
                 ) : null}
               </View>
 
@@ -428,6 +692,14 @@ export function AgenticWorkflowsScreen({
             variant="outline"
             onPress={() => setSelectedTranscript(null)}
           />
+          {selectedTranscript.matter_id && onOpenMatter ? (
+            <ActionChip
+              label="Open Matter"
+              icon="briefcase-outline"
+              variant="outline"
+              onPress={() => onOpenMatter(selectedTranscript.matter_id!)}
+            />
+          ) : null}
         </View>
         <RegisterHeader
           eyebrow={`${formatEnumLabel(selectedTranscript.recording_kind)} · ${selectedTranscript.language_code}`}
@@ -517,6 +789,14 @@ export function AgenticWorkflowsScreen({
     );
   }
 
+  const activeLaunchName = launchAgent?.name ?? launchTemplate?.name ?? "Run Workflow";
+  const activeLaunchHasHitl = Boolean(
+    launchAgent?.has_hitl_checkpoint ||
+      launchTemplate?.steps.some(
+        (s) => s.node_type === "human_approval_checkpoint",
+      ),
+  );
+
   return (
     <ScrollView
       contentContainerStyle={styles.content}
@@ -528,8 +808,10 @@ export function AgenticWorkflowsScreen({
             (tab === "audio" && audioRes.resource.state === "loading")
           }
           onRefresh={() => {
-            if (tab === "agents") catalogRes.reload();
-            else if (tab === "runs") runsRes.reload();
+            if (tab === "agents") {
+              catalogRes.reload();
+              templatesRes.reload();
+            } else if (tab === "runs") runsRes.reload();
             else audioRes.reload();
           }}
         />
@@ -554,11 +836,102 @@ export function AgenticWorkflowsScreen({
 
       {tab === "agents" ? (
         <View style={{ gap: 12 }}>
+          <View style={styles.row}>
+            {canLaunch ? (
+              <ActionChip
+                testID="wf-create-template-open"
+                label="New Custom Workflow"
+                icon="add-outline"
+                variant="primary"
+                onPress={() => {
+                  setBuilderError(null);
+                  setBuilderOpen(true);
+                }}
+              />
+            ) : null}
+          </View>
           <FilterChipRow
             options={WORKFLOW_CATEGORIES}
             value={category}
             onChange={setCategory}
           />
+
+          {templatesRes.resource.state === "ready" &&
+          templatesRes.resource.data.length > 0 ? (
+            <View style={{ gap: 8 }}>
+              <SectionRule
+                title="Custom Workflow Templates"
+                count={templatesRes.resource.data.length}
+              />
+              {templatesRes.resource.data
+                .filter(
+                  (tpl) => category === "all" || tpl.category === category,
+                )
+                .map((tpl) => (
+                  <SurfaceCard key={tpl.id} testID={`wf-template-${tpl.id}`}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={styles.sectionLabel}>
+                          Custom · {formatEnumLabel(tpl.category)} ·{" "}
+                          {tpl.steps.length} steps
+                        </Text>
+                        <Text style={[styles.heading, { fontSize: 16 }]}>
+                          {tpl.name}
+                        </Text>
+                      </View>
+                      <StatusMarker status="active" label="Custom DAG" />
+                    </View>
+                    <Text style={styles.body}>{tpl.description}</Text>
+                    <View style={{ gap: 3, paddingTop: 2 }}>
+                      {tpl.steps.map((st, idx) => {
+                        const deps = formatStepDependencies(st, tpl.steps);
+                        return (
+                          <View key={st.step_id} style={{ gap: 1 }}>
+                            <Text style={styles.muted}>
+                              {idx + 1}. {st.title} (
+                              {formatEnumLabel(st.node_type)})
+                            </Text>
+                            {deps ? (
+                              <Text
+                                style={[
+                                  styles.label,
+                                  { paddingLeft: 14, color: colors.brand },
+                                ]}
+                              >
+                                Depends on: {deps}
+                              </Text>
+                            ) : null}
+                          </View>
+                        );
+                      })}
+                    </View>
+                    {canLaunch ? (
+                      <View style={[styles.row, { paddingTop: 4 }]}>
+                        <ActionChip
+                          testID={`launch-template-${tpl.id}`}
+                          label="Run Template"
+                          icon="git-branch-outline"
+                          variant="secondary"
+                          onPress={() => {
+                            setLaunchError(null);
+                            setLaunchAgent(null);
+                            setLaunchTemplate(tpl);
+                          }}
+                        />
+                      </View>
+                    ) : null}
+                  </SurfaceCard>
+                ))}
+            </View>
+          ) : null}
+
           <ResourceView
             resource={catalogRes.resource}
             reload={catalogRes.reload}
@@ -611,11 +984,27 @@ export function AgenticWorkflowsScreen({
                     </View>
                     <Text style={styles.body}>{agent.description}</Text>
                     <View style={{ gap: 3, paddingTop: 2 }}>
-                      {agent.steps.slice(0, 4).map((st, idx) => (
-                        <Text key={st.step_id} style={styles.muted}>
-                          {idx + 1}. {st.title} ({formatEnumLabel(st.node_type)})
-                        </Text>
-                      ))}
+                      {agent.steps.slice(0, 4).map((st, idx) => {
+                        const deps = formatStepDependencies(st, agent.steps);
+                        return (
+                          <View key={st.step_id} style={{ gap: 1 }}>
+                            <Text style={styles.muted}>
+                              {idx + 1}. {st.title} (
+                              {formatEnumLabel(st.node_type)})
+                            </Text>
+                            {deps ? (
+                              <Text
+                                style={[
+                                  styles.label,
+                                  { paddingLeft: 14, color: colors.brand },
+                                ]}
+                              >
+                                Depends on: {deps}
+                              </Text>
+                            ) : null}
+                          </View>
+                        );
+                      })}
                       {agent.steps.length > 4 ? (
                         <Text style={styles.muted}>
                           +{agent.steps.length - 4} more step(s)
@@ -631,6 +1020,7 @@ export function AgenticWorkflowsScreen({
                           variant="primary"
                           onPress={() => {
                             setLaunchError(null);
+                            setLaunchTemplate(null);
                             setLaunchAgent(agent);
                           }}
                         />
@@ -846,19 +1236,35 @@ export function AgenticWorkflowsScreen({
         </View>
       ) : null}
 
+      {/* Launch Agent / Template Sheet */}
       <SheetModal
-        visible={Boolean(launchAgent)}
-        title={launchAgent?.name ?? "Run Workflow"}
+        visible={Boolean(launchAgent || launchTemplate)}
+        title={activeLaunchName}
         subtitle={
-          launchAgent?.has_hitl_checkpoint
+          activeLaunchHasHitl
             ? "Includes Partner HITL approval checkpoint before finalization"
             : "Durable multi-step execution"
         }
-        onClose={() => !launchBusy && setLaunchAgent(null)}
+        onClose={() => {
+          if (!launchBusy) {
+            setLaunchAgent(null);
+            setLaunchTemplate(null);
+          }
+        }}
       >
         {launchError ? (
           <InlineBanner tone="danger" message={launchError} />
         ) : null}
+        <RecordPickerField
+          testID="wf-launch-matter-trigger"
+          clearTestID="wf-launch-matter-clear"
+          label="Scoped Matter (optional)"
+          valueLabel={launchMatter?.title ?? null}
+          valueSubtitle={launchMatter?.subtitle ?? null}
+          placeholder="Select a matter to scope agent execution…"
+          onPress={() => setLaunchMatterPickerOpen(true)}
+          onClear={() => setLaunchMatter(null)}
+        />
         <FocusedInput
           label="Instructions / Matter Facts"
           value={launchContext}
@@ -867,20 +1273,18 @@ export function AgenticWorkflowsScreen({
           multiline
           minHeight={100}
         />
-        <FocusedInput
-          label="Matter ID (optional)"
-          value={launchMatterId}
-          onChangeText={setLaunchMatterId}
-          placeholder="Link to an existing matter UUID if scoped"
-        />
         <View style={[styles.row, { justifyContent: "flex-end" }]}>
           <ActionChip
             label="Cancel"
             variant="outline"
             disabled={launchBusy}
-            onPress={() => setLaunchAgent(null)}
+            onPress={() => {
+              setLaunchAgent(null);
+              setLaunchTemplate(null);
+            }}
           />
           <ActionChip
+            testID="wf-launch-submit"
             label={launchBusy ? "Starting…" : "Launch Agent"}
             variant="primary"
             disabled={launchBusy}
@@ -889,6 +1293,190 @@ export function AgenticWorkflowsScreen({
         </View>
       </SheetModal>
 
+      <RecordPickerSheet<Matter>
+        testID="wf-launch-matter-picker"
+        visible={launchMatterPickerOpen}
+        title="Select Matter for Agent Run"
+        searchPlaceholder="Search matters by title, code, or CNR…"
+        selectedId={launchMatter?.id ?? null}
+        selectedLabel={launchMatter?.title ?? null}
+        allowClear
+        loadPage={(q, cursor, signal) =>
+          loadMatterOptions(repository, q, cursor, signal)
+        }
+        onSelect={(opt) =>
+          setLaunchMatter({
+            id: opt.id,
+            title: opt.title,
+            subtitle: opt.subtitle ?? undefined,
+          })
+        }
+        onClear={() => setLaunchMatter(null)}
+        onClose={() => setLaunchMatterPickerOpen(false)}
+      />
+
+      {/* Custom Workflow Template Builder Sheet */}
+      <SheetModal
+        testID="wf-builder-modal"
+        visible={builderOpen}
+        title="Build Custom Workflow Template"
+        subtitle="Define multi-step legal DAG nodes and preceding-step dependencies"
+        onClose={() => !builderBusy && setBuilderOpen(false)}
+      >
+        {builderError ? (
+          <InlineBanner tone="danger" message={builderError} />
+        ) : null}
+        <FocusedInput
+          testID="wf-builder-name"
+          label="Template Name *"
+          value={tplName}
+          onChangeText={setTplName}
+          placeholder="e.g. M&A SPA Clause Audit & Partner Approval"
+        />
+        <View style={{ gap: 6 }}>
+          <Text style={styles.fieldLabel}>Practice Category</Text>
+          <FilterChipRow
+            options={BUILDER_CATEGORIES}
+            value={tplCategory}
+            onChange={setTplCategory}
+          />
+        </View>
+        <FocusedInput
+          testID="wf-builder-desc"
+          label="Workflow Description *"
+          value={tplDesc}
+          onChangeText={setTplDesc}
+          placeholder="Describe what this automated DAG checks and produces..."
+          multiline
+          minHeight={72}
+        />
+
+        <SectionRule
+          title="Workflow Steps (DAG)"
+          count={tplSteps.length}
+          actionLabel="Add Step"
+          onAction={addBuilderStep}
+        />
+        {tplSteps.map((st, idx) => {
+          const preceding = tplSteps.slice(0, idx);
+          return (
+            <SurfaceCard key={st.step_id}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Text style={styles.sectionLabel}>
+                  Step {idx + 1} · {st.step_id}
+                </Text>
+                {tplSteps.length > 1 ? (
+                  <ActionChip
+                    label="Remove"
+                    icon="trash-outline"
+                    variant="danger"
+                    onPress={() => removeBuilderStep(st.step_id)}
+                  />
+                ) : null}
+              </View>
+              <FocusedInput
+                label="Step Title *"
+                value={st.title}
+                onChangeText={(val) =>
+                  setTplSteps((prev) =>
+                    prev.map((item, i) =>
+                      i === idx ? { ...item, title: val } : item,
+                    ),
+                  )
+                }
+                placeholder="e.g. Verify Citation Treatments"
+              />
+              <View style={{ gap: 6 }}>
+                <Text style={styles.fieldLabel}>Node Type</Text>
+                <FilterChipRow
+                  options={BUILDER_NODE_TYPES}
+                  value={st.node_type}
+                  onChange={(val) =>
+                    setTplSteps((prev) =>
+                      prev.map((item, i) =>
+                        i === idx ? { ...item, node_type: val } : item,
+                      ),
+                    )
+                  }
+                />
+              </View>
+              <FocusedInput
+                label="Step Instructions"
+                value={st.description}
+                onChangeText={(val) =>
+                  setTplSteps((prev) =>
+                    prev.map((item, i) =>
+                      i === idx ? { ...item, description: val } : item,
+                    ),
+                  )
+                }
+                placeholder="Optional step instructions..."
+              />
+              {preceding.length > 0 ? (
+                <View style={{ gap: 6 }}>
+                  <Text style={styles.fieldLabel}>
+                    Depends on preceding step(s)
+                  </Text>
+                  <View style={[styles.row, { flexWrap: "wrap" }]}>
+                    {preceding.map((prevStep) => {
+                      const active = st.depends_on.includes(prevStep.step_id);
+                      return (
+                        <ActionChip
+                          key={prevStep.step_id}
+                          testID={`wf-dep-${st.step_id}-${prevStep.step_id}`}
+                          label={prevStep.title || prevStep.step_id}
+                          icon={
+                            active
+                              ? "checkmark-circle-outline"
+                              : "git-branch-outline"
+                          }
+                          variant={active ? "selected" : "outline"}
+                          onPress={() =>
+                            toggleStepDependency(idx, prevStep.step_id)
+                          }
+                        />
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
+            </SurfaceCard>
+          );
+        })}
+
+        <ActionChip
+          testID="wf-builder-add-step"
+          label="Add Step"
+          icon="add-outline"
+          variant="secondary"
+          onPress={addBuilderStep}
+        />
+
+        <View style={[styles.row, { justifyContent: "flex-end" }]}>
+          <ActionChip
+            label="Cancel"
+            variant="outline"
+            disabled={builderBusy}
+            onPress={() => setBuilderOpen(false)}
+          />
+          <ActionChip
+            testID="wf-builder-save"
+            label={builderBusy ? "Saving…" : "Save Workflow Template"}
+            variant="primary"
+            disabled={builderBusy}
+            onPress={submitCreateTemplate}
+          />
+        </View>
+      </SheetModal>
+
+      {/* Audio Transcript Ingest Sheet */}
       <SheetModal
         visible={ingestOpen}
         title="Ingest Hearing Transcript"
@@ -898,11 +1486,38 @@ export function AgenticWorkflowsScreen({
         {ingestError ? (
           <InlineBanner tone="danger" message={ingestError} />
         ) : null}
+        <View style={styles.row}>
+          <ActionChip
+            testID="audio-pick-caption-file"
+            label={
+              ingestPickingFile
+                ? "Reading file…"
+                : "Pick .vtt / .srt / .txt file"
+            }
+            icon="cloud-upload-outline"
+            variant="secondary"
+            disabled={ingestPickingFile || ingestBusy}
+            onPress={() => void handlePickCaptionFile()}
+          />
+          {ingestMediaFilename ? (
+            <StatusMarker status="verified" label={ingestMediaFilename} />
+          ) : null}
+        </View>
         <FocusedInput
           label="Hearing / Deposition Title"
           value={ingestTitle}
           onChangeText={setIngestTitle}
           placeholder="e.g. Delhi HC Interim Injunction Hearing — Cross-Exam"
+        />
+        <RecordPickerField
+          testID="audio-ingest-matter-trigger"
+          clearTestID="audio-ingest-matter-clear"
+          label="Linked Matter (optional)"
+          valueLabel={ingestMatter?.title ?? null}
+          valueSubtitle={ingestMatter?.subtitle ?? null}
+          placeholder="Link transcript to a matter…"
+          onPress={() => setIngestMatterPickerOpen(true)}
+          onClear={() => setIngestMatter(null)}
         />
         <Text style={styles.sectionLabel}>Recording Type</Text>
         <FilterChipRow
@@ -940,6 +1555,7 @@ export function AgenticWorkflowsScreen({
             onPress={() => setIngestOpen(false)}
           />
           <ActionChip
+            testID="audio-ingest-submit"
             label={ingestBusy ? "Ingesting…" : "Ingest & Audit"}
             variant="primary"
             disabled={ingestBusy}
@@ -947,6 +1563,28 @@ export function AgenticWorkflowsScreen({
           />
         </View>
       </SheetModal>
+
+      <RecordPickerSheet<Matter>
+        testID="audio-ingest-matter-picker"
+        visible={ingestMatterPickerOpen}
+        title="Select Matter for Transcript"
+        searchPlaceholder="Search matters by title, code, or CNR…"
+        selectedId={ingestMatter?.id ?? null}
+        selectedLabel={ingestMatter?.title ?? null}
+        allowClear
+        loadPage={(q, cursor, signal) =>
+          loadMatterOptions(repository, q, cursor, signal)
+        }
+        onSelect={(opt) =>
+          setIngestMatter({
+            id: opt.id,
+            title: opt.title,
+            subtitle: opt.subtitle ?? undefined,
+          })
+        }
+        onClear={() => setIngestMatter(null)}
+        onClose={() => setIngestMatterPickerOpen(false)}
+      />
     </ScrollView>
   );
 }
@@ -969,19 +1607,104 @@ const COMMENT_STANCES: { value: SharedCommentStance; label: string }[] = [
   { value: "escalate", label: "Escalate" },
 ];
 
+const PARTICIPANT_SIDES: {
+  value: "client" | "outside_counsel" | "firm";
+  label: string;
+}[] = [
+  { value: "client", label: "Client" },
+  { value: "outside_counsel", label: "Outside Counsel" },
+  { value: "firm", label: "Firm" },
+];
+
+type PendingParticipant = {
+  email: string;
+  full_name: string;
+  organization: string | null;
+  side: "firm" | "client" | "outside_counsel";
+};
+
+async function loadClientOptions(
+  parity: WorkspaceParityRepository | undefined,
+  query: string,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
+  if (!parity) return { items: [], nextCursor: null };
+  const page = await parity.listClients(query || undefined, cursor, signal);
+  return {
+    items: page.clients.map((c: ClientRecord) => ({
+      id: c.id,
+      title: c.name,
+      subtitle: [
+        formatEnumLabel(c.client_type),
+        c.city,
+        c.primary_contact_email || c.primary_contact_name,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      badgeStatus: c.is_active ? "active" : "archived",
+      data: c,
+    })),
+    nextCursor: page.next_cursor,
+  };
+}
+
+async function loadVaultOptions(
+  legalIntel: LegalIntelVaultsRepository | undefined,
+  query: string,
+  signal: AbortSignal,
+) {
+  if (!legalIntel) return { items: [], nextCursor: null };
+  const vaults = await legalIntel.listVaults(signal);
+  const needle = query.trim().toLowerCase();
+  const filtered = needle
+    ? vaults.filter(
+        (v) =>
+          v.name.toLowerCase().includes(needle) ||
+          v.vault_code.toLowerCase().includes(needle) ||
+          (v.linked_matter_code ?? "").toLowerCase().includes(needle),
+      )
+    : vaults;
+  return {
+    items: filtered.map((v: VaultRecord) => ({
+      id: v.id,
+      title: v.name,
+      subtitle: [
+        v.vault_code,
+        `${v.document_count} doc${v.document_count === 1 ? "" : "s"}`,
+        v.linked_matter_code ? `Matter ${v.linked_matter_code}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      badgeStatus: v.status,
+      data: v,
+    })),
+    nextCursor: null,
+  };
+}
+
 export function SharedSpacesScreen({
   repo,
+  repository,
+  parity,
+  legalIntel,
   capabilities,
   onOpenMatter,
   backHandler,
 }: {
   repo: WorkflowsSpacesAdminRepository;
+  repository?: Repository;
+  parity?: WorkspaceParityRepository;
+  legalIntel?: LegalIntelVaultsRepository;
+  requestBytes?: RequestBytes;
   capabilities?: string[];
   onOpenMatter?: (matterId: string) => void;
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
-  const canWrite = hasCap(capabilities, "matters:write");
+  const canWrite =
+    hasCap(capabilities, "matters:write") ||
+    hasCap(capabilities, "shared_spaces:write");
 
   const [tab, setTab] = useState<"spaces" | "gc-panel">("spaces");
   const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(null);
@@ -990,6 +1713,21 @@ export function SharedSpacesScreen({
   const [createOpen, setCreateOpen] = useState(false);
   const [spaceName, setSpaceName] = useState("");
   const [spaceDesc, setSpaceDesc] = useState("");
+  const [spaceMatter, setSpaceMatter] = useState<PickedRecordRef | null>(null);
+  const [spaceMatterPickerOpen, setSpaceMatterPickerOpen] = useState(false);
+  const [spaceClient, setSpaceClient] = useState<PickedRecordRef | null>(null);
+  const [spaceClientPickerOpen, setSpaceClientPickerOpen] = useState(false);
+  const [spaceVault, setSpaceVault] = useState<PickedRecordRef | null>(null);
+  const [spaceVaultPickerOpen, setSpaceVaultPickerOpen] = useState(false);
+  const [spaceParticipants, setSpaceParticipants] = useState<
+    PendingParticipant[]
+  >([]);
+  const [partName, setPartName] = useState("");
+  const [partEmail, setPartEmail] = useState("");
+  const [partOrg, setPartOrg] = useState("");
+  const [partSide, setPartSide] = useState<
+    "client" | "outside_counsel" | "firm"
+  >("client");
   const [allowUploads, setAllowUploads] = useState(true);
   const [allowAiQa, setAllowAiQa] = useState(true);
   const [requireMfa, setRequireMfa] = useState(false);
@@ -1001,6 +1739,19 @@ export function SharedSpacesScreen({
   const [itemTitle, setItemTitle] = useState("");
   const [itemClause, setItemClause] = useState("");
   const [itemContent, setItemContent] = useState("");
+  const [itemDueOn, setItemDueOn] = useState("");
+  const [shareMatter, setShareMatter] = useState<PickedRecordRef | null>(null);
+  const [shareMatterPickerOpen, setShareMatterPickerOpen] = useState(false);
+  const [shareDraft, setShareDraft] = useState<PickedRecordRef | null>(null);
+  const [shareDraftPickerOpen, setShareDraftPickerOpen] = useState(false);
+  const [shareVault, setShareVault] = useState<PickedRecordRef | null>(null);
+  const [shareVaultPickerOpen, setShareVaultPickerOpen] = useState(false);
+  const [shareReviewTable, setShareReviewTable] =
+    useState<PickedRecordRef | null>(null);
+  const [shareTablePickerOpen, setShareTablePickerOpen] = useState(false);
+  const [shareClause, setShareClause] = useState<PickedRecordRef | null>(null);
+  const [shareClausePickerOpen, setShareClausePickerOpen] = useState(false);
+  const [sharePickingFile, setSharePickingFile] = useState(false);
   const [itemBusy, setItemBusy] = useState(false);
   const [itemError, setItemError] = useState<string | null>(null);
 
@@ -1048,6 +1799,36 @@ export function SharedSpacesScreen({
     tab === "gc-panel",
   );
 
+  const addPendingParticipant = () => {
+    const cleanName = partName.trim();
+    const cleanEmail = partEmail.trim().toLowerCase();
+    if (!cleanName || !cleanEmail || !cleanEmail.includes("@")) {
+      setCreateError("Enter participant full name and valid email address.");
+      return;
+    }
+    if (spaceParticipants.some((p) => p.email.toLowerCase() === cleanEmail)) {
+      setCreateError("That participant email is already in the invite list.");
+      return;
+    }
+    setCreateError(null);
+    setSpaceParticipants((prev) => [
+      ...prev,
+      {
+        full_name: cleanName,
+        email: cleanEmail,
+        organization: partOrg.trim() || null,
+        side: partSide,
+      },
+    ]);
+    setPartName("");
+    setPartEmail("");
+    setPartOrg("");
+  };
+
+  const removePendingParticipant = (email: string) => {
+    setSpaceParticipants((prev) => prev.filter((p) => p.email !== email));
+  };
+
   const submitCreateSpace = async () => {
     if (spaceName.trim().length < 2) {
       setCreateError("Space name must be at least 2 characters.");
@@ -1059,6 +1840,11 @@ export function SharedSpacesScreen({
       const created = await repo.createSharedSpace({
         name: spaceName,
         description: spaceDesc || undefined,
+        matter_id: spaceMatter?.id ?? null,
+        client_id: spaceClient?.id ?? null,
+        vault_id: spaceVault?.id ?? null,
+        participants:
+          spaceParticipants.length > 0 ? spaceParticipants : undefined,
         allow_client_uploads: allowUploads,
         allow_shared_ai_qa: allowAiQa,
         require_portal_mfa: requireMfa,
@@ -1066,6 +1852,10 @@ export function SharedSpacesScreen({
       setCreateOpen(false);
       setSpaceName("");
       setSpaceDesc("");
+      setSpaceMatter(null);
+      setSpaceClient(null);
+      setSpaceVault(null);
+      setSpaceParticipants([]);
       toast.show(`Created "${created.name}"`, "success");
       setSelectedSpaceId(created.id);
       spacesRes.reload();
@@ -1076,10 +1866,77 @@ export function SharedSpacesScreen({
     }
   };
 
+  const handlePickLocalShareFile = async () => {
+    if (sharePickingFile || itemBusy) return;
+    setSharePickingFile(true);
+    setItemError(null);
+    let pickedBytes: Uint8Array | null = null;
+    try {
+      const picked = await pickBoundedDocumentBytes({
+        types: [
+          "text/plain",
+          "text/markdown",
+          "text/csv",
+          "text/vtt",
+          "application/x-subrip",
+        ],
+        maxBytes: MAX_CAPTION_FILE_BYTES,
+      });
+      if (!picked) return;
+      pickedBytes = picked.bytes;
+      const decoded = new TextDecoder("utf-8", { fatal: false }).decode(
+        picked.bytes,
+      );
+      if (!decoded.trim()) {
+        setItemError("Selected file contains no readable text.");
+        return;
+      }
+      setItemContent(decoded);
+      if (!itemTitle.trim()) {
+        const stem = picked.name.replace(/\.[^.]+$/, "").trim();
+        if (stem) setItemTitle(stem);
+      }
+      toast.show(`Loaded ${picked.name}`, "success");
+    } catch (err) {
+      setItemError(
+        mutationFailureMessage(err, "Could not read local text file."),
+      );
+    } finally {
+      pickedBytes?.fill(0);
+      setSharePickingFile(false);
+    }
+  };
+
+  const openShareModalForSpace = (space: SharedClientSpace) => {
+    setItemError(null);
+    if (space.matter_id) {
+      setShareMatter({
+        id: space.matter_id,
+        title: space.matter_title || space.matter_code || "Linked Matter",
+        subtitle: space.matter_code ?? undefined,
+      });
+    }
+    if (space.vault_id) {
+      setShareVault({
+        id: space.vault_id,
+        title: space.vault_name || "Linked Vault",
+      });
+    }
+    setItemOpen(true);
+  };
+
   const submitShareItem = async () => {
     if (!selectedSpaceId) return;
     if (itemTitle.trim().length < 2) {
       setItemError("Enter a title for the shared item.");
+      return;
+    }
+    if (
+      itemType === "vault_review_table" &&
+      !shareReviewTable?.id &&
+      !itemContent.trim()
+    ) {
+      setItemError("Select a Vault Review Table or enter snapshot content.");
       return;
     }
     setItemBusy(true);
@@ -1090,11 +1947,20 @@ export function SharedSpacesScreen({
         title: itemTitle,
         content_text: itemContent,
         clause_ref: itemClause || undefined,
+        vault_review_table_id:
+          itemType === "vault_review_table"
+            ? (shareReviewTable?.id ?? null)
+            : null,
+        turnaround_due_on: itemDueOn.trim() || null,
       });
       setItemOpen(false);
       setItemTitle("");
       setItemClause("");
       setItemContent("");
+      setItemDueOn("");
+      setShareDraft(null);
+      setShareReviewTable(null);
+      setShareClause(null);
       toast.show("Shared into client space.", "success");
       spaceDetailRes.reload();
     } catch (err) {
@@ -1189,6 +2055,18 @@ export function SharedSpacesScreen({
               />
               <View style={styles.row}>
                 <StatusMarker status={space.status} />
+                {space.client_name ? (
+                  <StatusMarker
+                    status="info"
+                    label={`Client: ${space.client_name}`}
+                  />
+                ) : null}
+                {space.vault_name ? (
+                  <StatusMarker
+                    status="info"
+                    label={`Vault: ${space.vault_name}`}
+                  />
+                ) : null}
                 {space.allow_shared_ai_qa ? (
                   <StatusMarker status="verified" label="Space AI Enabled" />
                 ) : null}
@@ -1204,6 +2082,50 @@ export function SharedSpacesScreen({
                   />
                 ) : null}
               </View>
+
+              <SurfaceCard testID="space-participants-roster">
+                <SectionRule
+                  title="Participants Roster"
+                  count={space.participants.length}
+                  icon="people-outline"
+                />
+                {space.participants.length === 0 ? (
+                  <Text style={styles.muted}>
+                    No external participants invited yet.
+                  </Text>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    {space.participants.map((p) => (
+                      <View
+                        key={`${p.email}-${p.side}`}
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text
+                            style={[
+                              styles.body,
+                              { fontFamily: fonts.sansSemiBold },
+                            ]}
+                          >
+                            {p.full_name}
+                            {p.organization ? ` · ${p.organization}` : ""}
+                          </Text>
+                          <Text style={styles.muted}>{p.email}</Text>
+                        </View>
+                        <StatusMarker
+                          status={p.side}
+                          label={formatEnumLabel(p.side)}
+                        />
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </SurfaceCard>
 
               <HorizontalTabStrip
                 tabs={[
@@ -1227,10 +2149,7 @@ export function SharedSpacesScreen({
                         label="Share Item / Redline"
                         icon="add-outline"
                         variant="primary"
-                        onPress={() => {
-                          setItemError(null);
-                          setItemOpen(true);
-                        }}
+                        onPress={() => openShareModalForSpace(space)}
                       />
                     </View>
                   ) : null}
@@ -1447,20 +2366,122 @@ export function SharedSpacesScreen({
             value={itemType}
             onChange={setItemType}
           />
+
+          {itemType === "vault_review_table" ? (
+            <View style={{ gap: 10 }}>
+              <RecordPickerField
+                testID="space-share-vault-trigger"
+                clearTestID="space-share-vault-clear"
+                label="Source Vault *"
+                valueLabel={shareVault?.title ?? null}
+                valueSubtitle={shareVault?.subtitle ?? null}
+                placeholder="Select vault containing review table…"
+                onPress={() => setShareVaultPickerOpen(true)}
+                onClear={() => {
+                  setShareVault(null);
+                  setShareReviewTable(null);
+                }}
+              />
+              {shareVault ? (
+                <RecordPickerField
+                  testID="space-share-table-trigger"
+                  clearTestID="space-share-table-clear"
+                  label="AI Review Table *"
+                  valueLabel={shareReviewTable?.title ?? null}
+                  valueSubtitle={shareReviewTable?.subtitle ?? null}
+                  placeholder="Select review table snapshot to share…"
+                  onPress={() => setShareTablePickerOpen(true)}
+                  onClear={() => setShareReviewTable(null)}
+                />
+              ) : null}
+            </View>
+          ) : null}
+
+          {itemType === "document" || itemType === "deliverable" ? (
+            <View style={{ gap: 10 }}>
+              <RecordPickerField
+                testID="space-share-matter-trigger"
+                clearTestID="space-share-matter-clear"
+                label="Source Matter (for Draft Picker)"
+                valueLabel={shareMatter?.title ?? null}
+                valueSubtitle={shareMatter?.subtitle ?? null}
+                placeholder="Select matter to pick a draft…"
+                onPress={() => setShareMatterPickerOpen(true)}
+                onClear={() => {
+                  setShareMatter(null);
+                  setShareDraft(null);
+                }}
+              />
+              {shareMatter ? (
+                <RecordPickerField
+                  testID="space-share-draft-trigger"
+                  clearTestID="space-share-draft-clear"
+                  label="Import from Matter Draft (optional)"
+                  valueLabel={shareDraft?.title ?? null}
+                  valueSubtitle={shareDraft?.subtitle ?? null}
+                  placeholder="Pick an existing draft from this matter…"
+                  onPress={() => setShareDraftPickerOpen(true)}
+                  onClear={() => setShareDraft(null)}
+                />
+              ) : null}
+              <View style={styles.row}>
+                <ActionChip
+                  testID="space-share-pick-file"
+                  label={
+                    sharePickingFile
+                      ? "Reading file…"
+                      : "Pick local text file"
+                  }
+                  icon="cloud-upload-outline"
+                  variant="secondary"
+                  disabled={sharePickingFile || itemBusy}
+                  onPress={() => void handlePickLocalShareFile()}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {itemType === "clause_redline" ? (
+            <RecordPickerField
+              testID="space-share-clause-trigger"
+              clearTestID="space-share-clause-clear"
+              label="Prefill from Firm Clause Bank (optional)"
+              valueLabel={shareClause?.title ?? null}
+              valueSubtitle={shareClause?.subtitle ?? null}
+              placeholder="Pick an approved firm clause…"
+              onPress={() => setShareClausePickerOpen(true)}
+              onClear={() => setShareClause(null)}
+            />
+          ) : null}
+
           <FocusedInput
+            testID="space-share-title"
             label="Title"
             value={itemTitle}
             onChangeText={setItemTitle}
             placeholder="e.g. Clause 12 — Limitation of Liability Redline"
           />
           <FocusedInput
+            testID="space-share-clause-ref"
             label="Clause Reference (optional)"
             value={itemClause}
             onChangeText={setItemClause}
             placeholder="e.g. Section 12.2"
           />
+          <NativeDatePicker
+            label="Turnaround Due Date (optional)"
+            accessibilityLabel="Turnaround due date"
+            value={itemDueOn || null}
+            onChange={setItemDueOn}
+            onClear={itemDueOn ? () => setItemDueOn("") : undefined}
+          />
           <FocusedInput
-            label="Shared Content / Draft Language"
+            testID="space-share-content"
+            label={
+              itemType === "vault_review_table"
+                ? "Snapshot Cover Note (optional)"
+                : "Shared Content / Draft Language"
+            }
             value={itemContent}
             onChangeText={setItemContent}
             placeholder="Enter scoped clause text or deliverable summary..."
@@ -1475,6 +2496,7 @@ export function SharedSpacesScreen({
               onPress={() => setItemOpen(false)}
             />
             <ActionChip
+              testID="space-share-submit"
               label={itemBusy ? "Sharing…" : "Share Item"}
               variant="primary"
               disabled={itemBusy}
@@ -1482,6 +2504,188 @@ export function SharedSpacesScreen({
             />
           </View>
         </SheetModal>
+
+        <RecordPickerSheet<VaultRecord>
+          testID="space-share-vault-picker"
+          visible={shareVaultPickerOpen}
+          title="Select Source Vault"
+          searchPlaceholder="Search vaults by name or code…"
+          selectedId={shareVault?.id ?? null}
+          selectedLabel={shareVault?.title ?? null}
+          allowClear
+          loadPage={(q, _cursor, signal) =>
+            loadVaultOptions(legalIntel, q, signal)
+          }
+          onSelect={(opt) => {
+            setShareVault({
+              id: opt.id,
+              title: opt.title,
+              subtitle: opt.subtitle ?? undefined,
+            });
+            setShareReviewTable(null);
+          }}
+          onClear={() => {
+            setShareVault(null);
+            setShareReviewTable(null);
+          }}
+          onClose={() => setShareVaultPickerOpen(false)}
+        />
+
+        <RecordPickerSheet<VaultReviewTable>
+          testID="space-share-table-picker"
+          visible={shareTablePickerOpen}
+          title="Select AI Review Table"
+          searchPlaceholder="Filter review tables…"
+          selectedId={shareReviewTable?.id ?? null}
+          selectedLabel={shareReviewTable?.title ?? null}
+          loadPage={async (q, _cursor, signal) => {
+            if (!legalIntel || !shareVault?.id) {
+              return { items: [], nextCursor: null };
+            }
+            const detail = await legalIntel.vaultDetail(shareVault.id, signal);
+            const needle = q.trim().toLowerCase();
+            const tables = needle
+              ? detail.review_tables.filter((t) =>
+                  t.name.toLowerCase().includes(needle),
+                )
+              : detail.review_tables;
+            return {
+              items: tables.map((t) => ({
+                id: t.id,
+                title: t.name,
+                subtitle: `${t.columns.length} column(s) · ${formatEnumLabel(t.last_run_status)}`,
+                badgeStatus: t.last_run_status,
+                data: t,
+              })),
+              nextCursor: null,
+            };
+          }}
+          onSelect={(opt) => {
+            setShareReviewTable({
+              id: opt.id,
+              title: opt.title,
+              subtitle: opt.subtitle ?? undefined,
+            });
+            if (!itemTitle.trim()) {
+              setItemTitle(opt.title);
+            }
+          }}
+          onClose={() => setShareTablePickerOpen(false)}
+        />
+
+        <RecordPickerSheet<Matter>
+          testID="space-share-matter-picker"
+          visible={shareMatterPickerOpen}
+          title="Select Matter for Drafts"
+          searchPlaceholder="Search matters by title, code, or CNR…"
+          selectedId={shareMatter?.id ?? null}
+          selectedLabel={shareMatter?.title ?? null}
+          allowClear
+          loadPage={(q, cursor, signal) =>
+            loadMatterOptions(repository, q, cursor, signal)
+          }
+          onSelect={(opt) => {
+            setShareMatter({
+              id: opt.id,
+              title: opt.title,
+              subtitle: opt.subtitle ?? undefined,
+            });
+            setShareDraft(null);
+          }}
+          onClear={() => {
+            setShareMatter(null);
+            setShareDraft(null);
+          }}
+          onClose={() => setShareMatterPickerOpen(false)}
+        />
+
+        <RecordPickerSheet<Draft>
+          testID="space-share-draft-picker"
+          visible={shareDraftPickerOpen}
+          title="Select Matter Draft"
+          searchPlaceholder="Filter matter drafts…"
+          selectedId={shareDraft?.id ?? null}
+          selectedLabel={shareDraft?.title ?? null}
+          loadPage={async (q, _cursor, signal) => {
+            if (!repository || !shareMatter?.id) {
+              return { items: [], nextCursor: null };
+            }
+            const drafts = await repository.drafts(shareMatter.id, signal);
+            const needle = q.trim().toLowerCase();
+            const filtered = needle
+              ? drafts.filter((d) => d.title.toLowerCase().includes(needle))
+              : drafts;
+            return {
+              items: filtered.map((d) => ({
+                id: d.id,
+                title: d.title,
+                subtitle: d.current
+                  ? `Revision ${d.current.revision} · ${formatEnumLabel(d.status)}`
+                  : formatEnumLabel(d.status),
+                badgeStatus: d.status,
+                data: d,
+              })),
+              nextCursor: null,
+            };
+          }}
+          onSelect={(opt) => {
+            setShareDraft({
+              id: opt.id,
+              title: opt.title,
+              subtitle: opt.subtitle ?? undefined,
+            });
+            if (!itemTitle.trim()) {
+              setItemTitle(opt.data?.title ?? opt.title);
+            }
+            if (opt.data?.current?.body) {
+              setItemContent(opt.data.current.body);
+            }
+          }}
+          onClose={() => setShareDraftPickerOpen(false)}
+        />
+
+        <RecordPickerSheet<FirmClause>
+          testID="space-share-clause-picker"
+          visible={shareClausePickerOpen}
+          title="Select Firm Clause"
+          searchPlaceholder="Search firm clauses by title or text…"
+          selectedId={shareClause?.id ?? null}
+          selectedLabel={shareClause?.title ?? null}
+          loadPage={async (q, _cursor, signal) => {
+            if (!legalIntel) return { items: [], nextCursor: null };
+            const res = await legalIntel.listClauses(
+              { q: q || undefined },
+              signal,
+            );
+            return {
+              items: res.clauses.map((c) => ({
+                id: c.id,
+                title: c.title,
+                subtitle: `${formatEnumLabel(c.clause_category)} · ${formatEnumLabel(c.party_stance)}`,
+                badgeStatus: c.tier,
+                data: c,
+              })),
+              nextCursor: null,
+            };
+          }}
+          onSelect={(opt) => {
+            setShareClause({
+              id: opt.id,
+              title: opt.title,
+              subtitle: opt.subtitle ?? undefined,
+            });
+            if (!itemTitle.trim()) {
+              setItemTitle(opt.data?.title ?? opt.title);
+            }
+            if (!itemClause.trim() && opt.data?.clause_category) {
+              setItemClause(formatEnumLabel(opt.data.clause_category));
+            }
+            if (opt.data?.clause_text) {
+              setItemContent(opt.data.clause_text);
+            }
+          }}
+          onClose={() => setShareClausePickerOpen(false)}
+        />
 
         <SheetModal
           visible={Boolean(commentItem)}
@@ -1609,10 +2813,11 @@ export function SharedSpacesScreen({
                         }}
                       >
                         <View style={{ flex: 1, gap: 2 }}>
-                          {sp.matter_code ? (
+                          {sp.matter_code || sp.client_name ? (
                             <Text style={styles.sectionLabel}>
-                              {sp.matter_code}
-                              {sp.client_name ? ` · ${sp.client_name}` : ""}
+                              {[sp.matter_code, sp.client_name]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </Text>
                           ) : null}
                           <Text style={[styles.heading, { fontSize: 16 }]}>
@@ -1777,12 +2982,14 @@ export function SharedSpacesScreen({
           <InlineBanner tone="danger" message={createError} />
         ) : null}
         <FocusedInput
-          label="Space Name"
+          testID="space-create-name"
+          label="Space Name *"
           value={spaceName}
           onChangeText={setSpaceName}
           placeholder="e.g. Series B SPA Negotiation Room"
         />
         <FocusedInput
+          testID="space-create-desc"
           label="Description (optional)"
           value={spaceDesc}
           onChangeText={setSpaceDesc}
@@ -1790,6 +2997,120 @@ export function SharedSpacesScreen({
           multiline
           minHeight={72}
         />
+
+        <RecordPickerField
+          testID="space-create-matter-trigger"
+          clearTestID="space-create-matter-clear"
+          label="Linked Matter (optional)"
+          valueLabel={spaceMatter?.title ?? null}
+          valueSubtitle={spaceMatter?.subtitle ?? null}
+          placeholder="Scope space to a matter…"
+          onPress={() => setSpaceMatterPickerOpen(true)}
+          onClear={() => setSpaceMatter(null)}
+        />
+        <RecordPickerField
+          testID="space-create-client-trigger"
+          clearTestID="space-create-client-clear"
+          label="Linked Client (optional)"
+          valueLabel={spaceClient?.title ?? null}
+          valueSubtitle={spaceClient?.subtitle ?? null}
+          placeholder="Select client organization…"
+          onPress={() => setSpaceClientPickerOpen(true)}
+          onClear={() => setSpaceClient(null)}
+        />
+        <RecordPickerField
+          testID="space-create-vault-trigger"
+          clearTestID="space-create-vault-clear"
+          label="Linked Diligence Vault (optional)"
+          valueLabel={spaceVault?.title ?? null}
+          valueSubtitle={spaceVault?.subtitle ?? null}
+          placeholder="Attach a diligence vault…"
+          onPress={() => setSpaceVaultPickerOpen(true)}
+          onClear={() => setSpaceVault(null)}
+        />
+
+        <SectionRule
+          title="Participant Invites"
+          count={spaceParticipants.length}
+          icon="people-outline"
+        />
+        <SurfaceCard>
+          <FocusedInput
+            testID="space-part-name"
+            label="Participant Full Name"
+            value={partName}
+            onChangeText={setPartName}
+            placeholder="e.g. Meera Nair"
+          />
+          <FocusedInput
+            testID="space-part-email"
+            label="Participant Email"
+            value={partEmail}
+            onChangeText={setPartEmail}
+            placeholder="e.g. gc@acme.in"
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
+          <FocusedInput
+            testID="space-part-org"
+            label="Organization (optional)"
+            value={partOrg}
+            onChangeText={setPartOrg}
+            placeholder="e.g. Acme Infra Ltd."
+          />
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>Participant Side</Text>
+            <FilterChipRow
+              options={PARTICIPANT_SIDES}
+              value={partSide}
+              onChange={setPartSide}
+            />
+          </View>
+          <ActionChip
+            testID="space-part-add"
+            label="Add Participant"
+            icon="add-outline"
+            variant="secondary"
+            onPress={addPendingParticipant}
+          />
+        </SurfaceCard>
+
+        {spaceParticipants.length > 0 ? (
+          <View style={{ gap: 6 }}>
+            {spaceParticipants.map((p) => (
+              <SurfaceCard key={p.email}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text
+                      style={[styles.body, { fontFamily: fonts.sansSemiBold }]}
+                    >
+                      {p.full_name} ({formatEnumLabel(p.side)})
+                    </Text>
+                    <Text style={styles.muted}>
+                      {p.email}
+                      {p.organization ? ` · ${p.organization}` : ""}
+                    </Text>
+                  </View>
+                  <ActionChip
+                    testID={`space-part-remove-${p.email}`}
+                    label="Remove"
+                    icon="trash-outline"
+                    variant="danger"
+                    onPress={() => removePendingParticipant(p.email)}
+                  />
+                </View>
+              </SurfaceCard>
+            ))}
+          </View>
+        ) : null}
+
         <View
           style={{
             flexDirection: "row",
@@ -1831,6 +3152,7 @@ export function SharedSpacesScreen({
             onPress={() => setCreateOpen(false)}
           />
           <ActionChip
+            testID="space-create-submit"
             label={createBusy ? "Creating…" : "Create Space"}
             variant="primary"
             disabled={createBusy}
@@ -1838,6 +3160,72 @@ export function SharedSpacesScreen({
           />
         </View>
       </SheetModal>
+
+      <RecordPickerSheet<Matter>
+        testID="space-create-matter-picker"
+        visible={spaceMatterPickerOpen}
+        title="Select Linked Matter"
+        searchPlaceholder="Search matters by title, code, or CNR…"
+        selectedId={spaceMatter?.id ?? null}
+        selectedLabel={spaceMatter?.title ?? null}
+        allowClear
+        loadPage={(q, cursor, signal) =>
+          loadMatterOptions(repository, q, cursor, signal)
+        }
+        onSelect={(opt) =>
+          setSpaceMatter({
+            id: opt.id,
+            title: opt.title,
+            subtitle: opt.subtitle ?? undefined,
+          })
+        }
+        onClear={() => setSpaceMatter(null)}
+        onClose={() => setSpaceMatterPickerOpen(false)}
+      />
+
+      <RecordPickerSheet<ClientRecord>
+        testID="space-create-client-picker"
+        visible={spaceClientPickerOpen}
+        title="Select Linked Client"
+        searchPlaceholder="Search clients by name or contact…"
+        selectedId={spaceClient?.id ?? null}
+        selectedLabel={spaceClient?.title ?? null}
+        allowClear
+        loadPage={(q, cursor, signal) =>
+          loadClientOptions(parity, q, cursor, signal)
+        }
+        onSelect={(opt) =>
+          setSpaceClient({
+            id: opt.id,
+            title: opt.title,
+            subtitle: opt.subtitle ?? undefined,
+          })
+        }
+        onClear={() => setSpaceClient(null)}
+        onClose={() => setSpaceClientPickerOpen(false)}
+      />
+
+      <RecordPickerSheet<VaultRecord>
+        testID="space-create-vault-picker"
+        visible={spaceVaultPickerOpen}
+        title="Select Linked Vault"
+        searchPlaceholder="Search vaults by name or code…"
+        selectedId={spaceVault?.id ?? null}
+        selectedLabel={spaceVault?.title ?? null}
+        allowClear
+        loadPage={(q, _cursor, signal) =>
+          loadVaultOptions(legalIntel, q, signal)
+        }
+        onSelect={(opt) =>
+          setSpaceVault({
+            id: opt.id,
+            title: opt.title,
+            subtitle: opt.subtitle ?? undefined,
+          })
+        }
+        onClear={() => setSpaceVault(null)}
+        onClose={() => setSpaceVaultPickerOpen(false)}
+      />
     </ScrollView>
   );
 }

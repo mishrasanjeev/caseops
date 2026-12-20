@@ -13,7 +13,7 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { AriaAttributes, ReactNode } from "react";
 
 import { Input } from "@/components/ui/Input";
 import { cn } from "@/lib/cn";
@@ -73,6 +73,11 @@ type DataTableProps<TData, TValue> = {
   getRowId?: (row: TData, index: number) => string;
   /** Keep the last column (a row's actions) on screen while the others scroll sideways. */
   pinLastColumn?: boolean;
+  rowTestId?: (row: TData) => string;
+  rowAriaCurrent?: (row: TData) => AriaAttributes["aria-current"];
+  rowClassName?: (row: TData) => string | undefined;
+  searchInputId?: string;
+  searchAriaLabel?: string;
 } & (
   // Every caller must say which kind of rows it passes. The client search,
   // pager and sorting are only truthful over the complete list; a page of a
@@ -91,6 +96,11 @@ export function DataTable<TData, TValue>({
   rowHref,
   getRowId,
   pinLastColumn = false,
+  rowTestId,
+  rowAriaCurrent,
+  rowClassName,
+  searchInputId,
+  searchAriaLabel,
   server,
 }: DataTableProps<TData, TValue>) {
   const [globalFilter, setGlobalFilter] = useState("");
@@ -142,13 +152,14 @@ export function DataTable<TData, TValue>({
             className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-mute-2)]"
           />
           <Input
+            id={searchInputId}
             value={server ? server.search : globalFilter}
             onChange={(e) =>
               server ? server.onSearchChange(e.target.value) : setGlobalFilter(e.target.value)
             }
             placeholder={filterPlaceholder}
             className="pl-8"
-            aria-label={server ? "Search all rows" : "Filter rows"}
+            aria-label={searchAriaLabel ?? (server ? "Search all rows" : "Filter rows")}
             type={server ? "search" : undefined}
             maxLength={server?.searchMaxLength}
           />
@@ -230,11 +241,14 @@ export function DataTable<TData, TValue>({
                 return (
                   <tr
                     key={row.id}
+                    data-testid={rowTestId ? rowTestId(row.original) : undefined}
+                    aria-current={rowAriaCurrent ? rowAriaCurrent(row.original) : undefined}
                     onClick={href ? forwardRowClick : undefined}
                     className={cn(
                       "border-b border-[var(--color-line-2)] last:border-0 transition-colors",
                       href &&
                         "group/row cursor-pointer hover:bg-[var(--color-bg-2)] has-[[data-row-primary]:focus-visible]:bg-[var(--color-bg-2)]",
+                      rowClassName?.(row.original),
                     )}
                   >
                     {row.getVisibleCells().map((cell, index, cells) => {

@@ -7,8 +7,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   AlertTriangle,
+  ChevronDown,
   Download,
   Filter,
   Inbox,
@@ -17,12 +19,22 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Search,
   Send,
 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  createContext,
+  useCallback,
+  useContext,
+  useDeferredValue,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -36,6 +48,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { DataTable } from "@/components/ui/DataTable";
 import {
   Dialog,
   DialogContent,
@@ -64,11 +77,13 @@ import {
   type NoticeListParams,
   type NoticeListResponse,
   type NoticeRecord,
+  type NoticeReplyStatus,
   type UpdateNoticeInput,
   updateNotice,
   uploadNoticeFile,
 } from "@/lib/api/notices";
 import { useCapability } from "@/lib/capabilities";
+import { cn } from "@/lib/cn";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { nameWithExtension } from "@/lib/download";
 import {
@@ -90,9 +105,12 @@ import {
 } from "@/lib/notice-rules";
 import { getStoredContext } from "@/lib/session";
 
+const NOTICE_PAGE_SIZE = 100;
+
 type NoticeFilters = {
   query: string;
   status: string;
+  replyStatus: "all" | NoticeReplyStatus;
   matterId: string;
   ownerId: string;
   dueFrom: string;
@@ -138,15 +156,35 @@ const FOUND_FRESH_MS = 60_000;
 const EMPTY_FILTERS: NoticeFilters = {
   query: "",
   status: "",
+  replyStatus: "all",
   matterId: "all",
   ownerId: "all",
   dueFrom: "",
   dueTo: "",
 };
 
+const CORE_NOTICE_FIELD_KEYS = new Set<NoticeFieldKey>([
+  "received_on",
+  "sent_on",
+  "subject",
+  "type",
+  "file",
+]);
+
+const REPLY_STATUS_OPTIONS: Array<{ value: NoticeReplyStatus; label: string }> = [
+  { value: "reply_pending", label: "Reply pending" },
+  { value: "reply_overdue", label: "Reply overdue" },
+  { value: "reply_due_today", label: "Due today" },
+  { value: "reply_due_in_days", label: "Due soon" },
+  { value: "reply_sent", label: "Reply sent" },
+  { value: "not_required", label: "No reply required" },
+];
+
 const STATUS_OPTIONS = ["Open", "Under Review", "Response Pending", "Responded", "Closed"];
 const selectClass =
   "flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
+const compactSelectClass =
+  "flex h-8 w-full min-w-[9.5rem] rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
 
 function emptyDraft(): NoticeDraft {
   const today = todayLocalDateInput();
@@ -391,6 +429,9 @@ function NoticeFormDialog({
   const [file, setFile] = useState<File | null>(null);
   const [clientErrors, setClientErrors] = useState<NoticeFieldErrors>({});
   const [unparsableDates, setUnparsableDates] = useState<Set<NoticeFieldKey>>(new Set());
+  const [detailsOpen, setDetailsOpen] = useState(() => Boolean(notice));
+  const [pendingFocusId, setPendingFocusId] = useState<string | null>(null);
+  const detailsId = `notice-form-details-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   useEffect(() => {
     if (!open) return;
@@ -399,6 +440,8 @@ function NoticeFormDialog({
     setFile(null);
     setClientErrors({});
     setUnparsableDates(new Set());
+    setDetailsOpen(Boolean(notice));
+    setPendingFocusId(null);
   }, [notice, open]);
 
   // An edit is refused only for problems it introduces, like the API: a
@@ -410,6 +453,22 @@ function NoticeFormDialog({
   const serverErrors = useMemo(() => noticeErrorsFromApi(serverError), [serverError]);
   const duplicate = useMemo(() => noticeDuplicateFromApi(serverError), [serverError]);
   const errors: NoticeFieldErrors = { ...serverErrors, ...clientErrors };
+
+  useEffect(() => {
+    const hasDetailServerError = (Object.keys(serverErrors) as NoticeFieldKey[]).some(
+      (key) => !CORE_NOTICE_FIELD_KEYS.has(key),
+    );
+    if (hasDetailServerError) {
+      setDetailsOpen(true);
+    }
+  }, [serverErrors]);
+
+  useEffect(() => {
+    if (!pendingFocusId || !detailsOpen) return;
+    document.getElementById(pendingFocusId)?.focus();
+    setPendingFocusId(null);
+  }, [detailsOpen, pendingFocusId]);
+
   const errorFor = (inputId: string): string | undefined =>
     (REGISTER_FIELD_KEY_BY_INPUT[inputId] ?? [])
       .filter((key) => !(draft.direction === "received" ? key === "sent_on" : key === "received_on"))
@@ -434,6 +493,12 @@ function NoticeFormDialog({
     }
     const fileError = notice ? null : validateNoticeFile(file, filePolicy, { required: false });
     if (fileError) found.file = fileError;
+    const hasDetailError = (Object.keys(found) as NoticeFieldKey[]).some(
+      (key) => !CORE_NOTICE_FIELD_KEYS.has(key),
+    );
+    if (hasDetailError) {
+      setDetailsOpen(true);
+    }
     return found;
   };
 
@@ -443,7 +508,14 @@ function NoticeFormDialog({
     const first = NOTICE_FIELD_ORDER.find((key) => found[key]);
     if (first) {
       const inputId = REGISTER_FIELD_INPUT_ID[first];
-      if (inputId) document.getElementById(inputId)?.focus();
+      if (inputId) {
+        if (!CORE_NOTICE_FIELD_KEYS.has(first) && !detailsOpen) {
+          setDetailsOpen(true);
+          setPendingFocusId(inputId);
+        } else {
+          document.getElementById(inputId)?.focus();
+        }
+      }
       return;
     }
     onSubmit({
@@ -543,13 +615,14 @@ function NoticeFormDialog({
         </DialogHeader>
         <form
           noValidate
-          className="flex flex-col gap-5"
+          className="flex flex-col gap-4"
           onSubmit={(event: FormEvent<HTMLFormElement>) => {
             event.preventDefault();
             submit(false);
           }}
         >
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {/* Rule R1: <=5 core field rows visible immediately. */}
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="new-notice-direction">Direction</Label>
               <select
@@ -573,191 +646,43 @@ function NoticeFormDialog({
               draft.direction === "received" ? "receivedOn" : "sentOn",
               { type: "date", required: true, min: NOTICE_MIN_DATE, max: today },
             )}
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="new-notice-status">Status</Label>
-              <select
-                id="new-notice-status"
-                className={selectClass}
-                value={draft.status}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, status: event.target.value }))
-                }
-              >
-                {Array.from(new Set([...STATUS_OPTIONS, draft.status])).map((status) => (
-                  <option key={status} value={status}>{humanize(status)}</option>
-                ))}
-              </select>
-            </div>
-            <div className="sm:col-span-2 lg:col-span-3">
-              {textField("new-notice-subject", "Subject", "subject", {
-                required: true,
-                maxLength: 500,
-                placeholder: "Short, identifiable notice subject",
-              })}
-            </div>
-            {textField("new-notice-type", "Notice type", "noticeType", { required: true, maxLength: 120 })}
-            {textField("new-notice-authority", "Authority / counterparty", "authority")}
-            {textField("new-notice-mode", "Mode", "mode", { placeholder: "Email, post, portal..." })}
-            {draft.direction === "received"
-              ? textField("new-notice-from", "Received from", "receivedFrom")
-              : null}
-            {textField("new-notice-department", "Department", "department")}
-            {textField("new-notice-spoc", "Internal SPOC", "internalSpoc")}
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="new-notice-owner">Owner</Label>
-              <select
-                id="new-notice-owner"
-                className={selectClass}
-                disabled={!canAssignOwner}
-                value={draft.ownerMembershipId}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, ownerMembershipId: event.target.value }))
-                }
-              >
-                <option value="">Unassigned</option>
-                {owners.map((owner) => (
-                  <option key={owner.membership_id} value={owner.membership_id}>
-                    {owner.full_name}
-                  </option>
-                ))}
-              </select>
-              {!canAssignOwner ? (
-                <p className="text-xs text-[var(--color-mute)]">
-                  Owner changes require document management permission.
-                </p>
-              ) : null}
-            </div>
-            {draft.direction === "received" ? (
-              <>
-                {textField("new-notice-amount", "Amount", "amount", { placeholder: "0.00" })}
-                <div className="flex items-center gap-2 pt-7">
-                  <input
-                    id="new-notice-reply-required"
-                    type="checkbox"
-                    checked={draft.replyRequired}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, replyRequired: event.target.checked }))
-                    }
-                  />
-                  <Label htmlFor="new-notice-reply-required">Reply required</Label>
-                </div>
-                {draft.replyRequired ? (
-                  <>
-                    {textField("new-notice-reply-due", "Reply due on", "replyDueOn", {
-                      type: "date",
-                      required: !draft.replySent,
-                      min: draft.receivedOn || NOTICE_MIN_DATE,
-                      max: NOTICE_MAX_DATE,
-                    })}
-                    <div className="flex items-center gap-2 pt-7">
-                      <input
-                        id="new-notice-reply-sent"
-                        type="checkbox"
-                        checked={draft.replySent}
-                        onChange={(event) =>
-                          setDraft((current) => ({ ...current, replySent: event.target.checked }))
-                        }
-                      />
-                      <Label htmlFor="new-notice-reply-sent">Reply sent</Label>
-                    </div>
-                    {draft.replySent
-                      ? textField("new-notice-reply-sent-on", "Reply sent on", "replySentOn", {
-                          type: "date",
-                          min: draft.receivedOn || NOTICE_MIN_DATE,
-                          max: today,
-                        })
-                      : null}
-                  </>
-                ) : null}
-              </>
-            ) : (
-              <>
-                {textField("new-notice-dispute-amount", "Dispute amount", "disputeAmount", { placeholder: "0.00" })}
-                {textField("new-notice-recovered-amount", "Recovered amount", "recoveredAmount", { placeholder: "0.00" })}
-              </>
-            )}
-            {textField("new-notice-currency", "Currency", "currency", { maxLength: 3 })}
-            {textField("new-notice-counsel", "Counsel engaged", "counselEngaged")}
-            <div className="sm:col-span-2 lg:col-span-3">
-              <Label htmlFor="new-notice-summary">Summary</Label>
-              <Textarea id="new-notice-summary" rows={3} value={draft.summary} onChange={(event) => setDraft((current) => ({ ...current, summary: event.target.value }))} />
-            </div>
-            <div className="sm:col-span-2 lg:col-span-3">
-              <Label htmlFor="new-notice-response">Response / reply plan</Label>
-              <Textarea id="new-notice-response" rows={3} value={draft.response} onChange={(event) => setDraft((current) => ({ ...current, response: event.target.value }))} />
-            </div>
-            <div className="sm:col-span-2">
-              <Label htmlFor="new-notice-remarks">Remarks</Label>
-              <Textarea id="new-notice-remarks" rows={3} value={draft.remarks} onChange={(event) => setDraft((current) => ({ ...current, remarks: event.target.value }))} />
-            </div>
-            <div>
-              <Label htmlFor="new-notice-internal-remarks">Internal remarks</Label>
-              <Textarea id="new-notice-internal-remarks" rows={3} value={draft.internalRemarks} onChange={(event) => setDraft((current) => ({ ...current, internalRemarks: event.target.value }))} />
-            </div>
           </div>
 
-          <fieldset className="rounded-xl border border-[var(--color-line)] p-4">
-            <legend className="px-1 text-sm font-semibold text-[var(--color-ink)]">Link matters (optional)</legend>
-            <p className="mb-3 text-xs text-[var(--color-mute)]">
-              Add or remove any accessible matter. Leave all boxes clear for a standalone notice.
-            </p>
-            <Label htmlFor="notice-matter-search">Search accessible matters</Label>
-            <Input
-              id="notice-matter-search"
-              className="mb-3 mt-1.5"
-              value={matterSearch}
-              onChange={(event) => onMatterSearchChange(event.target.value)}
-              placeholder="Matter code, title, client, or party"
-            />
-            {linkedMatters.length ? (
-              <div className="mb-3" role="group" aria-labelledby="notice-linked-matters">
-                <p id="notice-linked-matters" className="mb-1.5 text-xs font-semibold text-[var(--color-ink)]">
-                  Linked to this notice ({linkedMatters.length})
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {linkedMatters.map((matter) => (
-                    <label key={matter.id} className="flex items-start gap-2 rounded-lg border border-[var(--color-line)] p-2 text-sm">
-                      <input type="checkbox" className="mt-0.5" checked={matterIds.includes(matter.id)} onChange={(event) => toggleMatter(matter.id, event.target.checked)} />
-                      <span className="min-w-0 break-words"><span className="font-medium">{matter.matter_code}</span> - {matter.title}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
+          {textField("new-notice-subject", "Subject", "subject", {
+            required: true,
+            maxLength: 500,
+            placeholder: "Short, identifiable notice subject",
+          })}
+
+          {textField("new-notice-type", "Notice type", "noticeType", {
+            required: true,
+            maxLength: 120,
+          })}
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="new-notice-owner">Owner</Label>
+            <select
+              id="new-notice-owner"
+              className={selectClass}
+              disabled={!canAssignOwner}
+              value={draft.ownerMembershipId}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, ownerMembershipId: event.target.value }))
+              }
+            >
+              <option value="">Unassigned</option>
+              {owners.map((owner) => (
+                <option key={owner.membership_id} value={owner.membership_id}>
+                  {owner.full_name}
+                </option>
+              ))}
+            </select>
+            {!canAssignOwner ? (
+              <p className="text-xs text-[var(--color-mute)]">
+                Owner changes require document management permission.
+              </p>
             ) : null}
-            {mattersPending ? (
-              <div className="flex items-center gap-2 text-sm text-[var(--color-mute)]">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading matters...
-              </div>
-            ) : mattersError ? (
-              <p className="text-sm text-amber-800">Matters could not be loaded. Existing links are preserved until the picker is available.</p>
-            ) : matters.length === 0 ? (
-              <p className="text-sm text-[var(--color-mute)]">No accessible matters match this search.</p>
-            ) : searchMatters.length === 0 ? null : (
-              <div className="grid max-h-48 gap-2 overflow-y-auto sm:grid-cols-2">
-                {searchMatters.map((matter) => (
-                  <label key={matter.id} className="flex items-start gap-2 rounded-lg border border-[var(--color-line)] p-2 text-sm">
-                    <input type="checkbox" className="mt-0.5" checked={matterIds.includes(matter.id)} onChange={(event) => toggleMatter(matter.id, event.target.checked)} />
-                    <span><span className="font-medium">{matter.matter_code}</span> - {matter.title}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-            {!mattersPending && !mattersError ? (
-              <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
-                <span role="status" data-testid="notice-matter-count">
-                  {mattersHasMore
-                    ? `Showing the ${matters.length} most recently updated matches. Search, or load more.`
-                    : `${matters.length} ${matters.length === 1 ? "matter" : "matters"}${matterSearch.trim() ? (matters.length === 1 ? " matches this search" : " match this search") : ""}.`}
-                  {matterIds.length ? ` ${matterIds.length} selected.` : ""}
-                </span>
-                {mattersHasMore ? (
-                  <Button type="button" size="sm" variant="outline" disabled={mattersLoadingMore} onClick={onLoadMoreMatters}>
-                    {mattersLoadingMore ? "Loading..." : "Load more matters"}
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </fieldset>
+          </div>
 
           {!notice ? (
             <div className="flex flex-col gap-1.5">
@@ -789,6 +714,188 @@ function NoticeFormDialog({
               ) : null}
             </div>
           ) : null}
+
+          <div>
+            <button
+              type="button"
+              aria-expanded={detailsOpen}
+              aria-controls={detailsId}
+              data-testid="notice-more-details-toggle"
+              onClick={() => setDetailsOpen((current) => !current)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold text-[var(--color-ink-2)] hover:text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] max-md:min-h-11"
+            >
+              <ChevronDown
+                aria-hidden
+                className={cn("h-4 w-4 transition-transform", detailsOpen ? "" : "-rotate-90")}
+              />
+              More details
+            </button>
+            <p className="text-xs text-[var(--color-mute)]">
+              Authority, status, reply tracking, amounts, notes, and linked matters. All optional.
+            </p>
+          </div>
+
+          <div
+            id={detailsId}
+            hidden={!detailsOpen}
+            data-testid="notice-more-details-section"
+            className={cn("flex flex-col gap-5", !detailsOpen && "hidden")}
+          >
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {textField("new-notice-authority", "Authority / counterparty", "authority")}
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="new-notice-status">Status</Label>
+                <select
+                  id="new-notice-status"
+                  className={selectClass}
+                  value={draft.status}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, status: event.target.value }))
+                  }
+                >
+                  {Array.from(new Set([...STATUS_OPTIONS, draft.status])).map((status) => (
+                    <option key={status} value={status}>{humanize(status)}</option>
+                  ))}
+                </select>
+              </div>
+              {textField("new-notice-mode", "Mode", "mode", { placeholder: "Email, post, portal..." })}
+              {draft.direction === "received"
+                ? textField("new-notice-from", "Received from", "receivedFrom")
+                : null}
+              {textField("new-notice-department", "Department", "department")}
+              {textField("new-notice-spoc", "Internal SPOC", "internalSpoc")}
+              {draft.direction === "received" ? (
+                <>
+                  {textField("new-notice-amount", "Amount", "amount", { placeholder: "0.00" })}
+                  <div className="flex items-center gap-2 pt-7">
+                    <input
+                      id="new-notice-reply-required"
+                      type="checkbox"
+                      checked={draft.replyRequired}
+                      onChange={(event) =>
+                        setDraft((current) => ({ ...current, replyRequired: event.target.checked }))
+                      }
+                    />
+                    <Label htmlFor="new-notice-reply-required">Reply required</Label>
+                  </div>
+                  {draft.replyRequired ? (
+                    <>
+                      {textField("new-notice-reply-due", "Reply due on", "replyDueOn", {
+                        type: "date",
+                        required: !draft.replySent,
+                        min: draft.receivedOn || NOTICE_MIN_DATE,
+                        max: NOTICE_MAX_DATE,
+                      })}
+                      <div className="flex items-center gap-2 pt-7">
+                        <input
+                          id="new-notice-reply-sent"
+                          type="checkbox"
+                          checked={draft.replySent}
+                          onChange={(event) =>
+                            setDraft((current) => ({ ...current, replySent: event.target.checked }))
+                          }
+                        />
+                        <Label htmlFor="new-notice-reply-sent">Reply sent</Label>
+                      </div>
+                      {draft.replySent
+                        ? textField("new-notice-reply-sent-on", "Reply sent on", "replySentOn", {
+                            type: "date",
+                            min: draft.receivedOn || NOTICE_MIN_DATE,
+                            max: today,
+                          })
+                        : null}
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  {textField("new-notice-dispute-amount", "Dispute amount", "disputeAmount", { placeholder: "0.00" })}
+                  {textField("new-notice-recovered-amount", "Recovered amount", "recoveredAmount", { placeholder: "0.00" })}
+                </>
+              )}
+              {textField("new-notice-currency", "Currency", "currency", { maxLength: 3 })}
+              {textField("new-notice-counsel", "Counsel engaged", "counselEngaged")}
+              <div className="sm:col-span-2 lg:col-span-3">
+                <Label htmlFor="new-notice-summary">Summary</Label>
+                <Textarea id="new-notice-summary" rows={3} value={draft.summary} onChange={(event) => setDraft((current) => ({ ...current, summary: event.target.value }))} />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <Label htmlFor="new-notice-response">Response / reply plan</Label>
+                <Textarea id="new-notice-response" rows={3} value={draft.response} onChange={(event) => setDraft((current) => ({ ...current, response: event.target.value }))} />
+              </div>
+              <div className="sm:col-span-2">
+                <Label htmlFor="new-notice-remarks">Remarks</Label>
+                <Textarea id="new-notice-remarks" rows={3} value={draft.remarks} onChange={(event) => setDraft((current) => ({ ...current, remarks: event.target.value }))} />
+              </div>
+              <div>
+                <Label htmlFor="new-notice-internal-remarks">Internal remarks</Label>
+                <Textarea id="new-notice-internal-remarks" rows={3} value={draft.internalRemarks} onChange={(event) => setDraft((current) => ({ ...current, internalRemarks: event.target.value }))} />
+              </div>
+            </div>
+
+            <fieldset className="rounded-xl border border-[var(--color-line)] p-4">
+              <legend className="px-1 text-sm font-semibold text-[var(--color-ink)]">Link matters (optional)</legend>
+              <p className="mb-3 text-xs text-[var(--color-mute)]">
+                Add or remove any accessible matter. Leave all boxes clear for a standalone notice.
+              </p>
+              <Label htmlFor="notice-matter-search">Search accessible matters</Label>
+              <Input
+                id="notice-matter-search"
+                className="mb-3 mt-1.5"
+                value={matterSearch}
+                onChange={(event) => onMatterSearchChange(event.target.value)}
+                placeholder="Matter code, title, client, or party"
+              />
+              {linkedMatters.length ? (
+                <div className="mb-3" role="group" aria-labelledby="notice-linked-matters">
+                  <p id="notice-linked-matters" className="mb-1.5 text-xs font-semibold text-[var(--color-ink)]">
+                    Linked to this notice ({linkedMatters.length})
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {linkedMatters.map((matter) => (
+                      <label key={matter.id} className="flex items-start gap-2 rounded-lg border border-[var(--color-line)] p-2 text-sm">
+                        <input type="checkbox" className="mt-0.5" checked={matterIds.includes(matter.id)} onChange={(event) => toggleMatter(matter.id, event.target.checked)} />
+                        <span className="min-w-0 break-words"><span className="font-medium">{matter.matter_code}</span> - {matter.title}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {mattersPending ? (
+                <div className="flex items-center gap-2 text-sm text-[var(--color-mute)]">
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading matters...
+                </div>
+              ) : mattersError ? (
+                <p className="text-sm text-[var(--color-warn-text)]">Matters could not be loaded. Existing links are preserved until the picker is available.</p>
+              ) : matters.length === 0 ? (
+                <p className="text-sm text-[var(--color-mute)]">No accessible matters match this search.</p>
+              ) : searchMatters.length === 0 ? null : (
+                <div className="grid max-h-48 gap-2 overflow-y-auto sm:grid-cols-2">
+                  {searchMatters.map((matter) => (
+                    <label key={matter.id} className="flex items-start gap-2 rounded-lg border border-[var(--color-line)] p-2 text-sm">
+                      <input type="checkbox" className="mt-0.5" checked={matterIds.includes(matter.id)} onChange={(event) => toggleMatter(matter.id, event.target.checked)} />
+                      <span><span className="font-medium">{matter.matter_code}</span> - {matter.title}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {!mattersPending && !mattersError ? (
+                <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
+                  <span role="status" data-testid="notice-matter-count">
+                    {mattersHasMore
+                      ? `Showing the ${matters.length} most recently updated matches. Search, or load more.`
+                      : `${matters.length} ${matters.length === 1 ? "matter" : "matters"}${matterSearch.trim() ? (matters.length === 1 ? " matches this search" : " match this search") : ""}.`}
+                    {matterIds.length ? ` ${matterIds.length} selected.` : ""}
+                  </span>
+                  {mattersHasMore ? (
+                    <Button type="button" size="sm" variant="outline" disabled={mattersLoadingMore} onClick={onLoadMoreMatters}>
+                      {mattersLoadingMore ? "Loading..." : "Load more matters"}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </fieldset>
+          </div>
           {duplicate ? (
             <div
               role="alert"
@@ -841,82 +948,325 @@ function SummaryCard({ title, value, description, warning = false, testId }: { t
   return (
     <div className="flex min-w-0 flex-col gap-1 bg-[var(--color-bg)] px-4 py-3" data-testid={testId ?? `notice-summary-${title.toLowerCase().replace(/\s/g, "-")}`}>
       <div className="text-sm font-semibold text-[var(--color-ink)]">{title}</div>
-      <div className={warning ? "flex items-center gap-2 font-mono text-2xl font-medium text-amber-800" : "font-mono text-2xl font-medium text-[var(--color-ink)]"}>{value}{warning && value > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}</div>
+      <div className={warning ? "flex items-center gap-2 font-mono text-2xl font-medium text-[var(--color-warn-text)]" : "font-mono text-2xl font-medium text-[var(--color-ink)]"}>{value}{warning && value > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}</div>
       <div className="text-xs text-[var(--color-mute)]">{description}</div>
     </div>
   );
 }
 
-function NoticeCard({ notice, owners, canUpload, canManage, updating, downloading, picked = false, onEdit, onUpdate, onUpload, onDownload }: {
+function NoticeActionsCell({
+  notice,
+  canUpload,
+  canManage,
+  updating,
+  downloading,
+  onEdit,
+  onUpload,
+  onDownload,
+}: {
   notice: NoticeRecord;
-  /** The notice a person picked in the search box. */
-  picked?: boolean;
-  owners: OwnerOption[];
   canUpload: boolean;
   canManage: boolean;
   updating: boolean;
   downloading: boolean;
   onEdit: (notice: NoticeRecord) => void;
-  onUpdate: (noticeId: string, input: UpdateNoticeInput) => void;
   onUpload: (noticeId: string, file: File, expectedUpdatedAt: string) => void;
   onDownload: (notice: NoticeRecord) => void;
 }) {
   const legacy = isLegacy(notice);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const canAttach = canUpload && !legacy && (!notice.has_file || canManage);
+  const hasAnyAction = (canManage && !legacy) || notice.has_file || canAttach;
+
+  if (!hasAnyAction) {
+    return <span className="text-xs text-[var(--color-mute)]">Read-only</span>;
+  }
+
   return (
-    <article className={`rounded-xl border bg-white p-5 ${picked ? "border-[var(--color-brand-500)]" : "border-[var(--color-line)]"}`} aria-current={picked ? "true" : undefined} data-testid={`notice-row-${notice.id}`}>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={notice.direction === "received" ? "brand" : "neutral"}>{notice.direction === "received" ? <Inbox className="h-3.5 w-3.5" aria-hidden /> : <Send className="h-3.5 w-3.5" aria-hidden />}{humanize(notice.direction)}</Badge>
-            <Badge tone={legacy ? "warning" : "success"}>{legacy ? "Legacy matter attachment - read-only" : "Global notice"}</Badge>
-            {notice.type ? <Badge>{notice.type}</Badge> : null}
-            {picked ? <span data-testid="notice-opened-from-search"><Badge tone="brand">Opened from search</Badge></span> : null}
-          </div>
-          <h2 className="mt-3 break-words text-lg font-semibold text-[var(--color-ink)]">{notice.subject || notice.filename || "Untitled notice"}</h2>
-          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[var(--color-mute)]">
-            <span>{notice.direction === "received" ? "Received" : "Sent"}: {formatDate(noticeDate(notice))}</span>
-            {notice.authority ? <span>Authority: {notice.authority}</span> : null}
-            {notice.department ? <span>Department: {notice.department}</span> : null}
-            <span>{notice.owner_name ? `Owner: ${notice.owner_name}` : "Unassigned"}</span>
-            {notice.reply_due_on ? <span className={isOverdue(notice, todayLocalDateInput()) ? "font-medium text-amber-800" : undefined}>Reply due: {formatDate(notice.reply_due_on)}</span> : null}
-          </div>
-          {notice.summary ? <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-[var(--color-ink-2)]">{notice.summary}</p> : null}
-          <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Linked matters">
-            {notice.matter_links.length ? notice.matter_links.map((matter) => (
-              <Link key={matter.matter_id} href={`/app/matters/${matter.matter_id}`} className="rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2.5 py-1 text-xs font-medium">{matter.matter_code} - {matter.matter_title}</Link>
-            )) : <span className="text-xs text-[var(--color-mute)]">Standalone - no linked matters</span>}
-          </div>
-        </div>
-        <div className="grid min-w-60 gap-3">
-          {canManage && !legacy ? (
-            <>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor={`notice-status-${notice.id}`}>Status</Label>
-                <select id={`notice-status-${notice.id}`} aria-label={`Status for ${notice.subject}`} className={selectClass} value={notice.status} disabled={updating} onChange={(event) => onUpdate(notice.id, { status: event.target.value, expected_updated_at: notice.updated_at })}>
-                  {Array.from(new Set([...STATUS_OPTIONS, notice.status])).map((status) => <option key={status} value={status}>{humanize(status)}</option>)}
-                </select>
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor={`notice-owner-${notice.id}`}>Owner</Label>
-                <select id={`notice-owner-${notice.id}`} aria-label={`Owner for ${notice.subject}`} className={selectClass} value={notice.owner_membership_id ?? ""} disabled={updating} onChange={(event) => onUpdate(notice.id, { owner_membership_id: event.target.value || null, expected_updated_at: notice.updated_at })}>
-                  <option value="">Unassigned</option>
-                  {owners.map((owner) => <option key={owner.membership_id} value={owner.membership_id}>{owner.full_name}</option>)}
-                </select>
-              </div>
-              <Button type="button" variant="outline" onClick={() => onEdit(notice)}><Pencil className="h-4 w-4" aria-hidden /> Manage details & links</Button>
-            </>
-          ) : <div><p className="text-xs font-medium text-[var(--color-mute)]">Status</p><Badge className="mt-1">{humanize(notice.status)}</Badge></div>}
-          <div className="flex flex-wrap gap-2">
-            {notice.has_file ? <Button type="button" variant="outline" disabled={downloading} onClick={() => onDownload(notice)} aria-label={`Download ${notice.filename ?? "notice document"}`}>{downloading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Download className="h-4 w-4" aria-hidden />}{notice.filename ?? "Download document"}</Button> : null}
-            {canAttach ? <><input ref={fileInput} type="file" className="sr-only" aria-label={`Document for ${notice.subject}`} disabled={updating} onChange={(event) => { const file = event.target.files?.[0]; if (file) onUpload(notice.id, file, notice.updated_at); event.target.value = ""; }} /><Button type="button" variant="outline" disabled={updating} onClick={() => fileInput.current?.click()} aria-label={`${notice.has_file ? "Replace" : "Attach"} document for ${notice.subject}`}><Paperclip className="h-4 w-4" aria-hidden />{notice.has_file ? "Replace document" : "Attach document"}</Button></> : null}
-          </div>
-        </div>
-      </div>
-    </article>
+    <div className="flex flex-wrap items-center gap-1.5">
+      {canManage && !legacy ? (
+        <Button type="button" size="sm" variant="outline" onClick={() => onEdit(notice)}>
+          <Pencil className="h-3.5 w-3.5" aria-hidden /> Manage details & links
+        </Button>
+      ) : null}
+      {notice.has_file ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={downloading}
+          onClick={() => onDownload(notice)}
+          aria-label={`Download ${notice.filename ?? "notice document"}`}
+        >
+          {downloading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Download className="h-3.5 w-3.5" aria-hidden />
+          )}
+          {notice.filename ?? "Download document"}
+        </Button>
+      ) : null}
+      {canAttach ? (
+        <>
+          <input
+            ref={fileInput}
+            type="file"
+            className="sr-only"
+            aria-label={`Document for ${notice.subject}`}
+            disabled={updating}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onUpload(notice.id, file, notice.updated_at);
+              event.target.value = "";
+            }}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={updating}
+            onClick={() => fileInput.current?.click()}
+            aria-label={`${notice.has_file ? "Replace" : "Attach"} document for ${notice.subject}`}
+          >
+            <Paperclip className="h-3.5 w-3.5" aria-hidden />
+            {notice.has_file ? "Replace document" : "Attach document"}
+          </Button>
+        </>
+      ) : null}
+    </div>
   );
 }
+
+type NoticeTableRowContextValue = {
+  canCreate: boolean;
+  canManage: boolean;
+  directoryOwners: OwnerOption[];
+  downloadingId: string | null;
+  focusedNoticeId: string | null;
+  updatingNoticeId: string | null;
+  onDownload: (notice: NoticeRecord) => void;
+  onEdit: (notice: NoticeRecord) => void;
+  onUpdate: (noticeId: string, input: UpdateNoticeInput) => void;
+  onUpload: (noticeId: string, file: File, expectedUpdatedAt: string) => void;
+};
+
+const NoticeTableRowContext = createContext<NoticeTableRowContextValue | null>(null);
+
+function useNoticeTableRowContext(): NoticeTableRowContextValue {
+  const value = useContext(NoticeTableRowContext);
+  if (!value) {
+    throw new Error("Notice table cells must render inside NoticeTableRowContext.");
+  }
+  return value;
+}
+
+function NoticeSubjectCell({ notice }: { notice: NoticeRecord }) {
+  const { focusedNoticeId } = useNoticeTableRowContext();
+  const legacy = isLegacy(notice);
+  const picked = notice.id === focusedNoticeId;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone={notice.direction === "received" ? "brand" : "neutral"}>
+          {notice.direction === "received" ? (
+            <Inbox className="h-3.5 w-3.5" aria-hidden />
+          ) : (
+            <Send className="h-3.5 w-3.5" aria-hidden />
+          )}
+          {humanize(notice.direction)}
+        </Badge>
+        <Badge tone={legacy ? "warning" : "success"}>
+          {legacy ? "Legacy matter attachment - read-only" : "Global notice"}
+        </Badge>
+        {notice.type ? <Badge>{notice.type}</Badge> : null}
+        {picked ? (
+          <span data-testid="notice-opened-from-search">
+            <Badge tone="brand">Opened from search</Badge>
+          </span>
+        ) : null}
+      </div>
+      <div className="break-words font-semibold text-[var(--color-ink)]">
+        {notice.subject || notice.filename || "Untitled notice"}
+      </div>
+      {notice.authority || notice.department ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--color-mute)]">
+          {notice.authority ? <span>Authority: {notice.authority}</span> : null}
+          {notice.department ? <span>Department: {notice.department}</span> : null}
+        </div>
+      ) : null}
+      {notice.summary ? (
+        <p className="line-clamp-2 whitespace-pre-wrap text-xs leading-relaxed text-[var(--color-ink-2)]">
+          {notice.summary}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function NoticeDatesCell({ notice }: { notice: NoticeRecord }) {
+  const today = todayLocalDateInput();
+  return (
+    <div className="flex flex-col gap-1 text-xs">
+      <span className="text-[var(--color-ink-2)]">
+        {notice.direction === "received" ? "Received" : "Sent"}:{" "}
+        {formatDate(noticeDate(notice))}
+      </span>
+      {notice.reply_due_on ? (
+        <span
+          className={
+            isOverdue(notice, today)
+              ? "font-medium text-[var(--color-warn-text)]"
+              : "text-[var(--color-mute)]"
+          }
+        >
+          Reply due: {formatDate(notice.reply_due_on)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function NoticeStatusOwnerCell({ notice }: { notice: NoticeRecord }) {
+  const { canManage, directoryOwners, updatingNoticeId, onUpdate } =
+    useNoticeTableRowContext();
+  const legacy = isLegacy(notice);
+  const updating = updatingNoticeId === notice.id;
+  if (canManage && !legacy) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <select
+          id={`notice-status-${notice.id}`}
+          aria-label={`Status for ${notice.subject}`}
+          className={compactSelectClass}
+          value={notice.status}
+          disabled={updating}
+          onChange={(event) =>
+            onUpdate(notice.id, {
+              status: event.target.value,
+              expected_updated_at: notice.updated_at,
+            })
+          }
+        >
+          {Array.from(new Set([...STATUS_OPTIONS, notice.status])).map((status) => (
+            <option key={status} value={status}>
+              {humanize(status)}
+            </option>
+          ))}
+        </select>
+        <select
+          id={`notice-owner-${notice.id}`}
+          aria-label={`Owner for ${notice.subject}`}
+          className={compactSelectClass}
+          value={notice.owner_membership_id ?? ""}
+          disabled={updating}
+          onChange={(event) =>
+            onUpdate(notice.id, {
+              owner_membership_id: event.target.value || null,
+              expected_updated_at: notice.updated_at,
+            })
+          }
+        >
+          <option value="">Unassigned</option>
+          {directoryOwners.map((owner) => (
+            <option key={owner.membership_id} value={owner.membership_id}>
+              {owner.full_name}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Badge>{humanize(notice.status)}</Badge>
+      <span className="text-xs text-[var(--color-mute)]">
+        {notice.owner_name ? `Owner: ${notice.owner_name}` : "Unassigned"}
+      </span>
+    </div>
+  );
+}
+
+function NoticeConnectedActionsCell({ notice }: { notice: NoticeRecord }) {
+  const {
+    canCreate,
+    canManage,
+    downloadingId,
+    updatingNoticeId,
+    onDownload,
+    onEdit,
+    onUpload,
+  } = useNoticeTableRowContext();
+  return (
+    <NoticeActionsCell
+      notice={notice}
+      canUpload={canCreate}
+      canManage={canManage}
+      updating={updatingNoticeId === notice.id}
+      downloading={downloadingId === notice.id}
+      onEdit={onEdit}
+      onUpload={onUpload}
+      onDownload={onDownload}
+    />
+  );
+}
+
+const NOTICE_COLUMNS: ColumnDef<NoticeRecord, unknown>[] = [
+  {
+    id: "subject",
+    header: "Notice",
+    accessorFn: (n) => n.subject || n.filename || "Untitled notice",
+    cell: (ctx) => <NoticeSubjectCell notice={ctx.row.original} />,
+  },
+  {
+    id: "dates",
+    header: "Dates",
+    accessorFn: (n) => noticeDate(n) ?? "",
+    cell: (ctx) => <NoticeDatesCell notice={ctx.row.original} />,
+  },
+  {
+    id: "matters",
+    header: "Linked matters",
+    enableSorting: false,
+    cell: (ctx) => {
+      const notice = ctx.row.original;
+      return (
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Linked matters"
+        >
+          {notice.matter_links.length ? (
+            notice.matter_links.map((matter) => (
+              <Link
+                key={matter.matter_id}
+                href={`/app/matters/${matter.matter_id}`}
+                className="rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2.5 py-1 text-xs font-medium"
+              >
+                {matter.matter_code} - {matter.matter_title}
+              </Link>
+            ))
+          ) : (
+            <span className="text-xs text-[var(--color-mute)]">
+              Standalone - no linked matters
+            </span>
+          )}
+        </div>
+      );
+    },
+  },
+  {
+    id: "status_owner",
+    header: "Status & owner",
+    accessorKey: "status",
+    cell: (ctx) => <NoticeStatusOwnerCell notice={ctx.row.original} />,
+  },
+  {
+    id: "actions",
+    header: "Actions",
+    enableSorting: false,
+    cell: (ctx) => <NoticeConnectedActionsCell notice={ctx.row.original} />,
+  },
+];
 
 /**
  * Two links the search box sends a person here by:
@@ -967,6 +1317,7 @@ export default function NoticesPage() {
   const narrowFilter = filtersOpen ? "" : " max-lg:hidden";
   const filtersInForce = [
     filters.status.trim() !== "",
+    filters.replyStatus !== EMPTY_FILTERS.replyStatus,
     filters.matterId !== EMPTY_FILTERS.matterId,
     filters.ownerId !== EMPTY_FILTERS.ownerId,
     filters.dueFrom !== "",
@@ -1017,7 +1368,7 @@ export default function NoticesPage() {
         if (order === findOrder.current) toast.error(apiErrorMessage(error, "Could not find that notice."));
       });
   }, [queryClient]);
-  const pickedId = found && found.filters === filters && found.direction === activeDirection ? found.id : null;
+  const focusedNoticeId = found && found.filters === filters && found.direction === activeDirection ? found.id : null;
   // ?notice=<id>: the matter Notices duplicate link opens that register notice.
   useEffect(() => {
     const noticeId = new URLSearchParams(window.location.search).get("notice");
@@ -1029,10 +1380,11 @@ export default function NoticesPage() {
 
   const registerParams = useMemo<NoticeListParams>(
     () => ({
-      limit: 100,
+      limit: NOTICE_PAGE_SIZE,
       direction: activeDirection,
       query: debouncedQuery.trim() || undefined,
       status: filters.status.trim() || undefined,
+      ...(filters.replyStatus !== "all" ? { reply_status: filters.replyStatus } : {}),
       matter_id: filters.matterId === "all" ? undefined : filters.matterId,
       owner_membership_id:
         filters.ownerId === "all" ? undefined : filters.ownerId,
@@ -1046,15 +1398,19 @@ export default function NoticesPage() {
       filters.dueTo,
       filters.matterId,
       filters.ownerId,
+      filters.replyStatus,
       filters.status,
     ],
   );
   const hasFilters = Object.entries(filters).some(([key, value]) =>
-    key === "matterId" || key === "ownerId" ? value !== "all" : Boolean(value),
+    key === "matterId" || key === "ownerId" || key === "replyStatus"
+      ? value !== "all"
+      : Boolean(value),
   );
   const hasAppliedFilters =
     Boolean(debouncedQuery.trim()) ||
     Boolean(filters.status.trim()) ||
+    filters.replyStatus !== "all" ||
     filters.matterId !== "all" ||
     filters.ownerId !== "all" ||
     Boolean(filters.dueFrom) ||
@@ -1152,6 +1508,7 @@ export default function NoticesPage() {
       const unfilteredRegister =
         !registerParams.query &&
         !registerParams.status &&
+        !registerParams.reply_status &&
         !registerParams.matter_id &&
         !registerParams.owner_membership_id &&
         !registerParams.due_from &&
@@ -1292,9 +1649,9 @@ export default function NoticesPage() {
   // Every write on this page marks ["notices"] stale, so the picked record
   // is read again with the register and never keeps an old version.
   const pickedQuery = useQuery({
-    queryKey: ["notices", "found", pickedId],
-    queryFn: () => getNotice(pickedId as string),
-    enabled: pickedId !== null,
+    queryKey: ["notices", "found", focusedNoticeId],
+    queryFn: () => getNotice(focusedNoticeId as string),
+    enabled: focusedNoticeId !== null,
     staleTime: FOUND_FRESH_MS,
   });
 
@@ -1353,11 +1710,11 @@ export default function NoticesPage() {
   // search did not return, or that has since left this tab or can no longer
   // be read, is not invented from an old copy.
   const visibleNotices = useMemo(() => {
-    if (!pickedId) return notices;
-    const picked = notices.find((notice) => notice.id === pickedId) ?? (pickedQuery.isError ? undefined : pickedQuery.data);
-    if (!picked || picked.id !== pickedId || picked.direction !== activeDirection) return notices;
-    return [picked, ...notices.filter((notice) => notice.id !== pickedId)];
-  }, [activeDirection, notices, pickedId, pickedQuery.data, pickedQuery.isError]);
+    if (!focusedNoticeId) return notices;
+    const picked = notices.find((notice) => notice.id === focusedNoticeId) ?? (pickedQuery.isError ? undefined : pickedQuery.data);
+    if (!picked || picked.id !== focusedNoticeId || picked.direction !== activeDirection) return notices;
+    return [picked, ...notices.filter((notice) => notice.id !== focusedNoticeId)];
+  }, [activeDirection, notices, focusedNoticeId, pickedQuery.data, pickedQuery.isError]);
 
   useEffect(() => {
     // Direction-total reads are intentionally independent so both tab labels
@@ -1395,12 +1752,103 @@ export default function NoticesPage() {
     );
   }, [activeDirection, hasAppliedFilters, hasFilters, noticesQuery.data, noticesQuery.isFetching, queryClient]);
 
-  const download = async (notice: NoticeRecord) => {
+  const download = useCallback(async (notice: NoticeRecord) => {
     setDownloadingId(notice.id);
-    try { await downloadNoticeFile(notice.id, nameWithExtension(notice.filename, notice.content_type, "notice-document.pdf")); }
-    catch (error) { toast.error(apiErrorMessage(error, "Could not download the notice document.")); }
-    finally { setDownloadingId(null); }
-  };
+    try {
+      await downloadNoticeFile(
+        notice.id,
+        nameWithExtension(notice.filename, notice.content_type, "notice-document.pdf"),
+      );
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "Could not download the notice document."));
+    } finally {
+      setDownloadingId(null);
+    }
+  }, []);
+
+  const updatingNoticeId = updateMutation.isPending
+    ? updateMutation.variables?.noticeId ?? null
+    : fileMutation.isPending
+      ? fileMutation.variables?.noticeId ?? null
+      : null;
+  const mutateUpdate = updateMutation.mutate;
+  const mutateFile = fileMutation.mutate;
+
+  const rowContextValue = useMemo<NoticeTableRowContextValue>(
+    () => ({
+      canCreate,
+      canManage,
+      directoryOwners,
+      downloadingId,
+      focusedNoticeId,
+      updatingNoticeId,
+      onDownload: download,
+      onEdit: (target) => {
+        setMatterSearch("");
+        setEditingNotice(target);
+      },
+      onUpdate: (noticeId, input) => mutateUpdate({ noticeId, input }),
+      onUpload: (noticeId, file, expectedUpdatedAt) =>
+        mutateFile({ noticeId, file, expectedUpdatedAt }),
+    }),
+    [
+      canCreate,
+      canManage,
+      directoryOwners,
+      download,
+      downloadingId,
+      focusedNoticeId,
+      mutateFile,
+      mutateUpdate,
+      updatingNoticeId,
+    ],
+  );
+
+  const tableEmptyState = noticesQuery.isPending ? (
+    <div
+      className="flex items-center justify-center gap-2 py-4 text-sm text-[var(--color-mute)]"
+      role="status"
+      aria-label="Loading matching notices"
+    >
+      <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading matching notices...
+    </div>
+  ) : noticesQuery.isError ? (
+    <QueryErrorState
+      title="Could not load notices from this workspace"
+      error={noticesQuery.error}
+      onRetry={noticesQuery.refetch}
+    />
+  ) : (
+    <EmptyState
+      icon={activeDirection === "received" ? Inbox : Send}
+      title={hasFilters ? "No notices match these filters" : `No ${activeDirection} notices`}
+      description={
+        hasFilters
+          ? "Reset or adjust the workspace notice filters."
+          : canCreate
+            ? `Create a ${activeDirection} notice here; linking a matter is optional.`
+            : `There are no ${activeDirection} notices visible in this workspace.`
+      }
+      action={
+        hasFilters ? (
+          <Button type="button" variant="outline" onClick={resetFilters}>
+            <RotateCcw className="h-4 w-4" aria-hidden /> Reset filters
+          </Button>
+        ) : canCreate ? (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setMatterSearch("");
+              setCreateOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" aria-hidden /> Create notice
+          </Button>
+        ) : null
+      }
+    />
+  );
 
   return (
     <div className="flex flex-col gap-6" data-testid="notices-page">
@@ -1415,23 +1863,96 @@ export default function NoticesPage() {
         <div className="grid gap-px border-y border-[var(--color-rule)] bg-[var(--color-line)] sm:grid-cols-2 xl:grid-cols-4"><SummaryCard title="Received" value={receivedTotal} description="All received notices visible in this workspace." /><SummaryCard title="Sent" value={sentTotal} description="All sent notices visible in this workspace." /><SummaryCard title="Matching your filters" testId="notice-summary-matching-results" value={matchingTotal} description="Notices that match the search and filters below." /><SummaryCard title="Shown in the list" testId="notice-summary-rows-loaded" value={notices.length} description="Loaded so far. Use Load more at the end of the list for the rest." /></div>
         <Card><CardHeader><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle>Notice register</CardTitle><CardDescription>Every notice in this workspace, including older ones recorded only on a matter.</CardDescription></div><div className="flex gap-2" role="tablist" aria-label="Notice direction"><Button type="button" size="sm" variant={activeDirection === "received" ? "selected" : "outline"} role="tab" aria-selected={activeDirection === "received"} onClick={() => setActiveDirection("received")} data-testid="notices-received-tab"><Inbox className="h-4 w-4" aria-hidden /> Received ({receivedTotal})</Button><Button type="button" size="sm" variant={activeDirection === "sent" ? "selected" : "outline"} role="tab" aria-selected={activeDirection === "sent"} onClick={() => setActiveDirection("sent")} data-testid="notices-sent-tab"><Send className="h-4 w-4" aria-hidden /> Sent ({sentTotal})</Button></div></div></CardHeader>
           <CardContent className="flex flex-col gap-5">
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6" role="group" aria-label="Notice filters">
-              <div className="flex flex-col gap-1.5 md:col-span-2 xl:col-span-2"><Label htmlFor="notice-search">Search</Label><div className="relative"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--color-mute)]" aria-hidden /><Input id="notice-search" className="pl-9" value={filters.query} onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))} placeholder="Subject, authority, owner, matter..." /></div></div>
-              <div className="lg:hidden"><Button type="button" variant="outline" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} data-testid="notice-filters-toggle"><Filter className="h-4 w-4" aria-hidden />{filtersInForce > 0 ? `Filters (${filtersInForce})` : "Filters"}</Button></div>
+            <div className="lg:hidden">
+              <Button
+                type="button"
+                variant="outline"
+                aria-expanded={filtersOpen}
+                aria-controls="notice-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+                data-testid="notice-filters-toggle"
+              >
+                <Filter className="h-4 w-4" aria-hidden />
+                {filtersInForce > 0 ? `Filters (${filtersInForce})` : "Filters"}
+              </Button>
+            </div>
+            <div id="notice-filters" className="grid gap-3 md:grid-cols-2 xl:grid-cols-6" role="group" aria-label="Notice filters">
+              <div className={`flex flex-col gap-1.5${narrowFilter}`}>
+                <Label htmlFor="notice-direction-filter">Filter by direction</Label>
+                <select
+                  id="notice-direction-filter"
+                  className={selectClass}
+                  value={activeDirection}
+                  onChange={(event) => setActiveDirection(event.target.value as NoticeDirection)}
+                >
+                  <option value="received">Received</option>
+                  <option value="sent">Sent</option>
+                </select>
+              </div>
               <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-status-filter">Filter by status</Label><Input id="notice-status-filter" list="notice-status-suggestions" value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))} placeholder="All statuses or enter exact status" /><datalist id="notice-status-suggestions">{statusOptions.map((status) => <option key={status} value={status} />)}</datalist></div>
+              <div className={`flex flex-col gap-1.5${narrowFilter}`}>
+                <Label htmlFor="notice-reply-filter">Filter by reply state</Label>
+                <select
+                  id="notice-reply-filter"
+                  className={selectClass}
+                  value={filters.replyStatus}
+                  onChange={(event) =>
+                    setFilters((current) => ({
+                      ...current,
+                      replyStatus: event.target.value as NoticeFilters["replyStatus"],
+                    }))
+                  }
+                >
+                  <option value="all">All reply states</option>
+                  {REPLY_STATUS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <MatterPicker id="notice-matter-filter" className={`md:col-span-2 xl:col-span-2${narrowFilter}`} label="Filter by matter" searchLabel="Find a matter to filter by" emptyOptionLabel="All matters" pageSize={MATTER_OPTION_PAGE} enabled={registerSettled} value={filters.matterId === "all" ? "" : filters.matterId} onChange={(matterId) => setFilters((current) => ({ ...current, matterId: matterId || "all" }))} />
               <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-owner-filter">Filter by owner</Label><select id="notice-owner-filter" className={selectClass} value={filters.ownerId} aria-describedby={!canManage ? "notice-owner-filter-scope" : undefined} onChange={(event) => setFilters((current) => ({ ...current, ownerId: event.target.value }))}><option value="all">All owners</option>{ownerOptions.map((owner) => <option key={owner.id} value={owner.id}>{owner.label}</option>)}</select>{!canManage ? <p id="notice-owner-filter-scope" data-testid="notice-owner-filter-scope" className="text-xs leading-4 text-[var(--color-mute)]">Owner choices are limited to you and owners in the loaded results. Document management access is required to browse the full active-member directory.</p> : null}</div>
               <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-due-from">Due from</Label><Input id="notice-due-from" type="date" value={filters.dueFrom} onChange={(event) => setFilters((current) => ({ ...current, dueFrom: event.target.value }))} /></div>
               <div className={`flex flex-col gap-1.5${narrowFilter}`}><Label htmlFor="notice-due-to">Due to</Label><Input id="notice-due-to" type="date" value={filters.dueTo} onChange={(event) => setFilters((current) => ({ ...current, dueTo: event.target.value }))} /></div>
               <div className="flex items-end gap-2 xl:col-span-2"><span className="inline-flex h-10 items-center gap-2 text-sm text-[var(--color-mute)]"><Filter className="h-4 w-4" aria-hidden /> {notices.length} of {matchingTotal} loaded</span>{hasFilters ? <Button type="button" variant="ghost" size="sm" onClick={resetFilters}><RotateCcw className="h-4 w-4" aria-hidden /> Reset</Button> : null}</div>
             </div>
-            {noticesQuery.isPending ? (
-              <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--color-line)] p-8 text-sm text-[var(--color-mute)]" role="status" aria-label="Loading matching notices">
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading matching notices...
-              </div>
-            ) : noticesQuery.isError ? (
-              <QueryErrorState title="Could not load notices from this workspace" error={noticesQuery.error} onRetry={noticesQuery.refetch} />
-            ) : visibleNotices.length === 0 ? <EmptyState icon={activeDirection === "received" ? Inbox : Send} title={hasFilters ? "No notices match these filters" : `No ${activeDirection} notices`} description={hasFilters ? "Reset or adjust the workspace notice filters." : canCreate ? `Create a ${activeDirection} notice here; linking a matter is optional.` : `There are no ${activeDirection} notices visible in this workspace.`} action={hasFilters ? <Button type="button" variant="outline" onClick={resetFilters}><RotateCcw className="h-4 w-4" aria-hidden /> Reset filters</Button> : canCreate ? <Button type="button" variant="outline" onClick={() => { setMatterSearch(""); setCreateOpen(true); }}><Plus className="h-4 w-4" aria-hidden /> Create notice</Button> : null} /> : <div className="flex flex-col gap-3" aria-live="polite">{visibleNotices.map((notice) => <NoticeCard key={notice.id} notice={notice} picked={notice.id === pickedId} owners={directoryOwners} canUpload={canCreate} canManage={canManage} updating={(updateMutation.isPending && updateMutation.variables?.noticeId === notice.id) || (fileMutation.isPending && fileMutation.variables?.noticeId === notice.id)} downloading={downloadingId === notice.id} onEdit={(notice) => { setMatterSearch(""); setEditingNotice(notice); }} onUpdate={(noticeId, input) => updateMutation.mutate({ noticeId, input })} onUpload={(noticeId, file, expectedUpdatedAt) => fileMutation.mutate({ noticeId, file, expectedUpdatedAt })} onDownload={download} />)}</div>}
+            <NoticeTableRowContext.Provider value={rowContextValue}>
+              <DataTable
+                columns={NOTICE_COLUMNS}
+                data={noticesQuery.isPending || noticesQuery.isError ? [] : visibleNotices}
+                getRowId={(n) => n.id}
+                pinLastColumn
+                searchInputId="notice-search"
+                searchAriaLabel="Search notices"
+                filterPlaceholder="Subject, authority, owner, matter…"
+                rowTestId={(n) => `notice-row-${n.id}`}
+                rowAriaCurrent={(n) => (focusedNoticeId === n.id ? "true" : undefined)}
+                rowClassName={(n) =>
+                  focusedNoticeId === n.id ? "bg-[var(--color-brand-50)]" : undefined
+                }
+                emptyState={tableEmptyState}
+                server={{
+                  search: filters.query,
+                  onSearchChange: (value) =>
+                    setFilters((current) => ({ ...current, query: value })),
+                  pageIndex: 0,
+                  pageSize: Math.max(NOTICE_PAGE_SIZE, visibleNotices.length),
+                  totalCount: noticesQuery.isPending ? null : matchingTotal,
+                  canPreviousPage: false,
+                  canNextPage: Boolean(noticesQuery.hasNextPage),
+                  busy: noticesQuery.isPending || noticesQuery.isFetchingNextPage,
+                  allRowsLoaded:
+                    !noticesQuery.isPending &&
+                    !noticesQuery.isError &&
+                    !noticesQuery.hasNextPage,
+                  onPreviousPage: () => undefined,
+                  onNextPage: () => {
+                    void noticesQuery.fetchNextPage();
+                  },
+                }}
+              />
+            </NoticeTableRowContext.Provider>
             {noticesQuery.hasNextPage ? (
               <div className="flex justify-center">
                 <Button

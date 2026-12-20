@@ -29,6 +29,7 @@ import { ContractMetadataEditor } from "@/components/app/ContractMetadataEditor"
 import { ContractObligationEntry } from "@/components/app/ContractObligationEntry";
 import { ContractTermEntry } from "@/components/app/ContractTermEntry";
 import { TenantPlaybookManager } from "@/components/app/TenantPlaybookManager";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
   Card,
@@ -227,6 +228,8 @@ export default function ContractDetailPage() {
   );
   // ADP-14: tenant playbook compare panel state.
   const [activeTab, setActiveTab] = useState<string>("overview");
+  const [expandedAttachmentMetadataIds, setExpandedAttachmentMetadataIds] =
+    useState<Record<string, boolean>>({});
   const [selectedTenantPlaybookId, setSelectedTenantPlaybookId] =
     useState<string>("__none");
   const [tenantPlaybookCompareResult, setTenantPlaybookCompareResult] =
@@ -600,9 +603,6 @@ export default function ContractDetailPage() {
           <TabsTrigger value="terms">
             Terms
           </TabsTrigger>
-          <TabsTrigger value="legal">
-            Legal refs ({legal_references.length})
-          </TabsTrigger>
           <TabsTrigger value="playbook">
             Playbook ({playbook_rules.length})
           </TabsTrigger>
@@ -726,74 +726,116 @@ export default function ContractDetailPage() {
                         </span>
                       </div>
                       <ul className="divide-y divide-[var(--color-line-2)]">
-                  {group.attachments.map((a) => (
-                    <li
-                      key={a.id}
-                      className="flex flex-col gap-3 py-3 lg:flex-row lg:items-start lg:justify-between"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <FileText className="h-4 w-4 text-[var(--color-mute)]" aria-hidden />
-                        <div className="min-w-0">
-                          <div className="break-words text-sm font-medium text-[var(--color-ink)]">
-                            {a.original_filename}
-                          </div>
-                          <div className="mt-0.5 text-xs font-medium text-[var(--color-ink-2)]">
-                            {formatAttachmentRole(a.attachment_role ?? "unclassified")}
-                            {a.parent_attachment_id
-                              ? ` linked to ${attachmentName(attachments, a.parent_attachment_id)}`
-                              : ""}
-                          </div>
-                          {a.notes ? (
-                            <div className="mt-0.5 text-xs text-[var(--color-mute)]">
-                              {a.notes}
+                  {group.attachments.map((a) => {
+                    const metadataExpanded = Boolean(expandedAttachmentMetadataIds[a.id]);
+                    return (
+                      <li
+                        key={a.id}
+                        className="flex flex-col gap-3 py-3"
+                      >
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                          <div className="flex min-w-0 items-start gap-2">
+                            <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
+                            <div className="min-w-0">
+                              <div className="break-words text-sm font-medium text-[var(--color-ink)]">
+                                {a.original_filename}
+                              </div>
+                              <div
+                                className="mt-1 flex flex-wrap items-center gap-1.5"
+                                data-testid={`contract-attachment-metadata-summary-${a.id}`}
+                              >
+                                <Badge tone="brand">
+                                  {formatAttachmentRole(a.attachment_role ?? "unclassified")}
+                                </Badge>
+                                {a.document_date ? (
+                                  <Badge tone="neutral">
+                                    {isCalendarDate(a.document_date)
+                                      ? formatLegalDate(a.document_date)
+                                      : a.document_date}
+                                  </Badge>
+                                ) : null}
+                                {a.parent_attachment_id ? (
+                                  <Badge tone="neutral">
+                                    linked to {attachmentName(attachments, a.parent_attachment_id)}
+                                  </Badge>
+                                ) : null}
+                                {a.notes ? (
+                                  <Badge tone="neutral">{a.notes}</Badge>
+                                ) : null}
+                              </div>
+                              <div className="mt-1 break-all text-xs text-[var(--color-mute)]">
+                                {a.content_type ?? "—"} · {(a.size_bytes / 1024).toFixed(0)} KB
+                              </div>
                             </div>
-                          ) : null}
-                          <div className="break-all text-xs text-[var(--color-mute)]">
-                            {a.content_type ?? "—"} · {(a.size_bytes / 1024).toFixed(0)} KB
+                          </div>
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <StatusBadge status={a.processing_status ?? "unknown"} />
+                            <Button size="sm" variant="outline" href={`/app/contracts/${contractId}/attachments/${a.id}/view`}>
+                              <FileText className="h-4 w-4" aria-hidden />View document
+                            </Button>
+                            {canEdit ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                aria-expanded={metadataExpanded}
+                                aria-controls={`contract-attachment-metadata-editor-${a.id}`}
+                                onClick={() =>
+                                  setExpandedAttachmentMetadataIds((prev) => ({
+                                    ...prev,
+                                    [a.id]: !prev[a.id],
+                                  }))
+                                }
+                                data-testid={`toggle-contract-attachment-metadata-${a.id}`}
+                              >
+                                <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit metadata
+                              </Button>
+                            ) : null}
+                            {canUpload ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={replaceAttachmentMutation.isPending}
+                                onClick={() => triggerReplaceUpload(a)}
+                                aria-label={`Re-upload ${a.original_filename}`}
+                                data-testid={`contract-attachment-reupload-${a.id}`}
+                              >
+                                <RefreshCw className="h-4 w-4" aria-hidden /> Re-upload
+                              </Button>
+                            ) : null}
+                            {a.original_filename.toLowerCase().endsWith(".docx") ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setRedlineAttachmentId(a.id);
+                                  setActiveTab("redline");
+                                }}
+                                data-testid={`contract-attachment-redline-${a.id}`}
+                              >
+                                View redline
+                              </Button>
+                            ) : null}
                           </div>
                         </div>
-                      </div>
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <StatusBadge status={a.processing_status ?? "unknown"} />
-                        <Button size="sm" variant="outline" href={`/app/contracts/${contractId}/attachments/${a.id}/view`}>
-                          <FileText className="h-4 w-4" aria-hidden />View document
-                        </Button>
-                        {canUpload ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={replaceAttachmentMutation.isPending}
-                            onClick={() => triggerReplaceUpload(a)}
-                            aria-label={`Re-upload ${a.original_filename}`}
-                            data-testid={`contract-attachment-reupload-${a.id}`}
-                          >
-                            <RefreshCw className="h-4 w-4" aria-hidden /> Re-upload
-                          </Button>
-                        ) : null}
-                        {a.original_filename.toLowerCase().endsWith(".docx") ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setRedlineAttachmentId(a.id);
-                              setActiveTab("redline");
+                        {canEdit && metadataExpanded ? (
+                          <AttachmentMetadataEditor
+                            id={`contract-attachment-metadata-editor-${a.id}`}
+                            contractId={contractId}
+                            attachment={a}
+                            attachments={attachments}
+                            onSaved={async () => {
+                              await invalidateWorkspace();
+                              setExpandedAttachmentMetadataIds((prev) => ({
+                                ...prev,
+                                [a.id]: false,
+                              }));
                             }}
-                            data-testid={`contract-attachment-redline-${a.id}`}
-                          >
-                            View redline
-                          </Button>
+                          />
                         ) : null}
-                      </div>
-                      {canEdit ? (
-                        <AttachmentMetadataEditor
-                          contractId={contractId}
-                          attachment={a}
-                          attachments={attachments}
-                          onSaved={invalidateWorkspace}
-                        />
-                      ) : null}
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                       </ul>
                     </section>
                   ))}
@@ -902,6 +944,188 @@ export default function ContractDetailPage() {
                     ))}
                   </ul>
                 </div>
+              )}
+            </CardContent>
+          </Card>
+          <Card className="mt-4" data-testid="contract-legal-references-panel">
+            <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+              <div>
+                <CardTitle>Statutory &amp; legal references</CardTitle>
+                <CardDescription>
+                  Acts, sections, clauses, and source evidence for contract classification.
+                </CardDescription>
+              </div>
+              <Badge tone="neutral">{legal_references.length}</Badge>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-5">
+              {canEdit ? (
+                <div className="grid gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3 lg:grid-cols-[1fr_0.7fr_0.7fr]">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-act-name">Act</Label>
+                    <Input
+                      id="legal-act-name"
+                      value={legalReferenceDraft.act_name}
+                      onChange={(event) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          act_name: event.target.value,
+                        }))
+                      }
+                      placeholder="Indian Contract Act, 1872"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-section">Section</Label>
+                    <Input
+                      id="legal-section"
+                      value={legalReferenceDraft.section_label}
+                      onChange={(event) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          section_label: event.target.value,
+                        }))
+                      }
+                      placeholder="Section 73"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-clause">Clause</Label>
+                    <Input
+                      id="legal-clause"
+                      value={legalReferenceDraft.clause_label}
+                      onChange={(event) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          clause_label: event.target.value,
+                        }))
+                      }
+                      placeholder="Limitation of liability"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5 lg:col-span-2">
+                    <Label htmlFor="legal-evidence">Evidence quote</Label>
+                    <Textarea
+                      id="legal-evidence"
+                      rows={2}
+                      value={legalReferenceDraft.evidence_quote}
+                      onChange={(event) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          evidence_quote: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="legal-source-attachment">Source document</Label>
+                    <Select
+                      value={legalReferenceDraft.evidence_attachment_id}
+                      onValueChange={(value) =>
+                        setLegalReferenceDraft((draft) => ({
+                          ...draft,
+                          evidence_attachment_id: value,
+                        }))
+                      }
+                    >
+                      <SelectTrigger id="legal-source-attachment">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none">No attachment</SelectItem>
+                        {attachments.map((attachment) => (
+                          <SelectItem key={attachment.id} value={attachment.id}>
+                            {attachment.original_filename}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button
+                    size="sm"
+                    className="lg:col-span-3"
+                    disabled={
+                      createLegalReferenceMutation.isPending ||
+                      legalReferenceDraft.act_name.trim().length < 2
+                    }
+                    onClick={() => createLegalReferenceMutation.mutate()}
+                    data-testid="contract-add-legal-reference"
+                  >
+                    Save legal reference
+                  </Button>
+                </div>
+              ) : null}
+
+              {legal_references.length === 0 ? (
+                <EmptyState
+                  icon={Scale}
+                  title="No legal references"
+                  description="Record the legal basis and source excerpt before using classification in review."
+                />
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {legal_references.map((reference) => (
+                    <li
+                      key={reference.id}
+                      className="rounded-lg border border-[var(--color-line)] bg-white p-3"
+                    >
+                      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[var(--color-ink)]">
+                              {reference.act_name}
+                            </span>
+                            <StatusBadge status={reference.status} />
+                            <span className="text-xs text-[var(--color-mute)]">
+                              {reference.source.replace(/_/g, " ")}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-xs text-[var(--color-ink-2)]">
+                            {[reference.section_label, reference.clause_label]
+                              .filter(Boolean)
+                              .join(" - ") || "No section or clause label"}
+                          </div>
+                          {reference.evidence_quote ? (
+                            <p className="mt-2 text-xs leading-relaxed text-[var(--color-ink-2)]">
+                              {reference.evidence_quote}
+                            </p>
+                          ) : null}
+                          {reference.evidence_attachment_name ? (
+                            <div className="mt-1 text-xs text-[var(--color-mute)]">
+                              Source: {reference.evidence_attachment_name}
+                            </div>
+                          ) : null}
+                        </div>
+                        {canEdit && reference.status === "suggested" ? (
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                updateLegalReferenceMutation.mutate({
+                                  referenceId: reference.id,
+                                  status: "accepted",
+                                })
+                              }
+                            >
+                              Accept
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() =>
+                                updateLegalReferenceMutation.mutate({
+                                  referenceId: reference.id,
+                                  status: "rejected",
+                                })
+                              }
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
             </CardContent>
           </Card>
@@ -1402,188 +1626,6 @@ export default function ContractDetailPage() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="legal">
-          <Card>
-            <CardHeader>
-              <CardTitle>Legal references</CardTitle>
-              <CardDescription>
-                Acts, sections, clauses, and source evidence for contract classification.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-5">
-              {canEdit ? (
-                <div className="grid gap-3 rounded-lg border border-[var(--color-line)] bg-white p-3 lg:grid-cols-[1fr_0.7fr_0.7fr]">
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-act-name">Act</Label>
-                    <Input
-                      id="legal-act-name"
-                      value={legalReferenceDraft.act_name}
-                      onChange={(event) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          act_name: event.target.value,
-                        }))
-                      }
-                      placeholder="Indian Contract Act, 1872"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-section">Section</Label>
-                    <Input
-                      id="legal-section"
-                      value={legalReferenceDraft.section_label}
-                      onChange={(event) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          section_label: event.target.value,
-                        }))
-                      }
-                      placeholder="Section 73"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-clause">Clause</Label>
-                    <Input
-                      id="legal-clause"
-                      value={legalReferenceDraft.clause_label}
-                      onChange={(event) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          clause_label: event.target.value,
-                        }))
-                      }
-                      placeholder="Limitation of liability"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5 lg:col-span-2">
-                    <Label htmlFor="legal-evidence">Evidence quote</Label>
-                    <Textarea
-                      id="legal-evidence"
-                      rows={2}
-                      value={legalReferenceDraft.evidence_quote}
-                      onChange={(event) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          evidence_quote: event.target.value,
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-source-attachment">Source document</Label>
-                    <Select
-                      value={legalReferenceDraft.evidence_attachment_id}
-                      onValueChange={(value) =>
-                        setLegalReferenceDraft((draft) => ({
-                          ...draft,
-                          evidence_attachment_id: value,
-                        }))
-                      }
-                    >
-                      <SelectTrigger id="legal-source-attachment">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none">No attachment</SelectItem>
-                        {attachments.map((attachment) => (
-                          <SelectItem key={attachment.id} value={attachment.id}>
-                            {attachment.original_filename}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <Button
-                    size="sm"
-                    className="lg:col-span-3"
-                    disabled={
-                      createLegalReferenceMutation.isPending ||
-                      legalReferenceDraft.act_name.trim().length < 2
-                    }
-                    onClick={() => createLegalReferenceMutation.mutate()}
-                    data-testid="contract-add-legal-reference"
-                  >
-                    Save legal reference
-                  </Button>
-                </div>
-              ) : null}
-
-              {legal_references.length === 0 ? (
-                <EmptyState
-                  icon={Scale}
-                  title="No legal references"
-                  description="Record the legal basis and source excerpt before using classification in review."
-                />
-              ) : (
-                <ul className="flex flex-col gap-2">
-                  {legal_references.map((reference) => (
-                    <li
-                      key={reference.id}
-                      className="rounded-lg border border-[var(--color-line)] bg-white p-3"
-                    >
-                      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-start">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-[var(--color-ink)]">
-                              {reference.act_name}
-                            </span>
-                            <StatusBadge status={reference.status} />
-                            <span className="text-xs text-[var(--color-mute)]">
-                              {reference.source.replace(/_/g, " ")}
-                            </span>
-                          </div>
-                          <div className="mt-1 text-xs text-[var(--color-ink-2)]">
-                            {[reference.section_label, reference.clause_label]
-                              .filter(Boolean)
-                              .join(" - ") || "No section or clause label"}
-                          </div>
-                          {reference.evidence_quote ? (
-                            <p className="mt-2 text-xs leading-relaxed text-[var(--color-ink-2)]">
-                              {reference.evidence_quote}
-                            </p>
-                          ) : null}
-                          {reference.evidence_attachment_name ? (
-                            <div className="mt-1 text-xs text-[var(--color-mute)]">
-                              Source: {reference.evidence_attachment_name}
-                            </div>
-                          ) : null}
-                        </div>
-                        {canEdit && reference.status === "suggested" ? (
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              size="sm"
-                              onClick={() =>
-                                updateLegalReferenceMutation.mutate({
-                                  referenceId: reference.id,
-                                  status: "accepted",
-                                })
-                              }
-                            >
-                              Accept
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() =>
-                                updateLegalReferenceMutation.mutate({
-                                  referenceId: reference.id,
-                                  status: "rejected",
-                                })
-                              }
-                            >
-                              Reject
-                            </Button>
-                          </div>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
         <TabsContent value="playbook">
           <Card>
             <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
@@ -1809,11 +1851,13 @@ function TermStat({ label, value }: { label: string; value: string | null }) {
 }
 
 function AttachmentMetadataEditor({
+  id,
   contractId,
   attachment,
   attachments,
   onSaved,
 }: {
+  id?: string;
   contractId: string;
   attachment: WorkspaceAttachment;
   attachments: WorkspaceAttachment[];
@@ -1860,7 +1904,10 @@ function AttachmentMetadataEditor({
   });
 
   return (
-    <div className="mt-3 grid gap-2 rounded-md bg-[var(--color-bg-2)] p-3 sm:grid-cols-[0.9fr_0.9fr_0.7fr_1fr_auto]">
+    <div
+      id={id}
+      className="mt-1 grid gap-2 rounded-md bg-[var(--color-bg-2)] p-3 sm:grid-cols-[0.9fr_0.9fr_0.7fr_1fr_auto]"
+    >
       <Select value={role} onValueChange={(value) => setRole(value as typeof role)}>
         <SelectTrigger aria-label={`Role for ${attachment.original_filename}`}>
           <SelectValue />

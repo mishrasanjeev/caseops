@@ -302,3 +302,43 @@ test("repository.matters forwards optional status filter only when specific stat
   assert.equal(paths[1], "/api/matters/?limit=25&q=Acme");
   assert.equal(paths[2], "/api/matters/?limit=25&q=Acme&status=active");
 });
+
+test("parity.listCourts requests /api/courts/ with optional forum_level and filters client-side by query", async () => {
+  const paths: string[] = [];
+  const parity = createWorkspaceParityRepository(async <T>(path: string): Promise<T> => {
+    paths.push(path);
+    return {
+      courts: [
+        {
+          id: "dhc",
+          name: "Delhi High Court",
+          short_name: "DHC",
+          forum_level: "high_court",
+          jurisdiction: "NCT of Delhi",
+          seat_city: "New Delhi",
+        },
+        {
+          id: "bhc",
+          name: "Bombay High Court",
+          short_name: "BHC",
+          forum_level: "high_court",
+          jurisdiction: "Maharashtra & Goa",
+          seat_city: "Mumbai",
+        },
+      ],
+    } as T;
+  });
+
+  const allHc = await parity.listCourts("high_court");
+  assert.equal(paths[0], "/api/courts/?forum_level=high_court");
+  assert.equal(allHc.length, 2);
+
+  const mumbaiOnly = await parity.listCourts("high_court", "mumbai");
+  assert.equal(mumbaiOnly.length, 1);
+  assert.equal(mumbaiOnly[0].short_name, "BHC");
+
+  const unfiltered = await parity.listCourts();
+  assert.equal(paths[2], "/api/courts/");
+  assert.equal(unfiltered.length, 2);
+});
+
