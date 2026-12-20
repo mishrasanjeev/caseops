@@ -39,6 +39,14 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock("@/lib/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session")>()),
+  getStoredContext: () => ({
+    company: { id: "comp-1", name: "Test Firm", slug: "test-firm" },
+    user: { id: "user-1", email: "counsel@firm.in", full_name: "Test Counsel" },
+  }),
+}));
+
 import {
   classifyDraftingFieldRole,
   DraftingStepper,
@@ -141,6 +149,7 @@ function withClient(children: ReactNode) {
 
 describe("DraftingStepper (BUG-078 & BUG-113)", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     createDraftMock.mockReset();
     fetchDraftingPrefillMock.mockReset();
     fetchDraftingSuggestionsMock.mockReset();
@@ -825,5 +834,108 @@ describe("DraftingStepper (BUG-078 & BUG-113)", () => {
       cheque_amount_inr: 75000,
       response_deadline_days: 15,
     });
+  });
+
+  it("guards unsaved changes with beforeunload when dirty and clears saved draft on submit", async () => {
+    const user = userEvent.setup({ delay: null });
+    const autosaveKey = "caseops.autosave.v1:comp-1:user-1:drafting-stepper:m-1";
+
+    render(withClient(<DraftingStepper matterId="m-1" templateType="affidavit" solo />));
+    await screen.findByTestId("drafting-prefill-banner");
+
+    // Server prefill alone must not mark the stepper dirty.
+    const cleanUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+
+    await user.type(screen.getByLabelText(/Age/), "42");
+    await user.type(screen.getByLabelText(/Occupation/), "Director");
+    await user.type(
+      screen.getByTestId("statement-paragraph-input-0"),
+      "Authorized signatory of Aster.",
+    );
+
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+
+    await waitFor(() =>
+      expect(window.localStorage.getItem(autosaveKey)).not.toBeNull(),
+    );
+
+    await user.click(screen.getByTestId("drafting-solo-generate"));
+    await waitFor(() => expect(createDraftMock).toHaveBeenCalledTimes(1));
+
+    expect(window.localStorage.getItem(autosaveKey)).toBeNull();
+    const afterSubmitUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(afterSubmitUnload);
+    expect(afterSubmitUnload.defaultPrevented).toBe(false);
+  });
+
+  it("offers opt-in UnsavedDraftBanner restore and discard without auto-overwriting initial prefill", async () => {
+    const user = userEvent.setup({ delay: null });
+    const autosaveKey = "caseops.autosave.v1:comp-1:user-1:drafting-stepper:m-1";
+
+    window.localStorage.setItem(
+      autosaveKey,
+      JSON.stringify({
+        savedAt: "2026-12-20T09:30:00Z",
+        value: {
+          deponent_name: "Saved Local Deponent",
+          deponent_occupation: "Senior Advocate",
+        },
+      }),
+    );
+
+    const firstView = render(
+      withClient(<DraftingStepper matterId="m-1" templateType="affidavit" solo />),
+    );
+    await screen.findByTestId("drafting-prefill-banner");
+
+    // CRITICAL contract: never auto-overwrites server prefill on mount.
+    expect(screen.getByLabelText(/Deponent's full name/)).toHaveValue("Rohan Deshmukh");
+    expect(screen.getByLabelText(/Occupation/)).toHaveValue("");
+    expect(screen.getByTestId("unsaved-draft-restore-banner")).toBeInTheDocument();
+
+    // Opt-in Restore applies the saved local draft.
+    await user.click(screen.getByTestId("unsaved-draft-restore-button"));
+    expect(screen.getByLabelText(/Deponent's full name/)).toHaveValue(
+      "Saved Local Deponent",
+    );
+    expect(screen.getByLabelText(/Occupation/)).toHaveValue("Senior Advocate");
+    expect(
+      screen.queryByTestId("unsaved-draft-restore-banner"),
+    ).not.toBeInTheDocument();
+
+    const restoredUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(restoredUnload);
+    expect(restoredUnload.defaultPrevented).toBe(true);
+
+    firstView.unmount();
+
+    // Re-mount with a saved draft and exercise Discard: keeps prefill untouched and clears storage.
+    window.localStorage.setItem(
+      autosaveKey,
+      JSON.stringify({
+        savedAt: "2026-12-20T09:45:00Z",
+        value: {
+          deponent_name: "Another Unsaved Deponent",
+          deponent_occupation: "Consultant",
+        },
+      }),
+    );
+
+    render(withClient(<DraftingStepper matterId="m-1" templateType="affidavit" solo />));
+    await screen.findByTestId("drafting-prefill-banner");
+    expect(screen.getByLabelText(/Deponent's full name/)).toHaveValue("Rohan Deshmukh");
+    expect(screen.getByTestId("unsaved-draft-restore-banner")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("unsaved-draft-discard-button"));
+    expect(
+      screen.queryByTestId("unsaved-draft-restore-banner"),
+    ).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(autosaveKey)).toBeNull();
+    expect(screen.getByLabelText(/Deponent's full name/)).toHaveValue("Rohan Deshmukh");
+    expect(screen.getByLabelText(/Occupation/)).toHaveValue("");
   });
 });

@@ -227,6 +227,7 @@ function renderPage() {
 describe("IntelligentReviewsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState(null, "", "/app/research/reviews");
     mocks.searchParams = "report=report-1";
     mocks.fetchReports.mockResolvedValue({ reports: [report] });
     mocks.fetchCore.mockResolvedValue({ assets: [], applications: [], proceedings: [], identifiers: [] });
@@ -705,5 +706,91 @@ describe("IntelligentReviewsPage", () => {
         documentRefs: ["Prior_Use_Invoices_2018.pdf (attachment:att-tm-12)"],
       }),
     );
+  });
+
+  it("hydrates and filters review history by ?status=&q=&matter= with 250ms debounce", async () => {
+    const user = userEvent.setup();
+    mocks.searchParams = "report=report-1&status=finalized";
+    mocks.listReviews.mockResolvedValue({
+      reviews: [
+        reviewFixture({
+          id: "rev-ready",
+          state: "ready",
+          matter_id: "matter-1",
+          issue: "Passing off interim injunction",
+        }),
+        reviewFixture({
+          id: "rev-finalized",
+          state: "finalized",
+          matter_id: "matter-2",
+          issue: "Patent revocation counterclaim",
+        }),
+      ],
+    });
+
+    renderPage();
+    expect(
+      (await screen.findAllByText("Patent revocation counterclaim")).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("Passing off interim injunction")).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByTestId("review-history-status"), "");
+    expect(screen.getAllByText("Passing off interim injunction").length).toBeGreaterThanOrEqual(1);
+
+    await user.type(screen.getByTestId("review-history-matter"), "matter-1");
+    await waitFor(() => {
+      expect(screen.queryByText("Patent revocation counterclaim")).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Passing off interim injunction").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keeps a newly created second review selected instead of snapping back to an older finalized review while listReviews refetches", async () => {
+    const user = userEvent.setup();
+    const firstFinalized = reviewFixture({
+      id: "rev-old-finalized",
+      state: "finalized",
+      lawyer_notes: "Old finalized notes",
+    });
+    const secondReady = reviewFixture({
+      id: "rev-new-ready",
+      state: "ready",
+      lawyer_notes: "",
+    });
+    const deferred: { resolve: ((val: { reviews: unknown[] }) => void) | null } = {
+      resolve: null,
+    };
+    mocks.listReviews
+      .mockResolvedValueOnce({ reviews: [firstFinalized] })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            deferred.resolve = resolve;
+          }),
+      );
+    mocks.getReview.mockImplementation(async (id: string) =>
+      id === "rev-new-ready" ? secondReady : firstFinalized,
+    );
+    mocks.create.mockResolvedValue(secondReady);
+
+    renderPage();
+    const detail = await screen.findByTestId("intelligent-review-detail");
+    expect(within(detail).getByLabelText("Review notes")).toBeDisabled();
+
+    const target = screen.getByRole("combobox", { name: "Matter target" });
+    await waitFor(() => expect(target).toBeEnabled());
+    await user.selectOptions(target, "matter-1");
+    await user.click(screen.getByRole("button", { name: "Generate review" }));
+
+    await waitFor(() => {
+      expect(mocks.getReview).toHaveBeenCalledWith("rev-new-ready");
+      const liveDetail = screen.getByTestId("intelligent-review-detail");
+      expect(within(liveDetail).getByLabelText("Review notes")).toBeEnabled();
+    });
+
+    deferred.resolve?.({ reviews: [secondReady, firstFinalized] });
+    await waitFor(() => {
+      const liveDetail = screen.getByTestId("intelligent-review-detail");
+      expect(within(liveDetail).getByLabelText("Review notes")).toBeEnabled();
+    });
   });
 });

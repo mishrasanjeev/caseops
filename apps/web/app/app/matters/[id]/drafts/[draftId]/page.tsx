@@ -68,6 +68,11 @@ import {
   syncEditedEntitiesInDraftBody,
 } from "@/lib/draft-entity-sync";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
+import {
+  UnsavedDraftBanner,
+  UnsavedNavigationDialog,
+  useUnsavedChangesGuard,
+} from "@/lib/use-unsaved-changes-guard";
 
 const ACTION_LABEL: Record<string, string> = {
   edit: "Edited",
@@ -268,6 +273,7 @@ export default function MatterDraftDetailPage() {
       ) : query.data ? (
         <DraftBody
           draft={query.data}
+          draftId={draftId}
           matterId={matterId}
           matter={matter}
           assignee={workspace?.data?.assignee}
@@ -276,7 +282,11 @@ export default function MatterDraftDetailPage() {
           matterCourtName={matter?.court_name}
           workspacePending={workspacePending}
           onRefreshAll={refreshCaches}
-          onGenerate={(focusNote) => generate.mutate(focusNote)}
+          onGenerate={(focusNote, onSuccess) =>
+            generate.mutate(focusNote, {
+              onSuccess: () => onSuccess?.(),
+            })
+          }
           onSubmit={() => submit.mutate()}
           onRequestChanges={() => requestChanges.mutate()}
           onApprove={() => approve.mutate()}
@@ -367,6 +377,7 @@ const CATEGORY_LABEL: Record<string, string> = {
 
 function DraftBody({
   draft,
+  draftId,
   matterId,
   matter,
   assignee,
@@ -386,6 +397,7 @@ function DraftBody({
   transitioning,
 }: {
   draft: Draft;
+  draftId: string;
   matterId: string;
   matter?: {
     client_name?: string | null;
@@ -407,7 +419,7 @@ function DraftBody({
   matterCourtName?: string | null;
   workspacePending: boolean;
   onRefreshAll: () => Promise<void>;
-  onGenerate: (focusNote?: string) => void;
+  onGenerate: (focusNote?: string, onSuccess?: () => void) => void;
   onSubmit: () => void;
   onRequestChanges: () => void;
   onApprove: () => void;
@@ -477,6 +489,24 @@ function DraftBody({
   const isLocked = status === "finalized" || status === "filed" || status === "served";
   const canRegenerate = canGenerateDraft && !isLocked;
   const canEdit = canEditDraft && !!currentVersion && !isLocked;
+  const serverBody = currentVersion?.body ?? "";
+  const isDirty = Boolean(
+    currentVersion && !isLocked && editing && editBody !== serverBody,
+  );
+  const guard = useUnsavedChangesGuard<string>({
+    storageKey: `draft-editor:${matterId}:${draftId}`,
+    isDirty,
+    value: editBody,
+    equalsBaseline: (candidate) =>
+      typeof candidate !== "string" ||
+      (Boolean(currentVersion) && candidate === serverBody),
+    onRestore: (restoredBody) => {
+      if (typeof restoredBody !== "string") return;
+      selectBodyView("text");
+      setEditing(true);
+      setEditBody(restoredBody);
+    },
+  });
   const canSubmit =
     canReviewDraft && (status === "draft" || status === "changes_requested");
   const canRequestChanges = canReviewDraft && status === "in_review";
@@ -563,6 +593,7 @@ function DraftBody({
       setNeedsRegenRetry(false);
       await onRefreshAll();
       if (variables.regenerate) {
+        guard.clearSavedDraft();
         toast.success("Draft regenerated for the updated court profile.");
       } else {
         toast.success("Court profile updated.");
@@ -652,6 +683,12 @@ function DraftBody({
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      <UnsavedNavigationDialog
+        open={guard.pendingHref !== null}
+        onCancel={guard.cancelPendingNavigation}
+        onConfirmLeave={guard.confirmPendingNavigation}
+        recordLabel={`your edits to "${draft.title}"`}
+      />
       <ConfirmDialog
         open={pendingCourtProfileKey !== null}
         onOpenChange={(nextOpen) => {
@@ -706,7 +743,9 @@ function DraftBody({
         <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
           <Button
             variant={currentVersion ? "outline" : "primary"}
-            onClick={() => onGenerate(focusNote.trim() || undefined)}
+            onClick={() =>
+              onGenerate(focusNote.trim() || undefined, () => guard.clearSavedDraft())
+            }
             disabled={!canRegenerate || busyGenerating || busyTransitioning || editing}
             data-testid="draft-generate"
           >
@@ -764,7 +803,12 @@ function DraftBody({
               variant="outline"
               onClick={() => {
                 selectBodyView("text");
-                setEditing((value) => !value);
+                setEditing((value) => {
+                  if (value && currentVersion) {
+                    setEditBody(currentVersion.body);
+                  }
+                  return !value;
+                });
               }}
               disabled={busyTransitioning}
               data-testid="draft-edit-toggle"
@@ -965,6 +1009,18 @@ function DraftBody({
                 </button>
               </div>
             ) : null}
+            {canEdit &&
+            guard.restorableDraft &&
+            typeof guard.restorableDraft.value === "string" &&
+            guard.restorableDraft.value !== serverBody ? (
+              <div className="mb-3">
+                <UnsavedDraftBanner
+                  savedAt={guard.restorableDraft.savedAt}
+                  onRestore={guard.restoreSavedDraft}
+                  onDiscard={guard.discardSavedDraft}
+                />
+              </div>
+            ) : null}
             {currentVersion ? (
               editing ? (
                 <form
@@ -979,6 +1035,7 @@ function DraftBody({
                     const syncNotice = formatDraftEntitySyncNotice(synced);
                     try {
                       await onSaveEdit(synced.body, syncNotice);
+                      guard.clearSavedDraft();
                       if (synced.replacementsApplied > 0) {
                         setEditBody(synced.body);
                       }

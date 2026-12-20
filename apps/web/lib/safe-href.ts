@@ -160,6 +160,8 @@ const ALLOWED_RESEARCH_BACK_PARAMS = new Set([
   "page",
   "tab",
   "matter",
+  "answer",
+  "run",
 ]);
 
 /** The only places the viewer's Back link may return to. */
@@ -172,9 +174,11 @@ export function viewerBackHref(value: unknown): string | null {
     return null;
   }
   if (queryIndex === -1) return pathname;
-  // Query preservation is strictly scoped to /app/research with allowlisted
-  // search/filter parameters (BUG-02); never permit arbitrary redirect params.
-  if (pathname !== "/app/research") return null;
+  // Query preservation is strictly scoped to /app/research and /app/research/brief-analysis
+  // with allowlisted search/filter/session parameters (BUG-02); never permit arbitrary redirect params.
+  if (pathname !== "/app/research" && pathname !== "/app/research/brief-analysis") {
+    return null;
+  }
   const rawQuery = path.slice(queryIndex + 1);
   if (!rawQuery || rawQuery.includes("#")) return null;
   const params = new URLSearchParams(rawQuery);

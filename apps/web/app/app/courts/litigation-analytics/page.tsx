@@ -14,7 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -54,6 +54,7 @@ import {
   resolveCitationAlias,
 } from "@/lib/api/research-intel";
 import { codeLabel } from "@/lib/display-labels";
+import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
 
 const SAMPLE_TRIBUNAL_ORDER = `NATIONAL COMPANY LAW TRIBUNAL, MUMBAI BENCH
 C.P. (IB) No. 1245/MB/2023
@@ -69,12 +70,39 @@ function pct(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
+type AnalyticsTab = "motions" | "judges" | "counsel";
+
+function parseAnalyticsTab(value: string): AnalyticsTab {
+  return value === "judges" || value === "counsel" ? value : "motions";
+}
+
 export default function LitigationAnalyticsPage() {
-  const [activeTab, setActiveTab] = useState<"motions" | "judges" | "counsel">("motions");
-  const [courtFilter, setCourtFilter] = useState<string>("");
-  const [judgeSearch, setJudgeSearch] = useState<string>("");
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    tab: "motions",
+    court: "",
+    judge: "",
+  });
+  const [activeTab, setActiveTab] = useState<AnalyticsTab>(() =>
+    parseAnalyticsTab(urlParams.tab),
+  );
+  const [courtFilter, setCourtFilter] = useState<string>(urlParams.court);
+  const [judgeSearch, setJudgeSearch] = useState<string>(urlParams.judge);
   const [counselSearch, setCounselSearch] = useState<string>("");
   const [motionFilter, setMotionFilter] = useState<string>("");
+
+  useEffect(() => {
+    setActiveTab(parseAnalyticsTab(urlParams.tab));
+  }, [urlParams.tab]);
+  useEffect(() => {
+    setCourtFilter(urlParams.court);
+  }, [urlParams.court]);
+  useEffect(() => {
+    setJudgeSearch(urlParams.judge);
+  }, [urlParams.judge]);
+
+  const debouncedCourtFilter = useDebouncedValue(courtFilter.trim(), 250);
+  const debouncedJudgeSearch = useDebouncedValue(judgeSearch.trim(), 250);
+  const debouncedCounselSearch = useDebouncedValue(counselSearch.trim(), 250);
 
   const [citationInput, setCitationInput] = useState<string>("AIR 2020 SC 450");
   const [tribunalDrawerOpen, setTribunalDrawerOpen] = useState<boolean>(false);
@@ -82,30 +110,33 @@ export default function LitigationAnalyticsPage() {
   const [tribunalHint, setTribunalHint] = useState<string>("");
 
   const motionsQuery = useQuery({
-    queryKey: ["research-intel", "analytics-motions", courtFilter, motionFilter],
+    queryKey: ["research-intel", "analytics-motions", debouncedCourtFilter, motionFilter],
     queryFn: () =>
       fetchMotionVehicleAnalytics({
-        courtName: courtFilter || undefined,
+        courtName: debouncedCourtFilter || undefined,
         motionCode: motionFilter || undefined,
       }),
+    enabled: activeTab === "motions",
   });
 
   const judgesQuery = useQuery({
-    queryKey: ["research-intel", "analytics-judges", judgeSearch, courtFilter],
+    queryKey: ["research-intel", "analytics-judges", debouncedJudgeSearch, debouncedCourtFilter],
     queryFn: () =>
       fetchJudgeContextAnalytics({
-        judgeName: judgeSearch || undefined,
-        courtName: courtFilter || undefined,
+        judgeName: debouncedJudgeSearch || undefined,
+        courtName: debouncedCourtFilter || undefined,
       }),
+    enabled: activeTab === "judges",
   });
 
   const counselQuery = useQuery({
-    queryKey: ["research-intel", "analytics-counsel", counselSearch, courtFilter],
+    queryKey: ["research-intel", "analytics-counsel", debouncedCounselSearch, debouncedCourtFilter],
     queryFn: () =>
       fetchCounselFirmAnalytics({
-        query: counselSearch || undefined,
-        courtName: courtFilter || undefined,
+        query: debouncedCounselSearch || undefined,
+        courtName: debouncedCourtFilter || undefined,
       }),
+    enabled: activeTab === "counsel",
   });
 
   const tribunalsQuery = useQuery({
@@ -257,7 +288,11 @@ export default function LitigationAnalyticsPage() {
             data-testid="analytics-court-filter"
             placeholder="All courts & tribunals (e.g., Supreme Court, Delhi High Court, NCLAT)"
             value={courtFilter}
-            onChange={(e) => setCourtFilter(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setCourtFilter(next);
+              setUrlParams({ court: next });
+            }}
             className="mt-1"
           />
         </div>
@@ -268,6 +303,7 @@ export default function LitigationAnalyticsPage() {
         onValueChange={(next) => {
           if (next === "judges" || next === "counsel" || next === "motions") {
             setActiveTab(next);
+            setUrlParams({ tab: next });
           }
         }}
       >
@@ -416,7 +452,11 @@ export default function LitigationAnalyticsPage() {
               data-testid="judge-search-input"
               placeholder="e.g., Justice D.Y. Chandrachud, Rohinton Nariman..."
               value={judgeSearch}
-              onChange={(e) => setJudgeSearch(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setJudgeSearch(next);
+                setUrlParams({ judge: next });
+              }}
               className="mt-1"
             />
           </div>

@@ -490,7 +490,7 @@ export async function fetchMatterWorkspace(
   matterId: string,
   options?: { signal?: AbortSignal },
 ): Promise<unknown> {
-  return apiRequest<unknown>(`/api/matters/${matterId}/workspace`, {
+  return apiRequest<unknown>(`/api/matters/${encodeURIComponent(matterId)}/workspace`, {
     signal: options?.signal,
   });
 }
@@ -1410,7 +1410,7 @@ export async function fetchMatterAttachmentBlob(input: {
   inline?: boolean;
   signal?: AbortSignal;
 }): Promise<Blob> {
-  const path = `/api/matters/${input.matterId}/attachments/${input.attachmentId}/download${input.inline ? "?inline=true" : ""}`;
+  const path = `/api/matters/${encodeURIComponent(input.matterId)}/attachments/${encodeURIComponent(input.attachmentId)}/download${input.inline ? "?inline=true" : ""}`;
   const { blob } = await apiDownloadRequest(path, { signal: input.signal });
   return blob;
 }

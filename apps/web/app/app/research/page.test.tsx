@@ -1173,4 +1173,106 @@ describe("ResearchPage", () => {
       searchParams.mockRestore();
     }
   });
+
+  it("hydrates a persisted research answer from ?mode=answer&answer=<id> via fetchResearchAnswer without authority or licensed searches", async () => {
+    const researchAnswersMod = await import("@/lib/api/research-answers");
+    const fetchAnswerMock = vi.mocked(researchAnswersMod.fetchResearchAnswer);
+    fetchAnswerMock.mockResolvedValue({
+      id: "ans-url-42",
+      status: "answered",
+      query: "What is the limitation period under Section 138 NI Act?",
+      error_code: null,
+      message: null,
+      analysis_version: "v1",
+      created_at: "2026-12-01T10:00:00Z",
+      completed_at: "2026-12-01T10:01:00Z",
+      context_matter: null,
+      saved_matter: null,
+      saved_at: null,
+      answer: {
+        short_answer: {
+          text: "Notice must be sent within 30 days [1].",
+          citations: [1],
+          unsupported: false,
+        },
+        key_points: [],
+        facts_insufficient: false,
+        missing_facts: [],
+        assumptions: [],
+        sections: [],
+        authorities: [
+          {
+            source: 1,
+            disposition: "supporting",
+            proposition: "30-day demand notice.",
+            relevance: "Direct statutory text.",
+            passage: null,
+            passage_verified: false,
+            paragraph: null,
+            cited_inline: true,
+          },
+        ],
+        matter_facts: [],
+        question_focus: [],
+        coverage_gaps: [],
+        verification: {
+          removed_citation_markers: 0,
+          unverified_passages: 0,
+          uncited_paragraphs: 0,
+          removed_unverified_mentions: 0,
+          unlinked_authorities: 0,
+          notes: [],
+        },
+        law_checked_as_of: "2026-12-01",
+        sources_retrieved_from: null,
+        sources_retrieved_to: null,
+        disclaimer: "Source-bounded research support.",
+      },
+      sources: [
+        {
+          number: 1,
+          kind: "statute_section",
+          id: "sec-138",
+          title: "Section 138, NI Act",
+          citation: "NI Act s.138",
+          court: null,
+          bench: null,
+          decision_date: null,
+          weight: "Statutory provision",
+          source_action: null,
+          in_app_href: "/app/statutes/ni-act-1881/sections/Section%20138",
+          focus_engagement: null,
+          treatment_signal: null,
+          retrieved_at: null,
+          repealed: false,
+        },
+      ],
+      suggestions: [],
+    });
+
+    const searchParams = vi.spyOn(navigation, "useSearchParams").mockReturnValue(
+      new URLSearchParams({
+        mode: "answer",
+        answer: "ans-url-42",
+      }) as ReturnType<typeof navigation.useSearchParams>,
+    );
+    try {
+      render(withClient(<ResearchPage />));
+      expect(screen.getByTestId("research-tool-answer")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(await screen.findByTestId("research-answer")).toBeInTheDocument();
+      expect(fetchAnswerMock).toHaveBeenCalledWith(
+        "ans-url-42",
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      expect(searchMock).not.toHaveBeenCalled();
+      expect(indianKanoonReadinessMock).not.toHaveBeenCalled();
+      expect(indianKanoonSearchMock).not.toHaveBeenCalled();
+    } finally {
+      searchParams.mockRestore();
+      fetchAnswerMock.mockReset();
+    }
+  });
 });

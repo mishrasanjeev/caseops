@@ -14,6 +14,8 @@ const {
   listMattersMock,
   fetchMatterWorkspaceMock,
   fetchMatterAttachmentBlobMock,
+  fetchAuthorityDocumentViewMock,
+  fetchStatuteSectionMock,
   useCapabilityMock,
   toastErrorMock,
 } = vi.hoisted(() => ({
@@ -22,6 +24,8 @@ const {
   listMattersMock: vi.fn(),
   fetchMatterWorkspaceMock: vi.fn(),
   fetchMatterAttachmentBlobMock: vi.fn(),
+  fetchAuthorityDocumentViewMock: vi.fn(),
+  fetchStatuteSectionMock: vi.fn(),
   useCapabilityMock: vi.fn(),
   toastErrorMock: vi.fn(),
 }));
@@ -33,10 +37,22 @@ vi.mock("sonner", () => ({
   },
 }));
 
+vi.mock("@/lib/session", () => ({
+  getStoredContext: () => ({
+    user: { id: "user-brief-1" },
+    company: { id: "comp-1" },
+  }),
+}));
+
 vi.mock("@/lib/api/endpoints", () => ({
   listMatters: listMattersMock,
   fetchMatterWorkspace: fetchMatterWorkspaceMock,
   fetchMatterAttachmentBlob: fetchMatterAttachmentBlobMock,
+}));
+
+vi.mock("@/lib/api/endpoints-research", () => ({
+  fetchAuthorityDocumentView: fetchAuthorityDocumentViewMock,
+  fetchStatuteSection: fetchStatuteSectionMock,
 }));
 
 vi.mock("@/lib/capabilities", () => ({
@@ -227,11 +243,15 @@ function activateTab(el: HTMLElement) {
 
 describe("OpposingBriefAnalysisPage", () => {
   beforeEach(() => {
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/app/research/brief-analysis");
     analyzeOpposingBriefMock.mockReset();
     extractOpposingBriefFileMock.mockReset();
     listMattersMock.mockReset();
     fetchMatterWorkspaceMock.mockReset();
     fetchMatterAttachmentBlobMock.mockReset();
+    fetchAuthorityDocumentViewMock.mockReset();
+    fetchStatuteSectionMock.mockReset();
     useCapabilityMock.mockReset();
     toastErrorMock.mockReset();
 
@@ -261,6 +281,40 @@ describe("OpposingBriefAnalysisPage", () => {
           created_at: "2026-12-17T05:00:00Z",
         },
       ],
+    });
+    fetchAuthorityDocumentViewMock.mockResolvedValue({
+      id: "doc-overruled-1",
+      title: "Old Precedent Ltd. v. State of Maharashtra",
+      citation: "(2018) 5 SCC 101",
+      neutral_citation: "(2018) 5 SCC 101",
+      court_name: "Supreme Court of India",
+      decision_date: "2018-04-12",
+      legal_review_status: "verified",
+      text_state: "available",
+      pages: [
+        {
+          page_number: 1,
+          text: "Para 14: inherent jurisdiction under Section 482 CrPC is circumscribed by statutory appellate remedies.",
+        },
+      ],
+    });
+    fetchStatuteSectionMock.mockResolvedValue({
+      statute: {
+        id: "bns-2023",
+        act_name: "Bharatiya Nyaya Sanhita, 2023",
+        short_title: "Bharatiya Nyaya Sanhita, 2023",
+        title: "Bharatiya Nyaya Sanhita, 2023",
+      },
+      section: {
+        statute_id: "bns-2023",
+        section_number: "318",
+        section_label: "Cheating",
+        section_text:
+          "Whoever cheats and thereby dishonestly induces delivery of property...",
+        verification_status: "verified_official",
+        legal_status: "in_force",
+        is_provisional: false,
+      },
     });
   });
 
@@ -417,6 +471,78 @@ describe("OpposingBriefAnalysisPage", () => {
         }),
         expect.anything(),
       );
+    });
+  });
+
+  it("persists runs to localStorage with ?run=&tab=&matter= URL sync, hydrates on reload, renders LegalHandoffBar, and opens inline verification drawer", async () => {
+    analyzeOpposingBriefMock.mockResolvedValueOnce(SAMPLE_RESPONSE);
+
+    const view = render(withClient(<OpposingBriefAnalysisPage />));
+
+    const matterSelect = await screen.findByLabelText("Linked Matter (optional)");
+    await waitFor(() => {
+      expect((matterSelect as HTMLSelectElement).options.length).toBeGreaterThan(1);
+    });
+    fireEvent.change(matterSelect, { target: { value: "mat-412" } });
+
+    fireEvent.change(screen.getByTestId("brief-title-input"), {
+      target: { value: "Persisted Bail Counter Audit" },
+    });
+    fireEvent.change(screen.getByTestId("brief-text-input"), {
+      target: {
+        value:
+          "Reliance is placed on Old Precedent Ltd. v. State of Maharashtra, (2018) 5 SCC 101 under Section 420 IPC.",
+      },
+    });
+    fireEvent.click(screen.getByTestId("analyze-brief-submit"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("brief-analysis-results")).toBeInTheDocument();
+    });
+
+    expect(window.location.search).toContain("run=");
+    expect(window.location.search).toContain("matter=mat-412");
+    expect(screen.getByTestId("brief-analysis-recent-runs")).toHaveTextContent(
+      "Persisted Bail Counter Audit",
+    );
+    expect(screen.getByTestId("legal-handoff-bar")).toBeInTheDocument();
+
+    // Switch tab -> updates ?tab=quotes
+    activateTab(screen.getByTestId("tab-quote-audit"));
+    await waitFor(() => {
+      expect(window.location.search).toContain("tab=quotes");
+    });
+
+    // Click Verify inline on quote audit -> opens SourceVerificationDrawer
+    fireEvent.click(screen.getByTestId("verify-quote-audit-1"));
+    await waitFor(() => {
+      expect(fetchAuthorityDocumentViewMock).toHaveBeenCalledWith(
+        "doc-overruled-1",
+        expect.anything(),
+      );
+    });
+
+    // Unmount and remount with the saved ?run=<id>&tab=quotes&matter=mat-412 URL: hydrates without re-running API
+    const savedSearch = window.location.search;
+    view.unmount();
+    window.history.replaceState(
+      null,
+      "",
+      `/app/research/brief-analysis${savedSearch}`,
+    );
+
+    render(withClient(<OpposingBriefAnalysisPage />));
+    expect(await screen.findByTestId("brief-analysis-results")).toBeInTheDocument();
+    expect(screen.getByText("Quote mismatch")).toBeInTheDocument();
+    expect(analyzeOpposingBriefMock).toHaveBeenCalledTimes(1);
+
+    // Click Remove run -> discards persisted run and clears ?run=
+    fireEvent.click(screen.getByRole("button", { name: /Remove run/i }));
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("brief-analysis-recent-runs"),
+      ).not.toBeInTheDocument();
+      expect(window.location.search).not.toContain("run=");
     });
   });
 });

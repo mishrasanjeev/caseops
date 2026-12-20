@@ -100,6 +100,14 @@ vi.mock("@/components/drafting/FilingChecklistCard", () => ({
   ),
 }));
 
+vi.mock("@/lib/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/session")>()),
+  getStoredContext: () => ({
+    company: { id: "comp-1", name: "Test Firm", slug: "test-firm" },
+    user: { id: "user-1", email: "counsel@firm.in", full_name: "Test Counsel" },
+  }),
+}));
+
 import DraftDetailPage from "@/app/app/matters/[id]/drafts/[draftId]/page";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -152,6 +160,7 @@ const BASE_DRAFT = {
 
 describe("MatterDraftDetailPage", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     pdfArtifactMock.mockReset().mockImplementation((source) => ({ url: source ? "blob:approved-pdf" : null, file: source ? new Blob(["%PDF-synthetic"], { type: "application/pdf" }) : null, error: null, retry: vi.fn(), revalidate: vi.fn().mockResolvedValue("blob:approved-pdf"), validating: false }));
     downloadPdfMock.mockReset();
     approveDraftMock.mockReset();
@@ -1347,5 +1356,168 @@ describe("MatterDraftDetailPage", () => {
         }),
       );
     });
+  });
+
+  it("shows opt-in UnsavedDraftBanner above the editor without auto-overwriting draft.body and restores or discards cleanly", async () => {
+    const user = userEvent.setup();
+    const autosaveKey = "caseops.autosave.v1:comp-1:user-1:draft-editor:m-1:d-1";
+
+    window.localStorage.setItem(
+      autosaveKey,
+      JSON.stringify({
+        savedAt: "2026-12-20T10:00:00Z",
+        value: "Recovered local draft body citing 2024 SCC OnLine SC 777.",
+      }),
+    );
+    fetchDraftMock.mockResolvedValue(BASE_DRAFT);
+
+    const firstView = render(withClient(<DraftDetailPage />));
+
+    // Never auto-overwrites server draft body on mount.
+    expect(await screen.findByTestId("draft-body-readonly")).toHaveTextContent(
+      BASE_DRAFT.versions[0].body,
+    );
+    expect(screen.getByTestId("unsaved-draft-restore-banner")).toBeInTheDocument();
+
+    // Clicking Restore opens the editor populated with the saved local draft.
+    await user.click(screen.getByTestId("unsaved-draft-restore-button"));
+    expect(screen.getByTestId("draft-body-editor")).toHaveValue(
+      "Recovered local draft body citing 2024 SCC OnLine SC 777.",
+    );
+    expect(
+      screen.queryByTestId("unsaved-draft-restore-banner"),
+    ).not.toBeInTheDocument();
+
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+
+    firstView.unmount();
+
+    // Re-seed and test Discard: removes storage without altering persisted body.
+    window.localStorage.setItem(
+      autosaveKey,
+      JSON.stringify({
+        savedAt: "2026-12-20T10:05:00Z",
+        value: "Discardable local draft text.",
+      }),
+    );
+    render(withClient(<DraftDetailPage />));
+    expect(await screen.findByTestId("unsaved-draft-restore-banner")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("unsaved-draft-discard-button"));
+    expect(
+      screen.queryByTestId("unsaved-draft-restore-banner"),
+    ).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(autosaveKey)).toBeNull();
+    expect(screen.getByTestId("draft-body-readonly")).toHaveTextContent(
+      BASE_DRAFT.versions[0].body,
+    );
+  });
+
+  it("guards unsaved editor changes and clears saved local draft when saveDraftEdits or version generation succeeds", async () => {
+    const user = userEvent.setup();
+    const autosaveKey = "caseops.autosave.v1:comp-1:user-1:draft-editor:m-1:d-1";
+    useCapabilityMock.mockReturnValue(true);
+
+    const updatedBody =
+      "Original draft body citing 2024 SCC OnLine SC 777.\n\nCounsel supplemental paragraph.";
+    const savedRevision = {
+      ...BASE_DRAFT,
+      status: "draft" as const,
+      review_required: true,
+      current_version_id: "v-2",
+      versions: [
+        ...BASE_DRAFT.versions,
+        {
+          ...BASE_DRAFT.versions[0],
+          id: "v-2",
+          revision: 2,
+          body: updatedBody,
+          model_run_id: null,
+        },
+      ],
+    };
+
+    let currentDraft: typeof BASE_DRAFT | typeof savedRevision = BASE_DRAFT;
+    fetchDraftMock.mockImplementation(async () => currentDraft);
+    saveDraftEditsMock.mockImplementation(async () => {
+      currentDraft = savedRevision;
+      return savedRevision;
+    });
+
+    render(withClient(<DraftDetailPage />));
+
+    await user.click(await screen.findByTestId("draft-edit-toggle"));
+    const editor = screen.getByTestId("draft-body-editor");
+    fireEvent.change(editor, { target: { value: updatedBody } });
+
+    // beforeunload and in-app link click are guarded while dirty.
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+
+    await user.click(screen.getByRole("link", { name: /Back to drafts/i }));
+    expect(
+      await screen.findByTestId("unsaved-navigation-confirm-dialog"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Stay on page" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("unsaved-navigation-confirm-dialog"),
+      ).not.toBeInTheDocument(),
+    );
+
+    await waitFor(() =>
+      expect(window.localStorage.getItem(autosaveKey)).not.toBeNull(),
+    );
+
+    // Saving clears localStorage and disarms beforeunload.
+    await user.click(screen.getByTestId("draft-save-edit"));
+    await waitFor(() => expect(saveDraftEditsMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByTestId("draft-current-revision")).toHaveTextContent(
+        "Revision 2",
+      ),
+    );
+    expect(window.localStorage.getItem(autosaveKey)).toBeNull();
+
+    const cleanUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+
+    // Version generation also clears any stored local draft.
+    window.localStorage.setItem(
+      autosaveKey,
+      JSON.stringify({
+        savedAt: "2026-12-20T10:20:00Z",
+        value: "Stale local draft before regeneration.",
+      }),
+    );
+    const regeneratedDraft = {
+      ...savedRevision,
+      current_version_id: "v-3",
+      versions: [
+        ...savedRevision.versions,
+        {
+          ...BASE_DRAFT.versions[0],
+          id: "v-3",
+          revision: 3,
+          body: "Freshly regenerated Revision 3 body.",
+        },
+      ],
+    };
+    generateDraftVersionMock.mockImplementation(async () => {
+      currentDraft = regeneratedDraft;
+      return regeneratedDraft;
+    });
+
+    await user.click(screen.getByTestId("draft-generate"));
+    await waitFor(() =>
+      expect(screen.getByTestId("draft-current-revision")).toHaveTextContent(
+        "Revision 3",
+      ),
+    );
+    expect(window.localStorage.getItem(autosaveKey)).toBeNull();
   });
 });

@@ -79,6 +79,7 @@ const SAMPLE_MATTER = {
 
 describe("FirmKnowledgeStudioPage", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app/knowledge");
     listFirmClausesMock.mockReset();
     listCorporatePrecedentsMock.mockReset();
     getCorporatePrecedentDetailMock.mockReset();
@@ -378,5 +379,34 @@ describe("FirmKnowledgeStudioPage", () => {
     expect(await screen.findByText("General Warranty Indemnity Cap")).toBeInTheDocument();
     expect(screen.getByText(/As of 17-12-2026/)).toBeInTheDocument();
     expect(screen.getByText(/Mumbai \(MCIA \/ Ad-hoc\)/)).toBeInTheDocument();
+  });
+
+  it("syncs ?tab=&q= URL query params and debounces search queries", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/app/knowledge?tab=clauses&q=indemnity",
+    );
+    render(withClient(<FirmKnowledgeStudioPage />));
+
+    const searchInput = await screen.findByLabelText("Search clauses");
+    expect(searchInput).toHaveValue("indemnity");
+    await waitFor(() => {
+      expect(listFirmClausesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ q: "indemnity" }),
+      );
+    });
+
+    listFirmClausesMock.mockClear();
+    fireEvent.change(searchInput, { target: { value: "arbitration" } });
+    expect(window.location.search).toContain("q=arbitration");
+    // Debounced: does not fire synchronously on keystroke
+    expect(listFirmClausesMock).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(listFirmClausesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ q: "arbitration" }),
+      );
+    });
   });
 });

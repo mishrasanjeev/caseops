@@ -59,6 +59,9 @@ import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { safeDownloadName, saveBlob } from "@/lib/download";
 import { internalAppHref } from "@/lib/safe-href";
+import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
+
+const KNOWLEDGE_TABS = new Set(["clauses", "precedents", "redliner", "benchmarks"]);
 
 const SAMPLE_COUNTERPARTY_DRAFT = `INDEMNIFICATION: The Seller shall indemnify and hold harmless the Buyer against all losses whatsoever without limitation and on an unlimited, uncapped basis.
 
@@ -123,10 +126,17 @@ export default function FirmKnowledgeStudioPage() {
   const canEditKnowledge = useCapability("contracts:edit");
   const canCreateDraft = useCapability("drafts:create");
 
-  const [activeTab, setActiveTab] = useState("clauses");
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    tab: "clauses",
+    q: "",
+  });
+  const activeTab = KNOWLEDGE_TABS.has(urlParams.tab) ? urlParams.tab : "clauses";
 
   // --- Tab 1: Clause Bank & Deal Miner state ---
-  const [clauseSearch, setClauseSearch] = useState("");
+  const [clauseSearch, setClauseSearch] = useState(() =>
+    urlParams.tab === "precedents" ? "" : urlParams.q,
+  );
+  const debouncedClauseSearch = useDebouncedValue(clauseSearch, 250);
   const [filterCategory, setFilterCategory] = useState("");
   const [filterStance, setFilterStance] = useState("");
   const [filterTier, setFilterTier] = useState("");
@@ -144,7 +154,10 @@ export default function FirmKnowledgeStudioPage() {
   const [minerResultMsg, setMinerResultMsg] = useState<string | null>(null);
 
   // --- Tab 2: 26 Corporate Precedents state ---
-  const [precedentQuery, setPrecedentQuery] = useState("");
+  const [precedentQuery, setPrecedentQuery] = useState(() =>
+    urlParams.tab === "precedents" ? urlParams.q : "",
+  );
+  const debouncedPrecedentQuery = useDebouncedValue(precedentQuery, 250);
   const [selectedPrecedentKey, setSelectedPrecedentKey] = useState<string>("sha");
   const [precedentMatterId, setPrecedentMatterId] = useState("");
   const [partyAInput, setPartyAInput] = useState("");
@@ -167,25 +180,45 @@ export default function FirmKnowledgeStudioPage() {
   // --- Tab 4: Market Standards state ---
   const [benchmarkTypeKey, setBenchmarkTypeKey] = useState("all");
 
+  useEffect(() => {
+    if (activeTab === "precedents") {
+      if (urlParams.q !== precedentQuery) setPrecedentQuery(urlParams.q);
+    } else if (activeTab === "clauses") {
+      if (urlParams.q !== clauseSearch) setClauseSearch(urlParams.q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, urlParams.q]);
+
+  const handleTabChange = (nextTab: string) => {
+    const validTab = KNOWLEDGE_TABS.has(nextTab) ? nextTab : "clauses";
+    const nextQ =
+      validTab === "precedents"
+        ? precedentQuery
+        : validTab === "clauses"
+          ? clauseSearch
+          : "";
+    setUrlParams({ tab: validTab, q: nextQ });
+  };
+
   // Queries
   const clausesQuery = useQuery({
     queryKey: [
       "knowledge",
       "clauses",
-      { filterCategory, filterStance, filterTier, clauseSearch },
+      { filterCategory, filterStance, filterTier, clauseSearch: debouncedClauseSearch },
     ],
     queryFn: () =>
       listFirmClauses({
         clause_category: filterCategory || undefined,
         party_stance: filterStance || undefined,
         tier: filterTier || undefined,
-        q: clauseSearch.trim() || undefined,
+        q: debouncedClauseSearch.trim() || undefined,
       }),
   });
 
   const precedentsQuery = useQuery({
-    queryKey: ["knowledge", "precedents", { precedentQuery }],
-    queryFn: () => listCorporatePrecedents({ q: precedentQuery.trim() || undefined }),
+    queryKey: ["knowledge", "precedents", { precedentQuery: debouncedPrecedentQuery }],
+    queryFn: () => listCorporatePrecedents({ q: debouncedPrecedentQuery.trim() || undefined }),
   });
 
   useEffect(() => {
@@ -334,7 +367,7 @@ export default function FirmKnowledgeStudioPage() {
         description="Curate approved Preferred / Fallback / Walk-Away clauses, instantiate 26 statutory-checked Indian Corporate & M&A precedents, benchmark deal percentiles, and generate genuine Microsoft Word Track-Changes (.docx) redlines with lawyer margin rationale comments."
       />
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList aria-label="Firm Knowledge Studio Tabs">
           <TabsTrigger value="clauses">
             <BookMarked className="mr-1.5 h-4 w-4" />
@@ -458,7 +491,10 @@ export default function FirmKnowledgeStudioPage() {
                       aria-label="Search clauses"
                       placeholder="Search clauses..."
                       value={clauseSearch}
-                      onChange={(e) => setClauseSearch(e.target.value)}
+                      onChange={(e) => {
+                        setClauseSearch(e.target.value);
+                        setUrlParams({ q: e.target.value });
+                      }}
                     />
                     <select
                       aria-label="Filter category"
@@ -621,7 +657,10 @@ export default function FirmKnowledgeStudioPage() {
                     aria-label="Search 26 precedents"
                     placeholder="Search SHA, SPA, Slump Sale, DPDP DPA..."
                     value={precedentQuery}
-                    onChange={(e) => setPrecedentQuery(e.target.value)}
+                    onChange={(e) => {
+                      setPrecedentQuery(e.target.value);
+                      setUrlParams({ q: e.target.value });
+                    }}
                   />
                   <div className="flex max-h-[540px] flex-col gap-1.5 overflow-y-auto">
                     {precedents.map((prec) => (

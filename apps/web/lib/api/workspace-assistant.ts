@@ -281,7 +281,7 @@ export function createAssistantSession(title: string, scopes: AssistantScopeInpu
 
 export function getAssistantSession(sessionId: string) {
   return apiRequest<AssistantSessionRecord>(
-    `/api/workspace-assistant/sessions/${sessionId}`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}`,
   );
 }
 
@@ -291,14 +291,14 @@ export function replaceAssistantScopes(
   scopes: AssistantScopeInput[],
 ) {
   return apiRequest<AssistantSessionRecord>(
-    `/api/workspace-assistant/sessions/${sessionId}/scopes`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/scopes`,
     { method: "PUT", body: { expected_version: expectedVersion, scopes } },
   );
 }
 
 export function archiveAssistantSession(sessionId: string, expectedVersion: number) {
   return apiRequest<AssistantSessionRecord>(
-    `/api/workspace-assistant/sessions/${sessionId}/archive`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/archive`,
     { method: "POST", body: { expected_version: expectedVersion } },
   );
 }
@@ -341,7 +341,7 @@ export function askWorkspaceAssistant(
   options?: AssistantAskOptions,
 ) {
   return apiRequest<AssistantAskResponse>(
-    `/api/workspace-assistant/sessions/${sessionId}/ask`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/ask`,
     {
       method: "POST",
       body: buildAskBody(expectedVersion, question, options),
@@ -360,7 +360,7 @@ export async function streamWorkspaceAssistant(
   const body = buildAskBody(expectedVersion, question, askOptions);
   try {
     return await consumeResponseWithTimeout(
-      `${API_BASE_URL}/api/workspace-assistant/sessions/${sessionId}/ask/stream`,
+      `${API_BASE_URL}/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/ask/stream`,
       {
         method: "POST",
         credentials: "include",
@@ -549,7 +549,7 @@ export function listAssistantTurns(
   // The newest page, in conversation order; has_more means older turns exist.
   if (options.latest) params.set("latest", "true");
   return apiRequest<AssistantTurnPage>(
-    `/api/workspace-assistant/sessions/${sessionId}/turns?${params}`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/turns?${params}`,
   );
 }
 
@@ -571,7 +571,7 @@ export function safeAssistantCitationHref(candidate: unknown): string {
 
 export async function openAssistantCitation(sessionId: string, citationId: string) {
   const response = await apiRequest<{ citation_id: string; source_url: string }>(
-    `/api/workspace-assistant/sessions/${sessionId}/citations/${citationId}/open`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/citations/${encodeURIComponent(citationId)}/open`,
     { method: "POST" },
   );
   if (response?.citation_id !== citationId || typeof response.source_url !== "string"
@@ -590,7 +590,7 @@ export function previewAssistantAction(
   input: AssistantActionInput,
 ) {
   return apiRequest<AssistantActionPreview>(
-    `/api/workspace-assistant/sessions/${sessionId}/actions/preview`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/actions/preview`,
     {
       method: "POST",
       body: {
@@ -610,7 +610,7 @@ export function confirmAssistantAction(
   previewToken: string,
 ) {
   return apiRequest<AssistantActionPreview>(
-    `/api/workspace-assistant/sessions/${sessionId}/actions/${previewId}/confirm`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/actions/${encodeURIComponent(previewId)}/confirm`,
     {
       method: "POST",
       body: { expected_version: expectedVersion, preview_token: previewToken },
@@ -620,7 +620,7 @@ export function confirmAssistantAction(
 
 export function exportAssistantSession(sessionId: string) {
   return apiRequest<AssistantSessionExport>(
-    `/api/workspace-assistant/sessions/${sessionId}/export`,
+    `/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}/export`,
   );
 }
 
@@ -635,7 +635,7 @@ export function assistantTranscriptPath(sessionId: string, format: AssistantTran
 }
 
 export function deleteAssistantSession(sessionId: string) {
-  return apiRequest<void>(`/api/workspace-assistant/sessions/${sessionId}`, {
+  return apiRequest<void>(`/api/workspace-assistant/sessions/${encodeURIComponent(sessionId)}`, {
     method: "DELETE",
   });
 }

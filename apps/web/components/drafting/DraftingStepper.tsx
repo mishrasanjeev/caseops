@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import type { FieldValues, Resolver } from "react-hook-form";
 import { toast } from "sonner";
@@ -62,6 +62,12 @@ import {
   placeNameError,
   validCalendarDateError,
 } from "@/lib/field-validation";
+import { internalAppHref } from "@/lib/safe-href";
+import {
+  UnsavedDraftBanner,
+  UnsavedNavigationDialog,
+  useUnsavedChangesGuard,
+} from "@/lib/use-unsaved-changes-guard";
 
 const PREVIEW_STEP = "preview";
 const PREVIEW_DEBOUNCE_MS = 800;
@@ -689,6 +695,15 @@ type Props = {
   solo?: boolean;
 };
 
+function normalizeFieldForBaseline(
+  raw: unknown,
+  field: DraftingFieldSpec,
+): unknown {
+  if (field.kind === "boolean") return Boolean(raw);
+  if (raw === undefined || raw === null) return "";
+  return String(raw);
+}
+
 export function DraftingStepper({ matterId, templateType, solo = false }: Props) {
   const router = useRouter();
 
@@ -737,9 +752,18 @@ export function DraftingStepper({ matterId, templateType, solo = false }: Props)
       suggestions={suggestionsQuery.data ?? null}
       prefill={prefillQuery.data ?? null}
       solo={solo}
-      onSubmitted={(draftId) =>
-        router.push(`/app/matters/${matterId}/drafts/${draftId}`)
-      }
+      onNavigate={(href) => {
+        const safeHref = internalAppHref(href);
+        if (safeHref) {
+          router.push(safeHref);
+        }
+      }}
+      onSubmitted={(draftId) => {
+        const safeHref = internalAppHref(`/app/matters/${matterId}/drafts/${draftId}`);
+        if (safeHref) {
+          router.push(safeHref);
+        }
+      }}
     />
   );
 }
@@ -750,6 +774,7 @@ type InnerProps = {
   suggestions: TemplateSuggestions | null;
   prefill: TemplatePrefillResponse | null;
   solo?: boolean;
+  onNavigate?: (href: string) => void;
   onSubmitted: (draftId: string) => void;
 };
 
@@ -759,6 +784,7 @@ function StepperInner({
   suggestions,
   prefill,
   solo = false,
+  onNavigate,
   onSubmitted,
 }: InnerProps) {
   const schema = useMemo(
@@ -780,7 +806,26 @@ function StepperInner({
   // BUG-078 & BUG-113: dynamically merge Matter & Workspace prefill into form
   // without ever overwriting values the user has already edited (dirtyFields).
   const appliedPrefillKey = useRef<string | null>(null);
+  const restoredFieldsRef = useRef<Set<string>>(new Set());
   const [autoPopulatedFields, setAutoPopulatedFields] = useState<Set<string>>(new Set());
+  const [hydratedBaseline, setHydratedBaseline] = useState<Record<string, unknown>>(
+    () => ({ ...defaults }),
+  );
+  const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
+  const [submittedDraft, setSubmittedDraft] = useState(false);
+
+  const prevTemplateTypeRef = useRef(template.template_type);
+  useEffect(() => {
+    if (prevTemplateTypeRef.current === template.template_type) return;
+    prevTemplateTypeRef.current = template.template_type;
+    appliedPrefillKey.current = null;
+    restoredFieldsRef.current = new Set();
+    setAutoPopulatedFields(new Set());
+    setHydratedBaseline({ ...defaults });
+    setHasRestoredDraft(false);
+    setSubmittedDraft(false);
+    form.reset(defaults);
+  }, [defaults, form, template.template_type]);
 
   useEffect(() => {
     if (!prefill || !prefill.values) return;
@@ -789,11 +834,12 @@ function StepperInner({
     const fieldByName = new Map(template.fields.map((f) => [f.name, f]));
     const dirty = form.formState.dirtyFields as Record<string, boolean | undefined>;
     const filled = new Set<string>();
+    const baselinePatch: Record<string, unknown> = {};
 
     for (const [fieldName, rawVal] of Object.entries(prefill.values)) {
       const spec = fieldByName.get(fieldName);
       if (!spec) continue;
-      if (dirty[fieldName]) continue;
+      if (dirty[fieldName] || restoredFieldsRef.current.has(fieldName)) continue;
       if (rawVal === undefined || rawVal === null || rawVal === "") continue;
       const currentVal = form.getValues(fieldName);
       const isUnfilled =
@@ -816,11 +862,13 @@ function StepperInner({
         shouldValidate: false,
       });
       filled.add(fieldName);
+      baselinePatch[fieldName] = normalized;
     }
 
     appliedPrefillKey.current = key;
     if (filled.size > 0) {
       setAutoPopulatedFields(filled);
+      setHydratedBaseline((prev) => ({ ...prev, ...baselinePatch }));
     }
   }, [prefill, template.fields, form]);
 
@@ -838,6 +886,101 @@ function StepperInner({
   }, [suggestions]);
 
   const allValues = form.watch();
+  const currentFieldEntriesJson = JSON.stringify(
+    template.fields.map((field) => [
+      field.name,
+      allValues[field.name] ?? defaults[field.name],
+    ]),
+  );
+  const currentFieldValues = useMemo<Record<string, unknown>>(
+    () =>
+      Object.fromEntries(
+        JSON.parse(currentFieldEntriesJson) as Array<[string, unknown]>,
+      ),
+    [currentFieldEntriesJson],
+  );
+
+  const extractSavedFieldMap = useCallback(
+    (candidate: unknown): Record<string, unknown> | null => {
+      if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+        return null;
+      }
+      const record = candidate as Record<string, unknown>;
+      if (
+        "values" in record &&
+        record.values &&
+        typeof record.values === "object" &&
+        !Array.isArray(record.values)
+      ) {
+        return record.values as Record<string, unknown>;
+      }
+      return record;
+    },
+    [],
+  );
+
+  const hasMeaningfulDiffFromBaseline = useCallback(
+    (candidate: unknown): boolean => {
+      const source = extractSavedFieldMap(candidate);
+      if (!source) return false;
+      return template.fields.some(
+        (field) =>
+          field.name in source &&
+          normalizeFieldForBaseline(source[field.name], field) !==
+            normalizeFieldForBaseline(hydratedBaseline[field.name], field),
+      );
+    },
+    [extractSavedFieldMap, hydratedBaseline, template.fields],
+  );
+
+  const hasDirtyFields = Object.values(
+    form.formState.dirtyFields as Record<string, unknown>,
+  ).some(Boolean);
+  const isDirty =
+    (hasDirtyFields || hasRestoredDraft) &&
+    hasMeaningfulDiffFromBaseline(currentFieldValues) &&
+    !submittedDraft;
+
+  const guard = useUnsavedChangesGuard<Record<string, unknown>>({
+    storageKey: `drafting-stepper:${matterId || "global"}`,
+    isDirty,
+    value: currentFieldValues,
+    equalsBaseline: (candidate) => {
+      const source = extractSavedFieldMap(candidate);
+      if (!source) return true;
+      const fieldNames = new Set(template.fields.map((f) => f.name));
+      const sourceKeys = Object.keys(source);
+      if (sourceKeys.length === 0) return true;
+      const hasForeignKeys = sourceKeys.some((k) => !fieldNames.has(k));
+      if (hasForeignKeys && !hasMeaningfulDiffFromBaseline(source)) {
+        return false;
+      }
+      return !hasMeaningfulDiffFromBaseline(source);
+    },
+    onRestore: (restored) => {
+      const source = extractSavedFieldMap(restored);
+      if (!source) return;
+      for (const field of template.fields) {
+        if (!(field.name in source)) continue;
+        const rawVal = source[field.name];
+        const normalized =
+          field.kind === "boolean"
+            ? Boolean(rawVal)
+            : rawVal === undefined || rawVal === null
+              ? ""
+              : String(rawVal);
+        restoredFieldsRef.current.add(field.name);
+        form.setValue(field.name, normalized, {
+          shouldDirty: true,
+          shouldTouch: true,
+          shouldValidate: true,
+        });
+      }
+      setHasRestoredDraft(true);
+    },
+    onNavigate,
+  });
+
   const stepFields = useMemo(
     () =>
       isPreviewStep
@@ -871,6 +1014,8 @@ function StepperInner({
       });
     },
     onSuccess: (draft) => {
+      setSubmittedDraft(true);
+      guard.clearSavedDraft();
       toast.success("Draft saved — click Generate to draft the first version.");
       onSubmitted(draft.id);
     },
@@ -899,6 +1044,12 @@ function StepperInner({
 
   return (
     <div className="flex flex-col gap-5">
+      <UnsavedNavigationDialog
+        open={guard.pendingHref !== null}
+        onCancel={guard.cancelPendingNavigation}
+        onConfirmLeave={guard.confirmPendingNavigation}
+        recordLabel={`your ${template.display_name.toLowerCase()} draft inputs`}
+      />
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-lg font-semibold text-[var(--color-ink)]">
@@ -940,6 +1091,15 @@ function StepperInner({
           }}
         />
       )}
+
+      {guard.restorableDraft &&
+      hasMeaningfulDiffFromBaseline(guard.restorableDraft.value) ? (
+        <UnsavedDraftBanner
+          savedAt={guard.restorableDraft.savedAt}
+          onRestore={guard.restoreSavedDraft}
+          onDiscard={guard.discardSavedDraft}
+        />
+      ) : null}
 
       <form
         className="flex flex-col gap-5"

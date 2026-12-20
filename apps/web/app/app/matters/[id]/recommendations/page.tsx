@@ -14,6 +14,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { LegalHandoffBar } from "@/components/research/LegalHandoffBar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -88,6 +89,42 @@ const PROGRESS_STAGES = [
 
 function formatDateTime(value: string): string {
   return formatLegalDateTime(value);
+}
+
+function buildRecommendationsHandoffSummary(recs: Recommendation[]): {
+  title: string;
+  summaryBody: string;
+  assistantPrompt: string;
+} {
+  const lead = recs[0];
+  const title =
+    recs.length === 1 && lead
+      ? `AI Recommendation — ${lead.title}`
+      : `AI Recommendations (${recs.length})`;
+  const sections = recs.map((rec) => {
+    const lines: string[] = [
+      `[${TYPE_LABEL[rec.type]}] ${rec.title}`,
+      rec.rationale,
+    ];
+    const primaryOption = rec.options[rec.primary_option_index] ?? rec.options[0];
+    if (primaryOption) {
+      lines.push(`Primary option: ${primaryOption.label} — ${primaryOption.rationale}`);
+      if (primaryOption.supporting_citations.length > 0) {
+        lines.push(`Citations: ${primaryOption.supporting_citations.join(", ")}`);
+      }
+    }
+    if (rec.analysis?.suggested_actions && rec.analysis.suggested_actions.length > 0) {
+      lines.push(`Suggested actions: ${rec.analysis.suggested_actions.join("; ")}`);
+    } else if (rec.next_action) {
+      lines.push(`Next action: ${rec.next_action}`);
+    }
+    return lines.filter(Boolean).join("\n");
+  });
+  const summaryBody = sections.join("\n\n");
+  const assistantPrompt = lead
+    ? `Review AI recommendation "${lead.title}" and outline the next procedural steps for this matter.`
+    : "Review AI recommendations and outline the next procedural steps for this matter.";
+  return { title, summaryBody, assistantPrompt };
 }
 
 export default function MatterRecommendationsPage() {
@@ -397,6 +434,21 @@ export default function MatterRecommendationsPage() {
           isDeciding={decisionMutation.isPending}
         />
       ))}
+
+      {!query.isPending && !query.isError && aiRecommendations.length > 0 ? (
+        (() => {
+          const handoff = buildRecommendationsHandoffSummary(aiRecommendations);
+          return (
+            <LegalHandoffBar
+              fixedMatterId={matterId}
+              defaultDraftType="memo"
+              title={handoff.title}
+              summaryBody={handoff.summaryBody}
+              assistantPrompt={handoff.assistantPrompt}
+            />
+          );
+        })()
+      ) : null}
     </div>
   );
 }

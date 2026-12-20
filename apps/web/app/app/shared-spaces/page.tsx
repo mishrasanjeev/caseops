@@ -17,7 +17,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { MatterPicker } from "@/components/app/MatterPicker";
@@ -57,6 +57,7 @@ import {
 import { getVaultDetail, listVaults } from "@/lib/api/vaults-knowledge";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { enumLabel } from "@/lib/display-labels";
+import { useUrlQueryParams } from "@/lib/use-url-query-state";
 
 function formatInrMinor(minorUnits: number, currency = "INR"): string {
   const major = minorUnits / 100;
@@ -68,8 +69,17 @@ function formatInrMinor(minorUnits: number, currency = "INR"): string {
 
 export default function SharedClientSpacesPage() {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"rooms" | "gc-panel">("rooms");
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    tab: "rooms",
+    space: "",
+  });
+  const activeTab: "rooms" | "gc-panel" =
+    urlParams.tab === "gc-panel" ? "gc-panel" : "rooms";
+  const setActiveTab = (next: "rooms" | "gc-panel") => {
+    setUrlParams({ tab: next });
+  };
   const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(null);
+  const hydratedUrlSpaceRef = useRef("");
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -123,10 +133,21 @@ export default function SharedClientSpacesPage() {
   const spaces = spacesQuery.data?.spaces ?? [];
 
   useEffect(() => {
-    if (!selectedSpaceId && spaces.length > 0) {
+    if (spaces.length === 0) return;
+    if (urlParams.space && hydratedUrlSpaceRef.current !== urlParams.space) {
+      const matched = spaces.find((sp) => sp.id === urlParams.space);
+      if (matched) {
+        hydratedUrlSpaceRef.current = matched.id;
+        if (matched.id !== selectedSpaceId) {
+          setSelectedSpaceId(matched.id);
+        }
+        return;
+      }
+    }
+    if (!selectedSpaceId) {
       setSelectedSpaceId(spaces[0].id);
     }
-  }, [selectedSpaceId, spaces]);
+  }, [selectedSpaceId, spaces, urlParams.space]);
 
   const spaceDetailQuery = useQuery({
     queryKey: ["shared-spaces", "detail", selectedSpaceId],
@@ -248,7 +269,9 @@ export default function SharedClientSpacesPage() {
       setParticipantName("");
       setParticipantEmail("");
       setParticipantOrg("");
+      hydratedUrlSpaceRef.current = created.id;
       setSelectedSpaceId(created.id);
+      setUrlParams({ space: created.id });
       void queryClient.invalidateQueries({ queryKey: ["shared-spaces"] });
     },
     onError: (err) => {
@@ -624,7 +647,9 @@ export default function SharedClientSpacesPage() {
                         key={sp.id}
                         type="button"
                         onClick={() => {
+                          hydratedUrlSpaceRef.current = sp.id;
                           setSelectedSpaceId(sp.id);
+                          setUrlParams({ space: sp.id });
                           setQaResult(null);
                         }}
                         data-testid={`select-space-${sp.id}`}

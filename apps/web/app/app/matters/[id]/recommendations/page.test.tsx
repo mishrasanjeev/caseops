@@ -298,4 +298,74 @@ describe("RecommendationsPage", () => {
     // button does that.
     expect(generateRecommendationMock).toHaveBeenCalledTimes(1);
   });
+
+  it("renders LegalHandoffBar when recommendations are loaded with Ask Workspace scoped to matterId", async () => {
+    listRecommendationsMock.mockResolvedValueOnce({
+      matter_id: "m-1",
+      recommendations: [],
+    });
+
+    const emptyView = render(withClient(<RecommendationsPage />));
+    await screen.findByText("No AI recommendations yet");
+    expect(screen.queryByTestId("legal-handoff-bar")).not.toBeInTheDocument();
+    emptyView.unmount();
+
+    listRecommendationsMock.mockResolvedValueOnce({
+      matter_id: "m-1",
+      recommendations: [
+        {
+          id: "rec-handoff-1",
+          matter_id: "m-1",
+          type: "next_best_action",
+          title: "File interim reply before hearing",
+          rationale: "Preserves objections under CPC Order VIII.",
+          primary_option_index: 0,
+          assumptions: [],
+          missing_facts: [],
+          confidence: "high",
+          review_required: true,
+          status: "proposed",
+          next_action: "Draft interim reply",
+          created_at: "2026-06-01T00:00:00Z",
+          options: [
+            {
+              id: "opt-1",
+              rank: 0,
+              label: "Serve preliminary objections",
+              rationale: "Supported by verified precedent.",
+              confidence: "high",
+              supporting_citations: ["2024 SCC OnLine SC 101"],
+              risk_notes: null,
+            },
+          ],
+          decisions: [],
+          retrieved_authorities: ["2024 SCC OnLine SC 101"],
+          strategy_payload: null,
+          analysis: null,
+        },
+      ],
+    });
+
+    render(withClient(<RecommendationsPage />));
+    expect(
+      await screen.findByText("File interim reply before hearing"),
+    ).toBeInTheDocument();
+
+    expect(screen.getByTestId("legal-handoff-bar")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("legal-handoff-bar-save-to-matter"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("legal-handoff-bar-open-in-drafting"),
+    ).toBeInTheDocument();
+
+    const askLink = screen.getByTestId("legal-handoff-bar-ask-workspace");
+    const href = askLink.getAttribute("href") ?? "";
+    const parsedUrl = new URL(href, "http://localhost");
+    expect(parsedUrl.pathname).toBe("/app/assistant");
+    expect(parsedUrl.searchParams.get("matterId")).toBe("m-1");
+    expect(parsedUrl.searchParams.get("q")).toContain(
+      "File interim reply before hearing",
+    );
+  });
 });

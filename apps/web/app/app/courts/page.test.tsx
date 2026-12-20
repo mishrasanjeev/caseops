@@ -53,6 +53,7 @@ const COURTS_FIXTURE = {
 describe("CourtsIndexPage", () => {
   beforeEach(() => {
     listCourtsMock.mockReset();
+    window.history.replaceState(null, "", "/app/courts");
   });
 
   it("renders skeleton on first load", () => {
@@ -83,5 +84,17 @@ describe("CourtsIndexPage", () => {
     expect(screen.queryByText("Delhi High Court")).not.toBeInTheDocument();
     expect(screen.queryByText("Supreme Court of India")).not.toBeInTheDocument();
     expect(screen.getByText("Bombay High Court")).toBeInTheDocument();
+  });
+
+  it("filters synchronously by forum level pill and syncs ?forum=&q= to URL", async () => {
+    listCourtsMock.mockResolvedValue(COURTS_FIXTURE);
+    render(withClient(<CourtsIndexPage />));
+    await screen.findByText("Supreme Court of India");
+
+    await userEvent.click(screen.getByTestId("courts-forum-high_court"));
+    expect(screen.queryByText("Supreme Court of India")).not.toBeInTheDocument();
+    expect(screen.getByText("Delhi High Court")).toBeInTheDocument();
+    expect(screen.getByText("Bombay High Court")).toBeInTheDocument();
+    expect(window.location.search).toContain("forum=high_court");
   });
 });

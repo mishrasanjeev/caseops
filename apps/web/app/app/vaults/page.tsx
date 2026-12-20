@@ -6,21 +6,28 @@ import {
   CheckCircle2,
   Download,
   FileArchive,
+  FileCheck2,
   FileSpreadsheet,
   Flag,
   FolderInput,
   FolderLock,
+  Loader2,
   MessageSquareQuote,
   Play,
   Plus,
   ShieldCheck,
   Sparkles,
   Table2,
+  X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { MatterName, MatterPicker } from "@/components/app/MatterPicker";
+import {
+  SourceVerificationDrawer,
+  type SourceVerificationTarget,
+} from "@/components/research/SourceVerificationDrawer";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -64,6 +71,14 @@ import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { enumLabel } from "@/lib/display-labels";
 import { saveBlob } from "@/lib/download";
+import { useUrlQueryParams } from "@/lib/use-url-query-state";
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
 
 function riskTone(risk: string | null | undefined): "neutral" | "brand" | "success" | "warning" {
   if (risk === "critical" || risk === "high") return "warning";
@@ -79,9 +94,30 @@ export default function VaultsDiligencePage() {
   const canUploadDocs = useCapability("documents:upload");
   const canRunAi = useCapability("ai:generate");
 
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    vault: "",
+    table: "",
+    cell: "",
+  });
+
   const [selectedVaultId, setSelectedVaultId] = useState<string | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [selectedCellKey, setSelectedCellKey] = useState<string | null>(null);
+  const hydratedUrlVaultRef = useRef("");
+  const hydratedUrlTableRef = useRef("");
+  const hydratedUrlCellRef = useRef("");
+  const [verificationTarget, setVerificationTarget] =
+    useState<SourceVerificationTarget | null>(null);
+
+  const extractionAbortRef = useRef<AbortController | null>(null);
+  const askAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      extractionAbortRef.current?.abort();
+      askAbortRef.current?.abort();
+    };
+  }, []);
 
   // Create Vault form state
   const [showNewVaultForm, setShowNewVaultForm] = useState(false);
@@ -128,10 +164,21 @@ export default function VaultsDiligencePage() {
   const templates = templatesQuery.data?.templates ?? [];
 
   useEffect(() => {
-    if (!selectedVaultId && vaults.length > 0) {
+    if (vaults.length === 0) return;
+    if (urlParams.vault && hydratedUrlVaultRef.current !== urlParams.vault) {
+      const matched = vaults.find((v) => v.id === urlParams.vault);
+      if (matched) {
+        hydratedUrlVaultRef.current = matched.id;
+        if (matched.id !== selectedVaultId) {
+          setSelectedVaultId(matched.id);
+        }
+        return;
+      }
+    }
+    if (!selectedVaultId) {
       setSelectedVaultId(vaults[0].id);
     }
-  }, [selectedVaultId, vaults]);
+  }, [selectedVaultId, urlParams.vault, vaults]);
 
   const vaultDetailQuery = useQuery({
     queryKey: ["vaults", "detail", selectedVaultId],
@@ -162,18 +209,49 @@ export default function VaultsDiligencePage() {
 
   useEffect(() => {
     const tables = vaultDetailQuery.data?.review_tables ?? [];
-    if (tables.length > 0 && (!selectedTableId || !tables.some((t) => t.id === selectedTableId))) {
-      setSelectedTableId(tables[0].id);
-    } else if (tables.length === 0) {
-      setSelectedTableId(null);
+    if (tables.length === 0) {
+      if (vaultDetailQuery.isSuccess && selectedTableId !== null) {
+        setSelectedTableId(null);
+      }
+      return;
     }
-  }, [vaultDetailQuery.data?.review_tables, selectedTableId]);
+    if (urlParams.table && hydratedUrlTableRef.current !== urlParams.table) {
+      const matched = tables.find((t) => t.id === urlParams.table);
+      if (matched) {
+        hydratedUrlTableRef.current = matched.id;
+        if (matched.id !== selectedTableId) {
+          setSelectedTableId(matched.id);
+        }
+        return;
+      }
+    }
+    if (
+      !selectedTableId ||
+      (!tables.some((t) => t.id === selectedTableId) &&
+        hydratedUrlTableRef.current !== selectedTableId)
+    ) {
+      setSelectedTableId(tables[0].id);
+    }
+  }, [vaultDetailQuery.data?.review_tables, vaultDetailQuery.isSuccess, selectedTableId, urlParams.table]);
 
   const matrixQuery = useQuery({
     queryKey: ["vaults", "matrix", selectedVaultId, selectedTableId],
     queryFn: () => getVaultReviewTableMatrix(selectedVaultId!, selectedTableId!),
     enabled: Boolean(selectedVaultId && selectedTableId),
   });
+
+  useEffect(() => {
+    const cells = matrixQuery.data?.cells ?? [];
+    if (!urlParams.cell || cells.length === 0) return;
+    if (hydratedUrlCellRef.current === urlParams.cell) return;
+    const matched = cells.find(
+      (c) => c.id === urlParams.cell || `${c.vault_document_id}::${c.column_key}` === urlParams.cell,
+    );
+    if (matched) {
+      hydratedUrlCellRef.current = matched.id;
+      setSelectedCellKey(matched.id);
+    }
+  }, [matrixQuery.data?.cells, urlParams.cell]);
 
   const cellByDocAndCol = useMemo(() => {
     const map = new Map<string, VaultExtractionCellRecord>();
@@ -185,8 +263,10 @@ export default function VaultsDiligencePage() {
 
   const inspectedCell = useMemo(() => {
     if (!selectedCellKey) return null;
-    return cellByDocAndCol.get(selectedCellKey) ?? null;
-  }, [cellByDocAndCol, selectedCellKey]);
+    const direct = cellByDocAndCol.get(selectedCellKey);
+    if (direct) return direct;
+    return (matrixQuery.data?.cells ?? []).find((c) => c.id === selectedCellKey) ?? null;
+  }, [cellByDocAndCol, matrixQuery.data?.cells, selectedCellKey]);
 
   useEffect(() => {
     setReviewerNoteInput(inspectedCell?.reviewer_note ?? "");
@@ -220,7 +300,13 @@ export default function VaultsDiligencePage() {
       setNewVaultDesc("");
       setNewVaultMatterId("");
       setShowNewVaultForm(false);
+      hydratedUrlVaultRef.current = created.id;
+      hydratedUrlTableRef.current = "";
+      hydratedUrlCellRef.current = "";
       setSelectedVaultId(created.id);
+      setSelectedTableId(null);
+      setSelectedCellKey(null);
+      setUrlParams({ vault: created.id, table: "", cell: "" });
       void queryClient.invalidateQueries({ queryKey: ["vaults"] });
     },
     onError: (err) => {
@@ -283,7 +369,15 @@ export default function VaultsDiligencePage() {
       setShowNewTableBuilder(false);
       setNewTableName("");
       setCustomColumns([]);
+      hydratedUrlTableRef.current = matrix.table.id;
+      hydratedUrlCellRef.current = "";
       setSelectedTableId(matrix.table.id);
+      setSelectedCellKey(null);
+      setUrlParams({
+        vault: selectedVaultId ?? "",
+        table: matrix.table.id,
+        cell: "",
+      });
       void queryClient.invalidateQueries({ queryKey: ["vaults", "detail", selectedVaultId] });
       void queryClient.invalidateQueries({
         queryKey: ["vaults", "matrix", selectedVaultId, matrix.table.id],
@@ -295,14 +389,27 @@ export default function VaultsDiligencePage() {
   });
 
   const runExtractionMut = useMutation({
-    mutationFn: () => runVaultReviewTable(selectedVaultId!, selectedTableId!),
+    mutationFn: async () => {
+      extractionAbortRef.current?.abort();
+      const controller = new AbortController();
+      extractionAbortRef.current = controller;
+      return runVaultReviewTable(selectedVaultId!, selectedTableId!, {
+        signal: controller.signal,
+      });
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ["vaults", "matrix", selectedVaultId, selectedTableId],
       });
     },
     onError: (err) => {
+      if (isAbortError(err) || extractionAbortRef.current?.signal.aborted) {
+        return;
+      }
       toast.error(apiErrorMessage(err, "Could not run review table extraction."));
+    },
+    onSettled: () => {
+      extractionAbortRef.current = null;
     },
   });
 
@@ -323,12 +430,27 @@ export default function VaultsDiligencePage() {
   });
 
   const askVaultMut = useMutation({
-    mutationFn: () => askVaultQuestion(selectedVaultId!, { question: vaultQuestion.trim() }),
+    mutationFn: async () => {
+      askAbortRef.current?.abort();
+      const controller = new AbortController();
+      askAbortRef.current = controller;
+      return askVaultQuestion(
+        selectedVaultId!,
+        { question: vaultQuestion.trim() },
+        { signal: controller.signal },
+      );
+    },
     onSuccess: (res) => {
       setAskAnswer(res);
     },
     onError: (err) => {
+      if (isAbortError(err) || askAbortRef.current?.signal.aborted) {
+        return;
+      }
       toast.error(apiErrorMessage(err, "Could not run Vault Q&A."));
+    },
+    onSettled: () => {
+      askAbortRef.current = null;
     },
   });
 
@@ -498,8 +620,13 @@ export default function VaultsDiligencePage() {
                       key={v.id}
                       type="button"
                       onClick={() => {
+                        hydratedUrlVaultRef.current = v.id;
+                        hydratedUrlTableRef.current = "";
+                        hydratedUrlCellRef.current = "";
                         setSelectedVaultId(v.id);
+                        setSelectedTableId(null);
                         setSelectedCellKey(null);
+                        setUrlParams({ vault: v.id, table: "", cell: "" });
                       }}
                       className={`flex flex-col gap-1 rounded-md border p-2.5 text-left transition ${
                         isSelected
@@ -726,19 +853,38 @@ export default function VaultsDiligencePage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3">
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Input
                       aria-label="Ask Vault question"
+                      className="min-w-[240px] flex-1"
                       placeholder="e.g., Which agreements require prior written consent upon Change of Control or cap indemnity below 25%?"
                       value={vaultQuestion}
                       onChange={(e) => setVaultQuestion(e.target.value)}
                     />
+                    {askVaultMut.isPending ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        data-testid="vault-stop-query"
+                        onClick={() => askAbortRef.current?.abort()}
+                      >
+                        <X className="h-4 w-4" aria-hidden />
+                        Stop query
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       disabled={!vaultQuestion.trim() || !canRunAi || askVaultMut.isPending}
                       onClick={() => askVaultMut.mutate()}
                     >
-                      Ask Vault
+                      {askVaultMut.isPending ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                          Scanning Vault…
+                        </>
+                      ) : (
+                        "Ask Vault"
+                      )}
                     </Button>
                   </div>
                   {askAnswer ? (
@@ -750,7 +896,7 @@ export default function VaultsDiligencePage() {
                         {askAnswer.citations.map((cit, i) => (
                           <div
                             key={`${cit.document_id}-${cit.page_number}-${i}`}
-                            className="rounded border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs"
+                            className="inline-flex flex-wrap items-center gap-2 rounded border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs"
                           >
                             <span className="font-semibold text-[var(--color-brand-700)]">
                               {cit.citation_tag}
@@ -758,6 +904,27 @@ export default function VaultsDiligencePage() {
                             <span className="text-[var(--color-mute)]">
                               ({cit.section_heading ?? "Clause"})
                             </span>
+                            {selectedVaultId ? (
+                              <button
+                                type="button"
+                                data-testid={`vault-citation-verify-${i}`}
+                                onClick={() =>
+                                  setVerificationTarget({
+                                    kind: "vault_document",
+                                    vaultId: selectedVaultId,
+                                    documentId: cit.document_id,
+                                    filename: cit.filename,
+                                    pageNumber: cit.page_number,
+                                    quote: cit.verbatim_quote,
+                                    columnLabel: cit.section_heading,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 font-semibold text-[var(--color-brand-700)] hover:underline"
+                              >
+                                <FileCheck2 className="h-3.5 w-3.5" aria-hidden />
+                                Verify page
+                              </button>
+                            ) : null}
                           </div>
                         ))}
                       </div>
@@ -787,8 +954,19 @@ export default function VaultsDiligencePage() {
                         className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
                         value={selectedTableId ?? ""}
                         onChange={(e) => {
-                          setSelectedTableId(e.target.value);
+                          const chosen = reviewTables.find(
+                            (rt) => rt.id === e.target.value,
+                          );
+                          if (!chosen) return;
+                          hydratedUrlTableRef.current = chosen.id;
+                          hydratedUrlCellRef.current = "";
+                          setSelectedTableId(chosen.id);
                           setSelectedCellKey(null);
+                          setUrlParams({
+                            vault: selectedVaultId ?? "",
+                            table: chosen.id,
+                            cell: "",
+                          });
                         }}
                       >
                         {reviewTables.map((rt) => (
@@ -810,6 +988,18 @@ export default function VaultsDiligencePage() {
                         New Review Table
                       </Button>
                     ) : null}
+                    {runExtractionMut.isPending ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="vault-stop-extraction"
+                        onClick={() => extractionAbortRef.current?.abort()}
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden />
+                        Stop extraction
+                      </Button>
+                    ) : null}
                     {selectedTableId && canRunAi ? (
                       <Button
                         type="button"
@@ -817,7 +1007,11 @@ export default function VaultsDiligencePage() {
                         disabled={runExtractionMut.isPending}
                         onClick={() => runExtractionMut.mutate()}
                       >
-                        <Play className="h-3.5 w-3.5" />
+                        {runExtractionMut.isPending ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                        ) : (
+                          <Play className="h-3.5 w-3.5" />
+                        )}
                         Run Full Map-Reduce
                       </Button>
                     ) : null}
@@ -835,6 +1029,18 @@ export default function VaultsDiligencePage() {
                     ) : null}
                   </div>
                 </div>
+                {runExtractionMut.isPending ? (
+                  <div
+                    role="status"
+                    data-testid="vault-extraction-progress"
+                    className="mt-2 flex items-center gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)]"
+                  >
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-brand-700)]" aria-hidden />
+                    <span>
+                      Running hierarchical Map-Reduce extraction across {documents.length || 1} Vault document(s)…
+                    </span>
+                  </div>
+                ) : null}
               </CardHeader>
 
               {showNewTableBuilder ? (
@@ -981,11 +1187,19 @@ export default function VaultsDiligencePage() {
                                 {matrix.table.columns.map((col) => {
                                   const mapKey = `${doc.id}::${col.key}`;
                                   const cell = cellByDocAndCol.get(mapKey);
-                                  const active = selectedCellKey === mapKey;
+                                  const active = Boolean(cell && inspectedCell?.id === cell.id);
                                   return (
                                     <td
                                       key={col.key}
-                                      onClick={() => cell && setSelectedCellKey(mapKey)}
+                                      onClick={() => {
+                                        if (!cell) return;
+                                        setSelectedCellKey(cell.id);
+                                        setUrlParams({
+                                          vault: selectedVaultId ?? "",
+                                          table: selectedTableId ?? "",
+                                          cell: cell.id,
+                                        });
+                                      }}
                                       className={`cursor-pointer px-3 py-2.5 align-top transition ${
                                         active
                                           ? "bg-[var(--color-brand-50)] ring-1 ring-inset ring-[var(--color-brand-500)]"
@@ -1053,9 +1267,48 @@ export default function VaultsDiligencePage() {
                             </Badge>
                           </div>
 
-                          <div className="text-xs text-[var(--color-mute)]">
-                            <strong>Page {inspectedCell.page_number ?? "—"}</strong> ·{" "}
-                            {inspectedCell.section_heading ?? "Operative Clause"}
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--color-mute)]">
+                            <span>
+                              <strong>Page {inspectedCell.page_number ?? "—"}</strong> ·{" "}
+                              {inspectedCell.section_heading ?? "Operative Clause"}
+                            </span>
+                            {selectedVaultId ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                data-testid="vault-verify-source-page"
+                                onClick={() => {
+                                  const cellDocId =
+                                    inspectedCell.vault_document_id ||
+                                    (
+                                      inspectedCell as VaultExtractionCellRecord & {
+                                        document_id?: string;
+                                      }
+                                    ).document_id ||
+                                    "";
+                                  const docRecord =
+                                    matrix.documents.find((d) => d.id === cellDocId) ??
+                                    documents.find((d) => d.id === cellDocId);
+                                  const colLabel =
+                                    matrix.table.columns.find(
+                                      (c) => c.key === inspectedCell.column_key,
+                                    )?.label ?? inspectedCell.column_key;
+                                  setVerificationTarget({
+                                    kind: "vault_document",
+                                    vaultId: selectedVaultId,
+                                    documentId: cellDocId,
+                                    filename: docRecord?.filename ?? null,
+                                    pageNumber: inspectedCell.page_number,
+                                    quote: inspectedCell.verbatim_quote,
+                                    columnLabel: colLabel,
+                                  });
+                                }}
+                              >
+                                <FileCheck2 className="h-3.5 w-3.5" aria-hidden />
+                                Verify source page
+                              </Button>
+                            ) : null}
                           </div>
 
                           <div className="rounded border border-[var(--color-line)] bg-white p-2.5 text-xs">
@@ -1122,6 +1375,13 @@ export default function VaultsDiligencePage() {
           </div>
         </div>
       )}
+
+      {verificationTarget ? (
+        <SourceVerificationDrawer
+          target={verificationTarget}
+          onClose={() => setVerificationTarget(null)}
+        />
+      ) : null}
     </div>
   );
 }

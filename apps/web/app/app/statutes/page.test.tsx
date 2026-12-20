@@ -59,6 +59,7 @@ function withClient(children: ReactNode) {
 
 describe("StatutesIndexPage", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app/statutes");
     listStatutesMock.mockReset();
     listLegalUpdateWatchlistsMock.mockReset();
     createLegalUpdateWatchlistMock.mockReset();
@@ -453,5 +454,51 @@ describe("StatutesIndexPage", () => {
     render(withClient(<StatutesIndexPage />));
     expect(await screen.findByText("The Example Act, 2026")).toBeInTheDocument();
     expect(screen.queryByTestId("legal-update-source-sync")).not.toBeInTheDocument();
+  });
+
+  it("filters Bare Acts catalog by debounced search query and status filter synced to URL", async () => {
+    const user = userEvent.setup();
+    listStatutesMock.mockResolvedValue({
+      statutes: [
+        {
+          id: "arbitration-1996",
+          short_name: "Arbitration Act",
+          long_name: "Arbitration and Conciliation Act, 1996",
+          enacted_year: 1996,
+          jurisdiction: "india",
+          source_url: null,
+          legal_status: "enacted",
+          section_count: 10,
+        },
+        {
+          id: "ipc-1860",
+          short_name: "IPC",
+          long_name: "Indian Penal Code, 1860",
+          enacted_year: 1860,
+          jurisdiction: "india",
+          source_url: null,
+          legal_status: "repealed",
+          section_count: 20,
+        },
+      ],
+      total_section_count: 30,
+    });
+
+    render(withClient(<StatutesIndexPage />));
+    expect(await screen.findByTestId("statute-tile-arbitration-1996")).toBeInTheDocument();
+    expect(screen.getByTestId("statute-tile-ipc-1860")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("statutes-status-repealed"));
+    expect(screen.queryByTestId("statute-tile-arbitration-1996")).not.toBeInTheDocument();
+    expect(screen.getByTestId("statute-tile-ipc-1860")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("statutes-status-all"));
+    await user.type(screen.getByTestId("statutes-catalog-search"), "Arbitration");
+    expect(
+      await screen.findByTestId("statute-tile-arbitration-1996"),
+    ).toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(screen.queryByTestId("statute-tile-ipc-1860")).not.toBeInTheDocument();
+    });
   });
 });

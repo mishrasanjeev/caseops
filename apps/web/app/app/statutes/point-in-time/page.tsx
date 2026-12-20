@@ -12,7 +12,7 @@ import {
   Search,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -42,6 +42,7 @@ import {
 } from "@/lib/api/research-intel";
 import { formatLegalDate, todayLocalDateInput } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
 
 const DEFAULT_STATUTE_OPTIONS = [
   {
@@ -74,51 +75,113 @@ const DEFAULT_STATUTE_OPTIONS = [
 const REGULATOR_TABS = ["ALL", "RBI", "SEBI", "MCA", "CBIC_GST", "IBBI"] as const;
 
 export default function PointInTimeStatutesPage() {
+  const defaultToday = todayLocalDateInput();
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    tab: "statutes",
+    act: "arbitration-1996",
+    section: "Section 11",
+    date: defaultToday,
+    q: "",
+    regulator: "ALL",
+    status: "ALL",
+  });
+
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<"statutes" | "circulars">(
-    "statutes",
+    urlParams.tab === "circulars" ? "circulars" : "statutes",
   );
-  const [selectedStatuteId, setSelectedStatuteId] = useState<string>("arbitration-1996");
-  const [selectedSection, setSelectedSection] = useState<string>("Section 11");
-  const [asOfDate, setAsOfDate] = useState<string>(() => todayLocalDateInput());
+  const [selectedStatuteId, setSelectedStatuteId] = useState<string>(urlParams.act);
+  const [selectedSection, setSelectedSection] = useState<string>(urlParams.section);
+  const [asOfDate, setAsOfDate] = useState<string>(urlParams.date || defaultToday);
   const [compareToDate, setCompareToDate] = useState<string>("2016-06-01");
 
-  const [selectedRegulator, setSelectedRegulator] = useState<string>("ALL");
-  const [circularStatusFilter, setCircularStatusFilter] = useState<string>("ALL");
-  const [circularSearch, setCircularSearch] = useState<string>("");
+  const [selectedRegulator, setSelectedRegulator] = useState<string>(
+    urlParams.regulator || "ALL",
+  );
+  const [circularStatusFilter, setCircularStatusFilter] = useState<string>(
+    urlParams.status || "ALL",
+  );
+  const [circularSearch, setCircularSearch] = useState<string>(urlParams.q);
   const [selectedChainCircularId, setSelectedChainCircularId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveWorkspaceTab(urlParams.tab === "circulars" ? "circulars" : "statutes");
+  }, [urlParams.tab]);
+  useEffect(() => {
+    setSelectedStatuteId(urlParams.act);
+  }, [urlParams.act]);
+  useEffect(() => {
+    setSelectedSection(urlParams.section);
+  }, [urlParams.section]);
+  useEffect(() => {
+    setAsOfDate(urlParams.date || defaultToday);
+  }, [urlParams.date, defaultToday]);
+  useEffect(() => {
+    setCircularSearch(urlParams.q);
+  }, [urlParams.q]);
+  useEffect(() => {
+    setSelectedRegulator(urlParams.regulator || "ALL");
+  }, [urlParams.regulator]);
+  useEffect(() => {
+    setCircularStatusFilter(urlParams.status || "ALL");
+  }, [urlParams.status]);
+
+  const debouncedCircularSearch = useDebouncedValue(circularSearch.trim(), 250);
+
+  const [knownStatutes, setKnownStatutes] = useState(DEFAULT_STATUTE_OPTIONS);
+
+  const resolvedStatuteId = useMemo(
+    () =>
+      knownStatutes.find((s) => s.statute_id === selectedStatuteId)?.statute_id ??
+      DEFAULT_STATUTE_OPTIONS[0].statute_id,
+    [knownStatutes, selectedStatuteId],
+  );
+
+  const resolvedRegulator = useMemo(
+    () => REGULATOR_TABS.find((r) => r === selectedRegulator) ?? "ALL",
+    [selectedRegulator],
+  );
 
   const pitQuery = useQuery({
     queryKey: [
       "research-intel",
       "point-in-time",
-      selectedStatuteId,
+      resolvedStatuteId,
       selectedSection,
       asOfDate,
       compareToDate,
     ],
     queryFn: () =>
       fetchStatutePointInTime({
-        statuteId: selectedStatuteId,
+        statuteId: resolvedStatuteId,
         asOfDate,
         compareToDate: compareToDate || undefined,
         sectionNumber: selectedSection || undefined,
       }),
+    enabled: activeWorkspaceTab === "statutes",
   });
+
+  useEffect(() => {
+    const available = pitQuery.data?.available_statutes;
+    if (available && available.length > 0) {
+      setKnownStatutes(available);
+    }
+  }, [pitQuery.data?.available_statutes]);
 
   const circularsQuery = useQuery({
     queryKey: [
       "research-intel",
       "circulars",
-      selectedRegulator,
+      resolvedRegulator,
       circularStatusFilter,
-      circularSearch,
+      debouncedCircularSearch,
     ],
     queryFn: () =>
       listRegulatoryCirculars({
-        regulatorCode: selectedRegulator === "ALL" ? undefined : selectedRegulator,
+        regulatorCode: resolvedRegulator === "ALL" ? undefined : resolvedRegulator,
         legalStatus: circularStatusFilter === "ALL" ? undefined : circularStatusFilter,
-        query: circularSearch || undefined,
+        query: debouncedCircularSearch || undefined,
       }),
+    enabled: activeWorkspaceTab === "circulars",
   });
 
   const chainQuery = useQuery({
@@ -127,10 +190,7 @@ export default function PointInTimeStatutesPage() {
     enabled: Boolean(selectedChainCircularId),
   });
 
-  const statuteOptions =
-    pitQuery.data?.available_statutes && pitQuery.data.available_statutes.length > 0
-      ? pitQuery.data.available_statutes
-      : DEFAULT_STATUTE_OPTIONS;
+  const statuteOptions = knownStatutes;
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -152,9 +212,11 @@ export default function PointInTimeStatutesPage() {
 
       <Tabs
         value={activeWorkspaceTab}
-        onValueChange={(next) =>
-          setActiveWorkspaceTab(next === "circulars" ? "circulars" : "statutes")
-        }
+        onValueChange={(next) => {
+          const nextTab = next === "circulars" ? "circulars" : "statutes";
+          setActiveWorkspaceTab(nextTab);
+          setUrlParams({ tab: nextTab });
+        }}
       >
         <TabsList aria-label="Point-in-time and circulars views" className="flex-wrap">
           <TabsTrigger value="statutes" data-testid="pit-tab-statutes">
@@ -184,8 +246,10 @@ export default function PointInTimeStatutesPage() {
                   data-testid="pit-statute-select"
                   value={selectedStatuteId}
                   onChange={(e) => {
-                    setSelectedStatuteId(e.target.value);
+                    const nextAct = e.target.value;
+                    setSelectedStatuteId(nextAct);
                     setSelectedSection("");
+                    setUrlParams({ act: nextAct, section: "" });
                   }}
                   className="flex h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
                 >
@@ -203,7 +267,11 @@ export default function PointInTimeStatutesPage() {
                   id="pit-section-select"
                   data-testid="pit-section-select"
                   value={pitQuery.data?.section_number ?? selectedSection}
-                  onChange={(e) => setSelectedSection(e.target.value)}
+                  onChange={(e) => {
+                    const nextSec = e.target.value;
+                    setSelectedSection(nextSec);
+                    setUrlParams({ section: nextSec });
+                  }}
                   className="flex h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
                 >
                   {(pitQuery.data?.available_sections ?? [selectedSection || "Section 11"]).map(
@@ -223,7 +291,11 @@ export default function PointInTimeStatutesPage() {
                   data-testid="pit-as-of-date"
                   type="date"
                   value={asOfDate}
-                  onChange={(e) => setAsOfDate(e.target.value)}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setAsOfDate(nextDate);
+                    setUrlParams({ date: nextDate });
+                  }}
                 />
               </div>
 
@@ -251,7 +323,10 @@ export default function PointInTimeStatutesPage() {
                     type="button"
                     variant="secondary"
                     size="sm"
-                    onClick={() => setAsOfDate(preset.iso)}
+                    onClick={() => {
+                      setAsOfDate(preset.iso);
+                      setUrlParams({ date: preset.iso });
+                    }}
                   >
                     {preset.label}
                   </Button>
@@ -477,7 +552,10 @@ export default function PointInTimeStatutesPage() {
                             type="button"
                             size="sm"
                             variant={isSelected ? "primary" : "secondary"}
-                            onClick={() => setAsOfDate(ver.effective_from)}
+                            onClick={() => {
+                              setAsOfDate(ver.effective_from);
+                              setUrlParams({ date: ver.effective_from });
+                            }}
                           >
                             Inspect {formatLegalDate(ver.effective_from)}
                           </Button>
@@ -515,7 +593,10 @@ export default function PointInTimeStatutesPage() {
                     size="sm"
                     variant={selectedRegulator === reg ? "primary" : "secondary"}
                     data-testid={`regulator-pill-${reg}`}
-                    onClick={() => setSelectedRegulator(reg)}
+                    onClick={() => {
+                      setSelectedRegulator(reg);
+                      setUrlParams({ regulator: reg });
+                    }}
                   >
                     {reg === "ALL" ? "All Regulators" : codeLabel(reg, REGULATOR_LABELS)}
                   </Button>
@@ -531,7 +612,11 @@ export default function PointInTimeStatutesPage() {
                       data-testid="circular-search-input"
                       placeholder="Search FEMA ODI, Digital Lending, Wilful Defaulters, LODR Reg 30, Rule 9B, Corporate Guarantee..."
                       value={circularSearch}
-                      onChange={(e) => setCircularSearch(e.target.value)}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setCircularSearch(next);
+                        setUrlParams({ q: next });
+                      }}
                     />
                   </div>
                 </div>
@@ -541,7 +626,11 @@ export default function PointInTimeStatutesPage() {
                     id="circular-status-select"
                     data-testid="circular-status-select"
                     value={circularStatusFilter}
-                    onChange={(e) => setCircularStatusFilter(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setCircularStatusFilter(next);
+                      setUrlParams({ status: next });
+                    }}
                     className="mt-1 flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
                   >
                     <option value="ALL">All statuses</option>

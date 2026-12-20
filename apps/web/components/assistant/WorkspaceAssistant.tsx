@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Download,
   ExternalLink,
+  FileCheck2,
   FileSearch,
   FileText,
   LoaderCircle,
@@ -27,9 +28,14 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { AssistantActionDialog } from "@/components/assistant/AssistantActionDialog";
 import { AIFeedbackControls } from "@/components/ai/AIFeedbackControls";
+import {
+  SourceVerificationDrawer,
+  type SourceVerificationTarget,
+} from "@/components/research/SourceVerificationDrawer";
 import { Button } from "@/components/ui/Button";
 import { pageTitleClass } from "@/components/ui/PageHeader";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -76,6 +82,64 @@ import {
 import { fileNameFromDisposition, saveBlob } from "@/lib/download";
 import { apiErrorMessage, isApiErrorShape, isNetworkError } from "@/lib/api/config";
 import { internalAppHref } from "@/lib/safe-href";
+import { useUrlQueryParams } from "@/lib/use-url-query-state";
+
+type AssistantCitationItem = AssistantTurn["citations"][number];
+
+function parseCitationVerificationTarget(
+  rawHref: string | null | undefined,
+  citation: AssistantCitationItem,
+): SourceVerificationTarget | null {
+  const safe = internalAppHref(rawHref);
+  if (!safe) return null;
+  let pathname: string;
+  try {
+    pathname = new URL(safe, "http://caseops.local").pathname;
+  } catch {
+    return null;
+  }
+  const returnHref =
+    typeof window !== "undefined"
+      ? `${window.location.pathname}${window.location.search}`
+      : "/app/assistant";
+
+  const authorityMatch = /^\/app\/research\/authorities\/([^/?#]+)\/?$/.exec(pathname);
+  if (authorityMatch) {
+    return {
+      kind: "authority",
+      authorityId: decodeURIComponent(authorityMatch[1]),
+      title: citation.label,
+      quote: citation.excerpt || null,
+      returnHref,
+    };
+  }
+
+  const statuteMatch =
+    /^\/app\/statutes\/([^/?#]+)\/sections\/([^/?#]+)\/?$/.exec(pathname);
+  if (statuteMatch) {
+    return {
+      kind: "statute_section",
+      statuteId: decodeURIComponent(statuteMatch[1]),
+      sectionNumber: decodeURIComponent(statuteMatch[2]),
+      actName: citation.label,
+      quote: citation.excerpt || null,
+    };
+  }
+
+  const matterDocMatch =
+    /^\/app\/matters\/([^/?#]+)\/documents\/([^/?#]+)(?:\/view)?\/?$/.exec(pathname);
+  if (matterDocMatch) {
+    return {
+      kind: "matter_document",
+      matterId: decodeURIComponent(matterDocMatch[1]),
+      attachmentId: decodeURIComponent(matterDocMatch[2]),
+      filename: citation.label,
+      quote: citation.excerpt || null,
+    };
+  }
+
+  return null;
+}
 
 const TRANSIENT_HISTORY_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const TRANSIENT_HISTORY_PROBLEMS = new Set([
@@ -195,6 +259,10 @@ function normalizeSessionList(
 export function WorkspaceAssistant() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    session: "",
+    q: "",
+  });
   const [active, setActive] = useState<AssistantSessionRecord | null>(null);
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
   const [selected, setSelected] = useState<AssistantScopeOption[]>([]);
@@ -230,7 +298,11 @@ export function WorkspaceAssistant() {
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [openingCitation, setOpeningCitation] = useState<string | null>(null);
+  const [verificationTarget, setVerificationTarget] = useState<SourceVerificationTarget | null>(null);
   const readEpoch = useRef(0);
+  const hydratedUrlSessionRef = useRef("");
+  const consumedUrlPromptRef = useRef(false);
+  const pendingInitialPromptRef = useRef<string | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
   const [activeStreamAbort, setActiveStreamAbort] = useState<AbortController | null>(null);
   const historyPending = useRef(false);
@@ -387,6 +459,37 @@ export function WorkspaceAssistant() {
   }
 
   useEffect(() => {
+    if (consumedUrlPromptRef.current) return;
+    const promptFromUrl = urlParams.q.trim();
+    if (!promptFromUrl) return;
+    consumedUrlPromptRef.current = true;
+    if (!question.trim()) {
+      const sliced = promptFromUrl.slice(0, 2000);
+      setQuestion(sliced);
+      if (!active) {
+        pendingInitialPromptRef.current = sliced;
+      }
+    }
+    setUrlParams({ q: "" });
+  }, [active, question, setUrlParams, urlParams.q]);
+
+  useEffect(() => {
+    const wanted = urlParams.session.trim();
+    if (!wanted) {
+      hydratedUrlSessionRef.current = "";
+      return;
+    }
+    if (active?.id === wanted || hydratedUrlSessionRef.current === wanted || busy !== null) {
+      return;
+    }
+    const available = [...sessions, ...earlier].find((row) => row.id === wanted);
+    if (!available) return;
+    hydratedUrlSessionRef.current = wanted;
+    void openSession(available);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id, busy, earlier, sessions, urlParams.session]);
+
+  useEffect(() => {
     if (showLatest === 0) return;
     // Desktop: the history scrolls in its own panel, so move it to the latest
     // message; then bring the panel's foot (the question box) into the window.
@@ -515,6 +618,7 @@ export function WorkspaceAssistant() {
     citationPending.current = false;
     setLoadingHistory(false);
     setOpeningCitation(null);
+    setVerificationTarget(null);
     setBusy(null);
     setHasMoreHistory(false);
     setTurns([]);
@@ -532,6 +636,9 @@ export function WorkspaceAssistant() {
 
   function hideConversation() {
     resetConversationReads();
+    pendingInitialPromptRef.current = null;
+    hydratedUrlSessionRef.current = "";
+    setUrlParams({ session: "" });
     setActive(null);
     setSelected([]);
     setScopeResults([]);
@@ -683,6 +790,12 @@ export function WorkspaceAssistant() {
       });
       if (readEpoch.current !== epoch) return;
       setActive(created);
+      hydratedUrlSessionRef.current = created.id;
+      setUrlParams({ session: created.id });
+      if (pendingInitialPromptRef.current) {
+        setQuestion(pendingInitialPromptRef.current);
+        pendingInitialPromptRef.current = null;
+      }
       setTurns([]);
       setHeaderMessage(null);
       queryClient.setQueryData<SessionListState>(ASSISTANT_SESSIONS_KEYS.active, (current) => {
@@ -751,6 +864,12 @@ export function WorkspaceAssistant() {
       const hasMore = validateHistory(history);
       if (readEpoch.current !== epoch) return null;
       setActive(sessionRecord);
+      hydratedUrlSessionRef.current = sessionRecord.id;
+      setUrlParams({ session: sessionRecord.id });
+      if (pendingInitialPromptRef.current) {
+        setQuestion(pendingInitialPromptRef.current);
+        pendingInitialPromptRef.current = null;
+      }
       setTurns(mergeTurns([], history.items));
       setHasMoreHistory(hasMore);
       setSelected(sessionRecord.scopes.map(fallbackScopeOption));
@@ -813,6 +932,42 @@ export function WorkspaceAssistant() {
       // retry. Any answer from the server may mean access changed.
       if (!isTransientHistoryError(caught)) hideConversation();
       setError(apiErrorMessage(caught, "Could not open this citation. Reopen the conversation and try again."));
+    } finally {
+      if (readEpoch.current === epoch) {
+        citationPending.current = false;
+        setOpeningCitation(null);
+      }
+    }
+  }
+
+  async function previewCitation(citation: AssistantCitationItem) {
+    if (!active || citationPending.current) return;
+    const epoch = readEpoch.current;
+    citationPending.current = true;
+    setOpeningCitation(citation.id);
+    setError(null);
+    try {
+      const opened = await openAssistantCitation(active.id, citation.id);
+      if (readEpoch.current !== epoch) return;
+      const safeDest = safeAssistantCitationHref(opened.source_url);
+      const target =
+        parseCitationVerificationTarget(safeDest, citation) ??
+        parseCitationVerificationTarget(citation.source_url, citation);
+      if (target) {
+        setVerificationTarget(target);
+      } else {
+        router.push(safeDest);
+      }
+    } catch (caught) {
+      if (readEpoch.current !== epoch) return;
+      setVerificationTarget(null);
+      const msg = apiErrorMessage(
+        caught,
+        "Could not open this citation. Reopen the conversation and try again.",
+      );
+      toast.error(msg);
+      if (!isTransientHistoryError(caught)) hideConversation();
+      setError(msg);
     } finally {
       if (readEpoch.current === epoch) {
         citationPending.current = false;
@@ -1599,6 +1754,7 @@ export function WorkspaceAssistant() {
                         sessionId={active.id}
                         openingCitation={openingCitation}
                         onOpenCitation={openCitation}
+                        onPreviewCitation={previewCitation}
                         readOnly={readOnly}
                         onSuggestion={setQuestion}
                         onAction={(action) => setActionReview({ turnId: turn.id, action, epoch: readEpoch.current })}
@@ -1888,6 +2044,12 @@ export function WorkspaceAssistant() {
           onConfirmed={actionConfirmed}
         />
       ) : null}
+      {verificationTarget ? (
+        <SourceVerificationDrawer
+          target={verificationTarget}
+          onClose={() => setVerificationTarget(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1904,6 +2066,7 @@ function TurnView({
   sessionId,
   openingCitation,
   onOpenCitation,
+  onPreviewCitation,
   readOnly,
   onSuggestion,
   onAction,
@@ -1912,6 +2075,7 @@ function TurnView({
   sessionId: string;
   openingCitation: string | null;
   onOpenCitation: (citationId: string) => void;
+  onPreviewCitation: (citation: AssistantCitationItem) => void;
   /** An earlier conversation: nothing that needs a live conversation is offered. */
   readOnly: boolean;
   onSuggestion: (value: string) => void;
@@ -1938,25 +2102,41 @@ function TurnView({
                       : badge === "Uploaded File"
                         ? "bg-slate-100 text-slate-700 border-slate-200"
                         : "bg-[var(--color-brand-50)] text-[var(--color-brand-700)] border-[var(--color-brand-600)]/20";
+                const canPreviewInline =
+                  parseCitationVerificationTarget(citation.source_url, citation) !== null;
                 return (
                   <li key={citation.id}>
                     {citation.source_url ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenCitation(citation.id)}
-                        disabled={openingCitation !== null}
-                        aria-label={`Open source: ${citation.label}`}
-                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs font-semibold text-[var(--color-brand-700)] hover:border-[var(--color-brand-600)] disabled:opacity-50"
-                      >
-                        <span
-                          data-testid={`citation-provenance-${citation.id}`}
-                          className={` shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeTone}`}
+                      <div className="inline-flex max-w-full flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCitation(citation.id)}
+                          disabled={openingCitation !== null}
+                          aria-label={`Open source: ${citation.label}`}
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs font-semibold text-[var(--color-brand-700)] hover:border-[var(--color-brand-600)] disabled:opacity-50"
                         >
-                          {badge}
-                        </span>
-                        <span className="max-w-56 truncate">{citation.label}</span>
-                        {openingCitation === citation.id ? <LoaderCircle className="h-3 w-3 shrink-0 animate-spin" aria-hidden /> : <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />}
-                      </button>
+                          <span
+                            data-testid={`citation-provenance-${citation.id}`}
+                            className={` shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeTone}`}
+                          >
+                            {badge}
+                          </span>
+                          <span className="max-w-56 truncate">{citation.label}</span>
+                          {openingCitation === citation.id ? <LoaderCircle className="h-3 w-3 shrink-0 animate-spin" aria-hidden /> : <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />}
+                        </button>
+                        {canPreviewInline ? (
+                          <button
+                            type="button"
+                            onClick={() => onPreviewCitation(citation)}
+                            disabled={openingCitation !== null}
+                            aria-label={`Preview inline: ${citation.label}`}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2 py-1 text-xs font-semibold text-[var(--color-ink-2)] hover:border-[var(--color-brand-600)] hover:text-[var(--color-brand-700)] disabled:opacity-50"
+                          >
+                            <FileCheck2 className="h-3 w-3 shrink-0" aria-hidden />
+                            <span>Preview inline</span>
+                          </button>
+                        ) : null}
+                      </div>
                     ) : (
                       <span
                         className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs font-semibold text-[var(--color-ink-2)]"

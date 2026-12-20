@@ -7,18 +7,26 @@ import {
   ArrowLeftRight,
   BookOpen,
   CheckCircle2,
+  FileCheck2,
   FileText,
   FileUp,
   FolderOpen,
+  History,
   Quote,
   Scale,
   ShieldAlert,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
 
 import { MatterPicker } from "@/components/app/MatterPicker";
+import { LegalHandoffBar } from "@/components/research/LegalHandoffBar";
+import {
+  SourceVerificationDrawer,
+  type SourceVerificationTarget,
+} from "@/components/research/SourceVerificationDrawer";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -38,6 +46,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchMatterAttachmentBlob,
   fetchMatterWorkspace,
+  listMatters,
 } from "@/lib/api/endpoints";
 import {
   COUNTER_AUTHORITY_REASON_LABELS,
@@ -56,11 +65,47 @@ import {
   type BriefStatuteAuditItem,
 } from "@/lib/api/endpoints-brief-and-crosswalk";
 import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
+import {
+  discardPersistedBriefRun,
+  getPersistedBriefRun,
+  listPersistedBriefRuns,
+  savePersistedBriefRun,
+  type PersistedBriefRun,
+} from "@/lib/brief-analysis-runs";
 import { CITATION_SIGNAL_SPECS, type CitationSignalColor } from "@/lib/citation-treatment";
 import { cn } from "@/lib/cn";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { codeLabel, forumLevelLabel } from "@/lib/display-labels";
 import { internalAppHref } from "@/lib/safe-href";
+import { useUrlQueryParams } from "@/lib/use-url-query-state";
+
+type BriefResultTab = "authorities" | "quotes" | "statutes" | "counters";
+const BRIEF_RESULT_TABS = new Set<BriefResultTab>([
+  "authorities",
+  "quotes",
+  "statutes",
+  "counters",
+]);
+
+function buildBriefAnalysisReturnHref(): string {
+  const search = typeof window !== "undefined" ? window.location.search : "";
+  return `/app/research/brief-analysis${search}`;
+}
+
+function formatBriefExecutiveSummary(result: BriefAnalysisResponse): string {
+  const maybeExec = (
+    result as BriefAnalysisResponse & { executive_summary?: string | null }
+  ).executive_summary;
+  if (typeof maybeExec === "string" && maybeExec.trim()) {
+    return maybeExec.trim();
+  }
+  const s = result.summary;
+  return [
+    `${result.title}: audited ${s.citations_audited} citation(s) (${s.corpus_resolved_citations} resolved in corpus, ${s.adverse_or_caution_signals} adverse/caution signals, ${s.overruled_or_adverse_count} overruled/questioned).`,
+    `Quotes audited: ${s.quotes_audited} (${s.quote_discrepancies} discrepancy/omission alert(s), ${s.exact_quote_matches} verbatim match(es)).`,
+    `Statutes extracted: ${s.statutes_extracted} (${s.new_code_crosswalk_matches} BNS/BNSS/BSA crosswalk match(es)); ${s.counter_authorities_found} recommended counter-authorit${s.counter_authorities_found === 1 ? "y" : "ies"}.`,
+  ].join(" ");
+}
 
 const FORUM_OPTIONS: Array<{ value: "" | AuthorityForumLevel; label: string }> = [
   { value: "", label: "All forums (auto-prioritize Supreme Court)" },
@@ -96,6 +141,15 @@ function SignalPill({
 
 export default function OpposingBriefAnalysisPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [urlParams, setUrlParams] = useUrlQueryParams({
+    run: "",
+    tab: "authorities",
+    matter: "",
+  });
+
+  const [pickerMatterId, setPickerMatterId] = useState(
+    () => urlParams.matter || "",
+  );
   const [matterId, setMatterId] = useState("");
   const [selectedAttachmentId, setSelectedAttachmentId] = useState("");
   const [title, setTitle] = useState("");
@@ -104,9 +158,59 @@ export default function OpposingBriefAnalysisPage() {
   const [briefText, setBriefText] = useState("");
   const [uploadedInfo, setUploadedInfo] =
     useState<BriefFileExtractionResponse | null>(null);
-  const [resultTab, setResultTab] = useState<
-    "authorities" | "quotes" | "statutes" | "counters"
-  >("authorities");
+  const [analysisResult, setAnalysisResult] =
+    useState<BriefAnalysisResponse | null>(null);
+  const [persistedRuns, setPersistedRuns] = useState<PersistedBriefRun[]>([]);
+  const [verificationTarget, setVerificationTarget] =
+    useState<SourceVerificationTarget | null>(null);
+
+  const resultTab: BriefResultTab = BRIEF_RESULT_TABS.has(
+    urlParams.tab as BriefResultTab,
+  )
+    ? (urlParams.tab as BriefResultTab)
+    : "authorities";
+  const setResultTab = (next: BriefResultTab) => {
+    setUrlParams({ tab: next });
+  };
+
+  useEffect(() => {
+    setPersistedRuns(listPersistedBriefRuns());
+  }, []);
+
+  useEffect(() => {
+    if (urlParams.matter && urlParams.matter !== pickerMatterId) {
+      setPickerMatterId(urlParams.matter);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlParams.matter]);
+
+  useEffect(() => {
+    if (!urlParams.run) return;
+    const saved = getPersistedBriefRun(urlParams.run);
+    if (!saved) return;
+    setAnalysisResult(saved.response);
+    setPickerMatterId((prev) => prev || saved.matterId || "");
+    setCourtName((prev) => prev || saved.courtFilter || "");
+  }, [urlParams.run]);
+
+  const verifyMatterQuery = useQuery({
+    queryKey: ["matters", "by-id", "brief-analysis", pickerMatterId],
+    queryFn: async () => {
+      const page = await listMatters({ id: pickerMatterId, limit: 1 });
+      return page.matters.find((m) => m.id === pickerMatterId) ?? null;
+    },
+    enabled: Boolean(pickerMatterId) && matterId !== pickerMatterId,
+  });
+
+  useEffect(() => {
+    if (!pickerMatterId) {
+      if (matterId) setMatterId("");
+      return;
+    }
+    if (verifyMatterQuery.data?.id) {
+      setMatterId(verifyMatterQuery.data.id);
+    }
+  }, [matterId, pickerMatterId, verifyMatterQuery.data?.id]);
 
   const matterWorkspaceQuery = useQuery({
     queryKey: ["matters", matterId, "workspace", "brief-analysis"],
@@ -164,6 +268,22 @@ export default function OpposingBriefAnalysisPage() {
 
   const analyzeMutation = useMutation({
     mutationFn: analyzeOpposingBrief,
+    onSuccess: (data) => {
+      setAnalysisResult(data);
+      const saved = savePersistedBriefRun({
+        title: title.trim() || data.title,
+        matterId: matterId.trim(),
+        courtFilter: courtName.trim(),
+        sourceLabel: uploadedInfo?.filename ?? null,
+        briefText,
+        response: data,
+      });
+      setPersistedRuns(listPersistedBriefRuns());
+      setUrlParams({
+        run: saved.id,
+        ...(matterId.trim() ? { matter: matterId.trim() } : {}),
+      });
+    },
     onError: (err) => {
       toast.error(
         apiErrorMessage(
@@ -198,7 +318,8 @@ export default function OpposingBriefAnalysisPage() {
     !analyzeMutation.isPending &&
     !isBusyExtracting;
 
-  const analysis: BriefAnalysisResponse | null = analyzeMutation.data ?? null;
+  const analysis: BriefAnalysisResponse | null =
+    analysisResult ?? analyzeMutation.data ?? null;
 
   return (
     <div className="flex flex-col gap-6" data-testid="brief-analysis-page">
@@ -215,6 +336,73 @@ export default function OpposingBriefAnalysisPage() {
         title="Opposing Brief & Pleading Analyzer"
         description="Audit opposing written submissions, bail petitions, or counter-affidavits against the CaseOps judgment corpus: check Shepard's good-law signals, detect altered quotes and ellipsis omissions, crosswalk pre-2024 criminal code sections, and surface verified counter-authorities."
       />
+
+      {persistedRuns.length > 0 ? (
+        <Card data-testid="brief-analysis-recent-runs">
+          <CardContent className="flex flex-col gap-2.5 p-3.5">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+              <History className="h-3.5 w-3.5" aria-hidden />
+              Recent runs ({persistedRuns.length})
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {persistedRuns.map((run) => {
+                const isCurrent = urlParams.run === run.id;
+                return (
+                  <div
+                    key={run.id}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs",
+                      isCurrent
+                        ? "border-[var(--color-brand-600)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
+                        : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)]",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAnalysisResult(run.response);
+                        if (!pickerMatterId && run.matterId) {
+                          setPickerMatterId(run.matterId);
+                        }
+                        if (!courtName && run.courtFilter) {
+                          setCourtName(run.courtFilter);
+                        }
+                        setUrlParams({
+                          run: run.id,
+                          ...(run.matterId && !pickerMatterId
+                            ? { matter: run.matterId }
+                            : {}),
+                        });
+                      }}
+                      className="max-w-56 truncate font-medium hover:underline"
+                    >
+                      {run.title}
+                    </button>
+                    <span className="text-[11px] text-[var(--color-mute)]">
+                      · {formatLegalDate(run.createdAt)}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        const next = discardPersistedBriefRun(run.id);
+                        setPersistedRuns(next);
+                        if (urlParams.run === run.id) {
+                          setUrlParams({ run: "" });
+                        }
+                      }}
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden />
+                      Remove run
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card data-testid="brief-analysis-input-card">
         <CardHeader>
@@ -261,10 +449,12 @@ export default function OpposingBriefAnalysisPage() {
               id="brief-matter-picker"
               label="Linked Matter (optional)"
               emptyOptionLabel="Standalone analysis (no linked Matter)"
-              value={matterId}
-              onChange={(id) => {
-                setMatterId(id);
+              value={pickerMatterId}
+              onChange={(id, matter) => {
+                setPickerMatterId(id);
+                setMatterId(matter?.id ?? "");
                 setSelectedAttachmentId("");
+                setUrlParams({ matter: matter?.id ?? "" });
               }}
             />
 
@@ -551,6 +741,12 @@ export default function OpposingBriefAnalysisPage() {
             </Card>
           </div>
 
+          <LegalHandoffBar
+            title="Opposing brief audit"
+            summaryBody={formatBriefExecutiveSummary(analysis)}
+            fixedMatterId={matterId || null}
+          />
+
           {/* Detailed Audit Tabs */}
           <Tabs
             value={resultTab}
@@ -576,22 +772,41 @@ export default function OpposingBriefAnalysisPage() {
             </TabsList>
 
             <TabsContent value="authorities">
-              <CitedAuthoritiesSection items={analysis.cited_authorities} />
+              <CitedAuthoritiesSection
+                items={analysis.cited_authorities}
+                onVerify={setVerificationTarget}
+              />
             </TabsContent>
 
             <TabsContent value="quotes">
-              <QuoteAccuracySection items={analysis.quote_audits} />
+              <QuoteAccuracySection
+                items={analysis.quote_audits}
+                onVerify={setVerificationTarget}
+              />
             </TabsContent>
 
             <TabsContent value="statutes">
-              <StatutesCrosswalkSection items={analysis.statute_references} />
+              <StatutesCrosswalkSection
+                items={analysis.statute_references}
+                onVerify={setVerificationTarget}
+              />
             </TabsContent>
 
             <TabsContent value="counters">
-              <CounterAuthoritiesSection items={analysis.counter_authorities} />
+              <CounterAuthoritiesSection
+                items={analysis.counter_authorities}
+                onVerify={setVerificationTarget}
+              />
             </TabsContent>
           </Tabs>
         </div>
+      ) : null}
+
+      {verificationTarget ? (
+        <SourceVerificationDrawer
+          target={verificationTarget}
+          onClose={() => setVerificationTarget(null)}
+        />
       ) : null}
     </div>
   );
@@ -599,8 +814,10 @@ export default function OpposingBriefAnalysisPage() {
 
 function CitedAuthoritiesSection({
   items,
+  onVerify,
 }: {
   items: BriefCitedAuthorityAuditItem[];
+  onVerify: (target: SourceVerificationTarget) => void;
 }) {
   if (items.length === 0) {
     return (
@@ -671,6 +888,27 @@ function CitedAuthoritiesSection({
                   {item.is_adverse ? (
                     <Badge tone="warning">Opposing reliance vulnerable</Badge>
                   ) : null}
+                  {item.authority_document_id ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid={`verify-cited-authority-${item.citation_key}`}
+                      onClick={() =>
+                        onVerify({
+                          kind: "authority",
+                          authorityId: item.authority_document_id!,
+                          title: item.resolved_title ?? item.extracted_citation,
+                          citationText:
+                            item.canonical_citation ?? item.extracted_citation,
+                          returnHref: buildBriefAnalysisReturnHref(),
+                        })
+                      }
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5" aria-hidden />
+                      Verify inline
+                    </Button>
+                  ) : null}
                 </div>
               </div>
 
@@ -726,7 +964,13 @@ function CitedAuthoritiesSection({
   );
 }
 
-function QuoteAccuracySection({ items }: { items: BriefQuoteAuditItem[] }) {
+function QuoteAccuracySection({
+  items,
+  onVerify,
+}: {
+  items: BriefQuoteAuditItem[];
+  onVerify: (target: SourceVerificationTarget) => void;
+}) {
   if (items.length === 0) {
     return (
       <EmptyState
@@ -786,6 +1030,29 @@ function QuoteAccuracySection({ items }: { items: BriefQuoteAuditItem[] }) {
                       QUOTE_VERIFICATION_STATUS_LABELS,
                     )}
                   </Badge>
+                  {item.authority_document_id ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid={`verify-quote-audit-${item.quote_index}`}
+                      onClick={() =>
+                        onVerify({
+                          kind: "authority",
+                          authorityId: item.authority_document_id!,
+                          title:
+                            item.resolved_authority_title ??
+                            item.attributed_citation,
+                          citationText: item.attributed_citation,
+                          quote: item.quoted_text,
+                          returnHref: buildBriefAnalysisReturnHref(),
+                        })
+                      }
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5" aria-hidden />
+                      Verify inline
+                    </Button>
+                  ) : null}
                   {safeViewerHref ? (
                     <Link
                       href={safeViewerHref}
@@ -854,8 +1121,10 @@ function QuoteAccuracySection({ items }: { items: BriefQuoteAuditItem[] }) {
 
 function StatutesCrosswalkSection({
   items,
+  onVerify,
 }: {
   items: BriefStatuteAuditItem[];
+  onVerify: (target: SourceVerificationTarget) => void;
 }) {
   if (items.length === 0) {
     return (
@@ -873,6 +1142,11 @@ function StatutesCrosswalkSection({
         const actHref = internalAppHref(
           `/app/statutes/${encodeURIComponent(st.statute_id)}`,
         );
+        const cleanSection =
+          st.section_number
+            .replace(/^(?:Section|Sec\.?|Article|Art\.?)\s+/i, "")
+            .trim() || st.section_number;
+
         return (
           <Card key={`${st.statute_id}:${st.section_number}`}>
             <CardContent className="p-4 space-y-3">
@@ -895,93 +1169,145 @@ function StatutesCrosswalkSection({
                     {st.occurrence_count === 1 ? "reference" : "references"}
                   </Badge>
                 </div>
-                {st.is_repealed_code ? (
-                  <Badge tone="warning">
-                    Pre-01-07-2024 repealed code — verify transitional savings & new-code
-                    counterpart
-                  </Badge>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  {st.is_repealed_code ? (
+                    <Badge tone="warning">
+                      Pre-01-07-2024 repealed code — verify transitional savings & new-code
+                      counterpart
+                    </Badge>
+                  ) : null}
+                  {st.statute_id && cleanSection ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid={`verify-statute-${st.statute_id}-${cleanSection}`}
+                      onClick={() =>
+                        onVerify({
+                          kind: "statute_section",
+                          statuteId: st.statute_id,
+                          sectionNumber: cleanSection,
+                          actName: st.statute_short_name,
+                        })
+                      }
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5" aria-hidden />
+                      Verify inline
+                    </Button>
+                  ) : null}
+                </div>
               </div>
 
               {st.crosswalk_entries.length > 0 ? (
                 <div className="space-y-2">
-                  {st.crosswalk_entries.map((entry) => (
-                    <div
-                      key={entry.id}
-                      className="rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] p-3 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold">
-                          <span>
-                            {entry.old_provision.statute_short_name}{" "}
-                            {entry.old_provision.canonical_section}
-                          </span>
-                          <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden />
-                          <span className="text-[var(--color-brand-700)]">
-                            {entry.new_provision.statute_short_name}{" "}
-                            {entry.new_provision.canonical_section}
-                          </span>
-                          <span className="font-sans font-normal text-[var(--color-mute)]">
-                            (effective {formatLegalDate(entry.effective_date)})
-                          </span>
-                        </div>
-                        <Badge tone="brand">{entry.change_label}</Badge>
-                      </div>
-                      <p className="text-xs text-[var(--color-ink-2)]">
-                        {entry.change_summary}
-                      </p>
-                      <div className="grid gap-2 md:grid-cols-2 text-xs">
-                        <div className="rounded border border-[var(--color-line)] bg-white p-2 space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span className="font-semibold">
+                  {st.crosswalk_entries.map((entry) => {
+                    const newSecNum =
+                      entry.new_provision.base_section_number ||
+                      entry.new_provision.section_number
+                        .replace(/^(?:Section|Sec\.?)\s+/i, "")
+                        .trim();
+                    return (
+                      <div
+                        key={entry.id}
+                        className="rounded-md border border-[var(--color-line-2)] bg-[var(--color-bg-2)] p-3 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold">
+                            <span>
                               {entry.old_provision.statute_short_name}{" "}
                               {entry.old_provision.canonical_section}
                             </span>
-                            <span className="text-[11px] text-[var(--color-mute)]">
-                              {codeLabel(
-                                entry.old_provision.legal_status,
-                                STATUTE_LEGAL_STATUS_LABELS,
-                              )}{" "}
-                              ·{" "}
-                              {codeLabel(
-                                entry.old_provision.verification_status,
-                                CROSSWALK_VERIFICATION_STATUS_LABELS,
-                              )}
-                            </span>
-                          </div>
-                          {entry.old_provision.section_text ? (
-                            <p className="max-h-28 overflow-y-auto text-[var(--color-ink-2)]">
-                              {entry.old_provision.section_text}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="rounded border border-[var(--color-line)] bg-white p-2 space-y-1">
-                          <div className="flex flex-wrap items-center justify-between gap-1">
-                            <span className="font-semibold text-[var(--color-brand-700)]">
+                            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden />
+                            <span className="text-[var(--color-brand-700)]">
                               {entry.new_provision.statute_short_name}{" "}
                               {entry.new_provision.canonical_section}
                             </span>
-                            <span className="text-[11px] text-[var(--color-mute)]">
-                              {codeLabel(
-                                entry.new_provision.legal_status,
-                                STATUTE_LEGAL_STATUS_LABELS,
-                              )}{" "}
-                              ·{" "}
-                              {codeLabel(
-                                entry.new_provision.verification_status,
-                                CROSSWALK_VERIFICATION_STATUS_LABELS,
-                              )}
+                            <span className="font-sans font-normal text-[var(--color-mute)]">
+                              (effective {formatLegalDate(entry.effective_date)})
                             </span>
                           </div>
-                          {entry.new_provision.section_text ? (
-                            <p className="max-h-28 overflow-y-auto text-[var(--color-ink-2)]">
-                              {entry.new_provision.section_text}
-                            </p>
-                          ) : null}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge tone="brand">{entry.change_label}</Badge>
+                            {entry.new_provision.statute_id && newSecNum ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                data-testid={`verify-crosswalk-${entry.id}`}
+                                onClick={() =>
+                                  onVerify({
+                                    kind: "statute_section",
+                                    statuteId: entry.new_provision.statute_id,
+                                    sectionNumber: newSecNum,
+                                    actName:
+                                      entry.new_provision.statute_long_name ||
+                                      entry.new_provision.statute_short_name,
+                                    quote: entry.new_provision.section_text || null,
+                                  })
+                                }
+                              >
+                                <FileCheck2 className="h-3.5 w-3.5" aria-hidden />
+                                Verify inline
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                        <p className="text-xs text-[var(--color-ink-2)]">
+                          {entry.change_summary}
+                        </p>
+                        <div className="grid gap-2 md:grid-cols-2 text-xs">
+                          <div className="rounded border border-[var(--color-line)] bg-white p-2 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <span className="font-semibold">
+                                {entry.old_provision.statute_short_name}{" "}
+                                {entry.old_provision.canonical_section}
+                              </span>
+                              <span className="text-[11px] text-[var(--color-mute)]">
+                                {codeLabel(
+                                  entry.old_provision.legal_status,
+                                  STATUTE_LEGAL_STATUS_LABELS,
+                                )}{" "}
+                                ·{" "}
+                                {codeLabel(
+                                  entry.old_provision.verification_status,
+                                  CROSSWALK_VERIFICATION_STATUS_LABELS,
+                                )}
+                              </span>
+                            </div>
+                            {entry.old_provision.section_text ? (
+                              <p className="max-h-28 overflow-y-auto text-[var(--color-ink-2)]">
+                                {entry.old_provision.section_text}
+                              </p>
+                            ) : null}
+                          </div>
+                          <div className="rounded border border-[var(--color-line)] bg-white p-2 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <span className="font-semibold text-[var(--color-brand-700)]">
+                                {entry.new_provision.statute_short_name}{" "}
+                                {entry.new_provision.canonical_section}
+                              </span>
+                              <span className="text-[11px] text-[var(--color-mute)]">
+                                {codeLabel(
+                                  entry.new_provision.legal_status,
+                                  STATUTE_LEGAL_STATUS_LABELS,
+                                )}{" "}
+                                ·{" "}
+                                {codeLabel(
+                                  entry.new_provision.verification_status,
+                                  CROSSWALK_VERIFICATION_STATUS_LABELS,
+                                )}
+                              </span>
+                            </div>
+                            {entry.new_provision.section_text ? (
+                              <p className="max-h-28 overflow-y-auto text-[var(--color-ink-2)]">
+                                {entry.new_provision.section_text}
+                              </p>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : null}
             </CardContent>
@@ -994,8 +1320,10 @@ function StatutesCrosswalkSection({
 
 function CounterAuthoritiesSection({
   items,
+  onVerify,
 }: {
   items: BriefCounterAuthorityItem[];
+  onVerify: (target: SourceVerificationTarget) => void;
 }) {
   if (items.length === 0) {
     return (
@@ -1065,6 +1393,27 @@ function CounterAuthoritiesSection({
                     )}
                   </Badge>
                   <SignalPill color={item.signal_color} label={item.signal_label} />
+                  {item.authority_document_id ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid={`verify-counter-authority-${item.authority_document_id}`}
+                      onClick={() =>
+                        onVerify({
+                          kind: "authority",
+                          authorityId: item.authority_document_id,
+                          title: item.title,
+                          citationText: item.citation,
+                          quote: item.verbatim_passage || null,
+                          returnHref: buildBriefAnalysisReturnHref(),
+                        })
+                      }
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5" aria-hidden />
+                      Verify inline
+                    </Button>
+                  ) : null}
                 </div>
               </div>
 

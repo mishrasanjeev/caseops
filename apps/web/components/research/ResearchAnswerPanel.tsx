@@ -1,9 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle2, Copy, Download, FileText, Loader2, Save } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Copy, Download, FileText, Loader2, Save, Square } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import { MatterName, MatterPicker, OPERATIONAL_MATTER_STATUSES } from "@/components/app/MatterPicker";
@@ -217,7 +217,7 @@ export function ResearchAnswerStatus({
           {elapsed > USUAL_SECONDS
             ? "Research answers usually take one to two minutes. This one is taking longer than usual; it will finish or report a failure here."
             : "Research answers usually take one to two minutes."}{" "}
-          {onPermalinkPage ? (
+          {onPermalinkPage || !record.id ? (
             "You can leave this page and come back; the answer will appear here."
           ) : (
             <>
@@ -273,38 +273,123 @@ export function ResearchAnswerStatus({
   return null;
 }
 
+function isAbortedRequest(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
 export function ResearchAnswerPanel({
   initialQuestion,
   contextMatterId,
   backToMatterHref,
+  initialAnswerId = null,
+  onAnswerIdChange,
 }: {
   initialQuestion: string;
   contextMatterId: string | null;
   backToMatterHref?: string | null;
+  initialAnswerId?: string | null;
+  onAnswerIdChange?: (answerId: string | null) => void;
 }) {
   const canGenerate = useCapability("recommendations:generate");
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState(initialQuestion);
-  const [answerId, setAnswerId] = useState<string | null>(null);
+  const [answerId, setAnswerId] = useState<string | null>(initialAnswerId);
+  const [inFlightStartedAt, setInFlightStartedAt] = useState<string | null>(null);
+  const [stoppedNotice, setStoppedNotice] = useState<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setAnswerId(initialAnswerId);
+  }, [initialAnswerId]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
   const answer = useResearchAnswer(answerId);
+
+  useEffect(() => {
+    if (answer.data?.query && !question.trim()) {
+      setQuestion(answer.data.query);
+    }
+  }, [answer.data?.id, answer.data?.query]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const recent = useQuery({
     queryKey: ["research-answers", contextMatterId ?? "mine"],
     queryFn: ({ signal }) => listResearchAnswers({ matterId: contextMatterId, signal }),
   });
+
   const create = useMutation({
-    mutationFn: () => createResearchAnswer({ query: question.trim(), contextMatterId }),
-    onSuccess: (record) => {
-      queryClient.setQueryData(["research-answer", record.id], record);
-      setAnswerId(record.id);
+    mutationFn: (signal: AbortSignal) =>
+      createResearchAnswer(
+        { query: question.trim(), contextMatterId },
+        { signal },
+      ),
+    onSuccess: (createdRecord, signal) => {
+      if (signal.aborted) return;
+      setInFlightStartedAt(null);
+      queryClient.setQueryData(["research-answer", createdRecord.id], createdRecord);
+      setAnswerId(createdRecord.id);
+      onAnswerIdChange?.(createdRecord.id);
       void queryClient.invalidateQueries({ queryKey: ["research-answers"] });
     },
+    onSettled: (_data, _error, signal) => {
+      if (abortRef.current?.signal === signal) {
+        abortRef.current = null;
+      }
+      if (!signal.aborted) {
+        setInFlightStartedAt(null);
+      }
+    },
   });
+
   const pending = create.isPending || researchAnswerPending(answer.data);
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!pending && question.trim().length >= 10) create.mutate();
+    if (!pending && question.trim().length >= 10) {
+      setStoppedNotice(false);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setInFlightStartedAt(new Date().toISOString());
+      create.mutate(controller.signal);
+    }
   };
+
+  const handleStopGeneration = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setInFlightStartedAt(null);
+    setStoppedNotice(true);
+    create.reset();
+  };
+
   const record = answer.data;
+  const inFlightStatusRecord: ResearchAnswerRecord | undefined =
+    create.isPending && (!record || !researchAnswerPending(record))
+      ? {
+          id: "",
+          status: "queued",
+          query: question.trim(),
+          error_code: null,
+          message: null,
+          analysis_version: "",
+          created_at: inFlightStartedAt ?? new Date().toISOString(),
+          completed_at: null,
+          context_matter: null,
+          saved_matter: null,
+          saved_at: null,
+          answer: null,
+          sources: [],
+          suggestions: [],
+        }
+      : record;
+
   const matterHref = contextMatterId
     ? internalAppHref(backToMatterHref ?? null) ??
       `/app/matters/${encodeURIComponent(contextMatterId)}`
@@ -350,7 +435,10 @@ export function ResearchAnswerPanel({
                 rows={3}
                 maxLength={2000}
                 value={question}
-                onChange={(event) => setQuestion(event.target.value)}
+                onChange={(event) => {
+                  setQuestion(event.target.value);
+                  if (stoppedNotice) setStoppedNotice(false);
+                }}
                 placeholder="For example: What are the notice period and procedure for a complaint under Section 138 of the Negotiable Instruments Act, 1881?"
                 disabled={pending}
               />
@@ -358,6 +446,17 @@ export function ResearchAnswerPanel({
                 <Button type="submit" disabled={pending || question.trim().length < 10}>
                   {pending ? "Researching..." : "Get research answer"}
                 </Button>
+                {create.isPending ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleStopGeneration}
+                    data-testid="research-answer-stop"
+                  >
+                    <Square className="mr-1 h-3.5 w-3.5" aria-hidden />
+                    Stop
+                  </Button>
+                ) : null}
                 <span className="text-xs text-[var(--color-mute-2)]">At least 10 characters. Uses AI credits.</span>
               </div>
             </form>
@@ -366,15 +465,20 @@ export function ResearchAnswerPanel({
               Your role can search authorities but cannot generate AI research answers.
             </p>
           )}
-          {create.isError ? (
+          {stoppedNotice ? (
+            <p role="status" data-testid="research-answer-stopped" className="text-sm text-[var(--color-mute)]">
+              Research generation stopped. You can refine your question and submit again.
+            </p>
+          ) : null}
+          {create.isError && !isAbortedRequest(create.error) ? (
             <p role="alert" className="text-sm text-[var(--color-danger-500)]">{apiErrorMessage(create.error, "The research request was not accepted. Try again.")}</p>
           ) : null}
           {answer.isError ? (
             <p role="alert" className="text-sm text-[var(--color-danger-500)]">{apiErrorMessage(answer.error, "The research answer could not be loaded.")}</p>
           ) : null}
-          {record ? (
+          {inFlightStatusRecord ? (
             <ResearchAnswerStatus
-              record={record}
+              record={inFlightStatusRecord}
               onUseSuggestion={canGenerate ? (suggestion) => {
                 setQuestion(suggestion);
                 document.getElementById("research-question")?.focus();
@@ -404,7 +508,7 @@ export function ResearchAnswerPanel({
       </Card>
       {/* The answer is a document, not card content: it sits below the card in
           the same reading column as its permanent page, so no card nests in a card. */}
-      {record?.status === "answered" ? (
+      {!create.isPending && record?.status === "answered" ? (
         <ReadingColumn className="flex flex-col gap-8" data-testid="research-answer-column">
           <ResearchAnswerView record={record} />
           <ResearchAnswerActions record={record} />

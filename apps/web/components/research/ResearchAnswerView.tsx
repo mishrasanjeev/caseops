@@ -1,19 +1,30 @@
 "use client";
 
-import { ArrowUp, ExternalLink, FileText } from "lucide-react";
+import {
+  QueryClient,
+  QueryClientContext,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import { ArrowUp, ExternalLink, FileText, ScanSearch } from "lucide-react";
 import Link from "next/link";
-import { useRef } from "react";
+import { useContext, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { SourceAction } from "@/components/app/SourceAction";
 import { CitationTreatmentBadge } from "@/components/research/CitationTreatmentBadge";
+import { LegalHandoffBar } from "@/components/research/LegalHandoffBar";
+import {
+  SourceVerificationDrawer,
+  type SourceVerificationTarget,
+} from "@/components/research/SourceVerificationDrawer";
 import { Button } from "@/components/ui/Button";
 import { formatLegalDate } from "@/lib/dates";
-import type {
-  ResearchAnswerRecord,
-  ResearchAuthorityEntry,
-  ResearchCitedText,
-  ResearchSource,
+import {
+  saveResearchAnswerToMatter,
+  type ResearchAnswerRecord,
+  type ResearchAuthorityEntry,
+  type ResearchCitedText,
+  type ResearchSource,
 } from "@/lib/api/research-answers";
 import { internalAppHref } from "@/lib/safe-href";
 
@@ -28,6 +39,45 @@ export function sourceAnchorId(answerId: string, number: number): string {
 
 function dateLabel(value: string | null | undefined): string | null {
   return value ? formatLegalDate(value.slice(0, 10)) : null;
+}
+
+function resolveSourceVerificationTarget(
+  source: ResearchSource,
+  entry: ResearchAuthorityEntry,
+): SourceVerificationTarget | null {
+  const quote = entry.passage ?? entry.proposition ?? null;
+  if (source.kind === "statute_section") {
+    const safeHref = internalAppHref(source.in_app_href);
+    const match = safeHref?.match(/^\/app\/statutes\/([^/]+)\/sections\/([^/?#]+)/);
+    if (match) {
+      return {
+        kind: "statute_section",
+        statuteId: decodeURIComponent(match[1]),
+        sectionNumber: decodeURIComponent(match[2]),
+        quote,
+      };
+    }
+    return null;
+  }
+
+  const explicitAuthorityId =
+    (source as { authority_id?: string | null }).authority_id ||
+    (source.source_action?.target_type === "authority_document"
+      ? source.source_action.target_id
+      : null) ||
+    (() => {
+      const safeHref = internalAppHref(source.in_app_href);
+      const match = safeHref?.match(/^\/app\/research\/authorities\/([^/?#]+)/);
+      return match ? decodeURIComponent(match[1]) : null;
+    })() ||
+    (source.kind === "judgment" ? source.id : null);
+
+  if (!explicitAuthorityId) return null;
+  return {
+    kind: "authority",
+    authorityId: explicitAuthorityId,
+    quote,
+  };
 }
 
 /** Answer text with every [n] marker rendered as a link to source n. */
@@ -75,7 +125,7 @@ function CitedText({
       {parts}
       {text.unsupported ? (
         <span
-          className="ml-1.5 inline-flex items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 text-[0.68rem] font-medium text-[var(--color-mute)]"
+          className="ml-1.5 inline-flex items-center rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 font-sans text-[0.68rem] font-medium text-[var(--color-mute)]"
           title="Citation pending: verify this statement against the listed sources before relying on it."
           data-testid="research-citation-pending"
         >
@@ -91,11 +141,13 @@ function AuthorityCard({
   source,
   entry,
   onBack,
+  onVerifyInline,
 }: {
   answerId: string;
   source: ResearchSource;
   entry: ResearchAuthorityEntry;
   onBack: () => void;
+  onVerifyInline: (target: SourceVerificationTarget) => void;
 }) {
   const facts = [
     source.citation,
@@ -103,6 +155,7 @@ function AuthorityCard({
     source.bench,
     dateLabel(source.decision_date),
   ].filter(Boolean);
+  const verificationTarget = resolveSourceVerificationTarget(source, entry);
   return (
     <li
       id={sourceAnchorId(answerId, source.number)}
@@ -207,10 +260,24 @@ function AuthorityCard({
           <span className="text-[0.7rem] font-semibold uppercase tracking-wide text-[var(--color-mute-2)]">
             Verified passage
           </span>
-          <span>{entry.passage}</span>
+          <span className="font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+            {entry.passage}
+          </span>
         </blockquote>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
+        {verificationTarget ? (
+          <Button
+            size="sm"
+            variant="outline"
+            type="button"
+            data-testid={`research-verify-inline-${source.number}`}
+            onClick={() => onVerifyInline(verificationTarget)}
+          >
+            <ScanSearch className="h-3.5 w-3.5" aria-hidden />
+            Verify inline
+          </Button>
+        ) : null}
         {source.source_action?.state === "available" ? (
           <>
             <SourceAction action={source.source_action} compact originSurface="research" />
@@ -269,6 +336,8 @@ export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord })
   const answer = record.answer;
   const lastMarker = useRef<HTMLElement | null>(null);
   const top = useRef<HTMLDivElement | null>(null);
+  const [verificationTarget, setVerificationTarget] =
+    useState<SourceVerificationTarget | null>(null);
   if (!answer) return null;
   const sources = new Map(record.sources.map((source) => [source.number, source]));
   const onCite = (number: number, origin: HTMLElement) => {
@@ -289,135 +358,186 @@ export function ResearchAnswerView({ record }: { record: ResearchAnswerRecord })
   );
   const retrievedFrom = dateLabel(answer.sources_retrieved_from);
   const retrievedTo = dateLabel(answer.sources_retrieved_to);
+  const fixedMatterId =
+    (record as { context_matter_id?: string | null }).context_matter_id ??
+    record.context_matter?.id ??
+    record.saved_matter?.id ??
+    null;
+
   return (
-    <article
-      className="grid grid-cols-1 gap-8"
-      data-testid="research-answer"
-      aria-label="Research answer"
-    >
-      <div className="flex min-w-0 flex-col gap-8" data-testid="research-answer-main">
-        <div ref={top} tabIndex={-1} className="text-xs text-[var(--color-mute-2)] outline-none" data-testid="research-law-checked">
-          Law checked as of {formatLegalDate(answer.law_checked_as_of)}
-          {retrievedFrom ? ` · Sources as indexed ${retrievedFrom === retrievedTo ? retrievedFrom : `${retrievedFrom} to ${retrievedTo}`}` : ""}
-          {" · Question: "}
-          <span className="text-[var(--color-ink-2)]">{record.query}</span>
-        </div>
-        {(answer.question_focus ?? []).length ? (
-          <p className="text-sm text-[var(--color-ink-2)]" data-testid="research-question-focus">
-            <span className="font-medium text-[var(--color-ink)]">Researched as: </span>
-            {(answer.question_focus ?? []).join("; ")}
-          </p>
-        ) : null}
+    <>
+      <article
+        className="grid grid-cols-1 gap-8"
+        data-testid="research-answer"
+        aria-label="Research answer"
+      >
+        <div className="flex min-w-0 flex-col gap-8" data-testid="research-answer-main">
+          <div ref={top} tabIndex={-1} className="text-xs text-[var(--color-mute-2)] outline-none" data-testid="research-law-checked">
+            Law checked as of {formatLegalDate(answer.law_checked_as_of)}
+            {retrievedFrom ? ` · Sources as indexed ${retrievedFrom === retrievedTo ? retrievedFrom : `${retrievedFrom} to ${retrievedTo}`}` : ""}
+            {" · Question: "}
+            <span className="text-[var(--color-ink-2)]">{record.query}</span>
+          </div>
+          {(answer.question_focus ?? []).length ? (
+            <p className="text-sm text-[var(--color-ink-2)]" data-testid="research-question-focus">
+              <span className="font-medium text-[var(--color-ink)]">Researched as: </span>
+              {(answer.question_focus ?? []).join("; ")}
+            </p>
+          ) : null}
 
-        <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-short`} data-testid="research-short-answer">
-          <PartHeading id={`${record.id}-short`}>Short answer</PartHeading>
-          <p className="leading-relaxed text-[var(--color-ink)]">{cite(answer.short_answer)}</p>
-          {answer.key_points.length ? (
-            <ul className="list-disc space-y-1 pl-5 leading-relaxed">
-              {answer.key_points.map((point, index) => <li key={index}>{cite(point)}</li>)}
-            </ul>
-          ) : null}
-          {answer.facts_insufficient || answer.missing_facts.length ? (
-            <div className="flex flex-col gap-1 rounded-md border border-[var(--color-warn-600)]/30 bg-[var(--color-warn-50)] p-3 text-sm" data-testid="research-missing-facts">
-              <p className="font-semibold text-[var(--color-warn-700)]">
-                Facts needed before this can be applied to a specific case or deadline
-              </p>
-              <ul className="list-disc space-y-0.5 pl-5">
-                {answer.missing_facts.map((fact, index) => <li key={index}>{fact}</li>)}
+          <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-short`} data-testid="research-short-answer">
+            <PartHeading id={`${record.id}-short`}>Short answer</PartHeading>
+            <p className="font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+              {cite(answer.short_answer)}
+            </p>
+            {answer.key_points.length ? (
+              <ul className="flex list-disc flex-col gap-1.5 pl-5 font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+                {answer.key_points.map((point, index) => <li key={index}>{cite(point)}</li>)}
               </ul>
-            </div>
-          ) : null}
-          {(answer.coverage_gaps ?? []).length ? (
-            <div className="flex flex-col gap-1 text-sm" data-testid="research-coverage-gaps">
-              <p className="font-medium text-[var(--color-mute-2)]">
-                This answer does not cover
-              </p>
-              <ul className="list-disc space-y-0.5 pl-5">
-                {(answer.coverage_gaps ?? []).map((gap, index) => <li key={index}>{gap}</li>)}
-              </ul>
-            </div>
-          ) : null}
-          {answer.assumptions.length ? (
-            <div className="flex flex-col gap-1 text-sm" data-testid="research-assumptions">
-              <p className="font-medium text-[var(--color-mute-2)]">Assumptions (not stated in the question)</p>
-              <ul className="list-disc space-y-0.5 pl-5">
-                {answer.assumptions.map((item, index) => <li key={index}>{item}</li>)}
-              </ul>
-            </div>
-          ) : null}
-          {answer.matter_facts.length ? (
-            <div className="flex flex-col gap-1 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid="research-matter-facts">
-              <p className="font-medium">Matter facts used (from the matter record, not legal authority)</p>
-              <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[9rem_1fr]">
-                {answer.matter_facts.map((fact) => (
-                  <div key={fact.label} className="contents">
-                    <dt className="text-[var(--color-mute-2)]">{fact.label}</dt>
-                    <dd>{fact.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          ) : null}
-        </section>
-
-        <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-detail`} data-testid="research-detailed">
-          <PartHeading id={`${record.id}-detail`}>Detailed research</PartHeading>
-          {answer.sections.map((section, index) => (
-            <div key={section.key} className="flex flex-col gap-2" data-testid={`research-section-${section.key}`}>
-              <h4 className="text-base font-semibold text-[var(--color-ink)]">
-                {index + 1}. {section.title}
-              </h4>
-              {section.paragraphs.map((paragraph, i) => (
-                <p key={i} className="leading-relaxed">{cite(paragraph)}</p>
-              ))}
-              {section.timeline.length ? (
-                <div className="divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)] text-sm" role="table" aria-label={`${section.title} timeline`} data-testid="research-timeline">
-                  <div role="row" className="hidden bg-[var(--color-bg-2)] px-3 py-1.5 font-medium sm:grid sm:grid-cols-[1fr_1fr_2fr] sm:gap-3">
-                    <span role="columnheader">Period</span>
-                    <span role="columnheader">Starts</span>
-                    <span role="columnheader">Detail</span>
-                  </div>
-                  {section.timeline.map((row, i) => (
-                    <div key={i} role="row" className="grid gap-1 px-3 py-2 sm:grid-cols-[1fr_1fr_2fr] sm:gap-3">
-                      <span role="cell" className="font-medium">{row.period}</span>
-                      <span role="cell">{row.starts}</span>
-                      <span role="cell">{cite(row.detail)}</span>
+            ) : null}
+            {answer.facts_insufficient || answer.missing_facts.length ? (
+              <div className="flex flex-col gap-1 rounded-md border border-[var(--color-warn-600)]/30 bg-[var(--color-warn-50)] p-3 text-sm" data-testid="research-missing-facts">
+                <p className="font-semibold text-[var(--color-warn-700)]">
+                  Facts needed before this can be applied to a specific case or deadline
+                </p>
+                <ul className="flex list-disc flex-col gap-0.5 pl-5">
+                  {answer.missing_facts.map((fact, index) => <li key={index}>{fact}</li>)}
+                </ul>
+              </div>
+            ) : null}
+            {(answer.coverage_gaps ?? []).length ? (
+              <div className="flex flex-col gap-1 text-sm" data-testid="research-coverage-gaps">
+                <p className="font-medium text-[var(--color-mute-2)]">
+                  This answer does not cover
+                </p>
+                <ul className="flex list-disc flex-col gap-0.5 pl-5">
+                  {(answer.coverage_gaps ?? []).map((gap, index) => <li key={index}>{gap}</li>)}
+                </ul>
+              </div>
+            ) : null}
+            {answer.assumptions.length ? (
+              <div className="flex flex-col gap-1 text-sm" data-testid="research-assumptions">
+                <p className="font-medium text-[var(--color-mute-2)]">Assumptions (not stated in the question)</p>
+                <ul className="flex list-disc flex-col gap-0.5 pl-5">
+                  {answer.assumptions.map((item, index) => <li key={index}>{item}</li>)}
+                </ul>
+              </div>
+            ) : null}
+            {answer.matter_facts.length ? (
+              <div className="flex flex-col gap-1 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid="research-matter-facts">
+                <p className="font-medium">Matter facts used (from the matter record, not legal authority)</p>
+                <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[9rem_1fr]">
+                  {answer.matter_facts.map((fact) => (
+                    <div key={fact.label} className="contents">
+                      <dt className="text-[var(--color-mute-2)]">{fact.label}</dt>
+                      <dd>{fact.value}</dd>
                     </div>
                   ))}
-                </div>
-              ) : null}
-              {section.steps.length ? (
-                <ol className="list-decimal space-y-1 pl-5 leading-relaxed">
-                  {section.steps.map((step, i) => <li key={i}>{cite(step)}</li>)}
-                </ol>
-              ) : null}
-            </div>
-          ))}
-          {answer.verification.notes.length ? (
-            <div className="flex flex-col gap-1 text-xs text-[var(--color-mute-2)]" data-testid="research-verification-notes">
-              <p className="font-semibold">Verification</p>
-              <ul className="list-disc space-y-0.5 pl-4">
-                {answer.verification.notes.map((note, index) => <li key={index}>{note}</li>)}
-              </ul>
-            </div>
-          ) : null}
-        </section>
-      </div>
+                </dl>
+              </div>
+            ) : null}
+          </section>
 
-      <section className="flex min-w-0 flex-col gap-4" aria-labelledby={`${record.id}-sources`} data-testid="research-authorities">
-        <PartHeading id={`${record.id}-sources`}>Relevant judicial authorities &amp; sources</PartHeading>
-        <ol className="flex flex-col gap-4">
-          {answer.authorities.map((entry) => {
-            const source = sources.get(entry.source);
-            return source ? (
-              <AuthorityCard key={entry.source} answerId={record.id} source={source} entry={entry} onBack={onBack} />
-            ) : null;
-          })}
-        </ol>
-        <p className="text-xs text-[var(--color-mute-2)]" data-testid="research-disclaimer">{answer.disclaimer}</p>
-      </section>
-    </article>
+          <section className="flex flex-col gap-4" aria-labelledby={`${record.id}-detail`} data-testid="research-detailed">
+            <PartHeading id={`${record.id}-detail`}>Detailed research</PartHeading>
+            {answer.sections.map((section, index) => (
+              <div key={section.key} className="flex flex-col gap-2" data-testid={`research-section-${section.key}`}>
+                <h4 className="text-base font-semibold text-[var(--color-ink)]">
+                  {index + 1}. {section.title}
+                </h4>
+                {section.paragraphs.map((paragraph, i) => (
+                  <p key={i} className="font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+                    {cite(paragraph)}
+                  </p>
+                ))}
+                {section.timeline.length ? (
+                  <div className="divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)] text-sm" role="table" aria-label={`${section.title} timeline`} data-testid="research-timeline">
+                    <div role="row" className="hidden bg-[var(--color-bg-2)] px-3 py-1.5 font-medium sm:grid sm:grid-cols-[1fr_1fr_2fr] sm:gap-3">
+                      <span role="columnheader">Period</span>
+                      <span role="columnheader">Starts</span>
+                      <span role="columnheader">Detail</span>
+                    </div>
+                    {section.timeline.map((row, i) => (
+                      <div key={i} role="row" className="grid gap-1 px-3 py-2 sm:grid-cols-[1fr_1fr_2fr] sm:gap-3">
+                        <span role="cell" className="font-medium">{row.period}</span>
+                        <span role="cell">{row.starts}</span>
+                        <span role="cell">{cite(row.detail)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {section.steps.length ? (
+                  <ol className="flex list-decimal flex-col gap-1.5 pl-5 font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]">
+                    {section.steps.map((step, i) => <li key={i}>{cite(step)}</li>)}
+                  </ol>
+                ) : null}
+              </div>
+            ))}
+            {answer.verification.notes.length ? (
+              <div className="flex flex-col gap-1 text-xs text-[var(--color-mute-2)]" data-testid="research-verification-notes">
+                <p className="font-semibold">Verification</p>
+                <ul className="flex list-disc flex-col gap-0.5 pl-4">
+                  {answer.verification.notes.map((note, index) => <li key={index}>{note}</li>)}
+                </ul>
+              </div>
+            ) : null}
+          </section>
+        </div>
+
+        <section className="flex min-w-0 flex-col gap-4" aria-labelledby={`${record.id}-sources`} data-testid="research-authorities">
+          <PartHeading id={`${record.id}-sources`}>Relevant judicial authorities &amp; sources</PartHeading>
+          <ol className="flex flex-col gap-4">
+            {answer.authorities.map((entry) => {
+              const source = sources.get(entry.source);
+              return source ? (
+                <AuthorityCard
+                  key={entry.source}
+                  answerId={record.id}
+                  source={source}
+                  entry={entry}
+                  onBack={onBack}
+                  onVerifyInline={(target) => setVerificationTarget(target)}
+                />
+              ) : null;
+            })}
+          </ol>
+          <p className="text-xs text-[var(--color-mute-2)]" data-testid="research-disclaimer">{answer.disclaimer}</p>
+        </section>
+      </article>
+      <OptionalQueryClientBoundary>
+        {record.status === "answered" ? (
+          <LegalHandoffBar
+            title={record.query}
+            summaryBody={answer.short_answer.text}
+            fixedMatterId={fixedMatterId}
+            onSaveToMatterOverride={
+              record.id
+                ? async (mId) => {
+                    await saveResearchAnswerToMatter(record.id, mId);
+                  }
+                : undefined
+            }
+          />
+        ) : null}
+        <SourceVerificationDrawer
+          target={verificationTarget}
+          onClose={() => setVerificationTarget(null)}
+        />
+      </OptionalQueryClientBoundary>
+    </>
   );
+}
+
+function OptionalQueryClientBoundary({ children }: { children: ReactNode }) {
+  const existing = useContext(QueryClientContext);
+  const [fallback] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      }),
+  );
+  if (existing) return <>{children}</>;
+  return <QueryClientProvider client={fallback}>{children}</QueryClientProvider>;
 }
 
 /** Plain text in the on-screen order, for Copy. */

@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   FileText,
 } from "lucide-react";
 import Link from "next/link";
@@ -32,6 +33,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SourceAction } from "@/components/app/SourceAction";
+import { LegalHandoffBar } from "@/components/research/LegalHandoffBar";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
   decideStatuteSourceVersion,
@@ -39,10 +41,12 @@ import {
   listStatuteSourceVersions,
   proposeStatuteSourceVersion,
 } from "@/lib/api/endpoints";
+import { listStatuteSections } from "@/lib/api/endpoints-research";
 import { useCapability } from "@/lib/capabilities";
 import { ExternalSourceLink } from "@/components/ui/ExternalSourceLink";
 import { codeLabel } from "@/lib/display-labels";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
+import { internalAppHref } from "@/lib/safe-href";
 
 function SourceBadge({ source }: { source: string | null | undefined }) {
   if (!source) return null;
@@ -235,6 +239,13 @@ export default function StatuteSectionDetailPage() {
     staleTime: 30 * 60_000,
   });
 
+  const sectionsNavQuery = useQuery({
+    queryKey: ["statutes", statuteId, "sections-nav"],
+    queryFn: ({ signal }) => listStatuteSections(statuteId, { signal }),
+    enabled: Boolean(query.data && statuteId),
+    staleTime: 30 * 60_000,
+  });
+
   if (query.isPending) {
     return (
       <div className="flex flex-col gap-3">
@@ -259,15 +270,86 @@ export default function StatuteSectionDetailPage() {
     section.verification_status === "verified_official" ||
     section.verification_status === "verified_licensed";
 
+  const navPool = (() => {
+    const primary = sectionsNavQuery.data?.sections ?? [];
+    if (
+      primary.some(
+        (s) =>
+          s.section_number === section.section_number || s.id === section.id,
+      )
+    ) {
+      return primary;
+    }
+    const catalog = sectionsNavQuery.data?.catalog_sections ?? [];
+    return catalog.length > 0 ? catalog : primary;
+  })();
+  const currentNavIndex = navPool.findIndex(
+    (s) => s.section_number === section.section_number || s.id === section.id,
+  );
+  const prevSection = currentNavIndex > 0 ? navPool[currentNavIndex - 1] : null;
+  const nextSection =
+    currentNavIndex >= 0 && currentNavIndex < navPool.length - 1
+      ? navPool[currentNavIndex + 1]
+      : null;
+  const prevSectionHref = prevSection
+    ? internalAppHref(
+        `/app/statutes/${encodeURIComponent(statute.id)}/sections/${encodeURIComponent(prevSection.section_number)}`,
+      )
+    : null;
+  const nextSectionHref = nextSection
+    ? internalAppHref(
+        `/app/statutes/${encodeURIComponent(statute.id)}/sections/${encodeURIComponent(nextSection.section_number)}`,
+      )
+    : null;
+
+  const actDisplayName =
+    (statute as { act_name?: string }).act_name ||
+    statute.long_name ||
+    statute.short_name;
+  const handoffTitle = /^section\b/i.test(section.section_number)
+    ? `${actDisplayName} — ${section.section_number}`
+    : `${actDisplayName} — Section ${section.section_number}`;
+
   return (
     <div className="flex flex-col gap-6">
-      <Link
-        href={`/app/statutes/${statute.id}`}
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back to{" "}
-        {statute.short_name}
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href={`/app/statutes/${statute.id}`}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back to{" "}
+          {statute.short_name}
+        </Link>
+
+        {prevSectionHref || nextSectionHref ? (
+          <nav
+            aria-label="Adjacent sections"
+            data-testid="statute-section-nav"
+            className="flex flex-wrap items-center gap-2 text-xs"
+          >
+            {prevSection && prevSectionHref ? (
+              <Link
+                href={prevSectionHref}
+                data-testid="statute-section-prev"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2.5 py-1.5 font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+                <span>Previous: {prevSection.section_number}</span>
+              </Link>
+            ) : null}
+            {nextSection && nextSectionHref ? (
+              <Link
+                href={nextSectionHref}
+                data-testid="statute-section-next"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2.5 py-1.5 font-medium text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+              >
+                <span>Next: {nextSection.section_number}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
+      </div>
 
       <PageHeader
         eyebrow={`${statute.short_name} · ${statute.long_name}`}
@@ -275,6 +357,15 @@ export default function StatuteSectionDetailPage() {
         description={section.section_label ?? "Section of the Act"}
         actions={
           <SourceAction action={section.source_action} originSurface="statute" />
+        }
+      />
+
+      <LegalHandoffBar
+        title={handoffTitle}
+        summaryBody={
+          (authoritative ? section.section_text : null) ??
+          section.section_label ??
+          ""
         }
       />
 
@@ -342,15 +433,13 @@ export default function StatuteSectionDetailPage() {
                 ))}
                 <details>
                   <summary className="cursor-pointer text-sm font-medium">Published text transcription</summary>
-                  <pre className="mt-3 whitespace-pre-wrap break-words text-sm" data-testid="statute-section-text">{section.section_text}</pre>
+                  <div className="mt-3 max-w-[72ch] whitespace-pre-line font-serif text-[1.03rem] leading-[1.82] text-[var(--color-ink)]" data-testid="statute-section-text">{section.section_text}</div>
                 </details>
               </div>
-            ) : <pre
-              className="whitespace-pre-wrap break-words text-sm text-[var(--color-ink)]"
+            ) : <div
               data-testid="statute-section-text"
-            >
-              {section.section_text}
-            </pre>
+              className="max-w-[72ch] whitespace-pre-line font-serif text-[1.03rem] leading-[1.82] text-[var(--color-ink)]"
+            >{section.section_text}</div>
           ) : (
             <EmptyState
               icon={FileText}

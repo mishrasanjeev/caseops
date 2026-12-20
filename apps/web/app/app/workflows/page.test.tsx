@@ -202,6 +202,7 @@ const sampleTranscript = {
 
 describe("AgenticWorkflowsAndAudioPage", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/app/workflows");
     vi.clearAllMocks();
     mocks.useCapability.mockReturnValue(true);
     mocks.listMatters.mockResolvedValue({
@@ -362,7 +363,7 @@ describe("AgenticWorkflowsAndAudioPage", () => {
     expect(await screen.findByTestId("audio-search-hits")).toBeInTheDocument();
   });
 
-  it("saves synthesized workflow deliverable to Matter drafts, links to Drafting Studio, and exports DOCX", async () => {
+  it("saves synthesized workflow deliverable to Matter drafts, links to Drafting Studio, exports DOCX, and renders LegalHandoffBar", async () => {
     mocks.fetchRuns.mockResolvedValue({
       runs: [
         {
@@ -380,6 +381,11 @@ describe("AgenticWorkflowsAndAudioPage", () => {
 
     expect(await screen.findByTestId("formatted-workflow-deliverable")).toHaveTextContent(
       "Preliminary Maintainability Note",
+    );
+    expect(screen.getByTestId("legal-handoff-bar")).toBeInTheDocument();
+    expect(screen.getByTestId("legal-handoff-bar-ask-workspace")).toHaveAttribute(
+      "href",
+      expect.stringContaining("matterId=mat-101"),
     );
 
     await user.click(screen.getByTestId("save-workflow-to-draft-btn"));
@@ -410,5 +416,28 @@ describe("AgenticWorkflowsAndAudioPage", () => {
       expect(mocks.saveBlob).toHaveBeenCalledTimes(1);
     });
     expect(mocks.createDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("syncs ?tab=&run= URL query params when selecting tabs and runs", async () => {
+    const secondRun = {
+      ...awaitingRun,
+      id: "run-2",
+      workflow_name: "M&A SPA Indemnity Sweep",
+      status: "completed",
+      current_step_id: null,
+      final_output_markdown: "## M&A Sweep Summary",
+    };
+    mocks.fetchRuns.mockResolvedValue({ runs: [awaitingRun, secondRun] });
+    window.history.replaceState(null, "", "/app/workflows?tab=agents&run=run-2");
+
+    const user = userEvent.setup();
+    render(withClient(<AgenticWorkflowsAndAudioPage />));
+
+    expect(await screen.findByTestId("formatted-workflow-deliverable")).toHaveTextContent(
+      "M&A Sweep Summary",
+    );
+
+    await user.click(screen.getByTestId("tab-builder"));
+    expect(window.location.search).toContain("tab=builder");
   });
 });

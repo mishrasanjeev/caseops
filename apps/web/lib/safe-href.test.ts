@@ -108,6 +108,12 @@ describe("authorityViewerHref", () => {
     ).toBe(
       "/app/research?q=bail&mode=keyword&forum=high_court&court=Madras&type=judgment&act=Section+138&lang=mr&short=1&page=1",
     );
+    expect(viewerBackHref("/app/research?mode=answer&answer=ans-42")).toBe(
+      "/app/research?mode=answer&answer=ans-42",
+    );
+    expect(
+      viewerBackHref("/app/research/brief-analysis?run=run-7&tab=counter"),
+    ).toBe("/app/research/brief-analysis?run=run-7&tab=counter");
     expect(viewerBackHref("/app/admin/users")).toBeNull();
     expect(viewerBackHref("/app/courts/x?next=https://evil")).toBeNull();
     expect(viewerBackHref("/app/research?next=https://evil")).toBeNull();

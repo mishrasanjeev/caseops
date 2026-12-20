@@ -93,9 +93,15 @@ export default function ResearchPage() {
       : `/app/matters/${encodeURIComponent(contextMatterId)}`
     : null;
   // Authority search stays the default so existing links and controls keep
-  // their place; ?tab=answer or a matter launch opens the research answer.
+  // their place; ?tab=answer, ?mode=answer, ?answer=<id>, or a matter launch opens the research answer.
   const [tool, setTool] = useState<"answer" | "search">(
-    searchParams?.get("tab") === "answer" || contextMatterId ? "answer" : "search",
+    initialUrl.isAnswerUrl ||
+      (Boolean(contextMatterId) && !initialUrl.hasExplicitSearchMode)
+      ? "answer"
+      : "search",
+  );
+  const [activeAnswerId, setActiveAnswerId] = useState<string | null>(
+    initialUrl.answerId,
   );
   const previousUrlSignature = useRef(initialUrl.signature);
   const lastCommittedSignature = useRef(initialUrl.signature);
@@ -151,6 +157,30 @@ export default function ResearchPage() {
     }
   };
 
+  const syncAnswerUrl = (nextAnswerId: string | null) => {
+    setActiveAnswerId(nextAnswerId);
+    if (typeof window !== "undefined") {
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.set("mode", "answer");
+      if (nextAnswerId) {
+        nextParams.set("answer", nextAnswerId);
+      } else {
+        nextParams.delete("answer");
+      }
+      if (contextMatterId) nextParams.set("matter", contextMatterId);
+      if (fromParam) nextParams.set("from", fromParam);
+      lastCommittedSignature.current =
+        parseResearchUrlState(nextParams).signature;
+      const qs = nextParams.toString();
+      const basePath = window.location.pathname || "/app/research";
+      window.history.replaceState(
+        null,
+        "",
+        qs ? `${basePath}?${qs}` : basePath,
+      );
+    }
+  };
+
   // Both retained assistant links and topbar links target the free corpus.
   // Filter edits remain staged until submit unless the URL criteria change.
   useEffect(() => {
@@ -163,8 +193,14 @@ export default function ResearchPage() {
       return;
     }
     lastCommittedSignature.current = nextUrl.signature;
-    if (nextUrl.criteria && searchParams?.get("tab") !== "answer") {
-      setTool("search");
+    if (nextUrl.isAnswerUrl) {
+      setTool("answer");
+      setActiveAnswerId(nextUrl.answerId);
+    } else {
+      setActiveAnswerId(null);
+      if (nextUrl.criteria) {
+        setTool("search");
+      }
     }
     setResearchSource("caseops_corpus");
     setQuery(nextUrl.query);
@@ -469,11 +505,21 @@ export default function ResearchPage() {
                 const next = new URLSearchParams(window.location.search);
                 if (value === "answer") {
                   next.set("tab", "answer");
+                  next.set("mode", "answer");
+                  if (activeAnswerId) {
+                    next.set("answer", activeAnswerId);
+                  }
                 } else {
                   next.delete("tab");
+                  next.delete("answer");
+                  if (next.get("mode") === "answer") {
+                    next.delete("mode");
+                  }
                 }
                 if (contextMatterId) next.set("matter", contextMatterId);
                 if (fromParam) next.set("from", fromParam);
+                lastCommittedSignature.current =
+                  parseResearchUrlState(next).signature;
                 const qs = next.toString();
                 window.history.replaceState(
                   null,
@@ -499,6 +545,8 @@ export default function ResearchPage() {
           initialQuestion={initialQuery}
           contextMatterId={contextMatterId}
           backToMatterHref={backToMatterHref}
+          initialAnswerId={activeAnswerId}
+          onAnswerIdChange={syncAnswerUrl}
         />
       ) : (
         <>
@@ -1348,21 +1396,26 @@ function researchErrorCopy(error: unknown): {
   };
 }
 
+const AUTHORITY_SEARCH_MODES: AuthoritySearchMode[] = [
+  "keyword",
+  "contextual",
+  "exact_citation",
+  "party",
+  "court",
+  "judge",
+  "act_section",
+];
+
+function isValidAuthoritySearchMode(
+  value: string | null | undefined,
+): value is AuthoritySearchMode {
+  return AUTHORITY_SEARCH_MODES.includes(value as AuthoritySearchMode);
+}
+
 function parseAuthoritySearchMode(
   value: string | null | undefined,
 ): AuthoritySearchMode {
-  const modes: AuthoritySearchMode[] = [
-    "keyword",
-    "contextual",
-    "exact_citation",
-    "party",
-    "court",
-    "judge",
-    "act_section",
-  ];
-  return modes.includes(value as AuthoritySearchMode)
-    ? (value as AuthoritySearchMode)
-    : "keyword";
+  return isValidAuthoritySearchMode(value) ? value : "keyword";
 }
 
 function parseForumFilter(value: string | null | undefined): ForumFilter {
@@ -1417,6 +1470,9 @@ type ParsedResearchUrlState = {
   language: string;
   includeShort: boolean;
   page: number;
+  answerId: string | null;
+  isAnswerUrl: boolean;
+  hasExplicitSearchMode: boolean;
   criteria: SearchCriteria | null;
   signature: string;
 };
@@ -1425,7 +1481,13 @@ function parseResearchUrlState(
   params: Pick<URLSearchParams, "get"> | null | undefined,
 ): ParsedResearchUrlState {
   const query = (params?.get("q") ?? params?.get("query") ?? "").trim();
-  const mode = parseAuthoritySearchMode(params?.get("mode"));
+  const rawMode = (params?.get("mode") ?? "").trim();
+  const rawTab = (params?.get("tab") ?? "").trim();
+  const answerId = (params?.get("answer") ?? "").trim() || null;
+  const isAnswerUrl =
+    rawTab === "answer" || rawMode === "answer" || Boolean(answerId);
+  const hasExplicitSearchMode = isValidAuthoritySearchMode(rawMode);
+  const mode = parseAuthoritySearchMode(rawMode);
   const forumLevel = parseForumFilter(params?.get("forum"));
   const courtName = (params?.get("court") ?? "").trim();
   const documentType = parseDocTypeFilter(params?.get("type"));
@@ -1435,7 +1497,8 @@ function parseResearchUrlState(
   const includeShort = rawShort === "1" || rawShort === "true";
   const page = parsePageParam(params?.get("page"));
   const hasCommitted =
-    query.length >= 2 || (mode === "court" && courtName.length >= 2);
+    !isAnswerUrl &&
+    (query.length >= 2 || (mode === "court" && courtName.length >= 2));
   const criteria: SearchCriteria | null = hasCommitted
     ? {
         query,
@@ -1458,6 +1521,8 @@ function parseResearchUrlState(
     language,
     includeShort,
     page,
+    isAnswerUrl,
+    answerId,
   });
   return {
     query,
@@ -1469,6 +1534,9 @@ function parseResearchUrlState(
     language,
     includeShort,
     page,
+    answerId,
+    isAnswerUrl,
+    hasExplicitSearchMode,
     criteria,
     signature,
   };
