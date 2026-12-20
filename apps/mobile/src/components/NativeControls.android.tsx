@@ -21,13 +21,14 @@ export function NativeButton({
   onPress,
   disabled,
   secondary,
+  fullWidth = true,
   testID,
 }: ButtonProps) {
   const Control = secondary ? OutlinedButton : Button;
   return (
     <Host
-      matchContents={{ vertical: true }}
-      style={{ width: "100%", minHeight: 48 }}
+      matchContents={fullWidth ? { vertical: true } : { horizontal: true, vertical: true }}
+      style={fullWidth ? { width: "100%", minHeight: 48 } : { minWidth: 48, minHeight: 48 }}
       colorScheme="light"
       seedColor={colors.brand}
     >
@@ -35,7 +36,7 @@ export function NativeButton({
         onClick={onPress}
         enabled={!disabled}
         modifiers={[
-          fillMaxWidth(),
+          ...(fullWidth ? [fillMaxWidth()] : []),
           defaultMinSize({ minHeight: 48, minWidth: 48 }),
           ...(testID ? [nativeTestID(testID)] : []),
         ]}

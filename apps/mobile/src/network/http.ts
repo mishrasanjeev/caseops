@@ -82,6 +82,45 @@ export function checkedBytesRequest(
     );
 }
 
+export type DocxPreviewRequestOptions = {
+  signal?: AbortSignal;
+  maxBytes: number;
+};
+export type DocxPreviewResponse = {
+  value: unknown;
+  cacheControl: string | null;
+};
+export const MAX_DOCX_PREVIEW_BYTES = 1024 * 1024;
+
+export function checkedDocxPreviewRequest(
+  path: string,
+  options: DocxPreviewRequestOptions,
+): void {
+  checkedApiPath(path);
+  const uuid =
+    "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+  if (
+    !new RegExp(
+      `^/api/matters/${uuid}/attachments/${uuid}/preview$`,
+    ).test(path)
+  )
+    throw new Error(
+      "Only an exact private Matter DOCX preview path is allowed.",
+    );
+  if (
+    !options ||
+    typeof options !== "object" ||
+    Array.isArray(options) ||
+    Object.keys(options).some((key) => !["signal", "maxBytes"].includes(key)) ||
+    !Number.isSafeInteger(options.maxBytes) ||
+    options.maxBytes < 1 ||
+    options.maxBytes > MAX_DOCX_PREVIEW_BYTES
+  )
+    throw new Error(
+      "A bounded private DOCX preview request is required (maximum 1 MiB).",
+    );
+}
+
 function abortedRead(): MobileApiError {
   return new MobileApiError(
     "The private response was cancelled or did not finish before the deadline.",
@@ -487,6 +526,250 @@ export class JsonTransport {
         } else if (response) cancelBody(response.body);
         controller.abort();
         output?.fill(0);
+      }
+      for (const chunk of chunks) chunk.fill(0);
+      try {
+        reader?.releaseLock();
+      } catch {
+        /* A pending cancellation owns cleanup. */
+      }
+      clearTimeout(deadline);
+      supplied?.removeEventListener("abort", forwardAbort);
+    }
+  }
+
+  async requestDocxPreview(
+    path: string,
+    options: DocxPreviewRequestOptions,
+    accessToken: string,
+  ): Promise<DocxPreviewResponse> {
+    checkedDocxPreviewRequest(path, options);
+    const client = checkedClientMetadata(this.client);
+    this.admit(path, "GET");
+    if (!accessToken)
+      throw new MobileApiError(
+        "Sign in to continue.",
+        401,
+        "native_session_missing",
+      );
+    const cap = options.maxBytes;
+    const controller = new AbortController();
+    const supplied = options.signal;
+    const forwardAbort = () => controller.abort();
+    supplied?.addEventListener("abort", forwardAbort, { once: true });
+    if (supplied?.aborted) controller.abort();
+    const deadline = setTimeout(() => controller.abort(), this.timeoutMs);
+    const deadlineAt = Date.now() + this.timeoutMs;
+    let response: Response | undefined;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let output: Uint8Array<ArrayBuffer> | undefined;
+    let completed = false;
+    try {
+      if (controller.signal.aborted) throw abortedRead();
+      const headers = new Headers({
+        Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
+        "Cache-Control": "no-store",
+        Pragma: "no-cache",
+        "X-CaseOps-Client": "native",
+        "X-CaseOps-Client-Version": client.version,
+      });
+      if (this.automated)
+        headers.set("X-CaseOps-Automated-Test", "no-paid-providers");
+      const url = `${this.origin}${path}`;
+      response = await abortable(
+        this.fetcher(url, {
+          method: "GET",
+          headers,
+          signal: controller.signal,
+          credentials: "omit",
+          redirect: "error",
+          cache: "no-store",
+        }),
+        controller.signal,
+        (late) => cancelBody(late.body),
+      );
+      if (
+        response.redirected ||
+        (response.status >= 300 && response.status < 400) ||
+        (response.url && response.url !== url)
+      )
+        throw new MobileApiError(
+          "The private source changed location. Reload its record securely.",
+          0,
+          "unsafe_redirect",
+        );
+      if (!response.ok) {
+        if (response.status === 426) this.admission?.incompatible(null);
+        throw new MobileApiError(
+          response.status === 403
+            ? "You no longer have access to this file."
+            : "The private DOCX preview could not be read. Reload its record.",
+          response.status,
+          "private_preview_rejected",
+        );
+      }
+      this.admit(path, "GET", true);
+      if (response.status !== 200)
+        throw new MobileApiError(
+          "The server returned an unsupported private preview response.",
+          response.status,
+          "invalid_preview_response",
+        );
+      const metadata = (name: string, max: number): string | null => {
+        const value = response!.headers.get(name);
+        if (
+          value !== null &&
+          (value.length > max || /[\x00-\x1f\x7f]/.test(value))
+        )
+          throw new MobileApiError(
+            "The private response metadata could not be verified.",
+            response!.status,
+            "invalid_preview_response",
+          );
+        return value;
+      };
+      const contentType = metadata("Content-Type", 512);
+      const cacheControl = metadata("Cache-Control", 1024);
+      if (
+        !contentType ||
+        contentType.split(";", 1)[0].trim().toLowerCase() !== "application/json"
+      )
+        throw new MobileApiError(
+          "The private preview type could not be verified.",
+          response.status,
+          "invalid_preview_response",
+        );
+      const length = metadata("Content-Length", 32);
+      let declaredLength: number | null = null;
+      if (length !== null) {
+        if (
+          !/^(0|[1-9]\d*)$/.test(length) ||
+          !Number.isSafeInteger(Number(length))
+        )
+          throw new MobileApiError(
+            "The private preview length could not be verified.",
+            response.status,
+            "invalid_preview_response",
+          );
+        declaredLength = Number(length);
+        if (declaredLength > cap)
+          throw new MobileApiError(
+            "The DOCX preview exceeds the 1 MiB private-viewing limit.",
+            response.status,
+            "private_bytes_too_large",
+          );
+      }
+      if (!response.body)
+        throw new MobileApiError(
+          "A streaming private preview response is required.",
+          response.status,
+          "invalid_preview_response",
+        );
+      reader = response.body.getReader();
+      let size = 0;
+      let allocated = 0;
+      let tailUsed = 0;
+      while (true) {
+        if (controller.signal.aborted || Date.now() >= deadlineAt)
+          throw abortedRead();
+        const chunk = await abortable(
+          reader.read(),
+          controller.signal,
+          (late) => {
+            if (!late.done && late.value instanceof Uint8Array)
+              late.value.fill(0);
+          },
+        );
+        if (chunk.done) break;
+        if (!(chunk.value instanceof Uint8Array))
+          throw new MobileApiError(
+            "The private stream returned invalid bytes.",
+            response.status,
+            "invalid_preview_response",
+          );
+        const value = chunk.value;
+        try {
+          if (controller.signal.aborted || Date.now() >= deadlineAt)
+            throw abortedRead();
+          if (value.byteLength > cap - size)
+            throw new MobileApiError(
+              "The DOCX preview exceeds the 1 MiB private-viewing limit.",
+              response.status,
+              "private_bytes_too_large",
+            );
+          size += value.byteLength;
+          let offset = 0;
+          while (offset < value.byteLength) {
+            let tail = chunks[chunks.length - 1];
+            if (!tail || tailUsed === tail.length) {
+              tail = new Uint8Array(Math.min(64 * 1024, cap - allocated));
+              allocated += tail.length;
+              chunks.push(tail);
+              tailUsed = 0;
+            }
+            const copyLen = Math.min(
+              tail.length - tailUsed,
+              value.byteLength - offset,
+            );
+            tail.set(value.subarray(offset, offset + copyLen), tailUsed);
+            tailUsed += copyLen;
+            offset += copyLen;
+          }
+        } finally {
+          value.fill(0);
+        }
+      }
+      if (controller.signal.aborted || Date.now() >= deadlineAt)
+        throw abortedRead();
+      if (declaredLength !== null && size !== declaredLength)
+        throw new MobileApiError(
+          "The private preview ended with an unexpected byte count.",
+          response.status,
+          "invalid_preview_response",
+        );
+      output = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        const copyLen = Math.min(chunk.length, size - offset);
+        output.set(chunk.subarray(0, copyLen), offset);
+        offset += copyLen;
+      }
+      let parsed: unknown;
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(output);
+        parsed = JSON.parse(text);
+      } catch {
+        throw new MobileApiError(
+          "The private DOCX preview payload could not be verified.",
+          response.status,
+          "invalid_preview_response",
+        );
+      }
+      if (controller.signal.aborted || Date.now() >= deadlineAt)
+        throw abortedRead();
+      this.admit(path, "GET", true);
+      completed = true;
+      return { value: parsed, cacheControl };
+    } catch (error) {
+      if (error instanceof MobileApiError) throw error;
+      throw new MobileApiError(
+        "The private DOCX preview could not be read. Check the connection and reload its record.",
+        0,
+        controller.signal.aborted ? "request_aborted" : "network_error",
+      );
+    } finally {
+      output?.fill(0);
+      if (!completed) {
+        if (reader) {
+          try {
+            void reader.cancel().catch(() => {});
+          } catch {
+            /* Already closed. */
+          }
+        } else if (response) cancelBody(response.body);
+        controller.abort();
       }
       for (const chunk of chunks) chunk.fill(0);
       try {

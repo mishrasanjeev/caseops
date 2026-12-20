@@ -112,7 +112,11 @@ export function PDFViewer({
   const [zoom, setZoom] = useState(1);
   const [query, setQuery] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
+  const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
+  const [pageTexts, setPageTexts] = useState<Map<number, string> | null>(null);
+  const [noSearchMatches, setNoSearchMatches] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const loadEpochRef = useRef(0);
 
   // BUG-023 / BUG-032 (Ram + Hari 2026-04-27): the URL points at
   // api.caseops.ai but the page loads on caseops.ai → cross-origin
@@ -154,36 +158,93 @@ export function PDFViewer({
   }, [numPages, setPage]);
 
   const onDocumentLoadSuccess = useCallback(
-    ({ numPages: n }: { numPages: number }) => {
+    (doc: {
+      numPages: number;
+      getPage?: (
+        pageNumber: number,
+      ) => Promise<{ getTextContent: () => Promise<{ items: ReadonlyArray<unknown> }> }>;
+    }) => {
+      const { numPages: n } = doc;
       setNumPages(n);
       onNumPages?.(n);
       if (!controlled) setInternalPage(1);
+      setActiveAnnotationId(null);
+
+      const epoch = ++loadEpochRef.current;
+      if (typeof doc.getPage !== "function") {
+        setPageTexts(null);
+        return;
+      }
+      const getPage = doc.getPage.bind(doc);
+      void (async () => {
+        const extracted = new Map<number, string>();
+        for (let p = 1; p <= n; p++) {
+          if (loadEpochRef.current !== epoch) return;
+          try {
+            const pdfPage = await getPage(p);
+            const content = await pdfPage.getTextContent();
+            const joined = content.items
+              .map((item) =>
+                typeof item === "object" &&
+                item !== null &&
+                "str" in item &&
+                typeof (item as { str?: unknown }).str === "string"
+                  ? (item as { str: string }).str
+                  : "",
+              )
+              .join(" ");
+            extracted.set(p, joined);
+          } catch {
+            // Best-effort extraction; pages without readable text layers remain skipped.
+          }
+        }
+        if (loadEpochRef.current === epoch) {
+          setPageTexts(extracted);
+        }
+      })();
     },
     [controlled, onNumPages],
   );
 
   const searchNext = () => {
-    if (!query) return;
-    // Walk forward through pages looking for the next page with the
-    // text. pdfjs text-layer highlight is driven by CSS search —
-    // react-pdf renders the textLayer when we pass a `customTextRenderer`
-    // or rely on the internal search. For v1 we just advance to the
-    // next page whose rendered text contains the query; the pdfjs
-    // textLayer already paints the found spans.
-    let nextPage = page;
+    const trimmed = query.trim();
+    if (!trimmed) return;
     const total = numPages ?? 1;
-    for (let step = 1; step <= total; step++) {
-      const candidate = ((page - 1 + step) % total) + 1;
-      // Without a preloaded text cache we can't check page content
-      // from here; just advance to the next page as a best-effort
-      // "next match". The search box + jump still gives a useful
-      // experience against long documents.
-      nextPage = candidate;
-      break;
+    if (pageTexts && pageTexts.size > 0) {
+      const needle = trimmed.toLocaleLowerCase();
+      let foundPage: number | null = null;
+      for (let step = 1; step <= total; step++) {
+        const candidate = ((page - 1 + step) % total) + 1;
+        const text = pageTexts.get(candidate) ?? "";
+        if (text.toLocaleLowerCase().includes(needle)) {
+          foundPage = candidate;
+          break;
+        }
+      }
+      if (foundPage === null) {
+        setNoSearchMatches(true);
+        return;
+      }
+      setNoSearchMatches(false);
+      setPage(foundPage);
+      setMatchIndex((i) => i + 1);
+      return;
     }
+
+    // Fallback when pdfjs page text extraction is unavailable (e.g. lightweight test doubles).
+    const nextPage = ((page - 1 + 1) % total) + 1;
+    setNoSearchMatches(false);
     setPage(nextPage);
     setMatchIndex((i) => i + 1);
   };
+
+  const activeAnnotation = useMemo(
+    () =>
+      annotations.find(
+        (a) => a.id === activeAnnotationId && a.page === page && Boolean(a.body),
+      ) ?? null,
+    [activeAnnotationId, annotations, page],
+  );
 
   return (
     <div
@@ -264,7 +325,11 @@ export function PDFViewer({
             type="search"
             placeholder="Search…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setMatchIndex(0);
+              setNoSearchMatches(false);
+            }}
             className="h-8 w-40"
             aria-label="Search in document"
           />
@@ -296,6 +361,29 @@ export function PDFViewer({
           </>
         ) : null}
       </div>
+
+      {activeAnnotation ? (
+        <div
+          role="region"
+          aria-label="Selected PDF annotation"
+          data-testid="pdf-active-annotation-popover"
+          className="flex items-start justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink)]"
+        >
+          <div>
+            <span className="font-semibold">{codeLabel(activeAnnotation.kind)}: </span>
+            <span>{activeAnnotation.body}</span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setActiveAnnotationId(null)}
+            aria-label="Dismiss annotation note"
+          >
+            Close
+          </Button>
+        </div>
+      ) : null}
 
       {/* Document canvas */}
       <div className="flex-1 overflow-auto bg-[var(--color-surface-raised)] p-4">
@@ -351,13 +439,45 @@ export function PDFViewer({
                       : a.kind === "note"
                         ? "rgba(59, 130, 246, 0.20)"
                         : "rgba(250, 204, 21, 0.35)");
+                  const interactive = Boolean(a.body);
                   return (
                     <div
                       key={a.id}
                       role="note"
+                      tabIndex={interactive ? 0 : undefined}
                       aria-label={a.body ?? codeLabel(a.kind)}
                       title={a.body ?? undefined}
                       data-annotation-id={a.id}
+                      onClick={
+                        interactive
+                          ? () =>
+                              setActiveAnnotationId((prev) =>
+                                prev === a.id ? null : a.id,
+                              )
+                          : undefined
+                      }
+                      onKeyDown={
+                        interactive
+                          ? (e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setActiveAnnotationId((prev) =>
+                                  prev === a.id ? null : a.id,
+                                );
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setActiveAnnotationId(null);
+                              }
+                            }
+                          : undefined
+                      }
+                      className={
+                        interactive
+                          ? "focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+                          : undefined
+                      }
                       style={{
                         position: "absolute",
                         left: `${x0 * zoom}px`,
@@ -366,7 +486,7 @@ export function PDFViewer({
                         height: `${Math.max(6, (y1 - y0) * zoom)}px`,
                         backgroundColor: bg,
                         pointerEvents: "auto",
-                        cursor: "pointer",
+                        cursor: interactive ? "pointer" : "default",
                       }}
                     />
                   );
@@ -378,7 +498,11 @@ export function PDFViewer({
 
       <div className="border-t border-[var(--color-border)] px-3 py-1 text-xs text-[var(--color-mute)]">
         Shortcuts: ← / → page, + / − zoom.
-        {query ? ` Search match: #${matchIndex + 1}` : null}
+        {query
+          ? noSearchMatches
+            ? ` No matches found for "${query.trim()}"`
+            : ` Search match: #${matchIndex + 1}`
+          : null}
       </div>
     </div>
   );

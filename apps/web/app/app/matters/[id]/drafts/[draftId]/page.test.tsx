@@ -1247,4 +1247,105 @@ describe("MatterDraftDetailPage", () => {
       /Zenith Healthcare Pvt\. Ltd\./i,
     );
   });
+
+  it("prompts ConfirmDialog before switching Court Profile overwrites manual lawyer edits (model_run_id === null)", async () => {
+    const user = userEvent.setup();
+    useCapabilityMock.mockReturnValue(true);
+    useMatterWorkspaceMock.mockReturnValue({
+      data: {
+        matter: {
+          id: "m-1",
+          forum_level: "high_court",
+          court_name: "Delhi High Court",
+        },
+      },
+    });
+    listCourtFormatProfilesByCategoryMock.mockResolvedValue([
+      {
+        key: "delhi_hc",
+        display_name: "High Court of Delhi",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 14,
+        page_number_position: "right",
+        page_number_format: "Page {n} of {total}",
+        margin_left_mm: 40,
+        margin_right_mm: 40,
+        margin_top_mm: 20,
+        margin_bottom_mm: 20,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+      {
+        key: "bombay_hc",
+        display_name: "High Court of Bombay",
+        category: "high_court",
+        page_format: "A4",
+        layout_rules: [],
+        heading_rules: [],
+        body_font_size_pt: 12,
+        page_number_position: "center",
+        page_number_format: "{n}",
+        margin_left_mm: 25.4,
+        margin_right_mm: 25.4,
+        margin_top_mm: 25.4,
+        margin_bottom_mm: 25.4,
+        cause_title_separator: "VERSUS",
+        cause_title_party_case: "upper",
+        cause_title_numbered: true,
+        required_fields: [],
+      },
+    ]);
+    const manualEditedDraft = {
+      ...BASE_DRAFT,
+      status: "draft" as const,
+      versions: [
+        {
+          ...BASE_DRAFT.versions[0],
+          model_run_id: null,
+          body: "IN THE HIGH COURT OF DELHI\nManually refined counsel submission.",
+        },
+      ],
+    };
+    fetchDraftMock.mockResolvedValue(manualEditedDraft);
+    fetchDraftCourtProfileStateMock.mockResolvedValue({
+      draft_id: "d-1",
+      court_profile_key: "delhi_hc",
+      generated_court_profile_key: "delhi_hc",
+      needs_profile_regeneration: false,
+      missing_facts: [],
+    });
+    updateDraftCourtProfileMock.mockResolvedValue(manualEditedDraft);
+
+    render(withClient(<DraftDetailPage />));
+
+    const select = await screen.findByTestId("court-profile-select");
+    await waitFor(() => expect(select).toHaveValue("delhi_hc"));
+
+    await user.selectOptions(select, "bombay_hc");
+
+    // Must NOT immediately overwrite manual edits without confirmation
+    expect(updateDraftCourtProfileMock).not.toHaveBeenCalled();
+    const dialog = await screen.findByTestId("confirm-court-profile-regen");
+    expect(dialog).toHaveTextContent(/Regenerate over manual edits\?/i);
+
+    await user.click(
+      screen.getByRole("button", { name: "Regenerate revision" }),
+    );
+
+    await waitFor(() => {
+      expect(updateDraftCourtProfileMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          matterId: "m-1",
+          draftId: "d-1",
+          courtProfile: "bombay_hc",
+          regenerate: true,
+        }),
+      );
+    });
+  });
 });

@@ -871,7 +871,7 @@ function StepperInner({
       });
     },
     onSuccess: (draft) => {
-      toast.success("Draft created — generating first version next.");
+      toast.success("Draft saved — click Generate to draft the first version.");
       onSubmitted(draft.id);
     },
     onError: (err) => {

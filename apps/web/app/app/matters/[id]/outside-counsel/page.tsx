@@ -40,7 +40,6 @@ import {
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
-import { PageHeader } from "@/components/ui/PageHeader";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import {
   Select,
@@ -142,40 +141,44 @@ export default function PerMatterOutsideCounselPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        eyebrow="Matter · Outside counsel"
-        title={
-          matterData?.matter.title
-            ? `${matterData.matter.title} — Outside counsel`
-            : "Outside counsel on this matter"
-        }
-        description="Counsel engaged on this matter. Add or remove assignments; budgets and spend track against the matter."
-        actions={
-          canManage ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <AssignCounselDialog
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--color-line)] pb-4">
+        <div className="min-w-0">
+          <div className="text-xs font-medium text-[var(--color-mute)]">
+            Matter · Outside counsel
+          </div>
+          <h2 className="mt-1 text-lg font-semibold text-[var(--color-ink)]">
+            {matterData?.matter.title
+              ? `${matterData.matter.title} — Outside counsel`
+              : "Outside counsel on this matter"}
+          </h2>
+          <p className="mt-1 text-sm text-[var(--color-mute)]">
+            Counsel engaged on this matter. Add or remove assignments; budgets and spend track against the matter.
+          </p>
+        </div>
+        {canManage ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <AssignCounselDialog
+              matterId={matterId}
+              availableCounsel={workspaceQuery.data?.profiles ?? []}
+            />
+            {matterAssignments.length > 0 ? (
+              <LogSpendDialog
                 matterId={matterId}
-                availableCounsel={workspaceQuery.data?.profiles ?? []}
+                assignments={matterAssignments}
               />
-              {matterAssignments.length > 0 ? (
-                <LogSpendDialog
-                  matterId={matterId}
-                  assignments={matterAssignments}
-                />
-              ) : null}
-            </div>
-          ) : (
-            <Link
-              className="text-xs text-[var(--color-brand-700)] underline-offset-4 hover:underline"
-              href="/app/outside-counsel"
-            >
-              Open panel →
-            </Link>
-          )
-        }
-      />
+            ) : null}
+          </div>
+        ) : (
+          <Link
+            className="text-xs text-[var(--color-brand-700)] underline-offset-4 hover:underline"
+            href="/app/outside-counsel"
+          >
+            Open panel →
+          </Link>
+        )}
+      </header>
 
-      <section className="grid gap-3 md:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 md:grid-cols-5">
         <KpiCard
           icon={Users}
           label="Counsel assigned"

@@ -31,7 +31,7 @@ export type MobileApplicationProps = {
   onClearSelectedFile: () => void;
   viewer: Pick<
     ViewerPorts,
-    "requestBytes" | "sha256" | "subscribeInvalidation"
+    "requestBytes" | "requestDocxPreview" | "sha256" | "subscribeInvalidation"
   >;
   onSignOut: () => Promise<void>;
 };

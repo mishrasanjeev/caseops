@@ -3,6 +3,7 @@ export type ButtonProps = {
   onPress: () => void;
   disabled?: boolean;
   secondary?: boolean;
+  fullWidth?: boolean;
   testID?: string;
 };
 export type SegmentsProps = {

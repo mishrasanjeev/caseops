@@ -5,12 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   fileEmail: vi.fn(),
   fetchManifest: vi.fn(),
+  listMatters: vi.fn(),
   saveBlob: vi.fn(),
 }));
 
 vi.mock("@/lib/api/workflows-office-dms", () => ({
   fileOutlookEmailToMatter: mocks.fileEmail,
   fetchOfficeAddinManifestXml: mocks.fetchManifest,
+}));
+
+vi.mock("@/lib/api/endpoints", () => ({
+  listMatters: mocks.listMatters,
 }));
 
 vi.mock("@/lib/download", () => ({
@@ -22,6 +27,8 @@ import CaseOpsOutlookTaskpanePage from "./page";
 describe("CaseOpsOutlookTaskpanePage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    delete (window as unknown as { Office?: unknown }).Office;
+    mocks.listMatters.mockResolvedValue({ matters: [], next_cursor: null });
     mocks.fetchManifest.mockResolvedValue("<OfficeApp />");
     mocks.fileEmail.mockResolvedValue({
       matter_id: "mat-comm-2026-01",
@@ -65,7 +72,7 @@ describe("CaseOpsOutlookTaskpanePage", () => {
     });
   });
 
-  it("files Outlook email to Matter and displays DD-MM-YYYY extracted deadlines and attachment risks", async () => {
+  it("files Outlook email to Matter and displays DD-MM-YYYY extracted deadlines and humanized attachment risks", async () => {
     const user = userEvent.setup();
     render(<CaseOpsOutlookTaskpanePage />);
 
@@ -79,6 +86,60 @@ describe("CaseOpsOutlookTaskpanePage", () => {
     expect(
       screen.getByText("Statutory / Filing Deadline (29-12-2026)"),
     ).toBeInTheDocument();
-    expect(screen.getByText("macro_or_archive_caution")).toBeInTheDocument();
+    expect(screen.getByText("Macro or archive caution")).toBeInTheDocument();
+  });
+
+  it("reads live Office.js mailbox body without leaking demo fixtures and populates the searchable Matter selector", async () => {
+    const user = userEvent.setup();
+    (window as unknown as { Office?: unknown }).Office = {
+      CoercionType: { Text: "text" },
+      context: {
+        mailbox: {
+          item: {
+            subject: "Notice of Arbitration — Zenith v. Aster",
+            from: { emailAddress: "counsel@zenith.example.in" },
+            attachments: [],
+            body: {
+              getAsync: (
+                _type: string,
+                cb: (res: { status: string; value: string }) => void,
+              ) => {
+                cb({
+                  status: "succeeded",
+                  value: "Statement of claim due on 15-01-2027.",
+                });
+              },
+            },
+          },
+        },
+      },
+    };
+    mocks.listMatters.mockResolvedValue({
+      matters: [
+        {
+          id: "mat-live-77",
+          matter_code: "ARB-2026-77",
+          title: "Zenith Arbitration",
+          client_name: "Aster Corp",
+        },
+      ],
+      next_cursor: null,
+    });
+
+    render(<CaseOpsOutlookTaskpanePage />);
+
+    const select = await screen.findByTestId("outlook-matter-select");
+    expect(select).toHaveValue("mat-live-77");
+
+    await user.click(screen.getByTestId("outlook-file-email-btn"));
+    await waitFor(() => {
+      expect(mocks.fileEmail).toHaveBeenCalledWith({
+        matter_id: "mat-live-77",
+        subject: "Notice of Arbitration — Zenith v. Aster",
+        sender: "counsel@zenith.example.in",
+        body_text: "Statement of claim due on 15-01-2027.",
+        attachment_names: [],
+      });
+    });
   });
 });

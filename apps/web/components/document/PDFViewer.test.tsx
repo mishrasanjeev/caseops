@@ -6,6 +6,15 @@ const documentInput = vi.hoisted(() => vi.fn());
 const documentOptions = vi.hoisted(() => vi.fn());
 const pageRenderAnnotationLayer = vi.hoisted(() => vi.fn());
 const reportedPages = vi.hoisted(() => ({ current: null as number | null }));
+const mockGetPage = vi.hoisted(() => ({
+  current: null as
+    | ((
+        p: number,
+      ) => Promise<{
+        getTextContent: () => Promise<{ items: Array<{ str: string }> }>;
+      }>)
+    | null,
+}));
 
 vi.mock("react-pdf", () => ({
   pdfjs: { GlobalWorkerOptions: {} },
@@ -18,12 +27,24 @@ vi.mock("react-pdf", () => ({
     children: ReactNode;
     file: unknown;
     options?: unknown;
-    onLoadSuccess?: (doc: { numPages: number }) => void;
+    onLoadSuccess?: (doc: {
+      numPages: number;
+      getPage?: (
+        p: number,
+      ) => Promise<{
+        getTextContent: () => Promise<{ items: Array<{ str: string }> }>;
+      }>;
+    }) => void;
   }) => {
     documentInput(file);
     documentOptions(options);
     useEffect(() => {
-      if (reportedPages.current !== null) onLoadSuccess?.({ numPages: reportedPages.current });
+      if (reportedPages.current !== null) {
+        onLoadSuccess?.({
+          numPages: reportedPages.current,
+          ...(mockGetPage.current ? { getPage: mockGetPage.current } : {}),
+        });
+      }
     }, [onLoadSuccess]);
     return <div data-testid="mock-pdf-document">{children}</div>;
   },
@@ -65,6 +86,7 @@ describe("PDFViewer", () => {
     documentOptions.mockReset();
     pageRenderAnnotationLayer.mockReset();
     reportedPages.current = null;
+    mockGetPage.current = null;
   });
 
   it("BUG-038: exposes the original PDF bytes via open and download links", async () => {
@@ -199,5 +221,77 @@ describe("PDFViewer", () => {
     );
     expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute("data-page-number", "4");
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+  });
+
+  it("jumps directly to the page matching extracted pdfjs text, surfaces no-matches feedback, and opens keyboard/click annotation popovers", async () => {
+    reportedPages.current = 4;
+    const pages: Record<number, string> = {
+      1: "Cover page and index of annexures",
+      2: "Factual background and correspondence",
+      3: "Interim injunction order under Order XXXIX Rule 1 CPC",
+      4: "Certificate of counsel",
+    };
+    mockGetPage.current = async (p: number) => ({
+      getTextContent: async () => ({
+        items: [{ str: pages[p] ?? "" }],
+      }),
+    });
+
+    render(
+      <PDFViewer
+        url="https://api.caseops.ai/order.pdf"
+        annotations={[
+          {
+            id: "ann-1",
+            page: 1,
+            kind: "note",
+            bbox: [10, 20, 150, 60],
+            body: "Verify limitation date against registry stamp.",
+          },
+        ]}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute(
+        "data-page-number",
+        "1",
+      ),
+    );
+
+    // Click annotation box -> opens accessible popover; Escape closes it
+    const annotationNote = screen.getByRole("note", {
+      name: /Verify limitation date/i,
+    });
+    fireEvent.click(annotationNote);
+    expect(
+      screen.getByTestId("pdf-active-annotation-popover"),
+    ).toHaveTextContent("Verify limitation date against registry stamp.");
+    fireEvent.keyDown(annotationNote, { key: "Escape" });
+    expect(screen.queryByTestId("pdf-active-annotation-popover")).toBeNull();
+
+    // Wait for async text extraction to settle, then search for text on page 3
+    const searchInput = screen.getByLabelText("Search in document");
+    await waitFor(() => {
+      fireEvent.change(searchInput, {
+        target: { value: "Order XXXIX" },
+      });
+      fireEvent.submit(searchInput.closest("form")!);
+      expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute(
+        "data-page-number",
+        "3",
+      );
+    });
+
+    // Non-existent query shows "No matches found" without advancing the page
+    fireEvent.change(searchInput, {
+      target: { value: "nonexistent_term_xyz" },
+    });
+    fireEvent.submit(searchInput.closest("form")!);
+    expect(screen.getByText(/No matches found/i)).toBeInTheDocument();
+    expect(screen.getByTestId("mock-pdf-page")).toHaveAttribute(
+      "data-page-number",
+      "3",
+    );
   });
 });

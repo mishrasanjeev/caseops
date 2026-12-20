@@ -38,6 +38,7 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
         { href: `${base}/notices`, label: "Notices" },
         // Phase B / J12 / M11 — communications log.
         { href: `${base}/communications`, label: "Communications" },
+        { href: `${base}/outside-counsel`, label: "Outside counsel" },
       ],
     },
     {

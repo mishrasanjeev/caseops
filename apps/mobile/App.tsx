@@ -309,6 +309,10 @@ export default function App() {
       request: session.request.bind(session),
       viewer: {
         requestBytes: session.requestBytes.bind(session),
+        requestDocxPreview:
+          typeof session.requestDocxPreview === "function"
+            ? session.requestDocxPreview.bind(session)
+            : undefined,
         subscribeInvalidation: viewerEvents.subscribe,
         sha256: async (bytes: Uint8Array) => {
           const copy = bytes.slice();

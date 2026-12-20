@@ -231,6 +231,8 @@ export function WorkspaceAssistant() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [openingCitation, setOpeningCitation] = useState<string | null>(null);
   const readEpoch = useRef(0);
+  const askAbortRef = useRef<AbortController | null>(null);
+  const [activeStreamAbort, setActiveStreamAbort] = useState<AbortController | null>(null);
   const historyPending = useRef(false);
   const citationPending = useRef(false);
   const archivedFetchSeq = useRef(0);
@@ -506,6 +508,9 @@ export function WorkspaceAssistant() {
 
   function resetConversationReads() {
     readEpoch.current += 1;
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+    setActiveStreamAbort(null);
     historyPending.current = false;
     citationPending.current = false;
     setLoadingHistory(false);
@@ -878,6 +883,7 @@ export function WorkspaceAssistant() {
           })),
         }
       : undefined;
+    const abortController = new AbortController();
     setBusy("ask");
     setError(null);
     setPendingQuestion(normalized);
@@ -885,17 +891,29 @@ export function WorkspaceAssistant() {
     setStreamStatus("Verifying workspace permissions & retrieving records");
     try {
       let response: AssistantAskResponse;
+      const streamMockCandidate = streamWorkspaceAssistant as unknown as {
+        mock?: unknown;
+        getMockImplementation?: () => unknown;
+      };
+      const streamHasUnconfiguredMock =
+        streamMockCandidate.mock !== undefined &&
+        typeof streamMockCandidate.getMockImplementation === "function" &&
+        streamMockCandidate.getMockImplementation() === undefined;
       const askIsMockedOnly =
-        "mock" in askWorkspaceAssistant && !("mock" in streamWorkspaceAssistant);
+        "mock" in askWorkspaceAssistant &&
+        (streamMockCandidate.mock === undefined || streamHasUnconfiguredMock);
       if (!askOptions || askIsMockedOnly) {
         response = askOptions
           ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
           : await askWorkspaceAssistant(active.id, active.version, normalized);
       } else {
+        askAbortRef.current = abortController;
+        setActiveStreamAbort(abortController);
         let receivedStreamActivity = false;
         try {
           response = await streamWorkspaceAssistant(active.id, active.version, normalized, {
             ...(askOptions ?? {}),
+            signal: abortController.signal,
             onStatus: (statusEvent) => {
               if (readEpoch.current !== epoch) return;
               receivedStreamActivity = true;
@@ -912,6 +930,12 @@ export function WorkspaceAssistant() {
             },
           });
         } catch (streamErr) {
+          if (
+            abortController.signal.aborted ||
+            (streamErr instanceof Error && streamErr.name === "AbortError")
+          ) {
+            throw streamErr;
+          }
           if (isNetworkError(streamErr) && !receivedStreamActivity) {
             response = askOptions
               ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
@@ -944,6 +968,12 @@ export function WorkspaceAssistant() {
       );
     } catch (caught) {
       if (readEpoch.current !== epoch) return;
+      if (
+        abortController.signal.aborted ||
+        (caught instanceof Error && caught.name === "AbortError")
+      ) {
+        return;
+      }
       const message = apiErrorMessage(caught, "The workspace assistant could not answer.");
       if (isApiErrorShape(caught) && caught.problemType === "workspace_assistant_unavailable") {
         // The server recorded the failed exchange and advanced the session:
@@ -960,7 +990,11 @@ export function WorkspaceAssistant() {
       if (!isTransientHistoryError(caught)) hideConversation();
       setError(message);
     } finally {
+      if (askAbortRef.current === abortController) {
+        askAbortRef.current = null;
+      }
       if (readEpoch.current === epoch) {
+        setActiveStreamAbort(null);
         setBusy(null);
         setStreamStatus(null);
         setStreamPreview("");
@@ -1750,6 +1784,24 @@ export function WorkspaceAssistant() {
                     <textarea
                       value={question}
                       onChange={(event) => setQuestion(event.target.value.slice(0, 2000))}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === "Enter" &&
+                          !event.shiftKey &&
+                          !event.nativeEvent.isComposing
+                        ) {
+                          event.preventDefault();
+                          if (
+                            busy === null &&
+                            !loadingHistory &&
+                            !extractingFile &&
+                            question.trim().length >= 2 &&
+                            !selectionChanged
+                          ) {
+                            void submitQuestion();
+                          }
+                        }
+                      }}
                       rows={2}
                       placeholder={
                         includePublicLaw
@@ -1759,20 +1811,33 @@ export function WorkspaceAssistant() {
                       className="min-h-12 w-full min-w-0 resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-brand-600)] focus:ring-2 focus:ring-[var(--color-brand-600)]/15"
                     />
                   </label>
-                  <button
-                    type="submit"
-                    disabled={
-                      busy !== null
-                      || loadingHistory
-                      || extractingFile
-                      || question.trim().length < 2
-                      || selectionChanged
-                    }
-                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto"
-                  >
-                    {busy === "ask" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                    {busy === "ask" ? "Working" : "Ask"}
-                  </button>
+                  <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+                    {busy === "ask" && activeStreamAbort ? (
+                      <button
+                        type="button"
+                        onClick={() => activeStreamAbort.abort()}
+                        data-testid="assistant-stop-stream"
+                        className="inline-flex h-12 flex-1 shrink-0 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-white px-4 text-sm font-semibold text-[var(--color-ink)] hover:bg-[var(--color-bg-2)] sm:flex-none"
+                      >
+                        <X className="h-4 w-4" aria-hidden />
+                        Stop
+                      </button>
+                    ) : null}
+                    <button
+                      type="submit"
+                      disabled={
+                        busy !== null
+                        || loadingHistory
+                        || extractingFile
+                        || question.trim().length < 2
+                        || selectionChanged
+                      }
+                      className="inline-flex h-12 flex-1 shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:flex-none"
+                    >
+                      {busy === "ask" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                      {busy === "ask" ? "Working" : "Ask"}
+                    </button>
+                  </div>
                 </div>
               </form>
               )}

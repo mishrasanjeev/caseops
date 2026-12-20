@@ -1,9 +1,15 @@
 import {
   checkedBytesRequest,
+  checkedDocxPreviewRequest,
   JsonTransport,
   MobileApiError,
 } from "../network/http.ts";
-import type { BytesRequestOptions, BytesResponse } from "../network/http.ts";
+import type {
+  BytesRequestOptions,
+  BytesResponse,
+  DocxPreviewRequestOptions,
+  DocxPreviewResponse,
+} from "../network/http.ts";
 import { parseGrant, parseIdentity } from "./types.ts";
 import type {
   CredentialStore,
@@ -433,6 +439,105 @@ export class NativeSession {
       return result;
     } catch (error) {
       result?.bytes.fill(0);
+      if (generation !== this.generation)
+        throw new MobileApiError(
+          "This session has ended.",
+          401,
+          "native_session_ended",
+        );
+      if (error instanceof MobileApiError && error.status === 401)
+        if (await this.invalidate(generation)) await this.onSessionEnded(error);
+      throw error;
+    } finally {
+      this.byteRequests.delete(controller);
+      options.signal?.removeEventListener("abort", forwardAbort);
+    }
+  }
+
+  async requestDocxPreview(
+    path: string,
+    options: DocxPreviewRequestOptions,
+  ): Promise<DocxPreviewResponse> {
+    checkedDocxPreviewRequest(path, options);
+    this.admit(path, "GET", "business");
+    options = {
+      maxBytes: options.maxBytes,
+      signal: options.signal,
+    };
+    if (options.signal?.aborted)
+      throw new MobileApiError(
+        "The private file read was cancelled.",
+        0,
+        "request_aborted",
+      );
+    const generation = this.generation;
+    const controller = new AbortController();
+    const forwardAbort = () => controller.abort();
+    options.signal?.addEventListener("abort", forwardAbort, { once: true });
+    if (options.signal?.aborted) controller.abort();
+    this.byteRequests.add(controller);
+    try {
+      if (!this.grant || this.now() >= this.refreshAt) {
+        let abort!: () => void;
+        const cancelled = new Promise<never>((_resolve, reject) => {
+          abort = () =>
+            reject(
+              new MobileApiError(
+                "The private file read was cancelled.",
+                0,
+                "request_aborted",
+              ),
+            );
+          controller.signal.addEventListener("abort", abort, { once: true });
+          if (controller.signal.aborted) abort();
+        });
+        try {
+          await Promise.race([this.refresh(), cancelled]);
+        } finally {
+          controller.signal.removeEventListener("abort", abort);
+        }
+      }
+      if (generation !== this.generation || !this.grant)
+        throw new MobileApiError(
+          "This session has ended.",
+          401,
+          "native_session_ended",
+        );
+      const grant = this.grant;
+      this.admit(path, "GET", "business");
+      const expiresAt = this.expiresAt;
+      const result = await this.transport.requestDocxPreview(
+        path,
+        { ...options, signal: controller.signal },
+        grant.access_token,
+      );
+      this.admit(path, "GET", "business");
+      if (
+        generation !== this.generation ||
+        !this.grant ||
+        this.grant.company.id !== grant.company.id ||
+        this.grant.user.id !== grant.user.id ||
+        this.grant.membership.id !== grant.membership.id
+      )
+        throw new MobileApiError(
+          "This session has ended.",
+          401,
+          "native_session_ended",
+        );
+      if (this.now() >= expiresAt)
+        throw new MobileApiError(
+          "This session expired while the file was loading. Sign in again.",
+          401,
+          "native_session_expired",
+        );
+      if (controller.signal.aborted)
+        throw new MobileApiError(
+          "The private file read was cancelled.",
+          0,
+          "request_aborted",
+        );
+      return result;
+    } catch (error) {
       if (generation !== this.generation)
         throw new MobileApiError(
           "This session has ended.",

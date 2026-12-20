@@ -5,12 +5,14 @@ import {
   ArrowLeft,
   CheckCircle2,
   ClipboardCheck,
+  Copy,
+  Paperclip,
   Send,
-  ShieldAlert,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -32,6 +34,10 @@ import {
   type ZeroSeatBusinessIntakeResponse,
 } from "@/lib/api/enterprise-spaces";
 import { formatLegalDateTime } from "@/lib/dates";
+
+const INTAKE_TOKEN_SESSION_KEY = "caseops.portal.intake.token";
+const INTAKE_WORKSPACE_SESSION_KEY = "caseops.portal.intake.workspace";
+const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 
 const CATEGORY_OPTIONS: Array<{
   value: BusinessIntakeCategory;
@@ -58,6 +64,12 @@ export default function ZeroSeatBusinessIntakePortalPage() {
   const [contractValueInr, setContractValueInr] = useState("");
   const [intakeToken, setIntakeToken] = useState("");
   const [description, setDescription] = useState("");
+  const [attachedFile, setAttachedFile] = useState<{
+    name: string;
+    sizeBytes: number;
+    textExcerpt: string | null;
+  } | null>(null);
+  const [copiedReference, setCopiedReference] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ZeroSeatBusinessIntakeResponse | null>(
     null,
@@ -70,19 +82,80 @@ export default function ZeroSeatBusinessIntakePortalPage() {
     const tok = params.get("token");
     if (workspace) {
       setCompanySlug((prev) => prev || workspace);
+      try {
+        window.sessionStorage.setItem(INTAKE_WORKSPACE_SESSION_KEY, workspace);
+      } catch {
+        // Ignore storage quota / privacy mode failures.
+      }
+    } else {
+      try {
+        const savedWorkspace = window.sessionStorage.getItem(
+          INTAKE_WORKSPACE_SESSION_KEY,
+        );
+        if (savedWorkspace) {
+          setCompanySlug((prev) => prev || savedWorkspace);
+        }
+      } catch {
+        // Ignore storage read failures.
+      }
     }
     if (tok) {
       setIntakeToken((prev) => prev || tok);
+      try {
+        window.sessionStorage.setItem(INTAKE_TOKEN_SESSION_KEY, tok);
+      } catch {
+        // Ignore storage quota / privacy mode failures.
+      }
       params.delete("token");
       const cleanQuery = params.toString();
       const cleanUrl = `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ""}${window.location.hash}`;
       window.history.replaceState(window.history.state, "", cleanUrl);
+    } else {
+      try {
+        const savedTok = window.sessionStorage.getItem(INTAKE_TOKEN_SESSION_KEY);
+        if (savedTok) {
+          setIntakeToken((prev) => prev || savedTok);
+        }
+      } catch {
+        // Ignore storage read failures.
+      }
     }
   }, []);
 
+  const handleAttachmentChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setErrorMessage("Supporting document must be 15 MB or smaller.");
+      e.target.value = "";
+      return;
+    }
+    setErrorMessage(null);
+    let textExcerpt: string | null = null;
+    if (
+      file.type.startsWith("text/") ||
+      /\.(txt|md|csv)$/i.test(file.name)
+    ) {
+      try {
+        const raw = await file.text();
+        textExcerpt = raw.trim().slice(0, 4000) || null;
+      } catch {
+        textExcerpt = null;
+      }
+    }
+    setAttachedFile({
+      name: file.name,
+      sizeBytes: file.size,
+      textExcerpt,
+    });
+  };
+
   const submitMutation = useMutation({
-    mutationFn: () =>
-      submitZeroSeatBusinessIntake(companySlug, {
+    mutationFn: () => {
+      const attachmentAppendix = attachedFile
+        ? `\n\n[Attached document: ${attachedFile.name} (${Math.max(1, Math.ceil(attachedFile.sizeBytes / 1024))} KB)]${attachedFile.textExcerpt ? `\n${attachedFile.textExcerpt}` : ""}`
+        : "";
+      return submitZeroSeatBusinessIntake(companySlug, {
         requester_name: requesterName.trim(),
         requester_email: requesterEmail.trim().toLowerCase(),
         business_unit: businessUnit.trim(),
@@ -94,11 +167,13 @@ export default function ZeroSeatBusinessIntakePortalPage() {
         contract_value_inr: contractValueInr
           ? Number.parseInt(contractValueInr, 10)
           : null,
-        description: description.trim(),
+        description: `${description.trim()}${attachmentAppendix}`,
         intake_token: intakeToken.trim() || null,
-      }),
+      });
+    },
     onSuccess: (result) => {
       setErrorMessage(null);
+      setCopiedReference(false);
       setReceipt(result);
     },
     onError: (err) => {
@@ -132,7 +207,19 @@ export default function ZeroSeatBusinessIntakePortalPage() {
     setCounterpartyName("");
     setDescription("");
     setContractValueInr("");
+    setAttachedFile(null);
+    setCopiedReference(false);
     setErrorMessage(null);
+  };
+
+  const copyTrackingReference = async () => {
+    if (!receipt) return;
+    try {
+      await navigator.clipboard?.writeText(receipt.tracking_reference);
+      setCopiedReference(true);
+    } catch {
+      setCopiedReference(false);
+    }
   };
 
   return (
@@ -179,11 +266,23 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                   <div className="text-xs uppercase text-[var(--color-mute)]">
                     Tracking Reference
                   </div>
-                  <div
-                    className="mt-0.5 font-mono text-base font-bold text-[var(--color-ink)]"
-                    data-testid="intake-tracking-reference"
-                  >
-                    {receipt.tracking_reference}
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                    <span
+                      className="font-mono text-base font-bold text-[var(--color-ink)]"
+                      data-testid="intake-tracking-reference"
+                    >
+                      {receipt.tracking_reference}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void copyTrackingReference()}
+                      data-testid="intake-copy-reference"
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden />
+                      {copiedReference ? "Copied" : "Copy"}
+                    </Button>
                   </div>
                 </div>
                 <div>
@@ -223,25 +322,18 @@ export default function ZeroSeatBusinessIntakePortalPage() {
 
               <div className="rounded-md border border-[var(--color-line)] p-3.5 text-sm">
                 <div className="flex items-center gap-2 font-semibold text-[var(--color-ink)]">
-                  {receipt.conflict_precheck_status ===
-                  "potential_match_flagged_for_legal" ? (
-                    <ShieldAlert
-                      className="h-4 w-4 text-amber-600"
-                      aria-hidden
-                    />
-                  ) : (
-                    <ShieldCheck
-                      className="h-4 w-4 text-green-700"
-                      aria-hidden
-                    />
-                  )}
-                  Conflict-of-Interest Party Pre-Check
+                  <ShieldCheck
+                    className="h-4 w-4 text-green-700"
+                    aria-hidden
+                  />
+                  Conflict-of-interest screening
                 </div>
                 <p
                   className="mt-1 text-xs text-[var(--color-ink-2)]"
                   data-testid="intake-conflict-summary"
                 >
-                  {receipt.conflict_precheck_summary}
+                  Party screening queued for confidential review by the Legal
+                  Conflicts Desk.
                 </p>
               </div>
 
@@ -440,6 +532,46 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                     onChange={(e) => setDescription(e.target.value)}
                     required
                   />
+                </div>
+
+                <div>
+                  <Label htmlFor="intake-attachment-input">
+                    Supporting Document (PDF, DOCX, or TXT — optional)
+                  </Label>
+                  <input
+                    id="intake-attachment-input"
+                    data-testid="intake-attachment-input"
+                    type="file"
+                    accept=".pdf,.docx,.doc,.txt,.md"
+                    onChange={(e) => void handleAttachmentChange(e)}
+                    className="mt-1 block w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-xs text-[var(--color-ink)] file:mr-3 file:rounded file:border-0 file:bg-[var(--color-bg-2)] file:px-2.5 file:py-1 file:text-xs file:font-medium"
+                  />
+                  {attachedFile ? (
+                    <div
+                      className="mt-2 flex items-center justify-between rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-1.5 text-xs text-[var(--color-ink)]"
+                      data-testid="intake-attached-file"
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        <span className="truncate font-medium">
+                          {attachedFile.name}
+                        </span>
+                        <span className="text-[var(--color-mute)]">
+                          ({Math.max(1, Math.ceil(attachedFile.sizeBytes / 1024))}{" "}
+                          KB)
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Remove attached document"
+                        onClick={() => setAttachedFile(null)}
+                        className="ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
 
                 <Button

@@ -277,4 +277,52 @@ describe("TodayPage smoke", () => {
       ),
     ).toBe(false);
   });
+
+  it("distinguishes overdue, due-today, and upcoming deadlines instead of labeling overdue items in -Xd", async () => {
+    const matter = { id: "m-1", matter_code: "ARB-01", title: "Zenith v. Aster" };
+    vi.spyOn(endpoints, "fetchTodayView").mockResolvedValue({
+      today: "2026-12-20",
+      horizon_days: 7,
+      hearings_next_7d: [],
+      drafts_in_review: [],
+      overdue_invoices: [],
+      tasks_due_or_overdue: [],
+      deadlines_next_7d: [
+        {
+          id: "d-overdue",
+          matter,
+          title: "Limitation for Section 34 petition",
+          due_on: "2026-12-17",
+          severity: "critical",
+          days_until: -3,
+        },
+        {
+          id: "d-today",
+          matter,
+          title: "Affidavit of service",
+          due_on: "2026-12-20",
+          severity: "normal",
+          days_until: 0,
+        },
+        {
+          id: "d-future",
+          matter,
+          title: "Written submissions",
+          due_on: "2026-12-24",
+          severity: "normal",
+          days_until: 4,
+        },
+      ],
+    } as unknown as endpoints.TodayView);
+
+    renderWithQuery(<TodayPage />);
+
+    expect(
+      await screen.findByRole("heading", { name: /Deadlines — due & overdue/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/3d overdue/)).toBeInTheDocument();
+    expect(screen.queryByText(/in -3d/)).toBeNull();
+    expect(screen.getByText(/Due today/)).toBeInTheDocument();
+    expect(screen.getByText(/in 4d/)).toBeInTheDocument();
+  });
 });

@@ -2,9 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   checkedApiPath,
+  checkedDocxPreviewRequest,
   checkedOrigin,
   JsonTransport,
   MobileApiError,
+  MAX_DOCX_PREVIEW_BYTES,
   MAX_PRIVATE_BYTES,
   createExpoFetchAdapter,
 } from "./http.ts";
@@ -943,5 +945,96 @@ test("platform-hyphenated paths are rejected before transport and RFC 7807 bare 
       error instanceof MobileApiError &&
       error.status === 409 &&
       error.code === "request_rejected",
+  );
+});
+
+test("requestDocxPreview enforces exact preview path, 1 MiB pre-parse byte cap, JSON content-type, and cache-control preservation", async () => {
+  const previewPath =
+    "/api/matters/11111111-1111-1111-1111-111111111111/attachments/22222222-2222-2222-2222-222222222222/preview";
+  assert.throws(() =>
+    checkedDocxPreviewRequest("/api/matters/", { maxBytes: 1024 }),
+  );
+  assert.throws(() =>
+    checkedDocxPreviewRequest(previewPath, {
+      maxBytes: MAX_DOCX_PREVIEW_BYTES + 1,
+    }),
+  );
+
+  const payload = {
+    attachment_id: "22222222-2222-2222-2222-222222222222",
+    filename: "MSA.docx",
+    content_type:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    paragraphs: ["Clause 1. Definitions."],
+    table_rows: [["Party", "Role"]],
+  };
+  const encoded = new TextEncoder().encode(JSON.stringify(payload));
+  const okTransport = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "ios", version: "0.1.0" },
+    async (url, init) => {
+      assert.equal(url, `https://caseops.ai${previewPath}`);
+      assert.equal(init.credentials, "omit");
+      assert.equal(init.redirect, "error");
+      assert.equal(init.cache, "no-store");
+      return new Response(
+        new ReadableStream({
+          start(ctrl) {
+            ctrl.enqueue(encoded.slice());
+            ctrl.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "private, no-store, max-age=0",
+            "Content-Length": String(encoded.byteLength),
+          },
+        },
+      );
+    },
+  );
+  const res = await okTransport.requestDocxPreview(
+    previewPath,
+    { maxBytes: 4096 },
+    "tok-access",
+  );
+  assert.equal(res.cacheControl, "private, no-store, max-age=0");
+  assert.deepEqual(res.value, payload);
+
+  // Oversize stream fails closed before JSON.parse
+  const oversizeTransport = new JsonTransport(
+    "https://caseops.ai",
+    false,
+    true,
+    { platform: "ios", version: "0.1.0" },
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(ctrl) {
+            ctrl.enqueue(new Uint8Array(128));
+            ctrl.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "private, no-store",
+          },
+        },
+      ),
+  );
+  await assert.rejects(
+    oversizeTransport.requestDocxPreview(
+      previewPath,
+      { maxBytes: 64 },
+      "tok-access",
+    ),
+    (err: unknown) =>
+      err instanceof MobileApiError && err.code === "private_bytes_too_large",
   );
 });

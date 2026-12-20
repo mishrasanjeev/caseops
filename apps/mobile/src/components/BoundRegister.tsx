@@ -1428,22 +1428,28 @@ export function SearchBar({
   onChangeText,
   onSubmit,
   onClear,
+  showClear,
   placeholder,
   testID,
   submitTestID,
   clearTestID,
   autoFocus,
+  maxLength,
+  spellCheck,
   accessibilityLabel,
 }: {
   value: string;
   onChangeText: (text: string) => void;
   onSubmit?: () => void;
   onClear?: () => void;
+  showClear?: boolean;
   placeholder: string;
   testID?: string;
   submitTestID?: string;
   clearTestID?: string;
   autoFocus?: boolean;
+  maxLength?: number;
+  spellCheck?: boolean;
   accessibilityLabel?: string;
 }) {
   const [focused, setFocused] = useState(false);
@@ -1475,11 +1481,13 @@ export function SearchBar({
         onChangeText={onChangeText}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
+        maxLength={maxLength}
         placeholder={placeholder}
         placeholderTextColor={colors.muted}
         autoFocus={autoFocus}
         autoCapitalize="none"
         autoCorrect={false}
+        spellCheck={spellCheck}
         returnKeyType="search"
         onSubmitEditing={onSubmit}
         style={{
@@ -1492,7 +1500,7 @@ export function SearchBar({
           paddingVertical: 10,
         }}
       />
-      {value.length > 0 && onClear ? (
+      {(value.length > 0 || showClear) && onClear ? (
         <Pressable
           testID={clearTestID}
           accessibilityRole="button"

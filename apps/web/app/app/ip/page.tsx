@@ -937,9 +937,11 @@ function CoverageDecisionsCard({ onChanged }: { onChanged: () => Promise<void> }
   // asynchronous card has actually mounted.
   useEffect(() => {
     if (showDecisionCard && deepLinked) {
-      document.getElementById("coverage-decisions")?.scrollIntoView({
+      const target = document.getElementById("coverage-decisions");
+      target?.scrollIntoView({
         block: "start",
       });
+      target?.focus({ preventScroll: true });
     }
   }, [deepLinked, showDecisionCard]);
 
@@ -948,7 +950,8 @@ function CoverageDecisionsCard({ onChanged }: { onChanged: () => Promise<void> }
   return (
     <Card
       id="coverage-decisions"
-      className="min-w-0 scroll-mt-6"
+      tabIndex={-1}
+      className="min-w-0 scroll-mt-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
       data-testid="ip-coverage-decisions"
     >
       <CardHeader>
