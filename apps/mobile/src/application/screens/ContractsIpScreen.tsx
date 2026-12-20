@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { MutableRefObject } from "react";
 import {
+  FlatList,
   Linking,
   Pressable,
   RefreshControl,
@@ -875,22 +876,77 @@ type WatchDispositionChoice =
 export function IpSuiteScreen({
   repo,
   capabilities,
+  initialDocketId,
   onOpenIpDocket,
+  backHandler,
 }: {
   repo: ContractsIpOpsRepository;
   capabilities?: string[];
-  onOpenIpDocket: (docketId: string) => void;
+  initialDocketId?: string;
+  onOpenIpDocket?: (docketId: string) => void;
+  backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
   const toast = useToast();
   const canDecideWatch = hasAnyCap(capabilities, ["ip:watch_manage", "ip:write", "matters:write"]);
   const [tab, setTab] = useState<"portfolio" | "renewals" | "docket" | "patents" | "watch">("portfolio");
 
-  // Portfolio search & pagination
+  // Native IP Docket detail state
+  const [selectedDocketId, setSelectedDocketId] = useState<string | null>(initialDocketId ?? null);
+  const [selectedDocketSnapshot, setSelectedDocketSnapshot] = useState<IpPortfolioItem | null>(null);
+
+  useEffect(() => {
+    if (initialDocketId) {
+      setSelectedDocketId(initialDocketId);
+    }
+  }, [initialDocketId]);
+
+  const openDocket = (docketId: string, snapshot?: IpPortfolioItem) => {
+    setSelectedDocketId(docketId);
+    if (snapshot) setSelectedDocketSnapshot(snapshot);
+  };
+
+  const closeDocket = () => {
+    setSelectedDocketId(null);
+    setSelectedDocketSnapshot(null);
+  };
+
+  // Wire unified top-bar & hardware back when inside a native IP docket detail view
+  useEffect(() => {
+    if (!backHandler) return undefined;
+    if (selectedDocketId && !initialDocketId) {
+      const handleBack = () => {
+        setSelectedDocketId(null);
+        setSelectedDocketSnapshot(null);
+        return true;
+      };
+      backHandler.current = handleBack;
+      return () => {
+        if (backHandler.current === handleBack) backHandler.current = null;
+      };
+    }
+    backHandler.current = null;
+    return undefined;
+  }, [backHandler, selectedDocketId, initialDocketId]);
+
+  // Portfolio search (250ms debounced) & pagination
   const [portfolioSearch, setPortfolioSearch] = useState("");
   const [portfolioQuery, setPortfolioQuery] = useState("");
   const [extraPortfolio, setExtraPortfolio] = useState<IpPortfolioItem[]>([]);
   const [portfolioCursor, setPortfolioCursor] = useState<string | null>(null);
   const [loadingMorePortfolio, setLoadingMorePortfolio] = useState(false);
+
+  useEffect(() => {
+    const trimmed = portfolioSearch.trim();
+    if (trimmed === portfolioQuery) return undefined;
+    if (trimmed === "") {
+      setPortfolioQuery("");
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setPortfolioQuery(trimmed);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [portfolioSearch, portfolioQuery]);
 
   // Patents independent search, status scope & detail sheet
   const [patentSearch, setPatentSearch] = useState("");
@@ -915,7 +971,7 @@ export function IpSuiteScreen({
   const portfolio = useResource(
     `ip-portfolio:${portfolioQuery}`,
     (signal) => repo.ipPortfolio(portfolioQuery || undefined, null, signal),
-    tab === "portfolio",
+    tab === "portfolio" || Boolean(selectedDocketId),
   );
   useEffect(() => {
     if (portfolio.resource.state === "ready") {
@@ -927,12 +983,12 @@ export function IpSuiteScreen({
   const renewals = useResource(
     "ip-renewals",
     (signal) => repo.ipRenewals(signal),
-    tab === "renewals",
+    tab === "renewals" || Boolean(selectedDocketId),
   );
   const dailyDocket = useResource(
     "ip-daily-docket",
     (signal) => repo.ipDailyDocket(signal),
-    tab === "docket",
+    tab === "docket" || Boolean(selectedDocketId),
   );
   const patents = useResource(
     `ip-patents:${patentScope}:${patentQuery}`,
@@ -979,30 +1035,298 @@ export function IpSuiteScreen({
       ? [...watch.resource.data.hits, ...extraWatchHits]
       : [];
 
-  return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl
-          refreshing={
-            (tab === "portfolio" && portfolio.resource.state === "loading") ||
-            (tab === "renewals" && renewals.resource.state === "loading") ||
-            (tab === "docket" && dailyDocket.resource.state === "loading") ||
-            (tab === "patents" && patents.resource.state === "loading") ||
-            (tab === "watch" && watch.resource.state === "loading")
-          }
-          onRefresh={() => {
-            if (tab === "portfolio") portfolio.reload();
-            if (tab === "renewals") renewals.reload();
-            if (tab === "docket") dailyDocket.reload();
-            if (tab === "patents") patents.reload();
-            if (tab === "watch") watch.reload();
-          }}
-          tintColor={colors.brand}
+  // --- Sub-view: Native IP Docket Detail ---
+  if (selectedDocketId) {
+    const activeDocket =
+      allPortfolioRows.find((r) => r.docket_id === selectedDocketId) ??
+      (selectedDocketSnapshot?.docket_id === selectedDocketId ? selectedDocketSnapshot : null);
+    const matchingRenewals =
+      renewals.resource.state === "ready"
+        ? renewals.resource.data.items.filter((item) => item.docket_id === selectedDocketId)
+        : [];
+    const matchingEscalations =
+      dailyDocket.resource.state === "ready"
+        ? dailyDocket.resource.data.escalations.filter((esc) => esc.docket_id === selectedDocketId)
+        : [];
+    const isRefreshingDetail =
+      portfolio.resource.state === "loading" ||
+      renewals.resource.state === "loading" ||
+      dailyDocket.resource.state === "loading";
+    const appNumbers = activeDocket
+      ? activeDocket.application_numbers.length > 0
+        ? activeDocket.application_numbers.join(", ")
+        : activeDocket.application_number
+      : matchingRenewals[0]?.primary_identifier ?? null;
+    const niceClassesText = activeDocket?.nice_classes.length
+      ? activeDocket.nice_classes.map((c) => `Class ${c}`).join(", ")
+      : null;
+    const jurisdictionOffice = activeDocket
+      ? [activeDocket.jurisdiction, activeDocket.office].filter(Boolean).join(" · ") || null
+      : null;
+    const proprietorsText = activeDocket
+      ? activeDocket.proprietors.length > 0
+        ? activeDocket.proprietors.join(", ")
+        : activeDocket.proprietor_name
+      : null;
+
+    return (
+      <ScrollView
+        testID="ip-docket-detail"
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshingDetail}
+            onRefresh={() => {
+              portfolio.reload();
+              renewals.reload();
+              dailyDocket.reload();
+            }}
+            tintColor={colors.brand}
+          />
+        }
+        contentContainerStyle={styles.content}
+      >
+        <ActionChip
+          testID="ip-docket-back"
+          label="Back to IP portfolio"
+          icon="arrow-back-outline"
+          variant="outline"
+          onPress={closeDocket}
         />
-      }
-      contentContainerStyle={styles.content}
-    >
+
+        {!activeDocket && portfolio.resource.state === "loading" ? (
+          <SkeletonRows count={4} />
+        ) : !activeDocket && portfolio.resource.state === "error" ? (
+          <InlineBanner
+            tone="danger"
+            message={portfolio.resource.error.message}
+            actionLabel="Retry"
+            onAction={portfolio.reload}
+          />
+        ) : (
+          <>
+            <RegisterHeader
+              eyebrow="IP Docket"
+              title={activeDocket?.mark_name ?? matchingRenewals[0]?.title ?? "Trademark docket"}
+              editorial
+              subtitle={
+                [
+                  appNumbers ? `App #${appNumbers}` : null,
+                  jurisdictionOffice,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
+              }
+            />
+
+            <View style={styles.row}>
+              {activeDocket?.filing_phase ? (
+                <StatusMarker status={activeDocket.filing_phase} />
+              ) : null}
+              {activeDocket?.docket_status &&
+              activeDocket.docket_status !== activeDocket.filing_phase ? (
+                <StatusMarker status={activeDocket.docket_status} />
+              ) : null}
+              {!activeDocket?.filing_phase && !activeDocket?.docket_status ? (
+                <StatusMarker status={matchingRenewals[0]?.state ?? "active"} />
+              ) : null}
+              {activeDocket?.registry_sync_state ? (
+                <StatusMarker
+                  status={activeDocket.registry_sync_state}
+                  label={`Registry: ${formatEnumLabel(activeDocket.registry_sync_state)}`}
+                />
+              ) : null}
+            </View>
+
+            {activeDocket &&
+            !activeDocket.record_complete &&
+            activeDocket.incomplete_reasons.length > 0 ? (
+              <InlineBanner
+                tone="warning"
+                message={`Incomplete docket record: ${activeDocket.incomplete_reasons.map(formatEnumLabel).join(", ")}.`}
+              />
+            ) : null}
+
+            {activeDocket ? (
+              <>
+                <CounterStrip
+                  items={[
+                    {
+                      key: "open",
+                      label: "Open",
+                      value: activeDocket.open_deadline_count,
+                      tone: "info",
+                    },
+                    {
+                      key: "unconfirmed",
+                      label: "Unconfirmed",
+                      value: activeDocket.unconfirmed_deadline_count,
+                      tone: activeDocket.unconfirmed_deadline_count > 0 ? "warning" : "default",
+                    },
+                    {
+                      key: "overdue",
+                      label: "Overdue",
+                      value: activeDocket.overdue_deadline_count,
+                      tone: activeDocket.overdue_deadline_count > 0 ? "danger" : "default",
+                    },
+                  ]}
+                />
+
+                <SurfaceCard
+                  accentColor={
+                    activeDocket.overdue_deadline_count > 0
+                      ? colors.danger
+                      : activeDocket.unconfirmed_deadline_count > 0
+                        ? colors.warning
+                        : colors.brand
+                  }
+                >
+                  <Fact label="Mark name" value={activeDocket.mark_name} />
+                  <Fact label="Application number(s)" value={appNumbers} mono />
+                  <Fact label="Nice classes" value={niceClassesText} mono />
+                  <Fact
+                    label="Filing phase"
+                    value={activeDocket.filing_phase ? formatEnumLabel(activeDocket.filing_phase) : null}
+                  />
+                  <Fact
+                    label="Docket status"
+                    value={activeDocket.docket_status ? formatEnumLabel(activeDocket.docket_status) : null}
+                  />
+                  <Fact label="Jurisdiction / Office" value={jurisdictionOffice} />
+                  <Fact label="Proprietor" value={proprietorsText} />
+                  <Fact label="Client" value={activeDocket.client_name} />
+                  <Fact label="Responsible lawyer" value={activeDocket.responsible_lawyer} />
+                  <Fact
+                    label="Application date"
+                    value={
+                      activeDocket.application_date
+                        ? formatShortDate(activeDocket.application_date)
+                        : null
+                    }
+                    mono
+                  />
+                  <Fact
+                    label="Renewal due date"
+                    value={
+                      activeDocket.renewal_due_date
+                        ? formatShortDate(activeDocket.renewal_due_date)
+                        : null
+                    }
+                    mono
+                  />
+                </SurfaceCard>
+              </>
+            ) : (
+              <InlineBanner
+                tone="info"
+                message="This docket was not returned in the current portfolio page. Upcoming renewals and escalations matched from the IP feeds appear below."
+              />
+            )}
+
+            <View style={{ gap: 8 }}>
+              <SectionRule
+                title="Upcoming renewals"
+                count={matchingRenewals.length}
+                icon="time-outline"
+              />
+              {renewals.resource.state === "loading" ? (
+                <SkeletonRows count={2} />
+              ) : matchingRenewals.length > 0 ? (
+                matchingRenewals.map((item, idx) => (
+                  <SurfaceCard
+                    key={`${item.id}-${idx}`}
+                    accentColor={
+                      item.calendar_phase === "overdue"
+                        ? colors.danger
+                        : item.action_required
+                          ? colors.warning
+                          : colors.success
+                    }
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
+                        {item.title}
+                      </Text>
+                      <StatusMarker status={item.state} />
+                    </View>
+                    <Text style={styles.mono}>
+                      {[
+                        item.primary_identifier,
+                        item.renewal_due_on ? `Renewal ${formatShortDate(item.renewal_due_on)}` : null,
+                        item.grace_deadline_on ? `Grace ${formatShortDate(item.grace_deadline_on)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                    {item.action_required || item.state_reconciliation_required ? (
+                      <View style={styles.row}>
+                        {item.action_required ? (
+                          <StatusMarker
+                            status={item.calendar_phase === "overdue" ? "overdue" : "warning"}
+                            label={formatEnumLabel(item.action_required_code)}
+                          />
+                        ) : null}
+                        {item.state_reconciliation_required ? (
+                          <StatusMarker status="stale" label="Reconciliation needed" />
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </SurfaceCard>
+                ))
+              ) : (
+                <Text style={styles.muted}>No upcoming renewal terms returned for this docket.</Text>
+              )}
+            </View>
+
+            <View style={{ gap: 8 }}>
+              <SectionRule
+                title="Upcoming deadlines & escalations"
+                count={matchingEscalations.length}
+                icon="alarm-outline"
+              />
+              {dailyDocket.resource.state === "loading" ? (
+                <SkeletonRows count={2} />
+              ) : matchingEscalations.length > 0 ? (
+                matchingEscalations.map((esc, idx) => (
+                  <SurfaceCard
+                    key={`${esc.coverage_id}-${idx}`}
+                    accentColor={esc.critical ? colors.danger : colors.warning}
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                      <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
+                        {formatEnumLabel(esc.reason)}
+                      </Text>
+                      <StatusMarker
+                        status={esc.critical ? "critical" : "warning"}
+                        label={esc.critical ? "Critical" : "Attention"}
+                      />
+                    </View>
+                    <Text style={styles.mono}>Coverage {esc.coverage_id}</Text>
+                  </SurfaceCard>
+                ))
+              ) : (
+                <Text style={styles.muted}>No active deadline escalations reported for this docket.</Text>
+              )}
+            </View>
+
+            {onOpenIpDocket ? (
+              <ActionChip
+                testID="ip-docket-source-record"
+                label="Open verified source snapshot"
+                icon="open-outline"
+                variant="secondary"
+                fullWidth
+                onPress={() => onOpenIpDocket(selectedDocketId)}
+              />
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+    );
+  }
+
+  const headerAndTabs = (
+    <View style={{ gap: 14 }}>
       <RegisterHeader
         testID="screen-ip-hub"
         eyebrow="Intellectual Property"
@@ -1021,152 +1345,206 @@ export function IpSuiteScreen({
           { value: "watch", label: "Watch" },
         ]}
       />
+    </View>
+  );
 
-      {tab === "portfolio" ? (
-        <View style={{ gap: 10 }}>
-          <SearchBar
-            value={portfolioSearch}
-            onChangeText={setPortfolioSearch}
-            onSubmit={() => setPortfolioQuery(portfolioSearch.trim())}
-            onClear={() => {
-              setPortfolioSearch("");
-              setPortfolioQuery("");
-            }}
-            placeholder="Search mark, application no., proprietor..."
+  const loadMorePortfolio = async () => {
+    if (!portfolioCursor || loadingMorePortfolio) return;
+    setLoadingMorePortfolio(true);
+    try {
+      const page = await repo.ipPortfolio(portfolioQuery || undefined, portfolioCursor);
+      setExtraPortfolio((prev) => [...prev, ...page.rows]);
+      setPortfolioCursor(page.next_cursor);
+    } catch (err) {
+      toast.show(mutationFailureMessage(err), "danger");
+    } finally {
+      setLoadingMorePortfolio(false);
+    }
+  };
+
+  if (tab === "portfolio") {
+    const portfolioReady = portfolio.resource.state === "ready";
+    const portfolioHeader = (
+      <View style={{ gap: 12 }}>
+        {headerAndTabs}
+        <SearchBar
+          testID="ip-portfolio-search"
+          value={portfolioSearch}
+          onChangeText={setPortfolioSearch}
+          onSubmit={() => setPortfolioQuery(portfolioSearch.trim())}
+          onClear={() => {
+            setPortfolioSearch("");
+            setPortfolioQuery("");
+          }}
+          placeholder="Search mark, application no., proprietor..."
+        />
+        {portfolio.resource.state === "loading" ? (
+          <SkeletonRows count={4} />
+        ) : portfolio.resource.state === "error" ? (
+          <InlineBanner
+            tone="danger"
+            message={portfolio.resource.error.message}
+            actionLabel="Retry"
+            onAction={portfolio.reload}
           />
-          {portfolio.resource.state === "loading" ? (
-            <SkeletonRows count={4} />
-          ) : portfolio.resource.state === "error" ? (
-            <InlineBanner
-              tone="danger"
-              message={portfolio.resource.error.message}
-              actionLabel="Retry"
-              onAction={portfolio.reload}
+        ) : (
+          <>
+            {portfolio.resource.data.counts ? (
+              <CounterStrip
+                items={[
+                  { key: "total", label: "Dockets", value: portfolio.resource.data.counts.total },
+                  {
+                    key: "overdue",
+                    label: "Overdue",
+                    value: portfolio.resource.data.counts.overdue_records,
+                    tone: "danger",
+                  },
+                  {
+                    key: "unconf",
+                    label: "Unconfirmed",
+                    value: portfolio.resource.data.counts.unconfirmed_deadline_records,
+                    tone: "warning",
+                  },
+                  {
+                    key: "inc",
+                    label: "Incomplete",
+                    value: portfolio.resource.data.counts.incomplete_records,
+                    tone: "info",
+                  },
+                ]}
+              />
+            ) : null}
+            {allPortfolioRows.length > 0 ? (
+              <SectionRule
+                title="Trademark portfolio"
+                count={portfolio.resource.data.total ?? allPortfolioRows.length}
+                icon="ribbon-outline"
+              />
+            ) : null}
+          </>
+        )}
+      </View>
+    );
+
+    return (
+      <FlatList<IpPortfolioItem>
+        data={portfolioReady ? allPortfolioRows : []}
+        keyExtractor={(row) => row.docket_id}
+        initialNumToRender={12}
+        windowSize={7}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={portfolio.resource.state === "loading"}
+            onRefresh={portfolio.reload}
+            tintColor={colors.brand}
+          />
+        }
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={portfolioHeader}
+        ListEmptyComponent={
+          portfolioReady ? (
+            <Empty
+              icon="ribbon-outline"
+              title="No trademark dockets"
+              message="No permitted trademark records matched this query."
             />
-          ) : (
-            <>
-              {portfolio.resource.data.counts ? (
-                <CounterStrip
-                  items={[
-                    { key: "total", label: "Dockets", value: portfolio.resource.data.counts.total },
-                    {
-                      key: "overdue",
-                      label: "Overdue",
-                      value: portfolio.resource.data.counts.overdue_records,
-                      tone: "danger",
-                    },
-                    {
-                      key: "unconf",
-                      label: "Unconfirmed",
-                      value: portfolio.resource.data.counts.unconfirmed_deadline_records,
-                      tone: "warning",
-                    },
-                    {
-                      key: "inc",
-                      label: "Incomplete",
-                      value: portfolio.resource.data.counts.incomplete_records,
-                      tone: "info",
-                    },
-                  ]}
-                />
-              ) : null}
-              {allPortfolioRows.length === 0 ? (
-                <Empty
-                  icon="ribbon-outline"
-                  title="No trademark dockets"
-                  message="No permitted trademark records matched this query."
-                />
-              ) : (
-                <>
-                  <SectionRule
-                    title="Trademark portfolio"
-                    count={portfolio.resource.data.total ?? allPortfolioRows.length}
-                    icon="ribbon-outline"
+          ) : undefined
+        }
+        ListFooterComponent={
+          portfolioReady && portfolioCursor ? (
+            <ActionChip
+              label={loadingMorePortfolio ? "Loading..." : "Load more dockets"}
+              variant="outline"
+              fullWidth
+              disabled={loadingMorePortfolio}
+              onPress={() => void loadMorePortfolio()}
+            />
+          ) : undefined
+        }
+        renderItem={({ item: row }) => (
+          <SurfaceCard
+            testID={`ip-portfolio-row-${row.docket_id}`}
+            accentColor={
+              row.overdue_deadline_count > 0
+                ? colors.danger
+                : row.unconfirmed_deadline_count > 0
+                  ? colors.warning
+                  : colors.brand
+            }
+            onPress={() => openDocket(row.docket_id, row)}
+          >
+            <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+              <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
+                {row.mark_name}
+              </Text>
+              <StatusMarker status={row.filing_phase ?? row.docket_status} />
+            </View>
+            <Text style={styles.mono}>
+              {[
+                row.application_number ? `App #${row.application_number}` : null,
+                row.nice_classes.length ? `Class ${row.nice_classes.join(", ")}` : null,
+                row.jurisdiction ?? row.office,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+            <Text style={styles.muted}>
+              {[
+                row.proprietor_name || row.client_name,
+                row.application_date ? `Filed ${formatShortDate(row.application_date)}` : null,
+                row.renewal_due_date ? `Renewal ${formatShortDate(row.renewal_due_date)}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+            {row.overdue_deadline_count > 0 || row.unconfirmed_deadline_count > 0 ? (
+              <View style={styles.row}>
+                {row.overdue_deadline_count > 0 ? (
+                  <StatusMarker
+                    status="overdue"
+                    label={`${row.overdue_deadline_count} overdue`}
                   />
-                  {allPortfolioRows.map((row) => (
-                    <SurfaceCard
-                      key={row.docket_id}
-                      accentColor={
-                        row.overdue_deadline_count > 0
-                          ? colors.danger
-                          : row.unconfirmed_deadline_count > 0
-                            ? colors.warning
-                            : colors.brand
-                      }
-                      onPress={() => onOpenIpDocket(row.docket_id)}
-                    >
-                      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                        <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
-                          {row.mark_name}
-                        </Text>
-                        <StatusMarker status={row.filing_phase ?? row.docket_status} />
-                      </View>
-                      <Text style={styles.mono}>
-                        {[
-                          row.application_number ? `App #${row.application_number}` : null,
-                          row.nice_classes.length ? `Class ${row.nice_classes.join(", ")}` : null,
-                          row.jurisdiction ?? row.office,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
-                      <Text style={styles.muted}>
-                        {[
-                          row.proprietor_name || row.client_name,
-                          row.application_date ? `Filed ${formatShortDate(row.application_date)}` : null,
-                          row.renewal_due_date ? `Renewal ${formatShortDate(row.renewal_due_date)}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
-                      {row.overdue_deadline_count > 0 || row.unconfirmed_deadline_count > 0 ? (
-                        <View style={styles.row}>
-                          {row.overdue_deadline_count > 0 ? (
-                            <StatusMarker
-                              status="overdue"
-                              label={`${row.overdue_deadline_count} overdue`}
-                            />
-                          ) : null}
-                          {row.unconfirmed_deadline_count > 0 ? (
-                            <StatusMarker
-                              status="pending"
-                              label={`${row.unconfirmed_deadline_count} unconfirmed`}
-                            />
-                          ) : null}
-                        </View>
-                      ) : null}
-                    </SurfaceCard>
-                  ))}
-                  {portfolioCursor ? (
-                    <ActionChip
-                      label={loadingMorePortfolio ? "Loading..." : "Load more dockets"}
-                      variant="outline"
-                      fullWidth
-                      disabled={loadingMorePortfolio}
-                      onPress={async () => {
-                        if (!portfolioCursor || loadingMorePortfolio) return;
-                        setLoadingMorePortfolio(true);
-                        try {
-                          const page = await repo.ipPortfolio(
-                            portfolioQuery || undefined,
-                            portfolioCursor,
-                          );
-                          setExtraPortfolio((prev) => [...prev, ...page.rows]);
-                          setPortfolioCursor(page.next_cursor);
-                        } catch (err) {
-                          toast.show(mutationFailureMessage(err), "danger");
-                        } finally {
-                          setLoadingMorePortfolio(false);
-                        }
-                      }}
-                    />
-                  ) : null}
-                </>
-              )}
-            </>
-          )}
-        </View>
-      ) : tab === "renewals" ? (
+                ) : null}
+                {row.unconfirmed_deadline_count > 0 ? (
+                  <StatusMarker
+                    status="pending"
+                    label={`${row.unconfirmed_deadline_count} unconfirmed`}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+          </SurfaceCard>
+        )}
+      />
+    );
+  }
+
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={
+            (tab === "renewals" && renewals.resource.state === "loading") ||
+            (tab === "docket" && dailyDocket.resource.state === "loading") ||
+            (tab === "patents" && patents.resource.state === "loading") ||
+            (tab === "watch" && watch.resource.state === "loading")
+          }
+          onRefresh={() => {
+            if (tab === "renewals") renewals.reload();
+            if (tab === "docket") dailyDocket.reload();
+            if (tab === "patents") patents.reload();
+            if (tab === "watch") watch.reload();
+          }}
+          tintColor={colors.brand}
+        />
+      }
+      contentContainerStyle={styles.content}
+    >
+      {headerAndTabs}
+
+      {tab === "renewals" ? (
         renewals.resource.state === "loading" ? (
           <SkeletonRows count={4} />
         ) : renewals.resource.state === "error" ? (
@@ -1203,7 +1581,7 @@ export function IpSuiteScreen({
                         ? colors.warning
                         : colors.success
                   }
-                  onPress={item.docket_id ? () => onOpenIpDocket(item.docket_id) : undefined}
+                  onPress={item.docket_id ? () => openDocket(item.docket_id) : undefined}
                 >
                   <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                     <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5, flex: 1 }}>
@@ -1269,7 +1647,7 @@ export function IpSuiteScreen({
                   <SurfaceCard
                     key={`${esc.coverage_id}-${idx}`}
                     accentColor={esc.critical ? colors.danger : colors.warning}
-                    onPress={esc.docket_id ? () => onOpenIpDocket(esc.docket_id) : undefined}
+                    onPress={esc.docket_id ? () => openDocket(esc.docket_id) : undefined}
                   >
                     <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
                       <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15, flex: 1 }}>
@@ -1567,7 +1945,7 @@ export function IpSuiteScreen({
                 onPress={() => {
                   const id = selectedPatent.docket_id;
                   setSelectedPatent(null);
-                  onOpenIpDocket(id);
+                  openDocket(id);
                 }}
               />
             ) : null}

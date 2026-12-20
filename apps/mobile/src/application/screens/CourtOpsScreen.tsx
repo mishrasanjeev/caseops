@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { MutableRefObject } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import {
@@ -14,7 +14,7 @@ import {
   formatShortDate,
   useToast,
 } from "../../components/BoundRegister";
-import { Empty } from "../../components/Content";
+import { Empty, OfflineSnapshotBanner } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
 import { adjacentCalendarDay } from "../../domain/calendar-date";
@@ -26,15 +26,25 @@ import type {
   TrackedCaseUpdate,
   WorkspaceParityRepository,
 } from "../../domain/workspace-parity";
+import { createCourtroomResourceCache } from "../../storage/courtroom-cache";
 import { useResource } from "../useResource";
+
+function validateCauseListRows(raw: unknown): CauseListRow[] {
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid cached cause list");
+  }
+  return raw as CauseListRow[];
+}
 
 export function CauseListScreen({
   parity,
   initialDate,
+  cacheScope,
   onOpenMatter,
 }: {
   parity: WorkspaceParityRepository;
   initialDate?: string;
+  cacheScope?: string;
   onOpenMatter?: (matter: { id: string; matter_code: string; title: string }) => void;
 }) {
   const toast = useToast();
@@ -43,9 +53,25 @@ export function CauseListScreen({
   const [appliedCourt, setAppliedCourt] = useState("");
   const [resolvingRow, setResolvingRow] = useState<string | null>(null);
 
+  const previewCache = useMemo(
+    () =>
+      cacheScope
+        ? createCourtroomResourceCache<CauseListRow[]>(
+            cacheScope,
+            `cause-list:${date}:${appliedCourt}`,
+            { validate: validateCauseListRows },
+          )
+        : null,
+    [cacheScope, date, appliedCourt],
+  );
+
   const preview = useResource(
-    `cause-list:${date}:${appliedCourt}`,
+    cacheScope
+      ? `${cacheScope}:cause-list:${date}:${appliedCourt}`
+      : `cause-list:${date}:${appliedCourt}`,
     (signal) => parity.causeListPreview(date, appliedCourt || undefined, signal),
+    true,
+    previewCache ? { cache: previewCache } : undefined,
   );
 
   const prev = adjacentCalendarDay(date, -1);
@@ -87,7 +113,11 @@ export function CauseListScreen({
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
-          refreshing={preview.resource.state === "loading"}
+          refreshing={
+            preview.resource.state === "loading" ||
+            (preview.resource.state === "ready" &&
+              Boolean(preview.resource.refreshing))
+          }
           onRefresh={preview.reload}
           tintColor={colors.brand}
         />
@@ -155,50 +185,60 @@ export function CauseListScreen({
           actionLabel="Retry"
           onAction={preview.reload}
         />
-      ) : preview.resource.data.length === 0 ? (
-        <Empty
-          icon="list-outline"
-          title="No hearings on this cause list"
-          message={`No scheduled hearings or imported cause list entries were found for ${displayDay(date)}.`}
-        />
       ) : (
-        <View style={{ gap: 10 }}>
-          <SectionRule
-            title="Scheduled items"
-            count={preview.resource.data.length}
-            icon="list-outline"
-          />
-          {preview.resource.data.map((row, idx) => {
-            const tappable = Boolean(onOpenMatter && (row.matter_id || row.file_number.trim()));
-            return (
-              <SurfaceCard
-                key={`${row.serial_number}-${idx}`}
-                accentColor={colors.accent}
-                onPress={tappable ? () => void handleOpenRow(row) : undefined}
-              >
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                  <Text style={[styles.mono, { color: colors.accent, fontFamily: fonts.monoBold }]}>
-                    #{row.serial_number} {row.court_item ? `· ${row.court_item}` : ""}
-                  </Text>
-                  {row.file_number ? (
-                    <Text style={[styles.mono, { color: colors.brand }]}>
-                      {resolvingRow === row.file_number ? "Opening..." : row.file_number}
+        <>
+          {preview.resource.stale ? (
+            <OfflineSnapshotBanner
+              syncedAt={preview.resource.syncedAt}
+              reload={preview.reload}
+            />
+          ) : null}
+          {preview.resource.data.length === 0 ? (
+            <Empty
+              icon="list-outline"
+              title="No hearings on this cause list"
+              message={`No scheduled hearings or imported cause list entries were found for ${displayDay(date)}.`}
+            />
+          ) : (
+            <View style={{ gap: 10 }}>
+              <SectionRule
+                title="Scheduled items"
+                count={preview.resource.data.length}
+                icon="list-outline"
+              />
+              {preview.resource.data.map((row, idx) => {
+                const tappable = Boolean(onOpenMatter && (row.matter_id || row.file_number.trim()));
+                return (
+                  <SurfaceCard
+                    key={`${row.serial_number}-${idx}`}
+                    accentColor={colors.accent}
+                    onPress={tappable ? () => void handleOpenRow(row) : undefined}
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                      <Text style={[styles.mono, { color: colors.accent, fontFamily: fonts.monoBold }]}>
+                        #{row.serial_number} {row.court_item ? `· ${row.court_item}` : ""}
+                      </Text>
+                      {row.file_number ? (
+                        <Text style={[styles.mono, { color: colors.brand }]}>
+                          {resolvingRow === row.file_number ? "Opening..." : row.file_number}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
+                      {row.case_title || row.case_number || "Listed matter"}
                     </Text>
-                  ) : null}
-                </View>
-                <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
-                  {row.case_title || row.case_number || "Listed matter"}
-                </Text>
-                <Text style={styles.muted}>
-                  {[row.court_name, row.case_number, row.judge_name].filter(Boolean).join(" · ")}
-                </Text>
-                {row.lawyers_appearing ? (
-                  <Text style={styles.label}>Counsel: {row.lawyers_appearing}</Text>
-                ) : null}
-              </SurfaceCard>
-            );
-          })}
-        </View>
+                    <Text style={styles.muted}>
+                      {[row.court_name, row.case_number, row.judge_name].filter(Boolean).join(" · ")}
+                    </Text>
+                    {row.lawyers_appearing ? (
+                      <Text style={styles.label}>Counsel: {row.lawyers_appearing}</Text>
+                    ) : null}
+                  </SurfaceCard>
+                );
+              })}
+            </View>
+          )}
+        </>
       )}
     </ScrollView>
   );

@@ -1,12 +1,14 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import {
   ChamberIcon,
   RegisterHeader,
+  SearchBar,
   SectionRule,
   formatEnumLabel,
   type IconName,
 } from "../../components/BoundRegister";
+import { Empty } from "../../components/Content";
 import { cardShadow, colors, fonts, radii, styles, target } from "../../components/theme";
 
 export type WorkspaceDestination =
@@ -34,6 +36,7 @@ export type WorkspaceDestination =
   | "notification-prefs"
   | "product-guide"
   | "admin-hub"
+  // Retained in union for MobileApplication switch compatibility until route cleanup
   | "source-records"
   | "account";
 
@@ -47,7 +50,91 @@ type HubTile = {
   anyCapability?: string[];
 };
 
+const PINNED_QUICK_ITEMS: {
+  key: WorkspaceDestination;
+  label: string;
+  icon: IconName;
+  accent: string;
+  anyCapability?: string[];
+}[] = [
+  {
+    key: "cause-list",
+    label: "Cause List",
+    icon: "list-outline",
+    accent: colors.accent,
+  },
+  {
+    key: "assistant",
+    label: "Ask Workspace",
+    icon: "chatbubbles-outline",
+    accent: colors.brand,
+    anyCapability: ["ai:generate"],
+  },
+  {
+    key: "research",
+    label: "Research",
+    icon: "library-outline",
+    accent: colors.accent,
+    anyCapability: ["authorities:search"],
+  },
+  {
+    key: "notices",
+    label: "Notices",
+    icon: "mail-unread-outline",
+    accent: colors.warning,
+  },
+];
+
 const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
+  {
+    title: "Court & Practice Operations",
+    icon: "briefcase-outline",
+    items: [
+      {
+        key: "cause-list",
+        title: "Cause List",
+        subtitle: "Date-wise court schedule & item numbers",
+        icon: "list-outline",
+        accent: colors.accent,
+      },
+      {
+        key: "case-tracking",
+        title: "Case Tracking",
+        subtitle: "eCourts CNR tracking & live updates",
+        icon: "pulse-outline",
+        accent: colors.success,
+      },
+      {
+        key: "clients",
+        title: "Clients & KYC",
+        subtitle: "Directory, contacts, PAN/GSTIN & matters",
+        icon: "people-outline",
+        accent: colors.info,
+        anyCapability: ["clients:view"],
+      },
+      {
+        key: "notices",
+        title: "Notices Register",
+        subtitle: "Received & sent notices, reply due dates",
+        icon: "mail-unread-outline",
+        accent: colors.warning,
+      },
+      {
+        key: "intake",
+        title: "Legal Intake",
+        subtitle: "Submit, triage & promote requests to matters",
+        icon: "file-tray-full-outline",
+        accent: colors.brand,
+      },
+      {
+        key: "outside-counsel",
+        title: "Outside Counsel",
+        subtitle: "Empanelled counsel directory & spend log",
+        icon: "person-add-outline",
+        accent: colors.brand,
+      },
+    ],
+  },
   {
     title: "AI, Research & Intelligence",
     icon: "library-outline",
@@ -55,7 +142,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
       {
         key: "assistant",
         title: "Ask Workspace",
-        subtitle: "Grounded AI Q&A over matters & files",
+        subtitle: "Grounded AI Assistant over matters & files",
         icon: "chatbubbles-outline",
         accent: colors.brand,
         anyCapability: ["ai:generate"],
@@ -109,9 +196,23 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
     ],
   },
   {
-    title: "Vaults, Workflows & Collaboration",
+    title: "Contracts, IP, Vaults & Workflows",
     icon: "folder-open-outline",
     items: [
+      {
+        key: "contracts",
+        title: "Contracts",
+        subtitle: "Clauses, obligations, terms & playbook review",
+        icon: "document-text-outline",
+        accent: colors.success,
+      },
+      {
+        key: "ip-hub",
+        title: "IP & Trademarks",
+        subtitle: "Portfolio, renewals, daily docket, patents & watch",
+        icon: "ribbon-outline",
+        accent: colors.brand,
+      },
       {
         key: "vaults",
         title: "Vaults & Review Tables",
@@ -122,7 +223,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
       {
         key: "knowledge",
         title: "Clause Bank & Precedents",
-        subtitle: "Firm clauses, 26 Indian precedents & market benchmarks",
+        subtitle: "Firm knowledge, clauses, 26 Indian precedents & benchmarks",
         icon: "bookmarks-outline",
         accent: colors.accent,
       },
@@ -144,83 +245,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
     ],
   },
   {
-    title: "Practice & Court Operations",
-    icon: "briefcase-outline",
-    items: [
-      {
-        key: "clients",
-        title: "Clients & KYC",
-        subtitle: "Directory, contacts, PAN/GSTIN & matters",
-        icon: "people-outline",
-        accent: colors.info,
-        anyCapability: ["clients:view"],
-      },
-      {
-        key: "notices",
-        title: "Notices Register",
-        subtitle: "Received & sent notices, reply due dates",
-        icon: "mail-unread-outline",
-        accent: colors.warning,
-      },
-      {
-        key: "intake",
-        title: "Legal Intake",
-        subtitle: "Submit, triage & promote requests to matters",
-        icon: "file-tray-full-outline",
-        accent: colors.brand,
-      },
-      {
-        key: "cause-list",
-        title: "Cause List",
-        subtitle: "Date-wise court schedule & item numbers",
-        icon: "list-outline",
-        accent: colors.accent,
-      },
-      {
-        key: "case-tracking",
-        title: "Case Tracking",
-        subtitle: "eCourts CNR tracking & live updates",
-        icon: "pulse-outline",
-        accent: colors.success,
-      },
-      {
-        key: "outside-counsel",
-        title: "Outside Counsel",
-        subtitle: "Empanelled counsel directory & spend log",
-        icon: "person-add-outline",
-        accent: colors.brand,
-      },
-    ],
-  },
-  {
-    title: "Contracts & Intellectual Property",
-    icon: "shield-checkmark-outline",
-    items: [
-      {
-        key: "contracts",
-        title: "Contracts",
-        subtitle: "Clauses, obligations, terms & playbook review",
-        icon: "document-text-outline",
-        accent: colors.success,
-      },
-      {
-        key: "ip-hub",
-        title: "IP & Trademarks",
-        subtitle: "Portfolio, renewals, daily docket, patents & watch",
-        icon: "ribbon-outline",
-        accent: colors.brand,
-      },
-      {
-        key: "source-records",
-        title: "Verified Source Records",
-        subtitle: "Read-only trademark & contract source snapshots",
-        icon: "layers-outline",
-        accent: colors.muted,
-      },
-    ],
-  },
-  {
-    title: "Governance, Help & Settings",
+    title: "Governance, Alerts & Settings",
     icon: "settings-outline",
     items: [
       {
@@ -238,13 +263,6 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         ],
       },
       {
-        key: "product-guide",
-        title: "Product Guide & Commands",
-        subtitle: "Search verified workflows & quick navigation commands",
-        icon: "book-outline",
-        accent: colors.info,
-      },
-      {
         key: "inbox",
         title: "Alerts & Inbox",
         subtitle: "Hearing reminders & IP renewal notifications",
@@ -257,6 +275,13 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
         subtitle: "Channels, SMS/WhatsApp consent & digest cadence",
         icon: "options-outline",
         accent: colors.inkSecondary,
+      },
+      {
+        key: "product-guide",
+        title: "Product Guide & Commands",
+        subtitle: "Search verified workflows & quick navigation commands",
+        icon: "book-outline",
+        accent: colors.info,
       },
       {
         key: "account",
@@ -282,15 +307,43 @@ export function WorkspaceHubScreen({
   capabilities?: string[];
   onNavigate: (destination: WorkspaceDestination) => void;
 }) {
-  const canSeeTile = (tile: HubTile) => {
-    if (!capabilities || !tile.anyCapability || tile.anyCapability.length === 0) {
+  const [moduleFilter, setModuleFilter] = useState("");
+
+  const hasCapability = (anyCapability?: string[]) => {
+    if (!capabilities || !anyCapability || anyCapability.length === 0) {
       return true;
     }
-    return tile.anyCapability.some((cap) => capabilities.includes(cap));
+    return anyCapability.some((cap) => capabilities.includes(cap));
   };
 
+  const visiblePinned = useMemo(
+    () => PINNED_QUICK_ITEMS.filter((item) => hasCapability(item.anyCapability)),
+    [capabilities],
+  );
+
+  const filterNeedle = moduleFilter.trim().toLowerCase();
+
+  const filteredGroups = useMemo(() => {
+    return GROUPS.map((group) => {
+      const visibleItems = group.items.filter((tile) => {
+        if (!hasCapability(tile.anyCapability)) return false;
+        if (!filterNeedle) return true;
+        return (
+          tile.title.toLowerCase().includes(filterNeedle) ||
+          tile.subtitle.toLowerCase().includes(filterNeedle) ||
+          tile.key.toLowerCase().includes(filterNeedle) ||
+          group.title.toLowerCase().includes(filterNeedle)
+        );
+      });
+      return { ...group, visibleItems };
+    }).filter((group) => group.visibleItems.length > 0);
+  }, [capabilities, filterNeedle]);
+
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.content}
+    >
       <RegisterHeader
         testID="screen-workspace"
         eyebrow={companyName}
@@ -323,14 +376,95 @@ export function WorkspaceHubScreen({
         <ChamberIcon name="chevron-forward" size={16} color={colors.muted} />
       </Pressable>
 
-      {GROUPS.map((group) => {
-        const visibleItems = group.items.filter(canSeeTile);
-        if (visibleItems.length === 0) return null;
-        return (
+      {!filterNeedle && visiblePinned.length > 0 ? (
+        <View testID="workspace-pinned-row" style={{ gap: 8 }}>
+          <Text style={styles.sectionLabel}>QUICK ACCESS</Text>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            {visiblePinned.map((item) => (
+              <Pressable
+                key={item.key}
+                testID={`workspace-pinned-${item.key}`}
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
+                onPress={() => onNavigate(item.key)}
+                style={({ pressed }) => ({
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  flexGrow: 1,
+                  flexBasis: "46%",
+                  minWidth: "46%",
+                  minHeight: 52,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: radii.lg,
+                  borderWidth: 1,
+                  borderColor: colors.line,
+                  backgroundColor: pressed ? colors.surfaceMuted : colors.surface,
+                  ...cardShadow,
+                })}
+              >
+                <View
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: radii.md,
+                    backgroundColor: colors.surfaceMuted,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <ChamberIcon name={item.icon} size={17} color={item.accent} />
+                </View>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    color: colors.ink,
+                    fontFamily: fonts.sansSemiBold,
+                    fontSize: 14,
+                  }}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      <SearchBar
+        testID="workspace-hub-filter"
+        clearTestID="workspace-hub-filter-clear"
+        value={moduleFilter}
+        onChangeText={setModuleFilter}
+        onClear={() => setModuleFilter("")}
+        placeholder="Filter modules (contracts, IP, vaults, admin)..."
+      />
+
+      {filteredGroups.length === 0 ? (
+        <Empty
+          icon="search-outline"
+          title="No matching modules"
+          message="No workspace modules matched your filter. Clear the filter or use workspace search above."
+        />
+      ) : (
+        filteredGroups.map((group) => (
           <View key={group.title} style={{ gap: 8 }}>
-            <SectionRule title={group.title} icon={group.icon} />
+            <SectionRule
+              title={group.title}
+              count={group.visibleItems.length}
+              icon={group.icon}
+            />
             <View style={{ gap: 8 }}>
-              {visibleItems.map((tile) => (
+              {group.visibleItems.map((tile) => (
                 <Pressable
                   key={tile.key}
                   testID={`workspace-tile-${tile.key}`}
@@ -373,8 +507,8 @@ export function WorkspaceHubScreen({
               ))}
             </View>
           </View>
-        );
-      })}
+        ))
+      )}
     </ScrollView>
   );
 }

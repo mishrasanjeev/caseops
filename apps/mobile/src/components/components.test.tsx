@@ -36,7 +36,13 @@ import {
   useToast,
 } from "./BoundRegister.tsx";
 import { ClientCompatibilityPanel } from "./ClientCompatibilityPanel.tsx";
-import { Empty, Fact, RecordRow, ResourceView } from "./Content.tsx";
+import {
+  Empty,
+  Fact,
+  formatSyncedAgo,
+  RecordRow,
+  ResourceView,
+} from "./Content.tsx";
 import { ContractObligations } from "./ContractObligations.tsx";
 import { LocalLockPanel } from "./LocalLockPanel.tsx";
 import {
@@ -1065,4 +1071,556 @@ test("pickBoundedDocumentBytes stages bounded iOS and Android files (.pdf, .vtt)
     assert.equal(key.includes("caseops-matter-files-v1"), false, "Owned staging copy cleaned in finally");
   }
 });
+
+test("formatSyncedAgo and ResourceView offline snapshot banner render amber read-only notice and Retry action", async () => {
+  rnMockControls.reset();
+
+  const base = 1_700_000_000_000;
+  assert.equal(formatSyncedAgo(base, base + 10_000), "just now");
+  assert.equal(formatSyncedAgo(base + 5_000, base), "just now");
+  assert.equal(formatSyncedAgo(Number.NaN, base), "just now");
+  assert.equal(formatSyncedAgo(base, base + 5 * 60_000), "5m ago");
+  assert.equal(formatSyncedAgo(base, base + 2 * 3_600_000), "2h ago");
+  assert.equal(formatSyncedAgo(base, base + 3 * 86_400_000), "3d ago");
+
+  let retried = 0;
+  const freshTree = renderTree(
+    <ResourceView
+      resource={{ state: "ready", data: "Live docket", stale: false, syncedAt: Date.now() }}
+      reload={() => { retried++; }}
+    >
+      {(d) => <Fact label="Docket" value={d} />}
+    </ResourceView>,
+  );
+  assert.equal(freshTree.queryByTestId("offline-snapshot-banner"), null);
+  assert.match(freshTree.textContent(), /Live docket/);
+  freshTree.unmount();
+
+  const staleWithTime = renderTree(
+    <ResourceView
+      resource={{
+        state: "ready",
+        data: "Cached hearing list",
+        stale: true,
+        syncedAt: Date.now() - 5 * 60_000,
+      }}
+      reload={() => { retried++; }}
+    >
+      {(d) => <Fact label="Docket" value={d} />}
+    </ResourceView>,
+  );
+  const banner = staleWithTime.findByTestId("offline-snapshot-banner");
+  assert.ok(banner);
+  assert.match(
+    staleWithTime.textContent(banner),
+    /Offline snapshot · Last synced 5m ago/,
+  );
+  assert.match(
+    staleWithTime.textContent(banner),
+    /Showing cached read-only view\. Actions require a connection\./,
+  );
+  assert.match(staleWithTime.textContent(), /Cached hearing list/);
+  const retryBtn = staleWithTime.findPressableByLabel(/Retry/);
+  assert.ok(retryBtn);
+  await staleWithTime.press(retryBtn);
+  assert.equal(retried, 1);
+  staleWithTime.unmount();
+
+  const staleNoTime = renderTree(
+    <ResourceView
+      resource={{ state: "ready", data: "Cached items", stale: true }}
+      reload={() => { retried++; }}
+    >
+      {(d) => <Fact label="Docket" value={d} />}
+    </ResourceView>,
+  );
+  const noTimeBanner = staleNoTime.findByTestId("offline-snapshot-banner");
+  assert.match(staleNoTime.textContent(noTimeBanner), /Offline snapshot/);
+  assert.doesNotMatch(staleNoTime.textContent(noTimeBanner), /Last synced/);
+  staleNoTime.unmount();
+});
+
+test("LocalLockPanel autoPrompt triggers biometric unlock once without looping on cancel/failure and resets on biometric=false or remount", async () => {
+  rnMockControls.reset();
+
+  // 1) Default (autoPrompt omitted/false) does NOT auto-trigger
+  let calls = 0;
+  const manualTree = renderTree(
+    <LocalLockPanel
+      biometric
+      available
+      busy={false}
+      message=""
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  await manualTree.flush(3);
+  assert.equal(calls, 0);
+  manualTree.unmount();
+
+  // 2) autoPrompt=true fires once on mount and does NOT loop when message appears then clears
+  calls = 0;
+  const autoTree = renderTree(
+    <LocalLockPanel
+      biometric
+      available
+      busy={false}
+      message=""
+      autoPrompt
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  await autoTree.flush(3);
+  assert.equal(calls, 1);
+
+  // User cancels Face ID -> message shown -> cleared: must NOT loop
+  autoTree.rerender(
+    <LocalLockPanel
+      biometric
+      available
+      busy={false}
+      message="Biometric prompt was cancelled."
+      autoPrompt
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  autoTree.rerender(
+    <LocalLockPanel
+      biometric
+      available
+      busy={false}
+      message=""
+      autoPrompt
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  await autoTree.flush(3);
+  assert.equal(calls, 1, "Must not loop autoPrompt after cancel/failure");
+
+  // Turning biometric false resets ref; turning back to true triggers once again
+  autoTree.rerender(
+    <LocalLockPanel
+      biometric={false}
+      available
+      busy={false}
+      message=""
+      autoPrompt
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  autoTree.rerender(
+    <LocalLockPanel
+      biometric
+      available
+      busy={false}
+      message=""
+      autoPrompt
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  await autoTree.flush(3);
+  assert.equal(calls, 2);
+  autoTree.unmount();
+
+  // 3) Starting with busy=true or message non-empty suppresses prompt until ready
+  calls = 0;
+  const deferredTree = renderTree(
+    <LocalLockPanel
+      biometric
+      available
+      busy
+      message=""
+      autoPrompt
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  await deferredTree.flush(2);
+  assert.equal(calls, 0);
+  deferredTree.rerender(
+    <LocalLockPanel
+      biometric
+      available
+      busy={false}
+      message=""
+      autoPrompt
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  await deferredTree.flush(2);
+  assert.equal(calls, 1);
+  deferredTree.unmount();
+
+  // 4) Remounting triggers fresh single auto-prompt (e.g. next foreground return)
+  const remountedTree = renderTree(
+    <LocalLockPanel
+      biometric
+      available
+      busy={false}
+      message=""
+      autoPrompt
+      onUnlock={() => { calls++; }}
+      onSignOut={() => {}}
+    />,
+  );
+  await remountedTree.flush(2);
+  assert.equal(calls, 2);
+  remountedTree.unmount();
+});
+
+test("courtroom-cache, useResource, CalendarScreen, and CauseListScreen integrate encrypted cache, offline fallback, and auth eviction under rn-mocks", async () => {
+  rnMockControls.reset();
+  const {
+    createCourtroomResourceCache,
+    DEFAULT_COURTROOM_CACHE_TTL_MS,
+    evictCourtroomCacheEntry,
+    purgeCourtroomCache,
+    readCourtroomDiskCache,
+    readCourtroomMemoryCache,
+    writeCourtroomCache,
+  } = await import("../storage/courtroom-cache.ts");
+  const { CalendarScreen } = await import("../application/screens/CalendarScreen.tsx");
+  const { CauseListScreen } = await import("../application/screens/CourtOpsScreen.tsx");
+
+  await purgeCourtroomCache();
+  assert.equal(DEFAULT_COURTROOM_CACHE_TTL_MS, 2 * 60 * 60 * 1000);
+
+  // 1) Direct courtroom-cache roundtrip, tamper rejection, TTL, 256KB cap, 24-entry eviction, and purge under rn-mocks
+  const scope = "co-rn:u-rn:sess-rn";
+  let clock = 1_700_000_000_000;
+  await writeCourtroomCache(scope, "k-1", { court: "Supreme Court", item: 7 }, 60_000, () => clock);
+  assert.deepEqual(readCourtroomMemoryCache(scope, "k-1", () => clock + 100), {
+    data: { court: "Supreme Court", item: 7 },
+    savedAt: clock,
+  });
+  assert.deepEqual(await readCourtroomDiskCache(scope, "k-1", () => clock + 100), {
+    data: { court: "Supreme Court", item: 7 },
+    savedAt: clock,
+  });
+  // Foreign scope denied
+  assert.equal(await readCourtroomDiskCache("co-other:u-rn:sess-rn", "k-1", () => clock), null);
+  // Invalid empty keys & invalid TTL handled cleanly
+  assert.equal(readCourtroomMemoryCache("", "k-1"), null);
+  assert.equal(await readCourtroomDiskCache(scope, ""), null);
+  await writeCourtroomCache(scope, "k-zero-ttl", { a: 1 }, 0, () => clock);
+  assert.equal(readCourtroomMemoryCache(scope, "k-zero-ttl", () => clock), null);
+
+  // Tamper ciphertext on disk -> rejected + deleted
+  const cacheEntries = [...rnMockControls.fsFiles.entries()].filter(([u]) =>
+    u.includes("caseops-courtroom-cache/"),
+  );
+  assert.equal(cacheEntries.length, 1);
+  const [targetUri, targetObj] = cacheEntries[0];
+  const mutated = new Uint8Array(targetObj.bytes);
+  mutated[mutated.length - 1] ^= 0xff;
+  rnMockControls.fsFiles.set(targetUri, { bytes: mutated });
+  assert.equal(await readCourtroomDiskCache(scope, "k-1", () => clock + 100), null);
+  assert.equal(rnMockControls.fsFiles.has(targetUri), false);
+
+  // Truncated envelope and unsupported format version on disk -> rejected + deleted
+  await writeCourtroomCache(scope, "k-short", { ok: 1 }, 60_000, () => clock);
+  const shortUri = [...rnMockControls.fsFiles.keys()].find((u) =>
+    u.includes("caseops-courtroom-cache/"),
+  )!;
+  rnMockControls.fsFiles.set(shortUri, { bytes: new Uint8Array(10) });
+  assert.equal(await readCourtroomDiskCache(scope, "k-short", () => clock + 10), null);
+  assert.equal(rnMockControls.fsFiles.has(shortUri), false);
+
+  await writeCourtroomCache(scope, "k-ver", { ok: 2 }, 60_000, () => clock);
+  const verUri = [...rnMockControls.fsFiles.keys()].find((u) =>
+    u.includes("caseops-courtroom-cache/"),
+  )!;
+  const badVer = new Uint8Array(rnMockControls.fsFiles.get(verUri)!.bytes);
+  badVer[0] = 9;
+  rnMockControls.fsFiles.set(verUri, { bytes: badVer });
+  assert.equal(await readCourtroomDiskCache(scope, "k-ver", () => clock + 10), null);
+  assert.equal(rnMockControls.fsFiles.has(verUri), false);
+
+  // TTL expiry clears both memory and disk file
+  await writeCourtroomCache(scope, "k-ttl", { ok: 3 }, 5_000, () => clock);
+  assert.equal(readCourtroomMemoryCache(scope, "k-ttl", () => clock + 5_000), null);
+  assert.equal(await readCourtroomDiskCache(scope, "k-ttl", () => clock + 5_000), null);
+
+  // Oversized >256KB skipped & circular JSON skipped cleanly
+  await writeCourtroomCache(scope, "k-huge", { pad: "A".repeat(256 * 1024 + 50) }, 60_000, () => clock);
+  assert.equal(readCourtroomMemoryCache(scope, "k-huge", () => clock), null);
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  await writeCourtroomCache(scope, "k-cyclic", cyclic, 60_000, () => clock);
+  assert.equal(readCourtroomMemoryCache(scope, "k-cyclic", () => clock), null);
+
+  // 25 entries -> max 24 retained
+  for (let i = 0; i < 25; i++) {
+    await writeCourtroomCache(scope, `slot-${i}`, { i }, 60_000, () => clock + i);
+  }
+  assert.equal(readCourtroomMemoryCache(scope, "slot-0", () => clock + 30), null);
+  assert.equal(
+    readCourtroomMemoryCache<{ i: number }>(scope, "slot-24", () => clock + 30)?.data.i,
+    24,
+  );
+  await evictCourtroomCacheEntry(scope, "slot-24");
+  assert.equal(readCourtroomMemoryCache(scope, "slot-24", () => clock + 30), null);
+
+  // Storage error resilience during purge
+  rnMockControls.fsFailDeleteUris.add("file:///mock-sandbox/Library/Caches/caseops-courtroom-cache");
+  rnMockControls.secureStoreFailDelete = true;
+  await assert.doesNotReject(() => purgeCourtroomCache());
+  rnMockControls.fsFailDeleteUris.clear();
+  rnMockControls.secureStoreFailDelete = false;
+  await purgeCourtroomCache();
+
+  // 2) useResource with createCourtroomResourceCache + custom disk fallback, validate failure, 503 vs 426/403
+  let mode: "live" | "offline" | "forbidden" | "upgrade" = "live";
+  const observedStates: string[] = [];
+  function CachedProbe({ runId }: { runId: number }) {
+    const adapter = createCourtroomResourceCache<string>(scope, "brief-summary", {
+      validate: (raw) => {
+        if (typeof raw !== "string") throw new Error("Expected string");
+        return raw;
+      },
+    });
+    const { resource } = useResource(
+      `brief-summary:${runId}`,
+      async () => {
+        if (mode === "offline") throw Object.assign(new Error("Gateway down"), { status: 503 });
+        if (mode === "forbidden") throw Object.assign(new Error("Revoked"), { status: 403 });
+        if (mode === "upgrade") throw Object.assign(new Error("Upgrade required"), { status: 426 });
+        return `Live brief #${runId}`;
+      },
+      true,
+      { cache: adapter },
+    );
+    observedStates.push(
+      resource.state === "ready"
+        ? `ready:${resource.stale ? "stale" : "fresh"}:${resource.refreshing ? "refresh" : "settled"}:${resource.data}`
+        : resource.state,
+    );
+    return (
+      <ResourceView resource={resource} reload={() => {}}>
+        {(v) => <Fact label="Brief" value={v} />}
+      </ResourceView>
+    );
+  }
+
+  const probe1 = renderTree(<CachedProbe runId={1} />);
+  await probe1.flush(6);
+  assert.match(probe1.textContent(), /Live brief #1/);
+  probe1.unmount();
+
+  // 503 transient failure serves encrypted cached snapshot with offline banner
+  mode = "offline";
+  const probe2 = renderTree(<CachedProbe runId={2} />);
+  await probe2.flush(6);
+  assert.ok(probe2.findByTestId("offline-snapshot-banner"));
+  assert.match(probe2.textContent(), /Live brief #1/);
+  probe2.unmount();
+
+  // 403 revocation immediately evicts cache and shows error with zero stale private text
+  mode = "forbidden";
+  const probe3 = renderTree(<CachedProbe runId={3} />);
+  await probe3.flush(6);
+  assert.equal(probe3.queryByTestId("offline-snapshot-banner"), null);
+  assert.doesNotMatch(probe3.textContent(), /Live brief #1/);
+  assert.equal(readCourtroomMemoryCache(scope, "brief-summary"), null);
+  assert.equal(await readCourtroomDiskCache(scope, "brief-summary"), null);
+  probe3.unmount();
+
+  // Cold disk fallback + validate failure eviction + 426 eviction
+  let coldEvictions = 0;
+  function ColdDiskProbe({
+    failValidate,
+    err,
+  }: {
+    failValidate: boolean;
+    err: unknown;
+  }) {
+    const { resource } = useResource<string>(
+      `cold:${failValidate}:${(err as any)?.status ?? "net"}`,
+      async () => {
+        throw err;
+      },
+      true,
+      {
+        readMemory: () => null,
+        readDisk: async () => ({ data: "Disk cached brief", savedAt: clock }),
+        validate: (raw) => {
+          if (failValidate) throw new Error("Shape mismatch");
+          return String(raw);
+        },
+        evict: () => {
+          coldEvictions++;
+        },
+      },
+    );
+    return (
+      <ResourceView resource={resource} reload={() => {}}>
+        {(v) => <Fact label="Cold" value={v} />}
+      </ResourceView>
+    );
+  }
+  const coldOk = renderTree(
+    <ColdDiskProbe failValidate={false} err={new TypeError("offline")} />,
+  );
+  await coldOk.flush(6);
+  assert.ok(coldOk.findByTestId("offline-snapshot-banner"));
+  assert.match(coldOk.textContent(), /Disk cached brief/);
+  coldOk.unmount();
+
+  const coldBad = renderTree(
+    <ColdDiskProbe failValidate err={new TypeError("offline")} />,
+  );
+  await coldBad.flush(6);
+  assert.equal(coldBad.queryByTestId("offline-snapshot-banner"), null);
+  assert.equal(coldEvictions, 1);
+  coldBad.unmount();
+
+  const cold426 = renderTree(
+    <ColdDiskProbe
+      failValidate={false}
+      err={Object.assign(new Error("Upgrade"), { status: 426 })}
+    />,
+  );
+  await cold426.flush(6);
+  assert.equal(cold426.queryByTestId("offline-snapshot-banner"), null);
+  assert.equal(coldEvictions, 2);
+  cold426.unmount();
+
+  // 3) CalendarScreen and CauseListScreen with cacheScope: live -> offline snapshot banner -> Retry recovers live
+  let calFail: unknown = null;
+  const mockAgendaEvent = {
+    id: "ev-cache-1",
+    kind: "hearing",
+    title: "Interim Stay Hearing",
+    occurs_on: new Date().toISOString().slice(0, 10),
+    time_status: "exact",
+    hearing_time: "10:30",
+    timezone: "IST",
+    session_label: null,
+    detail: "Court Room 4",
+    matter: { id: "mat-1", matter_code: "MAT-2026-009", title: "Verma v. Union" },
+    ip_docket_id: null,
+    source_type: null,
+  };
+  const calRepo: any = {
+    agenda: async () => {
+      if (calFail) throw calFail;
+      return [mockAgendaEvent];
+    },
+  };
+  const calParity: any = {
+    calendarRange: async () => {
+      if (calFail) throw calFail;
+      return [
+        {
+          id: "ev-cache-1",
+          occurs_on: mockAgendaEvent.occurs_on,
+          kind: "hearing",
+          display_type: "hearing",
+        },
+      ];
+    },
+    causeListPreview: async () => {
+      if (calFail) throw calFail;
+      return [
+        {
+          serial_number: 1,
+          court_item: "Item 4",
+          file_number: "MAT-2026-009",
+          matter_id: "mat-1",
+          case_title: "Verma v. Union",
+          case_number: "WP(C) 901/2026",
+          court_name: "Delhi High Court",
+          judge_name: "Hon. Justice Rao",
+          lawyers_appearing: "A. Mehta",
+        },
+      ];
+    },
+  };
+
+  const calLive = renderTree(
+    <ToastProvider>
+      <CalendarScreen
+        repository={calRepo}
+        parity={calParity}
+        active
+        cacheScope={scope}
+        openMatter={() => {}}
+      />
+    </ToastProvider>,
+  );
+  await calLive.flush(8);
+  assert.match(calLive.textContent(), /Interim Stay Hearing/);
+  assert.equal(calLive.queryByTestId("offline-snapshot-banner"), null);
+  calLive.unmount();
+
+  const clLive = renderTree(
+    <ToastProvider>
+      <CauseListScreen
+        parity={calParity}
+        initialDate="2026-12-20"
+        cacheScope={scope}
+      />
+    </ToastProvider>,
+  );
+  await clLive.flush(8);
+  assert.match(clLive.textContent(), /Verma v\. Union/);
+  assert.equal(clLive.queryByTestId("offline-snapshot-banner"), null);
+  clLive.unmount();
+
+  // Go offline -> both screens render cached courtroom data with offline snapshot banner!
+  calFail = new TypeError("Offline in courtroom basement");
+  const calOffline = renderTree(
+    <ToastProvider>
+      <CalendarScreen
+        repository={calRepo}
+        parity={calParity}
+        active
+        cacheScope={scope}
+        openMatter={() => {}}
+      />
+    </ToastProvider>,
+  );
+  await calOffline.flush(8);
+  assert.ok(calOffline.findByTestId("offline-snapshot-banner"));
+  assert.match(calOffline.textContent(), /Interim Stay Hearing/);
+  // Reconnect and tap Retry on banner -> recovers fresh live state
+  calFail = null;
+  const calRetry = calOffline.findPressableByLabel(/Retry/);
+  assert.ok(calRetry);
+  await calOffline.press(calRetry);
+  await calOffline.flush(8);
+  assert.equal(calOffline.queryByTestId("offline-snapshot-banner"), null);
+  calOffline.unmount();
+
+  calFail = new TypeError("Offline in courtroom basement");
+  const clOffline = renderTree(
+    <ToastProvider>
+      <CauseListScreen
+        parity={calParity}
+        initialDate="2026-12-20"
+        cacheScope={scope}
+      />
+    </ToastProvider>,
+  );
+  await clOffline.flush(8);
+  assert.ok(clOffline.findByTestId("offline-snapshot-banner"));
+  assert.match(clOffline.textContent(), /Verma v\. Union/);
+  calFail = null;
+  const clRetry = clOffline.findPressableByLabel(/Retry/);
+  assert.ok(clRetry);
+  await clOffline.press(clRetry);
+  await clOffline.flush(8);
+  assert.equal(clOffline.queryByTestId("offline-snapshot-banner"), null);
+  clOffline.unmount();
+
+  await purgeCourtroomCache();
+});
+
 

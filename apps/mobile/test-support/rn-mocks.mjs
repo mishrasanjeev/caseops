@@ -55,6 +55,7 @@ export const rnMockControls = {
   appState: "active",
   alertCalls: [],
   linkingCalls: [],
+  shareCalls: [],
   linkingCanOpen: true,
   linkingInitialUrl: null,
   keyboardDismissCount: 0,
@@ -99,6 +100,7 @@ export const rnMockControls = {
     this.appState = "active";
     this.alertCalls.length = 0;
     this.linkingCalls.length = 0;
+    this.shareCalls.length = 0;
     this.linkingCanOpen = true;
     this.linkingInitialUrl = null;
     this.keyboardDismissCount = 0;
@@ -323,6 +325,75 @@ const FlatList = ({ data = [], renderItem, keyExtractor, ListEmptyComponent, Lis
   return React.createElement("FlatList", rest, ...children);
 };
 
+const SectionList = ({
+  sections = [],
+  renderItem,
+  renderSectionHeader,
+  renderSectionFooter,
+  keyExtractor,
+  ListEmptyComponent,
+  ListHeaderComponent,
+  ListFooterComponent,
+  ...rest
+}) => {
+  const list = Array.isArray(sections) ? sections : [];
+  const children = [];
+  if (ListHeaderComponent) {
+    children.push(
+      typeof ListHeaderComponent === "function"
+        ? React.createElement(ListHeaderComponent, { key: "__hdr" })
+        : ListHeaderComponent,
+    );
+  }
+  if (list.length === 0 && ListEmptyComponent) {
+    children.push(
+      typeof ListEmptyComponent === "function"
+        ? React.createElement(ListEmptyComponent, { key: "__empty" })
+        : ListEmptyComponent,
+    );
+  } else {
+    list.forEach((section, sIdx) => {
+      const secKey = section?.key ?? section?.title ?? String(sIdx);
+      const secChildren = [];
+      if (renderSectionHeader) {
+        const hdr = renderSectionHeader({ section });
+        if (hdr !== null && hdr !== undefined) {
+          secChildren.push(
+            React.createElement(React.Fragment, { key: `__shdr_${secKey}` }, hdr),
+          );
+        }
+      }
+      const items = Array.isArray(section?.data) ? section.data : [];
+      items.forEach((item, index) => {
+        const itemKey = keyExtractor ? keyExtractor(item, index) : `${secKey}_${index}`;
+        const el = renderItem ? renderItem({ item, index, section }) : null;
+        if (el !== null && el !== undefined) {
+          secChildren.push(React.createElement(React.Fragment, { key: itemKey }, el));
+        }
+      });
+      if (renderSectionFooter) {
+        const ftr = renderSectionFooter({ section });
+        if (ftr !== null && ftr !== undefined) {
+          secChildren.push(
+            React.createElement(React.Fragment, { key: `__sftr_${secKey}` }, ftr),
+          );
+        }
+      }
+      children.push(
+        React.createElement(React.Fragment, { key: `sec_${secKey}` }, ...secChildren),
+      );
+    });
+  }
+  if (ListFooterComponent) {
+    children.push(
+      typeof ListFooterComponent === "function"
+        ? React.createElement(ListFooterComponent, { key: "__ftr" })
+        : ListFooterComponent,
+    );
+  }
+  return React.createElement("SectionList", rest, ...children);
+};
+
 const ReactNativeMock = {
   View: host("View"),
   Text: host("Text"),
@@ -339,7 +410,7 @@ const ReactNativeMock = {
   Image: host("Image"),
   SafeAreaView: host("SafeAreaView"),
   FlatList,
-  SectionList: host("SectionList"),
+  SectionList,
   Animated,
   Platform,
   StyleSheet: {
@@ -351,6 +422,14 @@ const ReactNativeMock = {
   Alert: {
     alert: (title, message, buttons) => {
       rnMockControls.alertCalls.push({ title, message, buttons });
+    },
+  },
+  Share: {
+    sharedAction: "sharedAction",
+    dismissedAction: "dismissedAction",
+    share: async (content, options) => {
+      rnMockControls.shareCalls.push({ content, options });
+      return { action: "sharedAction" };
     },
   },
   Linking: {

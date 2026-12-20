@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { NativeButton, NativeSegments } from "../../components/NativeControls";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
@@ -16,12 +16,13 @@ import {
 } from "../../components/BoundRegister";
 import { colors, fonts, radii, styles } from "../../components/theme";
 import { canAddNote, displayDay } from "../../domain/contracts";
-import type { Matter, MatterRef } from "../../domain/contracts";
+import type { Matter, MatterRef, Workspace } from "../../domain/contracts";
 import { quickEditable } from "../../domain/quick-work";
 import type { QuickTarget } from "../../domain/quick-work";
 import type { Repository } from "../../domain/repository";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
+import type { ResourceCacheAdapter } from "../useResource";
 
 import type { MatterSection } from "../types";
 import { FilesScreen } from "./FilesScreen";
@@ -115,6 +116,8 @@ export function MatterScreen({
   openMatter,
   files,
   onSectionChange,
+  backHandler,
+  cacheAdapter,
 }: {
   repository: Repository;
   parity?: WorkspaceParityRepository;
@@ -135,13 +138,39 @@ export function MatterScreen({
   openMatter?: (matter: MatterRef) => void;
   files: FilesScreenProps;
   onSectionChange: (section: MatterSection) => void;
+  backHandler?: { current: (() => boolean) | null };
+  cacheAdapter?: ResourceCacheAdapter<Workspace>;
 }) {
   const [section, setSection] = useState<string>(initialSection),
     [extended, setExtended] = useState<ExtendedSection>("none"),
     [moreOpen, setMoreOpen] = useState(false),
     [limit, setLimit] = useState(50);
-  const data = useResource(`workspace:${matterId}`, (signal) =>
-    repository.workspace(matterId, signal),
+  const backState = useRef({ moreOpen, extended });
+  backState.current = { moreOpen, extended };
+  useEffect(() => {
+    if (!backHandler) return undefined;
+    const handleBack = () => {
+      const current = backState.current;
+      if (current.moreOpen) {
+        setMoreOpen(false);
+        return true;
+      }
+      if (current.extended !== "none") {
+        setExtended("none");
+        return true;
+      }
+      return false;
+    };
+    backHandler.current = handleBack;
+    return () => {
+      if (backHandler.current === handleBack) backHandler.current = null;
+    };
+  }, [backHandler]);
+  const data = useResource(
+    `workspace:${matterId}`,
+    (signal) => repository.workspace(matterId, signal),
+    true,
+    cacheAdapter,
   );
 
   const activeExtendedMeta =
@@ -254,7 +283,7 @@ export function MatterScreen({
                 ) : null}
               </View>
             ) : (
-              <SurfaceCard padding={11}>
+              <SurfaceCard padding={12}>
                 <View
                   style={{
                     flexDirection: "row",
@@ -265,23 +294,12 @@ export function MatterScreen({
                   }}
                 >
                   <ActionChip
-                    label="Back to Matter"
+                    testID="matter-extended-back"
+                    label="Back to matter overview"
                     icon="arrow-back-outline"
                     variant="outline"
                     onPress={() => selectExtended("none")}
                   />
-                  <Text
-                    style={{
-                      color: colors.ink,
-                      fontFamily: fonts.sansSemiBold,
-                      fontSize: 14.5,
-                      flex: 1,
-                      textAlign: "center",
-                    }}
-                    numberOfLines={1}
-                  >
-                    {activeExtendedMeta?.label}
-                  </Text>
                   <ActionChip
                     label="Modules"
                     icon="chevron-down"
@@ -289,6 +307,26 @@ export function MatterScreen({
                     onPress={() => setMoreOpen(true)}
                   />
                 </View>
+                {activeExtendedMeta ? (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <ChamberIcon
+                      name={activeExtendedMeta.icon}
+                      size={16}
+                      color={activeExtendedMeta.accent}
+                    />
+                    <Text
+                      style={{
+                        color: colors.ink,
+                        fontFamily: fonts.sansSemiBold,
+                        fontSize: 15,
+                        flex: 1,
+                      }}
+                      numberOfLines={1}
+                    >
+                      {activeExtendedMeta.label}
+                    </Text>
+                  </View>
+                ) : null}
               </SurfaceCard>
             )}
 
@@ -598,6 +636,7 @@ export function MatterScreen({
                 {EXTENDED_MODULES.map((mod) => (
                   <SurfaceCard
                     key={mod.key}
+                    testID={`matter-module-${mod.key}`}
                     accentColor={extended === mod.key ? colors.brand : mod.accent}
                     padding={13}
                     onPress={() => selectExtended(mod.key)}

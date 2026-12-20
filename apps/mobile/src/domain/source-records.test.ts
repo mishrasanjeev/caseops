@@ -949,10 +949,9 @@ test("Calendar source callback composes into the originating tab stack and gener
       attribute.initializer &&
       ts.isJsxExpression(attribute.initializer),
   );
-  assert.equal(
-    attribute.initializer.expression?.getText(file),
-    '(source) => push({ type: "source", source })',
-  );
+  const exprText = attribute.initializer.expression?.getText(file) ?? "";
+  assert.match(exprText, /push\(\{\s*type:\s*"contracts-hub",\s*initialContractId:\s*source\.id\s*\}\)/);
+  assert.match(exprText, /push\(\{\s*type:\s*"ip-hub",\s*initialDocketId:\s*source\.id\s*\}\)/);
   let list: ts.JsxSelfClosingElement | undefined;
   const findList = (node: ts.Node) => {
     if (

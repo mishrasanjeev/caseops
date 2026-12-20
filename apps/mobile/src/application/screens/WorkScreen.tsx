@@ -119,15 +119,15 @@ export function WorkScreen({
                 {stream.truncated ? (
                   <View style={styles.alertBox}>
                     <Text style={[styles.body, { color: colors.warning }]}>
-                      More items exist than this feed returns. Open their matter
-                      in the web workspace.
+                      More drafts exist than this bounded feed returns. Open a
+                      matter to view all of its drafts.
                     </Text>
                   </View>
                 ) : null}
                 <View style={styles.surfaceInset}>
                   <Text style={styles.label}>
-                    Drafts open at the exact server-owned current version. Formal
-                    review and legal decisions remain in the web workspace.
+                    Tap any draft to open its current server-owned version,
+                    review findings, and update status.
                   </Text>
                 </View>
                 <NativeButton
@@ -419,27 +419,31 @@ function QueuePanel({
             value={String(view.selected.matter.lifecycle_version)}
             mono
           />
-          <Text style={styles.label}>
-            These are the task facts returned by a fresh read of this queue
-            page. Open Matter loads its current workspace separately; that
-            bounded workspace may not include this task.
-          </Text>
-          <NativeButton
-            label="Open Matter"
-            testID="queue-open-matter"
-            onPress={() => {
-              if (live())
-                controller.openMatter(view, (item) => openMatter(item.matter));
-            }}
-          />
-          <NativeButton
-            label="Back to page"
-            testID="queue-back"
-            onPress={() => {
-              if (live()) controller.backToPage(view);
-            }}
-            secondary
-          />
+          <View style={styles.surfaceInset}>
+            <Text style={styles.label}>
+              These are the task facts returned by a fresh read of this queue
+              page. Opening matter work loads the matter's Work tab separately;
+              that bounded workspace may not include this task.
+            </Text>
+          </View>
+          <View style={{ gap: 10 }}>
+            <NativeButton
+              label="Open matter work"
+              testID="queue-open-matter"
+              onPress={() => {
+                if (live())
+                  controller.openMatter(view, (item) => openMatter(item.matter));
+              }}
+            />
+            <NativeButton
+              label="Back to page"
+              testID="queue-back"
+              onPress={() => {
+                if (live()) controller.backToPage(view);
+              }}
+              secondary
+            />
+          </View>
         </View>
       ) : null}
       {view.phase === "stale" ? (

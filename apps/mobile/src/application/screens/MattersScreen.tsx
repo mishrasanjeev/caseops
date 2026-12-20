@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Keyboard, RefreshControl, ScrollView, Text, View } from "react-native";
+import { FlatList, Keyboard, RefreshControl, Text, View } from "react-native";
 import { NativeButton } from "../../components/NativeControls";
 import { Empty, RecordRow, ResourceView } from "../../components/Content";
 import {
@@ -9,6 +9,7 @@ import {
   RegisterHeader,
   SearchBar,
   StatusMarker,
+  useDebouncedValue,
 } from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
@@ -39,6 +40,7 @@ export function MattersScreen({
   active,
   openMatter,
   createTrigger,
+  selectedMatterId,
 }: {
   repository: Repository;
   parity?: WorkspaceParityRepository;
@@ -46,8 +48,11 @@ export function MattersScreen({
   active: boolean;
   openMatter: (matter: MatterRef) => void;
   createTrigger?: number;
+  selectedMatterId?: string | null;
 }) {
   const [input, setInput] = useState("");
+  const debouncedInput = useDebouncedValue(input, 250);
+  const lastDebounced = useRef(debouncedInput);
   const [createOpen, setCreateOpen] = useState(false);
   const lastCreateTrigger = useRef(createTrigger ?? 0);
   useEffect(() => {
@@ -118,6 +123,13 @@ export function MattersScreen({
     );
     if (dismissKeyboard) Keyboard.dismiss();
   };
+  useEffect(() => {
+    if (debouncedInput === lastDebounced.current) return;
+    lastDebounced.current = debouncedInput;
+    const trimmed = debouncedInput.trim();
+    if (!active || !visit.active || trimmed === visit.query) return;
+    move({ query: trimmed, history: [null], firstPage: 1 }, false);
+  }, [debouncedInput, active, visit]);
   // A repeated continuation is refused when Next is pressed, so the rows the
   // server authorized for this page stay readable until then.
   const next = (continuation: string) => {
@@ -142,9 +154,18 @@ export function MattersScreen({
     move({ query: input.trim(), history: [null], firstPage: 1 }, true);
   const refusal = refused?.visit === visit ? refused.failure : null;
   const hasPrevious = history.length > 1;
+  const readyData =
+    page.resource.state === "ready" ? page.resource.data : null;
+  const matters = readyData ? readyData.matters : [];
+
   return (
     <View style={styles.fill}>
-      <ScrollView
+      <FlatList
+        testID="matters-list"
+        data={matters}
+        keyExtractor={(matter) => matter.id}
+        initialNumToRender={12}
+        windowSize={7}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
@@ -157,156 +178,187 @@ export function MattersScreen({
           styles.content,
           parity && canWrite ? { paddingBottom: 88 } : undefined,
         ]}
-      >
-        <RegisterHeader
-          testID="screen-matters"
-          eyebrow="Matter Portfolio"
-          title="Matters"
-          subtitle="Search permitted matter identifiers or title"
-          action={
-            parity && canWrite ? (
-              <ActionChip
-                testID="matter-create-open"
-                label="New matter"
-                icon="add"
-                variant="primary"
-                onPress={() => setCreateOpen(true)}
-              />
-            ) : undefined
-          }
-        />
-
-        <FilterChipRow
-          value={status}
-          onChange={(nextStatus) =>
-            move({ status: nextStatus, history: [null], firstPage: 1 })
-          }
-          options={[
-            { value: "all", label: "All" },
-            { value: "active", label: "Active" },
-            { value: "intake", label: "Intake" },
-            { value: "on_hold", label: "On hold" },
-            { value: "disposed", label: "Disposed" },
-          ]}
-        />
-
-        <SearchBar
-          testID="matter-search"
-          submitTestID="matter-search-submit"
-          clearTestID="matter-search-clear"
-          accessibilityLabel="Search matters"
-          value={input}
-          onChangeText={setInput}
-          onSubmit={search}
-          showClear={Boolean(query)}
-          onClear={() => {
-            setInput("");
-            move({ query: "", history: [null], firstPage: 1 }, true);
-          }}
-          maxLength={200}
-          spellCheck={false}
-          placeholder="Matter, case, filing or CNR"
-        />
-
-        <ResourceView resource={page.resource} reload={() => move({})}>
-          {(value) => (
-            <>
-              {query ? (
-                <Text style={styles.muted}>Results for: {query}</Text>
-              ) : null}
-              {value.matters.length ? (
-                value.matters.map((matter) => (
-                  <RecordRow
-                    key={matter.id}
-                    testID={`matter-row-${matter.id}`}
-                    title={matter.title}
-                    subtitle={[
-                      matter.matter_code,
-                      matter.client_name,
-                      matter.court_name,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    meta={[
-                      matter.case_number,
-                      matter.next_hearing_on
-                        ? `Next hearing ${displayDay(matter.next_hearing_on)}`
-                        : "Next hearing not recorded",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    accentColor={
-                      matter.status === "disposed" || matter.status === "closed"
-                        ? colors.muted
-                        : matter.next_hearing_on
-                          ? colors.accent
-                          : colors.brand
-                    }
-                    badge={<StatusMarker status={matter.status} />}
-                    onPress={() => openMatter(matter)}
+        ListHeaderComponent={
+          <View style={{ gap: 12 }}>
+            <RegisterHeader
+              testID="screen-matters"
+              eyebrow="Matter Portfolio"
+              title="Matters"
+              subtitle="Search permitted matter identifiers or title"
+              action={
+                parity && canWrite ? (
+                  <ActionChip
+                    testID="matter-create-open"
+                    label="New matter"
+                    icon="add"
+                    variant="primary"
+                    onPress={() => setCreateOpen(true)}
                   />
-                ))
-              ) : (
-                <Empty
-                  icon="briefcase-outline"
-                  title="No matching matters"
-                  message="No permitted records matched this search."
-                />
-              )}
-              <Text style={styles.mono}>
-                Page {pageNumber}. Up to 25 records per page.
-              </Text>
-              {refusal ? (
-                <Text accessibilityRole="alert" style={styles.muted}>
-                  {refusal.title}. {refusal.message}
-                </Text>
-              ) : value.next_cursor !== null ? (
-                <NativeButton
-                  label="Next page"
-                  onPress={() => {
-                    if (value.next_cursor !== null) next(value.next_cursor);
-                  }}
-                />
-              ) : null}
-            </>
-          )}
-        </ResourceView>
-        {/* Outside the resource so a failed page can still be left. */}
-        {hasPrevious || pageNumber > 1 ? (
-          <View style={styles.row}>
-            {hasPrevious ? (
-              <View style={{ flex: 1 }}>
-                <NativeButton
-                  label="Previous page"
-                  onPress={() => move({ history: history.slice(0, -1) })}
-                  secondary
-                />
-              </View>
+                ) : undefined
+              }
+            />
+
+            <FilterChipRow
+              value={status}
+              onChange={(nextStatus) =>
+                move({ status: nextStatus, history: [null], firstPage: 1 })
+              }
+              options={[
+                { value: "all", label: "All" },
+                { value: "active", label: "Active" },
+                { value: "intake", label: "Intake" },
+                { value: "on_hold", label: "On hold" },
+                { value: "disposed", label: "Disposed" },
+              ]}
+            />
+
+            <SearchBar
+              testID="matter-search"
+              submitTestID="matter-search-submit"
+              clearTestID="matter-search-clear"
+              accessibilityLabel="Search matters"
+              value={input}
+              onChangeText={setInput}
+              onSubmit={search}
+              showClear={Boolean(query)}
+              onClear={() => {
+                setInput("");
+                move({ query: "", history: [null], firstPage: 1 }, true);
+              }}
+              maxLength={200}
+              spellCheck={false}
+              placeholder="Matter, case, filing or CNR"
+            />
+
+            {readyData && query ? (
+              <Text style={styles.muted}>Results for: {query}</Text>
             ) : null}
-            {pageNumber > (hasPrevious ? 2 : 1) ? (
-              <View style={{ flex: 1 }}>
-                <NativeButton
-                  label="First page"
-                  onPress={() => move({ history: [null], firstPage: 1 })}
-                  secondary
-                />
+          </View>
+        }
+        renderItem={({ item: matter }) => {
+          const isSelected = Boolean(
+            selectedMatterId && matter.id === selectedMatterId,
+          );
+          const row = (
+            <RecordRow
+              testID={`matter-row-${matter.id}`}
+              title={matter.title}
+              subtitle={[
+                matter.matter_code,
+                matter.client_name,
+                matter.court_name,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              meta={[
+                matter.case_number,
+                matter.next_hearing_on
+                  ? `Next hearing ${displayDay(matter.next_hearing_on)}`
+                  : "Next hearing not recorded",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              accentColor={
+                isSelected
+                  ? colors.brand
+                  : matter.status === "disposed" || matter.status === "closed"
+                    ? colors.muted
+                    : matter.next_hearing_on
+                      ? colors.accent
+                      : colors.brand
+              }
+              badge={<StatusMarker status={matter.status} />}
+              onPress={() => openMatter(matter)}
+            />
+          );
+          if (!isSelected) return row;
+          return (
+            <View
+              testID={`matter-row-selected-${matter.id}`}
+              accessibilityState={{ selected: true }}
+              style={{
+                borderWidth: 2,
+                borderColor: colors.brand,
+                borderRadius: 14,
+                backgroundColor: colors.tonal,
+              }}
+            >
+              {row}
+            </View>
+          );
+        }}
+        ListEmptyComponent={
+          page.resource.state !== "ready" ? (
+            <ResourceView resource={page.resource} reload={() => move({})}>
+              {() => null}
+            </ResourceView>
+          ) : (
+            <Empty
+              icon="briefcase-outline"
+              title="No matching matters"
+              message="No permitted records matched this search."
+            />
+          )
+        }
+        ListFooterComponent={
+          <View style={{ gap: 12 }}>
+            {readyData ? (
+              <>
+                <Text style={styles.mono}>
+                  Page {pageNumber}. Up to 25 records per page.
+                </Text>
+                {refusal ? (
+                  <Text accessibilityRole="alert" style={styles.muted}>
+                    {refusal.title}. {refusal.message}
+                  </Text>
+                ) : readyData.next_cursor !== null ? (
+                  <NativeButton
+                    label="Next page"
+                    onPress={() => {
+                      if (readyData.next_cursor !== null)
+                        next(readyData.next_cursor);
+                    }}
+                  />
+                ) : null}
+              </>
+            ) : null}
+            {/* Outside the resource so a failed page can still be left. */}
+            {hasPrevious || pageNumber > 1 ? (
+              <View style={styles.row}>
+                {hasPrevious ? (
+                  <View style={{ flex: 1 }}>
+                    <NativeButton
+                      label="Previous page"
+                      onPress={() => move({ history: history.slice(0, -1) })}
+                      secondary
+                    />
+                  </View>
+                ) : null}
+                {pageNumber > (hasPrevious ? 2 : 1) ? (
+                  <View style={{ flex: 1 }}>
+                    <NativeButton
+                      label="First page"
+                      onPress={() => move({ history: [null], firstPage: 1 })}
+                      secondary
+                    />
+                  </View>
+                ) : null}
               </View>
             ) : null}
           </View>
-        ) : null}
-
-        {parity ? (
-          <CreateMatterModal
-            visible={createOpen}
-            parity={parity}
-            onClose={() => setCreateOpen(false)}
-            onCreated={(created) => {
-              move({ history: [null], firstPage: 1 });
-              openMatter(created);
-            }}
-          />
-        ) : null}
-      </ScrollView>
+        }
+      />
+      {parity ? (
+        <CreateMatterModal
+          visible={createOpen}
+          parity={parity}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(created) => {
+            move({ history: [null], firstPage: 1 });
+            openMatter(created);
+          }}
+        />
+      ) : null}
       {parity && canWrite ? (
         <FloatingActionButton
           testID="matter-create-fab"

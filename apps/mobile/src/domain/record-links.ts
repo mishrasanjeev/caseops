@@ -15,7 +15,14 @@ export type RecordLinkRoute =
   | Readonly<{
       type: "source";
       source: Readonly<{ kind: "contract" | "ip_docket"; id: string }>;
-    }>;
+    }>
+  | Readonly<{ type: "vaults"; vaultId?: string }>
+  | Readonly<{ type: "research"; authorityId?: string }>
+  | Readonly<{ type: "workflows"; workflowId?: string }>
+  | Readonly<{ type: "shared-spaces"; spaceId?: string }>
+  | Readonly<{ type: "notices"; noticeId?: string }>
+  | Readonly<{ type: "cause-list" }>
+  | Readonly<{ type: "assistant"; sessionId?: string }>;
 export type RecordLinkTarget = Readonly<{
   companyId: string;
   route: RecordLinkRoute;
@@ -30,6 +37,25 @@ const sections = {
   work: "Work",
   activity: "Activity",
 } as const;
+const sectionSlugs: Record<"Summary" | "Activity" | "Files" | "Work", string> =
+  {
+    Summary: "",
+    Files: "files",
+    Work: "work",
+    Activity: "activity",
+  };
+
+function linkPrefix(policy: NativeLinkPolicy): string | null {
+  if (
+    !policy ||
+    policy.mode === "disabled" ||
+    !allowsNativeRedirect(policy.redirectUri, policy)
+  )
+    return null;
+  return policy.mode === "local"
+    ? "caseops://open/"
+    : `${new URL(policy.redirectUri).origin}/native/open/`;
+}
 
 // URLs carry only a typed locator. Normal authenticated repositories still
 // revalidate the exact tenant, parent, current ACL and record on every read.
@@ -40,16 +66,11 @@ export function parseRecordLink(
   if (
     typeof value !== "string" ||
     value.length > 512 ||
-    /[^\x21-\x7e]|[%?#\\]/.test(value) ||
-    policy.mode === "disabled" ||
-    !allowsNativeRedirect(policy.redirectUri, policy)
+    /[^\x21-\x7e]|[%?#\\]/.test(value)
   )
     return null;
-  const prefix =
-    policy.mode === "local"
-      ? "caseops://open/"
-      : `${new URL(policy.redirectUri).origin}/native/open/`;
-  if (!value.startsWith(prefix)) return null;
+  const prefix = linkPrefix(policy);
+  if (!prefix || !value.startsWith(prefix)) return null;
   const parts = value.slice(prefix.length).split("/");
   if (parts[0] !== "workspaces" || !uuid.test(parts[1] ?? "")) return null;
   const companyId = parts[1];
@@ -82,8 +103,154 @@ export function parseRecordLink(
         id: parts[4],
       }),
     };
+  } else if (parts[2] === "vaults") {
+    if (parts.length === 3) route = { type: "vaults" };
+    else if (parts.length === 4 && uuid.test(parts[3]))
+      route = { type: "vaults", vaultId: parts[3] };
+    else return null;
+  } else if (parts[2] === "research") {
+    if (parts.length === 3) route = { type: "research" };
+    else if (parts.length === 4 && uuid.test(parts[3]))
+      route = { type: "research", authorityId: parts[3] };
+    else return null;
+  } else if (parts[2] === "workflows") {
+    if (parts.length === 3) route = { type: "workflows" };
+    else if (parts.length === 4 && uuid.test(parts[3]))
+      route = { type: "workflows", workflowId: parts[3] };
+    else return null;
+  } else if (parts[2] === "shared-spaces") {
+    if (parts.length === 3) route = { type: "shared-spaces" };
+    else if (parts.length === 4 && uuid.test(parts[3]))
+      route = { type: "shared-spaces", spaceId: parts[3] };
+    else return null;
+  } else if (parts[2] === "notices") {
+    if (parts.length === 3) route = { type: "notices" };
+    else if (parts.length === 4 && uuid.test(parts[3]))
+      route = { type: "notices", noticeId: parts[3] };
+    else return null;
+  } else if (parts[2] === "cause-list" && parts.length === 3) {
+    route = { type: "cause-list" };
+  } else if (parts[2] === "assistant") {
+    if (parts.length === 3) route = { type: "assistant" };
+    else if (parts.length === 4 && uuid.test(parts[3]))
+      route = { type: "assistant", sessionId: parts[3] };
+    else return null;
   } else return null;
   return Object.freeze({ companyId, route: Object.freeze(route) });
+}
+
+export function buildRecordShareUrl(
+  policy: NativeLinkPolicy,
+  companyId: string,
+  route: RecordLinkRoute,
+): string | null {
+  const prefix = linkPrefix(policy);
+  if (!prefix || typeof companyId !== "string" || !uuid.test(companyId))
+    return null;
+  if (!route || typeof route !== "object") return null;
+
+  let path: string | null = null;
+  switch (route.type) {
+    case "matter": {
+      if (
+        typeof route.matterId !== "string" ||
+        !uuid.test(route.matterId) ||
+        !Object.hasOwn(sectionSlugs, route.section)
+      )
+        return null;
+      const slug = sectionSlugs[route.section];
+      path = slug ? `matters/${route.matterId}/${slug}` : `matters/${route.matterId}`;
+      break;
+    }
+    case "draft": {
+      if (
+        typeof route.matterId !== "string" ||
+        !uuid.test(route.matterId) ||
+        typeof route.draftId !== "string" ||
+        !uuid.test(route.draftId)
+      )
+        return null;
+      path = `matters/${route.matterId}/drafts/${route.draftId}`;
+      break;
+    }
+    case "counsel": {
+      if (typeof route.matterId !== "string" || !uuid.test(route.matterId))
+        return null;
+      path = `matters/${route.matterId}/counsel`;
+      break;
+    }
+    case "source": {
+      if (
+        !route.source ||
+        typeof route.source.id !== "string" ||
+        !uuid.test(route.source.id)
+      )
+        return null;
+      if (route.source.kind === "contract")
+        path = `sources/contracts/${route.source.id}`;
+      else if (route.source.kind === "ip_docket")
+        path = `sources/ip-dockets/${route.source.id}`;
+      else return null;
+      break;
+    }
+    case "vaults": {
+      if (route.vaultId === undefined) path = "vaults";
+      else if (typeof route.vaultId === "string" && uuid.test(route.vaultId))
+        path = `vaults/${route.vaultId}`;
+      else return null;
+      break;
+    }
+    case "research": {
+      if (route.authorityId === undefined) path = "research";
+      else if (
+        typeof route.authorityId === "string" &&
+        uuid.test(route.authorityId)
+      )
+        path = `research/${route.authorityId}`;
+      else return null;
+      break;
+    }
+    case "workflows": {
+      if (route.workflowId === undefined) path = "workflows";
+      else if (
+        typeof route.workflowId === "string" &&
+        uuid.test(route.workflowId)
+      )
+        path = `workflows/${route.workflowId}`;
+      else return null;
+      break;
+    }
+    case "shared-spaces": {
+      if (route.spaceId === undefined) path = "shared-spaces";
+      else if (typeof route.spaceId === "string" && uuid.test(route.spaceId))
+        path = `shared-spaces/${route.spaceId}`;
+      else return null;
+      break;
+    }
+    case "notices": {
+      if (route.noticeId === undefined) path = "notices";
+      else if (typeof route.noticeId === "string" && uuid.test(route.noticeId))
+        path = `notices/${route.noticeId}`;
+      else return null;
+      break;
+    }
+    case "cause-list": {
+      path = "cause-list";
+      break;
+    }
+    case "assistant": {
+      if (route.sessionId === undefined) path = "assistant";
+      else if (typeof route.sessionId === "string" && uuid.test(route.sessionId))
+        path = `assistant/${route.sessionId}`;
+      else return null;
+      break;
+    }
+    default:
+      return null;
+  }
+
+  const candidate = `${prefix}workspaces/${companyId}/${path}`;
+  return parseRecordLink(candidate, policy) ? candidate : null;
 }
 
 const bindingFields = [

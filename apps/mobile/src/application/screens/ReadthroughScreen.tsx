@@ -129,9 +129,13 @@ export function ReadthroughScreen({
     const handleBack = () => {
       const current = backState.current;
       if (current.view.kind === current.initial.kind) return false;
+      const previous: ViewState =
+        current.view.kind === "options" || current.view.kind === "decisions"
+          ? { kind: "recommendation", id: current.view.id }
+          : current.initial;
       lease.navigate(current.frame, () => {
         setHistory([null]);
-        setView(current.initial);
+        setView(previous);
       });
       return true;
     };
@@ -157,11 +161,20 @@ export function ReadthroughScreen({
       contentContainerStyle={styles.content}
     >
       <View style={{ gap: 4 }}>
-        <Text style={styles.sectionLabel}>RECORDED MATERIAL</Text>
-        <Text accessibilityRole="header" style={styles.title}>
+        <Text style={styles.sectionLabel}>
+          {target.kind === "recommendations"
+            ? "SAVED RECOMMENDATIONS"
+            : "HEARING PACK ARCHIVE"}
+        </Text>
+        <Text accessibilityRole="header" style={styles.registerTitle}>
           {target.kind === "recommendations"
             ? "Saved recommendations"
             : "Existing hearing pack"}
+        </Text>
+        <Text style={styles.muted}>
+          {target.kind === "recommendations"
+            ? "Inspect retained strategy recommendations, saved options, and recorded decisions."
+            : "Inspect the retained hearing pack summary and saved briefing items."}
         </Text>
       </View>
       <View style={styles.surfaceInset}>
@@ -170,27 +183,29 @@ export function ReadthroughScreen({
           references do not establish legal accuracy.
         </Text>
       </View>
-      <NativeButton
-        label="Reload from the beginning"
-        testID="readthrough-first-page"
-        onPress={restart}
-        secondary
-      />
-      {view.kind !== initial.kind ? (
+      <View style={{ gap: 8 }}>
         <NativeButton
-          label="Return to saved records"
-          onPress={() => change(initial)}
+          label="Reload from the beginning"
+          testID="readthrough-first-page"
+          onPress={restart}
           secondary
         />
-      ) : null}
-      {view.kind === "options" || view.kind === "decisions" ? (
-        <NativeButton
-          label="Return to this recommendation"
-          testID="readthrough-recommendation-back"
-          secondary
-          onPress={() => change({ kind: "recommendation", id: view.id })}
-        />
-      ) : null}
+        {view.kind !== initial.kind ? (
+          <NativeButton
+            label="Return to saved records"
+            onPress={() => change(initial)}
+            secondary
+          />
+        ) : null}
+        {view.kind === "options" || view.kind === "decisions" ? (
+          <NativeButton
+            label="Return to this recommendation"
+            testID="readthrough-recommendation-back"
+            secondary
+            onPress={() => change({ kind: "recommendation", id: view.id })}
+          />
+        ) : null}
+      </View>
       <ResourceView
         resource={lease.isActive() ? data.resource : { state: "loading" }}
         reload={() => lease.navigate(frame, data.reload, false)}
@@ -299,7 +314,8 @@ export function ReadthroughScreen({
                 />
               )}
               {page ? (
-                <View style={{ gap: 8 }}>
+                <View style={[styles.card, { gap: 8 }]}>
+                  <Text style={styles.sectionLabel}>PAGE NAVIGATION</Text>
                   <Text style={styles.label}>
                     Page {history.length} · {page.items.length} returned records
                     · {page.order}
@@ -350,11 +366,14 @@ export function ReadthroughScreen({
 }
 function Scope({ scope }: { scope: ReadScope }) {
   return (
-    <Text style={styles.label}>
-      Status {scope.matter_status} · Active flag{" "}
-      {scope.matter_is_active ? "Yes" : "No"} · Lifecycle version{" "}
-      {scope.matter_lifecycle_version}
-    </Text>
+    <View style={styles.surfaceInset}>
+      <Text style={styles.sectionLabel}>MATTER SCOPE</Text>
+      <Text style={styles.label}>
+        Status {scope.matter_status} · Active flag{" "}
+        {scope.matter_is_active ? "Yes" : "No"} · Lifecycle version{" "}
+        {scope.matter_lifecycle_version}
+      </Text>
+    </View>
   );
 }
 function Unavailable({ state, id }: { state: ReadState; id: string }) {
@@ -473,6 +492,7 @@ function Option({ record }: { record: RecommendationOption }) {
       testID={`recommendation-option-${record.id}`}
       style={[styles.card, { gap: 8 }]}
     >
+      <Text style={styles.sectionLabel}>SAVED OPTION</Text>
       <Text style={styles.heading}>
         {record.record.label || "Label not recorded"}
       </Text>
@@ -499,6 +519,7 @@ function Decision({ record }: { record: RecommendationDecision }) {
       testID={`recommendation-decision-${record.id}`}
       style={[styles.card, { gap: 8 }]}
     >
+      <Text style={styles.sectionLabel}>RECORDED DECISION</Text>
       <Fact label="Record" value={record.id} mono />
       <Fact label="Recorded decision" value={record.record.decision} />
       <Fact
@@ -563,6 +584,7 @@ function PackItem({ record }: { record: HearingPackItem }) {
       testID={`hearing-pack-item-${record.id}`}
       style={[styles.card, { gap: 8 }]}
     >
+      <Text style={styles.sectionLabel}>PACK ITEM</Text>
       <Text style={styles.heading}>
         {record.record.title || "Title not recorded"}
       </Text>

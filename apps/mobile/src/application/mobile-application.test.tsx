@@ -261,3 +261,140 @@ test("MobileApplication mounts full authenticated shell, switches across all 5 t
   assert.equal(differentSessionMount.queryByTestId("back"), null);
   differentSessionMount.unmount();
 });
+
+test("MobileApplication renders iPad Left Rail + 2-pane Matters split view, universal deep links, Share handoff, and offline courtroom snapshot", async () => {
+  rnMockControls.reset();
+  rnMockControls.windowDimensions = { width: 1024, height: 768, scale: 2, fontScale: 1 };
+  const api = createMockMobileApi();
+  const { createRecordLinkInbox } = await import("../domain/record-links.ts");
+  const { LOCAL_NATIVE_LINK_POLICY } = await import("../../../web/lib/native-link-policy.cjs");
+  const { purgeCourtroomCache } = await import("../storage/courtroom-cache.ts");
+  const { MobileApiError } = await import("../network/http.ts");
+  await purgeCourtroomCache();
+
+  const binding = {
+    companyId: TEST_IDENTITY.company.id,
+    userId: TEST_IDENTITY.user.id,
+    membershipId: TEST_IDENTITY.membership.id,
+    sessionId: "srv-tablet-1",
+    sessionKey: "sess-tablet-1",
+  };
+  const inbox = createRecordLinkInbox(
+    LOCAL_NATIVE_LINK_POLICY,
+    () => ({ binding, allowed: true }),
+    () => {},
+  );
+  const viewerStub = {
+    requestBytes: async () => ({
+      bytes: new Uint8Array(0),
+      contentType: "text/plain",
+      status: 200,
+      contentRange: null,
+      cacheControl: "private, no-store",
+    }),
+    sha256: async () => "a".repeat(64),
+    subscribeInvalidation: () => () => {},
+  };
+
+  const tablet = renderTree(
+    <MobileApplication
+      request={api.request}
+      identity={TEST_IDENTITY}
+      sessionKey="sess-tablet-1"
+      apiOrigin="https://api.caseops.ai"
+      recordPolicy={LOCAL_NATIVE_LINK_POLICY}
+      recordLinks={{ inbox, binding }}
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={viewerStub}
+      onSignOut={async () => {}}
+    />,
+  );
+  await tablet.flush(10);
+
+  // Tablet renders Left Navigation Rail and hides phone bottom tabs
+  assert.ok(tablet.queryByTestId("tablet-nav-rail"));
+  assert.equal(tablet.queryByTestId("phone-bottom-tabs"), null);
+
+  // Switch to Matters tab -> renders 2-pane split view + placeholder, then opens Matter alongside list
+  await tablet.press("tab-matters");
+  await tablet.flush(8);
+  assert.ok(tablet.queryByTestId("tablet-split-view"));
+  assert.ok(tablet.queryByTestId("tablet-split-placeholder"));
+
+  const matterRow = tablet.findPressableByLabel(/Sharma v\. Acme/i);
+  assert.ok(matterRow);
+  await tablet.press(matterRow);
+  await tablet.flush(8);
+  assert.ok(tablet.queryByTestId("tablet-split-view"));
+  assert.ok(tablet.queryByTestId("matter-detail"));
+  assert.ok(tablet.queryByTestId("share-record-link"));
+
+  // Native Share button emits canonical local record URL
+  await tablet.press("share-record-link");
+  await tablet.flush(4);
+  assert.equal(rnMockControls.shareCalls.length, 1);
+  assert.match(
+    rnMockControls.shareCalls[0].content.url ?? "",
+    new RegExp(`^caseops://open/workspaces/${TEST_IDENTITY.company.id}/matters/${TEST_MATTER_ID}$`),
+  );
+
+  // Universal deep links route to modern screens (vaults, research, workflows, shared-spaces, notices, cause-list, assistant, contracts, ip-dockets)
+  for (const path of [
+    `vaults`,
+    `research`,
+    `workflows`,
+    `shared-spaces`,
+    `notices`,
+    `cause-list`,
+    `assistant`,
+    `sources/contracts/${TEST_MATTER_ID}`,
+    `sources/ip-dockets/${TEST_MATTER_ID}`,
+  ]) {
+    assert.equal(
+      inbox.receive(`caseops://open/workspaces/${TEST_IDENTITY.company.id}/${path}`),
+      true,
+      `Expected deep link ${path} to be accepted`,
+    );
+    await tablet.flush(6);
+  }
+  tablet.unmount();
+
+  // Verify Today courtroom offline cache serves snapshot with honest offline banner on retryable failure
+  const { clearTransientWorkspaceState } = await import("./MobileApplication.tsx");
+  clearTransientWorkspaceState();
+  const failingRequest: typeof api.request = async (path, init) => {
+    if (path.startsWith("/api/me/today")) {
+      throw new MobileApiError("Network offline", 503, "network_error");
+    }
+    return api.request(path, init);
+  };
+  const offlineTree = renderTree(
+    <MobileApplication
+      request={failingRequest}
+      identity={TEST_IDENTITY}
+      sessionKey="sess-tablet-1"
+      apiOrigin="https://api.caseops.ai"
+      recordPolicy={LOCAL_NATIVE_LINK_POLICY}
+      selectedFile={null}
+      selectingFile={false}
+      selectionRevision={0}
+      onChooseFile={() => {}}
+      onCapturePhoto={() => {}}
+      onClearSelectedFile={() => {}}
+      readFileSelection={() => ({ picking: false, revision: 0, hasSelection: false })}
+      viewer={viewerStub}
+      onSignOut={async () => {}}
+    />,
+  );
+  await offlineTree.flush(10);
+  assert.ok(offlineTree.queryByTestId("offline-snapshot-banner"));
+  assert.match(offlineTree.textContent(), /Offline snapshot/i);
+  offlineTree.unmount();
+  await purgeCourtroomCache();
+});

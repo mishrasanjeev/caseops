@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
+  FlatList,
   RefreshControl,
-  ScrollView,
   Switch,
   Text,
   View,
@@ -16,6 +16,7 @@ import {
   RecordPickerField,
   RecordPickerSheet,
   RegisterHeader,
+  ScreenKeyboardScroll,
   SearchBar,
   SectionRule,
   SheetModal,
@@ -23,6 +24,7 @@ import {
   SurfaceCard,
   formatEnumLabel,
   formatShortDate,
+  useDebouncedValue,
   useToast,
 } from "../../components/BoundRegister";
 import { Empty, ResourceView } from "../../components/Content";
@@ -33,6 +35,8 @@ import { mutationFailureMessage, readFailure, type Repository } from "../../doma
 import type {
   AccessReviewCampaign,
   AdminEmployeeRecord,
+  AdminEthicalWallRecord,
+  AdminTeamRecord,
   BriefAnalysisReport,
   LegalHoldRecord,
   ProductGuideSearchResult,
@@ -223,7 +227,7 @@ export function BriefAnalyzerScreen({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScreenKeyboardScroll>
       <RegisterHeader
         testID="screen-brief-analyzer"
         eyebrow="Deterministic Pleading Audit"
@@ -639,7 +643,7 @@ export function BriefAnalyzerScreen({
           ) : null}
         </View>
       ) : null}
-    </ScrollView>
+    </ScreenKeyboardScroll>
   );
 }
 
@@ -686,8 +690,7 @@ export function ProductGuideScreen({
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
+    <ScreenKeyboardScroll
       refreshControl={
         <RefreshControl
           refreshing={catalogRes.resource.state === "loading"}
@@ -800,7 +803,7 @@ export function ProductGuideScreen({
           </View>
         )}
       </ResourceView>
-    </ScrollView>
+    </ScreenKeyboardScroll>
   );
 }
 
@@ -828,7 +831,9 @@ export function AdminGovernanceScreen({
     "people" | "teams" | "walls" | "governance" | "health"
   >("people");
   const [empQuery, setEmpQuery] = useState("");
+  const debouncedEmpQuery = useDebouncedValue(empQuery, 250);
   const [wallQuery, setWallQuery] = useState("");
+  const debouncedWallQuery = useDebouncedValue(wallQuery, 250);
 
   // Confirmations & modals
   const [empAction, setEmpAction] = useState<{
@@ -880,8 +885,8 @@ export function AdminGovernanceScreen({
   }, [backHandler]);
 
   const employeesRes = useResource(
-    `admin-employees:${empQuery}`,
-    (signal) => repo.employees({ q: empQuery || undefined }, signal),
+    `admin-employees:${debouncedEmpQuery}`,
+    (signal) => repo.employees({ q: debouncedEmpQuery || undefined }, signal),
     tab === "people" && canUsers,
   );
   const teamsRes = useResource(
@@ -890,8 +895,8 @@ export function AdminGovernanceScreen({
     tab === "teams",
   );
   const wallsRes = useResource(
-    `admin-walls:${wallQuery}`,
-    (signal) => repo.ethicalWalls(wallQuery || undefined, signal),
+    `admin-walls:${debouncedWallQuery}`,
+    (signal) => repo.ethicalWalls(debouncedWallQuery || undefined, signal),
     tab === "walls" && canWalls,
   );
   const ownerProofRes = useResource(
@@ -1100,30 +1105,8 @@ export function AdminGovernanceScreen({
     }
   };
 
-  return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={false}
-          onRefresh={() => {
-            if (tab === "people") employeesRes.reload();
-            else if (tab === "teams") teamsRes.reload();
-            else if (tab === "walls") {
-              wallsRes.reload();
-              ownerProofRes.reload();
-            } else if (tab === "governance") {
-              holdsRes.reload();
-              reviewsRes.reload();
-            } else {
-              storageRes.reload();
-              aiTokensRes.reload();
-              aiPolicyRes.reload();
-            }
-          }}
-        />
-      }
-    >
+  const headerBlock = (
+    <View style={{ gap: 14 }}>
       <RegisterHeader
         testID="screen-admin-hub"
         eyebrow="Managing Partner & Admin Controls"
@@ -1142,130 +1125,512 @@ export function AdminGovernanceScreen({
         value={tab}
         onChange={setTab}
       />
+    </View>
+  );
 
-      {tab === "people" ? (
-        !canUsers ? (
-          <InlineBanner
-            tone="warning"
-            message="User management requires the company:manage_users capability."
+  const readyEmployees =
+    employeesRes.resource.state === "ready" ? employeesRes.resource.data : null;
+  const readyTeams =
+    teamsRes.resource.state === "ready" ? teamsRes.resource.data : null;
+  const readyWalls =
+    wallsRes.resource.state === "ready" ? wallsRes.resource.data : null;
+  const readyReviews =
+    reviewsRes.resource.state === "ready" ? reviewsRes.resource.data : null;
+
+  const holdsSection = canHolds ? (
+    <ResourceView resource={holdsRes.resource} reload={holdsRes.reload}>
+      {(data) => (
+        <View style={{ gap: 10 }}>
+          <SectionRule
+            title="Legal Preservation Holds"
+            count={data.holds.length}
           />
-        ) : (
-          <View style={{ gap: 10 }}>
-            <SearchBar
-              value={empQuery}
-              onChangeText={setEmpQuery}
-              onSubmit={employeesRes.reload}
-              onClear={() => setEmpQuery("")}
-              placeholder="Search firm employees by name, email, or department..."
+          {data.holds.length === 0 ? (
+            <Empty
+              title="No legal holds"
+              message="Draft and activate preservation holds to prevent deletion or DPDP erasure."
             />
-            <ResourceView
-              resource={employeesRes.resource}
-              reload={employeesRes.reload}
-            >
-              {(employees) => (
-                <View style={{ gap: 10 }}>
-                  <SectionRule
-                    title="Employee Directory"
-                    count={employees.length}
-                  />
-                  {employees.map((emp) => (
-                    <SurfaceCard key={emp.membership_id}>
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 8,
-                        }}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.heading, { fontSize: 15.5 }]}>
-                            {emp.full_name}
-                          </Text>
-                          <Text style={styles.muted}>{emp.email}</Text>
-                        </View>
-                        <StatusMarker status={emp.employment_status} />
-                      </View>
-                      <Text style={styles.muted}>
-                        {emp.custom_role_name || formatEnumLabel(emp.role)}
-                        {emp.designation ? ` · ${emp.designation}` : ""}
-                        {emp.department ? ` · ${emp.department}` : ""}
-                      </Text>
-                      <View style={styles.row}>
-                        {emp.employment_status === "invited" ? (
-                          <ActionChip
-                            label="Resend Setup"
-                            icon="mail-outline"
-                            variant="outline"
-                            onPress={() =>
-                              setEmpAction({ employee: emp, kind: "resend" })
-                            }
-                          />
-                        ) : null}
-                        <ActionChip
-                          label="Password Reset"
-                          icon="lock-closed-outline"
-                          variant="outline"
-                          onPress={() =>
-                            setEmpAction({ employee: emp, kind: "reset" })
-                          }
-                        />
-                      </View>
-                    </SurfaceCard>
-                  ))}
-                </View>
-              )}
-            </ResourceView>
-          </View>
-        )
-      ) : null}
-
-      {tab === "teams" ? (
-        <ResourceView resource={teamsRes.resource} reload={teamsRes.reload}>
-          {(data) => (
-            <View style={{ gap: 10 }}>
-              <SurfaceCard>
+          ) : (
+            data.holds.map((hold) => (
+              <SurfaceCard
+                key={hold.id}
+                accentColor={
+                  hold.status === "active" ? colors.danger : colors.warning
+                }
+              >
                 <View
                   style={{
                     flexDirection: "row",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    gap: 12,
-                    minHeight: target,
+                    gap: 8,
+                  }}
+                >
+                  <Text style={[styles.heading, { fontSize: 15, flex: 1 }]}>
+                    {hold.title}
+                  </Text>
+                  <StatusMarker status={hold.status} />
+                </View>
+                <Text style={styles.muted}>
+                  Authority: {hold.authority_reference} · Scope:{" "}
+                  {formatEnumLabel(hold.scope)}
+                </Text>
+                {hold.status === "draft" ? (
+                  <View style={styles.row}>
+                    <ActionChip
+                      label="Approve & Activate Hold"
+                      icon="shield-checkmark-outline"
+                      variant="primary"
+                      onPress={() => setHoldActivate(hold)}
+                    />
+                  </View>
+                ) : null}
+              </SurfaceCard>
+            ))
+          )}
+        </View>
+      )}
+    </ResourceView>
+  ) : (
+    <InlineBanner
+      tone="info"
+      message="Legal Hold activation requires legal_holds:manage capability."
+    />
+  );
+
+  return (
+    <View style={styles.fill}>
+      {tab === "people" ? (
+        !canUsers ? (
+          <ScreenKeyboardScroll>
+            {headerBlock}
+            <InlineBanner
+              tone="warning"
+              message="User management requires the company:manage_users capability."
+            />
+          </ScreenKeyboardScroll>
+        ) : (
+          <FlatList<AdminEmployeeRecord>
+            testID="admin-employees-list"
+            data={readyEmployees ?? []}
+            keyExtractor={(emp) => emp.membership_id}
+            initialNumToRender={12}
+            windowSize={7}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.content}
+            refreshControl={
+              <RefreshControl
+                refreshing={employeesRes.resource.state === "loading"}
+                onRefresh={employeesRes.reload}
+              />
+            }
+            ListHeaderComponent={
+              <View style={{ gap: 12 }}>
+                {headerBlock}
+                <SearchBar
+                  testID="admin-people-search"
+                  value={empQuery}
+                  onChangeText={setEmpQuery}
+                  onSubmit={employeesRes.reload}
+                  onClear={() => setEmpQuery("")}
+                  placeholder="Search firm employees by name, email, or department..."
+                />
+                {readyEmployees ? (
+                  <SectionRule
+                    title="Employee Directory"
+                    count={readyEmployees.length}
+                  />
+                ) : null}
+              </View>
+            }
+            renderItem={({ item: emp }) => (
+              <SurfaceCard testID={`admin-employee-${emp.membership_id}`}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
                   }}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.heading, { fontSize: 15 }]}>
-                      Team-Scoped Matter Visibility
+                    <Text style={[styles.heading, { fontSize: 15.5 }]}>
+                      {emp.full_name}
                     </Text>
-                    <Text style={styles.muted}>
-                      Restrict matters to their assigned team & grants
-                    </Text>
+                    <Text style={styles.muted}>{emp.email}</Text>
                   </View>
-                  <Switch
-                    value={data.team_scoping_enabled}
-                    disabled={!canTeams}
-                    onValueChange={(next) => setScopingConfirm(next)}
+                  <StatusMarker status={emp.employment_status} />
+                </View>
+                <Text style={styles.muted}>
+                  {emp.custom_role_name || formatEnumLabel(emp.role)}
+                  {emp.designation ? ` · ${emp.designation}` : ""}
+                  {emp.department ? ` · ${emp.department}` : ""}
+                </Text>
+                <View style={styles.row}>
+                  {emp.employment_status === "invited" ? (
+                    <ActionChip
+                      label="Resend Setup"
+                      icon="mail-outline"
+                      variant="outline"
+                      onPress={() =>
+                        setEmpAction({ employee: emp, kind: "resend" })
+                      }
+                    />
+                  ) : null}
+                  <ActionChip
+                    label="Password Reset"
+                    icon="lock-closed-outline"
+                    variant="outline"
+                    onPress={() =>
+                      setEmpAction({ employee: emp, kind: "reset" })
+                    }
                   />
                 </View>
               </SurfaceCard>
-              {canTeams ? (
-                <View style={styles.row}>
-                  <ActionChip
-                    testID="admin-create-team"
-                    label="Create Team"
-                    icon="add-outline"
-                    variant="primary"
-                    onPress={() => {
-                      setTeamError(null);
-                      setTeamOpen(true);
-                    }}
+            )}
+            ListEmptyComponent={
+              !readyEmployees ? (
+                <ResourceView
+                  resource={employeesRes.resource}
+                  reload={employeesRes.reload}
+                >
+                  {() => null}
+                </ResourceView>
+              ) : (
+                <Empty
+                  title="No matching employees"
+                  message="No directory members matched this search query."
+                />
+              )
+            }
+          />
+        )
+      ) : null}
+
+      {tab === "teams" ? (
+        <FlatList<AdminTeamRecord>
+          testID="admin-teams-list"
+          data={readyTeams ? readyTeams.teams : []}
+          keyExtractor={(tm) => tm.id}
+          initialNumToRender={12}
+          windowSize={7}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+          refreshControl={
+            <RefreshControl
+              refreshing={teamsRes.resource.state === "loading"}
+              onRefresh={teamsRes.reload}
+            />
+          }
+          ListHeaderComponent={
+            <View style={{ gap: 12 }}>
+              {headerBlock}
+              {readyTeams ? (
+                <>
+                  <SurfaceCard>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 12,
+                        minHeight: target,
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.heading, { fontSize: 15 }]}>
+                          Team-Scoped Matter Visibility
+                        </Text>
+                        <Text style={styles.muted}>
+                          Restrict matters to their assigned team & grants
+                        </Text>
+                      </View>
+                      <Switch
+                        value={readyTeams.team_scoping_enabled}
+                        disabled={!canTeams}
+                        onValueChange={(next) => setScopingConfirm(next)}
+                      />
+                    </View>
+                  </SurfaceCard>
+                  {canTeams ? (
+                    <View style={styles.row}>
+                      <ActionChip
+                        testID="admin-create-team"
+                        label="Create Team"
+                        icon="add-outline"
+                        variant="primary"
+                        onPress={() => {
+                          setTeamError(null);
+                          setTeamOpen(true);
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                  <SectionRule
+                    title="Practice Teams"
+                    count={readyTeams.teams.length}
+                  />
+                </>
+              ) : null}
+            </View>
+          }
+          renderItem={({ item: tm }) => (
+            <SurfaceCard testID={`admin-team-${tm.id}`}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Text style={[styles.heading, { fontSize: 15.5, flex: 1 }]}>
+                  {tm.name}
+                </Text>
+                <StatusMarker status={tm.is_active ? "active" : "archived"} />
+              </View>
+              <Text style={styles.muted}>
+                {tm.member_count} member(s) · {tm.assigned_matter_count}{" "}
+                matter(s)
+                {tm.leader_name ? ` · Lead: ${tm.leader_name}` : ""}
+              </Text>
+              {tm.description ? (
+                <Text style={styles.body}>{tm.description}</Text>
+              ) : null}
+            </SurfaceCard>
+          )}
+          ListEmptyComponent={
+            !readyTeams ? (
+              <ResourceView
+                resource={teamsRes.resource}
+                reload={teamsRes.reload}
+              >
+                {() => null}
+              </ResourceView>
+            ) : (
+              <Empty
+                title="No practice teams yet"
+                message="Create a practice team to scope matters and delegate access."
+              />
+            )
+          }
+        />
+      ) : null}
+
+      {tab === "walls" ? (
+        !canWalls ? (
+          <ScreenKeyboardScroll>
+            {headerBlock}
+            <InlineBanner
+              tone="warning"
+              message="Ethical wall management requires the matter_access:manage capability."
+            />
+          </ScreenKeyboardScroll>
+        ) : (
+          <FlatList<AdminEthicalWallRecord>
+            testID="admin-walls-list"
+            data={readyWalls ? readyWalls.walls : []}
+            keyExtractor={(w) => w.id}
+            initialNumToRender={12}
+            windowSize={7}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.content}
+            refreshControl={
+              <RefreshControl
+                refreshing={wallsRes.resource.state === "loading"}
+                onRefresh={() => {
+                  wallsRes.reload();
+                  ownerProofRes.reload();
+                }}
+              />
+            }
+            ListHeaderComponent={
+              <View style={{ gap: 12 }}>
+                {headerBlock}
+                <SearchBar
+                  testID="admin-walls-search"
+                  value={wallQuery}
+                  onChangeText={setWallQuery}
+                  onSubmit={wallsRes.reload}
+                  onClear={() => setWallQuery("")}
+                  placeholder="Search active ethical walls by matter or member..."
+                />
+                <ResourceView
+                  resource={ownerProofRes.resource}
+                  reload={ownerProofRes.reload}
+                >
+                  {(policies) =>
+                    policies.length > 0 ? (
+                      <View style={{ gap: 8 }}>
+                        <SectionRule
+                          title="Dual-Custodian Owner-Proof Policies"
+                          count={policies.length}
+                        />
+                        {policies.map((pol) => (
+                          <SurfaceCard
+                            key={pol.id}
+                            accentColor={
+                              pol.approval_status === "active"
+                                ? colors.success
+                                : colors.warning
+                            }
+                          >
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 8,
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  styles.heading,
+                                  { fontSize: 15, flex: 1 },
+                                ]}
+                              >
+                                {pol.matter_code || pol.ethical_wall_id}
+                              </Text>
+                              <StatusMarker status={pol.approval_status} />
+                            </View>
+                            <Text style={styles.muted}>
+                              Excluded: {pol.excluded_email || "Member"} ·
+                              Primary: {pol.primary_custodian_name || "—"}
+                              {pol.secondary_custodian_name
+                                ? ` · Co-signer: ${pol.secondary_custodian_name}`
+                                : ""}
+                            </Text>
+                            {pol.approval_status !== "active" ? (
+                              <View style={styles.row}>
+                                <ActionChip
+                                  label="Co-Sign & Activate"
+                                  icon="shield-checkmark-outline"
+                                  variant="primary"
+                                  onPress={() =>
+                                    setWallAction({
+                                      wallId: pol.ethical_wall_id,
+                                      label:
+                                        pol.matter_code || pol.ethical_wall_id,
+                                      kind: "cosign",
+                                    })
+                                  }
+                                />
+                              </View>
+                            ) : null}
+                          </SurfaceCard>
+                        ))}
+                      </View>
+                    ) : null
+                  }
+                </ResourceView>
+                {readyWalls ? (
+                  <SectionRule
+                    title="Active Matter Ethical Walls"
+                    count={readyWalls.walls.length}
+                  />
+                ) : null}
+              </View>
+            }
+            renderItem={({ item: w }) => (
+              <SurfaceCard
+                testID={`admin-wall-${w.id}`}
+                accentColor={w.enforced ? colors.accent : colors.warning}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <Text style={[styles.heading, { fontSize: 15, flex: 1 }]}>
+                    {w.matter_code} · {w.matter_title}
+                  </Text>
+                  <StatusMarker
+                    status={w.enforced ? "active" : "warning"}
+                    label={w.enforced ? "Enforced" : "Owner Bypass"}
                   />
                 </View>
-              ) : null}
-              <SectionRule title="Practice Teams" count={data.teams.length} />
-              {data.teams.map((tm) => (
-                <SurfaceCard key={tm.id}>
+                <Text style={styles.body}>
+                  Excluded: {w.excluded_full_name} ({w.excluded_email})
+                </Text>
+                {w.reason ? (
+                  <Text style={styles.muted}>Reason: {w.reason}</Text>
+                ) : null}
+                <View style={styles.row}>
+                  <ActionChip
+                    label="Initiate Owner-Proof Wall"
+                    icon="shield-outline"
+                    variant="outline"
+                    onPress={() =>
+                      setWallAction({
+                        wallId: w.id,
+                        label: `${w.matter_code} (${w.excluded_full_name})`,
+                        kind: "initiate",
+                      })
+                    }
+                  />
+                </View>
+              </SurfaceCard>
+            )}
+            ListEmptyComponent={
+              !readyWalls ? (
+                <ResourceView
+                  resource={wallsRes.resource}
+                  reload={wallsRes.reload}
+                >
+                  {() => null}
+                </ResourceView>
+              ) : (
+                <Empty
+                  title="No active ethical walls"
+                  message="Ethical walls isolate conflicted lawyers from specific matters across search, assistant, and vaults."
+                />
+              )
+            }
+          />
+        )
+      ) : null}
+
+      {tab === "governance" ? (
+        canWalls ? (
+          <FlatList<AccessReviewCampaign>
+            testID="admin-reviews-list"
+            data={readyReviews ?? []}
+            keyExtractor={(camp) => camp.id}
+            initialNumToRender={12}
+            windowSize={7}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.content}
+            refreshControl={
+              <RefreshControl
+                refreshing={
+                  holdsRes.resource.state === "loading" ||
+                  reviewsRes.resource.state === "loading"
+                }
+                onRefresh={() => {
+                  holdsRes.reload();
+                  reviewsRes.reload();
+                }}
+              />
+            }
+            ListHeaderComponent={
+              <View style={{ gap: 14 }}>
+                {headerBlock}
+                {holdsSection}
+                {readyReviews ? (
+                  <SectionRule
+                    title="Access Review Campaigns"
+                    count={readyReviews.length}
+                  />
+                ) : null}
+              </View>
+            }
+            renderItem={({ item: camp }) => {
+              const decidedIds = new Set(camp.decisions.map((d) => d.grant_id));
+              return (
+                <SurfaceCard testID={`admin-review-${camp.id}`}>
                   <View
                     style={{
                       flexDirection: "row",
@@ -1274,506 +1639,272 @@ export function AdminGovernanceScreen({
                       gap: 8,
                     }}
                   >
-                    <Text style={[styles.heading, { fontSize: 15.5, flex: 1 }]}>
-                      {tm.name}
+                    <Text style={[styles.heading, { fontSize: 15, flex: 1 }]}>
+                      {camp.title}
                     </Text>
-                    <StatusMarker
-                      status={tm.is_active ? "active" : "archived"}
-                    />
+                    <StatusMarker status={camp.status} />
                   </View>
                   <Text style={styles.muted}>
-                    {tm.member_count} member(s) · {tm.assigned_matter_count}{" "}
-                    matter(s)
-                    {tm.leader_name ? ` · Lead: ${tm.leader_name}` : ""}
+                    {camp.target_title} · {camp.decisions.length}/
+                    {camp.grants.length} grant(s) reviewed ·{" "}
+                    {formatShortDate(camp.created_at)}
                   </Text>
-                  {tm.description ? (
-                    <Text style={styles.body}>{tm.description}</Text>
-                  ) : null}
-                </SurfaceCard>
-              ))}
-            </View>
-          )}
-        </ResourceView>
-      ) : null}
-
-      {tab === "walls" ? (
-        !canWalls ? (
-          <InlineBanner
-            tone="warning"
-            message="Ethical wall management requires the matter_access:manage capability."
-          />
-        ) : (
-          <View style={{ gap: 12 }}>
-            <SearchBar
-              value={wallQuery}
-              onChangeText={setWallQuery}
-              onSubmit={wallsRes.reload}
-              onClear={() => setWallQuery("")}
-              placeholder="Search active ethical walls by matter or member..."
-            />
-            <ResourceView
-              resource={ownerProofRes.resource}
-              reload={ownerProofRes.reload}
-            >
-              {(policies) =>
-                policies.length > 0 ? (
-                  <View style={{ gap: 8 }}>
-                    <SectionRule
-                      title="Dual-Custodian Owner-Proof Policies"
-                      count={policies.length}
-                    />
-                    {policies.map((pol) => (
-                      <SurfaceCard
-                        key={pol.id}
-                        accentColor={
-                          pol.approval_status === "active"
-                            ? colors.success
-                            : colors.warning
-                        }
-                      >
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <Text
-                            style={[styles.heading, { fontSize: 15, flex: 1 }]}
-                          >
-                            {pol.matter_code || pol.ethical_wall_id}
-                          </Text>
-                          <StatusMarker status={pol.approval_status} />
-                        </View>
-                        <Text style={styles.muted}>
-                          Excluded: {pol.excluded_email || "Member"} · Primary:{" "}
-                          {pol.primary_custodian_name || "—"}
-                          {pol.secondary_custodian_name
-                            ? ` · Co-signer: ${pol.secondary_custodian_name}`
-                            : ""}
-                        </Text>
-                        {pol.approval_status !== "active" ? (
-                          <View style={styles.row}>
-                            <ActionChip
-                              label="Co-Sign & Activate"
-                              icon="shield-checkmark-outline"
-                              variant="primary"
-                              onPress={() =>
-                                setWallAction({
-                                  wallId: pol.ethical_wall_id,
-                                  label:
-                                    pol.matter_code || pol.ethical_wall_id,
-                                  kind: "cosign",
-                                })
-                              }
-                            />
-                          </View>
-                        ) : null}
-                      </SurfaceCard>
-                    ))}
-                  </View>
-                ) : null
-              }
-            </ResourceView>
-
-            <ResourceView resource={wallsRes.resource} reload={wallsRes.reload}>
-              {(data) => (
-                <View style={{ gap: 10 }}>
-                  <SectionRule
-                    title="Active Matter Ethical Walls"
-                    count={data.walls.length}
-                  />
-                  {data.walls.length === 0 ? (
-                    <Empty
-                      title="No active ethical walls"
-                      message="Ethical walls isolate conflicted lawyers from specific matters across search, assistant, and vaults."
-                    />
-                  ) : (
-                    data.walls.map((w) => (
-                      <SurfaceCard
-                        key={w.id}
-                        accentColor={w.enforced ? colors.accent : colors.warning}
-                      >
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <Text
-                            style={[styles.heading, { fontSize: 15, flex: 1 }]}
-                          >
-                            {w.matter_code} · {w.matter_title}
-                          </Text>
-                          <StatusMarker
-                            status={w.enforced ? "active" : "warning"}
-                            label={w.enforced ? "Enforced" : "Owner Bypass"}
-                          />
-                        </View>
-                        <Text style={styles.body}>
-                          Excluded: {w.excluded_full_name} ({w.excluded_email})
-                        </Text>
-                        {w.reason ? (
-                          <Text style={styles.muted}>Reason: {w.reason}</Text>
-                        ) : null}
-                        <View style={styles.row}>
-                          <ActionChip
-                            label="Initiate Owner-Proof Wall"
-                            icon="shield-outline"
-                            variant="outline"
-                            onPress={() =>
-                              setWallAction({
-                                wallId: w.id,
-                                label: `${w.matter_code} (${w.excluded_full_name})`,
-                                kind: "initiate",
-                              })
-                            }
-                          />
-                        </View>
-                      </SurfaceCard>
-                    ))
-                  )}
-                </View>
-              )}
-            </ResourceView>
-          </View>
-        )
-      ) : null}
-
-      {tab === "governance" ? (
-        <View style={{ gap: 14 }}>
-          {canHolds ? (
-            <ResourceView resource={holdsRes.resource} reload={holdsRes.reload}>
-              {(data) => (
-                <View style={{ gap: 10 }}>
-                  <SectionRule
-                    title="Legal Preservation Holds"
-                    count={data.holds.length}
-                  />
-                  {data.holds.length === 0 ? (
-                    <Empty
-                      title="No legal holds"
-                      message="Draft and activate preservation holds to prevent deletion or DPDP erasure."
-                    />
-                  ) : (
-                    data.holds.map((hold) => (
-                      <SurfaceCard
-                        key={hold.id}
-                        accentColor={
-                          hold.status === "active"
-                            ? colors.danger
-                            : colors.warning
-                        }
-                      >
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <Text
-                            style={[styles.heading, { fontSize: 15, flex: 1 }]}
-                          >
-                            {hold.title}
-                          </Text>
-                          <StatusMarker status={hold.status} />
-                        </View>
-                        <Text style={styles.muted}>
-                          Authority: {hold.authority_reference} · Scope:{" "}
-                          {formatEnumLabel(hold.scope)}
-                        </Text>
-                        {hold.status === "draft" ? (
-                          <View style={styles.row}>
-                            <ActionChip
-                              label="Approve & Activate Hold"
-                              icon="shield-checkmark-outline"
-                              variant="primary"
-                              onPress={() => setHoldActivate(hold)}
-                            />
-                          </View>
-                        ) : null}
-                      </SurfaceCard>
-                    ))
-                  )}
-                </View>
-              )}
-            </ResourceView>
-          ) : (
-            <InlineBanner
-              tone="info"
-              message="Legal Hold activation requires legal_holds:manage capability."
-            />
-          )}
-
-          {canWalls ? (
-            <ResourceView
-              resource={reviewsRes.resource}
-              reload={reviewsRes.reload}
-            >
-              {(campaigns) => (
-                <View style={{ gap: 10 }}>
-                  <SectionRule
-                    title="Access Review Campaigns"
-                    count={campaigns.length}
-                  />
-                  {campaigns.length === 0 ? (
-                    <Empty
-                      title="No access review campaigns"
-                      message="Active periodic and incident access certification campaigns appear here."
-                    />
-                  ) : (
-                    campaigns.map((camp) => {
-                      const decidedIds = new Set(
-                        camp.decisions.map((d) => d.grant_id),
-                      );
-                      return (
-                        <SurfaceCard key={camp.id}>
+                  {camp.status === "open"
+                    ? camp.grants.map((g) => {
+                        const already = decidedIds.has(g.id);
+                        return (
                           <View
+                            key={g.id}
                             style={{
-                              flexDirection: "row",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              gap: 8,
+                              borderTopWidth: 1,
+                              borderTopColor: colors.line,
+                              paddingTop: 8,
+                              gap: 6,
                             }}
                           >
                             <Text
                               style={[
-                                styles.heading,
-                                { fontSize: 15, flex: 1 },
+                                styles.body,
+                                { fontFamily: fonts.sansSemiBold },
                               ]}
                             >
-                              {camp.title}
+                              {g.subject_label} ({formatEnumLabel(g.subject_type)}
+                              )
                             </Text>
-                            <StatusMarker status={camp.status} />
-                          </View>
-                          <Text style={styles.muted}>
-                            {camp.target_title} · {camp.decisions.length}/
-                            {camp.grants.length} grant(s) reviewed ·{" "}
-                            {formatShortDate(camp.created_at)}
-                          </Text>
-                          {camp.status === "open"
-                            ? camp.grants.map((g) => {
-                                const already = decidedIds.has(g.id);
-                                return (
-                                  <View
-                                    key={g.id}
-                                    style={{
-                                      borderTopWidth: 1,
-                                      borderTopColor: colors.line,
-                                      paddingTop: 8,
-                                      gap: 6,
-                                    }}
-                                  >
-                                    <Text
-                                      style={[
-                                        styles.body,
-                                        { fontFamily: fonts.sansSemiBold },
-                                      ]}
-                                    >
-                                      {g.subject_label} (
-                                      {formatEnumLabel(g.subject_type)})
-                                    </Text>
-                                    {already ? (
-                                      <StatusMarker
-                                        status="verified"
-                                        label="Decision Recorded"
-                                      />
-                                    ) : (
-                                      <View style={styles.row}>
-                                        <ActionChip
-                                          label="Keep Access"
-                                          variant="outline"
-                                          onPress={() =>
-                                            setReviewDecision({
-                                              campaign: camp,
-                                              grantId: g.id,
-                                              subjectLabel: g.subject_label,
-                                              decision: "keep",
-                                            })
-                                          }
-                                        />
-                                        <ActionChip
-                                          label="Revoke"
-                                          variant="danger"
-                                          onPress={() =>
-                                            setReviewDecision({
-                                              campaign: camp,
-                                              grantId: g.id,
-                                              subjectLabel: g.subject_label,
-                                              decision: "revoke",
-                                            })
-                                          }
-                                        />
-                                      </View>
-                                    )}
-                                  </View>
-                                );
-                              })
-                            : null}
-                          {camp.status === "open" &&
-                          camp.grants.length > 0 &&
-                          camp.decisions.length >= camp.grants.length ? (
-                            <View style={styles.row}>
-                              <ActionChip
-                                label="Finalize Campaign"
-                                icon="checkmark-circle-outline"
-                                variant="primary"
-                                onPress={() => setReviewFinalize(camp)}
+                            {already ? (
+                              <StatusMarker
+                                status="verified"
+                                label="Decision Recorded"
                               />
-                            </View>
-                          ) : null}
-                        </SurfaceCard>
-                      );
-                    })
-                  )}
-                </View>
-              )}
-            </ResourceView>
-          ) : null}
-        </View>
+                            ) : (
+                              <View style={styles.row}>
+                                <ActionChip
+                                  label="Keep Access"
+                                  variant="outline"
+                                  onPress={() =>
+                                    setReviewDecision({
+                                      campaign: camp,
+                                      grantId: g.id,
+                                      subjectLabel: g.subject_label,
+                                      decision: "keep",
+                                    })
+                                  }
+                                />
+                                <ActionChip
+                                  label="Revoke"
+                                  variant="danger"
+                                  onPress={() =>
+                                    setReviewDecision({
+                                      campaign: camp,
+                                      grantId: g.id,
+                                      subjectLabel: g.subject_label,
+                                      decision: "revoke",
+                                    })
+                                  }
+                                />
+                              </View>
+                            )}
+                          </View>
+                        );
+                      })
+                    : null}
+                  {camp.status === "open" &&
+                  camp.grants.length > 0 &&
+                  camp.decisions.length >= camp.grants.length ? (
+                    <View style={styles.row}>
+                      <ActionChip
+                        label="Finalize Campaign"
+                        icon="checkmark-circle-outline"
+                        variant="primary"
+                        onPress={() => setReviewFinalize(camp)}
+                      />
+                    </View>
+                  ) : null}
+                </SurfaceCard>
+              );
+            }}
+            ListEmptyComponent={
+              !readyReviews ? (
+                <ResourceView
+                  resource={reviewsRes.resource}
+                  reload={reviewsRes.reload}
+                >
+                  {() => null}
+                </ResourceView>
+              ) : (
+                <Empty
+                  title="No access review campaigns"
+                  message="Active periodic and incident access certification campaigns appear here."
+                />
+              )
+            }
+          />
+        ) : (
+          <ScreenKeyboardScroll
+            refreshControl={
+              <RefreshControl
+                refreshing={holdsRes.resource.state === "loading"}
+                onRefresh={holdsRes.reload}
+              />
+            }
+          >
+            {headerBlock}
+            {holdsSection}
+          </ScreenKeyboardScroll>
+        )
       ) : null}
 
       {tab === "health" ? (
-        !canAdmin ? (
-          <InlineBanner
-            tone="warning"
-            message="Firm health & AI governance require the workspace:admin capability."
-          />
-        ) : (
-          <View style={{ gap: 12 }}>
-            <ResourceView
-              resource={storageRes.resource}
-              reload={storageRes.reload}
-            >
-              {(storage) => (
-                <SurfaceCard>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Text style={styles.sectionLabel}>Firm Storage Quota</Text>
-                    <StatusMarker status={storage.state} />
-                  </View>
-                  <Text style={[styles.heading, { fontSize: 18 }]}>
-                    {formatBytes(storage.used_bytes)} used of{" "}
-                    {formatBytes(storage.quota_bytes)}
-                  </Text>
-                  {storage.usage_by_matter.slice(0, 3).map((m) => (
-                    <Text key={m.matter_id} style={styles.muted}>
-                      {m.matter_code}: {formatBytes(m.used_bytes)} (
-                      {m.attachment_count} files)
-                    </Text>
-                  ))}
-                </SurfaceCard>
-              )}
-            </ResourceView>
-
-            <ResourceView
-              resource={aiTokensRes.resource}
-              reload={aiTokensRes.reload}
-            >
-              {(tokens) => (
-                <SurfaceCard>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Text style={styles.sectionLabel}>
-                      Monthly AI Token Governance
-                    </Text>
-                    <StatusMarker status={tokens.firm_state} />
-                  </View>
-                  <Text style={[styles.heading, { fontSize: 18 }]}>
-                    {formatCompactTokens(tokens.firm_used_tokens)} used of{" "}
-                    {formatCompactTokens(tokens.firm_quota_tokens)}
-                  </Text>
-                  {tokens.top_users.slice(0, 3).map((u) => (
-                    <Text key={u.actor_membership_id} style={styles.muted}>
-                      {u.user_label}: {formatCompactTokens(u.used_tokens)} (
-                      {u.run_count} runs)
-                    </Text>
-                  ))}
-                </SurfaceCard>
-              )}
-            </ResourceView>
-
-            <ResourceView
-              resource={aiPolicyRes.resource}
-              reload={aiPolicyRes.reload}
-            >
-              {(policy) => (
-                <SurfaceCard>
-                  <Text style={styles.sectionLabel}>
-                    Tenant AI Policy · v{policy.policy_version}
-                  </Text>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      minHeight: target,
-                    }}
-                  >
-                    <Text style={styles.body}>Workspace Assistant Enabled</Text>
-                    <Switch
-                      value={policy.workspace_assistant_enabled}
-                      disabled={policyBusy}
-                      onValueChange={(next) =>
-                        toggleAiPolicy(
-                          { workspace_assistant_enabled: next },
-                          policy.policy_version,
-                        )
-                      }
-                    />
-                  </View>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      minHeight: target,
-                    }}
-                  >
-                    <Text style={styles.body}>
-                      Predictive Bench Strategy Analytics
-                    </Text>
-                    <Switch
-                      value={policy.predictive_bench_strategy_enabled}
-                      disabled={policyBusy}
-                      onValueChange={(next) =>
-                        toggleAiPolicy(
-                          { predictive_bench_strategy_enabled: next },
-                          policy.policy_version,
-                        )
-                      }
-                    />
-                  </View>
-                  <Text style={styles.muted}>
-                    Zero Data Retention:{" "}
-                    {policy.zero_data_retention_required ? "Enforced" : "Off"} ·
-                    Assistant retention: {policy.assistant_retention_days} days
-                  </Text>
-                </SurfaceCard>
-              )}
-            </ResourceView>
-
-            <InlineBanner
-              tone="info"
-              message="Desktop IT configuration (SAML/OIDC/SCIM secrets, Outlook/M365/Google OAuth credentials, GST letterhead profiles, and bulk CSV imports) is managed in CaseOps Web Admin."
+        <ScreenKeyboardScroll
+          refreshControl={
+            <RefreshControl
+              refreshing={false}
+              onRefresh={() => {
+                storageRes.reload();
+                aiTokensRes.reload();
+                aiPolicyRes.reload();
+              }}
             />
-          </View>
-        )
+          }
+        >
+          {headerBlock}
+          {!canAdmin ? (
+            <InlineBanner
+              tone="warning"
+              message="Firm health & AI governance require the workspace:admin capability."
+            />
+          ) : (
+            <View style={{ gap: 12 }}>
+              <ResourceView
+                resource={storageRes.resource}
+                reload={storageRes.reload}
+              >
+                {(storage) => (
+                  <SurfaceCard>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Text style={styles.sectionLabel}>Firm Storage Quota</Text>
+                      <StatusMarker status={storage.state} />
+                    </View>
+                    <Text style={[styles.heading, { fontSize: 18 }]}>
+                      {formatBytes(storage.used_bytes)} used of{" "}
+                      {formatBytes(storage.quota_bytes)}
+                    </Text>
+                    {storage.usage_by_matter.slice(0, 3).map((m) => (
+                      <Text key={m.matter_id} style={styles.muted}>
+                        {m.matter_code}: {formatBytes(m.used_bytes)} (
+                        {m.attachment_count} files)
+                      </Text>
+                    ))}
+                  </SurfaceCard>
+                )}
+              </ResourceView>
+
+              <ResourceView
+                resource={aiTokensRes.resource}
+                reload={aiTokensRes.reload}
+              >
+                {(tokens) => (
+                  <SurfaceCard>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <Text style={styles.sectionLabel}>
+                        Monthly AI Token Governance
+                      </Text>
+                      <StatusMarker status={tokens.firm_state} />
+                    </View>
+                    <Text style={[styles.heading, { fontSize: 18 }]}>
+                      {formatCompactTokens(tokens.firm_used_tokens)} used of{" "}
+                      {formatCompactTokens(tokens.firm_quota_tokens)}
+                    </Text>
+                    {tokens.top_users.slice(0, 3).map((u) => (
+                      <Text key={u.actor_membership_id} style={styles.muted}>
+                        {u.user_label}: {formatCompactTokens(u.used_tokens)} (
+                        {u.run_count} runs)
+                      </Text>
+                    ))}
+                  </SurfaceCard>
+                )}
+              </ResourceView>
+
+              <ResourceView
+                resource={aiPolicyRes.resource}
+                reload={aiPolicyRes.reload}
+              >
+                {(policy) => (
+                  <SurfaceCard>
+                    <Text style={styles.sectionLabel}>
+                      Tenant AI Policy · v{policy.policy_version}
+                    </Text>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        minHeight: target,
+                      }}
+                    >
+                      <Text style={styles.body}>Workspace Assistant Enabled</Text>
+                      <Switch
+                        value={policy.workspace_assistant_enabled}
+                        disabled={policyBusy}
+                        onValueChange={(next) =>
+                          toggleAiPolicy(
+                            { workspace_assistant_enabled: next },
+                            policy.policy_version,
+                          )
+                        }
+                      />
+                    </View>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        minHeight: target,
+                      }}
+                    >
+                      <Text style={styles.body}>
+                        Predictive Bench Strategy Analytics
+                      </Text>
+                      <Switch
+                        value={policy.predictive_bench_strategy_enabled}
+                        disabled={policyBusy}
+                        onValueChange={(next) =>
+                          toggleAiPolicy(
+                            { predictive_bench_strategy_enabled: next },
+                            policy.policy_version,
+                          )
+                        }
+                      />
+                    </View>
+                    <Text style={styles.muted}>
+                      Zero Data Retention:{" "}
+                      {policy.zero_data_retention_required ? "Enforced" : "Off"}{" "}
+                      · Assistant retention: {policy.assistant_retention_days}{" "}
+                      days
+                    </Text>
+                  </SurfaceCard>
+                )}
+              </ResourceView>
+
+              <InlineBanner
+                tone="info"
+                message="Desktop IT configuration (SAML/OIDC/SCIM secrets, Outlook/M365/Google OAuth credentials, GST letterhead profiles, and bulk CSV imports) is managed in CaseOps Web Admin."
+              />
+            </View>
+          )}
+        </ScreenKeyboardScroll>
       ) : null}
 
       <ConfirmSheet
@@ -1943,6 +2074,6 @@ export function AdminGovernanceScreen({
           />
         </View>
       </SheetModal>
-    </ScrollView>
+    </View>
   );
 }

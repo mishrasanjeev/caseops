@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,12 +20,14 @@ import {
   RecordPickerField,
   RecordPickerSheet,
   RegisterHeader,
+  ScreenKeyboardScroll,
   SearchBar,
   SectionRule,
   StatusMarker,
   SurfaceCard,
   formatEnumLabel,
   formatShortDate,
+  useDebouncedValue,
   useToast,
 } from "../../components/BoundRegister";
 import { colors, fonts, radii, styles } from "../../components/theme";
@@ -38,6 +41,7 @@ import {
   type PlaybookPartyStance,
   type PlaybookRedlineResult,
   type VaultAskAnswer,
+  type VaultDocument,
   type VaultDocumentDetail,
   type VaultExtractionCell,
   type VaultRecord,
@@ -100,6 +104,18 @@ const VAULT_PRACTICES = [
   { value: "ip", label: "IP Portfolio" },
 ];
 
+type VaultRiskFilter = "all" | "high" | "medium" | "low";
+
+function matchesVaultRiskFilter(
+  riskLevel: string | null | undefined,
+  filter: VaultRiskFilter,
+): boolean {
+  if (filter === "all") return true;
+  const normalized = (riskLevel ?? "").trim().toLowerCase();
+  if (filter === "high") return normalized === "high" || normalized === "critical";
+  return normalized === filter;
+}
+
 export function VaultsScreen({
   repo,
   repository,
@@ -107,6 +123,8 @@ export function VaultsScreen({
   onOpenMatter,
   capabilities,
   backHandler,
+  initialVaultId,
+  splitMode = false,
 }: {
   repo: LegalIntelVaultsRepository;
   repository?: Repository;
@@ -116,6 +134,8 @@ export function VaultsScreen({
   onOpenMatter?: (matterId: string) => void;
   capabilities?: string[];
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
+  initialVaultId?: string;
+  splitMode?: boolean;
 }) {
   const toast = useToast();
   const canWrite = Boolean(
@@ -130,12 +150,16 @@ export function VaultsScreen({
   );
 
   const [query, setQuery] = useState("");
-  const [selectedVaultId, setSelectedVaultId] = useState<string | null>(null);
+  const debouncedQuery = useDebouncedValue(query, 250);
+  const [selectedVaultId, setSelectedVaultId] = useState<string | null>(
+    initialVaultId ?? null,
+  );
   const [detailTab, setDetailTab] = useState<"documents" | "tables" | "ask">(
     "documents",
   );
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [riskFilter, setRiskFilter] = useState<VaultRiskFilter>("all");
 
   // Create vault form
   const [showCreate, setShowCreate] = useState(false);
@@ -200,7 +224,14 @@ export function VaultsScreen({
   );
 
   useEffect(() => {
+    if (initialVaultId) {
+      setSelectedVaultId(initialVaultId);
+    }
+  }, [initialVaultId]);
+
+  useEffect(() => {
     setMatrixOverride(null);
+    setRiskFilter("all");
   }, [selectedVaultId, selectedTableId]);
 
   useEffect(() => {
@@ -229,7 +260,7 @@ export function VaultsScreen({
 
   const filteredVaults = useMemo(() => {
     if (vaultsRes.resource.state !== "ready") return [];
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim().toLowerCase();
     if (!q) return vaultsRes.resource.data;
     return vaultsRes.resource.data.filter(
       (v) =>
@@ -238,7 +269,19 @@ export function VaultsScreen({
         v.practice_type.toLowerCase().includes(q) ||
         (v.linked_matter_title ?? "").toLowerCase().includes(q),
     );
-  }, [vaultsRes.resource, query]);
+  }, [vaultsRes.resource, debouncedQuery]);
+
+  const citationCountByDocId = useMemo(() => {
+    const map = new Map<string, number>();
+    if (askAnswer?.citations) {
+      for (const cit of askAnswer.citations) {
+        if (cit.document_id) {
+          map.set(cit.document_id, (map.get(cit.document_id) ?? 0) + 1);
+        }
+      }
+    }
+    return map;
+  }, [askAnswer]);
 
   const activeMatrix: VaultReviewTableMatrix | null =
     matrixOverride ??
@@ -451,106 +494,121 @@ export function VaultsScreen({
     }
   }
 
-  // Document text reader drill-in
-  if (selectedVaultId && selectedDocId) {
-    return (
-      <ScrollView contentContainerStyle={styles.content}>
-        <ActionChip
-          label="Back to Vault"
-          icon="chevron-back"
-          variant="outline"
-          onPress={() => setSelectedDocId(null)}
-        />
-        <ResourceView resource={docRes.resource} reload={docRes.reload}>
-          {(doc: VaultDocumentDetail) => (
-            <View style={{ gap: 14 }}>
-              <RegisterHeader
-                testID="screen-vault-document"
-                eyebrow={doc.folder_path}
-                title={doc.filename}
-                subtitle={`${doc.page_count} page${doc.page_count === 1 ? "" : "s"} · ${formatBytes(doc.byte_size)}${doc.doc_classification ? ` · ${formatEnumLabel(doc.doc_classification)}` : ""}`}
-              />
-              {doc.pages.length > 0 ? (
-                doc.pages.map((p) => (
-                  <SurfaceCard key={p.page_number}>
-                    <View
+  const renderDocReader = () => (
+    <ScreenKeyboardScroll>
+      <ActionChip
+        label="Back to Vault"
+        icon="chevron-back"
+        variant="outline"
+        onPress={() => setSelectedDocId(null)}
+      />
+      <ResourceView resource={docRes.resource} reload={docRes.reload}>
+        {(doc: VaultDocumentDetail) => (
+          <View style={{ gap: 14 }}>
+            <RegisterHeader
+              testID="screen-vault-document"
+              eyebrow={doc.folder_path}
+              title={doc.filename}
+              subtitle={`${doc.page_count} page${doc.page_count === 1 ? "" : "s"} · ${formatBytes(doc.byte_size)}${doc.doc_classification ? ` · ${formatEnumLabel(doc.doc_classification)}` : ""}`}
+            />
+            {doc.pages.length > 0 ? (
+              doc.pages.map((p) => (
+                <SurfaceCard key={p.page_number}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text
                       style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "center",
+                        fontFamily: fonts.monoMedium,
+                        fontSize: 12,
+                        color: colors.brand,
                       }}
                     >
-                      <Text
-                        style={{
-                          fontFamily: fonts.monoMedium,
-                          fontSize: 12,
-                          color: colors.brand,
-                        }}
-                      >
-                        Page {p.page_number}
-                      </Text>
-                      {p.headings.length > 0 ? (
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.label, { flex: 1, textAlign: "right" }]}
-                        >
-                          {p.headings[0]}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Text style={styles.body}>
-                      {p.text.trim() || "No extracted text on this page."}
+                      Page {p.page_number}
                     </Text>
-                  </SurfaceCard>
-                ))
-              ) : (
-                <SurfaceCard>
+                    {p.headings.length > 0 ? (
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.label, { flex: 1, textAlign: "right" }]}
+                      >
+                        {p.headings[0]}
+                      </Text>
+                    ) : null}
+                  </View>
                   <Text style={styles.body}>
-                    {doc.extracted_text.trim() ||
-                      "No extracted text is available for this document yet."}
+                    {p.text.trim() || "No extracted text on this page."}
                   </Text>
                 </SurfaceCard>
-              )}
-            </View>
-          )}
-        </ResourceView>
-      </ScrollView>
-    );
-  }
+              ))
+            ) : (
+              <SurfaceCard>
+                <Text style={styles.body}>
+                  {doc.extracted_text.trim() ||
+                    "No extracted text is available for this document yet."}
+                </Text>
+              </SurfaceCard>
+            )}
+          </View>
+        )}
+      </ResourceView>
+    </ScreenKeyboardScroll>
+  );
 
-  // Review Table Matrix drill-in
-  if (selectedVaultId && selectedTableId) {
+  const renderMatrixView = () => {
+    const colMap = activeMatrix
+      ? new Map(activeMatrix.table.columns.map((c) => [c.key, c.label]))
+      : new Map<string, string>();
+    const docMap = activeMatrix
+      ? new Map(activeMatrix.documents.map((d) => [d.id, d.filename]))
+      : new Map<string, string>();
+    const allCells = activeMatrix ? activeMatrix.cells : [];
+    const filteredCells = allCells.filter((cell) =>
+      matchesVaultRiskFilter(cell.risk_level, riskFilter),
+    );
+    const highCount = allCells.filter((c) =>
+      matchesVaultRiskFilter(c.risk_level, "high"),
+    ).length;
+    const mediumCount = allCells.filter((c) =>
+      matchesVaultRiskFilter(c.risk_level, "medium"),
+    ).length;
+    const lowCount = allCells.filter((c) =>
+      matchesVaultRiskFilter(c.risk_level, "low"),
+    ).length;
+
     return (
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-          <ActionChip
-            label="Back to Vault"
-            icon="chevron-back"
-            variant="outline"
-            onPress={() => setSelectedTableId(null)}
-          />
-          {canWrite ? (
-            <ActionChip
-              label={busyTable ? "Running..." : "Run Extraction"}
-              icon="refresh-outline"
-              variant="primary"
-              disabled={busyTable}
-              onPress={handleRunTable}
-            />
-          ) : null}
-        </View>
-        <ResourceView resource={matrixRes.resource} reload={matrixRes.reload}>
-          {() => {
-            if (!activeMatrix) return null;
-            const colMap = new Map(
-              activeMatrix.table.columns.map((c) => [c.key, c.label]),
-            );
-            const docMap = new Map(
-              activeMatrix.documents.map((d) => [d.id, d.filename]),
-            );
-            const s = activeMatrix.summary_stats;
-            return (
-              <View style={{ gap: 14 }}>
+      <FlatList<VaultExtractionCell>
+        testID="vault-matrix-list"
+        data={activeMatrix ? filteredCells : []}
+        keyExtractor={(cell) => cell.id}
+        initialNumToRender={12}
+        windowSize={7}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+        ListHeaderComponent={
+          <View style={{ gap: 14 }}>
+            <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+              <ActionChip
+                label="Back to Vault"
+                icon="chevron-back"
+                variant="outline"
+                onPress={() => setSelectedTableId(null)}
+              />
+              {canWrite ? (
+                <ActionChip
+                  label={busyTable ? "Running..." : "Run Extraction"}
+                  icon="refresh-outline"
+                  variant="primary"
+                  disabled={busyTable}
+                  onPress={handleRunTable}
+                />
+              ) : null}
+            </View>
+            {activeMatrix ? (
+              <>
                 <RegisterHeader
                   testID="screen-vault-matrix"
                   eyebrow="AI Review Table"
@@ -559,154 +617,210 @@ export function VaultsScreen({
                 />
                 <CounterStrip
                   items={[
-                    { key: "populated", label: "Populated", value: s.populated_cells },
-                    { key: "approved", label: "Approved", value: s.approved_cells, tone: "success" },
-                    { key: "flagged", label: "Flagged", value: s.flagged_cells, tone: "warning" },
-                    { key: "high-risk", label: "High Risk", value: s.high_risk_cells, tone: "danger" },
+                    {
+                      key: "populated",
+                      label: "Populated",
+                      value: activeMatrix.summary_stats.populated_cells,
+                    },
+                    {
+                      key: "approved",
+                      label: "Approved",
+                      value: activeMatrix.summary_stats.approved_cells,
+                      tone: "success",
+                    },
+                    {
+                      key: "flagged",
+                      label: "Flagged",
+                      value: activeMatrix.summary_stats.flagged_cells,
+                      tone: "warning",
+                    },
+                    {
+                      key: "high-risk",
+                      label: "High Risk",
+                      value: activeMatrix.summary_stats.high_risk_cells,
+                      tone: "danger",
+                    },
                   ]}
                 />
-                {activeMatrix.cells.length === 0 ? (
-                  <Empty
-                    title="No extracted cells yet"
-                    message="Run extraction after uploading documents to populate this review matrix."
-                  />
-                ) : (
-                  activeMatrix.cells.map((cell) => {
-                    const isHighRisk =
-                      (cell.risk_level ?? "").toLowerCase() === "high" ||
-                      (cell.risk_level ?? "").toLowerCase() === "critical";
-                    return (
-                      <SurfaceCard
-                        key={cell.id}
-                        accentColor={
-                          isHighRisk
-                            ? colors.danger
-                            : cell.review_status === "approved"
-                              ? colors.success
-                              : cell.review_status === "flagged"
-                                ? colors.warning
-                                : undefined
-                        }
-                      >
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 8,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              flex: 1,
-                              color: colors.ink,
-                              fontFamily: fonts.sansSemiBold,
-                              fontSize: 14,
-                            }}
-                          >
-                            {colMap.get(cell.column_key) ??
-                              formatEnumLabel(cell.column_key)}
-                          </Text>
-                          <StatusMarker status={cell.review_status} />
-                        </View>
-                        <Text style={[styles.label, { color: colors.brand }]}>
-                          {docMap.get(cell.vault_document_id) ?? "Document"}
-                          {cell.page_number ? ` · p. ${cell.page_number}` : ""}
-                          {cell.section_heading
-                            ? ` · ${cell.section_heading}`
-                            : ""}
-                        </Text>
-                        <Text style={styles.body}>
-                          {cell.extracted_value ?? "Not detected in document"}
-                        </Text>
-                        {cell.verbatim_quote ? (
-                          <View
-                            style={{
-                              borderLeftWidth: 2,
-                              borderLeftColor: colors.accent,
-                              paddingLeft: 10,
-                              paddingVertical: 4,
-                              backgroundColor: colors.surfaceMuted,
-                              borderRadius: radii.sm,
-                            }}
-                          >
-                            <Text
-                              style={[
-                                styles.muted,
-                                { fontStyle: "italic", fontSize: 13 },
-                              ]}
-                            >
-                              “{cell.verbatim_quote}”
-                            </Text>
-                          </View>
-                        ) : null}
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 8,
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <Text style={[styles.mono, { fontSize: 11.5 }]}>
-                            Confidence {pctLabel(cell.confidence)}
-                            {cell.risk_level
-                              ? ` · Risk: ${formatEnumLabel(cell.risk_level)}`
-                              : ""}
-                          </Text>
-                          {canWrite ? (
-                            <View style={{ flexDirection: "row", gap: 6 }}>
-                              <ActionChip
-                                label="Approve"
-                                icon="checkmark-outline"
-                                variant={
-                                  cell.review_status === "approved"
-                                    ? "selected"
-                                    : "outline"
-                                }
-                                disabled={patchingCellId === cell.id}
-                                onPress={() =>
-                                  handleCellStatus(cell, "approved")
-                                }
-                              />
-                              <ActionChip
-                                label="Flag"
-                                icon="warning-outline"
-                                variant={
-                                  cell.review_status === "flagged"
-                                    ? "dangerSolid"
-                                    : "danger"
-                                }
-                                disabled={patchingCellId === cell.id}
-                                onPress={() => handleCellStatus(cell, "flagged")}
-                              />
-                            </View>
-                          ) : null}
-                        </View>
-                      </SurfaceCard>
-                    );
-                  })
-                )}
+                <FilterChipRow
+                  testID="vault-risk-filter"
+                  accessibilityLabel="Filter matrix cells by diligence risk"
+                  value={riskFilter}
+                  onChange={setRiskFilter}
+                  options={[
+                    {
+                      value: "all",
+                      label: "All",
+                      count: allCells.length,
+                      testID: "vault-risk-filter-all",
+                    },
+                    {
+                      value: "high",
+                      label: "High",
+                      count: highCount,
+                      testID: "vault-risk-filter-high",
+                    },
+                    {
+                      value: "medium",
+                      label: "Medium",
+                      count: mediumCount,
+                      testID: "vault-risk-filter-medium",
+                    },
+                    {
+                      value: "low",
+                      label: "Low",
+                      count: lowCount,
+                      testID: "vault-risk-filter-low",
+                    },
+                  ]}
+                />
+              </>
+            ) : null}
+          </View>
+        }
+        renderItem={({ item: cell }) => {
+          const isHighRisk =
+            (cell.risk_level ?? "").toLowerCase() === "high" ||
+            (cell.risk_level ?? "").toLowerCase() === "critical";
+          return (
+            <SurfaceCard
+              testID={`vault-cell-${cell.id}`}
+              accentColor={
+                isHighRisk
+                  ? colors.danger
+                  : cell.review_status === "approved"
+                    ? colors.success
+                    : cell.review_status === "flagged"
+                      ? colors.warning
+                      : undefined
+              }
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Text
+                  style={{
+                    flex: 1,
+                    color: colors.ink,
+                    fontFamily: fonts.sansSemiBold,
+                    fontSize: 14,
+                  }}
+                >
+                  {colMap.get(cell.column_key) ??
+                    formatEnumLabel(cell.column_key)}
+                </Text>
+                <StatusMarker status={cell.review_status} />
               </View>
-            );
-          }}
-        </ResourceView>
-      </ScrollView>
+              <Text style={[styles.label, { color: colors.brand }]}>
+                {docMap.get(cell.vault_document_id) ?? "Document"}
+                {cell.page_number ? ` · p. ${cell.page_number}` : ""}
+                {cell.section_heading ? ` · ${cell.section_heading}` : ""}
+              </Text>
+              <Text style={styles.body}>
+                {cell.extracted_value ?? "Not detected in document"}
+              </Text>
+              {cell.verbatim_quote ? (
+                <View
+                  style={{
+                    borderLeftWidth: 2,
+                    borderLeftColor: colors.accent,
+                    paddingLeft: 10,
+                    paddingVertical: 4,
+                    backgroundColor: colors.surfaceMuted,
+                    borderRadius: radii.sm,
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.muted,
+                      { fontStyle: "italic", fontSize: 13 },
+                    ]}
+                  >
+                    “{cell.verbatim_quote}”
+                  </Text>
+                </View>
+              ) : null}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text style={[styles.mono, { fontSize: 11.5 }]}>
+                  Confidence {pctLabel(cell.confidence)}
+                  {cell.risk_level
+                    ? ` · Risk: ${formatEnumLabel(cell.risk_level)}`
+                    : ""}
+                </Text>
+                {canWrite ? (
+                  <View style={{ flexDirection: "row", gap: 6 }}>
+                    <ActionChip
+                      label="Approve"
+                      icon="checkmark-outline"
+                      variant={
+                        cell.review_status === "approved"
+                          ? "selected"
+                          : "outline"
+                      }
+                      disabled={patchingCellId === cell.id}
+                      onPress={() => handleCellStatus(cell, "approved")}
+                    />
+                    <ActionChip
+                      label="Flag"
+                      icon="warning-outline"
+                      variant={
+                        cell.review_status === "flagged"
+                          ? "dangerSolid"
+                          : "danger"
+                      }
+                      disabled={patchingCellId === cell.id}
+                      onPress={() => handleCellStatus(cell, "flagged")}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            </SurfaceCard>
+          );
+        }}
+        ListEmptyComponent={
+          !activeMatrix ? (
+            <ResourceView
+              resource={matrixRes.resource}
+              reload={matrixRes.reload}
+            >
+              {() => null}
+            </ResourceView>
+          ) : allCells.length === 0 ? (
+            <Empty
+              title="No extracted cells yet"
+              message="Run extraction after uploading documents to populate this review matrix."
+            />
+          ) : (
+            <Empty
+              title={`No ${formatEnumLabel(riskFilter)} risk cells`}
+              message="Select another risk chip or choose All to view every extracted finding."
+            />
+          )
+        }
+      />
     );
-  }
+  };
 
-  // Vault Detail view
-  if (selectedVaultId) {
-    return (
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-        >
+  const renderVaultDetailPane = () => {
+    const readyDetail =
+      detailRes.resource.state === "ready" ? detailRes.resource.data : null;
+
+    const detailHeader = (
+      <View style={{ gap: 14 }}>
+        {!splitMode ? (
           <ActionChip
             label="All Vaults"
             icon="chevron-back"
@@ -717,480 +831,649 @@ export function VaultsScreen({
               setAskError(null);
             }}
           />
-          <ResourceView resource={detailRes.resource} reload={detailRes.reload}>
-            {(detail) => (
-              <View style={{ gap: 14 }}>
-                <RegisterHeader
-                  testID="screen-vault-detail"
-                  eyebrow={`${detail.vault.vault_code} · ${formatEnumLabel(detail.vault.practice_type)}`}
-                  title={detail.vault.name}
-                  subtitle={
-                    detail.vault.description ??
-                    `${detail.documents.length} document${detail.documents.length === 1 ? "" : "s"} · ${detail.review_tables.length} review table${detail.review_tables.length === 1 ? "" : "s"}`
+        ) : null}
+        {readyDetail ? (
+          <>
+            <RegisterHeader
+              testID="screen-vault-detail"
+              eyebrow={`${readyDetail.vault.vault_code} · ${formatEnumLabel(readyDetail.vault.practice_type)}`}
+              title={readyDetail.vault.name}
+              subtitle={
+                readyDetail.vault.description ??
+                `${readyDetail.documents.length} document${readyDetail.documents.length === 1 ? "" : "s"} · ${readyDetail.review_tables.length} review table${readyDetail.review_tables.length === 1 ? "" : "s"}`
+              }
+            />
+            {readyDetail.vault.linked_matter_id ? (
+              <View style={styles.row}>
+                <StatusMarker
+                  status="info"
+                  label={
+                    readyDetail.vault.linked_matter_code
+                      ? `Matter ${readyDetail.vault.linked_matter_code}`
+                      : "Linked Matter"
                   }
                 />
-                {detail.vault.linked_matter_id ? (
-                  <View style={styles.row}>
-                    <StatusMarker
-                      status="info"
-                      label={
-                        detail.vault.linked_matter_code
-                          ? `Matter ${detail.vault.linked_matter_code}`
-                          : "Linked Matter"
-                      }
-                    />
-                    {onOpenMatter ? (
-                      <ActionChip
-                        label="Open Matter"
-                        icon="briefcase-outline"
-                        variant="outline"
-                        onPress={() =>
-                          onOpenMatter(detail.vault.linked_matter_id!)
-                        }
-                      />
-                    ) : null}
-                  </View>
+                {onOpenMatter ? (
+                  <ActionChip
+                    label="Open Matter"
+                    icon="briefcase-outline"
+                    variant="outline"
+                    onPress={() =>
+                      onOpenMatter(readyDetail.vault.linked_matter_id!)
+                    }
+                  />
                 ) : null}
-                <HorizontalTabStrip
-                  value={detailTab}
-                  onChange={setDetailTab}
-                  tabs={[
-                    {
-                      value: "documents",
-                      label: "Documents",
-                      count: detail.documents.length,
-                      testID: "vault-tab-documents",
-                    },
-                    {
-                      value: "tables",
-                      label: "Review Tables",
-                      count: detail.review_tables.length,
-                      testID: "vault-tab-tables",
-                    },
-                    {
-                      value: "ask",
-                      label: "Ask Vault",
-                      testID: "vault-tab-ask",
-                    },
-                  ]}
-                />
+              </View>
+            ) : null}
+            <HorizontalTabStrip
+              value={detailTab}
+              onChange={setDetailTab}
+              tabs={[
+                {
+                  value: "documents",
+                  label: "Documents",
+                  count: readyDetail.documents.length,
+                  testID: "vault-tab-documents",
+                },
+                {
+                  value: "tables",
+                  label: "Review Tables",
+                  count: readyDetail.review_tables.length,
+                  testID: "vault-tab-tables",
+                },
+                {
+                  value: "ask",
+                  label: "Ask Vault",
+                  testID: "vault-tab-ask",
+                },
+              ]}
+            />
+          </>
+        ) : null}
+      </View>
+    );
 
-                {detailTab === "documents" ? (
-                  <View style={{ gap: 10 }}>
-                    {canWrite ? (
-                      <View style={styles.row}>
-                        <ActionChip
-                          testID="vault-upload-file"
-                          label={
-                            uploadingVaultFile
-                              ? "Uploading…"
-                              : "Upload file"
-                          }
-                          icon="cloud-upload-outline"
-                          variant="primary"
-                          disabled={uploadingVaultFile || importingMatterFile}
-                          onPress={() => void handleUploadLocalFile()}
-                        />
-                        {repository && requestBytes ? (
-                          <ActionChip
-                            testID="vault-import-matter-file"
-                            label={
-                              importingMatterFile
-                                ? "Importing…"
-                                : "Import Matter file"
-                            }
-                            icon="folder-open-outline"
-                            variant="secondary"
-                            disabled={uploadingVaultFile || importingMatterFile}
-                            onPress={() => setImportMatterPickerOpen(true)}
-                          />
-                        ) : null}
-                      </View>
-                    ) : null}
-                    {detail.documents.length === 0 ? (
-                      <Empty
-                        title="No documents in this vault"
-                        message="Upload local files or import matter attachments to index and query them here."
+    return (
+      <View style={{ flex: 1 }}>
+        {detailTab === "documents" ? (
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+          >
+            <FlatList<VaultDocument>
+              testID="vault-documents-list"
+              data={readyDetail ? readyDetail.documents : []}
+              keyExtractor={(doc) => doc.id}
+              initialNumToRender={12}
+              windowSize={7}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.content}
+              ListHeaderComponent={
+                <View style={{ gap: 12 }}>
+                  {detailHeader}
+                  {readyDetail && canWrite ? (
+                    <View style={styles.row}>
+                      <ActionChip
+                        testID="vault-upload-file"
+                        label={
+                          uploadingVaultFile ? "Uploading…" : "Upload file"
+                        }
+                        icon="cloud-upload-outline"
+                        variant="primary"
+                        disabled={uploadingVaultFile || importingMatterFile}
+                        onPress={() => void handleUploadLocalFile()}
                       />
-                    ) : (
-                      detail.documents.map((doc) => (
-                        <SurfaceCard
-                          key={doc.id}
-                          onPress={() => setSelectedDocId(doc.id)}
-                          testID={`vault-doc-${doc.id}`}
-                        >
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              gap: 8,
-                            }}
+                      {repository && requestBytes ? (
+                        <ActionChip
+                          testID="vault-import-matter-file"
+                          label={
+                            importingMatterFile
+                              ? "Importing…"
+                              : "Import Matter file"
+                          }
+                          icon="folder-open-outline"
+                          variant="secondary"
+                          disabled={uploadingVaultFile || importingMatterFile}
+                          onPress={() => setImportMatterPickerOpen(true)}
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              }
+              renderItem={({ item: doc }) => {
+                const citationCount = citationCountByDocId.get(doc.id) ?? 0;
+                return (
+                  <SurfaceCard
+                    onPress={() => setSelectedDocId(doc.id)}
+                    testID={`vault-doc-${doc.id}`}
+                  >
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          flex: 1,
+                          color: colors.ink,
+                          fontFamily: fonts.sansSemiBold,
+                          fontSize: 15,
+                        }}
+                      >
+                        {doc.filename}
+                      </Text>
+                      <StatusMarker status={doc.processing_status} />
+                    </View>
+                    <View style={[styles.row, { gap: 6 }]}>
+                      {doc.page_count > 0 ? (
+                        <StatusMarker
+                          testID={`vault-doc-pages-${doc.id}`}
+                          status="info"
+                          label={
+                            doc.page_count === 1
+                              ? "1 page"
+                              : `${doc.page_count} pages`
+                          }
+                        />
+                      ) : null}
+                      {citationCount > 0 ? (
+                        <StatusMarker
+                          testID={`vault-doc-citations-${doc.id}`}
+                          status="verified"
+                          label={`${citationCount} ${citationCount === 1 ? "citation" : "citations"}`}
+                        />
+                      ) : null}
+                      {doc.doc_classification ? (
+                        <StatusMarker
+                          status="neutral"
+                          label={formatEnumLabel(doc.doc_classification)}
+                        />
+                      ) : null}
+                    </View>
+                    <Text style={styles.label}>
+                      {doc.folder_path} · {formatBytes(doc.byte_size)}
+                    </Text>
+                  </SurfaceCard>
+                );
+              }}
+              ListEmptyComponent={
+                !readyDetail ? (
+                  <ResourceView
+                    resource={detailRes.resource}
+                    reload={detailRes.reload}
+                  >
+                    {() => null}
+                  </ResourceView>
+                ) : (
+                  <Empty
+                    title="No documents in this vault"
+                    message="Upload local files or import matter attachments to index and query them here."
+                  />
+                )
+              }
+            />
+          </KeyboardAvoidingView>
+        ) : (
+          <ScreenKeyboardScroll>
+            {detailHeader}
+            <ResourceView
+              resource={detailRes.resource}
+              reload={detailRes.reload}
+            >
+              {(detail) => (
+                <View style={{ gap: 14 }}>
+                  {detailTab === "tables" ? (
+                    <View style={{ gap: 12 }}>
+                      {canWrite ? (
+                        <ActionChip
+                          label={
+                            showCreateTable ? "Cancel" : "New Review Table"
+                          }
+                          icon={
+                            showCreateTable ? "close-outline" : "add-outline"
+                          }
+                          variant={showCreateTable ? "outline" : "primary"}
+                          onPress={() => setShowCreateTable((v) => !v)}
+                        />
+                      ) : null}
+                      {showCreateTable ? (
+                        <SurfaceCard>
+                          <SectionRule
+                            title="Create AI Review Table"
+                            icon="grid-outline"
+                          />
+                          <FocusedInput
+                            label="Table Name"
+                            value={tableName}
+                            onChangeText={setTableName}
+                            placeholder="e.g. Series B Due Diligence Matrix"
+                          />
+                          {templatesRes.resource.state === "ready" &&
+                          templatesRes.resource.data.length > 0 ? (
+                            <View style={{ gap: 6 }}>
+                              <Text style={styles.fieldLabel}>Template</Text>
+                              <FilterChipRow
+                                value={templateKey}
+                                onChange={setTemplateKey}
+                                options={[
+                                  { value: "", label: "Custom" },
+                                  ...templatesRes.resource.data.map((t) => ({
+                                    value: t.template_key,
+                                    label: t.name,
+                                  })),
+                                ]}
+                              />
+                            </View>
+                          ) : null}
+                          <ActionChip
+                            label={
+                              busyTable
+                                ? "Creating & Running..."
+                                : "Create & Run Extraction"
+                            }
+                            icon="sparkles-outline"
+                            variant="primary"
+                            fullWidth
+                            disabled={!tableName.trim() || busyTable}
+                            onPress={handleCreateTable}
+                          />
+                        </SurfaceCard>
+                      ) : null}
+
+                      {detail.review_tables.length === 0 ? (
+                        <Empty
+                          title="No review tables yet"
+                          message="Create an extraction matrix from an M&A, Commercial, or Litigation template."
+                        />
+                      ) : (
+                        detail.review_tables.map((t) => (
+                          <SurfaceCard
+                            key={t.id}
+                            onPress={() => setSelectedTableId(t.id)}
+                            testID={`vault-table-${t.id}`}
                           >
-                            <Text
+                            <View
                               style={{
-                                flex: 1,
-                                color: colors.ink,
-                                fontFamily: fonts.sansSemiBold,
-                                fontSize: 15,
+                                flexDirection: "row",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 8,
                               }}
                             >
-                              {doc.filename}
+                              <Text
+                                style={{
+                                  flex: 1,
+                                  color: colors.ink,
+                                  fontFamily: fonts.sansSemiBold,
+                                  fontSize: 15,
+                                }}
+                              >
+                                {t.name}
+                              </Text>
+                              <StatusMarker status={t.last_run_status} />
+                            </View>
+                            <Text style={styles.label}>
+                              {t.columns.length} column
+                              {t.columns.length === 1 ? "" : "s"}
+                              {t.last_run_at
+                                ? ` · Last run ${formatShortDate(t.last_run_at)}`
+                                : ""}
                             </Text>
-                            <StatusMarker status={doc.processing_status} />
-                          </View>
-                          <Text style={styles.label}>
-                            {doc.folder_path} · {doc.page_count} pp ·{" "}
-                            {formatBytes(doc.byte_size)}
-                            {doc.doc_classification
-                              ? ` · ${formatEnumLabel(doc.doc_classification)}`
-                              : ""}
-                          </Text>
-                        </SurfaceCard>
-                      ))
-                    )}
-                  </View>
-                ) : null}
+                          </SurfaceCard>
+                        ))
+                      )}
+                    </View>
+                  ) : null}
 
-                {detailTab === "tables" ? (
-                  <View style={{ gap: 12 }}>
-                    {canWrite ? (
-                      <ActionChip
-                        label={
-                          showCreateTable ? "Cancel" : "New Review Table"
-                        }
-                        icon={showCreateTable ? "close-outline" : "add-outline"}
-                        variant={showCreateTable ? "outline" : "primary"}
-                        onPress={() => setShowCreateTable((v) => !v)}
-                      />
-                    ) : null}
-                    {showCreateTable ? (
+                  {detailTab === "ask" ? (
+                    <View style={{ gap: 12 }}>
                       <SurfaceCard>
                         <SectionRule
-                          title="Create AI Review Table"
-                          icon="grid-outline"
+                          title="Ask Across Vault Documents"
+                          icon="chatbubbles-outline"
                         />
                         <FocusedInput
-                          label="Table Name"
-                          value={tableName}
-                          onChangeText={setTableName}
-                          placeholder="e.g. Series B Due Diligence Matrix"
+                          label="Question"
+                          value={askQuestion}
+                          onChangeText={setAskQuestion}
+                          placeholder="e.g. Which agreements have change-of-control consent triggers?"
+                          multiline
+                          numberOfLines={3}
+                          testID="vault-ask-input"
                         />
-                        {templatesRes.resource.state === "ready" &&
-                        templatesRes.resource.data.length > 0 ? (
-                          <View style={{ gap: 6 }}>
-                            <Text style={styles.fieldLabel}>Template</Text>
-                            <FilterChipRow
-                              value={templateKey}
-                              onChange={setTemplateKey}
-                              options={[
-                                { value: "", label: "Custom" },
-                                ...templatesRes.resource.data.map((t) => ({
-                                  value: t.template_key,
-                                  label: t.name,
-                                })),
-                              ]}
-                            />
-                          </View>
-                        ) : null}
                         <ActionChip
-                          label={
-                            busyTable
-                              ? "Creating & Running..."
-                              : "Create & Run Extraction"
-                          }
+                          label={asking ? "Searching Vault..." : "Ask Vault"}
                           icon="sparkles-outline"
                           variant="primary"
                           fullWidth
-                          disabled={!tableName.trim() || busyTable}
-                          onPress={handleCreateTable}
+                          disabled={!askQuestion.trim() || asking}
+                          onPress={handleAskVault}
+                          testID="vault-ask-submit"
                         />
                       </SurfaceCard>
-                    ) : null}
-
-                    {detail.review_tables.length === 0 ? (
-                      <Empty
-                        title="No review tables yet"
-                        message="Create an extraction matrix from an M&A, Commercial, or Litigation template."
-                      />
-                    ) : (
-                      detail.review_tables.map((t) => (
-                        <SurfaceCard
-                          key={t.id}
-                          onPress={() => setSelectedTableId(t.id)}
-                          testID={`vault-table-${t.id}`}
-                        >
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              gap: 8,
-                            }}
-                          >
-                            <Text
-                              style={{
-                                flex: 1,
-                                color: colors.ink,
-                                fontFamily: fonts.sansSemiBold,
-                                fontSize: 15,
-                              }}
-                            >
-                              {t.name}
-                            </Text>
-                            <StatusMarker status={t.last_run_status} />
-                          </View>
+                      {askError ? (
+                        <InlineBanner tone="danger" message={askError} />
+                      ) : null}
+                      {askAnswer ? (
+                        <SurfaceCard accentColor={colors.accent}>
                           <Text style={styles.label}>
-                            {t.columns.length} column
-                            {t.columns.length === 1 ? "" : "s"}
-                            {t.last_run_at
-                              ? ` · Last run ${formatShortDate(t.last_run_at)}`
-                              : ""}
+                            Scanned {askAnswer.searched_document_count} doc
+                            {askAnswer.searched_document_count === 1 ? "" : "s"}{" "}
+                            · {askAnswer.citations.length} citation
+                            {askAnswer.citations.length === 1 ? "" : "s"}
                           </Text>
-                        </SurfaceCard>
-                      ))
-                    )}
-                  </View>
-                ) : null}
-
-                {detailTab === "ask" ? (
-                  <View style={{ gap: 12 }}>
-                    <SurfaceCard>
-                      <SectionRule
-                        title="Ask Across Vault Documents"
-                        icon="chatbubbles-outline"
-                      />
-                      <FocusedInput
-                        label="Question"
-                        value={askQuestion}
-                        onChangeText={setAskQuestion}
-                        placeholder="e.g. Which agreements have change-of-control consent triggers?"
-                        multiline
-                        numberOfLines={3}
-                        testID="vault-ask-input"
-                      />
-                      <ActionChip
-                        label={asking ? "Searching Vault..." : "Ask Vault"}
-                        icon="sparkles-outline"
-                        variant="primary"
-                        fullWidth
-                        disabled={!askQuestion.trim() || asking}
-                        onPress={handleAskVault}
-                        testID="vault-ask-submit"
-                      />
-                    </SurfaceCard>
-                    {askError ? (
-                      <InlineBanner tone="danger" message={askError} />
-                    ) : null}
-                    {askAnswer ? (
-                      <SurfaceCard accentColor={colors.accent}>
-                        <Text style={styles.label}>
-                          Scanned {askAnswer.searched_document_count} doc
-                          {askAnswer.searched_document_count === 1 ? "" : "s"} ·{" "}
-                          {askAnswer.citations.length} citation
-                          {askAnswer.citations.length === 1 ? "" : "s"}
-                        </Text>
-                        <Text style={styles.body}>{askAnswer.answer}</Text>
-                        {askAnswer.citations.length > 0 ? (
-                          <View style={{ gap: 8, marginTop: 4 }}>
-                            <SectionRule
-                              title="Verbatim Citations"
-                              icon="bookmark-outline"
-                            />
-                            {askAnswer.citations.map((cit, idx) => (
-                              <Pressable
-                                key={`${cit.document_id}-${idx}`}
-                                onPress={() =>
-                                  cit.document_id
-                                    ? setSelectedDocId(cit.document_id)
-                                    : undefined
-                                }
-                                style={{
-                                  borderWidth: 1,
-                                  borderColor: colors.line,
-                                  borderRadius: radii.md,
-                                  padding: 10,
-                                  backgroundColor: colors.surfaceMuted,
-                                  gap: 4,
-                                }}
-                              >
-                                <Text
+                          <Text style={styles.body}>{askAnswer.answer}</Text>
+                          {askAnswer.citations.length > 0 ? (
+                            <View style={{ gap: 8, marginTop: 4 }}>
+                              <SectionRule
+                                title="Verbatim Citations"
+                                icon="bookmark-outline"
+                              />
+                              {askAnswer.citations.map((cit, idx) => (
+                                <Pressable
+                                  key={`${cit.document_id}-${idx}`}
+                                  onPress={() =>
+                                    cit.document_id
+                                      ? setSelectedDocId(cit.document_id)
+                                      : undefined
+                                  }
                                   style={{
-                                    color: colors.brand,
-                                    fontFamily: fonts.sansSemiBold,
-                                    fontSize: 13,
+                                    borderWidth: 1,
+                                    borderColor: colors.line,
+                                    borderRadius: radii.md,
+                                    padding: 10,
+                                    backgroundColor: colors.surfaceMuted,
+                                    gap: 4,
                                   }}
                                 >
-                                  [{cit.citation_tag}] {cit.filename} · p.{" "}
-                                  {cit.page_number}
-                                </Text>
-                                <Text style={[styles.muted, { fontSize: 13 }]}>
-                                  “{cit.verbatim_quote}”
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </View>
-                        ) : null}
-                      </SurfaceCard>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            )}
-          </ResourceView>
+                                  <Text
+                                    style={{
+                                      color: colors.brand,
+                                      fontFamily: fonts.sansSemiBold,
+                                      fontSize: 13,
+                                    }}
+                                  >
+                                    [{cit.citation_tag}] {cit.filename} · p.{" "}
+                                    {cit.page_number}
+                                  </Text>
+                                  <Text style={[styles.muted, { fontSize: 13 }]}>
+                                    “{cit.verbatim_quote}”
+                                  </Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                          ) : null}
+                        </SurfaceCard>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              )}
+            </ResourceView>
+          </ScreenKeyboardScroll>
+        )}
 
-          <RecordPickerSheet<Matter>
-            testID="vault-import-matter-picker"
-            visible={importMatterPickerOpen}
-            title="Import From Matter"
-            subtitle="Choose a matter to inspect its uploaded attachments"
-            searchPlaceholder="Search matters by title, code, or CNR…"
-            loadPage={(q, cursor, signal) =>
-              loadMatterPickerOptions(repository, q, cursor, signal)
-            }
-            onSelect={(opt) => {
-              setImportMatter({
-                id: opt.id,
-                title: opt.title,
-                subtitle: opt.subtitle ?? undefined,
-              });
-              setImportMatterPickerOpen(false);
-              setImportAttachmentPickerOpen(true);
-            }}
-            onClose={() => setImportMatterPickerOpen(false)}
-          />
-
-          <RecordPickerSheet<Attachment>
-            testID="vault-import-attachment-picker"
-            visible={importAttachmentPickerOpen}
-            title={
-              importMatter
-                ? `Files in ${importMatter.title}`
-                : "Select Matter File"
-            }
-            subtitle="Downloads authorized bytes (max 25 MiB) and indexes into vault"
-            searchPlaceholder="Filter attachments by filename…"
-            emptyTitle="No attachments in this matter"
-            emptyMessage="Upload documents in the Matter Files tab first."
-            loadPage={async (q, _cursor, signal) => {
-              if (!repository || !importMatter) {
-                return { items: [], nextCursor: null };
-              }
-              const ws = await repository.workspace(importMatter.id, signal);
-              const needle = q.trim().toLowerCase();
-              const filtered = needle
-                ? ws.attachments.filter((a) =>
-                    (a.filename ?? "").toLowerCase().includes(needle),
-                  )
-                : ws.attachments;
-              return {
-                items: filtered.map((att) => ({
-                  id: att.id,
-                  title: att.filename || "Attachment",
-                  subtitle: formatShortDate(att.created_at),
-                  badgeStatus: att.processing_status ?? "indexed",
-                  data: att,
-                })),
-                nextCursor: null,
-              };
-            }}
-            onSelect={(opt) => {
-              if (importMatter && opt.data) {
-                void handleImportMatterAttachment(importMatter.id, opt.data);
-              }
-            }}
-            onClose={() => setImportAttachmentPickerOpen(false)}
-          />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    );
-  }
-
-  // Vault List view
-  return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-    >
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-      >
-        <RegisterHeader
-          testID="screen-vaults"
-          eyebrow="Document Repositories"
-          title="Vaults & Review Tables"
-          subtitle="Structured due diligence repositories, AI extraction matrices, and cross-document Q&A"
+        <RecordPickerSheet<Matter>
+          testID="vault-import-matter-picker"
+          visible={importMatterPickerOpen}
+          title="Import From Matter"
+          subtitle="Choose a matter to inspect its uploaded attachments"
+          searchPlaceholder="Search matters by title, code, or CNR…"
+          loadPage={(q, cursor, signal) =>
+            loadMatterPickerOptions(repository, q, cursor, signal)
+          }
+          onSelect={(opt) => {
+            setImportMatter({
+              id: opt.id,
+              title: opt.title,
+              subtitle: opt.subtitle ?? undefined,
+            });
+            setImportMatterPickerOpen(false);
+            setImportAttachmentPickerOpen(true);
+          }}
+          onClose={() => setImportMatterPickerOpen(false)}
         />
 
-        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-          <View style={{ flex: 1 }}>
-            <SearchBar
-              value={query}
-              onChangeText={setQuery}
-              onClear={() => setQuery("")}
-              placeholder="Filter vaults by name, code or matter..."
-              testID="vaults-search"
-            />
-          </View>
-          {canWrite ? (
-            <ActionChip
-              label={showCreate ? "Close" : "New"}
-              icon={showCreate ? "close-outline" : "add-outline"}
-              variant={showCreate ? "outline" : "primary"}
-              onPress={() => setShowCreate((v) => !v)}
-              testID="vaults-new-toggle"
-            />
-          ) : null}
-        </View>
+        <RecordPickerSheet<Attachment>
+          testID="vault-import-attachment-picker"
+          visible={importAttachmentPickerOpen}
+          title={
+            importMatter
+              ? `Files in ${importMatter.title}`
+              : "Select Matter File"
+          }
+          subtitle="Downloads authorized bytes (max 25 MiB) and indexes into vault"
+          searchPlaceholder="Filter attachments by filename…"
+          emptyTitle="No attachments in this matter"
+          emptyMessage="Upload documents in the Matter Files tab first."
+          loadPage={async (q, _cursor, signal) => {
+            if (!repository || !importMatter) {
+              return { items: [], nextCursor: null };
+            }
+            const ws = await repository.workspace(importMatter.id, signal);
+            const needle = q.trim().toLowerCase();
+            const filtered = needle
+              ? ws.attachments.filter((a) =>
+                  (a.filename ?? "").toLowerCase().includes(needle),
+                )
+              : ws.attachments;
+            return {
+              items: filtered.map((att) => ({
+                id: att.id,
+                title: att.filename || "Attachment",
+                subtitle: formatShortDate(att.created_at),
+                badgeStatus: att.processing_status ?? "indexed",
+                data: att,
+              })),
+              nextCursor: null,
+            };
+          }}
+          onSelect={(opt) => {
+            if (importMatter && opt.data) {
+              void handleImportMatterAttachment(importMatter.id, opt.data);
+            }
+          }}
+          onClose={() => setImportAttachmentPickerOpen(false)}
+        />
+      </View>
+    );
+  };
 
-        {showCreate ? (
-          <SurfaceCard>
-            <SectionRule title="Create New Vault" icon="folder-open-outline" />
-            <FocusedInput
-              label="Vault Name"
-              value={newName}
-              onChangeText={setNewName}
-              placeholder="e.g. Acme Acquisition Data Room"
-              testID="vault-create-name"
-            />
-            <View style={{ gap: 6 }}>
-              <Text style={styles.fieldLabel}>Practice Area</Text>
-              <FilterChipRow
-                value={newPractice}
-                onChange={setNewPractice}
-                options={VAULT_PRACTICES}
+  const renderVaultListPane = () => {
+    const readyVaults =
+      vaultsRes.resource.state === "ready" ? filteredVaults : [];
+    return (
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <FlatList<VaultRecord>
+          testID="vaults-list"
+          data={readyVaults}
+          keyExtractor={(v) => v.id}
+          initialNumToRender={12}
+          windowSize={7}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+          ListHeaderComponent={
+            <View style={{ gap: 12 }}>
+              <RegisterHeader
+                testID="screen-vaults"
+                eyebrow="Document Repositories"
+                title="Vaults & Review Tables"
+                subtitle="Structured due diligence repositories, AI extraction matrices, and cross-document Q&A"
               />
+
+              <View
+                style={{ flexDirection: "row", gap: 8, alignItems: "center" }}
+              >
+                <View style={{ flex: 1 }}>
+                  <SearchBar
+                    value={query}
+                    onChangeText={setQuery}
+                    onClear={() => setQuery("")}
+                    placeholder="Filter vaults by name, code or matter..."
+                    testID="vaults-search"
+                  />
+                </View>
+                {canWrite ? (
+                  <ActionChip
+                    label={showCreate ? "Close" : "New"}
+                    icon={showCreate ? "close-outline" : "add-outline"}
+                    variant={showCreate ? "outline" : "primary"}
+                    onPress={() => setShowCreate((v) => !v)}
+                    testID="vaults-new-toggle"
+                  />
+                ) : null}
+              </View>
+
+              {showCreate ? (
+                <SurfaceCard>
+                  <SectionRule
+                    title="Create New Vault"
+                    icon="folder-open-outline"
+                  />
+                  <FocusedInput
+                    label="Vault Name"
+                    value={newName}
+                    onChangeText={setNewName}
+                    placeholder="e.g. Acme Acquisition Data Room"
+                    testID="vault-create-name"
+                  />
+                  <View style={{ gap: 6 }}>
+                    <Text style={styles.fieldLabel}>Practice Area</Text>
+                    <FilterChipRow
+                      value={newPractice}
+                      onChange={setNewPractice}
+                      options={VAULT_PRACTICES}
+                    />
+                  </View>
+                  <RecordPickerField
+                    testID="vault-create-matter-trigger"
+                    clearTestID="vault-create-matter-clear"
+                    label="Linked Matter (optional)"
+                    valueLabel={newLinkedMatter?.title ?? null}
+                    valueSubtitle={newLinkedMatter?.subtitle ?? null}
+                    placeholder="Link vault to a matter…"
+                    onPress={() => setCreateMatterPickerOpen(true)}
+                    onClear={() => setNewLinkedMatter(null)}
+                  />
+                  <FocusedInput
+                    label="Description (optional)"
+                    value={newDesc}
+                    onChangeText={setNewDesc}
+                    placeholder="Scope of diligence or review objectives"
+                    multiline
+                    numberOfLines={2}
+                  />
+                  <ActionChip
+                    label={creating ? "Creating..." : "Create Vault"}
+                    icon="checkmark-outline"
+                    variant="primary"
+                    fullWidth
+                    disabled={!newName.trim() || creating}
+                    onPress={handleCreateVault}
+                    testID="vault-create-submit"
+                  />
+                </SurfaceCard>
+              ) : null}
             </View>
-            <RecordPickerField
-              testID="vault-create-matter-trigger"
-              clearTestID="vault-create-matter-clear"
-              label="Linked Matter (optional)"
-              valueLabel={newLinkedMatter?.title ?? null}
-              valueSubtitle={newLinkedMatter?.subtitle ?? null}
-              placeholder="Link vault to a matter…"
-              onPress={() => setCreateMatterPickerOpen(true)}
-              onClear={() => setNewLinkedMatter(null)}
-            />
-            <FocusedInput
-              label="Description (optional)"
-              value={newDesc}
-              onChangeText={setNewDesc}
-              placeholder="Scope of diligence or review objectives"
-              multiline
-              numberOfLines={2}
-            />
-            <ActionChip
-              label={creating ? "Creating..." : "Create Vault"}
-              icon="checkmark-outline"
-              variant="primary"
-              fullWidth
-              disabled={!newName.trim() || creating}
-              onPress={handleCreateVault}
-              testID="vault-create-submit"
-            />
-          </SurfaceCard>
-        ) : null}
+          }
+          renderItem={({ item: v }) => (
+            <SurfaceCard
+              accentColor={
+                splitMode && selectedVaultId === v.id ? colors.brand : undefined
+              }
+              onPress={() => {
+                setSelectedVaultId(v.id);
+                setSelectedDocId(null);
+                setSelectedTableId(null);
+                setDetailTab("documents");
+              }}
+              testID={`vault-card-${v.id}`}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Text
+                  style={{
+                    fontFamily: fonts.monoMedium,
+                    fontSize: 11.5,
+                    color: colors.brand,
+                  }}
+                >
+                  {v.vault_code}
+                </Text>
+                <StatusMarker status={v.status} />
+              </View>
+              <Text
+                style={{
+                  color: colors.ink,
+                  fontFamily: fonts.sansSemiBold,
+                  fontSize: 16,
+                }}
+              >
+                {v.name}
+              </Text>
+              {v.description ? (
+                <Text numberOfLines={2} style={styles.muted}>
+                  {v.description}
+                </Text>
+              ) : null}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  flexWrap: "wrap",
+                }}
+              >
+                <Text style={styles.label}>
+                  {formatEnumLabel(v.practice_type)} · {v.document_count} doc
+                  {v.document_count === 1 ? "" : "s"}
+                </Text>
+                {v.linked_matter_code ? (
+                  <Text
+                    style={[
+                      styles.mono,
+                      { fontSize: 11.5, color: colors.accent },
+                    ]}
+                  >
+                    Matter {v.linked_matter_code}
+                  </Text>
+                ) : null}
+              </View>
+            </SurfaceCard>
+          )}
+          ListEmptyComponent={
+            vaultsRes.resource.state !== "ready" ? (
+              <ResourceView
+                resource={vaultsRes.resource}
+                reload={vaultsRes.reload}
+              >
+                {() => null}
+              </ResourceView>
+            ) : (
+              <Empty
+                title="No vaults found"
+                message={
+                  debouncedQuery.trim()
+                    ? "Try a different filter term."
+                    : "Create a vault to organize diligence sets and run AI review tables."
+                }
+              />
+            )
+          }
+        />
 
         <RecordPickerSheet<Matter>
           testID="vault-create-matter-picker"
@@ -1213,94 +1496,56 @@ export function VaultsScreen({
           onClear={() => setNewLinkedMatter(null)}
           onClose={() => setCreateMatterPickerOpen(false)}
         />
+      </KeyboardAvoidingView>
+    );
+  };
 
-        <ResourceView resource={vaultsRes.resource} reload={vaultsRes.reload}>
-          {() =>
-            filteredVaults.length === 0 ? (
+  if (splitMode) {
+    return (
+      <View testID="vaults-split-view" style={{ flex: 1, flexDirection: "row" }}>
+        <View
+          style={{
+            width: 340,
+            borderRightWidth: 1,
+            borderRightColor: colors.line,
+          }}
+        >
+          {renderVaultListPane()}
+        </View>
+        <View style={{ flex: 1 }}>
+          {selectedVaultId && selectedDocId ? (
+            renderDocReader()
+          ) : selectedVaultId && selectedTableId ? (
+            renderMatrixView()
+          ) : selectedVaultId ? (
+            renderVaultDetailPane()
+          ) : (
+            <View
+              style={[styles.content, { flex: 1, justifyContent: "center" }]}
+            >
               <Empty
-                title="No vaults found"
-                message={
-                  query.trim()
-                    ? "Try a different filter term."
-                    : "Create a vault to organize diligence sets and run AI review tables."
-                }
+                icon="folder-open-outline"
+                title="Select a vault"
+                message="Choose a diligence vault on the left to inspect documents, review tables, and citations."
               />
-            ) : (
-              <View style={{ gap: 10 }}>
-                {filteredVaults.map((v: VaultRecord) => (
-                  <SurfaceCard
-                    key={v.id}
-                    onPress={() => {
-                      setSelectedVaultId(v.id);
-                      setDetailTab("documents");
-                    }}
-                    testID={`vault-card-${v.id}`}
-                  >
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontFamily: fonts.monoMedium,
-                          fontSize: 11.5,
-                          color: colors.brand,
-                        }}
-                      >
-                        {v.vault_code}
-                      </Text>
-                      <StatusMarker status={v.status} />
-                    </View>
-                    <Text
-                      style={{
-                        color: colors.ink,
-                        fontFamily: fonts.sansSemiBold,
-                        fontSize: 16,
-                      }}
-                    >
-                      {v.name}
-                    </Text>
-                    {v.description ? (
-                      <Text numberOfLines={2} style={styles.muted}>
-                        {v.description}
-                      </Text>
-                    ) : null}
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 10,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <Text style={styles.label}>
-                        {formatEnumLabel(v.practice_type)} · {v.document_count}{" "}
-                        doc{v.document_count === 1 ? "" : "s"}
-                      </Text>
-                      {v.linked_matter_code ? (
-                        <Text
-                          style={[
-                            styles.mono,
-                            { fontSize: 11.5, color: colors.accent },
-                          ]}
-                        >
-                          Matter {v.linked_matter_code}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </SurfaceCard>
-                ))}
-              </View>
-            )
-          }
-        </ResourceView>
-      </ScrollView>
-    </KeyboardAvoidingView>
-  );
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  // Document text reader drill-in
+  if (selectedVaultId && selectedDocId) return renderDocReader();
+
+  // Review Table Matrix drill-in
+  if (selectedVaultId && selectedTableId) return renderMatrixView();
+
+  // Vault Detail view
+  if (selectedVaultId) return renderVaultDetailPane();
+
+  // Vault List view
+  return renderVaultListPane();
 }
 
 // ---------------------------------------------------------------------------
@@ -1370,6 +1615,7 @@ export function KnowledgeScreen({
     "clauses" | "precedents" | "benchmarks" | "redline"
   >("clauses");
   const [clauseQuery, setClauseQuery] = useState("");
+  const debouncedClauseQuery = useDebouncedValue(clauseQuery, 250);
   const [clauseTier, setClauseTier] = useState("all");
   const [expandedClauseId, setExpandedClauseId] = useState<string | null>(null);
 
@@ -1383,6 +1629,7 @@ export function KnowledgeScreen({
 
   // Precedents
   const [precQuery, setPrecQuery] = useState("");
+  const debouncedPrecQuery = useDebouncedValue(precQuery, 250);
   const [selectedPrecKey, setSelectedPrecKey] = useState<string | null>(null);
   const [precTargetMatter, setPrecTargetMatter] =
     useState<MatterPickerRef | null>(null);
@@ -1420,15 +1667,18 @@ export function KnowledgeScreen({
   const [importingDocx, setImportingDocx] = useState(false);
 
   const clausesRes = useResource(
-    `knowledge-clauses-${clauseTier}-${clauseQuery}`,
+    `knowledge-clauses-${clauseTier}-${debouncedClauseQuery}`,
     (signal) =>
-      repo.listClauses({ tier: clauseTier, q: clauseQuery || undefined }, signal),
+      repo.listClauses(
+        { tier: clauseTier, q: debouncedClauseQuery || undefined },
+        signal,
+      ),
     tab === "clauses",
   );
   const precedentsRes = useResource(
-    `knowledge-precedents-${precQuery}`,
+    `knowledge-precedents-${debouncedPrecQuery}`,
     (signal) =>
-      repo.listPrecedents({ q: precQuery || undefined }, signal),
+      repo.listPrecedents({ q: debouncedPrecQuery || undefined }, signal),
     tab === "precedents" && !selectedPrecKey,
   );
   const precDetailRes = useResource(

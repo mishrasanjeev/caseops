@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  FlatList,
   RefreshControl,
-  ScrollView,
   Switch,
   Text,
   View,
@@ -17,6 +17,7 @@ import {
   RecordPickerField,
   RecordPickerSheet,
   RegisterHeader,
+  ScreenKeyboardScroll,
   SearchBar,
   SectionRule,
   SheetModal,
@@ -26,6 +27,7 @@ import {
   formatEnumLabel,
   formatShortDate,
   formatShortDateTime,
+  useDebouncedValue,
   useToast,
 } from "../../components/BoundRegister";
 import { Empty, ResourceView } from "../../components/Content";
@@ -166,6 +168,7 @@ export function AgenticWorkflowsScreen({
   onOpenMatter,
   capabilities,
   backHandler,
+  initialWorkflowId,
 }: {
   repo: WorkflowsSpacesAdminRepository;
   repository?: Repository;
@@ -175,6 +178,7 @@ export function AgenticWorkflowsScreen({
   onOpenMatter?: (matterId: string) => void;
   capabilities?: string[];
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
+  initialWorkflowId?: string;
 }) {
   const toast = useToast();
   const canLaunch =
@@ -185,9 +189,15 @@ export function AgenticWorkflowsScreen({
     hasCap(capabilities, "drafts:write") ||
     hasCap(capabilities, "workflows:write");
 
-  const [tab, setTab] = useState<"agents" | "runs" | "audio">("agents");
+  const [tab, setTab] = useState<"agents" | "runs" | "audio">(
+    initialWorkflowId ? "runs" : "agents",
+  );
   const [category, setCategory] = useState<string>("all");
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [runsSearch, setRunsSearch] = useState("");
+  const debouncedRunsSearch = useDebouncedValue(runsSearch, 250);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(
+    initialWorkflowId ?? null,
+  );
   const [selectedTranscript, setSelectedTranscript] =
     useState<AudioTranscriptRecord | null>(null);
 
@@ -235,6 +245,7 @@ export function AgenticWorkflowsScreen({
   const [hitlBusy, setHitlBusy] = useState(false);
 
   const [audioSearch, setAudioSearch] = useState("");
+  const debouncedAudioSearch = useDebouncedValue(audioSearch, 250);
   const [audioSearchResult, setAudioSearchResult] =
     useState<AudioTranscriptSearchResult | null>(null);
   const [audioSearchBusy, setAudioSearchBusy] = useState(false);
@@ -256,6 +267,13 @@ export function AgenticWorkflowsScreen({
   const [ingestPickingFile, setIngestPickingFile] = useState(false);
   const [ingestBusy, setIngestBusy] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialWorkflowId) {
+      setTab("runs");
+      setSelectedRunId(initialWorkflowId);
+    }
+  }, [initialWorkflowId]);
 
   useEffect(() => {
     if (!backHandler) return;
@@ -301,6 +319,31 @@ export function AgenticWorkflowsScreen({
     (signal) => repo.audioTranscripts(undefined, signal),
     tab === "audio",
   );
+
+  const filteredRuns = useMemo(() => {
+    if (runsRes.resource.state !== "ready") return [];
+    const q = debouncedRunsSearch.trim().toLowerCase();
+    if (!q) return runsRes.resource.data;
+    return runsRes.resource.data.filter(
+      (r) =>
+        r.workflow_name.toLowerCase().includes(q) ||
+        r.status.toLowerCase().includes(q) ||
+        (r.current_step_id ?? "").toLowerCase().includes(q),
+    );
+  }, [runsRes.resource, debouncedRunsSearch]);
+
+  const filteredTranscripts = useMemo(() => {
+    if (audioRes.resource.state !== "ready") return [];
+    const q = debouncedAudioSearch.trim().toLowerCase();
+    if (!q) return audioRes.resource.data;
+    return audioRes.resource.data.filter(
+      (rec) =>
+        rec.title.toLowerCase().includes(q) ||
+        rec.recording_kind.toLowerCase().includes(q) ||
+        rec.language_code.toLowerCase().includes(q) ||
+        rec.full_transcript_text.toLowerCase().includes(q),
+    );
+  }, [audioRes.resource, debouncedAudioSearch]);
 
   const submitLaunch = async () => {
     if (!launchAgent && !launchTemplate) return;
@@ -526,8 +569,7 @@ export function AgenticWorkflowsScreen({
 
   if (selectedRunId) {
     return (
-      <ScrollView
-        contentContainerStyle={styles.content}
+      <ScreenKeyboardScroll
         refreshControl={
           <RefreshControl
             refreshing={runDetailRes.resource.state === "loading"}
@@ -678,13 +720,13 @@ export function AgenticWorkflowsScreen({
           onConfirm={submitHitl}
           onCancel={() => setHitlDecision(null)}
         />
-      </ScrollView>
+      </ScreenKeyboardScroll>
     );
   }
 
   if (selectedTranscript) {
     return (
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScreenKeyboardScroll>
         <View style={styles.row}>
           <ActionChip
             label="Transcripts"
@@ -785,7 +827,7 @@ export function AgenticWorkflowsScreen({
             </SurfaceCard>
           ))
         )}
-      </ScrollView>
+      </ScreenKeyboardScroll>
     );
   }
 
@@ -797,26 +839,8 @@ export function AgenticWorkflowsScreen({
       ),
   );
 
-  return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={
-            (tab === "agents" && catalogRes.resource.state === "loading") ||
-            (tab === "runs" && runsRes.resource.state === "loading") ||
-            (tab === "audio" && audioRes.resource.state === "loading")
-          }
-          onRefresh={() => {
-            if (tab === "agents") {
-              catalogRes.reload();
-              templatesRes.reload();
-            } else if (tab === "runs") runsRes.reload();
-            else audioRes.reload();
-          }}
-        />
-      }
-    >
+  const headerBlock = (
+    <View style={{ gap: 14 }}>
       <RegisterHeader
         testID="screen-agentic-workflows"
         eyebrow="Durable Legal Automation"
@@ -833,407 +857,487 @@ export function AgenticWorkflowsScreen({
         value={tab}
         onChange={setTab}
       />
+    </View>
+  );
 
+  const readyRuns = runsRes.resource.state === "ready" ? runsRes.resource.data : null;
+  const readyTranscripts =
+    audioRes.resource.state === "ready" ? audioRes.resource.data : null;
+
+  return (
+    <View style={styles.fill}>
       {tab === "agents" ? (
-        <View style={{ gap: 12 }}>
-          <View style={styles.row}>
-            {canLaunch ? (
-              <ActionChip
-                testID="wf-create-template-open"
-                label="New Custom Workflow"
-                icon="add-outline"
-                variant="primary"
-                onPress={() => {
-                  setBuilderError(null);
-                  setBuilderOpen(true);
-                }}
-              />
-            ) : null}
-          </View>
-          <FilterChipRow
-            options={WORKFLOW_CATEGORIES}
-            value={category}
-            onChange={setCategory}
-          />
-
-          {templatesRes.resource.state === "ready" &&
-          templatesRes.resource.data.length > 0 ? (
-            <View style={{ gap: 8 }}>
-              <SectionRule
-                title="Custom Workflow Templates"
-                count={templatesRes.resource.data.length}
-              />
-              {templatesRes.resource.data
-                .filter(
-                  (tpl) => category === "all" || tpl.category === category,
-                )
-                .map((tpl) => (
-                  <SurfaceCard key={tpl.id} testID={`wf-template-${tpl.id}`}>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: 8,
-                      }}
-                    >
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={styles.sectionLabel}>
-                          Custom · {formatEnumLabel(tpl.category)} ·{" "}
-                          {tpl.steps.length} steps
-                        </Text>
-                        <Text style={[styles.heading, { fontSize: 16 }]}>
-                          {tpl.name}
-                        </Text>
-                      </View>
-                      <StatusMarker status="active" label="Custom DAG" />
-                    </View>
-                    <Text style={styles.body}>{tpl.description}</Text>
-                    <View style={{ gap: 3, paddingTop: 2 }}>
-                      {tpl.steps.map((st, idx) => {
-                        const deps = formatStepDependencies(st, tpl.steps);
-                        return (
-                          <View key={st.step_id} style={{ gap: 1 }}>
-                            <Text style={styles.muted}>
-                              {idx + 1}. {st.title} (
-                              {formatEnumLabel(st.node_type)})
-                            </Text>
-                            {deps ? (
-                              <Text
-                                style={[
-                                  styles.label,
-                                  { paddingLeft: 14, color: colors.brand },
-                                ]}
-                              >
-                                Depends on: {deps}
-                              </Text>
-                            ) : null}
-                          </View>
-                        );
-                      })}
-                    </View>
-                    {canLaunch ? (
-                      <View style={[styles.row, { paddingTop: 4 }]}>
-                        <ActionChip
-                          testID={`launch-template-${tpl.id}`}
-                          label="Run Template"
-                          icon="git-branch-outline"
-                          variant="secondary"
-                          onPress={() => {
-                            setLaunchError(null);
-                            setLaunchAgent(null);
-                            setLaunchTemplate(tpl);
-                          }}
-                        />
-                      </View>
-                    ) : null}
-                  </SurfaceCard>
-                ))}
-            </View>
-          ) : null}
-
-          <ResourceView
-            resource={catalogRes.resource}
-            reload={catalogRes.reload}
-          >
-            {(catalog) => (
-              <View style={{ gap: 10 }}>
-                <CounterStrip
-                  items={[
-                    {
-                      key: "total",
-                      label: "Built-in Agents",
-                      value: String(catalog.total_builtin_agents),
-                    },
-                    {
-                      key: "visible",
-                      label: "Showing",
-                      value: String(catalog.agents.length),
-                    },
-                    {
-                      key: "mode",
-                      label: "Runtime",
-                      value: formatEnumLabel(catalog.durable_backend_mode),
-                    },
-                  ]}
+        <ScreenKeyboardScroll
+          refreshControl={
+            <RefreshControl
+              refreshing={catalogRes.resource.state === "loading"}
+              onRefresh={() => {
+                catalogRes.reload();
+                templatesRes.reload();
+              }}
+            />
+          }
+        >
+          {headerBlock}
+          <View style={{ gap: 12 }}>
+            <View style={styles.row}>
+              {canLaunch ? (
+                <ActionChip
+                  testID="wf-create-template-open"
+                  label="New Custom Workflow"
+                  icon="add-outline"
+                  variant="primary"
+                  onPress={() => {
+                    setBuilderError(null);
+                    setBuilderOpen(true);
+                  }}
                 />
-                {catalog.agents.map((agent) => (
-                  <SurfaceCard key={agent.key}>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: 8,
-                      }}
-                    >
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={styles.sectionLabel}>
-                          {agent.category_label} · {agent.steps.length} steps
-                        </Text>
-                        <Text style={[styles.heading, { fontSize: 16 }]}>
-                          {agent.name}
-                        </Text>
+              ) : null}
+            </View>
+            <FilterChipRow
+              options={WORKFLOW_CATEGORIES}
+              value={category}
+              onChange={setCategory}
+            />
+
+            {templatesRes.resource.state === "ready" &&
+            templatesRes.resource.data.length > 0 ? (
+              <View style={{ gap: 8 }}>
+                <SectionRule
+                  title="Custom Workflow Templates"
+                  count={templatesRes.resource.data.length}
+                />
+                {templatesRes.resource.data
+                  .filter(
+                    (tpl) => category === "all" || tpl.category === category,
+                  )
+                  .map((tpl) => (
+                    <SurfaceCard key={tpl.id} testID={`wf-template-${tpl.id}`}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={styles.sectionLabel}>
+                            Custom · {formatEnumLabel(tpl.category)} ·{" "}
+                            {tpl.steps.length} steps
+                          </Text>
+                          <Text style={[styles.heading, { fontSize: 16 }]}>
+                            {tpl.name}
+                          </Text>
+                        </View>
+                        <StatusMarker status="active" label="Custom DAG" />
                       </View>
-                      {agent.has_hitl_checkpoint ? (
-                        <StatusMarker
-                          status="awaiting_approval"
-                          label="Partner HITL"
-                        />
-                      ) : null}
-                    </View>
-                    <Text style={styles.body}>{agent.description}</Text>
-                    <View style={{ gap: 3, paddingTop: 2 }}>
-                      {agent.steps.slice(0, 4).map((st, idx) => {
-                        const deps = formatStepDependencies(st, agent.steps);
-                        return (
-                          <View key={st.step_id} style={{ gap: 1 }}>
-                            <Text style={styles.muted}>
-                              {idx + 1}. {st.title} (
-                              {formatEnumLabel(st.node_type)})
-                            </Text>
-                            {deps ? (
-                              <Text
-                                style={[
-                                  styles.label,
-                                  { paddingLeft: 14, color: colors.brand },
-                                ]}
-                              >
-                                Depends on: {deps}
+                      <Text style={styles.body}>{tpl.description}</Text>
+                      <View style={{ gap: 3, paddingTop: 2 }}>
+                        {tpl.steps.map((st, idx) => {
+                          const deps = formatStepDependencies(st, tpl.steps);
+                          return (
+                            <View key={st.step_id} style={{ gap: 1 }}>
+                              <Text style={styles.muted}>
+                                {idx + 1}. {st.title} (
+                                {formatEnumLabel(st.node_type)})
                               </Text>
-                            ) : null}
-                          </View>
-                        );
-                      })}
-                      {agent.steps.length > 4 ? (
-                        <Text style={styles.muted}>
-                          +{agent.steps.length - 4} more step(s)
-                        </Text>
-                      ) : null}
-                    </View>
-                    {canLaunch ? (
-                      <View style={[styles.row, { paddingTop: 4 }]}>
-                        <ActionChip
-                          testID={`launch-agent-${agent.key}`}
-                          label="Run Agent"
-                          icon="git-branch-outline"
-                          variant="primary"
-                          onPress={() => {
-                            setLaunchError(null);
-                            setLaunchTemplate(null);
-                            setLaunchAgent(agent);
-                          }}
-                        />
+                              {deps ? (
+                                <Text
+                                  style={[
+                                    styles.label,
+                                    { paddingLeft: 14, color: colors.brand },
+                                  ]}
+                                >
+                                  Depends on: {deps}
+                                </Text>
+                              ) : null}
+                            </View>
+                          );
+                        })}
                       </View>
-                    ) : null}
-                  </SurfaceCard>
-                ))}
+                      {canLaunch ? (
+                        <View style={[styles.row, { paddingTop: 4 }]}>
+                          <ActionChip
+                            testID={`launch-template-${tpl.id}`}
+                            label="Run Template"
+                            icon="git-branch-outline"
+                            variant="secondary"
+                            onPress={() => {
+                              setLaunchError(null);
+                              setLaunchAgent(null);
+                              setLaunchTemplate(tpl);
+                            }}
+                          />
+                        </View>
+                      ) : null}
+                    </SurfaceCard>
+                  ))}
               </View>
-            )}
-          </ResourceView>
-        </View>
+            ) : null}
+
+            <ResourceView
+              resource={catalogRes.resource}
+              reload={catalogRes.reload}
+            >
+              {(catalog) => (
+                <View style={{ gap: 10 }}>
+                  <CounterStrip
+                    items={[
+                      {
+                        key: "total",
+                        label: "Built-in Agents",
+                        value: String(catalog.total_builtin_agents),
+                      },
+                      {
+                        key: "visible",
+                        label: "Showing",
+                        value: String(catalog.agents.length),
+                      },
+                      {
+                        key: "mode",
+                        label: "Runtime",
+                        value: formatEnumLabel(catalog.durable_backend_mode),
+                      },
+                    ]}
+                  />
+                  {catalog.agents.map((agent) => (
+                    <SurfaceCard key={agent.key}>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: 8,
+                        }}
+                      >
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={styles.sectionLabel}>
+                            {agent.category_label} · {agent.steps.length} steps
+                          </Text>
+                          <Text style={[styles.heading, { fontSize: 16 }]}>
+                            {agent.name}
+                          </Text>
+                        </View>
+                        {agent.has_hitl_checkpoint ? (
+                          <StatusMarker
+                            status="awaiting_approval"
+                            label="Partner HITL"
+                          />
+                        ) : null}
+                      </View>
+                      <Text style={styles.body}>{agent.description}</Text>
+                      <View style={{ gap: 3, paddingTop: 2 }}>
+                        {agent.steps.slice(0, 4).map((st, idx) => {
+                          const deps = formatStepDependencies(st, agent.steps);
+                          return (
+                            <View key={st.step_id} style={{ gap: 1 }}>
+                              <Text style={styles.muted}>
+                                {idx + 1}. {st.title} (
+                                {formatEnumLabel(st.node_type)})
+                              </Text>
+                              {deps ? (
+                                <Text
+                                  style={[
+                                    styles.label,
+                                    { paddingLeft: 14, color: colors.brand },
+                                  ]}
+                                >
+                                  Depends on: {deps}
+                                </Text>
+                              ) : null}
+                            </View>
+                          );
+                        })}
+                        {agent.steps.length > 4 ? (
+                          <Text style={styles.muted}>
+                            +{agent.steps.length - 4} more step(s)
+                          </Text>
+                        ) : null}
+                      </View>
+                      {canLaunch ? (
+                        <View style={[styles.row, { paddingTop: 4 }]}>
+                          <ActionChip
+                            testID={`launch-agent-${agent.key}`}
+                            label="Run Agent"
+                            icon="git-branch-outline"
+                            variant="primary"
+                            onPress={() => {
+                              setLaunchError(null);
+                              setLaunchTemplate(null);
+                              setLaunchAgent(agent);
+                            }}
+                          />
+                        </View>
+                      ) : null}
+                    </SurfaceCard>
+                  ))}
+                </View>
+              )}
+            </ResourceView>
+          </View>
+        </ScreenKeyboardScroll>
       ) : null}
 
       {tab === "runs" ? (
-        <ResourceView resource={runsRes.resource} reload={runsRes.reload}>
-          {(runs) => {
-            const awaiting = runs.filter(
-              (r) => r.status === "awaiting_approval",
-            ).length;
-            const completed = runs.filter(
-              (r) => r.status === "completed",
-            ).length;
-            return (
-              <View style={{ gap: 10 }}>
+        <FlatList<AgentWorkflowRunRecord>
+          testID="wf-runs-list"
+          data={readyRuns ? filteredRuns : []}
+          keyExtractor={(run) => run.id}
+          initialNumToRender={12}
+          windowSize={7}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+          refreshControl={
+            <RefreshControl
+              refreshing={runsRes.resource.state === "loading"}
+              onRefresh={runsRes.reload}
+            />
+          }
+          ListHeaderComponent={
+            <View style={{ gap: 12 }}>
+              {headerBlock}
+              <SearchBar
+                testID="wf-runs-search"
+                value={runsSearch}
+                onChangeText={setRunsSearch}
+                onClear={() => setRunsSearch("")}
+                placeholder="Filter workflow runs by agent, status, or step..."
+              />
+              {readyRuns ? (
                 <CounterStrip
                   items={[
                     {
                       key: "all",
                       label: "Total Runs",
-                      value: String(runs.length),
+                      value: String(readyRuns.length),
                     },
                     {
                       key: "hitl",
                       label: "Partner HITL",
-                      value: String(awaiting),
-                      tone: awaiting > 0 ? "warning" : "default",
+                      value: String(
+                        readyRuns.filter(
+                          (r) => r.status === "awaiting_approval",
+                        ).length,
+                      ),
+                      tone:
+                        readyRuns.some((r) => r.status === "awaiting_approval")
+                          ? "warning"
+                          : "default",
                     },
                     {
                       key: "done",
                       label: "Completed",
-                      value: String(completed),
+                      value: String(
+                        readyRuns.filter((r) => r.status === "completed")
+                          .length,
+                      ),
                       tone: "success",
                     },
                   ]}
                 />
-                {runs.length === 0 ? (
-                  <Empty
-                    title="No workflow runs yet"
-                    message="Launch a pre-built legal agent from the Legal Agents tab to track durable execution here."
-                  />
-                ) : (
-                  runs.map((run) => (
-                    <SurfaceCard
-                      key={run.id}
-                      testID={`wf-run-${run.id}`}
-                      accentColor={
-                        run.status === "awaiting_approval"
-                          ? colors.warning
-                          : undefined
-                      }
-                      onPress={() => setSelectedRunId(run.id)}
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 8,
-                        }}
-                      >
-                        <Text
-                          style={[styles.heading, { fontSize: 15.5, flex: 1 }]}
-                        >
-                          {run.workflow_name}
-                        </Text>
-                        <StatusMarker status={run.status} />
-                      </View>
-                      <Text style={styles.muted}>
-                        {run.step_results.length} step(s) executed ·{" "}
-                        {formatShortDateTime(run.updated_at || run.created_at)}
-                      </Text>
-                    </SurfaceCard>
-                  ))
-                )}
+              ) : null}
+            </View>
+          }
+          renderItem={({ item: run }) => (
+            <SurfaceCard
+              testID={`wf-run-${run.id}`}
+              accentColor={
+                run.status === "awaiting_approval" ? colors.warning : undefined
+              }
+              onPress={() => setSelectedRunId(run.id)}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Text style={[styles.heading, { fontSize: 15.5, flex: 1 }]}>
+                  {run.workflow_name}
+                </Text>
+                <StatusMarker status={run.status} />
               </View>
-            );
-          }}
-        </ResourceView>
+              <Text style={styles.muted}>
+                {run.step_results.length} step(s) executed ·{" "}
+                {formatShortDateTime(run.updated_at || run.created_at)}
+              </Text>
+            </SurfaceCard>
+          )}
+          ListEmptyComponent={
+            !readyRuns ? (
+              <ResourceView
+                resource={runsRes.resource}
+                reload={runsRes.reload}
+              >
+                {() => null}
+              </ResourceView>
+            ) : (
+              <Empty
+                title={
+                  debouncedRunsSearch.trim()
+                    ? "No matching workflow runs"
+                    : "No workflow runs yet"
+                }
+                message={
+                  debouncedRunsSearch.trim()
+                    ? "Try clearing the search filter to view all durable runs."
+                    : "Launch a pre-built legal agent from the Legal Agents tab to track durable execution here."
+                }
+              />
+            )
+          }
+        />
       ) : null}
 
       {tab === "audio" ? (
-        <View style={{ gap: 12 }}>
-          <SearchBar
-            value={audioSearch}
-            onChangeText={setAudioSearch}
-            onSubmit={runAudioSearch}
-            onClear={() => {
-              setAudioSearch("");
-              setAudioSearchResult(null);
-            }}
-            placeholder={
-              audioSearchBusy
-                ? "Searching transcripts…"
-                : "Search diarized quotes across transcripts..."
-            }
-          />
-          {canLaunch ? (
-            <View style={styles.row}>
-              <ActionChip
-                testID="audio-ingest-open"
-                label="Ingest Hearing Transcript"
-                icon="add-outline"
-                variant="primary"
-                onPress={() => {
-                  setIngestError(null);
-                  setIngestOpen(true);
+        <FlatList<AudioTranscriptRecord>
+          testID="wf-audio-list"
+          data={readyTranscripts ? filteredTranscripts : []}
+          keyExtractor={(rec) => rec.id}
+          initialNumToRender={12}
+          windowSize={7}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+          refreshControl={
+            <RefreshControl
+              refreshing={audioRes.resource.state === "loading"}
+              onRefresh={audioRes.reload}
+            />
+          }
+          ListHeaderComponent={
+            <View style={{ gap: 12 }}>
+              {headerBlock}
+              <SearchBar
+                testID="wf-audio-search"
+                value={audioSearch}
+                onChangeText={setAudioSearch}
+                onSubmit={runAudioSearch}
+                onClear={() => {
+                  setAudioSearch("");
+                  setAudioSearchResult(null);
                 }}
+                placeholder={
+                  audioSearchBusy
+                    ? "Searching transcripts…"
+                    : "Search diarized quotes across transcripts..."
+                }
               />
-            </View>
-          ) : null}
-          {audioSearchError ? (
-            <InlineBanner tone="danger" message={audioSearchError} />
-          ) : null}
-          {audioSearchResult ? (
-            <View style={{ gap: 8 }}>
-              <SectionRule
-                title={`Timestamp Hits for "${audioSearchResult.query}"`}
-                count={audioSearchResult.total_hits}
-              />
-              {audioSearchResult.hits.length === 0 ? (
-                <Empty
-                  title="No matching quotes"
-                  message="Try a witness name, date, or key phrase from the hearing."
-                />
-              ) : (
-                audioSearchResult.hits.map((hit, idx) => (
-                  <SurfaceCard
-                    key={`${hit.transcript_id}-${hit.segment_index}-${idx}`}
-                  >
-                    <Text style={styles.sectionLabel}>
-                      {hit.title} · {hit.language_code}
-                    </Text>
-                    <Text style={[styles.mono, { color: colors.brand }]}>
-                      [{hit.timestamp_label}] {hit.speaker}
-                    </Text>
-                    <Text style={styles.body}>{hit.matched_text}</Text>
-                  </SurfaceCard>
-                ))
-              )}
-            </View>
-          ) : null}
-
-          <ResourceView resource={audioRes.resource} reload={audioRes.reload}>
-            {(transcripts) => (
-              <View style={{ gap: 10 }}>
+              {canLaunch ? (
+                <View style={styles.row}>
+                  <ActionChip
+                    testID="audio-ingest-open"
+                    label="Ingest Hearing Transcript"
+                    icon="add-outline"
+                    variant="primary"
+                    onPress={() => {
+                      setIngestError(null);
+                      setIngestOpen(true);
+                    }}
+                  />
+                </View>
+              ) : null}
+              {audioSearchError ? (
+                <InlineBanner tone="danger" message={audioSearchError} />
+              ) : null}
+              {audioSearchResult ? (
+                <View style={{ gap: 8 }}>
+                  <SectionRule
+                    title={`Timestamp Hits for "${audioSearchResult.query}"`}
+                    count={audioSearchResult.total_hits}
+                  />
+                  {audioSearchResult.hits.length === 0 ? (
+                    <Empty
+                      title="No matching quotes"
+                      message="Try a witness name, date, or key phrase from the hearing."
+                    />
+                  ) : (
+                    audioSearchResult.hits.map((hit, idx) => (
+                      <SurfaceCard
+                        key={`${hit.transcript_id}-${hit.segment_index}-${idx}`}
+                      >
+                        <Text style={styles.sectionLabel}>
+                          {hit.title} · {hit.language_code}
+                        </Text>
+                        <Text style={[styles.mono, { color: colors.brand }]}>
+                          [{hit.timestamp_label}] {hit.speaker}
+                        </Text>
+                        <Text style={styles.body}>{hit.matched_text}</Text>
+                      </SurfaceCard>
+                    ))
+                  )}
+                </View>
+              ) : null}
+              {readyTranscripts ? (
                 <SectionRule
                   title="Hearing & Deposition Transcripts"
-                  count={transcripts.length}
+                  count={filteredTranscripts.length}
                 />
-                {transcripts.length === 0 ? (
-                  <Empty
-                    title="No transcripts ingested"
-                    message="Ingest WebVTT, SRT, or diarized hearing text to run Indic transcription search and pleading contradiction audits."
-                  />
-                ) : (
-                  transcripts.map((rec) => (
-                    <SurfaceCard
-                      key={rec.id}
-                      accentColor={
-                        rec.contradictions.length > 0
-                          ? colors.warning
-                          : undefined
-                      }
-                      onPress={() => setSelectedTranscript(rec)}
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 8,
-                        }}
-                      >
-                        <Text
-                          style={[styles.heading, { fontSize: 15.5, flex: 1 }]}
-                        >
-                          {rec.title}
-                        </Text>
-                        <StatusMarker
-                          status={
-                            rec.contradictions.length > 0
-                              ? "warning"
-                              : "verified"
-                          }
-                          label={
-                            rec.contradictions.length > 0
-                              ? `${rec.contradictions.length} conflict(s)`
-                              : rec.language_code
-                          }
-                        />
-                      </View>
-                      <Text style={styles.muted}>
-                        {formatEnumLabel(rec.recording_kind)} ·{" "}
-                        {rec.segments.length} segments ·{" "}
-                        {formatShortDate(rec.created_at)}
-                      </Text>
-                    </SurfaceCard>
-                  ))
-                )}
+              ) : null}
+            </View>
+          }
+          renderItem={({ item: rec }) => (
+            <SurfaceCard
+              testID={`wf-transcript-${rec.id}`}
+              accentColor={
+                rec.contradictions.length > 0 ? colors.warning : undefined
+              }
+              onPress={() => setSelectedTranscript(rec)}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Text style={[styles.heading, { fontSize: 15.5, flex: 1 }]}>
+                  {rec.title}
+                </Text>
+                <StatusMarker
+                  status={
+                    rec.contradictions.length > 0 ? "warning" : "verified"
+                  }
+                  label={
+                    rec.contradictions.length > 0
+                      ? `${rec.contradictions.length} conflict(s)`
+                      : rec.language_code
+                  }
+                />
               </View>
-            )}
-          </ResourceView>
-        </View>
+              <Text style={styles.muted}>
+                {formatEnumLabel(rec.recording_kind)} · {rec.segments.length}{" "}
+                segments · {formatShortDate(rec.created_at)}
+              </Text>
+            </SurfaceCard>
+          )}
+          ListEmptyComponent={
+            !readyTranscripts ? (
+              <ResourceView
+                resource={audioRes.resource}
+                reload={audioRes.reload}
+              >
+                {() => null}
+              </ResourceView>
+            ) : (
+              <Empty
+                title={
+                  debouncedAudioSearch.trim()
+                    ? "No matching transcripts"
+                    : "No transcripts ingested"
+                }
+                message={
+                  debouncedAudioSearch.trim()
+                    ? "Try a different filter term or press Search for timestamped quote hits."
+                    : "Ingest WebVTT, SRT, or diarized hearing text to run Indic transcription search and pleading contradiction audits."
+                }
+              />
+            )
+          }
+        />
       ) : null}
 
       {/* Launch Agent / Template Sheet */}
@@ -1585,7 +1689,7 @@ export function AgenticWorkflowsScreen({
         onClear={() => setIngestMatter(null)}
         onClose={() => setIngestMatterPickerOpen(false)}
       />
-    </ScrollView>
+    </View>
   );
 }
 
@@ -1691,6 +1795,7 @@ export function SharedSpacesScreen({
   capabilities,
   onOpenMatter,
   backHandler,
+  initialSpaceId,
 }: {
   repo: WorkflowsSpacesAdminRepository;
   repository?: Repository;
@@ -1700,6 +1805,7 @@ export function SharedSpacesScreen({
   capabilities?: string[];
   onOpenMatter?: (matterId: string) => void;
   backHandler?: React.MutableRefObject<(() => boolean) | null>;
+  initialSpaceId?: string;
 }) {
   const toast = useToast();
   const canWrite =
@@ -1707,8 +1813,17 @@ export function SharedSpacesScreen({
     hasCap(capabilities, "shared_spaces:write");
 
   const [tab, setTab] = useState<"spaces" | "gc-panel">("spaces");
-  const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(null);
+  const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(
+    initialSpaceId ?? null,
+  );
   const [detailTab, setDetailTab] = useState<"items" | "ask">("items");
+
+  useEffect(() => {
+    if (initialSpaceId) {
+      setTab("spaces");
+      setSelectedSpaceId(initialSpaceId);
+    }
+  }, [initialSpaceId]);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [spaceName, setSpaceName] = useState("");
@@ -2015,8 +2130,7 @@ export function SharedSpacesScreen({
 
   if (selectedSpaceId) {
     return (
-      <ScrollView
-        contentContainerStyle={styles.content}
+      <ScreenKeyboardScroll
         refreshControl={
           <RefreshControl
             refreshing={spaceDetailRes.resource.state === "loading"}
@@ -2734,13 +2848,12 @@ export function SharedSpacesScreen({
             />
           </View>
         </SheetModal>
-      </ScrollView>
+      </ScreenKeyboardScroll>
     );
   }
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
+    <ScreenKeyboardScroll
       refreshControl={
         <RefreshControl
           refreshing={
@@ -3226,6 +3339,6 @@ export function SharedSpacesScreen({
         onClear={() => setSpaceVault(null)}
         onClose={() => setSpaceVaultPickerOpen(false)}
       />
-    </ScrollView>
+    </ScreenKeyboardScroll>
   );
 }

@@ -433,7 +433,7 @@ export function createMockMobileApi() {
     const basePath = path.split("?")[0];
 
     // Core workspace & matters
-    if (basePath === "/api/today") return todayRaw as T;
+    if (basePath === "/api/today" || basePath === "/api/me/today") return todayRaw as T;
     if ((basePath === "/api/matters" || basePath === "/api/matters/") && method === "GET") {
       return { matters: [matter], next_cursor: null } as T;
     }
