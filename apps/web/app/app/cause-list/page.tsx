@@ -32,6 +32,7 @@ import {
 import type { CauseListPreviewResponse } from "@/lib/api/schemas";
 import { formatLegalDate } from "@/lib/dates";
 import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
+import { internalAppHref } from "@/lib/safe-href";
 
 type CauseListRow = CauseListPreviewResponse["rows"][number];
 type RowEdit = { court_item: string; lawyers_appearing: string };
@@ -592,7 +593,7 @@ function CauseListTableRow({
       (option) => option.label.toLocaleLowerCase() === currentLawyer.toLocaleLowerCase(),
     );
 
-  const rowHref =
+  const rowHref = internalAppHref(
     row.source === "matters" && row.source_ref
       ? `/app/matters/${encodeURIComponent(row.source_ref)}/hearings`
       : row.file_number !== MISSING
@@ -601,7 +602,8 @@ function CauseListTableRow({
           ? `/app/matters?q=${encodeURIComponent(row.case_number)}`
           : row.case_title !== MISSING
             ? `/app/matters?q=${encodeURIComponent(row.case_title)}`
-            : null;
+            : null,
+  );
 
   return (
     <>

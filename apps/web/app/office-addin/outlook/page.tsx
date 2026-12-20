@@ -217,7 +217,7 @@ export default function CaseOpsOutlookTaskpanePage() {
               href="/sign-in"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand)] underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] underline"
             >
               Sign in to CaseOps
               <ExternalLink className="h-3 w-3" aria-hidden />

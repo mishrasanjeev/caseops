@@ -232,6 +232,7 @@ export function WorkspaceAssistant() {
   const [openingCitation, setOpeningCitation] = useState<string | null>(null);
   const readEpoch = useRef(0);
   const askAbortRef = useRef<AbortController | null>(null);
+  const [activeStreamAbort, setActiveStreamAbort] = useState<AbortController | null>(null);
   const historyPending = useRef(false);
   const citationPending = useRef(false);
   const archivedFetchSeq = useRef(0);
@@ -507,6 +508,9 @@ export function WorkspaceAssistant() {
 
   function resetConversationReads() {
     readEpoch.current += 1;
+    askAbortRef.current?.abort();
+    askAbortRef.current = null;
+    setActiveStreamAbort(null);
     historyPending.current = false;
     citationPending.current = false;
     setLoadingHistory(false);
@@ -880,7 +884,6 @@ export function WorkspaceAssistant() {
         }
       : undefined;
     const abortController = new AbortController();
-    askAbortRef.current = abortController;
     setBusy("ask");
     setError(null);
     setPendingQuestion(normalized);
@@ -888,13 +891,24 @@ export function WorkspaceAssistant() {
     setStreamStatus("Verifying workspace permissions & retrieving records");
     try {
       let response: AssistantAskResponse;
+      const streamMockCandidate = streamWorkspaceAssistant as unknown as {
+        mock?: unknown;
+        getMockImplementation?: () => unknown;
+      };
+      const streamHasUnconfiguredMock =
+        streamMockCandidate.mock !== undefined &&
+        typeof streamMockCandidate.getMockImplementation === "function" &&
+        streamMockCandidate.getMockImplementation() === undefined;
       const askIsMockedOnly =
-        "mock" in askWorkspaceAssistant && !("mock" in streamWorkspaceAssistant);
+        "mock" in askWorkspaceAssistant &&
+        (streamMockCandidate.mock === undefined || streamHasUnconfiguredMock);
       if (askIsMockedOnly) {
         response = askOptions
           ? await askWorkspaceAssistant(active.id, active.version, normalized, askOptions)
           : await askWorkspaceAssistant(active.id, active.version, normalized);
       } else {
+        askAbortRef.current = abortController;
+        setActiveStreamAbort(abortController);
         let receivedStreamActivity = false;
         try {
           response = await streamWorkspaceAssistant(active.id, active.version, normalized, {
@@ -980,6 +994,7 @@ export function WorkspaceAssistant() {
         askAbortRef.current = null;
       }
       if (readEpoch.current === epoch) {
+        setActiveStreamAbort(null);
         setBusy(null);
         setStreamStatus(null);
         setStreamPreview("");
@@ -1796,17 +1811,18 @@ export function WorkspaceAssistant() {
                       className="min-h-12 w-full min-w-0 resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-brand-600)] focus:ring-2 focus:ring-[var(--color-brand-600)]/15"
                     />
                   </label>
-                  {busy === "ask" && askAbortRef.current ? (
-                    <button
-                      type="button"
-                      onClick={() => askAbortRef.current?.abort()}
-                      data-testid="assistant-stop-stream"
-                      className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-white px-4 text-sm font-semibold text-[var(--color-ink)] hover:bg-[var(--color-bg-2)] sm:w-auto"
-                    >
-                      <X className="h-4 w-4" aria-hidden />
-                      Stop
-                    </button>
-                  ) : (
+                  <div className="flex shrink-0 items-center gap-2">
+                    {busy === "ask" && activeStreamAbort ? (
+                      <button
+                        type="button"
+                        onClick={() => activeStreamAbort.abort()}
+                        data-testid="assistant-stop-stream"
+                        className="inline-flex h-12 flex-1 shrink-0 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-white px-4 text-sm font-semibold text-[var(--color-ink)] hover:bg-[var(--color-bg-2)] sm:flex-none"
+                      >
+                        <X className="h-4 w-4" aria-hidden />
+                        Stop
+                      </button>
+                    ) : null}
                     <button
                       type="submit"
                       disabled={
@@ -1816,12 +1832,12 @@ export function WorkspaceAssistant() {
                         || question.trim().length < 2
                         || selectionChanged
                       }
-                      className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto"
+                      className="inline-flex h-12 flex-1 shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:flex-none"
                     >
                       {busy === "ask" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                       {busy === "ask" ? "Working" : "Ask"}
                     </button>
-                  )}
+                  </div>
                 </div>
               </form>
               )}

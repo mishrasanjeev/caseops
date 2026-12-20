@@ -27,6 +27,7 @@ import {
 } from "@/lib/api/endpoints";
 import type { HearingPack, HearingPackItemKind } from "@/lib/api/schemas";
 import { formatLegalDateTime } from "@/lib/dates";
+import { authorityViewerHref, internalAppHref } from "@/lib/safe-href";
 
 const KIND_LABEL: Record<HearingPackItemKind, string> = {
   chronology: "Chronology",
@@ -53,13 +54,15 @@ function resolveSourceHref(matterId: string, sourceRef: string): string | null {
   if (trimmed.startsWith("doc:") || trimmed.startsWith("attachment:")) {
     const id = trimmed.slice(trimmed.indexOf(":") + 1).trim();
     if (id && /^[A-Za-z0-9_-]+$/.test(id)) {
-      return `/app/matters/${encodeURIComponent(matterId)}/documents/${encodeURIComponent(id)}/view`;
+      return internalAppHref(
+        `/app/matters/${encodeURIComponent(matterId)}/documents/${encodeURIComponent(id)}/view`,
+      );
     }
   }
   if (trimmed.startsWith("authority:")) {
     const id = trimmed.slice("authority:".length).trim();
     if (id && /^[A-Za-z0-9_-]+$/.test(id)) {
-      return `/app/research/authorities/${encodeURIComponent(id)}`;
+      return authorityViewerHref(id);
     }
   }
   return null;
@@ -254,9 +257,9 @@ function PackView({
             </h3>
             <ul className="flex flex-col gap-2">
               {group.items.map((item) => {
-                const sourceHref = item.source_ref
-                  ? resolveSourceHref(matterId, item.source_ref)
-                  : null;
+                const sourceHref = internalAppHref(
+                  item.source_ref ? resolveSourceHref(matterId, item.source_ref) : null,
+                );
                 return (
                   <li
                     key={item.id}

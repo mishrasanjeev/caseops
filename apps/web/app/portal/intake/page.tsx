@@ -565,9 +565,10 @@ export default function ZeroSeatBusinessIntakePortalPage() {
                         type="button"
                         aria-label="Remove attached document"
                         onClick={() => setAttachedFile(null)}
-                        className="ml-2 inline-flex items-center rounded p-1 text-[var(--color-mute)] hover:text-[var(--color-ink)]"
+                        className="ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)]"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden />
+                        <span>Remove</span>
                       </button>
                     </div>
                   ) : null}

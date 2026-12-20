@@ -597,7 +597,7 @@ export default function CaseOpsWordTaskpanePage() {
                       </Badge>
                     </div>
                     {item.crosswalk_replacement && (
-                      <p className="mt-1 font-semibold text-[var(--color-brand)]">
+                      <p className="mt-1 font-semibold text-[var(--color-brand-700)]">
                         Crosswalk: {item.crosswalk_replacement}
                       </p>
                     )}
@@ -660,7 +660,7 @@ export default function CaseOpsWordTaskpanePage() {
                     <p className="mt-1 text-[var(--color-ink-2)]">
                       {iss.message}
                     </p>
-                    <p className="mt-0.5 font-medium text-[var(--color-brand)]">
+                    <p className="mt-0.5 font-medium text-[var(--color-brand-700)]">
                       Fix: {iss.suggested_fix}
                     </p>
                   </div>
