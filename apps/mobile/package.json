@@ -46,6 +46,7 @@
   },
   "overrides": {
     "node-forge": "1.4.4",
+    "plist": "5.2.2",
     "terser": "5.51.4",
     "zod": "$zod",
     "deepmerge": "$deepmerge",

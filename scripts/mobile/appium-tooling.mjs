@@ -46,26 +46,29 @@ const DRIVER_REPLACEMENTS = Object.freeze([
   // Both upstream drivers bundle ws 8.22.0 (GHSA-37g9-w4hg-h9qr).
   Object.freeze({ into: 'node_modules/ws', name: 'ws', version: '8.23.1', replaces: '8.22.0',
     integrity: 'sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==' }),
+  // Both upstream drivers bundle plist 4.0.0 (GHSA-rwwr-mcmf-whxp).
+  Object.freeze({ into: 'node_modules/plist', name: 'plist', version: '5.2.2', replaces: '4.0.0',
+    integrity: 'sha512-RbXXDtOw7DlOUi2yDP0b9TBF67AV1LHDp6uR6hCLxJ08WI4TKCt7PqcFNKtOWNG9t3la1CEZ6cn0GMcnYXFBaA==' }),
 ]);
 export const UIA2_REBUNDLE = Object.freeze({
   driver: 'uiautomator2',
   upstream: Object.freeze({ name: 'appium-uiautomator2-driver', version: '8.7.3',
     integrity: 'sha512-Aa+CPtxasGBVg30d62Lun45ike7p8QNpN8n7i1FrRv7V8A04cfPulPYFzl5t71VdICXADaU6bzP7hsLXE2ahFQ==' }),
-  localVersion: '8.7.3-caseops.7',
+  localVersion: '8.7.3-caseops.8',
   replacements: DRIVER_REPLACEMENTS,
   provenanceFile: 'CASEOPS-REBUNDLE.json',
-  tarSha256: '7d8056b67f673ea70e78040f42f1d6a7a7335b7a60ab20d4ee49540b2a5ed9c8',
-  tgzIntegrity: 'sha512-390SNiIMLzRzZnq+jDbz1pIUntd6LIK+ouOpN4M8bzE7FJ0Wpz36MKUnRWjrXlDY/Qt7vCzByI5coooz5guoig==',
+  tarSha256: '1c6bed4957366b229993e4c8d627fd4da7e31417d9da969858491494a4271fc3',
+  tgzIntegrity: 'sha512-4s5GRUmNHFqBwRrFXNoExuc2s75Hofb0CzR9bzu4MsQMQBtLjeJ/9k80CFApYJOjBXjjnThywWlbLiwzdES2AQ==',
 });
 export const XCUITEST_REBUNDLE = Object.freeze({
   driver: 'xcuitest',
   upstream: Object.freeze({ name: 'appium-xcuitest-driver', version: '12.22.2',
     integrity: 'sha512-Zgtv+BBZ35QyONs3I972JjEz1d9cBlzHWIJNug33jslu6OcIUKyNKr79xwpiOb1Kpcs8Pzq0yctdzcwZ7FjBkQ==' }),
-  localVersion: '12.22.2-caseops.7',
+  localVersion: '12.22.2-caseops.8',
   replacements: DRIVER_REPLACEMENTS,
   provenanceFile: 'CASEOPS-REBUNDLE.json',
-  tarSha256: 'ae4e3e26fa6506f280a0f56d070acc5fd261150692a9ff36c0f41c1c050eec45',
-  tgzIntegrity: 'sha512-PmwSCuiIZDCNXo8cXo2PPG+VNfPS0vofTCwP2JXNUHQDD7Nubx0CYC7P7mI8a/aDdpT7mCpp4OM/ousgZwoyfA==',
+  tarSha256: '9e5ee718c86443692602d4d7b90fec20077fb9b4e0473e1873ac4dba85413e60',
+  tgzIntegrity: 'sha512-b8J2FBDyYHy1atnERGTqDeHo5q/Rcqeu2FZVxT31+PQCLUFtUU5n2JnX5yXOb7EOETG+jIQeqFImoPrOKkiAlA==',
 });
 export const DRIVER_REBUNDLES = Object.freeze([UIA2_REBUNDLE, XCUITEST_REBUNDLE]);
 
@@ -180,10 +183,12 @@ export function rebundleDriver(archives, spec) {
   }
   const driverLicence = { package: `${original.name}@${original.version}`, license: original.license, licenseFile: licenceFile(rows, 'package/') };
   const semverRoot = spec.replacements.find(item => item.name === 'semver' && item.into === 'node_modules/semver');
+  const plistRoot = spec.replacements.find(item => item.name === 'plist' && item.into === 'node_modules/plist');
   for (const name of ['glob', 'minimatch', 'brace-expansion', '@isaacs/nonrecursive-glob-match',
     ...spec.replacements.some(item => item.name === 'sharp') ? ['sharp'] : [],
     ...semverRoot ? ['semver'] : [],
-    ...spec.replacements.some(item => item.name === 'ws') ? ['ws'] : []]) {
+    ...spec.replacements.some(item => item.name === 'ws') ? ['ws'] : [],
+    ...plistRoot ? ['plist'] : []]) {
     const copies = rows.filter(r => r.path.endsWith('/package.json') && new RegExp(`/node_modules/${name}/package\\.json$`).test(r.path));
     assert.deepEqual(copies.map(r => r.path), [`package/node_modules/${name}/package.json`], 'APPIUM_TOOLING_SINGLE_FIXED_COPY');
   }
@@ -217,12 +222,18 @@ export function rebundleDriver(archives, spec) {
     manifest.dependencies = { ...(manifest.dependencies ?? original.dependencies), ws: ws.version };
     rootSpecs.push({ field: 'dependencies', name: 'ws', from: ws.replaces, to: ws.version });
   }
+  if (plistRoot && original.dependencies?.plist !== undefined) {
+    assert.equal(original.dependencies.plist, plistRoot.replaces, 'APPIUM_TOOLING_ROOT_PLIST_PREIMAGE');
+    manifest.dependencies = { ...(manifest.dependencies ?? original.dependencies), plist: plistRoot.version };
+    rootSpecs.push({ field: 'dependencies', name: 'plist', from: plistRoot.replaces, to: plistRoot.version });
+  }
   const provenance = { kind: 'caseops-appium-driver-rebundle-v1', name: spec.upstream.name,
     upstreamVersion: spec.upstream.version, localVersion: spec.localVersion, upstreamIntegrity: spec.upstream.integrity,
     advisories: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh', 'GHSA-3924-r96c-gp9w',
       ...sharp ? ['CVE-2026-115506', 'CVE-2026-134703'] : [],
       ...semverRoot ? ['GHSA-rfgr-cjwv-66j6'] : [],
-      ...ws ? ['GHSA-37g9-w4hg-h9qr'] : []], driverLicence, replacements: replaced, dependentSpecs: dependents, rootSpecs,
+      ...ws ? ['GHSA-37g9-w4hg-h9qr'] : [],
+      ...plistRoot ? ['GHSA-rwwr-mcmf-whxp'] : []], driverLicence, replacements: replaced, dependentSpecs: dependents, rootSpecs,
     unchanged: 'All other upstream members are byte-identical; the root package.json changes only version, files and the recorded exact Sharp/semver/ws root dependencies.' };
   rows = rows.filter(r => r.path !== 'package/package.json');
   rows.push({ path: 'package/package.json', mode: 0o644, bytes: Buffer.from(JSON.stringify(manifest, null, 2) + '\n') },

@@ -3,9 +3,9 @@
   "npmCliVersion": "11.12.1",
   "artifact": {
     "file": "npm-11.12.1-caseops-security.tgz",
-    "sha256": "cbca0be23e75fb69dccb8f470681eb2fafe445163f501572d6fecade37f96785",
-    "sizeBytes": 4402155,
-    "integrity": "sha512-N9Xexn5Eo5+FOaU+4pgmT4gUfhCfgonOXOoNbo5Ull87kk43VsRaaggGc+ocZi0VN7AnptjcHnzr2jwoXsvwIw=="
+    "sha256": "70ad7c067c34774bf9dde6cabb15782a981f3ada8a5f905ef9a7b018943ea6f2",
+    "sizeBytes": 4405700,
+    "integrity": "sha512-zBe/oWDN2tXIOpkivVuv5F8/Gn5e6p+lc00Tzt+oBBb+G7AM84MTx8MW5Fw4n8Xqv3BfAztktsa2rIRENhDFdQ=="
   },
   "upstreamInputs": [
     {
@@ -224,6 +224,18 @@
       },
       "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
       "url": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz"
+    },
+    {
+      "name": "http-cache-semantics",
+      "version": "4.3.0",
+      "kind": "official",
+      "targetPrefix": "package/node_modules/http-cache-semantics/",
+      "archive": {
+        "sha256": "d75e1e6a11587954da5e2f0e2b5c4b397a16d28cc2f7bdf64e9027fc2fe593ee",
+        "sizeBytes": 14074
+      },
+      "integrity": "sha512-M5t5LlJpS1UHMjvwRQVdFHvPISGeLAxNcrWuJkeGh0KxsqCHZ1O3NXZU/8x7cD0BDcGW8kapxMKTvwlqrNkHkA==",
+      "url": "https://registry.npmjs.org/http-cache-semantics/-/http-cache-semantics-4.3.0.tgz"
     }
   ],
   "manifestEdits": [
@@ -1550,6 +1562,36 @@
     ],
     "advisoriesResolved": [
       "GHSA-rfgr-cjwv-66j6"
+    ],
+    "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
+  },
+  "dependencySecurityLayer20261221": {
+    "previousArtifact": {
+      "file": "npm-11.12.1-caseops-security.tgz",
+      "sha256": "cbca0be23e75fb69dccb8f470681eb2fafe445163f501572d6fecade37f96785",
+      "sizeBytes": 4402155,
+      "integrity": "sha512-N9Xexn5Eo5+FOaU+4pgmT4gUfhCfgonOXOoNbo5Ull87kk43VsRaaggGc+ocZi0VN7AnptjcHnzr2jwoXsvwIw=="
+    },
+    "previousLayerReproducer": "build_npm_semver",
+    "npmOwnCodeChanged": false,
+    "dependentCodeChanged": false,
+    "changedMembers": [
+      "package/node_modules/http-cache-semantics/README.md",
+      "package/node_modules/http-cache-semantics/index.js",
+      "package/node_modules/http-cache-semantics/package.json"
+    ],
+    "removedMembers": [],
+    "manifestEdits": [],
+    "memberCount": 2234,
+    "replaced": [
+      {
+        "name": "http-cache-semantics",
+        "from": "4.2.0",
+        "to": "4.3.0"
+      }
+    ],
+    "advisoriesResolved": [
+      "GHSA-f27v-pv5m-c5g6"
     ],
     "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
   }
