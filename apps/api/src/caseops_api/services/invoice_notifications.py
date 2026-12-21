@@ -28,7 +28,6 @@ from sqlalchemy.orm import Session, selectinload
 from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
-    AuditEvent,
     Client,
     Communication,
     CommunicationChannel,
@@ -39,7 +38,7 @@ from caseops_api.db.models import (
     MatterClientAssignment,
     MatterInvoice,
 )
-from caseops_api.services.audit import record_from_context
+from caseops_api.services.audit import record_audit, record_from_context
 from caseops_api.services.display_dates import format_display_date
 from caseops_api.services.email_suppression import is_suppressed
 from caseops_api.services.field_validation import validate_email_address
@@ -378,18 +377,16 @@ def _record_invoice_email_audit(
             metadata=metadata,
         )
         return
-    session.add(
-        AuditEvent(
-            company_id=company_id,
-            actor_type="system",
-            actor_membership_id=actor_membership_id,
-            action="matter_invoice.client_email_queued",
-            target_type="communication",
-            target_id=target_id,
-            matter_id=matter_id,
-            result="success",
-            metadata_json=metadata,
-        )
+    record_audit(
+        session,
+        company_id=company_id,
+        actor_type="system",
+        actor_membership_id=actor_membership_id,
+        action="matter_invoice.client_email_queued",
+        target_type="communication",
+        target_id=target_id,
+        matter_id=matter_id,
+        metadata=metadata,
     )
 
 
