@@ -46,12 +46,12 @@
   },
   "overrides": {
     "node-forge": "1.4.4",
+    "plist": "5.2.2",
     "terser": "5.51.4",
     "zod": "$zod",
     "deepmerge": "$deepmerge",
     "glob": "$glob",
     "minimatch": "11.0.10",
-    "picomatch": "$picomatch",
-    "plist": "5.0.1"
+    "picomatch": "$picomatch"
   }
 }

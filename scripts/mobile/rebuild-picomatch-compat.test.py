@@ -80,9 +80,14 @@ class Backport(unittest.TestCase):
             "glob_fixed_provenance_raw", (NPM / "upstream/glob-14.0.6-caseops.3.provenance.json").read_bytes())
         return builder.build_npm_minimatch(self.dec02_npm(**changes), minimatch_raw, glob_raw, glob_provenance_raw)
 
-    def current_npm(self, **changes):
+    def dec17_npm(self, **changes):
         semver_raw = changes.pop("semver_fixed_raw", (NPM / "upstream/semver-7.8.6.tgz").read_bytes())
         return builder.build_npm_semver(self.dec06_npm(**changes), semver_raw)
+
+    def current_npm(self, **changes):
+        hcs_raw = changes.pop(
+            "http_cache_semantics_fixed_raw", (NPM / "upstream/http-cache-semantics-4.3.0.tgz").read_bytes())
+        return builder.build_npm_http_cache_semantics(self.dec17_npm(**changes), hcs_raw)
 
     def test_every_committed_npm_byte_reproduces_twice(self):
         first, second = self.current_npm(), self.current_npm()
@@ -372,7 +377,7 @@ class Backport(unittest.TestCase):
 
     def test_semver_layer_changes_only_semver_and_leaves_manifests_unchanged(self):
         artifact = "npm-11.12.1-caseops-security.tgz"
-        previous, current = self.dec06_npm(), self.current_npm()
+        previous, current = self.dec06_npm(), self.dec17_npm()
         self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC06_SHA256)
         before, after = self.members(previous[artifact]), self.members(current[artifact])
         prefix = "package/node_modules/semver/"
@@ -399,9 +404,56 @@ class Backport(unittest.TestCase):
     def test_semver_layer_requires_the_exact_semver_archive(self):
         semver_raw = (NPM / "upstream/semver-7.8.6.tgz").read_bytes()
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
-            self.current_npm(semver_fixed_raw=semver_raw + b"x")
+            self.dec17_npm(semver_fixed_raw=semver_raw + b"x")
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
             builder.build_npm_semver({"npm-11.12.1-caseops-security.tgz": b"not the December 6 artifact"}, semver_raw)
+
+    def test_committed_installer_carries_no_http_cache_semantics_affected_by_ghsa_f27v_pv5m_c5g6(self):
+        members = self.members((NPM / "npm-11.12.1-caseops-security.tgz").read_bytes())
+        versions = []
+        for name, (body, _) in members.items():
+            if name.endswith("/package.json") or name == "package/package.json":
+                pkg = json.loads(body)
+                if pkg.get("name") == "http-cache-semantics":
+                    versions.append(pkg["version"])
+        self.assertEqual(versions, ["4.3.0"])
+        for version in versions:
+            parts = tuple(int(part) for part in version.split("."))
+            # GHSA-f27v-pv5m-c5g6: <4.3.0.
+            self.assertFalse(parts < (4, 3, 0), version)
+
+    def test_http_cache_semantics_layer_changes_only_http_cache_semantics_and_leaves_manifests_unchanged(self):
+        artifact = "npm-11.12.1-caseops-security.tgz"
+        previous, current = self.dec17_npm(), self.current_npm()
+        self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC17_SHA256)
+        before, after = self.members(previous[artifact]), self.members(current[artifact])
+        prefix = "package/node_modules/http-cache-semantics/"
+        for name, value in before.items():
+            if not name.startswith(prefix):
+                self.assertEqual(after[name], value, name)
+        self.assertEqual({name for name in after if not name.startswith(prefix)},
+                         {name for name in before if not name.startswith(prefix)})
+        wanted = {prefix + member[8:]: value
+                  for member, value in self.members((NPM / "upstream/http-cache-semantics-4.3.0.tgz").read_bytes()).items()}
+        self.assertEqual({member: value for member, value in after.items() if member.startswith(prefix)}, wanted)
+        proof = json.loads(current["PROVENANCE.json"])
+        layer = proof["dependencySecurityLayer20261221"]
+        self.assertFalse(layer["npmOwnCodeChanged"])
+        self.assertFalse(layer["dependentCodeChanged"])
+        self.assertEqual(layer["previousArtifact"]["sha256"], builder.NPM_DEC17_SHA256)
+        self.assertEqual(layer["advisoriesResolved"], ["GHSA-f27v-pv5m-c5g6"])
+        self.assertEqual(layer["manifestEdits"], [])
+        self.assertEqual(set(layer["changedMembers"]), {name for name in after if after[name] != before.get(name)})
+        self.assertEqual(set(layer["removedMembers"]), set(before) - set(after))
+        inputs = {row["name"]: row for row in proof["upstreamInputs"]}
+        self.assertEqual(inputs["http-cache-semantics"]["version"], "4.3.0")
+
+    def test_http_cache_semantics_layer_requires_the_exact_archive(self):
+        hcs_raw = (NPM / "upstream/http-cache-semantics-4.3.0.tgz").read_bytes()
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            self.current_npm(http_cache_semantics_fixed_raw=hcs_raw + b"x")
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            builder.build_npm_http_cache_semantics({"npm-11.12.1-caseops-security.tgz": b"not the December 17 artifact"}, hcs_raw)
 
     def test_removed_packages_must_have_no_resolving_dependent(self):
         files = {"package/node_modules/minipass-flush/node_modules/yallist/package.json": b"{}",

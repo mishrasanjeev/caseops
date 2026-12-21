@@ -50,6 +50,7 @@
       ".": "1.2.19",
       "@rolldown/pluginutils": "1.0.1"
     },
+    "parse5": "8.1.1",
     "picomatch": "$picomatch"
   }
 }

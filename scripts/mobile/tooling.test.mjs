@@ -6604,8 +6604,8 @@ test('iOS npm version uses the actual held public constructor and deregisters it
     try { m = await import('data:text/javascript;base64,' + held.bytes.toString('base64')); } finally { held.bytes.fill(0); }
     f.admitted.npmRuntime = await m.prepareIosNpmRuntime(f.policy);
     // Both full payload reads include the archive, registry entry and two POSIX shims.
-    // 2 * (17192790 + 8542 + 113 + 113); archive-only bytes are not the complete inventory.
-    assert.deepEqual(f.admitted.npmRuntime.inventory, { entries: 2674, observations: 8022, bytesRead: 34403116 });
+    // 2 * (17205948 + 8542 + 113 + 113); archive-only bytes are not the complete inventory.
+    assert.deepEqual(f.admitted.npmRuntime.inventory, { entries: 2675, observations: 8025, bytesRead: 34429432 });
     assert.equal(registered, 1); assert.equal(deregistered, 1);
     const command = m.iosHostCommandProjection(f.admitted, f.ref, 'npm', ['--version'], { CASEOPS_IOS_HOST_OUTER_DEADLINE: String(f.policy.deadlineEpochMs) }), hostile = path.join(f.root, 'hostile');
     fs.mkdirSync(hostile, { mode: 0o700 }); const sentinel = path.join(hostile, 'USED_GLOBAL');
@@ -6656,15 +6656,24 @@ test('iOS local archive admission accepts the current full lock and refuses stal
   const currentStaleForge = JSON.parse(bytes); revertForge(currentStaleForge);
   const currentStaleForgeBytes = Buffer.from(JSON.stringify(currentStaleForge, null, 2) + '\n');
   assert.equal(currentStaleForgeBytes.length, bytes.length);
-  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), '23692ba16633c70fc2e2d855c97414a9a984f1cbbdb21ade4f6e032d2d9015d0');
+  assert.equal(createHash('sha256').update(currentStaleForgeBytes).digest('hex'), 'ef422e0123eb7b60f353c2a9203265a3945f1d011607dca36eff597753348956');
   // The exact pre-GHSA-rwwr-mcmf-whxp lock (plist 3.1.1) must be refused,
   // and every earlier witness below is derived from it so all historical hashes stay pinned.
   const prePlist = JSON.parse(bytes);
-  prePlist.packages['node_modules/plist'] = { version: '3.1.1',
+  prePlist.packages['node_modules/plist'] = {
+    version: '3.1.1',
     resolved: 'https://registry.npmjs.org/plist/-/plist-3.1.1.tgz',
     integrity: 'sha512-ZIfcLJC+7E7FBFnDxm9MPmt7D+DidyQ26lewieO75AdhA2ayMtsJSES0iWzqJQbcVRSrTufQoy0DR94xHue0oA==',
-    license: 'MIT', dependencies: { '@xmldom/xmldom': '^0.9.10', 'base64-js': '^1.5.1', xmlbuilder: '^15.1.1' },
-    engines: { node: '>=10.4.0' } };
+    license: 'MIT',
+    dependencies: {
+      '@xmldom/xmldom': '^0.9.10',
+      'base64-js': '^1.5.1',
+      xmlbuilder: '^15.1.1',
+    },
+    engines: {
+      node: '>=10.4.0',
+    },
+  };
   const prePlistBytes = Buffer.from(JSON.stringify(prePlist, null, 2) + '\n');
   assert.equal(prePlistBytes.length, 266711);
   assert.equal(createHash('sha256').update(prePlistBytes).digest('hex'), 'da8ba7c65613d50e2110a8e0558b94d81074709d13506c05eafe00fc8697eb2e');
