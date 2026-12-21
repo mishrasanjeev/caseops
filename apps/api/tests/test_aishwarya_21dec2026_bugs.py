@@ -488,7 +488,7 @@ def test_bug002_automatic_client_billing_emails_dedup_and_oc_exclusion(
             return_value=fake_settings,
         ),
         patch(
-            "caseops_api.services.sendgrid_transport._send_via_sendgrid",
+            "caseops_api.services.sendgrid_transport._send_via_sendgrid_with_attachments",
             side_effect=_fake_sendgrid,
         ),
     ):

@@ -120,6 +120,7 @@ test("Ram 2026-09-20 dashboard counts, hearing filters, follow-up queues and cou
 
   await page.goto(`/app/matters/${linkedMatterId}`);
   const courtLink = page.getByRole("link", { name: "Delhi High Court", exact: true }).first();
-  await expect(courtLink).toHaveAttribute("target", "_blank");
+  // BUG-007 (21 Dec 2026): internal Case Tracking handoff navigates in the same tab.
+  await expect(courtLink).not.toHaveAttribute("target", "_blank");
   await expect(courtLink).toHaveAttribute("href", /\/app\/case-tracking\?/);
 });

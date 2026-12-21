@@ -291,7 +291,9 @@ test.describe.serial("All modules and critical court operations", () => {
     await expect(row).toContainText(matterCode);
     await expect(row).toContainText(matterTitle);
     await expect(row).toContainText("Justice Local Docker");
-    await expect(row).toContainText("Court 12/42");
+    // BUG-004 (21 Dec 2026): Court number and Item number are separate columns.
+    await expect(row.getByRole("cell", { name: "Court 12", exact: true })).toBeVisible();
+    await expect(row.getByRole("cell", { name: "42", exact: true })).toBeVisible();
     await expect(row).toContainText(
       await formatLegalDateInBrowser(page, causeListDate),
     );

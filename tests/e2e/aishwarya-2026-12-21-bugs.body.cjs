@@ -893,7 +893,11 @@ async function conflictAlignmentCourtLinkCourtCardsAlertsRelatedSearchAndMobile(
     await page.getByTestId("related-matters-search-submit").click();
     const relResults = page.getByTestId("related-matters-results");
     await expect(relResults).toBeVisible({ timeout: 20_000 });
-    await expect(relResults.getByText(`${uniqueParty} v. Grid Authority`)).toBeVisible();
+    await expect(
+      relResults
+        .getByRole("link", { name: new RegExp(matter.matter_code) })
+        .getByText(`${uniqueParty} v. Grid Authority`),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
 
     // -------------------------------------------------------------------------

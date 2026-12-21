@@ -218,7 +218,7 @@ def _dispatch_pending_invoice_emails(session: Session) -> None:
         event_type = str(item["event_type"])
         attachments = item.get("attachments")
         try:
-            ok, msg_id, err = sendgrid_transport._send_via_sendgrid(
+            ok, msg_id, err = sendgrid_transport._send_via_sendgrid_with_attachments(
                 to_email=to_email,
                 recipient_name=recipient_name,
                 subject=subject,

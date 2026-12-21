@@ -124,6 +124,40 @@ MATTER_IMPORT_TEMPLATE_HEADERS = [
     "Tags",
 ]
 
+_MATTER_IMPORT_TEMPLATE_SAMPLE_ROW = [
+    "Acme recovery proceedings",
+    "COM-2026-001",
+    "Litigation",
+    "Commercial",
+    "active",
+    "Recovery of unpaid invoices under the supply agreement.",
+    "Acme Industries",
+    "CLI-001",
+    "+91 98765 43210",
+    "legal@acme.example",
+    "Northstar Supplies",
+    "Rao Chambers",
+    "High Court",
+    "Delhi High Court",
+    "COURT-FORUM-123/2026",
+    "",
+    "",
+    "CS(COMM) 123/2026",
+    "FILING-123/2026",
+    "2026-07-17",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "12,50,000.50",
+    "INR",
+    "Principal with interest to the date of filing.",
+    "Commercial, Arbitration",
+]
+assert len(_MATTER_IMPORT_TEMPLATE_SAMPLE_ROW) == len(MATTER_IMPORT_TEMPLATE_HEADERS)
+
 _DEFAULT_PRACTICE_AREAS = (
     "Arbitration",
     "Banking and Finance",
@@ -2692,37 +2726,7 @@ def _matter_template_csv_bytes() -> bytes:
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(MATTER_IMPORT_TEMPLATE_HEADERS)
-    writer.writerow(
-        [
-            "Acme recovery proceedings",
-            "COM-2026-001",
-            "Litigation",
-            "Commercial",
-            "active",
-            "Recovery of unpaid invoices under the supply agreement.",
-            "Acme Industries",
-            "CLI-001",
-            "+91 98765 43210",
-            "legal@acme.example",
-            "Northstar Supplies",
-            "Rao Chambers",
-            "High Court",
-            "Delhi High Court",
-            "COURT-FORUM-123/2026",
-            "CS(COMM) 123/2026",
-            "FILING-123/2026",
-            "2026-07-17",
-            "",
-            "",
-            "",
-            "",
-            "",
-            "12,50,000.50",
-            "INR",
-            "Principal with interest to the date of filing.",
-            "Commercial, Arbitration",
-        ]
-    )
+    writer.writerow(_MATTER_IMPORT_TEMPLATE_SAMPLE_ROW)
     return buffer.getvalue().encode("utf-8")
 
 
@@ -2744,35 +2748,7 @@ def _matter_template_xlsx_bytes(
                 seen_forum_choice_keys.add(key)
     import_rows = [
         MATTER_IMPORT_TEMPLATE_HEADERS,
-        [
-            "Acme recovery proceedings",
-            "COM-2026-001",
-            "Litigation",
-            "Commercial",
-            "active",
-            "Recovery of unpaid invoices under the supply agreement.",
-            "Acme Industries",
-            "CLI-001",
-            "+91 98765 43210",
-            "legal@acme.example",
-            "Northstar Supplies",
-            "Rao Chambers",
-            "High Court",
-            "Delhi High Court",
-            "COURT-FORUM-123/2026",
-            "CS(COMM) 123/2026",
-            "FILING-123/2026",
-            "2026-07-17",
-            "",
-            "",
-            "",
-            "",
-            "",
-            "12,50,000.50",
-            "INR",
-            "Principal with interest to the date of filing.",
-            "Commercial, Arbitration",
-        ],
+        list(_MATTER_IMPORT_TEMPLATE_SAMPLE_ROW),
     ]
     reference_rows = [["Matter Status", "Forum", "Practice Area"]]
     statuses = ["active", "intake", "on_hold"]

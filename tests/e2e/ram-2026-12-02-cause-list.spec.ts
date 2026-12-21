@@ -226,7 +226,13 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   expect(illegible, "every text run reaches WCAG AA contrast").toEqual([]);
   expect(proof.runs.filter(run => !run.inside).map(run => run.text), "no text outside the page").toEqual([]);
   const text = compact(proof.text);
-  for (const expected of [matter.code, "05/12", expectedLawyer, "Edited for this list: 1 row (matter records unchanged)."]) {
+  for (const expected of [
+    matter.code,
+    "Court No",
+    "Item No",
+    `05 12 ${expectedLawyer}`,
+    "Edited for this list: 1 row (matter records unchanged).",
+  ]) {
     expect(text, expected).toContain(compact(expected));
   }
   await markPositive(info, "bug004-pdf-prints-edit", { pages: proof.pages });
