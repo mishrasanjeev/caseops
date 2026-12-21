@@ -2569,16 +2569,12 @@ def resolve_matter_case(
         )
     # Search input is server-owned. A case number is searched using its public
     # number/year; the provider must certify completeness before we pick one.
-    resolved_court_code = (
-        None
-        if identity.cnr
-        else _resolve_court_code_for_name(session, identity.court_name)
-    )
+    # Never fabricate an unverified court code from court_name for exact live
+    # eCourts resolution; an unsearchable Matter must stop before the provider.
     query = CaseTrackingSearchRequest(
         matter_id=matter_id,
         cnr_number=identity.cnr,
         case_number=None if identity.cnr else search_number(identity),
-        court_code=resolved_court_code,
         court_name=identity.court_name,
     )
     frozen = (matter.lifecycle_version, matter.access_policy_version, identity)

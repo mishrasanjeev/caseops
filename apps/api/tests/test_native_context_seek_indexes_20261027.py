@@ -10,14 +10,13 @@ from uuid import uuid4
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import inspect, text
+from sqlalchemy import MetaData, Table, inspect, text
 from sqlalchemy.orm import Session
 
 from alembic import command
 from caseops_api.db.models import (
     HearingReminder,
     InAppNotification,
-    MatterHearing,
     MatterOutsideCounselAssignment,
     NotificationDeliveryIntent,
     OutsideCounsel,
@@ -133,21 +132,31 @@ def populate(engine):
                 metadata_json={"no_paid_providers": True},
             )
         )
-        hearing = MatterHearing(
-            company_id=company,
-            matter_id=matter,
-            hearing_on=date(2026, 10, 27),
-            forum_name="Retained forum",
-            purpose="Retained hearing",
-            status="scheduled",
+        hearing_id = str(uuid4())
+        hearings_table = Table("matter_hearings", MetaData(), autoload_with=engine)
+        session.execute(
+            hearings_table.insert().values(
+                id=hearing_id,
+                company_id=company,
+                matter_id=matter,
+                hearing_on=date(2026, 10, 27),
+                time_status="time_not_published",
+                timezone="Asia/Kolkata",
+                reminder_policy_json={"channels": ["in_app", "email"], "critical": False},
+                source="manual",
+                forum_name="Retained forum",
+                purpose="Retained hearing",
+                status="scheduled",
+                cancelled_by_matter_disposal=False,
+                created_at=datetime(2026, 10, 27, tzinfo=UTC),
+            )
         )
-        session.add(hearing)
         session.flush()
         session.add(
             HearingReminder(
                 company_id=company,
                 matter_id=matter,
-                hearing_id=hearing.id,
+                hearing_id=hearing_id,
                 recipient_membership_id=member,
                 channel="in_app",
                 scheduled_for=datetime(2026, 10, 27, tzinfo=UTC),

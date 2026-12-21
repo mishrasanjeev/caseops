@@ -129,7 +129,7 @@ def build_invoice_client_email(
         else invoice.amount_received_minor
     )
     paid_label = format_money_minor(paid_minor, currency)
-    paid_on_label = format_display_date(payment_date or date.today())
+    paid_on_label = format_display_date(payment_date or invoice.issued_on)
 
     if event_type == "invoice_partial_payment":
         subject = f"Partial Payment Received – Invoice {invoice.invoice_number} ({case_name})"

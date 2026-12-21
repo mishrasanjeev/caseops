@@ -264,7 +264,15 @@ def _assert_whole_queue(engine, scope, peer, rows, output):
             membership=member,
             user=session.get(User, member.user_id),
         )
-        matters = {row["matter_id"]: session.get(Matter, row["matter_id"]) for row in rows.values()}
+        matter_ids = {row["matter_id"] for row in rows.values()}
+        matters = {
+            row.id: row
+            for row in session.execute(
+                select(Matter.id, Matter.title, Matter.matter_code, Matter.lifecycle_version).where(
+                    Matter.id.in_(matter_ids)
+                )
+            ).all()
+        }
         assert all(matter.lifecycle_version == 0 for matter in matters.values())
         for ownership, owner in (("mine", scope["member"]), ("team", peer), ("unassigned", None)):
             for dates in ("all", "dated", "undated"):

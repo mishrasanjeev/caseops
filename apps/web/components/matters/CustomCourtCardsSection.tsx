@@ -24,6 +24,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/Dialog";
+import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -293,17 +294,17 @@ export function CustomCourtCardsSection() {
                     </div>
                   </div>
                   {canManage ? (
-                    <Button
+                    <IconButton
                       type="button"
                       size="sm"
                       variant="ghost"
-                      aria-label={`Remove ${card.title}`}
+                      label={`Remove ${card.title}`}
                       disabled={deleteMutation.isPending && deleteMutation.variables === card.id}
                       onClick={() => setPendingDelete(card)}
                       data-testid={`court-card-delete-${card.id}`}
                     >
                       <Trash2 className="h-3.5 w-3.5 text-[var(--color-mute)]" aria-hidden />
-                    </Button>
+                    </IconButton>
                   ) : null}
                 </div>
 

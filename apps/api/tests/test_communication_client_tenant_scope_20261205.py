@@ -390,10 +390,15 @@ def test_only_a_resolved_client_id_reaches_a_communication_row() -> None:
                     passed.setdefault(module, []).append(ast.unparse(keyword.value))
     assert passed == {
         "services/communications.py": ["client_id", "client_id"],
+        "services/invoice_notifications.py": ["client_id"],
         "services/next_hearing.py": ["client.id"],
     }
     next_hearing_source = (SOURCE / "services" / "next_hearing.py").read_text(encoding="utf-8")
     assert "Client.company_id == matter.company_id" in next_hearing_source
+    invoice_notify_source = (SOURCE / "services" / "invoice_notifications.py").read_text(
+        encoding="utf-8"
+    )
+    assert "Client.company_id == matter.company_id" in invoice_notify_source
 
     writers = ast.parse((SOURCE / "services" / "communications.py").read_text(encoding="utf-8"))
     assigned = []

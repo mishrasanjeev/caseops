@@ -553,6 +553,23 @@ def _migrated_template_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     clear_engine_cache()
     try:
         command.upgrade(_alembic_config(url), PREVIOUS)
+        # Migration 20261221_0001 added nullable matter/hearing columns after
+        # PREVIOUS; project only those nullable columns so today's app can run
+        # against the pre-firm-key communications schema without altering
+        # communications or alembic_version.
+        from sqlalchemy import create_engine as _create_engine
+
+        tmp_engine = _create_engine(url)
+        try:
+            with tmp_engine.begin() as conn:
+                conn.execute(text("ALTER TABLE matters ADD COLUMN item_number VARCHAR(80)"))
+                conn.execute(
+                    text("ALTER TABLE matter_hearings ADD COLUMN court_number VARCHAR(80)")
+                )
+                conn.execute(text("ALTER TABLE matter_hearings ADD COLUMN item_number VARCHAR(80)"))
+                conn.execute(text("ALTER TABLE matter_hearings ADD COLUMN cause_list_notes TEXT"))
+        finally:
+            tmp_engine.dispose()
     finally:
         clear_engine_cache()
         for key, value in previous.items():

@@ -13,7 +13,6 @@ from caseops_api.db.index_coverage import database_foreign_key_gaps
 from caseops_api.db.models import (
     Company,
     CompanyMembership,
-    Matter,
     User,
     WorkspaceConductAcceptance,
     WorkspaceConductReport,
@@ -167,14 +166,24 @@ def test_native_document_privacy_migration_preserves_existing_and_old_writer_row
             )
             session.add(company)
             session.flush()
-            matter = Matter(
-                company_id=company.id, title="Synthetic privacy migration",
-                matter_code="NATIVE-FILE-PRIVACY", status="intake",
-                practice_area="Commercial advisory", forum_level="advisory",
+            matters_table = Table("matters", MetaData(), autoload_with=engine)
+            matter_id = str(uuid4())
+            now_ts = datetime(2026, 11, 8, tzinfo=UTC)
+            session.execute(
+                matters_table.insert().values(
+                    id=matter_id,
+                    company_id=company.id,
+                    title="Synthetic privacy migration",
+                    matter_code="NATIVE-FILE-PRIVACY",
+                    status="intake",
+                    practice_area="Commercial advisory",
+                    forum_level="advisory",
+                    is_active=True,
+                    restricted_access=False,
+                    created_at=now_ts,
+                    updated_at=now_ts,
+                )
             )
-            session.add(matter)
-            session.flush()
-            matter_id = matter.id
             session.commit()
         base = {
             "matter_id": matter_id,

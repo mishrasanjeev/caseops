@@ -24827,7 +24827,7 @@ export interface components {
         };
         /**
          * CauseListRowNoteUpdateRequest
-         * @description Persist hearing notes (and optional court/item numbers) on the backing hearing/entry (REQ-002).
+         * @description Persist hearing notes and optional court/item numbers on the backing row (REQ-002).
          */
         CauseListRowNoteUpdateRequest: {
             /**

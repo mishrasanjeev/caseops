@@ -540,9 +540,13 @@ def _apply_payment_result(
         detail=f"{invoice.invoice_number} is now {invoice.status}.",
     )
 
+    if not isinstance(session, Session):
+        return
+
     from caseops_api.services.invoice_notifications import (
         queue_invoice_client_notifications,
     )
+    from caseops_api.services.tenant_time import company_id_today
 
     new_status = str(invoice.status)
     new_received = int(invoice.amount_received_minor or 0)
@@ -557,7 +561,7 @@ def _apply_payment_result(
                 event_type="invoice_issued",
                 actor_membership_id=actor_membership_id,
             )
-        elif new_status == "paid" and prev_status != "paid":
+        elif new_status == "paid" and prev_status != "paid" and delta_received > 0:
             queue_invoice_client_notifications(
                 session,
                 matter=matter,
@@ -567,7 +571,7 @@ def _apply_payment_result(
                 payment_amount_minor=(
                     delta_received or attempt.amount_received_minor or invoice.total_amount_minor
                 ),
-                payment_date=datetime.now(UTC).date(),
+                payment_date=company_id_today(session, invoice.company_id),
                 payment_mode="Online (Pine Labs)",
                 payment_reference=attempt.provider_reference or attempt.provider_order_id,
                 event_ref=f"attempt:{attempt.id}:paid",
@@ -580,7 +584,7 @@ def _apply_payment_result(
                 event_type="invoice_partial_payment",
                 actor_membership_id=actor_membership_id,
                 payment_amount_minor=delta_received,
-                payment_date=datetime.now(UTC).date(),
+                payment_date=company_id_today(session, invoice.company_id),
                 payment_mode="Online (Pine Labs)",
                 payment_reference=attempt.provider_reference or attempt.provider_order_id,
                 event_ref=f"attempt:{attempt.id}:{new_received}",

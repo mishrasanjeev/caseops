@@ -49,6 +49,7 @@ import sys
 import warnings
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -213,19 +214,36 @@ def _seed_firm(session: Session, label: str, *, task_status: str = "done") -> di
     session.execute(text(f"INSERT INTO teams ({cols_sql}) VALUES ({params_sql})"), team_values)
     session.flush()
 
-    matter = Matter(
-        id=str(uuid4()),
-        company_id=company.id,
-        matter_code=f"W3D-{label}-{suffix}",
-        title=f"Wave3D {label} Matter",
-        practice_area="commercial",
-        forum_level="high_court",
-        status="active",
-        is_active=True,
-        team_id=team_id,
-        assignee_membership_id=deletable_m.id,
-        next_hearing_updated_by_membership_id=deletable_m.id,
+    matter_id = str(uuid4())
+    matter_cols = {c["name"] for c in inspect(session.get_bind()).get_columns("matters")}
+    matter_values = {
+        k: v
+        for k, v in {
+            "id": matter_id,
+            "company_id": company.id,
+            "matter_code": f"W3D-{label}-{suffix}",
+            "title": f"Wave3D {label} Matter",
+            "practice_area": "commercial",
+            "forum_level": "high_court",
+            "status": "active",
+            "is_active": True,
+            "restricted_access": False,
+            "team_id": team_id,
+            "assignee_membership_id": deletable_m.id,
+            "next_hearing_updated_by_membership_id": deletable_m.id,
+            "created_at": now,
+            "updated_at": now,
+        }.items()
+        if k in matter_cols
+    }
+    session.execute(
+        text(
+            f"INSERT INTO matters ({', '.join(matter_values)}) "
+            f"VALUES ({', '.join(':' + k for k in matter_values)})"
+        ),
+        matter_values,
     )
+    matter = SimpleNamespace(id=matter_id)
     docket = IpDocketRecord(
         id=str(uuid4()),
         company_id=company.id,
@@ -244,7 +262,7 @@ def _seed_firm(session: Session, label: str, *, task_status: str = "done") -> di
         role="client_contact",
         invited_by_membership_id=owner_m.id,
     )
-    session.add_all([matter, docket, portal_user])
+    session.add_all([docket, portal_user])
     session.flush()
 
     attachment_id = str(uuid4())
@@ -747,8 +765,8 @@ def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
         configure_mappers()
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
-    assert len(sorted_tables) == len(Base.metadata.tables) == 402
-    assert sum(len(tbl.columns) for tbl in sorted_tables) == 6459
+    assert len(sorted_tables) == len(Base.metadata.tables) == 403
+    assert sum(len(tbl.columns) for tbl in sorted_tables) == 6473
     assert orm_schema_fingerprint() == compiled.ORM_SCHEMA_FINGERPRINT
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 
@@ -759,7 +777,10 @@ def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
         sys.path.insert(0, scripts_dir)
     import migration_preflight  # noqa: PLC0415
 
-    later_fks = {("matter_invoices", "matter_outside_counsel_assignments")}
+    later_fks = {
+        ("matter_invoices", "matter_outside_counsel_assignments"),
+        ("matter_court_cards", "company_memberships"),
+    }
     all_child_tables: set[str] = set()
     all_parents: set[str] = set()
     all_new_indexes: set[tuple[str, str]] = set()
@@ -954,16 +975,34 @@ def test_wave3d_sqlite_pre_audit_fk_guard_trigger_preservation_and_upgrade(
                 )
             )
             # Batch 3 violation: matters.team_id -> teams
-            session.add(
-                Matter(
-                    id=bad_matter_id,
-                    company_id=firm_a["company_id"],
-                    matter_code=f"BADB3-{uuid4().hex[:6]}",
-                    title="Bad B3",
-                    practice_area="commercial",
-                    forum_level="high_court",
-                    team_id=firm_b["team_id"],
-                )
+            bad_matter_cols = {
+                c["name"] for c in inspect(session.get_bind()).get_columns("matters")
+            }
+            now_bad = datetime.now(UTC)
+            bad_matter_values = {
+                k: v
+                for k, v in {
+                    "id": bad_matter_id,
+                    "company_id": firm_a["company_id"],
+                    "matter_code": f"BADB3-{uuid4().hex[:6]}",
+                    "title": "Bad B3",
+                    "practice_area": "commercial",
+                    "forum_level": "high_court",
+                    "status": "active",
+                    "is_active": True,
+                    "restricted_access": False,
+                    "team_id": firm_b["team_id"],
+                    "created_at": now_bad,
+                    "updated_at": now_bad,
+                }.items()
+                if k in bad_matter_cols
+            }
+            session.execute(
+                text(
+                    f"INSERT INTO matters ({', '.join(bad_matter_values)}) "
+                    f"VALUES ({', '.join(':' + k for k in bad_matter_values)})"
+                ),
+                bad_matter_values,
             )
             session.commit()
 

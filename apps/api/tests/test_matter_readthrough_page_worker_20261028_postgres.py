@@ -193,6 +193,27 @@ def without_current_head_reference_seeds(engine, rows, named):
         )
         for row in named["forum_catalog_entries"]
     ]
+    # Migration 20261221_0001 appends strictly nullable columns to matters and
+    # matter_hearings; every retained historical row must carry NULL in them.
+    dec21_nullable_columns = {
+        "matters": ("item_number",),
+        "matter_hearings": ("court_number", "item_number", "cause_list_notes"),
+    }
+    for table_name, added_cols in dec21_nullable_columns.items():
+        if table_name not in result:
+            continue
+        col_names = [c["name"] for c in schema.get_columns(table_name)]
+        added_idx = {col_names.index(col) for col in added_cols}
+        for row in result[table_name]:
+            for idx in added_idx:
+                assert row[idx] is None, (
+                    f"Retained {table_name} row must leave 20261221_0001 column "
+                    f"{col_names[idx]} NULL"
+                )
+        result[table_name] = [
+            tuple(val for i, val in enumerate(row) if i not in added_idx)
+            for row in result[table_name]
+        ]
     return result, named
 
 

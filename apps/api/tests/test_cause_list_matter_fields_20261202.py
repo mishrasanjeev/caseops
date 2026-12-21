@@ -281,7 +281,7 @@ def test_edits_apply_to_this_list_only_and_never_change_the_matter(client: TestC
     )
     assert pdf.status_code == 200, pdf.text
     text = _pdf_text(pdf.content)
-    assert "05/17" in text
+    assert "05 17 Arjun Mehta" in text
     assert "Priya Rao" in text
     assert "Edited for this list: 1 row (matter records unchanged)." in text
 
