@@ -194,3 +194,22 @@ for (const [name, production] of [['development', false], ['production', true]])
     await nativeBundle(t, { isBuild: false, production, optionalPeer: true });
   });
 }
+
+test('root parse5 8.1.1 pin prevents GHSA-wp8c-jm64-5g84 low-surrogate pairing crash', async () => {
+  assert.equal(json(path.join(root, 'package.json')).overrides.parse5, '8.1.1');
+  const lock = json(path.join(root, 'package-lock.json'));
+  const copies = Object.entries(lock.packages).filter(([name]) => name === 'node_modules/parse5' || name.endsWith('/node_modules/parse5'));
+  assert.ok(copies.length > 0);
+  for (const [name, entry] of copies) {
+    assert.equal(entry.version, '8.1.1', name);
+    assert.equal(entry.resolved, 'https://registry.npmjs.org/parse5/-/parse5-8.1.1.tgz', name);
+    assert.equal(entry.integrity, 'sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==', name);
+    assert.equal(entry.license, 'MIT', name);
+  }
+  const parse5Root = path.join(root, 'node_modules/parse5');
+  assert.equal(identity(parse5Root).version, '8.1.1');
+  const parse5 = await import(pathToFileURL(path.join(parse5Root, 'dist/index.js')).href);
+  assert.equal(parse5.parse('<p>CaseOps &amp; Law</p>').nodeName, '#document');
+  assert.equal(parse5.parse('<p>' + '\udc00'.repeat(2000) + '</p>').nodeName, '#document');
+});
+

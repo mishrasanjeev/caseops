@@ -8,6 +8,7 @@
     "css-what": "8.1.0",
     "glob": "file:vendor/glob-14.0.6-caseops.3.tgz",
     "minimatch": "11.0.10",
+    "parse5": "8.1.1",
     "plist": "5.2.2",
     "semver": "7.8.6",
     "sharp": "0.35.6",
@@ -26,6 +27,7 @@
       "css-what": "$css-what",
       "glob": "$glob",
       "minimatch": "$minimatch",
+      "parse5": "$parse5",
       "ws": "$ws"
     }
   }
