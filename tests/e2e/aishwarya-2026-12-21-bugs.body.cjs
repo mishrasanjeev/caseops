@@ -454,7 +454,9 @@ async function hybridAssistantBillingEmailAndScratchDraft({ page, request }) {
     await page.waitForURL(new RegExp(`/app/matters/${matter.id}/drafts/[^/]+$`), {
       timeout: 25_000,
     });
-    await expect(page.getByText(/Section 12\(5\)/)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("draft-body-readonly")).toContainText(/Section 12\(5\)/, {
+      timeout: 20_000,
+    });
     await page.getByRole("button", { name: /^Edit$/i }).first().click();
 
     const draftEditorTextarea = page.getByTestId("draft-body-editor");
@@ -467,14 +469,16 @@ async function hybridAssistantBillingEmailAndScratchDraft({ page, request }) {
     await expect(saveRevisionBtn).toBeEnabled({ timeout: 10_000 });
     await saveRevisionBtn.click();
     await expect(page.getByText(/Revision 2/i).first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(new RegExp(`Revision 2 \\(${stamp}\\)`))).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(page.getByTestId("draft-body-readonly")).toContainText(
+      new RegExp(`Revision 2 \\(${stamp}\\)`),
+      { timeout: 15_000 },
+    );
 
     await page.reload();
-    await expect(page.getByText(new RegExp(`Revision 2 \\(${stamp}\\)`))).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect(page.getByTestId("draft-body-readonly")).toContainText(
+      new RegExp(`Revision 2 \\(${stamp}\\)`),
+      { timeout: 20_000 },
+    );
   } finally {
     for (const sid of cleanupSessionIds) {
       await deleteSyntheticAssistantSession(request, cfg, auth.headers, sid);
