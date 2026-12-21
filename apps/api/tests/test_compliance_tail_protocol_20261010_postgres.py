@@ -310,6 +310,15 @@ def _install(database, *, frozen_in_flight=False):
             for column in (*REMOVAL_ATTACHMENT_COLUMNS, *OUTSIDE_COUNSEL_ATTACHMENT_COLUMNS):
                 assert column not in row
                 row[column] = None
+        # Dec 21 matter/hearing columns (20261221_0001) add nullable fields;
+        # no historical row is removed or rewritten by the upgrade.
+        for row in before["matters"]:
+            assert "item_number" not in row
+            row["item_number"] = None
+        for row in before["matter_hearings"]:
+            for column in ("court_number", "item_number", "cause_list_notes"):
+                assert column not in row
+                row[column] = None
     assert _snapshot(database) == before, "Installing a protocol must not rewrite historical rows"
     with database.engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == target

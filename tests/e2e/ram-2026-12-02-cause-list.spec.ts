@@ -167,15 +167,16 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   expect(row!.lawyers_appearing).toBe(lawyer.name);
   const serial = rows.indexOf(row!) + 1;
   const visibleRow = page.getByTestId(`cause-list-row-${serial}`);
-  await expect(visibleRow.getByTestId("cause-list-court-item")).toHaveText("04");
+  await expect(visibleRow.getByTestId("cause-list-court-number")).toHaveText("04");
   await expect(visibleRow.getByTestId("cause-list-lawyer")).toHaveText(lawyer.name);
   await expect(visibleRow).not.toContainText("Not available/Not available");
   await markPositive(info, "bug004-preview-reads-matter", { matter_id: matter.id, day });
 
-  // 2. Edit the row for this list only (BUG-002: merged Court/Item number + employee select for Lawyer appearing).
+  // 2. Edit the row for this list only (BUG-004 2026-12-21: separate Court number & Item number + employee select for Lawyer appearing).
   await visibleRow.getByRole("button", { name: `Edit row ${serial} for this list` }).click();
   const form = page.getByRole("form", { name: `Edit row ${serial} for this list` });
-  await form.getByLabel("Court/Item number").fill("05/12");
+  await form.getByLabel("Court number", { exact: true }).fill("05");
+  await form.getByLabel("Item number", { exact: true }).fill("12");
   const lawyerSelect = form.getByRole("combobox", { name: "Lawyer appearing", exact: true });
   await expect(lawyerSelect.locator(`option[value="${lawyer.name}"]`)).toHaveCount(1);
   const alternateLawyer =
@@ -200,13 +201,19 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   await form.getByRole("button", { name: "Apply to this list" }).click();
   const editedRow = (await json<{ rows: CauseRow[] }>(await edited, "Preview with the edit")).rows
     .find(item => item.file_number === matter.code)!;
-  expect(editedRow.court_item).toBe("05/12");
+  expect(editedRow.court_number).toBe("05");
+  expect(editedRow.item_number).toBe("12");
   expect(editedRow.lawyers_appearing).toBe(expectedLawyer);
   expect(editedRow.overridden_fields).toEqual(
-    alternateLawyer ? ["court_item", "lawyers_appearing"] : ["court_item"],
+    expect.arrayContaining(
+      alternateLawyer
+        ? ["court_number", "item_number", "lawyers_appearing"]
+        : ["court_number", "item_number"],
+    ),
   );
   await expect(page.getByTestId("cause-list-edit-banner")).toContainText("1 row edited for this list only");
-  await expect(page.getByTestId(`cause-list-row-${serial}`).getByTestId("cause-list-court-item")).toContainText("05/12");
+  await expect(page.getByTestId(`cause-list-row-${serial}`).getByTestId("cause-list-court-number")).toContainText("05");
+  await expect(page.getByTestId(`cause-list-row-${serial}`).getByTestId("cause-list-item-number")).toContainText("12");
 
   // 3. The PDF prints the edit, legibly, and says the matters are unchanged.
   const response = page.waitForResponse(r => new URL(r.url()).pathname === "/api/cause-lists/download", { timeout: 60_000 });
@@ -219,7 +226,13 @@ async function journey(page: Page, request: APIRequestContext, baseURL: string |
   expect(illegible, "every text run reaches WCAG AA contrast").toEqual([]);
   expect(proof.runs.filter(run => !run.inside).map(run => run.text), "no text outside the page").toEqual([]);
   const text = compact(proof.text);
-  for (const expected of [matter.code, "05/12", expectedLawyer, "Edited for this list: 1 row (matter records unchanged)."]) {
+  for (const expected of [
+    matter.code,
+    "Court No",
+    "Item No",
+    `05 12 ${expectedLawyer}`,
+    "Edited for this list: 1 row (matter records unchanged).",
+  ]) {
     expect(text, expected).toContain(compact(expected));
   }
   await markPositive(info, "bug004-pdf-prints-edit", { pages: proof.pages });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarPlus, Loader2 } from "lucide-react";
+import { CalendarPlus, Loader2, Video } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -18,8 +18,13 @@ import {
 import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { apiErrorMessage } from "@/lib/api/config";
-import { createMatterHearing, fetchNotificationPreferences } from "@/lib/api/endpoints";
+import {
+  createMatterHearing,
+  fetchCourtVcDirectory,
+  fetchNotificationPreferences,
+} from "@/lib/api/endpoints";
 import { meaningfulTextError } from "@/lib/field-validation";
+import { externalHref } from "@/lib/safe-href";
 
 type PhoneChannel = "sms" | "whatsapp";
 const PHONE_CHANNEL_LABEL: Record<PhoneChannel, string> = {
@@ -61,12 +66,19 @@ export function ScheduleHearingDialog({
   const [forumName, setForumName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [judgeName, setJudgeName] = useState("");
+  const [hearingMode, setHearingMode] = useState<"unknown" | "physical" | "virtual" | "hybrid">("unknown");
+  const [meetingUrl, setMeetingUrl] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   // Phone channels the workspace has enabled and the provider can send on.
   // Each recipient still receives them only after their own verified opt-in.
   const preferences = useQuery({
     queryKey: ["notification-preferences"],
     queryFn: fetchNotificationPreferences,
+    enabled: open,
+  });
+  const vcDirectory = useQuery({
+    queryKey: ["court-vc-directory", forumName.trim()],
+    queryFn: () => fetchCourtVcDirectory(forumName.trim() || undefined),
     enabled: open,
   });
   const availablePhoneChannels = (["sms", "whatsapp"] as const).filter((channel) => {
@@ -79,23 +91,31 @@ export function ScheduleHearingDialog({
   );
 
   const mutation = useMutation({
-    mutationFn: () =>
-      createMatterHearing({
+    mutationFn: () => {
+      const cleanedUrl = meetingUrl.trim() || null;
+      const effectiveMode =
+        cleanedUrl && hearingMode === "unknown" ? "virtual" : hearingMode;
+      return createMatterHearing({
         matterId,
         hearing_on: hearingOn,
         forum_name: forumName.trim(),
         purpose: purpose.trim(),
         judge_name: judgeName.trim() || null,
+        hearing_mode: effectiveMode,
+        meeting_url: effectiveMode === "physical" ? null : cleanedUrl,
         ...(phoneChannels.length
           ? { reminder_channels: ["in_app", "email", ...phoneChannels] }
           : {}),
-      }),
+      });
+    },
     onSuccess: async () => {
       setOpen(false);
       setHearingOn("");
       setForumName("");
       setPurpose("");
       setJudgeName("");
+      setHearingMode("unknown");
+      setMeetingUrl("");
       setFormError(null);
       setSkippedPhoneChannels([]);
       await Promise.all([
@@ -128,7 +148,7 @@ export function ScheduleHearingDialog({
           <CalendarPlus className="h-4 w-4" aria-hidden /> {triggerLabel}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Schedule a hearing</DialogTitle>
           <DialogDescription>
@@ -167,6 +187,17 @@ export function ScheduleHearingDialog({
               });
               if (judgeErr) {
                 setFormError(judgeErr);
+                return;
+              }
+            }
+            if (meetingUrl.trim()) {
+              if (hearingMode === "physical") {
+                setFormError("Physical hearings cannot include a video-conferencing link.");
+                return;
+              }
+              const parsed = externalHref(meetingUrl.trim());
+              if (!parsed || !parsed.startsWith("https://")) {
+                setFormError("Video-conferencing link must be a valid https:// URL.");
                 return;
               }
             }
@@ -222,6 +253,76 @@ export function ScheduleHearingDialog({
               onChange={(e) => setJudgeName(e.target.value)}
             />
           </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="hearing_mode">Hearing mode</Label>
+              <select
+                id="hearing_mode"
+                className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                value={hearingMode}
+                onChange={(e) => {
+                  const next = e.target.value as typeof hearingMode;
+                  setHearingMode(next);
+                  if (next === "physical") setMeetingUrl("");
+                }}
+                data-testid="schedule-hearing-mode"
+              >
+                <option value="unknown">Not specified</option>
+                <option value="physical">Physical (in court)</option>
+                <option value="virtual">Virtual (video conference)</option>
+                <option value="hybrid">Hybrid (physical + VC)</option>
+              </select>
+            </div>
+            <div>
+              <Label htmlFor="meeting_url">Video-conferencing link</Label>
+              <Input
+                id="meeting_url"
+                type="url"
+                disabled={hearingMode === "physical"}
+                placeholder="https://www.webex.com/..."
+                value={meetingUrl}
+                onChange={(e) => {
+                  setMeetingUrl(e.target.value);
+                  if (e.target.value.trim() && hearingMode === "unknown") {
+                    setHearingMode("virtual");
+                  }
+                }}
+                data-testid="schedule-hearing-vc-url"
+              />
+            </div>
+          </div>
+          {hearingMode !== "physical" ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--color-mute)]">
+              <Video className="h-3.5 w-3.5 text-[var(--color-brand-600)]" aria-hidden />
+              <span>Quick VC link:</span>
+              <button
+                type="button"
+                className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)]"
+                onClick={() => {
+                  setMeetingUrl("https://www.webex.com/");
+                  if (hearingMode === "unknown") setHearingMode("virtual");
+                }}
+                data-testid="schedule-hearing-vc-webex"
+              >
+                Cisco Webex
+              </button>
+              {vcDirectory.data?.suggested_url ? (
+                <button
+                  type="button"
+                  className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--color-brand-700)] hover:border-[var(--color-brand-500)]"
+                  onClick={() => {
+                    if (vcDirectory.data?.suggested_url) {
+                      setMeetingUrl(vcDirectory.data.suggested_url);
+                      if (hearingMode === "unknown") setHearingMode("virtual");
+                    }
+                  }}
+                  data-testid="schedule-hearing-vc-suggested"
+                >
+                  Use court VC portal
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {availablePhoneChannels.length ? (
             <fieldset className="flex flex-col gap-1.5 text-sm text-[var(--color-ink-2)]">
               <legend className="mb-1 text-xs font-medium text-[var(--color-mute)]">

@@ -21,6 +21,7 @@ from caseops_api.schemas.conflicts import ConflictCheckRecord
 from caseops_api.schemas.document_processing import DocumentProcessingJobRecord
 from caseops_api.schemas.matter_tags import MatterTagRecord
 from caseops_api.schemas.storage_governance import StorageUploadPolicy
+from caseops_api.services.court_vc_links import validate_vc_meeting_url
 from caseops_api.services.field_validation import (
     validate_calendar_date,
     validate_case_number,
@@ -336,6 +337,7 @@ class MatterCreateRequest(BaseModel):
     court_id: str | None = Field(default=None, max_length=36)
     court_name: str | None = Field(default=None, min_length=2, max_length=255)
     court_forum_number: str | None = Field(default=None, max_length=120)
+    item_number: str | None = Field(default=None, max_length=80)
     forum_catalog_entry_id: str | None = Field(default=None, max_length=120)
     forum_state: str | None = Field(default=None, max_length=120)
     forum_district: str | None = Field(default=None, max_length=120)
@@ -382,6 +384,7 @@ class MatterCreateRequest(BaseModel):
         "cnr_number",
         "filing_number",
         "court_forum_number",
+        "item_number",
         "matter_type",
         "client_code",
         "client_contact_number",
@@ -623,6 +626,7 @@ class MatterUpdateRequest(BaseModel):
     court_id: str | None = Field(default=None, max_length=36)
     court_name: str | None = Field(default=None, min_length=2, max_length=255)
     court_forum_number: str | None = Field(default=None, max_length=120)
+    item_number: str | None = Field(default=None, max_length=80)
     forum_catalog_entry_id: str | None = Field(default=None, max_length=120)
     forum_state: str | None = Field(default=None, max_length=120)
     forum_district: str | None = Field(default=None, max_length=120)
@@ -682,6 +686,7 @@ class MatterUpdateRequest(BaseModel):
         "cnr_number",
         "filing_number",
         "court_forum_number",
+        "item_number",
         "matter_type",
         "client_code",
         "client_contact_number",
@@ -974,6 +979,7 @@ class MatterRecord(BaseModel):
     # identity on the server; null renders the court as plain text.
     court_website_url: str | None = None
     court_forum_number: str | None = None
+    item_number: str | None = None
     forum_catalog_entry_id: str | None = None
     forum_state: str | None = None
     forum_district: str | None = None
@@ -1484,6 +1490,12 @@ class MatterHearingCreateRequest(BaseModel):
     purpose: str = Field(min_length=2, max_length=255)
     status: Literal["scheduled", "completed", "adjourned", "cancelled"] = "scheduled"
     outcome_note: str | None = Field(default=None, max_length=4000)
+    hearing_mode: Literal["physical", "virtual", "hybrid", "unknown"] = "unknown"
+    location_text: str | None = Field(default=None, max_length=500)
+    meeting_url: str | None = Field(default=None, max_length=2048)
+    court_number: str | None = Field(default=None, max_length=120)
+    item_number: str | None = Field(default=None, max_length=80)
+    cause_list_notes: str | None = Field(default=None, max_length=4000)
     time_status: Literal["exact", "session", "time_not_published"] = "time_not_published"
     hearing_time: time | None = None
     session_label: str | None = Field(default=None, max_length=80)
@@ -1501,10 +1513,24 @@ class MatterHearingCreateRequest(BaseModel):
     def _strip_required_fields(cls, value: object) -> object:
         return _strip_str(value)
 
-    @field_validator("judge_name", "outcome_note", mode="before")
+    @field_validator(
+        "judge_name",
+        "outcome_note",
+        "location_text",
+        "meeting_url",
+        "court_number",
+        "item_number",
+        "cause_list_notes",
+        mode="before",
+    )
     @classmethod
     def _coerce_optional_text(cls, value: object) -> object:
         return _blank_str_to_none(value)
+
+    @field_validator("meeting_url")
+    @classmethod
+    def _validate_meeting_url(cls, value: str | None) -> str | None:
+        return validate_vc_meeting_url(value)
 
     @field_validator("hearing_on")
     @classmethod
@@ -1561,6 +1587,10 @@ class MatterHearingCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_time_and_notification_plan(self) -> MatterHearingCreateRequest:
+        if self.hearing_mode == "physical" and self.meeting_url is not None:
+            raise ValueError("Physical hearings cannot include a video-conferencing link.")
+        if self.meeting_url is not None and self.hearing_mode == "unknown":
+            self.hearing_mode = "virtual"
         if self.time_status == "exact" and self.hearing_time is None:
             raise ValueError("hearing_time is required when time_status is exact")
         if self.time_status != "exact" and self.hearing_time is not None:
@@ -1587,6 +1617,12 @@ class MatterHearingUpdateRequest(BaseModel):
     status: Literal["scheduled", "completed", "adjourned", "cancelled"] | None = None
     outcome_note: str | None = Field(default=None, max_length=4000)
     hearing_on: date | None = None
+    hearing_mode: Literal["physical", "virtual", "hybrid", "unknown"] | None = None
+    location_text: str | None = Field(default=None, max_length=500)
+    meeting_url: str | None = Field(default=None, max_length=2048)
+    court_number: str | None = Field(default=None, max_length=120)
+    item_number: str | None = Field(default=None, max_length=80)
+    cause_list_notes: str | None = Field(default=None, max_length=4000)
     # When set, the caller is explicitly asking the server to schedule
     # the default follow-up task generated on completion. Defaults to
     # True so a vanilla `status: completed` always produces a task —
@@ -1599,10 +1635,23 @@ class MatterHearingUpdateRequest(BaseModel):
     timezone: str | None = Field(default=None, min_length=3, max_length=64)
     responsible_membership_id: str | None = Field(default=None, min_length=1, max_length=36)
 
-    @field_validator("outcome_note", mode="before")
+    @field_validator(
+        "outcome_note",
+        "location_text",
+        "meeting_url",
+        "court_number",
+        "item_number",
+        "cause_list_notes",
+        mode="before",
+    )
     @classmethod
     def _coerce_outcome_note(cls, value: object) -> object:
         return _blank_str_to_none(value)
+
+    @field_validator("meeting_url")
+    @classmethod
+    def _validate_meeting_url(cls, value: str | None) -> str | None:
+        return validate_vc_meeting_url(value)
 
     @field_validator("hearing_on")
     @classmethod
@@ -1630,6 +1679,12 @@ class MatterHearingUpdateRequest(BaseModel):
             value, field_label="Session label", required=True, min_length=2, max_length=80
         )
 
+    @model_validator(mode="after")
+    def _validate_mode_meeting_url(self) -> MatterHearingUpdateRequest:
+        if self.hearing_mode == "physical" and self.meeting_url is not None:
+            raise ValueError("Physical hearings cannot include a video-conferencing link.")
+        return self
+
 
 class MatterHearingRecord(BaseModel):
     immutable_lifecycle_history: bool = False
@@ -1644,11 +1699,17 @@ class MatterHearingRecord(BaseModel):
     session_label: str | None
     timezone: str
     reminder_policy: dict | None
+    hearing_mode: str | None = None
+    location_text: str | None = None
+    meeting_url: str | None = None
     forum_name: str
+    court_number: str | None = None
+    item_number: str | None = None
     judge_name: str | None
     purpose: str
     status: Literal["scheduled", "completed", "adjourned", "cancelled"]
     outcome_note: str | None
+    cause_list_notes: str | None = None
     cancelled_by_matter_disposal: bool = False
     created_at: datetime
 
@@ -2205,3 +2266,195 @@ class MatterWorkspaceResponse(BaseModel):
     responsible_lawyer_name: str | None = None
     responsible_lawyer_email: str | None = None
     next_action: MatterWorkspaceNextAction | None = None
+
+
+class MatterCourtCardCreateRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=160)
+    court_name: str | None = Field(default=None, max_length=255)
+    forum_level: MatterForumLevelLiteral | None = None
+    practice_area: str | None = Field(default=None, max_length=120)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        return _strip_str(value)
+
+    @field_validator("court_name", "practice_area", mode="before")
+    @classmethod
+    def _coerce_optional(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Card title", required=True, min_length=2, max_length=160
+        )
+        assert result is not None
+        return result
+
+    @field_validator("court_name")
+    @classmethod
+    def _validate_court_name(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Court name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("practice_area")
+    @classmethod
+    def _validate_practice_area(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Practice area", required=False, min_length=2, max_length=120
+        )
+
+    @model_validator(mode="after")
+    def _require_criterion(self) -> MatterCourtCardCreateRequest:
+        if not (self.court_name or self.forum_level or self.practice_area):
+            raise ValueError(
+                "Choose at least one filter criterion (court name, forum level, or practice area)."
+            )
+        return self
+
+
+class MatterCourtCardUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=2, max_length=160)
+    court_name: str | None = Field(default=None, max_length=255)
+    forum_level: MatterForumLevelLiteral | None = None
+    practice_area: str | None = Field(default=None, max_length=120)
+    position: int | None = Field(default=None, ge=0, le=500)
+
+    @field_validator("title", "court_name", "practice_area", mode="before")
+    @classmethod
+    def _coerce_optional(cls, value: object) -> object:
+        return _blank_str_to_none(value)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Card title", required=False, min_length=2, max_length=160
+        )
+
+    @field_validator("court_name")
+    @classmethod
+    def _validate_court_name(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Court name", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("practice_area")
+    @classmethod
+    def _validate_practice_area(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Practice area", required=False, min_length=2, max_length=120
+        )
+
+
+class MatterCourtCardRecord(BaseModel):
+    id: str
+    title: str
+    court_name: str | None = None
+    forum_level: str | None = None
+    practice_area: str | None = None
+    position: int = 0
+    pending_count: int = 0
+    disposed_count: int = 0
+    intake_count: int = 0
+    total_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class MatterCourtCardListResponse(BaseModel):
+    cards: list[MatterCourtCardRecord]
+    available_courts: list[str]
+
+
+class WorkspaceActiveAlertRecord(BaseModel):
+    id: str
+    alert_type: Literal[
+        "new_order",
+        "hearing_update",
+        "related_matter",
+        "court_update",
+        "hearing_suggestion",
+    ]
+    severity: Literal["high", "medium", "info"]
+    title: str
+    summary: str
+    matter_id: str
+    matter_code: str
+    matter_title: str
+    court_name: str | None = None
+    cnr_number: str | None = None
+    source: Literal["ecourts", "workspace", "court_order"]
+    occurred_at: datetime
+    href: str
+
+
+class WorkspaceActiveAlertsResponse(BaseModel):
+    alerts: list[WorkspaceActiveAlertRecord]
+    tracked_matter_count: int = 0
+    ecourts_sync_enabled: bool = False
+
+
+class RelatedWorkspaceMatterRecord(BaseModel):
+    matter_id: str
+    matter_code: str
+    title: str
+    status: str
+    court_name: str | None = None
+    case_number: str | None = None
+    cnr_number: str | None = None
+    client_name: str | None = None
+    opposing_party: str | None = None
+    next_hearing_on: date | None = None
+    match_reason: str
+
+
+class RelatedTrackedCaseRecord(BaseModel):
+    tracked_case_id: str
+    case_title: str
+    case_number: str | None = None
+    cnr_number: str | None = None
+    court_name: str | None = None
+    current_status: str | None = None
+    next_hearing_on: date | None = None
+    linked_matter_id: str | None = None
+    provider: str
+
+
+class RelatedIndianCourtRecord(BaseModel):
+    authority_id: str | None = None
+    title: str
+    court_name: str
+    forum_level: str | None = None
+    case_number: str | None = None
+    citation: str | None = None
+    decision_date: date | None = None
+    source: str
+    summary: str | None = None
+    href: str | None = None
+
+
+class RelatedMattersSearchResponse(BaseModel):
+    query: str
+    workspace_matters: list[RelatedWorkspaceMatterRecord]
+    tracked_cases: list[RelatedTrackedCaseRecord]
+    indian_court_records: list[RelatedIndianCourtRecord]
+    ecourts_live_status: Literal["available", "provider_not_configured", "unavailable"]
+    ecourts_portal_note: str
+
+
+class CourtVcDirectoryItem(BaseModel):
+    id: str
+    court_name: str
+    platform: str
+    url: str
+    notes: str
+
+
+class CourtVcDirectoryResponse(BaseModel):
+    entries: list[CourtVcDirectoryItem]
+    suggested_url: str | None = None
+

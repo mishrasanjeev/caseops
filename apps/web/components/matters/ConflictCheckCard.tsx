@@ -129,8 +129,8 @@ export function ConflictCheckCard({
 
   return (
     <Card data-testid="matter-conflict-card" tabIndex={-1}>
-      <CardHeader className="flex flex-col gap-3 space-y-0">
-        <div>
+      <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+        <div className="min-w-0 flex-1">
           <CardTitle>Conflict check</CardTitle>
           <CardDescription>
             Pre-engagement scan against this workspace&apos;s clients and matters.
@@ -138,9 +138,9 @@ export function ConflictCheckCard({
             or owner reviews and clears it.
           </CardDescription>
         </div>
-        {/* BUG-012: horizontally center the Run check trigger within its container */}
+        {/* BUG-006 (2026-12-21): right-align the Run check trigger within the Conflict check header */}
         <div
-          className="flex justify-center pt-1"
+          className="flex shrink-0 items-start justify-end"
           data-testid="conflict-run-action-container"
         >
           <RunCheckDialog

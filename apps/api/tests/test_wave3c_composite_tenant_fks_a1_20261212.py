@@ -27,6 +27,7 @@ import importlib.util
 import warnings
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -54,10 +55,8 @@ from caseops_api.db.models import (
     InboundEmailAlias,
     IpDeadlineCoverage,
     IpDocketRecord,
-    Matter,
     MatterConflictCheck,
     MatterDeadline,
-    MatterHearing,
     MatterStrategyEntry,
     PredictiveOutcomeAggregateSnapshot,
     PredictiveOutcomeClassification,
@@ -132,16 +131,7 @@ def _seed_firm_bundle(session: Session, label: str) -> dict[str, str]:
         user_id=user.id,
         role="admin",
     )
-    matter = Matter(
-        id=str(uuid4()),
-        company_id=company.id,
-        matter_code=f"W3C-{label}-{suffix}",
-        title=f"Wave3C {label} Matter",
-        practice_area="commercial",
-        forum_level="high_court",
-        status="active",
-        is_active=True,
-    )
+    matter_id = str(uuid4())
     docket = IpDocketRecord(
         id=str(uuid4()),
         company_id=company.id,
@@ -163,18 +153,65 @@ def _seed_firm_bundle(session: Session, label: str) -> dict[str, str]:
     session.flush()
     session.add(membership)
     session.flush()
-    session.add_all([matter, docket, tracked_case])
+    now_ts = datetime.now(UTC)
+    bind = session.get_bind()
+    matter_cols = {c["name"] for c in inspect(bind).get_columns("matters")}
+    matter_values = {
+        k: v
+        for k, v in {
+            "id": matter_id,
+            "company_id": company.id,
+            "matter_code": f"W3C-{label}-{suffix}",
+            "title": f"Wave3C {label} Matter",
+            "practice_area": "commercial",
+            "forum_level": "high_court",
+            "status": "active",
+            "is_active": True,
+            "restricted_access": False,
+            "created_at": now_ts,
+            "updated_at": now_ts,
+        }.items()
+        if k in matter_cols
+    }
+    session.execute(
+        text(
+            f"INSERT INTO matters ({', '.join(matter_values)}) "
+            f"VALUES ({', '.join(':' + k for k in matter_values)})"
+        ),
+        matter_values,
+    )
+    session.add_all([docket, tracked_case])
     session.flush()
 
-    hearing = MatterHearing(
-        id=str(uuid4()),
-        company_id=company.id,
-        matter_id=matter.id,
-        hearing_on=date(2026, 12, 20),
-        forum_name="High Court",
-        purpose="Arguments",
-        status="scheduled",
+    hearing_id = str(uuid4())
+    hearing_cols = {c["name"] for c in inspect(bind).get_columns("matter_hearings")}
+    hearing_values = {
+        k: v
+        for k, v in {
+            "id": hearing_id,
+            "company_id": company.id,
+            "matter_id": matter_id,
+            "hearing_on": date(2026, 12, 20),
+            "time_status": "time_not_published",
+            "timezone": "Asia/Kolkata",
+            "source": "manual",
+            "forum_name": "High Court",
+            "purpose": "Arguments",
+            "status": "scheduled",
+            "cancelled_by_matter_disposal": False,
+            "created_at": now_ts,
+        }.items()
+        if k in hearing_cols
+    }
+    session.execute(
+        text(
+            f"INSERT INTO matter_hearings ({', '.join(hearing_values)}) "
+            f"VALUES ({', '.join(':' + k for k in hearing_values)})"
+        ),
+        hearing_values,
     )
+    matter = SimpleNamespace(id=matter_id)
+    hearing = SimpleNamespace(id=hearing_id)
     deadline = MatterDeadline(
         id=str(uuid4()),
         company_id=company.id,
@@ -192,7 +229,7 @@ def _seed_firm_bundle(session: Session, label: str) -> dict[str, str]:
         provider="outlook",
         status="connected",
     )
-    session.add_all([hearing, deadline, calendar_conn])
+    session.add_all([deadline, calendar_conn])
     session.flush()
 
     calendar_sync = CalendarEventSync(
@@ -669,13 +706,16 @@ def test_wave3c_orm_metadata_zero_warnings_and_exact_54_composite_fks() -> None:
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
     assert len(sorted_tables) == len(Base.metadata.tables)
-    assert len(sorted_tables) == 402
+    assert len(sorted_tables) == 403
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 
     # Verify _POSTGRES_LOCK_TABLES is strictly topologically ordered (parent before child)
     # for all non-use_alter FKs present at revision 20261212_0001 (excluding FKs added by
-    # later migration 20261210_0002).
-    later_fks = {("matter_invoices", "matter_outside_counsel_assignments")}
+    # later migrations).
+    later_fks = {
+        ("matter_invoices", "matter_outside_counsel_assignments"),
+        ("matter_court_cards", "company_memberships"),
+    }
     lock_pos = {name: idx for idx, name in enumerate(migration._POSTGRES_LOCK_TABLES)}
     assert len(lock_pos) == len(migration._POSTGRES_LOCK_TABLES)
     for child in migration._POSTGRES_LOCK_TABLES:

@@ -1043,6 +1043,21 @@ def _process_matter_attachment_job(session: Session, job: DocumentProcessingJob)
             target_version=attachment.sha256_hex,
             reason_code="matter_attachment_processing_completed",
         )
+    if (
+        attachment.processing_status == "indexed"
+        and not attachment.native_local_processing_only
+        and attachment.removed_at is None
+    ):
+        from caseops_api.services.private_retrieval_jobs import (
+            sync_matter_attachment_private_projections_if_indexed,
+        )
+
+        session.flush()
+        sync_matter_attachment_private_projections_if_indexed(
+            session,
+            company_id=job.company_id,
+            attachment_id=attachment.id,
+        )
 
     # Persist indexing atomically under the parent lifecycle lock, then release
     # that lock before downstream compliance work. Compliance may involve many

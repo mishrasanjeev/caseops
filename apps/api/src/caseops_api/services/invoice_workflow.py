@@ -949,6 +949,18 @@ def issue_oc_or_draft_invoice(
     recipient_email, recipient_name = _resolve_oc_contact(session, invoice=invoice)
     if payload and payload.recipient_email and payload.recipient_email.strip():
         recipient_email = payload.recipient_email.strip().lower()
+    from caseops_api.services.invoice_notifications import (
+        queue_invoice_client_notifications,
+    )
+
+    queue_invoice_client_notifications(
+        session,
+        matter=matter,
+        invoice=invoice,
+        event_type="invoice_issued",
+        actor_membership_id=context.membership.id,
+        context=context,
+    )
     session.commit()
 
     # Reload with matter + line_items for PDF rendering (no DB lock held across SendGrid I/O).
@@ -1293,6 +1305,27 @@ def record_invoice_payment(
         commit=False,
     )
     recipient_email, recipient_name = _resolve_oc_contact(session, invoice=invoice)
+    from caseops_api.services.invoice_notifications import (
+        queue_invoice_client_notifications,
+    )
+
+    queue_invoice_client_notifications(
+        session,
+        matter=matter,
+        invoice=invoice,
+        event_type=(
+            "invoice_full_payment"
+            if invoice.status == InvoiceStatus.PAID
+            else "invoice_partial_payment"
+        ),
+        actor_membership_id=context.membership.id,
+        context=context,
+        payment_id=payment.id,
+        payment_amount_minor=payload.amount_minor,
+        payment_date=payload.paid_on,
+        payment_mode=payment.payment_mode,
+        payment_reference=payment.payment_reference,
+    )
     session.commit()
 
     if recipient_email:

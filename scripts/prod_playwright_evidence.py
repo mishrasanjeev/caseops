@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 916, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 899, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 919, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 902, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -534,6 +534,16 @@ AISHWARYA_DEC17_DESKTOP_CASES = (
     (AISHWARYA_DEC17_FILE,
      "Trademark Portfolio search clear reset, Matter Conflict Check five-record hidden scrollbar, and Smart Sentence case consistency on desktop and mobile"),
 )
+# Aishwarya Bug List, Requirements & Provakil MoM (21 Dec 2026): BUG-001..007, REQ-001..002, MOM-001..005.
+AISHWARYA_DEC21_FILE = "aishwarya-2026-12-21-bugs.spec.ts"
+AISHWARYA_DEC21_DESKTOP_CASES = (
+    (AISHWARYA_DEC21_FILE,
+     "Hybrid Legal Mode assistant workspace grounding, automatic client invoice email history, and manual scratch draft creation"),
+    (AISHWARYA_DEC21_FILE,
+     "Cause List separate court and item columns with persisted hearing notes PDF, eCourts matter auto-fetch fields, and hearing video conferencing links"),
+    (AISHWARYA_DEC21_FILE,
+     "Conflict Check button alignment, Matter Court link same-tab navigation, Custom Court-Wise Cards, Workspace Active Alerts, and cross-India related matters search on desktop and mobile"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -939,6 +949,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC16_DESKTOP_CASES),
     # Aishwarya Bug List Dec17.
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC17_DESKTOP_CASES),
+    # Aishwarya Bug List, Requirements & Provakil MoM Dec21.
+    *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC21_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

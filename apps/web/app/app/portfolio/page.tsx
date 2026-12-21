@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Briefcase, PanelsTopLeft } from "lucide-react";
 import Link from "next/link";
 
+import { CustomCourtCardsSection } from "@/components/matters/CustomCourtCardsSection";
 import {
   Card,
   CardContent,
@@ -131,6 +132,8 @@ export default function PortfolioPage() {
               )}
             />
           </section>
+
+          <CustomCourtCardsSection />
 
           {health.idle_active_count > 0 ? (
             <Card>

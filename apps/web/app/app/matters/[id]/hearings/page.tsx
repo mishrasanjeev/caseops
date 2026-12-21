@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardList,
+  ExternalLink,
   Eye,
   FilePlus,
   Gavel,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
   ScrollText,
   Send,
+  Video,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
@@ -201,6 +203,8 @@ export default function MatterHearingsPage() {
     purpose: string;
     status: "scheduled" | "completed" | "adjourned" | "cancelled";
     outcome_summary: string;
+    hearing_mode: "unknown" | "physical" | "virtual" | "hybrid";
+    meeting_url: string;
   }>({
     hearing_on: "",
     forum_name: "",
@@ -208,6 +212,8 @@ export default function MatterHearingsPage() {
     purpose: "",
     status: "scheduled",
     outcome_summary: "",
+    hearing_mode: "unknown",
+    meeting_url: "",
   });
   const [editHearingError, setEditHearingError] = useState<string | null>(null);
   const [focusedHearingId, setFocusedHearingId] = useState<string | null>(null);
@@ -592,6 +598,8 @@ export default function MatterHearingsPage() {
         purpose: form.purpose.trim(),
         status: form.status,
         outcome_summary: form.outcome_summary.trim() || null,
+        hearing_mode: form.hearing_mode,
+        meeting_url: form.hearing_mode === "physical" ? null : form.meeting_url.trim() || null,
       }),
     onSuccess: async () => {
       setEditingHearing(null);
@@ -634,6 +642,12 @@ export default function MatterHearingsPage() {
       | "completed"
       | "adjourned"
       | "cancelled";
+    const modeValue =
+      hearing.hearing_mode === "physical" ||
+      hearing.hearing_mode === "virtual" ||
+      hearing.hearing_mode === "hybrid"
+        ? hearing.hearing_mode
+        : "unknown";
     setEditHearingForm({
       hearing_on: day,
       forum_name: hearing.forum_name ?? "",
@@ -641,6 +655,8 @@ export default function MatterHearingsPage() {
       purpose: hearing.purpose ?? hearing.hearing_type ?? "",
       status: statusValue,
       outcome_summary: hearingOutcome(hearing) ?? "",
+      hearing_mode: modeValue,
+      meeting_url: hearing.meeting_url ?? "",
     });
   };
 
@@ -713,6 +729,8 @@ export default function MatterHearingsPage() {
             <ul className="flex flex-col gap-3">
               {upcomingHearings.map((h) => {
                 const isFocused = focusedHearingId === h.id;
+                const vcHref = externalHref(h.meeting_url);
+                const safeVcHref = vcHref && vcHref.startsWith("https://") ? vcHref : null;
                 return (
                 <li
                   key={h.id}
@@ -734,7 +752,25 @@ export default function MatterHearingsPage() {
                       Scheduled: {hearingWhen(h)}
                       {h.forum_name ? ` · ${h.forum_name}` : ""}
                       {h.judge_name ? ` · ${h.judge_name}` : ""}
+                      {h.hearing_mode && h.hearing_mode !== "unknown"
+                        ? ` · ${codeLabel(h.hearing_mode)}`
+                        : ""}
                     </div>
+                    {safeVcHref ? (
+                      <div className="mt-2">
+                        <a
+                          href={safeVcHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid={`hearing-vc-link-${h.id}`}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-brand-200)] bg-[var(--color-brand-50)] px-2.5 py-1 text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-brand-100)]"
+                        >
+                          <Video className="h-3.5 w-3.5" aria-hidden />
+                          Join virtual hearing
+                          <ExternalLink className="h-3 w-3" aria-hidden />
+                        </a>
+                      </div>
+                    ) : null}
                     {hearingOutcome(h) ? (
                       <p className="mt-2 line-clamp-3 text-sm text-[var(--color-ink-2)]">
                         {hearingOutcome(h)}
@@ -1168,6 +1204,70 @@ export default function MatterHearingsPage() {
                   </select>
                 </div>
               </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="edit-hearing-mode">Hearing mode</Label>
+                  <select
+                    id="edit-hearing-mode"
+                    className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                    value={editHearingForm.hearing_mode}
+                    onChange={(e) => {
+                      const next = e.target.value as typeof editHearingForm.hearing_mode;
+                      setEditHearingForm((cur) => ({
+                        ...cur,
+                        hearing_mode: next,
+                        meeting_url: next === "physical" ? "" : cur.meeting_url,
+                      }));
+                    }}
+                    data-testid="edit-hearing-mode"
+                  >
+                    <option value="unknown">Not specified</option>
+                    <option value="physical">Physical (in court)</option>
+                    <option value="virtual">Virtual (video conference)</option>
+                    <option value="hybrid">Hybrid (physical + VC)</option>
+                  </select>
+                </div>
+                <div>
+                  <Label htmlFor="edit-hearing-vc-url">Video-conferencing link</Label>
+                  <Input
+                    id="edit-hearing-vc-url"
+                    type="url"
+                    disabled={editHearingForm.hearing_mode === "physical"}
+                    placeholder="https://www.webex.com/..."
+                    value={editHearingForm.meeting_url}
+                    onChange={(e) =>
+                      setEditHearingForm((cur) => ({
+                        ...cur,
+                        meeting_url: e.target.value,
+                        hearing_mode:
+                          e.target.value.trim() && cur.hearing_mode === "unknown"
+                            ? "virtual"
+                            : cur.hearing_mode,
+                      }))
+                    }
+                    data-testid="edit-hearing-vc-url"
+                  />
+                </div>
+              </div>
+              {editHearingForm.hearing_mode !== "physical" ? (
+                <div className="flex items-center gap-2 text-xs text-[var(--color-mute)]">
+                  <Video className="h-3.5 w-3.5 text-[var(--color-brand-600)]" aria-hidden />
+                  <button
+                    type="button"
+                    className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)]"
+                    onClick={() =>
+                      setEditHearingForm((cur) => ({
+                        ...cur,
+                        meeting_url: "https://www.webex.com/",
+                        hearing_mode: cur.hearing_mode === "unknown" ? "virtual" : cur.hearing_mode,
+                      }))
+                    }
+                    data-testid="edit-hearing-vc-webex"
+                  >
+                    Use Cisco Webex link
+                  </button>
+                </div>
+              ) : null}
               <div>
                 <Label htmlFor="edit-hearing-outcome">Outcome summary</Label>
                 <Textarea

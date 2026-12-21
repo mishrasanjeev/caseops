@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Loader2, Plus, X } from "lucide-react";
+import { ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useId, useState } from "react";
@@ -46,7 +46,11 @@ import type {
 } from "@/components/matters/ForumSelector";
 import type { ForumCatalogEntry } from "@/lib/api/schemas";
 import { apiErrorMessage } from "@/lib/api/config";
-import { createMatter, fetchForumCatalog } from "@/lib/api/endpoints";
+import {
+  createMatter,
+  fetchForumCatalog,
+  lookupMatterDetailsFromEcourts,
+} from "@/lib/api/endpoints";
 import {
   CLIENT_KYC_LINK_REQUIRED_MESSAGE,
   fetchMatterTagsSafe,
@@ -239,9 +243,12 @@ const schema = z.object({
     .string()
     .optional()
     .superRefine((value, ctx) => {
-      const err = validCalendarDateError(value, "Filing date");
+      const err = validCalendarDateError(value, "Date of filing");
       if (err) ctx.addIssue({ code: "custom", message: err });
     }),
+  court_forum_number: z.string().max(120, "Court number is too long.").optional(),
+  item_number: z.string().max(80, "Item number is too long.").optional(),
+  judge_name: z.string().max(255, "Judge name is too long.").optional(),
   claim_amount: z.string().superRefine((value, ctx) => {
     const parsed = parseClaimAmountInput(value);
     if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
@@ -286,6 +293,10 @@ const DETAIL_FIELDS = [
   "temporary_e_case_number",
   "case_number",
   "cnr_number",
+  "filing_date",
+  "court_forum_number",
+  "item_number",
+  "judge_name",
   "next_hearing_on",
   "claim_amount",
   "claim_currency",
@@ -361,6 +372,10 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
       case_number: "",
       temporary_e_case_number: "",
       cnr_number: "",
+      filing_date: "",
+      court_forum_number: "",
+      item_number: "",
+      judge_name: "",
       next_hearing_on: "",
       claim_amount: "",
       claim_currency: "INR",
@@ -525,6 +540,59 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
             "1 tag")
         : `${totalSelectedTags} tags selected`;
 
+  const ecourtsLookupMutation = useMutation({
+    mutationFn: () =>
+      lookupMatterDetailsFromEcourts({
+        cnr_number: form.getValues("cnr_number")?.trim() || null,
+        case_number: form.getValues("case_number")?.trim() || null,
+        court_name: forumSelection.court_name?.trim() || null,
+      }),
+    onSuccess: (result) => {
+      if (!result.found) {
+        toast.info(result.message || "No eCourts match found; enter matter details manually.");
+        return;
+      }
+      if (result.title && !form.getValues("title")?.trim()) {
+        form.setValue("title", result.title, { shouldValidate: true });
+      }
+      if (result.client_name && !linkClientId && !form.getValues("client_name")?.trim()) {
+        form.setValue("client_name", result.client_name, { shouldValidate: true });
+      }
+      if (result.opposing_party && !form.getValues("opposing_party")?.trim()) {
+        form.setValue("opposing_party", result.opposing_party, { shouldValidate: true });
+      }
+      if (result.practice_area && !form.getValues("practice_area")?.trim()) {
+        form.setValue("practice_area", result.practice_area, { shouldValidate: true });
+      }
+      if (result.judge_name) {
+        form.setValue("judge_name", result.judge_name, { shouldValidate: true });
+      }
+      if (result.court_forum_number) {
+        form.setValue("court_forum_number", result.court_forum_number, { shouldValidate: true });
+      }
+      if (result.item_number) {
+        form.setValue("item_number", result.item_number, { shouldValidate: true });
+      }
+      if (result.cnr_number) {
+        form.setValue("cnr_number", result.cnr_number, { shouldValidate: true });
+      }
+      if (result.case_number) {
+        form.setValue("case_number", result.case_number, { shouldValidate: true });
+      }
+      if (result.filing_date) {
+        form.setValue("filing_date", result.filing_date, { shouldValidate: true });
+      }
+      if (result.next_hearing_on) {
+        form.setValue("next_hearing_on", result.next_hearing_on, { shouldValidate: true });
+      }
+      setDetailsOpen(true);
+      toast.success(result.message || "Populated matter details from eCourts.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not fetch case details from eCourts."));
+    },
+  });
+
   const mutation = useMutation({
     mutationFn: (values: FormValues) => {
       const payload = {
@@ -538,6 +606,10 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
         temporary_e_case_number:
           values.temporary_e_case_number?.trim() || undefined,
         cnr_number: values.cnr_number?.trim() || undefined,
+        filing_date: values.filing_date || undefined,
+        court_forum_number: values.court_forum_number?.trim() || undefined,
+        item_number: values.item_number?.trim() || undefined,
+        judge_name: values.judge_name?.trim() || undefined,
         next_hearing_on: values.next_hearing_on || undefined,
         ...claimPayload(values),
         practice_area: values.practice_area?.trim() || undefined,
@@ -815,10 +887,57 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                 />
               )}
             </Field>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 md:col-span-2">
+              <p className="text-xs text-[var(--color-ink-2)]">
+                Enter a CNR number or Case number to auto-populate judge, parties, court/item number, filing date, and next hearing from eCourts India.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={
+                  ecourtsLookupMutation.isPending ||
+                  (!form.watch("cnr_number")?.trim() && !form.watch("case_number")?.trim())
+                }
+                onClick={() => ecourtsLookupMutation.mutate()}
+                data-testid="new-matter-fetch-ecourts"
+              >
+                {ecourtsLookupMutation.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Search className="h-3.5 w-3.5" aria-hidden />
+                )}
+                Fetch from eCourts
+              </Button>
+            </div>
+            <Field
+              label="Date of filing"
+              error={form.formState.errors.filing_date?.message}
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Controller
+                  control={form.control}
+                  name="filing_date"
+                  render={({ field }) => (
+                    <Input
+                      id={fieldId}
+                      type="date"
+                      name={field.name}
+                      value={field.value ?? ""}
+                      onChange={(e) => field.onChange(e.target.value)}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                      aria-invalid={invalid || undefined}
+                      aria-describedby={errorId}
+                      data-testid="new-matter-filing-date"
+                    />
+                  )}
+                />
+              )}
+            </Field>
             <Field
               label="Next hearing date"
               error={form.formState.errors.next_hearing_on?.message}
-              className="md:col-span-2"
             >
               {({ fieldId, errorId, invalid }) => (
                 <Controller
@@ -838,6 +957,55 @@ export function NewMatterDialog({ opensFromLink = false }: { opensFromLink?: boo
                       data-testid="new-matter-next-hearing-on"
                     />
                   )}
+                />
+              )}
+            </Field>
+            <Field
+              label="Court / forum number"
+              error={form.formState.errors.court_forum_number?.message}
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Input
+                  id={fieldId}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
+                  maxLength={120}
+                  placeholder="e.g. Court 07"
+                  data-testid="new-matter-court-forum-number"
+                  {...form.register("court_forum_number")}
+                />
+              )}
+            </Field>
+            <Field
+              label="Item number"
+              error={form.formState.errors.item_number?.message}
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Input
+                  id={fieldId}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
+                  maxLength={80}
+                  placeholder="e.g. 14"
+                  data-testid="new-matter-item-number"
+                  {...form.register("item_number")}
+                />
+              )}
+            </Field>
+            <Field
+              label="Judge name"
+              error={form.formState.errors.judge_name?.message}
+              className="md:col-span-2"
+            >
+              {({ fieldId, errorId, invalid }) => (
+                <Input
+                  id={fieldId}
+                  aria-invalid={invalid || undefined}
+                  aria-describedby={errorId}
+                  maxLength={255}
+                  placeholder="e.g. Justice A. K. Sharma"
+                  data-testid="new-matter-judge-name"
+                  {...form.register("judge_name")}
                 />
               )}
             </Field>

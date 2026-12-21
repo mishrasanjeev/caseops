@@ -243,7 +243,7 @@ describe("BUGS-6 Wave 2 Lane 2A UI requirements", () => {
     );
   });
 
-  it("BUG-012 & BUG-019: ConflictCheckCard center-aligns Run check and renders conflict hold banner", async () => {
+  it("BUG-006 (2026-12-21) & BUG-019: ConflictCheckCard right-aligns Run check and renders conflict hold banner", async () => {
     listConflictChecksMock.mockResolvedValue({
       matter_id: "m-1",
       checks: [
@@ -277,7 +277,7 @@ describe("BUGS-6 Wave 2 Lane 2A UI requirements", () => {
       ),
     );
     const container = await screen.findByTestId("conflict-run-action-container");
-    expect(container.className).toContain("justify-center");
+    expect(container.className).toContain("justify-end");
     expect(await screen.findByTestId("conflict-hold-banner")).toHaveTextContent(
       /Matter on conflict hold/i,
     );

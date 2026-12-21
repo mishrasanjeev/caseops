@@ -20,6 +20,8 @@ from caseops_api.schemas.case_tracking import (
     CaseTrackingUpdateListResponse,
     MatterCaseLinkRequest,
     MatterCaseResolutionResponse,
+    MatterEcourtsLookupRequest,
+    MatterEcourtsLookupResponse,
 )
 from caseops_api.schemas.production_safety import CaseTrackingTenantSupportMatrixResponse
 from caseops_api.services.case_tracking import (
@@ -30,6 +32,7 @@ from caseops_api.services.case_tracking import (
     link_matter_case,
     list_bookmarks,
     list_updates,
+    lookup_matter_details_from_ecourts,
     provider_status_response,
     refresh_bookmark,
     resolve_matter_case,
@@ -47,6 +50,10 @@ router = APIRouter()
 CaseTrackingUser = Annotated[
     SessionContext,
     Depends(require_capability("authorities:search")),
+]
+CaseTrackingMatterCreator = Annotated[
+    SessionContext,
+    Depends(require_capability("matters:create")),
 ]
 CaseTrackingAdmin = Annotated[
     SessionContext,
@@ -93,6 +100,19 @@ def post_case_tracking_search(
     session: DbSession,
 ) -> CaseTrackingSearchResponse:
     return search_cases(session, context=context, payload=payload)
+
+
+@router.post(
+    "/lookup-matter-details",
+    response_model=MatterEcourtsLookupResponse,
+    summary="Auto-fetch matter fields from eCourts India by CNR or case number (BUG-005).",
+)
+def post_case_tracking_lookup_matter_details(
+    payload: MatterEcourtsLookupRequest,
+    context: CaseTrackingMatterCreator,
+    session: DbSession,
+) -> MatterEcourtsLookupResponse:
+    return lookup_matter_details_from_ecourts(session, context=context, payload=payload)
 
 
 @router.post(

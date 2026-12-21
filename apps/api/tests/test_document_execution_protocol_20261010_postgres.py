@@ -30,8 +30,10 @@ from caseops_api.db.models import (
     ContractActivity,
     DocumentProcessingJob,
     IpDocument,
+    Matter,
     MatterActivity,
     MatterAttachment,
+    MatterHearing,
     PrivateProjectionEvent,
     User,
 )
@@ -102,7 +104,8 @@ def _historical_identity_columns(engine):
         prop.key for prop in inspect(User).column_attrs if prop.columns[0].name not in columns
     )
     assert "sessions_valid_after" not in columns
-    # IP document retirement (20261101_0001) postdates this database too.
+    # IP document retirement (20261101_0001) and Dec 21 matter/hearing columns
+    # (20261221_0001) postdate this database too.
     document_columns = frozenset(
         column["name"] for column in inspect(engine).get_columns("ip_documents")
     )
@@ -112,6 +115,24 @@ def _historical_identity_columns(engine):
         if prop.columns[0].name not in document_columns
     )
     assert "retired_at" in document_absent
+    matter_columns = frozenset(
+        column["name"] for column in inspect(engine).get_columns("matters")
+    )
+    matter_absent = tuple(
+        prop.key
+        for prop in inspect(Matter).column_attrs
+        if prop.columns[0].name not in matter_columns
+    )
+    assert "item_number" in matter_absent
+    hearing_columns = frozenset(
+        column["name"] for column in inspect(engine).get_columns("matter_hearings")
+    )
+    hearing_absent = tuple(
+        prop.key
+        for prop in inspect(MatterHearing).column_attrs
+        if prop.columns[0].name not in hearing_columns
+    )
+    assert "court_number" in hearing_absent
 
     def historical_reads(state):
         if not state.is_select or state.session.get_bind() is not engine:
@@ -128,6 +149,27 @@ def _historical_identity_columns(engine):
                     loader = loader.defer(getattr(IpDocument, key), raiseload=True)
                 options.append(loader)
                 continue
+            if mapper.class_ is Matter:
+                loader = Load(entity)
+                for key in matter_absent:
+                    loader = loader.defer(getattr(Matter, key), raiseload=True)
+                options.append(loader)
+                continue
+            if mapper.class_ is MatterHearing:
+                loader = Load(entity)
+                for key in hearing_absent:
+                    loader = loader.defer(getattr(MatterHearing, key), raiseload=True)
+                options.append(loader)
+                continue
+            if (
+                "matter" in mapper.relationships
+                and mapper.relationships["matter"].mapper.class_ is Matter
+                and matter_absent
+            ):
+                matter_loader = Load(entity).defaultload(entity.matter)
+                for key in matter_absent:
+                    matter_loader = matter_loader.defer(getattr(Matter, key), raiseload=True)
+                options.append(matter_loader)
             if mapper.class_ is User:
                 loader, target = Load(entity), entity
             elif mapper.class_ is CompanyMembership:

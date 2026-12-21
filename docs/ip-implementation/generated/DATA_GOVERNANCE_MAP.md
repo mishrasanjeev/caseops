@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `1da7fc1e182eb0d4b5926e5ebb6e5d60e6ad0e68c01f9ef4c37a45ee647aff81`
-- SQL tables: `402`
-- SQL columns: `6459`
-- ORM indexes: `1654`
-- Alembic/raw index declarations: `1936`
+- Canonical map SHA-256: `ca6927004e9ea9cd1ae09ee85c9b38f0820c5ebb3dbbefa7c2ed052017812512`
+- SQL tables: `403`
+- SQL columns: `6473`
+- ORM indexes: `1656`
+- Alembic/raw index declarations: `1938`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -286,6 +286,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `matter_compliance_extraction_runs` | `tenant_restricted_legal_content` | 20 | `registry_fail_closed` |
 | `matter_compliance_items` | `tenant_restricted_legal_content` | 30 | `registry_fail_closed` |
 | `matter_conflict_checks` | `tenant_restricted_legal_content` | 14 | `registry_fail_closed` |
+| `matter_court_cards` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
 | `matter_court_orders` | `public_or_licensed_legal_reference` | 18 | `registry_fail_closed` |
 | `matter_court_sync_jobs` | `tenant_restricted_legal_content` | 17 | `registry_fail_closed` |
 | `matter_court_sync_runs` | `public_or_licensed_legal_reference` | 10 | `registry_fail_closed` |
@@ -293,7 +294,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `matter_decision_read_pages` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
 | `matter_file_qa_entries` | `tenant_restricted_legal_content` | 16 | `registry_fail_closed` |
 | `matter_hearing_pack_read_pages` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
-| `matter_hearings` | `tenant_restricted_legal_content` | 28 | `registry_fail_closed` |
+| `matter_hearings` | `tenant_restricted_legal_content` | 31 | `registry_fail_closed` |
 | `matter_intake_requests` | `tenant_restricted_legal_content` | 17 | `registry_fail_closed` |
 | `matter_invoice_exports` | `billing_provider_evidence` | 10 | `registry_fail_closed` |
 | `matter_invoice_line_items` | `billing_provider_evidence` | 10 | `registry_fail_closed` |
@@ -319,7 +320,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `matter_task_queue_pages` | `tenant_restricted_legal_content` | 186 | `registry_fail_closed` |
 | `matter_tasks` | `tenant_restricted_legal_content` | 18 | `registry_fail_closed` |
 | `matter_time_entries` | `tenant_restricted_legal_content` | 14 | `registry_fail_closed` |
-| `matters` | `tenant_restricted_legal_content` | 53 | `registry_fail_closed` |
+| `matters` | `tenant_restricted_legal_content` | 54 | `registry_fail_closed` |
 | `mock_hearing_questions` | `tenant_operational_record` | 20 | `registry_fail_closed` |
 | `mock_hearing_responses` | `tenant_operational_record` | 23 | `registry_fail_closed` |
 | `mock_hearing_sessions` | `tenant_operational_record` | 21 | `registry_fail_closed` |

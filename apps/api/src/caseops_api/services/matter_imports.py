@@ -107,9 +107,12 @@ MATTER_IMPORT_TEMPLATE_HEADERS = [
     "Forum",
     "Court",
     "Court Forum Number",
+    "Item Number",
+    "Judge Name",
     "Case Number",
     "Filing Number",
     "Filing Date",
+    "Next Hearing Date",
     "Matter Owner",
     "Assigned Team",
     "Responsible Lawyer",
@@ -120,6 +123,40 @@ MATTER_IMPORT_TEMPLATE_HEADERS = [
     "Claim Notes",
     "Tags",
 ]
+
+_MATTER_IMPORT_TEMPLATE_SAMPLE_ROW = [
+    "Acme recovery proceedings",
+    "COM-2026-001",
+    "Litigation",
+    "Commercial",
+    "active",
+    "Recovery of unpaid invoices under the supply agreement.",
+    "Acme Industries",
+    "CLI-001",
+    "+91 98765 43210",
+    "legal@acme.example",
+    "Northstar Supplies",
+    "Rao Chambers",
+    "High Court",
+    "Delhi High Court",
+    "COURT-FORUM-123/2026",
+    "",
+    "",
+    "CS(COMM) 123/2026",
+    "FILING-123/2026",
+    "2026-07-17",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "12,50,000.50",
+    "INR",
+    "Principal with interest to the date of filing.",
+    "Commercial, Arbitration",
+]
+assert len(_MATTER_IMPORT_TEMPLATE_SAMPLE_ROW) == len(MATTER_IMPORT_TEMPLATE_HEADERS)
 
 _DEFAULT_PRACTICE_AREAS = (
     "Arbitration",
@@ -225,10 +262,18 @@ _FIELD_ALIASES = {
     "courtno": "court_forum_number",
     "forumnumber": "court_forum_number",
     "forumno": "court_forum_number",
+    "itemnumber": "item_number",
+    "itemno": "item_number",
+    "judgename": "judge_name",
+    "currentjudgename": "judge_name",
+    "judge": "judge_name",
+    "bench": "judge_name",
+    "benchname": "judge_name",
     "matterdescription": "description",
     "description": "description",
     "opposingparty": "opposing_party",
     "opposingpartyname": "opposing_party",
+    "oppositionparty": "opposing_party",
     "opposingcounsel": "opposing_counsel",
     "casenumber": "case_number",
     "temporaryecasenumber": "temporary_e_case_number",
@@ -238,6 +283,9 @@ _FIELD_ALIASES = {
     "filingnumber": "filing_number",
     "filingdate": "filing_date",
     "dateoffiling": "filing_date",
+    "nexthearingdate": "next_hearing_on",
+    "nexthearingon": "next_hearing_on",
+    "nexthearing": "next_hearing_on",
     "owner": "owner_email",
     "owneremail": "owner_email",
     "assignee": "owner_email",
@@ -2210,11 +2258,61 @@ def dry_run_bulk_matter_import(
         forum_city = resolved_forum.forum_city
         forum_consumer_level = resolved_forum.forum_consumer_level
         court_forum_number = row.get("court_forum_number", "").strip() or None
+        item_number = row.get("item_number", "").strip() or None
+        judge_name = row.get("judge_name", "").strip() or None
         case_number = row.get("case_number", "").strip() or None
         temporary_e_case_number = row.get("temporary_e_case_number", "").strip() or None
         cnr_number = row.get("cnr_number", "").strip() or None
         filing_number = row.get("filing_number", "").strip() or None
         filing_date, filing_date_error = _parse_import_date(row.get("filing_date"))
+        next_hearing_on, next_hearing_error = _parse_import_date(row.get("next_hearing_on"))
+
+        # BUG-005 (2026-12-21): When a bulk import row supplies a CNR or Case
+        # Number and leaves structured fields blank, automatically enrich from
+        # eCourtsIndia (cached tracked case, live provider if enabled, or catalog).
+        if (cnr_number or case_number) and not all(
+            (
+                title,
+                judge_name,
+                client_name,
+                opposing_party,
+                court_forum_number,
+                item_number,
+                filing_date,
+                next_hearing_on,
+            )
+        ):
+            try:
+                from caseops_api.schemas.case_tracking import MatterEcourtsLookupRequest
+                from caseops_api.services.case_tracking import (
+                    lookup_matter_details_from_ecourts,
+                )
+
+                ecourts_hit = lookup_matter_details_from_ecourts(
+                    session,
+                    context=context,
+                    payload=MatterEcourtsLookupRequest(
+                        cnr_number=cnr_number,
+                        case_number=case_number,
+                        court_name=court_name,
+                    ),
+                )
+                if ecourts_hit.found:
+                    title = title or ecourts_hit.title
+                    judge_name = judge_name or ecourts_hit.judge_name
+                    client_name = client_name or ecourts_hit.client_name
+                    opposing_party = opposing_party or ecourts_hit.opposing_party
+                    court_name = court_name or ecourts_hit.court_name
+                    court_forum_number = court_forum_number or ecourts_hit.court_forum_number
+                    item_number = item_number or ecourts_hit.item_number
+                    practice_area = practice_area or ecourts_hit.practice_area
+                    cnr_number = cnr_number or ecourts_hit.cnr_number
+                    case_number = case_number or ecourts_hit.case_number
+                    filing_date = filing_date or ecourts_hit.filing_date
+                    next_hearing_on = next_hearing_on or ecourts_hit.next_hearing_on
+            except Exception:  # noqa: BLE001
+                logger.debug("Bulk import eCourts enrichment skipped for row %s", parsed.row_number)
+
         owner_email = row.get("owner_email", "").strip().lower() or None
         team_slug = row.get("team_slug", "").strip() or None
         responsible_lawyer_email = row.get("responsible_lawyer_email", "").strip().lower() or None
@@ -2272,6 +2370,8 @@ def dry_run_bulk_matter_import(
             errors.append(resolved_forum.error)
         if filing_date_error:
             errors.append(filing_date_error)
+        if next_hearing_error:
+            errors.append(next_hearing_error)
         if not _valid_phone(client_contact_number):
             errors.append("Client contact number must contain 7 to 20 digits.")
         for label, value, membership, ambiguous in (
@@ -2399,6 +2499,7 @@ def dry_run_bulk_matter_import(
                         "cnr_number": cnr_number,
                         "filing_number": filing_number,
                         "filing_date": filing_date,
+                        "next_hearing_on": next_hearing_on,
                         "status": matter_status,
                         "practice_area": practice_area,
                         "forum_level": forum_level,
@@ -2409,6 +2510,8 @@ def dry_run_bulk_matter_import(
                         "forum_city": forum_city,
                         "forum_consumer_level": forum_consumer_level,
                         "court_forum_number": court_forum_number,
+                        "item_number": item_number,
+                        "judge_name": judge_name,
                         "description": description,
                         "assignee_membership_id": (
                             owner_membership.id if owner_membership else None
@@ -2476,11 +2579,14 @@ def dry_run_bulk_matter_import(
                 forum_city=forum_city,
                 forum_consumer_level=forum_consumer_level,
                 court_forum_number=court_forum_number,
+                item_number=item_number,
+                judge_name=judge_name,
                 case_number=case_number,
                 temporary_e_case_number=temporary_e_case_number,
                 cnr_number=cnr_number,
                 filing_number=filing_number,
                 filing_date=filing_date,
+                next_hearing_on=next_hearing_on,
                 owner_email=owner_email,
                 owner_membership_id=owner_membership.id if owner_membership else None,
                 team_slug=team_slug,
@@ -2620,37 +2726,7 @@ def _matter_template_csv_bytes() -> bytes:
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(MATTER_IMPORT_TEMPLATE_HEADERS)
-    writer.writerow(
-        [
-            "Acme recovery proceedings",
-            "COM-2026-001",
-            "Litigation",
-            "Commercial",
-            "active",
-            "Recovery of unpaid invoices under the supply agreement.",
-            "Acme Industries",
-            "CLI-001",
-            "+91 98765 43210",
-            "legal@acme.example",
-            "Northstar Supplies",
-            "Rao Chambers",
-            "High Court",
-            "Delhi High Court",
-            "COURT-FORUM-123/2026",
-            "CS(COMM) 123/2026",
-            "FILING-123/2026",
-            "2026-07-17",
-            "",
-            "",
-            "",
-            "",
-            "",
-            "12,50,000.50",
-            "INR",
-            "Principal with interest to the date of filing.",
-            "Commercial, Arbitration",
-        ]
-    )
+    writer.writerow(_MATTER_IMPORT_TEMPLATE_SAMPLE_ROW)
     return buffer.getvalue().encode("utf-8")
 
 
@@ -2672,35 +2748,7 @@ def _matter_template_xlsx_bytes(
                 seen_forum_choice_keys.add(key)
     import_rows = [
         MATTER_IMPORT_TEMPLATE_HEADERS,
-        [
-            "Acme recovery proceedings",
-            "COM-2026-001",
-            "Litigation",
-            "Commercial",
-            "active",
-            "Recovery of unpaid invoices under the supply agreement.",
-            "Acme Industries",
-            "CLI-001",
-            "+91 98765 43210",
-            "legal@acme.example",
-            "Northstar Supplies",
-            "Rao Chambers",
-            "High Court",
-            "Delhi High Court",
-            "COURT-FORUM-123/2026",
-            "CS(COMM) 123/2026",
-            "FILING-123/2026",
-            "2026-07-17",
-            "",
-            "",
-            "",
-            "",
-            "",
-            "12,50,000.50",
-            "INR",
-            "Principal with interest to the date of filing.",
-            "Commercial, Arbitration",
-        ],
+        list(_MATTER_IMPORT_TEMPLATE_SAMPLE_ROW),
     ]
     reference_rows = [["Matter Status", "Forum", "Practice Area"]]
     statuses = ["active", "intake", "on_hold"]
@@ -3284,11 +3332,14 @@ def _payload_from_normalized(normalized: dict[str, object]) -> MatterCreateReque
             "forum_city": normalized.get("forum_city"),
             "forum_consumer_level": normalized.get("forum_consumer_level"),
             "court_forum_number": normalized.get("court_forum_number"),
+            "item_number": normalized.get("item_number"),
+            "judge_name": normalized.get("judge_name"),
             "case_number": normalized.get("case_number"),
             "temporary_e_case_number": normalized.get("temporary_e_case_number"),
             "cnr_number": normalized.get("cnr_number"),
             "filing_number": normalized.get("filing_number"),
             "filing_date": normalized.get("filing_date"),
+            "next_hearing_on": normalized.get("next_hearing_on"),
             "assignee_membership_id": normalized.get("owner_membership_id"),
             "team_id": normalized.get("team_id"),
             "responsible_lawyer_membership_id": normalized.get("responsible_lawyer_membership_id"),

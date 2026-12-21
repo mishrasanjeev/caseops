@@ -496,6 +496,10 @@ CLIENT_READERS: dict[str, str] = {
         "compliance jobs executed by workspace owners/admins across all tenant records for "
         "a verified data principal."
     ),
+    "services/invoice_notifications.py": (
+        "Reads only active clients explicitly linked to the updated Matter within the same "
+        "company to queue automatic billing emails; never exposes Client rows to firm readers."
+    ),
     "services/next_hearing.py": (
         "Reads only clients explicitly linked to the updated Matter within the same "
         "company to queue automatic next-hearing emails; never exposes Client rows to firm readers."

@@ -359,3 +359,40 @@ class CaseTrackingPollRunRecord(BaseModel):
     provider_call_count: int = 0
     backlog_remaining_count: int = 0
     metadata: dict[str, object] = Field(default_factory=dict)
+
+
+class MatterEcourtsLookupRequest(BaseModel):
+    cnr_number: str | None = Field(default=None, max_length=32)
+    case_number: str | None = Field(default=None, max_length=120)
+    court_name: str | None = Field(default=None, max_length=255)
+    court_code: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def _require_identifier(self) -> MatterEcourtsLookupRequest:
+        cnr = (self.cnr_number or "").strip()
+        case_no = (self.case_number or "").strip()
+        if not cnr and not case_no:
+            raise ValueError("Provide a CNR number or a case number to fetch eCourts details.")
+        return self
+
+
+class MatterEcourtsLookupResponse(BaseModel):
+    found: bool = False
+    source: Literal[
+        "ecourts_provider", "tracked_case_cache", "authority_catalog", "unavailable"
+    ] = "unavailable"
+    provider_status: str = "no_match"
+    message: str | None = None
+    title: str | None = None
+    judge_name: str | None = None
+    client_name: str | None = None
+    opposing_party: str | None = None
+    court_name: str | None = None
+    court_forum_number: str | None = None
+    item_number: str | None = None
+    practice_area: str | None = None
+    next_hearing_on: date | None = None
+    cnr_number: str | None = None
+    case_number: str | None = None
+    filing_date: date | None = None
+

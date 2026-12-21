@@ -5075,4 +5075,28 @@ requirements when using the fallback.
   across optional punctuation or `[^\n]*` inside `^\s*(?:...)\s*$`), scope
   Playwright title checks to heading elements (`h3`/`h1`), and choose
   non-substring-overlapping sibling rows on shared production tenants.
+- Never conflate `ip:read` with Matter private-retrieval activation: gate
+  `private_retrieval_activation` on `ai:generate` while fencing `ip_docket` and
+  `ip_document` projections strictly on `ip:read` inside
+  `_authorized_projection_ids_statement`. Preserve named authority and statute
+  tokens before long-prompt truncation, suppress unrelated criminal-law
+  `ILIKE` fallback noise on civil/arbitration queries, and never inject
+  internal abstention directives into the assistant composer.
+- When adding automatic client billing emails or hearing logistics across an
+  entity with multiple mutation entry points, wire EVERY write path together
+  (all 6 invoice/payment paths across `matters.py`, `invoice_workflow.py`, and
+  `payments.py`; both `PATCH /hearings/{id}` and `PATCH /hearings/{id}/details`
+  with `extra="forbid"`). Strictly exclude Outside Counsel AP bills from client
+  emails, dispatch SendGrid strictly in an `after_commit` hook honoring
+  `paid_providers_blocked_for_request()` and tenant `EmailSuppression`, enforce
+  strict `https://` validation on hearing VC links, and supersede obsolete
+  eCourts-synced `SCHEDULED` rows on reschedule so duplicates never linger.
+- Never attach `target="_blank"` to internal `/app/...` Next.js `<Link>` routes,
+  keep card-header primary actions right-aligned (`justify-between`/`justify-end`)
+  with browser bounding-box verification, keep Cause List `Court number` and
+  `Item number` separate with persisted per-hearing notes rendered in PDF, fence
+  custom court cards, workspace active alerts, and cross-India related-matter
+  searches strictly through `visible_matters_filter`, and import-smoke-test
+  every newly created lazy-imported Python service module alongside `ruff`.
+
 

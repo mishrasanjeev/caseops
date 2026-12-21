@@ -397,7 +397,7 @@ def _fixture(engine, source="matter", *, active=True, historical_attachment=Fals
             attachment=attachment_id,
             job=job.id,
             target_id=target_id,
-            updated=seed.get(Matter, matter).updated_at,
+            updated=seed.scalar(select(Matter.updated_at).where(Matter.id == matter)),
         )
 
 

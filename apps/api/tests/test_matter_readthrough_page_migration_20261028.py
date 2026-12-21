@@ -18,7 +18,6 @@ from caseops_api.db.models import (
     CompanyMembership,
     HearingPack,
     HearingPackItem,
-    MatterHearing,
     PredictiveOutcomeClassification,
     Recommendation,
     RecommendationDecision,
@@ -88,18 +87,24 @@ def seed_old(engine):
     with Session(engine) as session:
         session.get(CompanyMembership, scope["member"]).role = "owner"
         other = _seed_matter(session, scope["company"])
-        hearing = MatterHearing(
-            id=identity(9000),
-            company_id=scope["company"],
-            matter_id=scope["matter"],
-            hearing_on=STAMP.date(),
-            forum_name="Retained fixture forum",
-            purpose="Retained source only",
-            status="scheduled",
-            created_at=STAMP,
-            reminder_policy_json={"channels": [], "critical": False},
+        hearings_table = reflected(engine, "matter_hearings")
+        session.execute(
+            hearings_table.insert().values(
+                id=identity(9000),
+                company_id=scope["company"],
+                matter_id=scope["matter"],
+                hearing_on=STAMP.date(),
+                time_status="time_not_published",
+                timezone="Asia/Kolkata",
+                source="manual",
+                forum_name="Retained fixture forum",
+                purpose="Retained source only",
+                status="scheduled",
+                cancelled_by_matter_disposal=False,
+                created_at=STAMP,
+                reminder_policy_json={"channels": [], "critical": False},
+            )
         )
-        session.add(hearing)
         # These historical models deliberately share scalar IDs rather than
         # an ORM relationship; establish the actual referenced row first.
         session.flush()
@@ -127,7 +132,7 @@ def seed_old(engine):
                 HearingPack(
                     id=identity(3000 + n),
                     matter_id=scope["matter"],
-                    hearing_id=hearing.id,
+                    hearing_id=identity(9000),
                     status="draft",
                     review_required=True,
                     summary=wide if n == 0 else f"Original pack {n}",

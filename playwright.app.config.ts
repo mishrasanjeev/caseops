@@ -124,6 +124,8 @@ export default defineConfig({
     /aishwarya-2026-12-16-bugs\.spec\.ts$/,
     // Aishwarya Bug List (17 Dec 2026): Indic OCR notices, number-only partial case-number classification, multi-HC caption resolution, Employee Add/Edit/Bulk CSV+XLSX validation, Trademark search clear reset, Conflict Check 5-record hidden scrollbar.
     /aishwarya-2026-12-17-bugs\.spec\.ts$/,
+    // Aishwarya Bug List, Requirements & Provakil MoM (21 Dec 2026): Hybrid Legal Mode, automatic billing client emails, eCourts hearing sync, split Cause List Court/Item & hearing notes PDF, Matter Date of Filing/Item Number, Conflict Check alignment, Court same-tab link, scratch drafts, Custom Court Cards, Active Alerts, Cross-India related matters search, and Hearing VC/Webex links.
+    /aishwarya-2026-12-21-bugs\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

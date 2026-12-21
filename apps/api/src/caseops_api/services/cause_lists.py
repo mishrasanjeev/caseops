@@ -25,6 +25,8 @@ from caseops_api.schemas.cause_lists import (
     CauseListPreviewRequest,
     CauseListPreviewResponse,
     CauseListRow,
+    CauseListRowNoteUpdateRequest,
+    CauseListRowNoteUpdateResponse,
     CauseListRowOverride,
 )
 from caseops_api.services.audit import record_from_context
@@ -33,8 +35,8 @@ from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.pdf_layout import pdf_text, write_wrapped_table
 from caseops_api.services.session_context import SessionContext
 
-PDF_TEMPLATE_VERSION = "caseops-cause-list-v3"
-# Column order and relative widths for the landscape PDF table (BUG-033).
+PDF_TEMPLATE_VERSION = "caseops-cause-list-v4"
+# Column order and relative widths for the landscape PDF table (BUG-033, BUG-004 2026-12-21).
 CAUSE_LIST_PDF_HEADINGS = (
     "Sr",
     "Date",
@@ -43,10 +45,11 @@ CAUSE_LIST_PDF_HEADINGS = (
     "Case No",
     "Title",
     "Judge",
-    "Court/Item",
+    "Court No",
+    "Item No",
     "Lawyer",
 )
-CAUSE_LIST_PDF_WEIGHTS = (7, 18, 24, 36, 30, 58, 32, 20, 40)
+CAUSE_LIST_PDF_WEIGHTS = (7, 17, 22, 34, 28, 54, 30, 15, 15, 36)
 _MISSING = "Not available"
 
 
@@ -277,6 +280,8 @@ def _draft_row(
     hearing_date: date,
     source: str,
     source_ref: str,
+    hearing_notes: str | None = None,
+    meeting_url: str | None = None,
 ) -> _DraftRow:
     warnings: list[str] = []
     lawyer = lawyer_labels.get(lawyer_membership_id or "")
@@ -296,6 +301,9 @@ def _draft_row(
         hearing_date=hearing_date,
         source=source,
         source_ref=source_ref,
+        matter_id=matter.id,
+        hearing_notes=_clean(hearing_notes),
+        meeting_url=_clean(meeting_url),
         missing_field_warnings=warnings,
     )
     return _DraftRow(row=row, lawyer_membership_id=lawyer_membership_id)
@@ -338,14 +346,14 @@ def _rows_from_hearings(
             lawyer_labels=labels,
             court_name=hearing.forum_name,
             judge_name=hearing.judge_name or matter.judge_name,
-            # The Matter's recorded court / forum number. A hearing has no item
-            # number until a court cause list is imported for it.
-            court_number=matter.court_forum_number,
-            item_number=None,
+            court_number=hearing.court_number or matter.court_forum_number,
+            item_number=hearing.item_number or matter.item_number,
             case_source_ref=None,
             hearing_date=hearing.hearing_on,
             source="hearings",
             source_ref=hearing.id,
+            hearing_notes=hearing.cause_list_notes,
+            meeting_url=hearing.meeting_url,
         )
         for hearing, matter in pairs
     ]
@@ -386,11 +394,12 @@ def _rows_from_cause_entries(
             judge_name=entry.bench_name or matter.judge_name,
             # The court's own listing wins; the Matter's number fills a gap.
             court_number=entry.courtroom or matter.court_forum_number,
-            item_number=entry.item_number,
+            item_number=entry.item_number or matter.item_number,
             case_source_ref=entry.source_reference,
             hearing_date=entry.listing_date,
             source="cause_list_entries",
             source_ref=entry.id,
+            hearing_notes=entry.notes,
         )
         for entry, matter in pairs
     ]
@@ -420,24 +429,34 @@ def _apply_overrides(
             continue
         applied.add(key)
         edited: list[str] = []
-        if edit.court_item is not None:
-            row.court_item = edit.court_item
-            edited.append("court_item")
-        else:
+        if edit.court_number is not None or edit.item_number is not None:
             for field in ("court_number", "item_number"):
                 value = getattr(edit, field)
                 if value is None:
                     continue
                 setattr(row, field, value)
                 edited.append(field)
-            if "court_number" in edited or "item_number" in edited:
-                row.court_item = court_item_label(
-                    None if row.court_number == _MISSING else row.court_number,
-                    None if row.item_number == _MISSING else row.item_number,
-                )
+            row.court_item = court_item_label(
+                None if row.court_number == _MISSING else row.court_number,
+                None if row.item_number == _MISSING else row.item_number,
+            )
+        elif edit.court_item is not None:
+            row.court_item = edit.court_item
+            edited.append("court_item")
+            if "/" in edit.court_item:
+                left, right = edit.court_item.split("/", 1)
+                if left.strip():
+                    row.court_number = left.strip()
+                if right.strip():
+                    row.item_number = right.strip()
+            else:
+                row.court_number = edit.court_item
         if edit.lawyers_appearing is not None:
             row.lawyers_appearing = edit.lawyers_appearing
             edited.append("lawyers_appearing")
+        if edit.hearing_notes is not None:
+            row.hearing_notes = edit.hearing_notes or None
+            edited.append("hearing_notes")
         cleared = {
             warning for field in edited for warning in _OVERRIDE_WARNINGS.get(field, ())
         }
@@ -453,6 +472,107 @@ def _apply_overrides(
                 "again and reapply the edits."
             ),
         )
+
+
+def update_cause_list_row_notes(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: CauseListRowNoteUpdateRequest,
+) -> CauseListRowNoteUpdateResponse:
+    """Persist per-hearing cause list notes (and optional court/item numbers) on the backing row."""
+    visible_matter_ids = select(Matter.id).where(
+        Matter.company_id == context.company.id,
+        visible_matters_filter(session, context=context),
+    )
+    cleaned_notes = (
+        None
+        if payload.clear_hearing_notes
+        else (_clean(payload.hearing_notes) if payload.hearing_notes is not None else None)
+    )
+    if payload.source == "hearings":
+        hearing = session.scalar(
+            select(MatterHearing).where(
+                MatterHearing.id == payload.source_ref,
+                MatterHearing.company_id == context.company.id,
+                MatterHearing.matter_id.in_(visible_matter_ids),
+            )
+        )
+        if hearing is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Hearing not found.")
+        if payload.clear_hearing_notes or payload.hearing_notes is not None:
+            hearing.cause_list_notes = cleaned_notes
+        if payload.court_number is not None:
+            hearing.court_number = _clean(payload.court_number)
+        if payload.item_number is not None:
+            hearing.item_number = _clean(payload.item_number)
+        session.add(hearing)
+        record_from_context(
+            session,
+            context,
+            action="cause_list.hearing_note_updated",
+            target_type="matter_hearing",
+            target_id=hearing.id,
+            matter_id=hearing.matter_id,
+            metadata={
+                "source": payload.source,
+                "has_notes": bool(hearing.cause_list_notes),
+                "court_number": hearing.court_number,
+                "item_number": hearing.item_number,
+            },
+        )
+        session.commit()
+        return CauseListRowNoteUpdateResponse(
+            source="hearings",
+            source_ref=hearing.id,
+            court_number=hearing.court_number,
+            item_number=hearing.item_number,
+            hearing_notes=hearing.cause_list_notes,
+            saved=True,
+        )
+
+    entry = session.scalar(
+        select(MatterCauseListEntry).where(
+            MatterCauseListEntry.id == payload.source_ref,
+            MatterCauseListEntry.company_id == context.company.id,
+            MatterCauseListEntry.matter_id.in_(visible_matter_ids),
+        )
+    )
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cause list entry not found.",
+        )
+    if payload.clear_hearing_notes or payload.hearing_notes is not None:
+        entry.notes = cleaned_notes
+    if payload.court_number is not None:
+        entry.courtroom = _clean(payload.court_number)
+    if payload.item_number is not None:
+        entry.item_number = _clean(payload.item_number)
+    session.add(entry)
+    record_from_context(
+        session,
+        context,
+        action="cause_list.hearing_note_updated",
+        target_type="matter_cause_list_entry",
+        target_id=entry.id,
+        matter_id=entry.matter_id,
+        metadata={
+            "source": payload.source,
+            "has_notes": bool(entry.notes),
+            "court_number": entry.courtroom,
+            "item_number": entry.item_number,
+        },
+    )
+    session.commit()
+    return CauseListRowNoteUpdateResponse(
+        source="cause_list_entries",
+        source_ref=entry.id,
+        court_number=entry.courtroom,
+        item_number=entry.item_number,
+        hearing_notes=entry.notes,
+        saved=True,
+    )
 
 
 def preview_cause_list(
@@ -507,8 +627,8 @@ def render_cause_list_pdf(
             self.set_font("Helvetica", "", 8)
             self.cell(0, 5, f"Page {self.page_no()} of {{nb}}", align="C")
 
-    # Landscape A4 gives the nine columns 277 mm; every cell wraps inside its
-    # own column and rows grow (BUG-033, 2026-09-26).
+    # Landscape A4 gives the ten columns 277 mm; every cell wraps inside its
+    # own column and rows grow (BUG-033, BUG-004 2026-12-21).
     pdf = _CauseListPdf(orientation="L", format="A4", unit="mm")
     pdf.set_auto_page_break(auto=True, margin=14)
     pdf.alias_nb_pages()  # resolves {nb} in the footer to the total page count
@@ -552,9 +672,14 @@ def render_cause_list_pdf(
                     row.file_number,
                     row.court_name,
                     row.case_number,
-                    row.case_title,
+                    (
+                        f"{row.case_title}\nHearing notes: {row.hearing_notes}"
+                        if row.hearing_notes
+                        else row.case_title
+                    ),
                     row.judge_name,
-                    row.court_item,
+                    row.court_number,
+                    row.item_number,
                     row.lawyers_appearing,
                 )
                 for row in preview.rows

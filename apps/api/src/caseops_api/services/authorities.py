@@ -5758,9 +5758,84 @@ _CASE_NAME_STOPWORDS = frozenset({
     # "section" (Ram BUG-002 "explain the section 138?", Docker acceptance
     # 2026-11-28). With vectors it promoted those titles ahead of the rest.
     "Section", "Sections", "Article", "Articles", "Rule", "Rules", "Order",
-    "Orders", "Schedule", "Chapter", "Clause", "Regulation", "Regulations",
-    "Code", "Sanhita", "Adhiniyam",
+    "Orders", "Schedule", "Chapter", "Clause", "Clauses", "Regulation",
+    "Regulations", "Code", "Sanhita", "Adhiniyam",
+    # Natural-language question openers and generic legal/document nouns
+    # (BUG-001 2026-12-21: "Evaluate Clause 18 of our Vendor MSA against
+    # Section 12(5) of the Arbitration Act and Perkins Eastman" used to
+    # stop at ["Evaluate", "Vendor"] and never reach "Perkins Eastman").
+    "Evaluate", "Review", "Analyze", "Analyse", "Compare", "Check",
+    "Explain", "Summarize", "Summarise", "Assess", "Examine", "Draft",
+    "Prepare", "Identify", "Verify", "Search", "Find", "Provide", "Outline",
+    "Discuss", "Consider", "Determine", "Whether", "What", "Which", "Where",
+    "When", "Does", "Should", "Could", "Would", "Must", "Under", "Against",
+    "Between", "About", "With", "From", "Into", "This", "That", "These",
+    "Those", "Your", "Their", "Vendor", "Master", "Services", "Service",
+    "Agreement", "Contract", "Contracts", "Arbitration", "Conciliation",
+    "Arbitrator", "Sole", "Dispute", "Resolution", "Appointment", "Provision",
+    "Provisions", "Statute", "Statutes", "Judgment", "Judgments",
+    "Authorities", "Workspace", "Matter", "Matters", "Case", "Cases",
+    "Legal", "Law", "Laws", "Right", "Rights", "Duty", "Liability",
+    "Damages", "Notice", "Claim", "Claims", "Relief", "Issue", "Issues",
+    "Document", "Documents", "Verified", "Sources", "Source", "Narrow",
+    "Scope", "Indian", "Act",
 })
+
+
+def _proper_noun_candidate_groups(query: str) -> list[list[str]]:
+    """Extract up to 4 bounded candidate proper-noun token groups from a query.
+
+    Handles both short case-name queries ("Perkins Eastman") and long analytical
+    prompts containing contract/matter names plus a trailing precedent name
+    ("Evaluate Northstar vs BluePeak Vendor MSA against Section 12(5) of the
+    Arbitration Act and Perkins Eastman").
+    """
+    if not query:
+        return []
+    words = query.split()
+    indexed: list[tuple[int, str]] = []
+    seen_lower: set[str] = set()
+    for idx, raw in enumerate(words):
+        clean = raw.strip(".,;:!?\"'()[]{}")
+        if len(clean) < 4 or not clean[0].isupper() or not clean.isalpha():
+            continue
+        if clean in _CASE_NAME_STOPWORDS:
+            continue
+        folded = clean.casefold()
+        if folded in seen_lower:
+            continue
+        seen_lower.add(folded)
+        indexed.append((idx, clean))
+        if len(indexed) >= 8:
+            break
+    if not indexed:
+        return []
+    if len(indexed) == 1:
+        return [[indexed[0][1]]]
+
+    groups: list[list[str]] = []
+    seen_groups: set[tuple[str, ...]] = set()
+
+    def _add(pair: list[str]) -> None:
+        key = tuple(tok.casefold() for tok in pair)
+        if key not in seen_groups and len(groups) < 4:
+            seen_groups.add(key)
+            groups.append(pair)
+
+    # Adjacent capitalized pairs (e.g. "Perkins Eastman", "Kesavananda Bharati")
+    # or pairs bridged only by "v." / "vs" / "versus".
+    bridge_words = {"v", "v.", "vs", "vs.", "versus"}
+    for pos in range(len(indexed) - 1):
+        idx_a, tok_a = indexed[pos]
+        idx_b, tok_b = indexed[pos + 1]
+        if idx_b == idx_a + 1:
+            _add([tok_a, tok_b])
+        elif idx_b == idx_a + 2 and words[idx_a + 1].strip(".,;:").casefold() in bridge_words:
+            _add([tok_a, tok_b])
+
+    # Fallback: first two distinctive proper nouns in query order.
+    _add([indexed[0][1], indexed[1][1]])
+    return groups
 
 
 def _proper_noun_tokens(query: str) -> list[str]:
@@ -5771,24 +5846,12 @@ def _proper_noun_tokens(query: str) -> list[str]:
     - Keep tokens that (a) start with an uppercase letter, (b) are
       ≥ 4 chars, (c) aren't in `_CASE_NAME_STOPWORDS`, (d) are
       alphabetic (rejects docket numbers like "CRLP", "WP", "CRR").
-    Returns up to 2 such tokens in query order (primary + secondary
-    signals). Returns [] if no proper-noun tokens are present — that's
-    the signal the query is topical and should fall through to pure
-    vector search.
+    Returns up to 2 such tokens (primary + secondary signals). Returns [] if
+    no proper-noun tokens are present — that's the signal the query is topical
+    and should fall through to pure vector search.
     """
-    if not query:
-        return []
-    tokens: list[str] = []
-    for raw in query.split():
-        clean = raw.strip(".,;:!?\"'()[]{}")
-        if len(clean) < 4 or not clean[0].isupper() or not clean.isalpha():
-            continue
-        if clean in _CASE_NAME_STOPWORDS:
-            continue
-        tokens.append(clean)
-        if len(tokens) >= 2:
-            break
-    return tokens
+    groups = _proper_noun_candidate_groups(query)
+    return groups[0] if groups else []
 
 
 def _exact_name_match_document_ids(
@@ -5803,12 +5866,11 @@ def _exact_name_match_document_ids(
     include_other_languages: bool = False,
     language_filter: str | None = None,
 ) -> list[str]:
-    """Return doc ids whose parties_json OR title contains every proper-
-    noun token from the query. Empty list if the query is topical or
-    if the match is too broad to be confident (> 2 × limit hits).
+    """Return doc ids whose parties_json OR title contains a distinctive proper-
+    noun group from the query. Empty list if the query is topical.
     """
-    tokens = _proper_noun_tokens(query)
-    if not tokens:
+    candidate_groups = _proper_noun_candidate_groups(query)
+    if not candidate_groups:
         return []
     try:
         if session.bind is None or session.bind.dialect.name != "postgresql":
@@ -5816,35 +5878,27 @@ def _exact_name_match_document_ids(
     except Exception:
         return []
 
-    # Build a WHERE clause that requires EVERY token (AND) to appear in
-    # the one immutable parties/title/bench expression covered by the
-    # production trigram index. The bench_name axis was added 2026-04-21 after the
-    # sc-2023 probe: queries like 'DHARWAD BENCH' hit docs whose
-    # bench_name is 'Dharwad Bench' but whose parties_json / title
-    # carries only party strings. Without the bench_name column in the
-    # prefilter, the exact-name path dropped those candidates and the
-    # vector-only fallback missed them.
-    # The corpus is now >800K documents, so an unindexed token probe is not an
-    # acceptable interactive fallback.
-    filters = []
+    # Build a WHERE clause that requires EVERY token in a candidate group (AND)
+    # to appear in the one immutable parties/title/bench expression covered by
+    # the production trigram index. Trying up to 4 bounded groups ensures a
+    # trailing precedent name ("Perkins Eastman") still hits the trigram index
+    # even when a long prompt also mentions fictional workspace party names.
     name_search_text = _indexed_search_text(
         AuthorityDocument.parties_json,
         AuthorityDocument.title,
         AuthorityDocument.bench_name,
     )
-    for tok in tokens:
-        pattern = f"%{tok}%"
-        filters.append(name_search_text.ilike(pattern))
+    shared_filters = []
     if forum_level is not None:
-        filters.append(AuthorityDocument.forum_level == forum_level)
+        shared_filters.append(AuthorityDocument.forum_level == forum_level)
     court_clause = _court_name_filter_clause(court_name)
     if court_clause is not None:
-        filters.append(court_clause)
+        shared_filters.append(court_clause)
     if document_type is not None:
-        filters.append(AuthorityDocument.document_type == document_type)
+        shared_filters.append(AuthorityDocument.document_type == document_type)
     # Before the limit: a name shared by hidden copies must not use up the
     # ids this read may return.
-    filters.extend(
+    shared_filters.extend(
         default_search_clauses(
             AuthorityDocument,
             include_short=include_short,
@@ -5854,26 +5908,31 @@ def _exact_name_match_document_ids(
     )
 
     read_only_before = _authority_read_can_release(session)
-    try:
-        ids = list(
-            session.scalars(
-                select(AuthorityDocument.id).where(*filters).limit(limit)
+    ids: list[str] = []
+    seen_ids: set[str] = set()
+    for tokens in candidate_groups:
+        filters = [name_search_text.ilike(f"%{tok}%") for tok in tokens]
+        filters.extend(shared_filters)
+        try:
+            group_ids = list(
+                session.scalars(
+                    select(AuthorityDocument.id).where(*filters).limit(limit)
+                )
             )
-        )
-    except Exception:
-        if not read_only_before or not _authority_read_can_release(session):
-            raise
-        session.rollback()
-        return []
+        except Exception:
+            if not read_only_before or not _authority_read_can_release(session):
+                raise
+            session.rollback()
+            return []
+        for doc_id in group_ids:
+            if doc_id not in seen_ids:
+                seen_ids.add(doc_id)
+                ids.append(doc_id)
+                if len(ids) >= limit:
+                    break
+        if len(ids) >= limit:
+            break
 
-    # Too broad (likely topical token that slipped the stopword list) →
-    # DON'T drop entirely — that path was the sc-2023 Pradeep Kumar
-    # v. State of Chhattisgarh miss, where 'Pradeep' + 'Kumar' matched
-    # dozens of related judgments and the prefilter used to return [].
-    # Instead, trim to the first ``limit`` ids (already filtered by
-    # forum_level / court_name / document_type) and hand that to the
-    # vector ranker, which will re-score by cosine distance and pick
-    # the real top-k. Legitimate narrow hits still pass untouched.
     broad_cap = max(limit * 2, 20)
     if len(ids) > broad_cap:
         ids = ids[:limit]

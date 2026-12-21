@@ -2190,20 +2190,30 @@ function TurnView({
               )}
             </div>
           ) : null}
-          {turn.suggested_searches.length > 0 && !readOnly ? (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {turn.suggested_searches.map((suggestion) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  onClick={() => onSuggestion(suggestion)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
-                >
-                  <Search className="h-3.5 w-3.5" aria-hidden /> {suggestion}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          {(() => {
+            const promptSuggestions = turn.suggested_searches.filter(
+              (suggestion) =>
+                suggestion.trim().toLowerCase()
+                !== "search verified legal sources or narrow the workspace scope",
+            );
+            if (promptSuggestions.length === 0 || readOnly) {
+              return null;
+            }
+            return (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {promptSuggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => onSuggestion(suggestion)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
+                  >
+                    <Search className="h-3.5 w-3.5" aria-hidden /> {suggestion}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
           {assistant ? (
             <AIFeedbackControls
               target={{

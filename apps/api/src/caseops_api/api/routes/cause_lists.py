@@ -10,15 +10,19 @@ from caseops_api.schemas.cause_lists import (
     CauseListDownloadResponse,
     CauseListPreviewRequest,
     CauseListPreviewResponse,
+    CauseListRowNoteUpdateRequest,
+    CauseListRowNoteUpdateResponse,
 )
 from caseops_api.services.cause_lists import (
     preview_cause_list,
     render_cause_list_pdf,
+    update_cause_list_row_notes,
 )
 from caseops_api.services.session_context import SessionContext
 
 router = APIRouter()
 CauseListViewer = Annotated[SessionContext, Depends(require_capability("calendar:view"))]
+CauseListEditor = Annotated[SessionContext, Depends(require_capability("matters:write"))]
 
 
 @router.post(
@@ -32,6 +36,19 @@ def post_cause_list_preview(
     session: DbSession,
 ) -> CauseListPreviewResponse:
     return preview_cause_list(session, context=context, payload=payload)
+
+
+@router.patch(
+    "/rows",
+    response_model=CauseListRowNoteUpdateResponse,
+    summary="Save persistent hearing notes or court/item numbers for a cause-list row",
+)
+def patch_cause_list_row_notes(
+    payload: CauseListRowNoteUpdateRequest,
+    context: CauseListEditor,
+    session: DbSession,
+) -> CauseListRowNoteUpdateResponse:
+    return update_cause_list_row_notes(session, context=context, payload=payload)
 
 
 @router.post(

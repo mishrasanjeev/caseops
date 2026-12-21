@@ -5,7 +5,7 @@ import json
 import re
 import tempfile
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -3064,13 +3064,17 @@ _HYBRID_STOPWORDS = frozenset(
         "across",
         "after",
         "against",
+        "agreement",
         "also",
+        "analyse",
+        "analyze",
         "and",
         "any",
         "applicable",
         "applies",
         "apply",
         "are",
+        "assess",
         "attachment",
         "authorities",
         "authority",
@@ -3080,26 +3084,37 @@ _HYBRID_STOPWORDS = frozenset(
         "can",
         "case",
         "cases",
+        "check",
         "cite",
         "cited",
+        "clause",
+        "clauses",
+        "compare",
         "document",
         "documents",
         "does",
+        "draft",
+        "evaluate",
+        "examine",
         "explain",
         "facts",
         "file",
+        "find",
         "for",
         "from",
         "give",
         "governing",
         "have",
         "how",
+        "identify",
         "into",
         "judgment",
         "judgments",
         "law",
         "legal",
         "matter",
+        "msa",
+        "narrow",
         "our",
         "position",
         "provision",
@@ -3108,8 +3123,13 @@ _HYBRID_STOPWORDS = frozenset(
         "record",
         "records",
         "relevant",
+        "review",
+        "scope",
+        "search",
         "section",
         "sections",
+        "source",
+        "sources",
         "statute",
         "statutes",
         "summarize",
@@ -3121,7 +3141,9 @@ _HYBRID_STOPWORDS = frozenset(
         "under",
         "uploaded",
         "using",
+        "vendor",
         "verified",
+        "verify",
         "what",
         "when",
         "where",
@@ -3130,6 +3152,32 @@ _HYBRID_STOPWORDS = frozenset(
         "with",
         "workspace",
     }
+)
+# Common Indian legal shorthand aliases used ONLY inside Hybrid Legal Mode
+# (`_public_law_sources_for_question`) so strict catalogue matching in
+# `_named_catalogue_acts` remains unchanged.
+_HYBRID_ACT_ALIASES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("arbitration act", ("arbitration", "conciliation")),
+    ("a c act", ("arbitration", "conciliation")),
+    ("contract act", ("indian contract act",)),
+    ("cpc", ("code of civil procedure",)),
+    ("civil procedure code", ("code of civil procedure",)),
+    ("crpc", ("code of criminal procedure",)),
+    ("criminal procedure code", ("code of criminal procedure",)),
+    ("ipc", ("indian penal code",)),
+    ("ni act", ("negotiable instruments",)),
+    ("negotiable instruments act", ("negotiable instruments",)),
+    ("ibc", ("insolvency and bankruptcy code",)),
+    ("evidence act", ("indian evidence act",)),
+    ("limitation act", ("limitation act",)),
+    ("specific relief act", ("specific relief act",)),
+    ("companies act", ("companies act",)),
+    ("constitution of india", ("constitution of india",)),
+    ("constitution", ("constitution of india",)),
+    ("trade marks act", ("trade marks act",)),
+    ("trademarks act", ("trade marks act",)),
+    ("patents act", ("patents act",)),
+    ("copyright act", ("copyright act",)),
 )
 _EXPLICIT_SECTION_RE = re.compile(
     r"\b(?:sections?|sec\.?|s\.|articles?|art\.)\s*(\d{1,4}[A-Za-z]?)\b",
@@ -3233,6 +3281,30 @@ def _ephemeral_attachment_sources(
     return sources
 
 
+def _hybrid_alias_acts(session: Session, question: str) -> list[Statute]:
+    """Resolve common Indian shorthand Act aliases strictly for Hybrid Legal Mode."""
+    normalized = _catalogue_name(question)
+    if not normalized:
+        return []
+    matched_needles: list[tuple[str, ...]] = []
+    for alias, needles in _HYBRID_ACT_ALIASES:
+        if re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", normalized):
+            matched_needles.append(needles)
+    if not matched_needles:
+        return []
+    acts: list[Statute] = []
+    for statute in session.scalars(select(Statute).where(Statute.is_active.is_(True))).all():
+        hay = " ".join(
+            filter(
+                None,
+                (_catalogue_name(statute.short_name), _catalogue_name(statute.long_name or "")),
+            )
+        )
+        if any(all(needle in hay for needle in needles) for needles in matched_needles):
+            acts.append(statute)
+    return acts
+
+
 def _public_law_sources_for_question(
     session: Session,
     *,
@@ -3245,13 +3317,19 @@ def _public_law_sources_for_question(
     Returns `(public_candidates, full_verification_texts)` where `full_verification_texts`
     includes untruncated section/authority bodies for strict `>= 30`-char quote checks.
     """
-    from caseops_api.services.authorities import search_authority_catalog
+    from caseops_api.services.authorities import (
+        _proper_noun_candidate_groups,
+        search_authority_catalog,
+    )
     from caseops_api.services.statute_selection import (
         is_selectable_statute_section,
         repealed_edition_caution,
         repealed_status_note,
         selectable_statute_section_sql,
     )
+
+    if question.strip().casefold() == ABSTENTION_SUGGESTION.casefold():
+        return [], []
 
     scoped_matter_ids = [
         cand.source_id for cand in workspace_candidates if cand.source_type == "matter"
@@ -3273,8 +3351,13 @@ def _public_law_sources_for_question(
         | {f"section {num}" for num in raw_explicit_numbers}
         | {f"article {num}" for num in raw_explicit_numbers}
     )
-    named_acts = _named_catalogue_acts(session, question)
-    named_act_ids = {act.id for act in named_acts}
+    named_acts_by_id: dict[str, Statute] = {
+        act.id: act for act in _named_catalogue_acts(session, question)
+    }
+    for alias_act in _hybrid_alias_acts(session, question):
+        named_acts_by_id.setdefault(alias_act.id, alias_act)
+    named_act_ids = set(named_acts_by_id)
+    linked_section_ids: set[str] = set()
 
     def score_statute_pair(
         section: StatuteSection,
@@ -3305,13 +3388,32 @@ def _public_law_sources_for_question(
         score += 3 * sum(1 for kw in practice_keywords if kw in hay_tokens)
         return score
 
+    def _record_statute(
+        section: StatuteSection, statute: Statute, *, linked_bonus: int = 0
+    ) -> None:
+        sc = score_statute_pair(section, statute, linked_bonus=linked_bonus)
+        sec_num = (section.section_number or "").strip().casefold()
+        explicit_hit = bool(sec_num and sec_num in explicit_numbers)
+        direct_anchor = (
+            statute.id in named_act_ids
+            or explicit_hit
+            or section.id in linked_section_ids
+            or linked_bonus > 0
+        )
+        # Prevent unrelated criminal/procedural statutes from sneaking in on a
+        # single generic keyword when neither an Act nor explicit section matched.
+        min_score = 1 if direct_anchor else 16
+        if sc < min_score:
+            return
+        prev = selected_statutes.get(section.id)
+        if prev is None or sc > prev[0]:
+            selected_statutes[section.id] = (sc, section, statute)
+
     for rows in linked_map.values():
         for _reference, section, statute in rows:
             if statute.is_active and is_selectable_statute_section(section):
-                sc = score_statute_pair(section, statute, linked_bonus=20)
-                prev = selected_statutes.get(section.id)
-                if prev is None or sc > prev[0]:
-                    selected_statutes[section.id] = (sc, section, statute)
+                linked_section_ids.add(section.id)
+                _record_statute(section, statute, linked_bonus=20)
 
     base_statute_stmt = (
         select(StatuteSection, Statute)
@@ -3321,31 +3423,48 @@ def _public_law_sources_for_question(
             *selectable_statute_section_sql(),
         )
     )
+    search_terms = [*keywords[:6], *practice_keywords[:2]]
+
     if named_act_ids:
         act_stmt = base_statute_stmt.where(Statute.id.in_(named_act_ids))
         if explicit_numbers:
             exact_rows = session.execute(
-                act_stmt.where(func.lower(StatuteSection.section_number).in_(explicit_numbers)).limit(
-                    MAX_PUBLIC_LAW_PER_KIND
-                )
+                act_stmt.where(func.lower(StatuteSection.section_number).in_(explicit_numbers))
+                .order_by(StatuteSection.ordinal.asc())
+                .limit(MAX_PUBLIC_LAW_PER_KIND)
             ).all()
             for section, statute in exact_rows:
-                sc = score_statute_pair(section, statute)
-                prev = selected_statutes.get(section.id)
-                if prev is None or sc > prev[0]:
-                    selected_statutes[section.id] = (sc, section, statute)
-        for section, statute in session.execute(act_stmt.limit(20)).all():
-            sc = score_statute_pair(section, statute)
-            if sc > 0:
-                prev = selected_statutes.get(section.id)
-                if prev is None or sc > prev[0]:
-                    selected_statutes[section.id] = (sc, section, statute)
+                _record_statute(section, statute)
+        if search_terms:
+            act_predicates = []
+            for term in search_terms[:6]:
+                pat = _like_pattern(term)
+                act_predicates.append(StatuteSection.section_label.ilike(pat, escape="\\"))
+                act_predicates.append(StatuteSection.section_text.ilike(pat, escape="\\"))
+            for section, statute in session.execute(
+                act_stmt.where(or_(*act_predicates))
+                .order_by(StatuteSection.ordinal.asc())
+                .limit(20)
+            ).all():
+                _record_statute(section, statute)
+        if len(selected_statutes) < MAX_PUBLIC_LAW_PER_KIND:
+            for section, statute in session.execute(
+                act_stmt.order_by(StatuteSection.ordinal.asc()).limit(20)
+            ).all():
+                _record_statute(section, statute)
 
-    search_terms = [*keywords[:6], *practice_keywords[:2]]
-    if explicit_numbers or search_terms:
+    # Query explicit section numbers independently so broad keyword ILIKE rows
+    # never starve exact section lookups out of a bounded LIMIT.
+    if explicit_numbers and not named_act_ids:
+        for section, statute in session.execute(
+            base_statute_stmt.where(func.lower(StatuteSection.section_number).in_(explicit_numbers))
+            .order_by(Statute.short_name.asc(), StatuteSection.ordinal.asc())
+            .limit(25)
+        ).all():
+            _record_statute(section, statute)
+
+    if search_terms and (not named_act_ids or len(selected_statutes) < MAX_PUBLIC_LAW_PER_KIND):
         predicates = []
-        if explicit_numbers:
-            predicates.append(func.lower(StatuteSection.section_number).in_(explicit_numbers))
         for term in search_terms[:6]:
             pat = _like_pattern(term)
             predicates.append(StatuteSection.section_label.ilike(pat, escape="\\"))
@@ -3354,13 +3473,11 @@ def _public_law_sources_for_question(
             predicates.append(Statute.long_name.ilike(pat, escape="\\"))
         if predicates:
             for section, statute in session.execute(
-                base_statute_stmt.where(or_(*predicates)).limit(25)
+                base_statute_stmt.where(or_(*predicates))
+                .order_by(Statute.short_name.asc(), StatuteSection.ordinal.asc())
+                .limit(25)
             ).all():
-                sc = score_statute_pair(section, statute)
-                if sc > 0:
-                    prev = selected_statutes.get(section.id)
-                    if prev is None or sc > prev[0]:
-                        selected_statutes[section.id] = (sc, section, statute)
+                _record_statute(section, statute)
 
     ordered_statutes = sorted(
         selected_statutes.values(),
@@ -3400,11 +3517,36 @@ def _public_law_sources_for_question(
             )
         )
 
-    authority_hits = list(
+    overfetch_limit = max(MAX_PUBLIC_LAW_PER_KIND * 3, 15)
+    authority_hits: list = []
+    seen_auth_ids: set[str] = set()
+
+    def _merge_hits(rows: Sequence) -> None:
+        for hit in rows:
+            if hit.authority_document_id not in seen_auth_ids:
+                seen_auth_ids.add(hit.authority_document_id)
+                authority_hits.append(hit)
+
+    # First run targeted lookups for extracted proper-noun pairs (e.g.
+    # "Perkins Eastman") so named precedents surface reliably even inside long
+    # natural-language prompts.
+    proper_groups = _proper_noun_candidate_groups(question)
+    proper_tokens_lower = {tok.casefold() for grp in proper_groups for tok in grp}
+    for group in proper_groups[:2]:
+        pair_query = " ".join(group)
+        _merge_hits(
+            search_authority_catalog(
+                session,
+                query=pair_query,
+                limit=MAX_PUBLIC_LAW_PER_KIND,
+            )
+        )
+
+    _merge_hits(
         search_authority_catalog(
             session,
             query=question,
-            limit=MAX_PUBLIC_LAW_PER_KIND,
+            limit=overfetch_limit,
         )
     )
     if len(authority_hits) < MAX_PUBLIC_LAW_PER_KIND and (practice_areas or ordered_statutes):
@@ -3414,17 +3556,124 @@ def _public_law_sources_for_question(
         ]
         hint = " ".join(part for part in hint_parts if part).strip()
         if hint:
-            seen_auth_ids = {hit.authority_document_id for hit in authority_hits}
-            for extra in search_authority_catalog(
-                session,
-                query=f"{question} {hint}",
-                limit=MAX_PUBLIC_LAW_PER_KIND,
+            _merge_hits(
+                search_authority_catalog(
+                    session,
+                    query=f"{question} {hint}",
+                    limit=MAX_PUBLIC_LAW_PER_KIND,
+                )
+            )
+
+    if authority_hits:
+        generic_legal_noise = {
+            "act",
+            "acts",
+            "code",
+            "codes",
+            "section",
+            "sections",
+            "clause",
+            "clauses",
+            "article",
+            "articles",
+            "rule",
+            "rules",
+            "order",
+            "orders",
+            "schedule",
+            "india",
+            "indian",
+            "court",
+            "courts",
+            "supreme",
+            "high",
+            "law",
+            "laws",
+            "case",
+            "cases",
+            "evaluate",
+            "against",
+            "under",
+            "our",
+            "with",
+            "from",
+            "into",
+            "that",
+            "this",
+            "their",
+            "have",
+            "been",
+            "being",
+            "where",
+            "when",
+            "which",
+            "would",
+            "should",
+            "could",
+            "about",
+            "ltd",
+            "ors",
+            "anr",
+        }
+        substantive_keywords = {
+            kw for kw in keywords if kw not in generic_legal_noise and len(kw) >= 3
+        }
+        act_hint_tokens: set[str] = set()
+        for act in named_acts_by_id.values():
+            act_hint_tokens.update(
+                kw
+                for kw in _query_keywords(act.short_name)
+                if kw not in generic_legal_noise and len(kw) >= 3
+            )
+            if act.long_name:
+                act_hint_tokens.update(
+                    kw
+                    for kw in _query_keywords(act.long_name)
+                    if kw not in generic_legal_noise and len(kw) >= 3
+                )
+        relevance_terms = substantive_keywords | proper_tokens_lower | act_hint_tokens
+        scored_hits: list[tuple[int, int, object]] = []
+        for idx, hit in enumerate(authority_hits):
+            hay = " ".join(
+                filter(
+                    None,
+                    (
+                        hit.title,
+                        hit.case_reference or "",
+                        hit.neutral_citation or "",
+                        hit.summary or "",
+                        hit.snippet or "",
+                        " ".join(hit.matched_terms or ()),
+                    ),
+                )
+            ).casefold()
+            hay_tokens = set(re.findall(r"[a-z0-9]{3,}", hay))
+            rel_score = 0
+            for grp in proper_groups:
+                if all(tok.casefold() in hay_tokens or tok.casefold() in hay for tok in grp):
+                    rel_score += 50
+            rel_score += 12 * sum(
+                1 for tok in proper_tokens_lower if tok in hay_tokens or tok in hay
+            )
+            rel_score += 6 * sum(1 for kw in substantive_keywords if kw in hay_tokens)
+            rel_score += 5 * sum(1 for kw in act_hint_tokens if kw in hay_tokens)
+            if raw_explicit_numbers and any(
+                re.search(rf"(?<![0-9]){re.escape(num)}(?![0-9])", hay)
+                for num in raw_explicit_numbers
             ):
-                if extra.authority_document_id not in seen_auth_ids:
-                    seen_auth_ids.add(extra.authority_document_id)
-                    authority_hits.append(extra)
-                    if len(authority_hits) >= MAX_PUBLIC_LAW_PER_KIND:
-                        break
+                rel_score += 10
+            # Drop unrelated recency-fallback authorities when the user named a
+            # specific precedent, statute, or substantive domain keywords and
+            # the hit has zero substantive overlap with any of them.
+            if (
+                relevance_terms
+                and rel_score == 0
+                and (proper_groups or named_act_ids or raw_explicit_numbers)
+            ):
+                continue
+            scored_hits.append((rel_score, -idx, hit))
+        scored_hits.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        authority_hits = [item[2] for item in scored_hits[:MAX_PUBLIC_LAW_PER_KIND]]
 
     if authority_hits:
         hit_ids = [hit.authority_document_id for hit in authority_hits]

@@ -240,16 +240,16 @@ async function causeListFiltersEditAndDates({ page, request }) {
     await expect(dateCell).toHaveText(/^\d{2}-\d{2}-\d{4}$/);
     await expect(row1).not.toContainText(tomorrow);
 
-    // BUG-002 & BUG-003: Merged Court/Item edit and firm employee dropdown.
+    // BUG-004 (2026-12-21) & BUG-003: Separate Court number and Item number inputs + firm employee dropdown.
     await page.getByRole("button", { name: "Edit row 1 for this list" }).click();
     const editForm = page.getByRole("form", { name: "Edit row 1 for this list" });
     await expect(editForm).toBeVisible();
-    await expect(editForm.getByLabel("Court number", { exact: true })).toHaveCount(0);
-    await expect(editForm.getByLabel("Item number", { exact: true })).toHaveCount(0);
-
-    const courtItemInput = editForm.getByLabel("Court/Item number");
-    await expect(courtItemInput).toBeVisible();
-    await courtItemInput.fill("05/17");
+    const courtNumberInput = editForm.getByLabel("Court number", { exact: true });
+    const itemNumberInput = editForm.getByLabel("Item number", { exact: true });
+    await expect(courtNumberInput).toBeVisible();
+    await expect(itemNumberInput).toBeVisible();
+    await courtNumberInput.fill("05");
+    await itemNumberInput.fill("17");
 
     const lawyerSelect = editForm.getByLabel("Lawyer appearing");
     const tagName = await lawyerSelect.evaluate((el) => el.tagName);
@@ -267,7 +267,8 @@ async function causeListFiltersEditAndDates({ page, request }) {
 
     await editForm.getByRole("button", { name: "Apply to this list" }).click();
     await expect(page.getByTestId("cause-list-edit-banner")).toContainText(/1 row edited for this list only/i);
-    await expect(row1.getByTestId("cause-list-court-item")).toContainText("05/17");
+    await expect(row1.getByTestId("cause-list-court-number")).toContainText("05");
+    await expect(row1.getByTestId("cause-list-item-number")).toContainText("17");
   } finally {
     await disposeMatterQuietly(request, cfg, headers, matter.id, "Cleanup Bugs (6) cause list regression fixture.");
   }
@@ -655,10 +656,10 @@ async function matterOverviewHearingsAndCompliance({ page, request }) {
     // 1. Overview checks on seeded showcase matter (Last Court Order, Conflict Check center, Hearings split).
     await page.goto(`${cfg.webBase}/app/matters/${overviewMatterId}`);
 
-    // BUG-012: ConflictCheckCard center-aligns Run check button.
+    // BUG-006 (2026-12-21): ConflictCheckCard right-aligns Run check button.
     const conflictContainer = page.getByTestId("conflict-run-action-container");
     await expect(conflictContainer).toBeVisible();
-    expect((await conflictContainer.getAttribute("class")) || "").toContain("justify-center");
+    expect((await conflictContainer.getAttribute("class")) || "").toContain("justify-end");
 
     // BUG-015: Last court order source has clean court name without LIVE suffix & valid external href.
     const lastOrderSource = page.getByTestId("matter-overview-last-order-source");

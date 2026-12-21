@@ -27,6 +27,7 @@ import { CourtName } from "@/components/matters/CourtName";
 import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
 import { MatterTagFilter } from "@/components/matters/MatterTagFilter";
 import { NextHearingCell } from "@/components/matters/NextHearingCell";
+import { RelatedMattersSearchPanel } from "@/components/matters/RelatedMattersSearchPanel";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Tooltip, TooltipProvider } from "@/components/ui/Tooltip";
@@ -890,29 +891,28 @@ export default function MattersPage() {
         title="Matter portfolio"
         description="Every matter in your workspace. Click a row to open the cockpit."
         actions={
-          canCreateMatter || canBulkImportMatters ? (
-            <div className="flex flex-wrap gap-2">
-              {canBulkImportMatters ? (
-                <>
-                  <Button
-                    variant="outline"
-                    onClick={() => router.push("/app/matters/imports")}
-                    data-testid="matter-import-trigger"
-                  >
-                    <UploadCloud className="h-4 w-4" /> Bulk upload matters
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => router.push("/app/matters/bulk-update")}
-                    data-testid="matter-bulk-update-trigger"
-                  >
-                    <UploadCloud className="h-4 w-4" /> Bulk update matters
-                  </Button>
-                </>
-              ) : null}
-              {canCreateMatter ? <NewMatterDialog opensFromLink /> : null}
-            </div>
-          ) : null
+          <div className="flex flex-wrap gap-2">
+            <RelatedMattersSearchPanel initialQuery={searchText} />
+            {canBulkImportMatters ? (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => router.push("/app/matters/imports")}
+                  data-testid="matter-import-trigger"
+                >
+                  <UploadCloud className="h-4 w-4" /> Bulk upload matters
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => router.push("/app/matters/bulk-update")}
+                  data-testid="matter-bulk-update-trigger"
+                >
+                  <UploadCloud className="h-4 w-4" /> Bulk update matters
+                </Button>
+              </>
+            ) : null}
+            {canCreateMatter ? <NewMatterDialog opensFromLink /> : null}
+          </div>
         }
       />
 

@@ -294,6 +294,34 @@ export async function voidMatterInvoiceDraft(input: {
   );
 }
 
+export interface InvoiceNotificationRecord {
+  id: string;
+  invoice_id: string;
+  event_type: "invoice_issued" | "invoice_partial_payment" | "invoice_full_payment";
+  recipient_email: string;
+  recipient_name: string | null;
+  subject: string;
+  status: string;
+  has_pdf_attachment: boolean;
+  attachment_filename: string | null;
+  created_at: string;
+  dispatched_at: string | null;
+  dispatch_error: string | null;
+}
+
+export interface InvoiceNotificationListResponse {
+  items: InvoiceNotificationRecord[];
+}
+
+export async function fetchMatterInvoiceNotifications(input: {
+  matterId: string;
+  invoiceId: string;
+}): Promise<InvoiceNotificationListResponse> {
+  return apiGetRequest<InvoiceNotificationListResponse>(
+    `/api/matters/${input.matterId}/invoices/${input.invoiceId}/notifications`,
+  );
+}
+
 // SaaS billing, checkout, tenant usage, and founder-only platform admin.
 export type BillingInterval = "month" | "year" | "one_time" | "custom";
 
