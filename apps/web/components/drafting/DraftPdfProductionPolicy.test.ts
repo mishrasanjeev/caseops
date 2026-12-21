@@ -104,6 +104,18 @@ describe("BUG001 production-only read boundary", () => {
     expect(productionDraftRequestPolicy(`${settings.api}${recentView}`, "POST", undefined, settings)).toBe("blocked");
     expect(productionDraftRequestPolicy(`${settings.api}/api/matters/another-matter/recent-view`, "POST", "no-paid-providers", settings)).toBe("blocked");
   });
+  it("admits the Topbar NotificationBell recipient-inbox GET without allowing mutations, unmarked reads, or notification subpaths", () => {
+    const inbox = `${settings.api}/api/recipient-inbox?view=active&limit=10`;
+    expect(allowedProductionDraftRead("/api/recipient-inbox")).toBe(true);
+    expect(productionDraftRequestPolicy(inbox, "GET", "no-paid-providers", settings)).toBe("read");
+    expect(productionDraftRequestPolicy(inbox, "GET", undefined, settings)).toBe("blocked");
+    for (const method of ["POST", "PATCH", "PUT", "DELETE"]) {
+      expect(productionDraftRequestPolicy(inbox, method, "no-paid-providers", settings)).toBe("blocked");
+    }
+    expect(allowedProductionDraftRead("/api/recipient-inbox/notif-1")).toBe(false);
+    expect(productionDraftRequestPolicy(`${settings.api}/api/recipient-inbox/notif-1`, "PATCH", "no-paid-providers", settings)).toBe("blocked");
+    expect(productionDraftRequestPolicy(`${settings.api}/api/recipient-inbox/notif-1`, "GET", "no-paid-providers", settings)).toBe("blocked");
+  });
 });
 
 describe("BUG001 memory-only download proof", () => {
