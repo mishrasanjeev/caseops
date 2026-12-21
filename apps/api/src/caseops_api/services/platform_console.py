@@ -1315,3 +1315,23 @@ def audit_access_denial(session: Session, *, route: str, code: str) -> None:
 def audit_session_read(session: Session, context: ConsoleAuthContext) -> None:
     _audit(session, context.admin, "console.session_read")
     session.commit()
+
+
+def audit_trial_extension(
+    session: Session,
+    context: ConsoleAuthContext,
+    *,
+    company_id: str,
+    extension_days: int,
+    reason: str,
+) -> None:
+    summary = f"+{extension_days}d: {reason.strip()}"[:500]
+    _audit(
+        session,
+        context.admin,
+        "console.trial_extended",
+        target_id=company_id,
+        reason=summary,
+    )
+    session.commit()
+

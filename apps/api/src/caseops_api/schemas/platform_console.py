@@ -259,3 +259,34 @@ class ConsoleOverviewResponse(ConsoleDTO):
     gross_margin_bps: int | None
     margin_alerts: list[ConsoleMarginAlert | ConsoleCostGuardrailAlert]
     margin_alerts_has_more: bool
+
+
+class ConsoleTrialRecord(ConsoleDTO):
+    company_id: str
+    company_name: str
+    company_slug: str
+    company_type: str
+    is_active: bool
+    subscription_id: str
+    subscription_status: str
+    plan_code: str | None
+    trial_start: PersistedUTCTimestamp | None
+    trial_end: PersistedUTCTimestamp | None
+    trial_expired: bool
+    extension_days_used: int
+    extension_days_remaining: int
+    max_extension_days: int
+    can_extend: bool
+
+
+class ConsoleTrialsResponse(ConsoleDTO):
+    items: list[ConsoleTrialRecord]
+    generated_at: datetime
+    next_cursor: str | None
+    has_more: bool
+
+
+class ConsoleTrialExtendRequest(ConsoleDTO):
+    extension_days: int = Field(ge=1, le=90, strict=True)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+

@@ -1,7 +1,7 @@
 import { apiRequest } from "./client";
 import { apiGetRequest, type EndpointRequestOptions } from "./endpoints-shared";
 import { caseTrackingSupportMatrixAdminResponse, type CaseTrackingSupportMatrixAdminResponse, connectorHealthListResponse, type ConnectorHealthListResponse, connectorRegistryResponse, type ConnectorRegistryResponse, financeListResponse, type FinanceListResponse, marginReadinessResponse, type MarginReadinessResponse, marginSimulationListResponse, type MarginSimulationListResponse, marginSimulationRecord, type MarginSimulationRecord, passwordResetReadinessResponse, type PasswordResetReadinessResponse, pineLabsUatReadinessResponse, type PineLabsUatReadinessResponse, platformProductionReadinessResponse, type PlatformProductionReadinessResponse, productionBillingSignoffResponse, type ProductionBillingSignoffResponse, providerCostProfileListResponse, type ProviderCostProfileListResponse, providerCostProfileRecord, type ProviderCostProfileRecord, secretRotationEvidenceListResponse, type SecretRotationEvidenceListResponse } from "./schemas-admin";
-import { platformCompanyProfitabilityResponse, type PlatformCompanyProfitabilityResponse, platformEnrollmentsResponse, type PlatformEnrollmentsResponse, platformMarginAlertsResponse, type PlatformMarginAlertsResponse, platformOverviewResponse, type PlatformOverviewResponse, platformProfitReportResponse, type PlatformProfitReportResponse, platformProviderEventsResponse, type PlatformProviderEventsResponse } from "./schemas-billing";
+import { platformCompanyProfitabilityResponse, type PlatformCompanyProfitabilityResponse, platformEnrollmentsResponse, type PlatformEnrollmentsResponse, platformMarginAlertsResponse, type PlatformMarginAlertsResponse, platformOverviewResponse, type PlatformOverviewResponse, platformProfitReportResponse, type PlatformProfitReportResponse, platformProviderEventsResponse, type PlatformProviderEventsResponse, platformTrialRecord, type PlatformTrialRecord, platformTrialsResponse, type PlatformTrialsResponse } from "./schemas-billing";
 import { forumCatalogAliasListResponse, type ForumCatalogAliasListResponse, forumCatalogAliasRecord, type ForumCatalogAliasRecord, type ForumCatalogAliasType, type ForumCatalogAliasVerificationStatus } from "./schemas-matters";
 
 export type PlatformForumAliasCreateInput = {
@@ -72,6 +72,30 @@ export async function fetchPlatformOverview(options?: EndpointRequestOptions): P
 export async function fetchPlatformEnrollments(options?: EndpointRequestOptions): Promise<PlatformEnrollmentsResponse> {
   const data = await apiGetRequest<unknown>("/api/platform-admin/enrollments", options);
   return platformEnrollmentsResponse.parse(data);
+}
+
+export async function fetchPlatformTrials(
+  input?: { q?: string; cursor?: string | null; limit?: number },
+  options?: EndpointRequestOptions,
+): Promise<PlatformTrialsResponse> {
+  const params = new URLSearchParams();
+  if (input?.q?.trim()) params.set("q", input.q.trim());
+  if (input?.cursor) params.set("cursor", input.cursor);
+  if (input?.limit) params.set("limit", String(input.limit));
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const data = await apiGetRequest<unknown>(`/api/platform-admin/trials${suffix}`, options);
+  return platformTrialsResponse.parse(data);
+}
+
+export async function extendPlatformCompanyTrial(
+  companyId: string,
+  input: { extension_days: number; reason: string },
+): Promise<PlatformTrialRecord> {
+  const data = await apiRequest<unknown>(
+    `/api/platform-admin/companies/${encodeURIComponent(companyId)}/trial/extend`,
+    { method: "POST", body: input },
+  );
+  return platformTrialRecord.parse(data);
 }
 
 export async function fetchPlatformProfitReport(options?: EndpointRequestOptions): Promise<PlatformProfitReportResponse> {

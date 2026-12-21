@@ -1,10 +1,11 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   BarChart3,
   Building2,
+  CalendarPlus,
   CreditCard,
   Loader2,
   ShieldCheck,
@@ -12,6 +13,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -22,15 +25,30 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Label } from "@/components/ui/Label";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { Textarea } from "@/components/ui/Textarea";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
+  extendPlatformCompanyTrial,
   fetchPlatformEnrollments,
   fetchPlatformMarginAlerts,
   fetchPlatformOverview,
+  fetchPlatformTrials,
 } from "@/lib/api/endpoints";
+import type { PlatformTrialRecord } from "@/lib/api/schemas-billing";
 import { formatLimit, formatMoneyMinor } from "@/lib/billing-format";
 import { useCapability } from "@/lib/capabilities";
+import { formatLegalDateTimeInZone } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+
+const TRIAL_EXTENSION_PRESETS = [
+  { days: 14, label: "+14 days" },
+  { days: 30, label: "+1 month (30 days)" },
+  { days: 60, label: "+2 months (60 days)" },
+  { days: 90, label: "+3 months (90 days)" },
+] as const;
 
 const sourceLabels: Record<string, string> = {
   homepage: "Homepage", pricing_page: "Pricing", solo_lawyers: "Solo lawyers",
@@ -73,6 +91,10 @@ function MetricCard({
 
 export default function PlatformAdminPage() {
   const canPlatform = useCapability("platform:admin");
+  const queryClient = useQueryClient();
+  const [selectedTrial, setSelectedTrial] = useState<PlatformTrialRecord | null>(null);
+  const [extensionDays, setExtensionDays] = useState("30");
+  const [extensionReason, setExtensionReason] = useState("");
   const overviewQuery = useQuery({
     queryKey: ["platform-admin", "overview"],
     queryFn: fetchPlatformOverview,
@@ -88,6 +110,55 @@ export default function PlatformAdminPage() {
     queryFn: fetchPlatformMarginAlerts,
     enabled: canPlatform,
   });
+  const trialsQuery = useQuery({
+    queryKey: ["platform-admin", "trials"],
+    queryFn: () => fetchPlatformTrials({ limit: 50 }),
+    enabled: canPlatform,
+  });
+  const extendTrialMutation = useMutation({
+    mutationFn: ({
+      companyId,
+      days,
+      reason,
+    }: {
+      companyId: string;
+      days: number;
+      reason: string;
+    }) => extendPlatformCompanyTrial(companyId, { extension_days: days, reason }),
+    onSuccess: (updated, vars) => {
+      toast.success(`Extended trial for ${updated.company_name} by ${vars.days} days.`);
+      setSelectedTrial(null);
+      setExtensionReason("");
+      void queryClient.invalidateQueries({ queryKey: ["platform-admin", "trials"] });
+      void queryClient.invalidateQueries({ queryKey: ["platform-admin", "overview"] });
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not extend trial period."));
+    },
+  });
+
+  function openTrialExtend(row: PlatformTrialRecord) {
+    setSelectedTrial(row);
+    setExtensionDays(String(Math.min(30, Math.max(1, row.extension_days_remaining))));
+    setExtensionReason("");
+  }
+
+  function submitTrialExtend(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedTrial || extendTrialMutation.isPending) return;
+    const trimmedDays = extensionDays.trim();
+    const days = /^\d+$/.test(trimmedDays) ? Number(trimmedDays) : Number.NaN;
+    if (!Number.isInteger(days) || days < 1 || days > selectedTrial.extension_days_remaining) {
+      toast.error(`Enter between 1 and ${selectedTrial.extension_days_remaining} days.`);
+      return;
+    }
+    const reason = extensionReason.trim();
+    if (reason.length < 3) {
+      toast.error("Provide a short reason (at least 3 characters).");
+      return;
+    }
+    extendTrialMutation.mutate({ companyId: selectedTrial.company_id, days, reason });
+  }
 
   if (!canPlatform) {
     return (
@@ -315,6 +386,164 @@ export default function PlatformAdminPage() {
             >
               Open company profitability table
             </Link>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2">Trial workspaces</CardTitle>
+          <CardDescription>
+            Increase an active or expired trial period by up to 90 days (3 months) total.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {selectedTrial ? (
+            <form
+              onSubmit={submitTrialExtend}
+              aria-label="Extend trial period"
+              className="max-w-2xl space-y-4 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4"
+            >
+              <div className="space-y-1">
+                <div className="font-semibold text-[var(--color-ink)]">
+                  Extend trial for {selectedTrial.company_name}
+                </div>
+                <div className="text-xs text-[var(--color-mute)]">
+                  {selectedTrial.extension_days_remaining} of {selectedTrial.max_extension_days}{" "}
+                  extension days remaining
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Quick trial duration presets">
+                {TRIAL_EXTENSION_PRESETS.map((preset) => (
+                  <Button
+                    key={preset.days}
+                    type="button"
+                    size="sm"
+                    variant={Number.parseInt(extensionDays, 10) === preset.days ? "primary" : "outline"}
+                    disabled={
+                      extendTrialMutation.isPending ||
+                      preset.days > selectedTrial.extension_days_remaining
+                    }
+                    onClick={() => setExtensionDays(String(preset.days))}
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
+              <div className="grid gap-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
+                <div className="space-y-1.5">
+                  <Label htmlFor="founder-trial-days">
+                    Days (1–{selectedTrial.extension_days_remaining})
+                  </Label>
+                  <Input
+                    id="founder-trial-days"
+                    type="number"
+                    min={1}
+                    max={selectedTrial.extension_days_remaining}
+                    required
+                    disabled={extendTrialMutation.isPending}
+                    value={extensionDays}
+                    onChange={(event) => setExtensionDays(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="founder-trial-reason">Reason</Label>
+                  <Textarea
+                    id="founder-trial-reason"
+                    required
+                    minLength={3}
+                    maxLength={500}
+                    rows={2}
+                    placeholder="e.g. Extended pilot for firm evaluation"
+                    disabled={extendTrialMutation.isPending}
+                    value={extensionReason}
+                    onChange={(event) => setExtensionReason(event.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={extendTrialMutation.isPending}>
+                  <CalendarPlus className="h-4 w-4" aria-hidden />
+                  {extendTrialMutation.isPending ? "Extending..." : "Confirm trial extension"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={extendTrialMutation.isPending}
+                  onClick={() => setSelectedTrial(null)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : null}
+
+          <div className="relative min-w-0 overflow-x-auto @container">
+            <table
+              aria-label="Trial workspaces"
+              className="min-w-full text-left text-sm @max-[48rem]:stacked-table"
+            >
+              <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+                <tr>
+                  <th className="py-2 pr-4">Workspace</th>
+                  <th className="py-2 pr-4">Status</th>
+                  <th className="py-2 pr-4">Trial ends (IST)</th>
+                  <th className="py-2 pr-4">Extensions used</th>
+                  <th className="py-2 pr-4">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(trialsQuery.data?.items ?? []).map((row) => (
+                  <tr key={row.company_id} className="border-b border-[var(--color-line-2)] align-top">
+                    <td data-label="Workspace" className="py-3 pr-4">
+                      <div className="font-medium">{row.company_name}</div>
+                      <div className="text-xs text-[var(--color-mute)]">{row.company_slug}</div>
+                    </td>
+                    <td data-label="Status" className="py-3 pr-4">
+                      <Badge tone={row.trial_expired ? "warning" : "success"}>
+                        {row.trial_expired ? "Expired trial" : "Active trial"}
+                      </Badge>
+                    </td>
+                    <td data-label="Trial ends (IST)" className="py-3 pr-4 tabular-nums">
+                      {row.trial_end
+                        ? `${formatLegalDateTimeInZone(row.trial_end, "Asia/Kolkata")} IST`
+                        : "Not recorded"}
+                    </td>
+                    <td data-label="Extensions used" className="py-3 pr-4 tabular-nums">
+                      <div>
+                        {row.extension_days_used} / {row.max_extension_days} days
+                      </div>
+                      <div className="text-xs text-[var(--color-mute)]">
+                        {row.extension_days_remaining} days left
+                      </div>
+                    </td>
+                    <td data-label="Action" className="py-3 pr-4">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!row.can_extend || extendTrialMutation.isPending}
+                        onClick={() => openTrialExtend(row)}
+                      >
+                        <CalendarPlus className="h-4 w-4" aria-hidden />
+                        {row.can_extend ? "Extend trial" : "3-month cap reached"}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+                {trialsQuery.isPending || trialsQuery.isError || (trialsQuery.data?.items ?? []).length === 0 ? (
+                  <tr>
+                    <td className="py-4 text-[var(--color-mute)]" colSpan={5}>
+                      {trialsQuery.isPending
+                        ? "Loading trial workspaces..."
+                        : trialsQuery.isError
+                          ? "Unable to load trial workspaces."
+                          : "No trial workspaces right now."}
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
           </div>
         </CardContent>
       </Card>

@@ -111,3 +111,32 @@ export const consoleLead = z.object({
 export const consoleLeadsResponse = z.object({
   items: z.array(consoleLead).max(100), next_cursor: z.string().max(2048).nullable(), has_more: z.boolean(),
 }).strict();
+
+export const consoleTrialRecord = z.object({
+  company_id: id,
+  company_name: z.string().min(1).max(255),
+  company_slug: z.string().min(1).max(255),
+  company_type: z.string().max(80),
+  is_active: z.boolean(),
+  subscription_id: id,
+  subscription_status: z.string().min(1).max(40),
+  plan_code: z.string().max(80).nullable(),
+  trial_start: z.string().datetime({ offset: true }).nullable(),
+  trial_end: z.string().datetime({ offset: true }).nullable(),
+  trial_expired: z.boolean(),
+  extension_days_used: z.number().int().min(0),
+  extension_days_remaining: z.number().int().min(0),
+  max_extension_days: z.number().int().min(1),
+  can_extend: z.boolean(),
+}).strict();
+
+export const consoleTrialsResponse = z.object({
+  items: z.array(consoleTrialRecord).max(100),
+  generated_at: z.string().datetime({ offset: true }),
+  next_cursor: z.string().max(8192).nullable(),
+  has_more: z.boolean(),
+}).strict();
+
+export type ConsoleTrial = z.infer<typeof consoleTrialRecord>;
+export type ConsoleTrials = z.infer<typeof consoleTrialsResponse>;
+

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import secrets
 import time
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -42,6 +43,9 @@ from caseops_api.schemas.platform_console import (
     ConsoleResetStartRequest,
     ConsoleRevokeRequest,
     ConsoleTokenCompleteRequest,
+    ConsoleTrialExtendRequest,
+    ConsoleTrialRecord,
+    ConsoleTrialsResponse,
     ConsoleVersionRequest,
 )
 from caseops_api.schemas.platform_console_named_reports import (
@@ -52,7 +56,17 @@ from caseops_api.schemas.platform_leads import ConsoleLeadsResponse
 from caseops_api.services import platform_console as console
 from caseops_api.services.activity_reports import build_activity_report
 from caseops_api.services.platform_console_leads import leads_page
+from caseops_api.services.platform_console_reports import (
+    _cursor as console_report_cursor,
+)
+from caseops_api.services.platform_console_reports import (
+    _decode as decode_console_report_cursor,
+)
 from caseops_api.services.platform_console_reports import overview, report_page
+from caseops_api.services.saas_billing import (
+    extend_company_trial,
+    list_platform_trial_workspaces,
+)
 
 
 class ConsoleRoute(APIRoute):
@@ -410,3 +424,60 @@ def financial_report(
     console.audit_report_read(session, context, kind)
     response.headers["Cache-Control"] = "no-store"
     return result
+
+
+@router.get("/trials", response_model=ConsoleTrialsResponse)
+def list_trials(
+    request: Request,
+    response: Response,
+    session: DbSession,
+    q: str | None = Query(default=None, max_length=120),
+    cursor: str | None = Query(default=None, max_length=2048),
+    limit: int = Query(default=50, ge=1, le=100),
+):
+    context = _context(request, session)
+    after = decode_console_report_cursor(cursor, "trials", 1)
+    items, last_id, has_more = list_platform_trial_workspaces(
+        session,
+        q=q,
+        after_company_id=after[0] if after else None,
+        limit=limit,
+    )
+    console.audit_report_read(session, context, "trials")
+    response.headers["Cache-Control"] = "no-store"
+    return ConsoleTrialsResponse(
+        items=[ConsoleTrialRecord(**item) for item in items],
+        generated_at=datetime.now(UTC),
+        next_cursor=console_report_cursor("trials", [last_id]) if last_id else None,
+        has_more=has_more,
+    )
+
+
+@router.post("/trials/{company_id}/extend", response_model=ConsoleTrialRecord)
+def extend_trial(
+    request: Request,
+    response: Response,
+    company_id: str,
+    payload: ConsoleTrialExtendRequest,
+    session: DbSession,
+):
+    context = _context(request, session)
+    _, _, record = extend_company_trial(
+        session,
+        company_id=company_id,
+        extension_days=payload.extension_days,
+        reason=payload.reason,
+        actor_user_id=context.user.id,
+        actor_realm="platform_console",
+        actor_role=context.admin.role,
+    )
+    console.audit_trial_extension(
+        session,
+        context,
+        company_id=company_id,
+        extension_days=payload.extension_days,
+        reason=payload.reason,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return ConsoleTrialRecord(**record)
+

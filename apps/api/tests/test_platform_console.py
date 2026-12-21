@@ -830,10 +830,21 @@ def test_known_principal_password_throttle_survives_requests(report_console):
         ("GET", "/api/platform-console/reports/activity", None, 401),
         ("GET", "/api/platform-console/reports/overview", None, 401),
         ("GET", "/api/platform-console/reports/{kind}", None, 401),
+        ("GET", "/api/platform-console/trials", None, 401),
+        (
+            "POST",
+            "/api/platform-console/trials/{company_id}/extend",
+            {"extension_days": 30, "reason": "Pilot extension"},
+            403,
+        ),
     ],
 )
 def test_every_console_http_route_denies_unproven_authority(client, method, path, payload, status):
-    actual = path.replace("{admin_id}", "unknown").replace("{kind}", "usage")
+    actual = (
+        path.replace("{admin_id}", "unknown")
+        .replace("{kind}", "usage")
+        .replace("{company_id}", "unknown")
+    )
     response = client.request(method, actual, **({"json": payload} if payload is not None else {}))
     assert response.status_code == status
     assert "access_token" not in response.json()

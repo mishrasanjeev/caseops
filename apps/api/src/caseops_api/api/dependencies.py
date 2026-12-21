@@ -40,6 +40,7 @@ _MFA_EXEMPT_PREFIXES = (
     "/api/auth/mfa/",
     "/api/auth/logout",
     "/api/auth/refresh",
+    "/api/auth/native/authorize",
 )
 
 
@@ -158,7 +159,11 @@ def get_current_context(
         token_issued_at=float(claims["issued_at_precise"]),
     )
     if not any(request.url.path.startswith(prefix) for prefix in _MFA_EXEMPT_PREFIXES):
-        snapshot = _request_platform_admin_snapshot(request, session, context.user.id)
+        snapshot = (
+            None
+            if request.url.path == "/api/auth/me"
+            else _request_platform_admin_snapshot(request, session, context.user.id)
+        )
         enforce_login_mfa_if_required(
             session,
             context=context,

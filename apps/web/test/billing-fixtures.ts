@@ -1065,6 +1065,53 @@ export function mockBillingFetch(fetchMock: ReturnType<typeof vi.fn>) {
     }
     if (url.includes("/api/platform-admin/overview")) return jsonResponse(platformOverview);
     if (url.includes("/api/platform-admin/enrollments")) return jsonResponse(enrollments);
+    if (url.includes("/api/platform-admin/trials")) {
+      return jsonResponse({
+        items: [
+          {
+            company_id: "company-trial-1",
+            company_name: "Trial Chambers",
+            company_slug: "trial-chambers",
+            company_type: "law_firm",
+            is_active: true,
+            subscription_id: "sub-trial-1",
+            subscription_status: "trialing",
+            plan_code: "trial",
+            trial_start: "2026-12-07T00:00:00Z",
+            trial_end: "2026-12-21T00:00:00Z",
+            trial_expired: false,
+            extension_days_used: 0,
+            extension_days_remaining: 90,
+            max_extension_days: 90,
+            can_extend: true,
+          },
+        ],
+        generated_at: "2026-12-21T10:00:00Z",
+        next_cursor: null,
+        has_more: false,
+      });
+    }
+    if (url.includes("/trial/extend") && init?.method === "POST") {
+      const parsed = init.body ? JSON.parse(String(init.body)) : { extension_days: 30 };
+      const added = Number(parsed.extension_days ?? 30);
+      return jsonResponse({
+        company_id: "company-trial-1",
+        company_name: "Trial Chambers",
+        company_slug: "trial-chambers",
+        company_type: "law_firm",
+        is_active: true,
+        subscription_id: "sub-trial-1",
+        subscription_status: "trialing",
+        plan_code: "trial",
+        trial_start: "2026-12-07T00:00:00Z",
+        trial_end: "2027-03-21T00:00:00Z",
+        trial_expired: false,
+        extension_days_used: added,
+        extension_days_remaining: Math.max(0, 90 - added),
+        max_extension_days: 90,
+        can_extend: 90 - added > 0,
+      });
+    }
     if (url.includes("/api/platform-admin/margin-alerts")) {
       return jsonResponse({ alerts: platformOverview.margin_alerts });
     }
