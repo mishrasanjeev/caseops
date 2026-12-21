@@ -41,3 +41,8 @@ December17 successor: official semver7.8.6 replaces semver7.7.4
 (GHSA-rfgr-cjwv-66j6 affects >=7.0.0 <7.8.6). All existing ^7.x parent
 ranges already admit 7.8.6; npm's and its dependents' JavaScript and
 manifests are unchanged.
+
+December21 successor: official http-cache-semantics 4.3.0 replaces 4.2.0
+(GHSA-f27v-pv5m-c5g6 affects <4.3.0). make-fetch-happen's existing ^4.1.1
+range already admits 4.3.0; npm's and its dependents' JavaScript and
+manifests are unchanged.

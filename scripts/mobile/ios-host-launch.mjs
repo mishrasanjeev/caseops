@@ -423,9 +423,9 @@ export function renderIosHostBuildEntry(helper) {
 // modules are consumed from their checked descriptors, including the relative
 // registry import when this host helper itself was loaded from a held data URL.
 const NPM_INPUTS = Object.freeze({
-  tooling: Object.freeze({ relative: 'scripts/mobile/npm-tooling.mjs', sha256: 'd37a3e9308ecdc4b28f1cfd5e9dcf0a035c4770eadfa76cec42cd800014e99c2', sizeBytes: 42367 }),
+  tooling: Object.freeze({ relative: 'scripts/mobile/npm-tooling.mjs', sha256: 'fbfa306b9a481100b154427d9f52850b32203e6c52c87372a9503c66aeec188e', sizeBytes: 42367 }),
   registry: Object.freeze({ relative: 'scripts/mobile/npm-registry.mjs', sha256: 'f354a9d943ebcb78cb7afdb78c83bc0961fc01bbe183a6791486464cad6db9de', sizeBytes: 12058 }),
-  archive: Object.freeze({ relative: 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz', sha256: 'cbca0be23e75fb69dccb8f470681eb2fafe445163f501572d6fecade37f96785', sizeBytes: 4402155 }),
+  archive: Object.freeze({ relative: 'apps/mobile/vendor/npm-11.12.1-caseops-security/npm-11.12.1-caseops-security.tgz', sha256: '70ad7c067c34774bf9dde6cabb15782a981f3ada8a5f905ef9a7b018943ea6f2', sizeBytes: 4405700 }),
 });
 const NPM_ENV_KEYS = ['CASEOPS_PINNED_NPM_NODE', 'CASEOPS_PINNED_NPM_ROOT', 'CASEOPS_PINNED_NPM_ENTRY', 'CASEOPS_PINNED_NPM_BOOTSTRAP', 'CASEOPS_PINNED_NPM_CLI_SHA256', 'CASEOPS_PINNED_NPX_CLI_SHA256', 'CASEOPS_PINNED_NPM_DEADLINE', 'CASEOPS_PINNED_NPM_CLI', 'CASEOPS_PINNED_NPX_CLI', 'PATH'];
 function npmInputReferences(root) {
@@ -477,7 +477,7 @@ export async function prepareIosNpmRuntime(p, { end = Date.now() + 20000 } = {})
     const { prepareNpm } = await import(toolingURL);
     const prepared = prepareNpm({ parent: p.nodeNpm.parent, archive: p.nodeNpm.archive.path }); check(end);
     assert.ok(path.dirname(prepared.root) === p.nodeNpm.parent && /^caseops-npm-[A-Za-z0-9]{6}$/.test(path.basename(prepared.root))
-      && prepared.files === 2233 && prepared.inventory.entries === 2674 && prepared.inventory.observations === 8022, 'IOS_HOST_NPM_CANONICAL_CONSTRUCTOR');
+      && prepared.files === 2234 && prepared.inventory.entries === 2675 && prepared.inventory.observations === 8025, 'IOS_HOST_NPM_CANONICAL_CONSTRUCTOR');
     exact(prepared.environment, NPM_ENV_KEYS, 'IOS_HOST_NPM_CANONICAL_ENVIRONMENT');
     return prepared;
   } finally { hooks?.deregister(); tooling.bytes.fill(0); registry?.bytes.fill(0); }

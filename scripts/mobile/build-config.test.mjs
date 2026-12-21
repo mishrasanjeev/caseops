@@ -524,7 +524,7 @@ test('mobile source CI installs the renderer browser and both locked dependency 
     assert.ok(!protection.run.includes('[IO.File]::SetAccessControl'));
     assert.ok(protection.run.includes('$acl.SetAccessRuleProtection($true, $false)'));
     assert.ok(protection.run.includes("@($identity.User.Value, 'S-1-5-18', 'S-1-5-32-544')"));
-    assert.ok(protection.run.includes("'cbca0be23e75fb69dccb8f470681eb2fafe445163f501572d6fecade37f96785'"));
+    assert.ok(protection.run.includes("'70ad7c067c34774bf9dde6cabb15782a981f3ada8a5f905ef9a7b018943ea6f2'"));
     assert.equal(protection.run.match(/\$hash\.ComputeHash\(\$stream\)/g)?.length, 2);
     assert.ok(protection.run.includes('finally { $hash.Dispose(); $stream.Dispose() }'));
   }
