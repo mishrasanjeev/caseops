@@ -20,6 +20,7 @@ export const matter = z.object({
   court_name: z.string().nullable().optional(),
   court_website_url: z.string().nullable().optional(),
   court_forum_number: z.string().nullable().optional(),
+  item_number: z.string().nullable().optional(),
   forum_catalog_entry_id: z.string().nullable().optional(),
   forum_state: z.string().nullable().optional(),
   forum_district: z.string().nullable().optional(),
@@ -345,6 +346,9 @@ export const causeListRow = z.object({
   hearing_date: z.string(),
   source: z.string(),
   source_ref: z.string().nullable().optional(),
+  matter_id: z.string().nullable().optional(),
+  hearing_notes: z.string().nullable().optional(),
+  meeting_url: z.string().nullable().optional(),
   // Fields edited for this list only; the Matter is never changed.
   overridden_fields: z.array(z.string()).optional().default([]),
   missing_field_warnings: z.array(z.string()).optional().default([]),

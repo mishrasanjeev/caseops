@@ -488,11 +488,9 @@ function DraftBody({
   const status: DraftStatus = draft.status;
   const isLocked = status === "finalized" || status === "filed" || status === "served";
   const canRegenerate = canGenerateDraft && !isLocked;
-  const canEdit = canEditDraft && !!currentVersion && !isLocked;
+  const canEdit = canEditDraft && !isLocked;
   const serverBody = currentVersion?.body ?? "";
-  const isDirty = Boolean(
-    currentVersion && !isLocked && editing && editBody !== serverBody,
-  );
+  const isDirty = Boolean(!isLocked && editing && editBody !== serverBody);
   const guard = useUnsavedChangesGuard<string>({
     storageKey: `draft-editor:${matterId}:${draftId}`,
     isDirty,
@@ -1021,79 +1019,79 @@ function DraftBody({
                 />
               </div>
             ) : null}
-            {currentVersion ? (
-              editing ? (
-                <form
-                  className="flex flex-col gap-3"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    const synced = syncEditedEntitiesInDraftBody(
-                      currentVersion.body,
-                      editBody,
-                      entitySeeds,
-                    );
-                    const syncNotice = formatDraftEntitySyncNotice(synced);
-                    try {
-                      await onSaveEdit(synced.body, syncNotice);
-                      guard.clearSavedDraft();
-                      if (synced.replacementsApplied > 0) {
-                        setEditBody(synced.body);
-                      }
-                      setClientNameSyncNotice(syncNotice);
-                      setEditing(false);
-                    } catch {
-                      // Mutation onError already notifies the user; keep editor open.
+            {editing ? (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const synced = syncEditedEntitiesInDraftBody(
+                    currentVersion?.body ?? "",
+                    editBody,
+                    entitySeeds,
+                  );
+                  const syncNotice = formatDraftEntitySyncNotice(synced);
+                  try {
+                    await onSaveEdit(synced.body, syncNotice);
+                    guard.clearSavedDraft();
+                    if (synced.replacementsApplied > 0) {
+                      setEditBody(synced.body);
                     }
-                  }}
-                >
-                  <textarea
-                    value={editBody}
-                    onChange={(event) => setEditBody(event.target.value)}
-                    className="min-h-[460px] w-full resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 font-sans text-sm leading-relaxed text-[var(--color-ink)] shadow-inner outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]"
-                    data-testid="draft-body-editor"
-                    aria-label="Draft body editor"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-xs text-[var(--color-mute)]">
-                      Saving creates a new revision and requires review again.
-                    </p>
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setEditBody(currentVersion.body);
-                          setEditing(false);
-                        }}
-                        disabled={savingEdit}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="submit"
-                        disabled={
-                          savingEdit ||
-                          editBody.trim().length === 0 ||
-                          editBody === currentVersion.body
-                        }
-                        data-testid="draft-save-edit"
-                      >
-                        {savingEdit ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                            Saving...
-                          </>
-                        ) : (
-                          <>
-                            <Save className="h-4 w-4" aria-hidden />
-                            Save revision
-                          </>
-                        )}
-                      </Button>
-                    </div>
+                    setClientNameSyncNotice(syncNotice);
+                    setEditing(false);
+                  } catch {
+                    // Mutation onError already notifies the user; keep editor open.
+                  }
+                }}
+              >
+                <textarea
+                  value={editBody}
+                  onChange={(event) => setEditBody(event.target.value)}
+                  className="min-h-[460px] w-full resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 font-sans text-sm leading-relaxed text-[var(--color-ink)] shadow-inner outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]"
+                  data-testid="draft-body-editor"
+                  aria-label="Draft body editor"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[var(--color-mute)]">
+                    Saving creates a new revision and requires review again.
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        setEditBody(currentVersion?.body ?? "");
+                        setEditing(false);
+                      }}
+                      disabled={savingEdit}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={
+                        savingEdit ||
+                        editBody.trim().length === 0 ||
+                        (currentVersion !== undefined && editBody === currentVersion.body)
+                      }
+                      data-testid="draft-save-edit"
+                    >
+                      {savingEdit ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                          Saving...
+                        </>
+                      ) : (
+                        <>
+                          <Save className="h-4 w-4" aria-hidden />
+                          Save revision
+                        </>
+                      )}
+                    </Button>
                   </div>
-                </form>
-              ) : bodyView === "pdf" ? (
+                </div>
+              </form>
+            ) : currentVersion ? (
+              bodyView === "pdf" ? (
                 <div id="draft-pdf-panel" role="tabpanel" aria-labelledby="draft-pdf-tab" className="min-w-0">
                   <p className="mb-3 text-xs text-[var(--color-mute)]">{isNonCourtDocument
                     ? "Lawyer review is required before signing, registration or service."
@@ -1109,10 +1107,26 @@ function DraftBody({
                 </pre></div>
               )
             ) : (
-              <p className="text-sm text-[var(--color-mute)]">
-                Click <em>Generate</em> to draft the first version using the
-                matter context + retrieved authorities.
-              </p>
+              <div className="flex flex-col items-start gap-3">
+                <p className="text-sm text-[var(--color-mute)]">
+                  Click <em>Generate</em> to draft the first version using the
+                  matter context + retrieved authorities, or start writing manually.
+                </p>
+                {canEdit ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEditBody("");
+                      setEditing(true);
+                    }}
+                    data-testid="draft-write-manually"
+                  >
+                    Write manually
+                  </Button>
+                ) : null}
+              </div>
             )}
           </CardContent>
         </Card>

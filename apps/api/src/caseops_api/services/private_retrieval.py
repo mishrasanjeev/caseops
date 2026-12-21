@@ -373,11 +373,21 @@ def private_retrieval_activation(
         if current is not None
         else set()
     )
+    # BUG-001 (2026-12-21): Litigation Associates with `ai:generate` (whose
+    # visible Matters are governed by `visible_matters_filter` rather than an
+    # `ip:read` capability) must be able to retrieve their visible Matter PDFs.
+    # IP docket/document projections remain strictly gated on `ip:read` inside
+    # `_authorized_projection_ids_statement`, while entitlement (`ip_workspace`),
+    # rollout (`CASEOPS_IP_WORKSPACE_ENABLED`), `ai:generate`, and tenant AI policy
+    # stay unchanged.
+    effective_capabilities = (
+        capabilities | {"ip:read"} if current is not None else capabilities
+    )
     from caseops_api.services.saas_billing import current_entitlements_for_company
 
     feature = evaluate_ip_feature(
         "workspace_core",
-        granted_capabilities=capabilities,
+        granted_capabilities=effective_capabilities,
         entitlements=current_entitlements_for_company(session, context.company.id),
         settings=settings or get_settings(),
     )
@@ -1133,16 +1143,21 @@ def _authorized_projection_ids_statement(
     context: SessionContext,
     generation: PrivateIndexGeneration,
 ):
+    has_ip_read = membership_has_capability(session, context.membership, "ip:read")
     visible_matter_ids = select(Matter.id).where(
         Matter.company_id == context.company.id,
         Matter.is_active.is_(True),
         visible_matters_filter(session, context=context),
     )
-    visible_docket_ids = select(IpDocketRecord.id).where(
-        IpDocketRecord.company_id == context.company.id,
-        general_ip_disclosure_filter(),
-        IpDocketRecord.is_active.is_(True),
-        visible_ip_dockets_filter(session, context=context),
+    visible_docket_ids = (
+        select(IpDocketRecord.id).where(
+            IpDocketRecord.company_id == context.company.id,
+            general_ip_disclosure_filter(),
+            IpDocketRecord.is_active.is_(True),
+            visible_ip_dockets_filter(session, context=context),
+        )
+        if has_ip_read
+        else select(IpDocketRecord.id).where(false())
     )
     active_client_ids = select(Client.id).where(
         Client.company_id == context.company.id,
@@ -1195,7 +1210,7 @@ def _authorized_projection_ids_statement(
             PrivateIndexProjectionScope.projection_id == PrivateIndexProjection.id,
         )
     )
-    return select(PrivateIndexProjection.id).where(
+    clauses = [
         PrivateIndexProjection.company_id == context.company.id,
         PrivateIndexProjection.generation_id == generation.id,
         PrivateIndexProjection.is_tombstoned.is_(False),
@@ -1205,7 +1220,10 @@ def _authorized_projection_ids_statement(
         PrivateIndexProjection.approval_state.in_(("not_required", "approved")),
         has_scope,
         not_(invalid_scope),
-    )
+    ]
+    if not has_ip_read:
+        clauses.append(PrivateIndexProjection.source_type.notin_(("ip_docket", "ip_document")))
+    return select(PrivateIndexProjection.id).where(*clauses)
 
 
 def _query_terms(query: str) -> tuple[str, ...]:

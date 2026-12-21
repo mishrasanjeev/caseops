@@ -703,6 +703,12 @@ export type MatterHearingCreateInput = {
   judge_name?: string | null;
   outcome_note?: string | null;
   status?: "scheduled" | "completed" | "adjourned" | "cancelled";
+  hearing_mode?: "physical" | "virtual" | "hybrid" | "unknown";
+  location_text?: string | null;
+  meeting_url?: string | null;
+  court_number?: string | null;
+  item_number?: string | null;
+  cause_list_notes?: string | null;
   // Omitted means the API default (in-app and email).
   reminder_channels?: Array<"in_app" | "email" | "sms" | "whatsapp">;
 };
@@ -723,6 +729,12 @@ export type MatterHearingUpdateInput = {
   hearing_on?: string | null;
   outcome_note?: string | null;
   status?: "scheduled" | "completed" | "adjourned" | "cancelled";
+  hearing_mode?: "physical" | "virtual" | "hybrid" | "unknown";
+  location_text?: string | null;
+  meeting_url?: string | null;
+  court_number?: string | null;
+  item_number?: string | null;
+  cause_list_notes?: string | null;
   create_follow_up?: boolean | null;
 };
 
@@ -1831,10 +1843,12 @@ export async function createMatter(input: {
   opposing_party?: string;
   case_number?: string;
   temporary_e_case_number?: string;
+  filing_date?: string | null;
   cnr_number?: string;
   description?: string;
   court_name?: string;
   court_forum_number?: string | null;
+  item_number?: string | null;
   forum_catalog_entry_id?: string | null;
   forum_state?: string | null;
   forum_district?: string | null;
@@ -1863,12 +1877,14 @@ export async function updateMatter(input: {
   opposing_party?: string | null;
   case_number?: string | null;
   temporary_e_case_number?: string | null;
+  filing_date?: string | null;
   cnr_number?: string | null;
   practice_area?: string;
   forum_level?: string | null;
   court_id?: string | null;
   court_name?: string | null;
   court_forum_number?: string | null;
+  item_number?: string | null;
   forum_catalog_entry_id?: string | null;
   forum_state?: string | null;
   forum_district?: string | null;
@@ -1994,7 +2010,7 @@ export type CauseListPreviewInput = {
   overrides?: CauseListRowOverride[];
 };
 
-/** BUG-004 / BUG-002: an edit that applies to one generated cause list, never the Matter. */
+/** BUG-004 / REQ-002: per-row cause list overrides (Court number, Item number, Lawyer, Hearing notes). */
 export type CauseListRowOverride = {
   source: "hearings" | "cause_list_entries";
   source_ref: string;
@@ -2002,6 +2018,25 @@ export type CauseListRowOverride = {
   court_number?: string | null;
   item_number?: string | null;
   lawyers_appearing?: string | null;
+  hearing_notes?: string | null;
+};
+
+export type CauseListRowNoteUpdateInput = {
+  source: "hearings" | "cause_list_entries";
+  source_ref: string;
+  court_number?: string | null;
+  item_number?: string | null;
+  hearing_notes?: string | null;
+  clear_hearing_notes?: boolean;
+};
+
+export type CauseListRowNoteUpdateResponse = {
+  source: "hearings" | "cause_list_entries";
+  source_ref: string;
+  court_number: string | null;
+  item_number: string | null;
+  hearing_notes: string | null;
+  saved: boolean;
 };
 
 export async function previewCauseList(
@@ -2014,6 +2049,221 @@ export async function previewCauseList(
   return causeListPreviewResponse.parse(data);
 }
 
+export async function saveCauseListRowNotes(
+  input: CauseListRowNoteUpdateInput,
+): Promise<CauseListRowNoteUpdateResponse> {
+  return apiRequest<CauseListRowNoteUpdateResponse>("/api/cause-lists/rows", {
+    method: "PATCH",
+    body: input,
+  });
+}
+
 export async function downloadCauseListPdf(input: CauseListPreviewInput): Promise<void> {
   await downloadApiFileWithPost("/api/cause-lists/download", input, "cause-list.pdf");
 }
+
+export type MatterEcourtsLookupInput = {
+  cnr_number?: string | null;
+  case_number?: string | null;
+  court_name?: string | null;
+  court_code?: string | null;
+};
+
+export type MatterEcourtsLookupResponse = {
+  found: boolean;
+  source: "ecourts_provider" | "tracked_case_cache" | "authority_catalog" | "unavailable";
+  provider_status: string;
+  message: string | null;
+  title: string | null;
+  judge_name: string | null;
+  client_name: string | null;
+  opposing_party: string | null;
+  court_name: string | null;
+  court_forum_number: string | null;
+  item_number: string | null;
+  practice_area: string | null;
+  next_hearing_on: string | null;
+  cnr_number: string | null;
+  case_number: string | null;
+  filing_date: string | null;
+};
+
+export async function lookupMatterDetailsFromEcourts(
+  input: MatterEcourtsLookupInput,
+): Promise<MatterEcourtsLookupResponse> {
+  return apiRequest<MatterEcourtsLookupResponse>("/api/case-tracking/lookup-matter-details", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export type MatterCourtCard = {
+  id: string;
+  title: string;
+  court_name: string | null;
+  forum_level: string | null;
+  practice_area: string | null;
+  position: number;
+  pending_count: number;
+  disposed_count: number;
+  intake_count: number;
+  total_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MatterCourtCardListResponse = {
+  cards: MatterCourtCard[];
+  available_courts: string[];
+};
+
+export type MatterCourtCardCreateInput = {
+  title: string;
+  court_name?: string | null;
+  forum_level?: "lower_court" | "high_court" | "supreme_court" | "tribunal" | "arbitration" | "advisory" | null;
+  practice_area?: string | null;
+};
+
+export async function fetchMatterCourtCards(
+  options?: EndpointRequestOptions,
+): Promise<MatterCourtCardListResponse> {
+  return apiGetRequest<MatterCourtCardListResponse>("/api/matters/court-cards", options);
+}
+
+export async function createMatterCourtCard(
+  input: MatterCourtCardCreateInput,
+): Promise<MatterCourtCard> {
+  return apiRequest<MatterCourtCard>("/api/matters/court-cards", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function updateMatterCourtCard(
+  cardId: string,
+  input: Partial<MatterCourtCardCreateInput> & { position?: number },
+): Promise<MatterCourtCard> {
+  return apiRequest<MatterCourtCard>(`/api/matters/court-cards/${encodeURIComponent(cardId)}`, {
+    method: "PATCH",
+    body: input,
+  });
+}
+
+export async function deleteMatterCourtCard(cardId: string): Promise<void> {
+  await apiRequest<void>(`/api/matters/court-cards/${encodeURIComponent(cardId)}`, {
+    method: "DELETE",
+  });
+}
+
+export type WorkspaceActiveAlert = {
+  id: string;
+  alert_type: "new_order" | "hearing_update" | "related_matter" | "court_update" | "hearing_suggestion";
+  severity: "high" | "medium" | "info";
+  title: string;
+  summary: string;
+  matter_id: string;
+  matter_code: string;
+  matter_title: string;
+  court_name: string | null;
+  cnr_number: string | null;
+  source: "ecourts" | "workspace" | "court_order";
+  occurred_at: string;
+  href: string;
+};
+
+export type WorkspaceActiveAlertsResponse = {
+  alerts: WorkspaceActiveAlert[];
+  tracked_matter_count: number;
+  ecourts_sync_enabled: boolean;
+};
+
+export async function fetchWorkspaceActiveAlerts(
+  limit = 20,
+  options?: EndpointRequestOptions,
+): Promise<WorkspaceActiveAlertsResponse> {
+  return apiGetRequest<WorkspaceActiveAlertsResponse>(
+    `/api/matters/active-alerts?limit=${encodeURIComponent(String(limit))}`,
+    options,
+  );
+}
+
+export type RelatedWorkspaceMatter = {
+  matter_id: string;
+  matter_code: string;
+  title: string;
+  status: string;
+  court_name: string | null;
+  case_number: string | null;
+  cnr_number: string | null;
+  client_name: string | null;
+  opposing_party: string | null;
+  next_hearing_on: string | null;
+  match_reason: string;
+};
+
+export type RelatedTrackedCase = {
+  tracked_case_id: string;
+  case_title: string;
+  case_number: string | null;
+  cnr_number: string | null;
+  court_name: string | null;
+  current_status: string | null;
+  next_hearing_on: string | null;
+  linked_matter_id: string | null;
+  provider: string;
+};
+
+export type RelatedIndianCourtRecord = {
+  authority_id: string | null;
+  title: string;
+  court_name: string;
+  forum_level: string | null;
+  case_number: string | null;
+  citation: string | null;
+  decision_date: string | null;
+  source: string;
+  summary: string | null;
+  href: string | null;
+};
+
+export type RelatedMattersSearchResponse = {
+  query: string;
+  workspace_matters: RelatedWorkspaceMatter[];
+  tracked_cases: RelatedTrackedCase[];
+  indian_court_records: RelatedIndianCourtRecord[];
+  ecourts_live_status: "available" | "provider_not_configured" | "unavailable";
+  ecourts_portal_note: string;
+};
+
+export async function searchRelatedMattersAcrossIndia(
+  query: string,
+  limit = 20,
+  options?: EndpointRequestOptions,
+): Promise<RelatedMattersSearchResponse> {
+  return apiGetRequest<RelatedMattersSearchResponse>(
+    `/api/matters/related-search?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(String(limit))}`,
+    options,
+  );
+}
+
+export type CourtVcDirectoryItem = {
+  id: string;
+  court_name: string;
+  platform: string;
+  url: string;
+  notes: string;
+};
+
+export type CourtVcDirectoryResponse = {
+  entries: CourtVcDirectoryItem[];
+  suggested_url: string | null;
+};
+
+export async function fetchCourtVcDirectory(
+  court?: string | null,
+  options?: EndpointRequestOptions,
+): Promise<CourtVcDirectoryResponse> {
+  const suffix = court?.trim() ? `?court=${encodeURIComponent(court.trim())}` : "";
+  return apiGetRequest<CourtVcDirectoryResponse>(`/api/matters/vc-directory${suffix}`, options);
+}
+

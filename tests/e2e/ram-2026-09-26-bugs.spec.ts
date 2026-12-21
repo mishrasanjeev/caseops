@@ -47,8 +47,8 @@ const LAYOUT_WIDTHS = [
   { width: 1920, height: 1080 },
 ];
 // Mirrors CAUSE_LIST_PDF_HEADINGS / CAUSE_LIST_PDF_WEIGHTS in services/cause_lists.py.
-const CAUSE_LIST_COLUMNS = ["Sr", "Date", "File", "Court", "Case No", "Title", "Judge", "Court/Item", "Lawyer"];
-const CAUSE_LIST_WEIGHTS = [7, 18, 24, 36, 30, 58, 32, 20, 40];
+const CAUSE_LIST_COLUMNS = ["Sr", "Date", "File", "Court", "Case No", "Title", "Judge", "Court No", "Item No", "Lawyer"];
+const CAUSE_LIST_WEIGHTS = [7, 17, 22, 34, 28, 54, 30, 15, 15, 36];
 
 type Credentials = { slug: string; email: string; password: string; headers: Record<string, string> };
 type ExistingMatter = { matter_id: string; matter_code: string | null; title: string; status: string };

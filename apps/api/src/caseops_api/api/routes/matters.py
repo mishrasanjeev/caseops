@@ -41,6 +41,7 @@ from caseops_api.schemas.affidavit_intelligence import AffidavitIntelligenceResp
 from caseops_api.schemas.audit import MatterAuditListResponse
 from caseops_api.schemas.billing import (
     InvoiceCreateRequest,
+    InvoiceNotificationListResponse,
     InvoiceRecord,
     TimeEntryCreateRequest,
     TimeEntryRecord,
@@ -117,9 +118,15 @@ from caseops_api.schemas.matter_tags import (
     MatterTagSuggestionsResponse,
 )
 from caseops_api.schemas.matters import (
+    CourtVcDirectoryItem,
+    CourtVcDirectoryResponse,
     MatterAttachmentMetadataUpdateRequest,
     MatterAttachmentPreviewResponse,
     MatterAttachmentRecord,
+    MatterCourtCardCreateRequest,
+    MatterCourtCardListResponse,
+    MatterCourtCardRecord,
+    MatterCourtCardUpdateRequest,
     MatterCourtOrderCreateRequest,
     MatterCourtOrderRecord,
     MatterCourtOrderUpdateRequest,
@@ -157,6 +164,8 @@ from caseops_api.schemas.matters import (
     MatterTimelineResponse,
     MatterUpdateRequest,
     MatterWorkspaceResponse,
+    RelatedMattersSearchResponse,
+    WorkspaceActiveAlertsResponse,
 )
 from caseops_api.schemas.mock_hearing import (
     MockHearingListResponse,
@@ -184,8 +193,20 @@ from caseops_api.services.compliance_extraction import (
     retry_order_compliance_extraction,
     update_compliance_item,
 )
+from caseops_api.services.court_cards import (
+    create_court_card,
+    delete_court_card,
+    list_court_cards,
+    list_workspace_active_alerts,
+    search_related_matters_across_india,
+    update_court_card,
+)
 from caseops_api.services.court_sync_jobs import (
     create_matter_court_sync_job,
+)
+from caseops_api.services.court_vc_links import (
+    list_court_vc_directory,
+    resolve_default_vc_url,
 )
 from caseops_api.services.csv_security import csv_safe_mapping
 from caseops_api.services.deadlines import (
@@ -312,6 +333,7 @@ from caseops_api.services.matters import (
     create_time_entry,
     get_matter,
     get_matter_dashboard_summary,
+    get_matter_invoice_notifications,
     get_matter_invoice_pdf,
     get_matter_portfolio_health,
     get_matter_workspace,
@@ -488,6 +510,113 @@ def current_company_matter_hearing_follow_up(
         cursor=cursor,
         include_total=include_total,
         queue=queue,
+    )
+
+
+@router.get(
+    "/court-cards",
+    response_model=MatterCourtCardListResponse,
+    summary="List custom court-wise monitoring cards with live actor-visible counts",
+)
+def current_company_court_cards(
+    context: CurrentContext,
+    session: DbSession,
+) -> MatterCourtCardListResponse:
+    return list_court_cards(session, context=context)
+
+
+@router.post(
+    "/court-cards",
+    response_model=MatterCourtCardRecord,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a custom court-wise monitoring card",
+)
+def create_current_company_court_card(
+    payload: MatterCourtCardCreateRequest,
+    context: MatterWriter,
+    session: DbSession,
+) -> MatterCourtCardRecord:
+    return create_court_card(session, context=context, payload=payload)
+
+
+@router.patch(
+    "/court-cards/{card_id}",
+    response_model=MatterCourtCardRecord,
+    summary="Update a custom court-wise monitoring card",
+)
+def update_current_company_court_card(
+    card_id: str,
+    payload: MatterCourtCardUpdateRequest,
+    context: MatterWriter,
+    session: DbSession,
+) -> MatterCourtCardRecord:
+    return update_court_card(session, context=context, card_id=card_id, payload=payload)
+
+
+@router.delete(
+    "/court-cards/{card_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a custom court-wise monitoring card",
+)
+def delete_current_company_court_card(
+    card_id: str,
+    context: MatterWriter,
+    session: DbSession,
+) -> Response:
+    delete_court_card(session, context=context, card_id=card_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/active-alerts",
+    response_model=WorkspaceActiveAlertsResponse,
+    summary="List active court and related-matter alerts tied to visible workspace matters",
+)
+def current_company_workspace_active_alerts(
+    context: CurrentContext,
+    session: DbSession,
+    limit: int = Query(default=30, ge=1, le=100),
+) -> WorkspaceActiveAlertsResponse:
+    return list_workspace_active_alerts(session, context=context, limit=limit)
+
+
+@router.get(
+    "/related-search",
+    response_model=RelatedMattersSearchResponse,
+    summary="Search workspace matters, tracked eCourts cases, and Indian court records",
+)
+def current_company_related_matters_search(
+    context: CurrentContext,
+    session: DbSession,
+    q: str = Query(min_length=2, max_length=200),
+    limit: int = Query(default=25, ge=1, le=50),
+) -> RelatedMattersSearchResponse:
+    return search_related_matters_across_india(session, context=context, q=q, limit=limit)
+
+
+@router.get(
+    "/vc-directory",
+    response_model=CourtVcDirectoryResponse,
+    summary="Return curated Indian court video-conferencing links (including Cisco Webex)",
+)
+def current_company_court_vc_directory(
+    context: CurrentContext,
+    court: str | None = Query(default=None, max_length=255),
+) -> CourtVcDirectoryResponse:
+    _ = context
+    entries = list_court_vc_directory(court)
+    return CourtVcDirectoryResponse(
+        entries=[
+            CourtVcDirectoryItem(
+                id=item.id,
+                court_name=item.court_name,
+                platform=item.platform,
+                url=item.url,
+                notes=item.notes,
+            )
+            for item in entries
+        ],
+        suggested_url=resolve_default_vc_url(court),
     )
 
 
@@ -2902,6 +3031,26 @@ def void_current_company_matter_invoice_draft(
     )
 
 
+@router.get(
+    "/{matter_id}/invoices/{invoice_id}/notifications",
+    response_model=InvoiceNotificationListResponse,
+    summary="List automatic client billing email notifications for a matter invoice",
+)
+def get_current_company_matter_invoice_notifications(
+    matter_id: str,
+    invoice_id: str,
+    context: CurrentContext,
+    session: DbSession,
+) -> InvoiceNotificationListResponse:
+    items = get_matter_invoice_notifications(
+        session,
+        context=context,
+        matter_id=matter_id,
+        invoice_id=invoice_id,
+    )
+    return InvoiceNotificationListResponse.model_validate({"items": items})
+
+
 @router.post(
     "/{matter_id}/attachments",
     response_model=MatterAttachmentRecord,
@@ -3561,6 +3710,7 @@ def post_current_company_matter_draft(
         draft_type=payload.draft_type,
         template_type=payload.template_type,
         facts=payload.facts,
+        body=payload.body,
     )
     return DraftRecord.model_validate(load_draft_record(draft))
 

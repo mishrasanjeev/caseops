@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import type { CSSProperties } from "react";
 
+import { WorkspaceActiveAlertsCard } from "@/components/matters/WorkspaceActiveAlertsCard";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -361,6 +362,9 @@ export default function DashboardPage() {
         </Card>
       </section>
       )}
+      {!dashboardQuery.isPending && !emptyWorkspace ? (
+        <WorkspaceActiveAlertsCard enabled={session.status === "authenticated"} />
+      ) : null}
         </>
       )}
     </div>

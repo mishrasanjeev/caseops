@@ -36,6 +36,9 @@ class DraftCreateRequest(BaseModel):
     # "empty shell" path (title + draft_type only) keeps working.
     template_type: str | None = Field(default=None, max_length=60)
     facts: dict | None = None
+    # REQ-001 (2026-12-21): optional initial manual body for "Create from scratch"
+    # drafts. Omitting or passing null preserves the exact legacy empty-shell flow.
+    body: str | None = Field(default=None, max_length=524_288)
 
 
 class DraftGenerateRequest(BaseModel):

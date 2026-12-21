@@ -11,6 +11,12 @@ export type HearingDetailsUpdateInput = {
   purpose?: string;
   status?: "scheduled" | "completed" | "adjourned" | "cancelled";
   outcome_summary?: string | null;
+  hearing_mode?: "physical" | "virtual" | "hybrid" | "unknown";
+  location_text?: string | null;
+  meeting_url?: string | null;
+  court_number?: string | null;
+  item_number?: string | null;
+  cause_list_notes?: string | null;
 };
 
 export async function updateMatterHearingDetails(

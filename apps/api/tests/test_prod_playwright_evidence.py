@@ -2553,7 +2553,7 @@ def _nov15_fixture_rows():
 
 def test_nov15_requires_both_independent_literal_format_identities():
     assert evidence.NOV15_APP_CASES == NOV15_REVIEWED_CASES
-    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 916, "app-mobile": 98}
+    assert evidence.APP_PROJECT_COUNTS == {"app-chromium": 919, "app-mobile": 98}
     assert len(evidence._nov15_rows(_nov15_fixture_rows(), execution=True)) == 2
 
 
@@ -3707,7 +3707,7 @@ APP_ROLES = {
     "ci-app-chromium-3": "app-chromium",
     "ci-app-mobile": "app-mobile",
 }
-APP_COUNTS = {"app-chromium": 899, "app-mobile": 88}
+APP_COUNTS = {"app-chromium": 902, "app-mobile": 88}
 COMPACT_MATTER_CASES = (
     ("app-chromium", "matter-compact-cards.spec.ts", (
         "matter-compact-cards.spec.ts", "BUG-016 compact Matter cards",
@@ -3802,6 +3802,7 @@ CALENDAR_ENH_DEC15_FILE = "calendar-enhancement-2026-12-15.spec.ts"
 AISHWARYA_DEC15_FILE = "aishwarya-2026-12-15-bugs.spec.ts"
 AISHWARYA_DEC16_FILE = "aishwarya-2026-12-16-bugs.spec.ts"
 AISHWARYA_DEC17_FILE = "aishwarya-2026-12-17-bugs.spec.ts"
+AISHWARYA_DEC21_FILE = "aishwarya-2026-12-21-bugs.spec.ts"
 APP_REQUIRED_NATIVE_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -4711,6 +4712,22 @@ APP_REQUIRED_NATIVE_CASES = (
         "Trademark Portfolio search clear reset, Matter Conflict Check five-record hidden "
         "scrollbar, and Smart Sentence case consistency on desktop and mobile",
     )),
+    ("app-chromium", AISHWARYA_DEC21_FILE, (
+        AISHWARYA_DEC21_FILE,
+        "Hybrid Legal Mode assistant workspace grounding, automatic client invoice email "
+        "history, and manual scratch draft creation",
+    )),
+    ("app-chromium", AISHWARYA_DEC21_FILE, (
+        AISHWARYA_DEC21_FILE,
+        "Cause List separate court and item columns with persisted hearing notes PDF, eCourts "
+        "matter auto-fetch fields, and hearing video conferencing links",
+    )),
+    ("app-chromium", AISHWARYA_DEC21_FILE, (
+        AISHWARYA_DEC21_FILE,
+        "Conflict Check button alignment, Matter Court link same-tab navigation, Custom "
+        "Court-Wise Cards, Workspace Active Alerts, and cross-India related matters search on "
+        "desktop and mobile",
+    )),
 )
 
 
@@ -5032,7 +5049,7 @@ def test_app_capture_and_union_bind_all942_native_json_xml_progress_and_preserve
     state = app_envelopes
     receipt = evidence.validate_app_project_union(state.root, list(APP_ROLES), BASE)
     counts = _app_reviewed_counts()
-    assert sum(APP_COUNTS.values()) == 987
+    assert sum(APP_COUNTS.values()) == 990
     assert receipt["completed"] and receipt["test_count"] == sum(counts.values())
     assert receipt["expected_skip_count"] == 22
     shards = {

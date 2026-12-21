@@ -10,11 +10,13 @@ const {
   fetchForumCatalogMock,
   listCompanyUsersMock,
   previewCauseListMock,
+  saveCauseListRowNotesMock,
 } = vi.hoisted(() => ({
   downloadCauseListPdfMock: vi.fn(),
   fetchForumCatalogMock: vi.fn(),
   listCompanyUsersMock: vi.fn(),
   previewCauseListMock: vi.fn(),
+  saveCauseListRowNotesMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
@@ -22,6 +24,7 @@ vi.mock("@/lib/api/endpoints", () => ({
   fetchForumCatalog: fetchForumCatalogMock,
   listCompanyUsers: listCompanyUsersMock,
   previewCauseList: previewCauseListMock,
+  saveCauseListRowNotes: saveCauseListRowNotesMock,
 }));
 
 vi.mock("sonner", () => ({
@@ -136,8 +139,17 @@ describe("CauseListPage", () => {
     fetchForumCatalogMock.mockReset();
     listCompanyUsersMock.mockReset();
     previewCauseListMock.mockReset();
+    saveCauseListRowNotesMock.mockReset();
     fetchForumCatalogMock.mockResolvedValue(FORUM_CATALOG);
     listCompanyUsersMock.mockResolvedValue(COMPANY_USERS);
+    saveCauseListRowNotesMock.mockResolvedValue({
+      source: "hearings",
+      source_ref: "hearing-1",
+      court_number: "05",
+      item_number: "17",
+      hearing_notes: null,
+      saved: true,
+    });
     previewCauseListMock.mockResolvedValue({
       rows: [
         {
@@ -152,6 +164,8 @@ describe("CauseListPage", () => {
           court_item: "12/4",
           lawyers_appearing: "Lead Lawyer",
           hearing_date: "2026-06-10",
+          hearing_notes: null,
+          meeting_url: null,
           source: "hearings",
           source_ref: "hearing-1",
           matter_id: "matter-1",
@@ -284,7 +298,7 @@ describe("CauseListPage", () => {
     );
   });
 
-  it("shows the server's Court/Item, Lawyer, and DD-MM-YYYY Date for a hearing row (BUG-004)", async () => {
+  it("shows separate Court number, Item number, Lawyer, and DD-MM-YYYY Date for a hearing row (BUG-004)", async () => {
     const user = userEvent.setup();
     previewCauseListMock.mockResolvedValue({
       rows: [
@@ -300,6 +314,8 @@ describe("CauseListPage", () => {
           court_item: "04",
           lawyers_appearing: "Arjun Mehta",
           hearing_date: "2026-12-08",
+          hearing_notes: "Carry certified bail order",
+          meeting_url: null,
           source: "hearings",
           source_ref: "hearing-9587",
           overridden_fields: [],
@@ -312,26 +328,28 @@ describe("CauseListPage", () => {
     await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
     const row = await screen.findByTestId("cause-list-row-1");
-    expect(within(row).getByTestId("cause-list-court-item")).toHaveTextContent(/^04$/);
+    expect(within(row).getByTestId("cause-list-court-number")).toHaveTextContent(/^04$/);
+    expect(within(row).getByTestId("cause-list-item-number")).toHaveTextContent(/^Not available$/);
     expect(within(row).getByTestId("cause-list-lawyer")).toHaveTextContent(/^Arjun Mehta$/);
     expect(within(row).getByTestId("cause-list-date")).toHaveTextContent("08-12-2026");
+    expect(within(row).getByTestId("cause-list-hearing-notes")).toHaveTextContent("Carry certified bail order");
     expect(row).not.toHaveTextContent("04/Not available");
   });
 
-  it("merges Court/Item number and uses firm employee dropdown for Lawyer appearing (BUG-002)", async () => {
+  it("splits Court number and Item number, persists Hearing notes, and uses firm employee dropdown (BUG-004 & REQ-002)", async () => {
     const user = userEvent.setup();
     await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
     await screen.findByTestId("cause-list-row-1");
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
     const form = screen.getByRole("form", { name: "Edit row 1 for this list" });
-    expect(within(form).getByText(/matter record is not changed/i)).toBeInTheDocument();
 
-    // Separate Court number / Item number inputs are replaced by merged Court/Item number.
-    expect(within(form).queryByLabelText("Court number")).not.toBeInTheDocument();
-    expect(within(form).queryByLabelText("Item number")).not.toBeInTheDocument();
-    const courtItemInput = within(form).getByLabelText("Court/Item number");
-    expect(courtItemInput).toHaveValue("12/4");
+    // Separate Court number, Item number, and Hearing notes inputs are rendered.
+    const courtNumberInput = within(form).getByLabelText("Court number");
+    const itemNumberInput = within(form).getByLabelText("Item number");
+    const notesInput = within(form).getByLabelText("Hearing notes / What needs to be done?");
+    expect(courtNumberInput).toHaveValue("12");
+    expect(itemNumberInput).toHaveValue("4");
 
     // Lawyer appearing is a dropdown of active firm employees (preserving existing custom value).
     const lawyerSelect = within(form).getByLabelText("Lawyer appearing");
@@ -341,18 +359,30 @@ describe("CauseListPage", () => {
     expect(within(lawyerSelect).getByRole("option", { name: "Lead Lawyer" })).toBeInTheDocument();
     expect(within(lawyerSelect).queryByRole("option", { name: "Former Counsel" })).not.toBeInTheDocument();
 
-    await user.clear(courtItemInput);
-    await user.type(courtItemInput, "05/17");
+    await user.clear(courtNumberInput);
+    await user.type(courtNumberInput, "05");
+    await user.clear(itemNumberInput);
+    await user.type(itemNumberInput, "17");
+    await user.type(notesInput, "File rejoinder affidavit before 10:30 AM");
     await user.selectOptions(lawyerSelect, "Priya Rao");
     await user.click(within(form).getByRole("button", { name: "Apply to this list" }));
 
-    const expected = [
-      {
+    await waitFor(() =>
+      expect(saveCauseListRowNotesMock).toHaveBeenCalledWith({
         source: "hearings",
         source_ref: "hearing-1",
-        court_item: "05/17",
+        hearing_notes: "File rejoinder affidavit before 10:30 AM",
+        clear_hearing_notes: false,
+      }),
+    );
+    const expected = [
+      expect.objectContaining({
+        source: "hearings",
+        source_ref: "hearing-1",
+        court_number: "05",
+        item_number: "17",
         lawyers_appearing: "Priya Rao",
-      },
+      }),
     ];
     await waitFor(() =>
       expect(previewCauseListMock).toHaveBeenLastCalledWith(expect.objectContaining({ overrides: expected })),
@@ -377,9 +407,9 @@ describe("CauseListPage", () => {
     const edited = {
       serial_number: 1, file_number: "GBA-2026-001", court_name: "Delhi High Court",
       case_number: "CS(COMM) 1/2026", case_title: "GBA Client v Respondent", judge_name: "Not available",
-      court_number: "12", item_number: "4", court_item: "05/17", lawyers_appearing: "Lead Lawyer",
-      hearing_date: "2026-06-10", source: "hearings", source_ref: "hearing-1",
-      overridden_fields: ["court_item"], missing_field_warnings: [],
+      court_number: "05", item_number: "17", court_item: "05/17", lawyers_appearing: "Lead Lawyer",
+      hearing_date: "2026-06-10", hearing_notes: null, meeting_url: null, source: "hearings", source_ref: "hearing-1",
+      overridden_fields: ["court_number", "item_number"], missing_field_warnings: [],
     };
     await renderArrived();
     await user.click(screen.getByRole("button", { name: /Preview/i }));
@@ -387,21 +417,31 @@ describe("CauseListPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
     let form = screen.getByRole("form", { name: "Edit row 1 for this list" });
-    await user.clear(within(form).getByLabelText("Court/Item number"));
-    await user.type(within(form).getByLabelText("Court/Item number"), "05/17");
+    await user.clear(within(form).getByLabelText("Court number"));
+    await user.type(within(form).getByLabelText("Court number"), "05");
+    await user.clear(within(form).getByLabelText("Item number"));
+    await user.type(within(form).getByLabelText("Item number"), "17");
     previewCauseListMock.mockResolvedValueOnce({ rows: [edited], generated_at: "2026-06-06T10:00:00Z", filters: {} });
     await user.click(within(form).getByRole("button", { name: "Apply to this list" }));
     await waitFor(() => expect(previewCauseListMock).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByTestId("cause-list-court-item")).toHaveTextContent("05/17"));
+    await waitFor(() => expect(screen.getByTestId("cause-list-court-number")).toHaveTextContent("05"));
+    expect(screen.getByTestId("cause-list-item-number")).toHaveTextContent("17");
 
-    // Second edit: only the lawyer. The court_item edit must survive.
+    // Second edit: only the lawyer. The court_number and item_number edits must survive.
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
     form = screen.getByRole("form", { name: "Edit row 1 for this list" });
-    expect(within(form).getByLabelText("Court/Item number")).toHaveValue("05/17");
+    expect(within(form).getByLabelText("Court number")).toHaveValue("05");
+    expect(within(form).getByLabelText("Item number")).toHaveValue("17");
     await user.selectOptions(within(form).getByLabelText("Lawyer appearing"), "Priya Rao");
     await user.click(within(form).getByRole("button", { name: "Apply to this list" }));
     await waitFor(() => expect(previewCauseListMock).toHaveBeenLastCalledWith(expect.objectContaining({
-      overrides: [{ source: "hearings", source_ref: "hearing-1", court_item: "05/17", lawyers_appearing: "Priya Rao" }],
+      overrides: [expect.objectContaining({
+        source: "hearings",
+        source_ref: "hearing-1",
+        court_number: "05",
+        item_number: "17",
+        lawyers_appearing: "Priya Rao",
+      })],
     })));
   });
 
@@ -412,8 +452,10 @@ describe("CauseListPage", () => {
     await screen.findByTestId("cause-list-row-1");
     await user.click(screen.getByRole("button", { name: "Edit row 1 for this list" }));
     const form = screen.getByRole("form", { name: "Edit row 1 for this list" });
-    await user.clear(within(form).getByLabelText("Court/Item number"));
-    await user.type(within(form).getByLabelText("Court/Item number"), "09/1");
+    await user.clear(within(form).getByLabelText("Court number"));
+    await user.type(within(form).getByLabelText("Court number"), "09");
+    await user.clear(within(form).getByLabelText("Item number"));
+    await user.type(within(form).getByLabelText("Item number"), "1");
     await user.click(within(form).getByRole("button", { name: "Apply to this list" }));
     expect(await screen.findByTestId("cause-list-edit-banner")).toBeInTheDocument();
 
@@ -422,7 +464,7 @@ describe("CauseListPage", () => {
     await user.click(screen.getByRole("button", { name: /^PDF$/i }));
     await waitFor(() => expect(downloadCauseListPdfMock).toHaveBeenLastCalledWith(expect.objectContaining({
       sort: "lawyer",
-      overrides: [expect.objectContaining({ source_ref: "hearing-1", court_item: "09/1" })],
+      overrides: [expect.objectContaining({ source_ref: "hearing-1", court_number: "09", item_number: "1" })],
     })));
 
     await user.selectOptions(screen.getByTestId("cause-list-forum-state"), "Maharashtra");

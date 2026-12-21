@@ -356,6 +356,7 @@ def create_draft(
     draft_type: str = DraftType.BRIEF,
     template_type: str | None = None,
     facts: dict | None = None,
+    body: str | None = None,
     commit: bool = True,
 ) -> Draft:
     matter = _load_matter(session, context, matter_id)
@@ -417,6 +418,40 @@ def create_draft(
     )
     session.add(draft)
     session.flush()
+
+    initial_body = body if body is not None and body.strip() else None
+    if initial_body is not None:
+        findings = run_validators(initial_body, [], template_type=draft.template_type)
+        summary = _augment_summary_with_findings(
+            "Manual draft created from scratch. "
+            "Lawyer review is required before finalizing or filing.",
+            findings,
+        )
+        version = DraftVersion(
+            draft_id=draft.id,
+            generated_by_membership_id=context.membership.id,
+            model_run_id=None,
+            revision=1,
+            body=initial_body,
+            citations_json="[]",
+            template_manifest_json=None,
+            context_manifest_json=None,
+            source_manifest_json=None,
+            verified_citation_count=0,
+            summary=summary,
+        )
+        session.add(version)
+        session.flush()
+        draft.current_version_id = version.id
+        _record_review(
+            session,
+            draft=draft,
+            version_id=version.id,
+            action=DraftReviewAction.EDIT,
+            context=context,
+            notes="Initial manual draft saved from scratch.",
+        )
+
     record_from_context(
         session,
         context,
@@ -429,6 +464,7 @@ def create_draft(
             "draft_type": draft.draft_type,
             "template_type": draft.template_type,
             "facts_keys": sorted(facts.keys()) if facts else [],
+            "manual_from_scratch": initial_body is not None,
         },
     )
     if commit:
@@ -3172,21 +3208,27 @@ def _edit_loaded_draft_version(
             detail="Filed or served drafts cannot be edited.",
         )
 
-    current = _assert_current_version(draft)
+    current: DraftVersion | None = None
+    if draft.current_version_id is not None:
+        current = _assert_current_version(draft)
     if not body.strip():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Draft body cannot be empty.",
         )
     edited_body = body
-    if edited_body == current.body:
+    if current is not None and edited_body == current.body:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Edited draft body is identical to the current version.",
         )
 
     try:
-        previous_citations = json.loads(current.citations_json) if current.citations_json else []
+        previous_citations = (
+            json.loads(current.citations_json)
+            if current is not None and current.citations_json
+            else []
+        )
     except json.JSONDecodeError:
         previous_citations = []
     candidate_citations = _citations_still_present(edited_body, previous_citations)
@@ -3207,9 +3249,9 @@ def _edit_loaded_draft_version(
         revision=next_revision,
         body=edited_body,
         citations_json=json.dumps(surviving),
-        template_manifest_json=current.template_manifest_json,
-        context_manifest_json=current.context_manifest_json,
-        source_manifest_json=current.source_manifest_json,
+        template_manifest_json=current.template_manifest_json if current is not None else None,
+        context_manifest_json=current.context_manifest_json if current is not None else None,
+        source_manifest_json=current.source_manifest_json if current is not None else None,
         verified_citation_count=verified_count,
         summary=summary,
     )
@@ -3239,7 +3281,7 @@ def _edit_loaded_draft_version(
         metadata={
             "ip_proceeding_id": ip_proceeding_id,
             "revision": version.revision,
-            "previous_version_id": current.id,
+            "previous_version_id": current.id if current is not None else None,
             "verified_citation_count": verified_count,
             "status_after": draft.status,
         },

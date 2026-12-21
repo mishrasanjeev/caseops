@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Download, FileText, Loader2, Pencil, Search, Undo2, X } from "lucide-react";
+import { Download, FileText, Loader2, Pencil, Search, Undo2, Video, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -17,6 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
+import { Textarea } from "@/components/ui/Textarea";
 import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { apiErrorMessage } from "@/lib/api/config";
@@ -25,19 +26,26 @@ import {
   fetchForumCatalog,
   listCompanyUsers,
   previewCauseList,
+  saveCauseListRowNotes,
   type CauseListPreviewInput,
   type CauseListRowOverride,
 } from "@/lib/api/endpoints";
 import type { CauseListPreviewResponse } from "@/lib/api/schemas";
 import { formatLegalDate } from "@/lib/dates";
 import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
-import { internalAppHref } from "@/lib/safe-href";
+import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 type CauseListRow = CauseListPreviewResponse["rows"][number];
-type RowEdit = { court_item: string; lawyers_appearing: string };
+type RowEdit = {
+  court_number: string;
+  item_number: string;
+  lawyers_appearing: string;
+  hearing_notes: string;
+};
 
 type CauseListExtendedOverride = CauseListRowOverride & {
   court_item?: string | null;
+  hearing_notes?: string | null;
 };
 
 type CauseListExtendedPreviewInput = Omit<CauseListPreviewInput, "overrides"> & {
@@ -59,9 +67,9 @@ function editable(value: string): string {
 }
 
 /**
- * The row's edit after this save. A field changed from what the row shows
- * becomes (or replaces) an edit; a field left as shown keeps any earlier edit;
- * a cleared field drops its edit so the matter's value returns.
+ * The row's edit after this save. Separate Court number and Item number
+ * inputs (BUG-004 2026-12-21) plus Lawyer appearing apply to this list;
+ * Hearing notes persist on the backing hearing/entry (REQ-002).
  */
 function overrideFor(
   row: CauseListRow,
@@ -73,13 +81,24 @@ function overrideFor(
   const changed: CauseListExtendedOverride = { source: row.source, source_ref: row.source_ref };
   let any = false;
 
-  const nextCourtItem = edit.court_item.trim();
-  if (nextCourtItem) {
-    if (nextCourtItem !== editable(row.court_item)) {
-      changed.court_item = nextCourtItem;
+  const nextCourtNumber = edit.court_number.trim();
+  if (nextCourtNumber) {
+    if (nextCourtNumber !== editable(row.court_number)) {
+      changed.court_number = nextCourtNumber;
       any = true;
-    } else if (previous?.court_item) {
-      changed.court_item = previous.court_item;
+    } else if (previous?.court_number) {
+      changed.court_number = previous.court_number;
+      any = true;
+    }
+  }
+
+  const nextItemNumber = edit.item_number.trim();
+  if (nextItemNumber) {
+    if (nextItemNumber !== editable(row.item_number)) {
+      changed.item_number = nextItemNumber;
+      any = true;
+    } else if (previous?.item_number) {
+      changed.item_number = previous.item_number;
       any = true;
     }
   }
@@ -251,12 +270,34 @@ export default function CauseListPage() {
     }
   }
 
-  function saveEdit(row: CauseListRow, values: RowEdit) {
+  async function saveEdit(row: CauseListRow, values: RowEdit) {
     const key = rowKey(row);
     const next = { ...overrides };
     const change = overrideFor(row, values, overrides[key]);
     if (change) next[key] = change;
     else delete next[key];
+
+    const prevNotes = (row.hearing_notes ?? "").trim();
+    const nextNotes = values.hearing_notes.trim();
+    if (
+      nextNotes !== prevNotes &&
+      (row.source === "hearings" || row.source === "cause_list_entries") &&
+      row.source_ref
+    ) {
+      try {
+        await saveCauseListRowNotes({
+          source: row.source,
+          source_ref: row.source_ref,
+          hearing_notes: nextNotes || null,
+          clear_hearing_notes: nextNotes.length === 0,
+        });
+        toast.success(nextNotes ? "Hearing note saved." : "Hearing note removed.");
+      } catch (err) {
+        toast.error(apiErrorMessage(err, "Could not save hearing note."));
+        return;
+      }
+    }
+
     setOverrides(next);
     setEditing(null);
     // The server applies the edits, so the preview shows exactly what the PDF prints.
@@ -499,7 +540,7 @@ export default function CauseListPage() {
             <EmptyState icon={FileText} title="No listed matters" description="No visible matters matched the selected filters." />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[980px] text-sm">
+              <table className="w-full min-w-[1060px] text-sm">
                 <thead>
                   <tr className="border-b border-[var(--color-line)] text-left text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
                     <th className="px-3 py-2">Sr</th>
@@ -508,7 +549,8 @@ export default function CauseListPage() {
                     <th className="px-3 py-2">Case</th>
                     <th className="px-3 py-2">Title</th>
                     <th className="px-3 py-2">Judge</th>
-                    <th className="px-3 py-2">Court/Item</th>
+                    <th className="px-3 py-2">Court number</th>
+                    <th className="px-3 py-2">Item number</th>
                     <th className="px-3 py-2">Lawyer</th>
                     <th className="px-3 py-2">Date</th>
                     <th className="px-3 py-2">Warnings</th>
@@ -534,14 +576,18 @@ export default function CauseListPage() {
                           setEditing({
                             key,
                             values: {
-                              court_item: editable(row.court_item),
+                              court_number: editable(row.court_number),
+                              item_number: editable(row.item_number),
                               lawyers_appearing: editable(row.lawyers_appearing),
+                              hearing_notes: row.hearing_notes ?? "",
                             },
                           })
                         }
                         onChange={(values) => setEditing({ key, values })}
                         onCancel={() => setEditing(null)}
-                        onSave={(values) => saveEdit(row, values)}
+                        onSave={(values) => {
+                          void saveEdit(row, values);
+                        }}
                         onReset={() => resetEdit(row)}
                       />
                     );
@@ -594,7 +640,8 @@ function CauseListTableRow({
       (option) => option.label.toLocaleLowerCase() === currentLawyer.toLocaleLowerCase(),
     );
 
-  const matterId = (row as CauseListRow & { matter_id?: string | null }).matter_id;
+  const matterId = row.matter_id;
+  const vcHref = externalHref(safeExternalHttpsUrl(row.meeting_url));
   const rowHref = internalAppHref(
     matterId
       ? `/app/matters/${encodeURIComponent(matterId)}/hearings${
@@ -629,7 +676,21 @@ function CauseListTableRow({
             row.file_number
           )}
         </td>
-        <td className="px-3 py-2">{row.court_name}</td>
+        <td className="px-3 py-2">
+          <div>{row.court_name}</div>
+          {vcHref ? (
+            <a
+              href={vcHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+              data-testid={`cause-list-vc-link-${row.serial_number}`}
+            >
+              <Video className="h-3 w-3" aria-hidden />
+              Join virtual hearing
+            </a>
+          ) : null}
+        </td>
         <td className="px-3 py-2">
           {rowHref && row.case_number !== MISSING ? (
             <Link
@@ -643,21 +704,36 @@ function CauseListTableRow({
           )}
         </td>
         <td className="px-3 py-2">
-          {rowHref && row.case_title !== MISSING ? (
-            <Link
-              href={rowHref}
-              className="font-medium text-[var(--color-ink)] underline-offset-4 hover:underline"
+          <div>
+            {rowHref && row.case_title !== MISSING ? (
+              <Link
+                href={rowHref}
+                className="font-medium text-[var(--color-ink)] underline-offset-4 hover:underline"
+              >
+                {row.case_title}
+              </Link>
+            ) : (
+              row.case_title
+            )}
+          </div>
+          {row.hearing_notes ? (
+            <p
+              className="mt-1 rounded bg-[var(--color-bg-2)] px-2 py-1 text-xs text-[var(--color-ink-2)]"
+              data-testid="cause-list-hearing-notes"
             >
-              {row.case_title}
-            </Link>
-          ) : (
-            row.case_title
-          )}
+              <span className="font-semibold text-[var(--color-ink)]">Hearing notes:</span>{" "}
+              {row.hearing_notes}
+            </p>
+          ) : null}
         </td>
         <td className="px-3 py-2">{row.judge_name}</td>
-        <td className="px-3 py-2" data-testid="cause-list-court-item">
-          {row.court_item}
-          {marker(edited.has("court_item") || edited.has("court_number") || edited.has("item_number"))}
+        <td className="px-3 py-2" data-testid="cause-list-court-number">
+          {row.court_number}
+          {marker(edited.has("court_number") || edited.has("court_item"))}
+        </td>
+        <td className="px-3 py-2" data-testid="cause-list-item-number">
+          {row.item_number}
+          {marker(edited.has("item_number") || edited.has("court_item"))}
         </td>
         <td className="px-3 py-2" data-testid="cause-list-lawyer">
           {row.lawyers_appearing}
@@ -711,21 +787,31 @@ function CauseListTableRow({
       </tr>
       {isEditing && values ? (
         <tr className="border-b border-[var(--color-line-2)] bg-[var(--color-bg-2)]">
-          <td colSpan={11} className="px-3 py-3">
+          <td colSpan={12} className="px-3 py-3">
             <form
-              className="grid gap-3 md:grid-cols-[repeat(2,minmax(0,1fr))_auto] md:items-end"
+              className="grid gap-3 md:grid-cols-3 md:items-end"
               aria-label={`Edit row ${row.serial_number} for this list`}
               onSubmit={(event) => {
                 event.preventDefault();
                 onSave(values);
               }}
             >
-              <Field label="Court/Item number">
+              <Field label="Court number">
                 <Input
-                  value={values.court_item}
-                  maxLength={100}
-                  placeholder="e.g. 05/17"
-                  onChange={(event) => onChange({ ...values, court_item: event.target.value })}
+                  value={values.court_number}
+                  maxLength={120}
+                  placeholder="e.g. Court 05"
+                  onChange={(event) => onChange({ ...values, court_number: event.target.value })}
+                  data-testid="cause-list-edit-court-number"
+                />
+              </Field>
+              <Field label="Item number">
+                <Input
+                  value={values.item_number}
+                  maxLength={80}
+                  placeholder="e.g. 17"
+                  onChange={(event) => onChange({ ...values, item_number: event.target.value })}
+                  data-testid="cause-list-edit-item-number"
                 />
               </Field>
               <Field label="Lawyer appearing">
@@ -745,14 +831,39 @@ function CauseListTableRow({
                   ))}
                 </select>
               </Field>
-              <div className="flex gap-2">
-                <Button type="submit" size="sm">Apply to this list</Button>
-                <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+              <div className="md:col-span-3">
+                <Field label="Hearing notes / What needs to be done?">
+                  <Textarea
+                    rows={2}
+                    maxLength={2000}
+                    placeholder="Record preparation steps, arguments, annexures, or filing instructions for this hearing date…"
+                    value={values.hearing_notes}
+                    onChange={(event) => onChange({ ...values, hearing_notes: event.target.value })}
+                    data-testid="cause-list-edit-hearing-notes"
+                  />
+                </Field>
               </div>
-              <p className="text-xs text-[var(--color-mute)] md:col-span-3">
-                Applies to this cause list and its PDF only. The matter record is not changed.
-                Clear a field to use the matter&apos;s value again.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-3">
+                <p className="text-xs text-[var(--color-mute)]">
+                  Court number, item number, and lawyer edits apply to this cause list and its PDF.
+                  Hearing notes are saved to this hearing and printed under it in the downloaded PDF.
+                </p>
+                <div className="flex gap-2">
+                  {values.hearing_notes.trim() ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onChange({ ...values, hearing_notes: "" })}
+                      data-testid="cause-list-clear-hearing-notes"
+                    >
+                      Clear note
+                    </Button>
+                  ) : null}
+                  <Button type="submit" size="sm">Apply to this list</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={onCancel}>Cancel</Button>
+                </div>
+              </div>
             </form>
           </td>
         </tr>

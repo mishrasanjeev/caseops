@@ -336,7 +336,8 @@ def create_invoice_payment_link(
     attempt.status = gateway_result.status
     invoice.pine_labs_payment_url = gateway_result.payment_url
     invoice.pine_labs_order_id = gateway_result.provider_order_id or attempt.merchant_order_id
-    if invoice.status == "draft":
+    was_draft = invoice.status == "draft"
+    if was_draft:
         invoice.status = "issued"
     session.add_all([attempt, invoice])
     _append_activity(
@@ -362,6 +363,21 @@ def create_invoice_payment_link(
             "currency": invoice.currency,
         },
     )
+    if was_draft:
+        from caseops_api.services.invoice_notifications import (
+            queue_invoice_client_notifications,
+        )
+
+        matter = invoice.matter or session.get(Matter, invoice.matter_id)
+        if matter is not None:
+            queue_invoice_client_notifications(
+                session,
+                matter=matter,
+                invoice=invoice,
+                event_type="invoice_issued",
+                actor_membership_id=context.membership.id,
+                context=context,
+            )
     session.commit()
     refreshed_attempt = session.scalar(
         select(MatterInvoicePaymentAttempt)
@@ -476,6 +492,8 @@ def _apply_payment_result(
     event_type: str,
     title: str,
 ) -> None:
+    prev_status = str(invoice.status)
+    prev_received = int(invoice.amount_received_minor or 0)
     attempt.provider_order_id = result.provider_order_id or attempt.provider_order_id
     attempt.provider_reference = result.provider_reference
     attempt.amount_received_minor = max(attempt.amount_received_minor, result.amount_received_minor)
@@ -521,6 +539,52 @@ def _apply_payment_result(
         title=title,
         detail=f"{invoice.invoice_number} is now {invoice.status}.",
     )
+
+    from caseops_api.services.invoice_notifications import (
+        queue_invoice_client_notifications,
+    )
+
+    new_status = str(invoice.status)
+    new_received = int(invoice.amount_received_minor or 0)
+    delta_received = max(0, new_received - prev_received)
+    matter = invoice.matter or session.get(Matter, invoice.matter_id)
+    if matter is not None:
+        if prev_status == "draft" and new_status == "issued":
+            queue_invoice_client_notifications(
+                session,
+                matter=matter,
+                invoice=invoice,
+                event_type="invoice_issued",
+                actor_membership_id=actor_membership_id,
+            )
+        elif new_status == "paid" and prev_status != "paid":
+            queue_invoice_client_notifications(
+                session,
+                matter=matter,
+                invoice=invoice,
+                event_type="invoice_full_payment",
+                actor_membership_id=actor_membership_id,
+                payment_amount_minor=(
+                    delta_received or attempt.amount_received_minor or invoice.total_amount_minor
+                ),
+                payment_date=datetime.now(UTC).date(),
+                payment_mode="Online (Pine Labs)",
+                payment_reference=attempt.provider_reference or attempt.provider_order_id,
+                event_ref=f"attempt:{attempt.id}:paid",
+            )
+        elif new_status == "partially_paid" and delta_received > 0:
+            queue_invoice_client_notifications(
+                session,
+                matter=matter,
+                invoice=invoice,
+                event_type="invoice_partial_payment",
+                actor_membership_id=actor_membership_id,
+                payment_amount_minor=delta_received,
+                payment_date=datetime.now(UTC).date(),
+                payment_mode="Online (Pine Labs)",
+                payment_reference=attempt.provider_reference or attempt.provider_order_id,
+                event_ref=f"attempt:{attempt.id}:{new_received}",
+            )
 
 
 def _extract_provider_event_id(payload: dict[str, object]) -> str | None:

@@ -25,29 +25,65 @@ def _clean_override_text(value: str | None) -> str | None:
 class CauseListRowOverride(BaseModel):
     """A per-row edit that applies to one generated cause list only.
 
-    BUG-004 (Ram, 2026-12-02): users correct Court/Item and Lawyer for a
-    printed list without changing the Matter. An override names the row by
-    its source and source_ref; ``None`` leaves the derived value in place.
+    BUG-004 (2026-12-21): Court number and Item number are separate fields
+    (preserving legacy ``court_item`` for backwards compatibility), alongside
+    Lawyer appearing and Hearing notes (REQ-002).
     """
 
     source: CauseListRowSourceLiteral
     source_ref: str = Field(min_length=1, max_length=64)
     court_item: str | None = Field(default=None, max_length=100)
-    court_number: str | None = Field(default=None, max_length=60)
-    item_number: str | None = Field(default=None, max_length=40)
+    court_number: str | None = Field(default=None, max_length=120)
+    item_number: str | None = Field(default=None, max_length=80)
     lawyers_appearing: str | None = Field(default=None, max_length=255)
+    hearing_notes: str | None = Field(default=None, max_length=2000)
 
     @field_validator("court_item", "court_number", "item_number", "lawyers_appearing")
     @classmethod
     def _normalise(cls, value: str | None) -> str | None:
         return _clean_override_text(value)
 
+    @field_validator("hearing_notes")
+    @classmethod
+    def _normalise_notes(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip()
+
     @model_validator(mode="after")
     def _requires_a_value(self) -> CauseListRowOverride:
-        values = (self.court_item, self.court_number, self.item_number, self.lawyers_appearing)
+        values = (
+            self.court_item,
+            self.court_number,
+            self.item_number,
+            self.lawyers_appearing,
+            self.hearing_notes,
+        )
         if all(value is None for value in values):
-            raise ValueError("An edit must set a court/item number or lawyer.")
+            raise ValueError(
+                "An edit must set a court number, item number, lawyer, or hearing note."
+            )
         return self
+
+
+class CauseListRowNoteUpdateRequest(BaseModel):
+    """Persist hearing notes and optional court/item numbers on the backing row (REQ-002)."""
+
+    source: CauseListRowSourceLiteral
+    source_ref: str = Field(min_length=1, max_length=64)
+    court_number: str | None = Field(default=None, max_length=120)
+    item_number: str | None = Field(default=None, max_length=80)
+    hearing_notes: str | None = Field(default=None, max_length=2000)
+    clear_hearing_notes: bool = False
+
+
+class CauseListRowNoteUpdateResponse(BaseModel):
+    source: CauseListRowSourceLiteral
+    source_ref: str
+    court_number: str | None = None
+    item_number: str | None = None
+    hearing_notes: str | None = None
+    saved: bool = True
 
 
 class CauseListPreviewRequest(BaseModel):
@@ -93,12 +129,15 @@ class CauseListRow(BaseModel):
     judge_name: str
     court_number: str
     item_number: str
-    # The one Court/Item text the preview and the PDF both print.
+    # Retained for backwards compatibility alongside separate court_number and item_number.
     court_item: str
     lawyers_appearing: str
     hearing_date: date_type
     source: str
     source_ref: str | None = None
+    matter_id: str | None = None
+    hearing_notes: str | None = None
+    meeting_url: str | None = None
     # Fields the user edited for this list only (never written to the Matter).
     overridden_fields: list[str] = Field(default_factory=list)
     missing_field_warnings: list[str] = Field(default_factory=list)

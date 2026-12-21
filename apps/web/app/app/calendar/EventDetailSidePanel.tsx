@@ -12,6 +12,7 @@ import {
   History,
   MapPin,
   UserCheck,
+  Video,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -39,7 +40,7 @@ import { DISPLAY_META, displayTypeForEvent } from "@/lib/calendar/display";
 import { cn } from "@/lib/cn";
 import { formatLegalDate, formatLegalDateTime, hearingTimeLabel } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
-import { internalAppHref } from "@/lib/safe-href";
+import { externalHref, internalAppHref } from "@/lib/safe-href";
 
 import { deepLinkForCalendarEvent } from "./AgendaView";
 
@@ -332,6 +333,28 @@ export function EventDetailSidePanel({
                     {activeEvent.source_label ?? codeLabel(activeEvent.source_type ?? activeEvent.kind)}
                   </dd>
                 </div>
+                {(() => {
+                  const vcHref = externalHref(detail?.meeting_url);
+                  if (!vcHref || !vcHref.startsWith("https://")) return null;
+                  return (
+                    <div className="col-span-2 border-t border-[var(--color-line-2)] pt-2">
+                      <dt className="text-[11px] text-[var(--color-mute)]">Video conferencing</dt>
+                      <dd className="mt-1">
+                        <a
+                          href={vcHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid="calendar-event-vc-link"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-brand-200)] bg-[var(--color-brand-50)] px-2.5 py-1 text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-brand-100)]"
+                        >
+                          <Video className="h-3.5 w-3.5" aria-hidden />
+                          Join virtual hearing
+                          <ExternalLink className="h-3 w-3" aria-hidden />
+                        </a>
+                      </dd>
+                    </div>
+                  );
+                })()}
               </dl>
 
               {/* Source passage & document link */}

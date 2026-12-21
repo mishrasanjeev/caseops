@@ -45,6 +45,7 @@ from caseops_api.schemas.matters import (
     MatterTaskStatusLiteral,
 )
 from caseops_api.services.audit import record_audit, record_from_context
+from caseops_api.services.court_vc_links import validate_vc_meeting_url
 from caseops_api.services.field_validation import validate_meaningful_text
 from caseops_api.services.hearing_reminders import (
     cancel_reminders_for_hearing,
@@ -74,6 +75,17 @@ class HearingDetailsUpdateRequest(BaseModel):
     status: HearingStatusLiteral | None = None
     outcome_summary: str | None = Field(default=None, max_length=4000)
     outcome_note: str | None = Field(default=None, max_length=4000)
+    hearing_mode: Literal["physical", "virtual", "hybrid", "unknown"] | None = None
+    location_text: str | None = Field(default=None, max_length=500)
+    meeting_url: str | None = Field(default=None, max_length=2048)
+    court_number: str | None = Field(default=None, max_length=120)
+    item_number: str | None = Field(default=None, max_length=80)
+    cause_list_notes: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("meeting_url", mode="after")
+    @classmethod
+    def _validate_meeting_url(cls, value: str | None) -> str | None:
+        return validate_vc_meeting_url(value)
 
     @field_validator("forum_name", mode="after")
     @classmethod
@@ -330,11 +342,17 @@ def _hearing_record(hearing: MatterHearing) -> MatterHearingRecord:
         session_label=hearing.session_label,
         timezone=hearing.timezone,
         reminder_policy=hearing.reminder_policy_json,
+        hearing_mode=hearing.hearing_mode,
+        location_text=hearing.location_text,
+        meeting_url=hearing.meeting_url,
         forum_name=hearing.forum_name,
+        court_number=hearing.court_number,
+        item_number=hearing.item_number,
         judge_name=hearing.judge_name,
         purpose=hearing.purpose,
         status=hearing.status,  # type: ignore[arg-type]
         outcome_note=hearing.outcome_note,
+        cause_list_notes=hearing.cause_list_notes,
         cancelled_by_matter_disposal=hearing.cancelled_by_matter_disposal,
         created_at=_utc_datetime(hearing.created_at),
     )
@@ -527,6 +545,29 @@ def update_hearing_details(
         hearing.outcome_note = payload.outcome_summary
     elif "outcome_note" in fields_set:
         hearing.outcome_note = payload.outcome_note
+    if "hearing_mode" in fields_set:
+        hearing.hearing_mode = payload.hearing_mode
+    if "location_text" in fields_set:
+        hearing.location_text = payload.location_text.strip() if payload.location_text else None
+    if "meeting_url" in fields_set:
+        if hearing.hearing_mode == "physical" and payload.meeting_url is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Physical hearings cannot include a video-conferencing link.",
+            )
+        hearing.meeting_url = payload.meeting_url
+        if payload.meeting_url is not None and hearing.hearing_mode in {None, "unknown"}:
+            hearing.hearing_mode = "virtual"
+    elif hearing.hearing_mode == "physical" and hearing.meeting_url is not None:
+        hearing.meeting_url = None
+    if "court_number" in fields_set:
+        hearing.court_number = payload.court_number.strip() if payload.court_number else None
+    if "item_number" in fields_set:
+        hearing.item_number = payload.item_number.strip() if payload.item_number else None
+    if "cause_list_notes" in fields_set:
+        hearing.cause_list_notes = (
+            payload.cause_list_notes.strip() if payload.cause_list_notes else None
+        )
 
     session.add(hearing)
     session.flush()

@@ -13,7 +13,7 @@ from uuid import uuid4
 from defusedxml import DefusedXmlException
 from defusedxml import ElementTree as DefusedET
 from fastapi import HTTPException, status
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError, ProgrammingError
@@ -850,11 +850,17 @@ def _hearing_record(hearing: MatterHearing) -> MatterHearingRecord:
         session_label=hearing.session_label,
         timezone=hearing.timezone,
         reminder_policy=hearing.reminder_policy_json,
+        hearing_mode=hearing.hearing_mode,
+        location_text=hearing.location_text,
+        meeting_url=hearing.meeting_url,
         forum_name=hearing.forum_name,
+        court_number=hearing.court_number,
+        item_number=hearing.item_number,
         judge_name=hearing.judge_name,
         purpose=hearing.purpose,
         status=hearing.status,
         outcome_note=hearing.outcome_note,
+        cause_list_notes=hearing.cause_list_notes,
         cancelled_by_matter_disposal=hearing.cancelled_by_matter_disposal,
         created_at=hearing.created_at,
     )
@@ -2513,6 +2519,7 @@ def create_matter(
         court_forum_number=(
             payload.court_forum_number.strip() if payload.court_forum_number else None
         ),
+        item_number=payload.item_number.strip() if payload.item_number else None,
         forum_catalog_entry_id=forum_selection["forum_catalog_entry_id"],
         forum_state=forum_selection["forum_state"],
         forum_district=forum_selection["forum_district"],
@@ -2732,7 +2739,20 @@ def _apply_list_filters(stmt, filters: MatterListFilters):
                 ),
                 Matter.court_name.ilike(needle, escape="\\"),
                 Matter.court_forum_number.ilike(needle, escape="\\"),
+                Matter.item_number.ilike(needle, escape="\\"),
+                Matter.judge_name.ilike(needle, escape="\\"),
+                Matter.opposing_counsel.ilike(needle, escape="\\"),
+                Matter.client_code.ilike(needle, escape="\\"),
+                Matter.description.ilike(needle, escape="\\"),
                 Matter.practice_area.ilike(needle, escape="\\"),
+                exists(
+                    select(MatterTagAssignment.id)
+                    .join(MatterTag, MatterTag.id == MatterTagAssignment.tag_id)
+                    .where(
+                        MatterTagAssignment.matter_id == Matter.id,
+                        MatterTag.name.ilike(needle, escape="\\"),
+                    )
+                ),
             )
         )
     if filters.client_name:
@@ -4094,6 +4114,7 @@ def update_matter(
             "opposing_counsel",
             "court_name",
             "court_forum_number",
+            "item_number",
             "judge_name",
             "description",
         } and isinstance(value, str):
@@ -5727,6 +5748,29 @@ def update_matter_hearing(
                 detail="Unknown IANA hearing timezone.",
             ) from exc
         hearing.timezone = payload.timezone
+    if "hearing_mode" in requested_hearing_updates:
+        hearing.hearing_mode = payload.hearing_mode
+    if "location_text" in requested_hearing_updates:
+        hearing.location_text = payload.location_text.strip() if payload.location_text else None
+    if "meeting_url" in requested_hearing_updates:
+        if hearing.hearing_mode == "physical" and payload.meeting_url is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Physical hearings cannot include a video-conferencing link.",
+            )
+        hearing.meeting_url = payload.meeting_url
+        if payload.meeting_url is not None and hearing.hearing_mode in {None, "unknown"}:
+            hearing.hearing_mode = "virtual"
+    elif hearing.hearing_mode == "physical" and hearing.meeting_url is not None:
+        hearing.meeting_url = None
+    if "court_number" in requested_hearing_updates:
+        hearing.court_number = payload.court_number.strip() if payload.court_number else None
+    if "item_number" in requested_hearing_updates:
+        hearing.item_number = payload.item_number.strip() if payload.item_number else None
+    if "cause_list_notes" in requested_hearing_updates:
+        hearing.cause_list_notes = (
+            payload.cause_list_notes.strip() if payload.cause_list_notes else None
+        )
     if hearing.time_status == "exact" and hearing.hearing_time is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -6582,11 +6626,17 @@ def create_matter_hearing(
             "confirmed_by_membership_id": context.membership.id,
             "confirmed_at": datetime.now(UTC).isoformat(),
         },
+        hearing_mode=payload.hearing_mode,
+        location_text=payload.location_text.strip() if payload.location_text else None,
+        meeting_url=payload.meeting_url,
         forum_name=payload.forum_name.strip(),
+        court_number=payload.court_number.strip() if payload.court_number else None,
+        item_number=payload.item_number.strip() if payload.item_number else None,
         judge_name=payload.judge_name.strip() if payload.judge_name else None,
         purpose=payload.purpose.strip(),
         status=payload.status,
         outcome_note=payload.outcome_note.strip() if payload.outcome_note else None,
+        cause_list_notes=payload.cause_list_notes.strip() if payload.cause_list_notes else None,
     )
     session.add(hearing)
     session.add(matter)
@@ -8404,6 +8454,20 @@ def create_matter_invoice(
             "line_count": len(selected_time_entries) + len(payload.manual_items),
         },
     )
+    if invoice.status == InvoiceStatus.ISSUED:
+        from caseops_api.services.invoice_notifications import (
+            queue_invoice_client_notifications,
+        )
+
+        session.flush()
+        queue_invoice_client_notifications(
+            session,
+            matter=matter,
+            invoice=invoice,
+            event_type="invoice_issued",
+            actor_membership_id=context.membership.id,
+            context=context,
+        )
     session.commit()
     refreshed_invoice = session.scalar(
         select(MatterInvoice)
@@ -8553,8 +8617,56 @@ def issue_matter_invoice_draft(
             "balance_due_minor": invoice.balance_due_minor,
         },
     )
+    from caseops_api.services.invoice_notifications import (
+        queue_invoice_client_notifications,
+    )
+
+    session.flush()
+    queue_invoice_client_notifications(
+        session,
+        matter=matter,
+        invoice=invoice,
+        event_type="invoice_issued",
+        actor_membership_id=context.membership.id,
+        context=context,
+    )
     session.commit()
     return _refreshed_invoice_record(session, invoice.id)
+
+
+def get_matter_invoice_notifications(
+    session: Session,
+    *,
+    context: SessionContext,
+    matter_id: str,
+    invoice_id: str,
+) -> list[dict[str, object]]:
+    """Return automated client billing email notification history for one invoice."""
+    from caseops_api.services.invoice_notifications import (
+        list_invoice_client_notifications,
+    )
+
+    matter = _get_matter_model(
+        session,
+        context=context,
+        matter_id=matter_id,
+        load_locked_children=False,
+    )
+    invoice = session.scalar(
+        select(MatterInvoice).where(
+            MatterInvoice.id == invoice_id,
+            MatterInvoice.matter_id == matter.id,
+            MatterInvoice.company_id == context.company.id,
+        )
+    )
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    return list_invoice_client_notifications(
+        session,
+        company_id=context.company.id,
+        matter_id=matter.id,
+        invoice_id=invoice.id,
+    )
 
 
 def void_matter_invoice_draft(

@@ -378,6 +378,7 @@ class Matter(Base):
     forum_level: Mapped[str] = mapped_column(String(40), nullable=False)
     court_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     court_forum_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    item_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
     judge_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     case_number: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     temporary_e_case_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -1245,6 +1246,8 @@ class MatterHearing(Base):
         ForeignKey("company_memberships.id", ondelete="SET NULL"), nullable=True
     )
     forum_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    court_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    item_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
     judge_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     purpose: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(
@@ -1253,6 +1256,7 @@ class MatterHearing(Base):
         default=MatterHearingStatus.SCHEDULED,
     )
     outcome_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cause_list_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     cancelled_by_matter_disposal: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -6681,6 +6685,55 @@ class EthicalWallCustodianPolicy(Base):
     )
 
 
+class MatterCourtCard(Base):
+    """User-configured court-wise monitoring card displaying actor-visible matter counts."""
+
+    __tablename__ = "matter_court_cards"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_matter_court_cards_id_company"),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_matter_court_cards_creator_membership_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_matter_court_cards_company_position", "company_id", "position"),
+        Index(
+            "ix_fk_matter_court_cards_creator_membership_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    court_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    forum_level: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    practice_area: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        nullable=False,
+    )
+
+
 __all__ = [
     "AffidavitIntelligenceRun",
     "AffidavitQuestion",
@@ -6722,6 +6775,7 @@ __all__ = [
     "MatterComplianceExtractionRun",
     "MatterComplianceItem",
     "MatterConflictCheck",
+    "MatterCourtCard",
     "MatterCourtOrder",
     "MatterCourtSyncJob",
     "MatterCourtSyncRun",

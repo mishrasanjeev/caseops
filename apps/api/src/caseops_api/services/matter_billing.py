@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from caseops_api.db.models import (
+    Company,
     CompanyMembership,
     InvoiceStatus,
     Matter,
@@ -1140,6 +1141,65 @@ def render_invoice_pdf(
     )
     session.commit()
     return body, filename, checksum
+
+
+def render_invoice_pdf_bytes(
+    session: Session,
+    *,
+    company: Company,
+    invoice: MatterInvoice,
+) -> tuple[bytes, str, str]:
+    """Render an invoice or paid receipt PDF in memory without committing.
+
+    Used by automated client billing email notifications (BUG-002) from both
+    authenticated routes and unauthenticated Pine Labs payment webhooks so no
+    nested commit or extra download audit row is produced.
+    """
+    matter = invoice.matter or session.get(Matter, invoice.matter_id)
+    title, banner_fill, explanation, marking = _invoice_document_kind(invoice)
+    branding = load_firm_branding(session, invoice.company_id)
+    status_word = _status_watermark(invoice.status)
+    issuer_name = invoice.firm_legal_name or company.name
+    issuer = DocumentIssuer(
+        name=issuer_name,
+        detail_lines=letterhead_lines(
+            address=invoice.firm_address,
+            gstin=invoice.firm_gstin,
+            pan=invoice.firm_pan,
+            company=company,
+        ),
+        logo_png=branding.logo_png,
+    )
+    recipient = InvoiceParty(
+        label="Client",
+        name=invoice.client_billing_name or invoice.client_name or "Not available",
+        gstin=invoice.client_gstin,
+        address=invoice.client_billing_address,
+    )
+    signatory = _firm_signatory(invoice, branding, issuer_name)
+    watermark = effective_watermark(
+        status_word=status_word, branding=branding, issuer_name=issuer_name
+    )
+    document = BillingDocument(
+        title=title,
+        document_number=invoice.invoice_number,
+        issuer=issuer,
+        author=issuer.name,
+        banner_fill=banner_fill,
+        explanation=explanation,
+        footer_marking=marking,
+        watermark_text=watermark,
+        signatory=signatory,
+        verification_url=None,
+    )
+    rendered = render_billing_document(
+        document,
+        lambda pdf: _draw_invoice_body(pdf, invoice=invoice, matter=matter, recipient=recipient),
+    )
+    filename = _safe_invoice_filename(invoice.invoice_number)
+    if str(invoice.status).lower() == "paid":
+        filename = filename.replace(".pdf", "-receipt.pdf")
+    return rendered.body, filename, rendered.sha256
 
 
 def _line_quantity(line) -> str:

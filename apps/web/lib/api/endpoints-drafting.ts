@@ -61,6 +61,7 @@ export async function createDraft(input: {
   draftType: DraftType;
   templateType?: string | null;
   facts?: Record<string, unknown> | null;
+  body?: string | null;
 }): Promise<Draft> {
   const data = await apiRequest<unknown>(
     `/api/matters/${input.matterId}/drafts`,
@@ -71,6 +72,7 @@ export async function createDraft(input: {
         draft_type: input.draftType,
         template_type: input.templateType ?? null,
         facts: input.facts ?? null,
+        ...(input.body !== undefined ? { body: input.body } : {}),
       },
     },
   );

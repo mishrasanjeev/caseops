@@ -286,7 +286,8 @@ def test_bug002_bug003_bug004_court_item_override_and_clean_ddmmyyyy_pdf(
     assert "2026-12-08" not in flat_text
     assert "Generated:" not in flat_text
     assert "Filters:" not in flat_text
-    assert "Court 07 / Item 19" in flat_text
+    assert "Court 07" in flat_text
+    assert "Item 19" in flat_text
     assert "Adv. Meera Sharma" in flat_text
 
     # DB export still retains structured filters_json.

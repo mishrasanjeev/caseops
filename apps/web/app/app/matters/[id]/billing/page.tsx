@@ -11,6 +11,7 @@ import {
   Eye,
   FilePlus2,
   Loader2,
+  Mail,
   Pencil,
   Plus,
   Receipt,
@@ -53,6 +54,7 @@ import { apiErrorMessage } from "@/lib/api/config";
 import {
   createInvoicePaymentLink,
   downloadMatterInvoicePdf,
+  fetchMatterInvoiceNotifications,
   fetchPaymentConfig,
   issueMatterInvoiceDraft,
   matterInvoicePdfPath,
@@ -194,10 +196,12 @@ export default function MatterBillingPage() {
   const [rejectingInvoice, setRejectingInvoice] = useState<WorkspaceInvoice | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [voidingOcInvoice, setVoidingOcInvoice] = useState<WorkspaceInvoice | null>(null);
+  const [emailHistoryInvoice, setEmailHistoryInvoice] = useState<WorkspaceInvoice | null>(null);
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "workspace"] });
     await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "invoices-ext"] });
+    await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "invoice-notifications"] });
     await queryClient.invalidateQueries({ queryKey: ["outside-counsel"] });
   };
 
@@ -699,6 +703,19 @@ export default function MatterBillingPage() {
                               ) : null}
                             </>
                           ) : null}
+                          {inv.status !== "draft" && inv.status !== "void" && inv.status !== "rejected" ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setEmailHistoryInvoice(inv)}
+                              data-testid={`invoice-email-history-${inv.id}`}
+                              aria-label={`View client email history for ${inv.invoice_number}`}
+                            >
+                              <Mail className="h-3.5 w-3.5" aria-hidden />
+                              Email log
+                            </Button>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -710,6 +727,12 @@ export default function MatterBillingPage() {
           )}
         </CardContent>
       </Card>
+
+      <InvoiceEmailHistoryDialog
+        matterId={matterId}
+        invoice={emailHistoryInvoice}
+        onClose={() => setEmailHistoryInvoice(null)}
+      />
 
       <EditDraftInvoiceDialog
         matterId={matterId}
@@ -1420,3 +1443,95 @@ function ReviseInvoiceDialog({
     </Dialog>
   );
 }
+
+const INVOICE_EMAIL_EVENT_LABELS: Record<string, string> = {
+  invoice_issued: "Invoice issued",
+  invoice_partial_payment: "Partial payment",
+  invoice_full_payment: "Full payment confirmation",
+};
+
+function InvoiceEmailHistoryDialog({
+  matterId,
+  invoice,
+  onClose,
+}: {
+  matterId: string;
+  invoice: WorkspaceInvoice | null;
+  onClose: () => void;
+}) {
+  const notificationsQuery = useQuery({
+    queryKey: ["matters", matterId, "invoice-notifications", invoice?.id ?? "none"],
+    queryFn: () =>
+      fetchMatterInvoiceNotifications({ matterId, invoiceId: invoice!.id }),
+    enabled: Boolean(invoice),
+    retry: 0,
+  });
+
+  if (!invoice) return null;
+  const items = notificationsQuery.data?.items ?? [];
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg" data-testid="invoice-email-history-dialog">
+        <DialogHeader>
+          <DialogTitle>Client email notifications — {invoice.invoice_number}</DialogTitle>
+          <DialogDescription>
+            Automatic client emails recorded for invoice issuance, partial payments, and full payment receipts.
+          </DialogDescription>
+        </DialogHeader>
+        {notificationsQuery.isLoading ? (
+          <div className="flex items-center gap-2 py-6 text-sm text-[var(--color-mute)]">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            Loading notification history…
+          </div>
+        ) : notificationsQuery.isError ? (
+          <p className="py-4 text-sm text-red-600">
+            Could not load client email notification history.
+          </p>
+        ) : items.length === 0 ? (
+          <p className="py-4 text-sm text-[var(--color-mute)]">
+            No automatic client emails were queued for this invoice. Verify that associated clients on this matter have valid email addresses.
+          </p>
+        ) : (
+          <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+            {items.map((entry) => (
+              <div
+                key={entry.id}
+                className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)]/60 p-3 text-xs"
+                data-testid={`invoice-email-entry-${entry.event_type}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Badge tone="brand">
+                      {INVOICE_EMAIL_EVENT_LABELS[entry.event_type] ?? codeLabel(entry.event_type)}
+                    </Badge>
+                    <StatusBadge status={entry.status} />
+                    {entry.has_pdf_attachment ? (
+                      <Badge tone="neutral">PDF attached</Badge>
+                    ) : null}
+                  </div>
+                  <span className="text-[var(--color-mute)]">
+                    {formatLegalDate(entry.created_at)}
+                  </span>
+                </div>
+                <p className="mt-1.5 font-medium text-[var(--color-ink)]">{entry.subject}</p>
+                <p className="mt-0.5 text-[var(--color-ink-2)]">
+                  To: {entry.recipient_name ? `${entry.recipient_name} <${entry.recipient_email}>` : entry.recipient_email}
+                </p>
+                {entry.dispatch_error ? (
+                  <p className="mt-1 text-red-600">Delivery error: {entry.dispatch_error}</p>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+

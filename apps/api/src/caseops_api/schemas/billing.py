@@ -385,3 +385,27 @@ class PaymentWebhookAckResponse(BaseModel):
     provider: str
     provider_order_id: str | None
     already_processed: bool = False
+
+
+class InvoiceNotificationRecord(BaseModel):
+    id: str
+    invoice_id: str
+    event_type: Literal[
+        "invoice_issued",
+        "invoice_partial_payment",
+        "invoice_full_payment",
+    ]
+    recipient_email: str
+    recipient_name: str | None = None
+    subject: str
+    status: str
+    has_pdf_attachment: bool = False
+    attachment_filename: str | None = None
+    created_at: datetime
+    dispatched_at: str | None = None
+    dispatch_error: str | None = None
+
+
+class InvoiceNotificationListResponse(BaseModel):
+    items: list[InvoiceNotificationRecord]
+

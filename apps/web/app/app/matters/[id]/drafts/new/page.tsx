@@ -1,20 +1,28 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Sparkles } from "lucide-react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Bold, FileEdit, Heading2, Italic, List, ListOrdered, Loader2, Save, Sparkles } from "lucide-react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { DraftTemplateCard } from "@/components/drafting/DraftTemplateCard";
 import { DraftingStepper } from "@/components/drafting/DraftingStepper";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Label } from "@/components/ui/Label";
 import { QueryErrorState } from "@/components/ui/QueryErrorState";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { apiErrorMessage } from "@/lib/api/config";
 import {
+  createDraft,
   fetchTemplateRecommendations,
   listDraftingTemplates,
   type DraftTemplateType,
 } from "@/lib/api/endpoints";
+import type { DraftType } from "@/lib/api/schemas";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 // Ram BUG-2026-05-01 / ENH-004 root-cause fix:
@@ -44,11 +52,29 @@ export default function NewDraftPage() {
   const matterId = params.id;
   const searchParams = useSearchParams();
   const typeParam = searchParams.get("type");
+  const modeParam = searchParams.get("mode");
   // Sprint 10 (2026-05-01) — solo mode toggle. When the URL carries
   // ?solo=1, the stepper renders all step groups as a single
   // scrollable form. Targeted at solo practitioners who don't need
   // the partner-review ceremony of the full multi-step flow.
   const solo = searchParams.get("solo") === "1";
+
+  if (modeParam === "scratch") {
+    return (
+      <div className="flex flex-col gap-4">
+        <div>
+          <Button
+            href={`/app/matters/${matterId}/drafts/new`}
+            variant="ghost"
+            size="sm"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden /> All templates
+          </Button>
+        </div>
+        <ScratchDraftEditor matterId={matterId} />
+      </div>
+    );
+  }
 
   if (isLikelyTemplateType(typeParam)) {
     return (
@@ -73,6 +99,243 @@ export default function NewDraftPage() {
   }
 
   return <TemplateGrid matterId={matterId} />;
+}
+
+const DRAFT_TYPE_OPTIONS: Array<{ value: DraftType; label: string }> = [
+  { value: "brief", label: "Brief / pleading" },
+  { value: "notice", label: "Legal notice" },
+  { value: "reply", label: "Reply / rejoinder" },
+  { value: "memo", label: "Legal memo / opinion" },
+  { value: "other", label: "Other document" },
+];
+
+/**
+ * REQ-001 (2026-12-21): Manual draft creation ("Create from scratch").
+ * Opens a blank editor with formatting shortcuts where the lawyer can author
+ * any custom draft freely, save it as revision 1, and reopen/edit it later.
+ */
+function ScratchDraftEditor({ matterId }: { matterId: string }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [title, setTitle] = useState("");
+  const [draftType, setDraftType] = useState<DraftType>("brief");
+  const [body, setBody] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      createDraft({
+        matterId,
+        title: title.trim(),
+        draftType,
+        templateType: null,
+        facts: null,
+        body,
+      }),
+    onSuccess: async (created) => {
+      await queryClient.invalidateQueries({ queryKey: ["matters", matterId, "drafts"] });
+      toast.success("Manual draft saved.");
+      router.push(`/app/matters/${encodeURIComponent(matterId)}/drafts/${encodeURIComponent(created.id)}`);
+    },
+    onError: (err) => {
+      const msg = apiErrorMessage(err, "Could not save draft.");
+      setFormError(msg);
+      toast.error(msg);
+    },
+  });
+
+  function applyFormat(prefix: string, suffix = "", placeholder = "text") {
+    const el = textareaRef.current;
+    if (!el) {
+      setBody((prev) => `${prev}${prefix}${placeholder}${suffix}`);
+      return;
+    }
+    const start = el.selectionStart ?? body.length;
+    const end = el.selectionEnd ?? body.length;
+    const selected = body.slice(start, end) || placeholder;
+    const next = `${body.slice(0, start)}${prefix}${selected}${suffix}${body.slice(end)}`;
+    setBody(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursorPos = start + prefix.length + selected.length + suffix.length;
+      el.setSelectionRange(cursorPos, cursorPos);
+    });
+  }
+
+  return (
+    <Card data-testid="scratch-draft-editor">
+      <CardHeader>
+        <CardTitle as="h2">Create from scratch</CardTitle>
+        <CardDescription>
+          Write and format a custom draft freely without a preset template. Save anytime and reopen later to continue editing.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (title.trim().length < 3) {
+              setFormError("Enter a draft title of at least 3 characters.");
+              return;
+            }
+            if (!body.trim()) {
+              setFormError("Enter draft content before saving.");
+              return;
+            }
+            setFormError(null);
+            saveMutation.mutate();
+          }}
+        >
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="md:col-span-2">
+              <Label htmlFor="scratch-draft-title">Draft title</Label>
+              <Input
+                id="scratch-draft-title"
+                required
+                minLength={3}
+                maxLength={255}
+                placeholder="e.g. Written submissions on preliminary objection"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                data-testid="scratch-draft-title"
+              />
+            </div>
+            <div>
+              <Label htmlFor="scratch-draft-type">Draft type</Label>
+              <select
+                id="scratch-draft-type"
+                className="h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                value={draftType}
+                onChange={(e) => setDraftType(e.target.value as DraftType)}
+                data-testid="scratch-draft-type"
+              >
+                {DRAFT_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="scratch-draft-body">Draft content</Label>
+              <div
+                className="flex flex-wrap items-center gap-1"
+                role="toolbar"
+                aria-label="Draft formatting tools"
+                data-testid="scratch-format-toolbar"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => applyFormat("\n## ", "\n", "SECTION HEADING")}
+                  aria-label="Insert heading"
+                  data-testid="scratch-format-heading"
+                >
+                  <Heading2 className="h-3.5 w-3.5" aria-hidden /> Heading
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => applyFormat("**", "**", "bold text")}
+                  aria-label="Bold"
+                  data-testid="scratch-format-bold"
+                >
+                  <Bold className="h-3.5 w-3.5" aria-hidden /> Bold
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => applyFormat("*", "*", "italic text")}
+                  aria-label="Italic"
+                  data-testid="scratch-format-italic"
+                >
+                  <Italic className="h-3.5 w-3.5" aria-hidden /> Italic
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => applyFormat("\n- ", "", "Point")}
+                  aria-label="Bullet list"
+                  data-testid="scratch-format-bullet"
+                >
+                  <List className="h-3.5 w-3.5" aria-hidden /> Bullet
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => applyFormat("\n1. ", "", "Paragraph")}
+                  aria-label="Numbered list"
+                  data-testid="scratch-format-numbered"
+                >
+                  <ListOrdered className="h-3.5 w-3.5" aria-hidden /> Numbered
+                </Button>
+              </div>
+            </div>
+            <textarea
+              ref={textareaRef}
+              id="scratch-draft-body"
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder="Start typing your pleading, notice, application, or legal note here..."
+              className="min-h-[380px] w-full resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 font-sans text-sm leading-relaxed text-[var(--color-ink)] shadow-inner outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]"
+              data-testid="scratch-draft-body"
+            />
+          </div>
+
+          {formError ? (
+            <p
+              role="alert"
+              className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger-text)]"
+              data-testid="scratch-draft-error"
+            >
+              {formError}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[var(--color-mute)]">
+              Saved drafts appear under this matter&apos;s Drafts tab and can be reopened and revised anytime.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => router.push(`/app/matters/${encodeURIComponent(matterId)}/drafts/new`)}
+                disabled={saveMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={saveMutation.isPending}
+                data-testid="scratch-draft-save"
+              >
+                {saveMutation.isPending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Saving…
+                  </>
+                ) : (
+                  <>
+                    <Save className="h-4 w-4" aria-hidden /> Save draft
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
 }
 
 function TemplateGrid({ matterId }: { matterId: string }) {
@@ -106,15 +369,53 @@ function TemplateGrid({ matterId }: { matterId: string }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold text-[var(--color-ink)]">
-          Start a new draft
-        </h2>
-        <p className="text-sm text-[var(--color-mute)]">
-          Pick a document format, add your facts and review the generated draft.
-          Check the applicable law and requirements with your lawyer before use.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold text-[var(--color-ink)]">
+            Start a new draft
+          </h2>
+          <p className="text-sm text-[var(--color-mute)]">
+            Create a blank draft from scratch or pick a suggested template below.
+            Check the applicable law and requirements with your lawyer before use.
+          </p>
+        </div>
+        <Button
+          href={`/app/matters/${encodeURIComponent(matterId)}/drafts/new?mode=scratch`}
+          variant="primary"
+          size="sm"
+          data-testid="create-from-scratch-cta"
+        >
+          <FileEdit className="h-4 w-4" aria-hidden /> Create from scratch
+        </Button>
       </header>
+
+      <section
+        className="rounded-2xl border border-[var(--color-brand-200)] bg-[var(--color-brand-50)]/40 p-4"
+        data-testid="create-from-scratch-card"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <FileEdit className="h-4 w-4 text-[var(--color-brand-600)]" aria-hidden />
+              <h3 className="text-sm font-semibold text-[var(--color-ink)]">
+                Create from scratch
+              </h3>
+              <Badge tone="brand">Manual editor</Badge>
+            </div>
+            <p className="mt-1 text-xs text-[var(--color-ink-2)]">
+              Open a blank editor to write and format your own pleading, application, notice, or memo freely — save and edit anytime.
+            </p>
+          </div>
+          <Button
+            href={`/app/matters/${encodeURIComponent(matterId)}/drafts/new?mode=scratch`}
+            variant="outline"
+            size="sm"
+            data-testid="create-from-scratch-open"
+          >
+            Open blank editor
+          </Button>
+        </div>
+      </section>
 
       {recommendQuery.data &&
       recommendQuery.data.recommendations.length > 0 &&

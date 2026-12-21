@@ -13,6 +13,7 @@ export type WorkspaceMatter = {
   court_name?: string | null;
   court_website_url?: string | null;
   court_forum_number?: string | null;
+  item_number?: string | null;
   forum_catalog_entry_id?: string | null;
   forum_state?: string | null;
   forum_district?: string | null;
@@ -21,6 +22,7 @@ export type WorkspaceMatter = {
   judge_name?: string | null;
   case_number?: string | null;
   temporary_e_case_number?: string | null;
+  filing_date?: string | null;
   cnr_number?: string | null;
   client_name?: string | null;
   opposing_party?: string | null;
@@ -69,13 +71,19 @@ export type WorkspaceHearing = {
   hearing_time?: string | null;
   session_label?: string | null;
   timezone?: string | null;
+  hearing_mode?: "physical" | "virtual" | "hybrid" | "unknown" | string | null;
+  location_text?: string | null;
+  meeting_url?: string | null;
   hearing_type?: string | null;
   purpose?: string | null;
   forum_name?: string | null;
+  court_number?: string | null;
+  item_number?: string | null;
   judge_name?: string | null;
   status?: string | null;
   outcome_note?: string | null;
   outcome_notes?: string | null;
+  cause_list_notes?: string | null;
   created_at: string;
 };
 

@@ -164,6 +164,7 @@ def _ensure_hearing_row_for_next_hearing(
     source: str,
     source_ref_type: str | None,
     source_ref_id: str | None,
+    old_date: date | None = None,
 ) -> MatterHearing:
     query = select(MatterHearing).where(
         MatterHearing.company_id == matter.company_id,
@@ -195,6 +196,28 @@ def _ensure_hearing_row_for_next_hearing(
                 MatterHearing.company_id == matter.company_id,
                 MatterHearing.matter_id == matter.id,
                 MatterHearing.hearing_on == hearing_on,
+                MatterHearing.status == MatterHearingStatus.SCHEDULED,
+                MatterHearing.purpose == "Next hearing",
+                MatterHearing.hearing_time.is_(None),
+            )
+            .order_by(MatterHearing.created_at.desc(), MatterHearing.id.desc())
+            .limit(1)
+        )
+    if (
+        hearing is None
+        and source == "case_tracking"
+        and old_date is not None
+        and old_date != hearing_on
+    ):
+        # BUG-003 (2026-12-21): When eCourts reschedules a hearing from old_date
+        # to hearing_on, update an existing untimed placeholder row on old_date
+        # instead of leaving a stale duplicate SCHEDULED hearing behind.
+        hearing = session.scalar(
+            select(MatterHearing)
+            .where(
+                MatterHearing.company_id == matter.company_id,
+                MatterHearing.matter_id == matter.id,
+                MatterHearing.hearing_on == old_date,
                 MatterHearing.status == MatterHearingStatus.SCHEDULED,
                 MatterHearing.purpose == "Next hearing",
                 MatterHearing.hearing_time.is_(None),
@@ -592,6 +615,7 @@ def apply_next_hearing_update(
                 source=source_value,
                 source_ref_type=source_ref_type,
                 source_ref_id=source_ref_id,
+                old_date=old_date,
             )
     _audit_next_hearing(
         session,
@@ -875,6 +899,21 @@ def clear_next_hearing(
     matter.next_hearing_updated_at = datetime.now(UTC)
     matter.next_hearing_manual_lock = manual_lock
     session.add(matter)
+    if source_value == "case_tracking" and old_date is not None:
+        stale_tracked_rows = list(
+            session.scalars(
+                select(MatterHearing).where(
+                    MatterHearing.company_id == matter.company_id,
+                    MatterHearing.matter_id == matter.id,
+                    MatterHearing.hearing_on == old_date,
+                    MatterHearing.source == "case_tracking",
+                    MatterHearing.status == MatterHearingStatus.SCHEDULED,
+                )
+            ).all()
+        )
+        for row in stale_tracked_rows:
+            row.status = MatterHearingStatus.CANCELLED
+            session.add(row)
     history = MatterNextHearingHistory(
         company_id=matter.company_id,
         matter_id=matter.id,

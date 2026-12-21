@@ -73,6 +73,7 @@ from caseops_api.services.private_retrieval import (
     private_projection_pgvector_update,
     private_source_projection_text,
     private_source_version,
+    upsert_private_projection,
 )
 
 logger = logging.getLogger(__name__)
@@ -1749,6 +1750,105 @@ def inspect_private_index_integrity(
     )
 
 
+def sync_matter_attachment_private_projections_if_indexed(
+    session: Session,
+    *,
+    company_id: str,
+    attachment_id: str,
+) -> int:
+    """Upsert indexed MatterAttachment chunks into an existing active generation.
+
+    BUG-001 (2026-12-21): Uploading a PDF to a Matter used to invalidate
+    ``verified_at`` without inserting ``PrivateIndexProjection`` rows until the
+    scheduled offline rebuild ran. Syncing chunks directly when an active
+    generation already exists makes newly uploaded Matter PDFs immediately
+    retrievable by Ask Workspace without creating a generation for tenants that
+    have never activated private retrieval.
+    """
+    import json
+
+    from caseops_api.services.private_retrieval import PRIVATE_PGVECTOR_DIMENSIONS
+
+    generation = session.scalar(
+        select(PrivateIndexGeneration).where(
+            PrivateIndexGeneration.company_id == company_id,
+            PrivateIndexGeneration.state == "active",
+        )
+    )
+    if generation is None:
+        return 0
+    row = session.execute(
+        select(MatterAttachment, Matter)
+        .join(Matter, Matter.id == MatterAttachment.matter_id)
+        .where(
+            Matter.company_id == company_id,
+            Matter.is_active.is_(True),
+            MatterAttachment.id == attachment_id,
+            MatterAttachment.processing_status == "indexed",
+            MatterAttachment.native_local_processing_only.is_(False),
+            MatterAttachment.removed_at.is_(None),
+        )
+    ).one_or_none()
+    if row is None:
+        return 0
+    attachment, matter = row
+    chunks = list(
+        session.scalars(
+            select(MatterAttachmentChunk)
+            .where(
+                MatterAttachmentChunk.attachment_id == attachment.id,
+                MatterAttachmentChunk.content != "",
+            )
+            .order_by(MatterAttachmentChunk.chunk_index.asc())
+            .limit(MAX_PRIVATE_REBUILD_PROJECTIONS)
+        ).all()
+    )
+    if not chunks:
+        return 0
+    written = 0
+    for chunk in chunks:
+        content = (chunk.content or "")[:MAX_PRIVATE_EMBED_TEXT_CHARS].strip()
+        if not content:
+            continue
+        embedding: tuple[float, ...] | None = None
+        if chunk.embedding_json:
+            try:
+                parsed = json.loads(chunk.embedding_json)
+                if (
+                    isinstance(parsed, list)
+                    and len(parsed) == PRIVATE_PGVECTOR_DIMENSIONS
+                    and all(isinstance(v, (int, float)) for v in parsed)
+                ):
+                    embedding = tuple(float(v) for v in parsed)
+            except (TypeError, ValueError):
+                embedding = None
+        upsert_private_projection(
+            session,
+            company_id=company_id,
+            generation_id=generation.id,
+            expected_access_policy_generation=generation.access_policy_generation,
+            expected_tombstone_generation=generation.tombstone_generation,
+            payload=PrivateProjectionInput(
+                source_type="matter_document",
+                source_id=attachment.id,
+                source_version=attachment.sha256_hex,
+                chunk_ordinal=chunk.chunk_index,
+                label=attachment.original_filename,
+                content=content,
+                scopes=(
+                    ProjectionScopeInput(
+                        scope_type="matter",
+                        scope_id=matter.id,
+                        access_policy_version=matter.access_policy_version,
+                    ),
+                ),
+                embedding=embedding,
+            ),
+        )
+        written += 1
+    return written
+
+
 __all__ = [
     "DEFAULT_PRIVATE_EVENT_LAG_SLO_SECONDS",
     "DEFAULT_PRIVATE_EVENT_RETRY_BACKOFF_SECONDS",
@@ -1775,4 +1875,5 @@ __all__ = [
     "process_pending_private_projection_events",
     "purge_retained_private_payloads",
     "rebuild_private_index",
+    "sync_matter_attachment_private_projections_if_indexed",
 ]

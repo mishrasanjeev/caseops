@@ -154,10 +154,12 @@ type MatterEditDraft = {
   opposingParty: string;
   caseNumber: string;
   temporaryECaseNumber: string;
+  filingDate: string;
   cnrNumber: string;
   status: "intake" | "active" | "on_hold" | "disposed";
   practiceArea: string;
   courtForumNumber: string;
+  itemNumber: string;
   judgeName: string;
   nextHearingOn: string;
   /** Claim in major units as typed ("2,50,000.50"); blank clears it. */
@@ -181,9 +183,11 @@ const STATUS_OPTIONS: Array<{
 const MATTER_EDIT_DETAIL_ERROR_KEYS: Array<keyof MatterEditDraft> = [
   "opposingParty",
   "temporaryECaseNumber",
+  "filingDate",
   "caseNumber",
   "cnrNumber",
   "courtForumNumber",
+  "itemNumber",
   "judgeName",
   "nextHearingOn",
   "claimAmount",
@@ -206,10 +210,12 @@ function draftFromMatter(matter: Matter): MatterEditDraft {
     opposingParty: matter.opposing_party ?? "",
     caseNumber: matter.case_number ?? "",
     temporaryECaseNumber: matter.temporary_e_case_number ?? "",
+    filingDate: matter.filing_date ?? "",
     cnrNumber: matter.cnr_number ?? "",
     status: matter.status as MatterEditDraft["status"],
     practiceArea: matter.practice_area ?? "",
     courtForumNumber: matter.court_forum_number ?? "",
+    itemNumber: matter.item_number ?? "",
     judgeName: matter.judge_name ?? "",
     nextHearingOn: matter.next_hearing_on ?? "",
     claimAmount: claimAmountInputValue(matter.claim_amount_minor),
@@ -245,8 +251,10 @@ function buildMatterUpdateInput(
   const opposingParty = blankToNull(draft.opposingParty);
   const caseNumber = blankToNull(draft.caseNumber);
   const temporaryECaseNumber = blankToNull(draft.temporaryECaseNumber);
+  const filingDate = draft.filingDate || null;
   const cnrNumber = blankToNull(draft.cnrNumber);
   const courtForumNumber = blankToNull(draft.courtForumNumber);
+  const itemNumber = blankToNull(draft.itemNumber);
   const judgeName = blankToNull(draft.judgeName);
   const nextHearingOn = draft.nextHearingOn || null;
   const description = blankToNull(draft.description);
@@ -263,12 +271,17 @@ function buildMatterUpdateInput(
     input.case_number = caseNumber;
   if (temporaryECaseNumber !== (matter.temporary_e_case_number ?? null))
     input.temporary_e_case_number = temporaryECaseNumber;
+  if (filingDate !== (matter.filing_date ?? null))
+    input.filing_date = filingDate;
   if (cnrNumber !== (matter.cnr_number ?? null)) input.cnr_number = cnrNumber;
   if (practiceArea !== (matter.practice_area ?? "")) {
     input.practice_area = practiceArea;
   }
   if (courtForumNumber !== (matter.court_forum_number ?? null)) {
     input.court_forum_number = courtForumNumber;
+  }
+  if (itemNumber !== (matter.item_number ?? null)) {
+    input.item_number = itemNumber;
   }
   if (judgeName !== (matter.judge_name ?? null)) input.judge_name = judgeName;
   if (nextHearingOn !== (matter.next_hearing_on ?? null)) {
@@ -385,6 +398,10 @@ function validateMatterEditDraft(
     const err = caseNumberError(draft.temporaryECaseNumber, "Temporary E-Case number");
     if (err) errors.temporaryECaseNumber = err;
   }
+  if (draft.filingDate !== (base.filing_date ?? "")) {
+    const err = validCalendarDateError(draft.filingDate, "Date of filing");
+    if (err) errors.filingDate = err;
+  }
   if (draft.cnrNumber.trim() !== (base.cnr_number ?? "").trim()) {
     const err = cnrError(draft.cnrNumber);
     if (err) errors.cnrNumber = err;
@@ -453,10 +470,9 @@ function MatterDetail({
       </div>
       <div className="break-words text-sm text-[var(--color-ink)]">
         {value && href ? (
+          // BUG-007 (2026-12-21): navigate to internal Case Tracking in the same browser tab.
           <Link
             href={href}
-            target="_blank"
-            rel="noreferrer"
             className="font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
           >
             {value}
@@ -1586,6 +1602,40 @@ export default function MatterOverviewPage() {
                   ) : null}
                 </div>
                 <div>
+                  <Label htmlFor="matter-edit-item-number">Item number</Label>
+                  <Input
+                    id="matter-edit-item-number"
+                    className="mt-1.5"
+                    value={matterDraft.itemNumber}
+                    maxLength={80}
+                    placeholder="e.g. Item 14"
+                    onChange={(event) =>
+                      updateMatterDraft({ itemNumber: event.target.value })
+                    }
+                    data-testid="matter-edit-item-number"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="matter-edit-filing-date">Date of filing</Label>
+                  <Input
+                    id="matter-edit-filing-date"
+                    className="mt-1.5"
+                    type="date"
+                    value={matterDraft.filingDate}
+                    aria-invalid={Boolean(matterEditErrors.filingDate) || undefined}
+                    aria-describedby={matterEditErrors.filingDate ? "matter-edit-filing-date-error" : undefined}
+                    onChange={(event) =>
+                      updateMatterDraft({ filingDate: event.target.value })
+                    }
+                    data-testid="matter-edit-filing-date"
+                  />
+                  {matterEditErrors.filingDate ? (
+                    <p id="matter-edit-filing-date-error" role="alert" className="mt-1 text-xs text-[var(--color-danger-500)]">
+                      {matterEditErrors.filingDate}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
                   <Label htmlFor="matter-edit-judge">Judge / bench</Label>
                   <Input
                     id="matter-edit-judge"
@@ -1811,6 +1861,10 @@ export default function MatterOverviewPage() {
                   value={data.matter.temporary_e_case_number}
                 />
                 <MatterDetail
+                  label="Date of filing"
+                  value={formatDate(data.matter.filing_date)}
+                />
+                <MatterDetail
                   label="CNR number"
                   value={data.matter.cnr_number}
                 />
@@ -1822,6 +1876,10 @@ export default function MatterOverviewPage() {
                 <MatterDetail
                   label="Court / forum number"
                   value={data.matter.court_forum_number}
+                />
+                <MatterDetail
+                  label="Item number"
+                  value={data.matter.item_number}
                 />
                 <MatterDetail
                   label="Judge / bench"
