@@ -172,10 +172,18 @@ def test_native_authorize_expiry_matches_configured_deadline_and_retains_pkce(
         assert session.scalar(select(func.count()).select_from(NativeRefreshToken)) == 1
 
 
-def test_optional_policy_native_mfa_requires_same_browser_proof_and_explicit_recovery(client):
+def test_optional_policy_native_authorize_does_not_force_2fa_even_when_enrolled_or_founder(
+    client, monkeypatch
+):
     import time
 
+    from sqlalchemy import delete
+
+    from caseops_api.db.models import PlatformAdminMembership
     from caseops_api.services.security import TOTP_PERIOD_SECONDS, _hotp
+
+    monkeypatch.setenv("CASEOPS_PLATFORM_SUPER_ADMIN_EMAIL", "owner@asterlegal.in")
+    get_settings.cache_clear()
 
     auth, original_browser = _browser(client)
     with get_session_factory()() as session:
@@ -192,12 +200,64 @@ def test_optional_policy_native_mfa_requires_same_browser_proof_and_explicit_rec
         json={"code": _hotp(secret, int(time.time()) // TOTP_PERIOD_SECONDS)},
     )
     assert verified.status_code == 200, verified.text
+    # Even when platform-admin MFA is past grace and no browser step-up exists,
+    # tenant mobile Connect App must not force 2FA when TenantSecurityPolicy is off.
+    with get_session_factory()() as session:
+        platform = session.scalar(select(PlatformAdminMembership))
+        assert platform is not None
+        platform.mfa_required = True
+        platform.mfa_enforced_at = datetime.now(UTC) - timedelta(minutes=1)
+        session.execute(delete(UserMFAStepUp))
+        session.commit()
+
+    # Founder platform-admin endpoints still enforce platform MFA.
+    assert client.get("/api/platform-admin/overview", headers=original_browser).status_code == 403
+    # Connect App identity read and native authorization succeed without forcing 2FA.
+    me = client.get("/api/auth/me", headers=original_browser)
+    assert me.status_code == 200, me.text
+    grant = _authorize(client, original_browser)
+    assert grant.status_code == 200, grant.text
+    exchanged = _exchange(client, grant.json()["code"])
+    assert exchanged.status_code == 200, exchanged.text
+    device = exchanged.json()
+    assert client.get("/api/auth/me", headers=_headers(device)).status_code == 200
+    # Native tokens remain strictly blocked from platform-admin routes.
+    assert client.get("/api/platform-admin/overview", headers=_headers(device)).status_code == 401
+    with get_session_factory()() as session:
+        family = session.get(NativeDeviceSession, device["session_id"])
+        assert family is not None
+        assert family.mfa_verified_at is None
+        assert family.mfa_expires_at is None
+
+
+def test_enforced_policy_native_mfa_requires_same_browser_proof_and_explicit_recovery(client):
+    import time
+
+    from caseops_api.services.security import TOTP_PERIOD_SECONDS, _hotp
+
+    auth, original_browser = _browser(client)
+    with get_session_factory()() as session:
+        session.add(TenantSecurityPolicy(
+            company_id=auth["company"]["id"], all_users_mfa_required=True,
+            mfa_enforced_at=datetime.now(UTC) - timedelta(minutes=1),
+        ))
+        session.commit()
+    enrollment = client.post("/api/auth/mfa/enroll", headers=original_browser)
+    assert enrollment.status_code == 200, enrollment.text
+    secret = enrollment.json()["secret"]
+    verified = client.post(
+        "/api/auth/mfa/enroll/verify", headers=original_browser,
+        json={"code": _hotp(secret, int(time.time()) // TOTP_PERIOD_SECONDS)},
+    )
+    assert verified.status_code == 200, verified.text
     _assert_no_native_issuance()
     login = client.post("/api/auth/login", json={
         "email": "owner@asterlegal.in", "password": "FoundersPass123!",
         "company_slug": "aster-legal",
     })
     assert login.status_code == 200, login.text
+    # Freshly logged-in browser still has the earlier browser's recent step-up,
+    # so mfa_challenge_required is False while same-browser proof is still absent.
     assert login.json()["mfa_challenge_required"] is False
     token = login.json()["access_token"]
     issued = float(decode_access_token(token)["issued_at_precise"])
@@ -240,7 +300,13 @@ def test_optional_policy_native_mfa_requires_same_browser_proof_and_explicit_rec
                 seconds=300 if stale == "before-token" else -1
             )
             session.commit()
-        refused()
+        if stale == "before-token":
+            refused()
+        else:
+            expired_response = _authorize(client, browser)
+            assert expired_response.status_code == 403, expired_response.text
+            assert expired_response.json()["type"] == "native_mfa_required"
+            _assert_no_native_issuance()
     ordinary = _authorize(client, {"Cookie": browser["Cookie"]})
     assert ordinary.status_code == 403, ordinary.text
     assert ordinary.json()["type"] != "native_mfa_required"
@@ -584,6 +650,13 @@ def test_native_mfa_proof_is_current_session_bound_and_not_borrowed_later(client
     now = datetime.now(UTC)
     with get_session_factory()() as session:
         session.add(
+            TenantSecurityPolicy(
+                company_id=auth["company"]["id"],
+                all_users_mfa_required=True,
+                mfa_enforced_at=now - timedelta(minutes=2),
+            )
+        )
+        session.add(
             UserMFASetting(
                 user_id=auth["user"]["id"],
                 status="enrolled",
@@ -854,9 +927,20 @@ def test_refresh_family_has_non_sliding_expiry(client):
 def test_native_mfa_device_survives_browser_step_up_ttl_and_supports_purpose_step_up(client):
     import time
 
+    from sqlalchemy import delete
+
     from caseops_api.services.security import TOTP_PERIOD_SECONDS, _hotp, require_step_up_always
 
     auth, browser = _browser(client)
+    with get_session_factory()() as session:
+        session.add(
+            TenantSecurityPolicy(
+                company_id=auth["company"]["id"],
+                all_users_mfa_required=True,
+                mfa_enforced_at=datetime.now(UTC) - timedelta(minutes=2),
+            )
+        )
+        session.commit()
     enrollment = client.post("/api/auth/mfa/enroll", headers=browser)
     assert enrollment.status_code == 200, enrollment.text
     secret = enrollment.json()["secret"]
@@ -878,6 +962,15 @@ def test_native_mfa_device_survives_browser_step_up_ttl_and_supports_purpose_ste
             hours=get_settings().native_mfa_session_ttl_hours - 1
         )
         assert native_auth._aware(family.mfa_expires_at) >= expected_floor
+        # Expire all browser UserMFAStepUp rows: the native device must stay active
+        # for its own 7-day native_mfa_session_ttl_hours window.
+        session.execute(delete(UserMFAStepUp))
+        session.commit()
+
+    assert client.get("/api/auth/me", headers=_headers(device)).status_code == 200
+    rotated = client.post(BASE + "/refresh", json={"refresh_token": device["refresh_token"]})
+    assert rotated.status_code == 200, rotated.text
+    device = rotated.json()
 
     # Native sessions can perform purpose-scoped MFA step-up in-app.
     step_up = client.post(

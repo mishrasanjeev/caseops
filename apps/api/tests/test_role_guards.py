@@ -172,6 +172,7 @@ CONSOLE_OWN_AUTH_MUTATING_ROUTES = frozenset({
     ("POST", "/api/platform-console/admins/{admin_id}/revoke"),
     ("POST", "/api/platform-console/admins/{admin_id}/remove"),
     ("POST", "/api/platform-console/admins/{admin_id}/invitations/resend"),
+    ("POST", "/api/platform-console/trials/{company_id}/extend"),
 })
 
 
@@ -310,6 +311,7 @@ def test_console_own_auth_admission_never_exempts_siblings_or_other_methods(meth
         ("/admins/unknown/revoke", {"reason": "Access ended"}),
         ("/admins/unknown/remove", {"reason": "Access ended", "expected_version": 1}),
         ("/admins/unknown/invitations/resend", {"expected_version": 1}),
+        ("/trials/unknown/extend", {"extension_days": 30, "reason": "Pilot extension"}),
     ],
 )
 def test_console_session_mutations_reject_missing_authority_even_with_csrf(client, path, payload):

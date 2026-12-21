@@ -8,9 +8,10 @@ import { PlatformFinancialReport, PlatformOverview } from "./PlatformFinancialRe
 import { PlatformActivity } from "./PlatformActivity";
 import { PlatformGate } from "./PlatformGate";
 import { PlatformShell } from "./PlatformShell";
+import { PlatformTrials } from "./PlatformTrials";
 
 const kinds = [
-  ["activity", "Account activity"], ["overview", "Overview"], ["usage", "Usage"],
+  ["activity", "Account activity"], ["trials", "Trials"], ["overview", "Overview"], ["usage", "Usage"],
   ["profit", "Profit"], ["company-profitability", "Account profitability"], ["revenue", "Revenue"],
 ] as const;
 
@@ -23,6 +24,7 @@ export function PlatformReports() {
         {kinds.map(([value, label]) => <TabsTrigger value={value} key={value} className="min-h-10 whitespace-normal text-left">{label}</TabsTrigger>)}
       </TabsList>
       <TabsContent value="activity"><PlatformActivity /></TabsContent>
+      <TabsContent value="trials"><PlatformTrials /></TabsContent>
       <TabsContent value="overview"><PlatformOverview /></TabsContent>
       {(["usage", "profit", "company-profitability", "revenue"] as const).map((value) => <TabsContent key={value} value={value}><PlatformFinancialReport key={value} kind={value} /></TabsContent>)}
     </Tabs>

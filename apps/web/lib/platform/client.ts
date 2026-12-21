@@ -8,6 +8,7 @@ import {
   consoleAccepted, consoleAdminRecord, consoleAdminsResponse, consoleAuthState, consoleComplete,
   consoleEnrollmentResponse, consoleInvitationInspect, consoleInvitationResponse, consoleLeadsResponse, consoleManagedAdminsResponse,
   consoleNamedOverview, consoleNamedReportPage, consoleOverview, consoleReportPage, consoleSignedOut,
+  consoleTrialRecord, consoleTrialsResponse,
 } from "./schemas";
 
 const PREFIX = "/api/platform-console";
@@ -134,6 +135,14 @@ export const platformApi = {
   activity: (signal?: AbortSignal) => request("/reports/activity", activityReport, { signal }),
   report: (kind: "usage" | "profit" | "company-profitability" | "revenue", cursor?: string | null, signal?: AbortSignal) => request(`/reports/${kind}${pageQuery(cursor)}`, consoleReportPage, { signal }),
   namedReport: (kind: "usage" | "profit" | "company-profitability" | "revenue", cursor?: string | null, signal?: AbortSignal) => request(`/reports/${kind}${pageQuery(cursor)}&include_account_names=true`, consoleNamedReportPage, { signal }),
+  trials: (input?: { q?: string; cursor?: string | null; limit?: number }, signal?: AbortSignal) => {
+    const query = new URLSearchParams({ limit: String(input?.limit ?? 25) });
+    if (input?.cursor) query.set("cursor", input.cursor);
+    if (input?.q?.trim()) query.set("q", input.q.trim());
+    return request(`/trials?${query}`, consoleTrialsResponse, { signal });
+  },
+  extendTrial: (companyId: string, body: { extension_days: number; reason: string }) =>
+    request(`/trials/${encodeURIComponent(companyId)}/extend`, consoleTrialRecord, { body }),
 };
 
 export function consoleErrorMessage(error: unknown): string {

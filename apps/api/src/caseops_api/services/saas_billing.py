@@ -2919,6 +2919,277 @@ def list_invoices_for_company(session: Session, *, company_id: str) -> list[dict
     ]
 
 
+MAX_TRIAL_EXTENSION_DAYS = 90
+_MAX_TRIAL_EXTENSION_HISTORY = 20
+
+
+def _trial_extension_days_used(subscription: BillingSubscription) -> int:
+    raw = (subscription.metadata_json or {}).get("trial_extension_days", 0)
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _is_trial_subscription(subscription: BillingSubscription) -> bool:
+    if subscription.status == BillingSubscriptionStatus.TRIALING:
+        return True
+    if subscription.status == BillingSubscriptionStatus.EXPIRED:
+        if subscription.plan_version is not None and subscription.plan_version.plan_code == "trial":
+            return True
+        if subscription.trial_end is not None:
+            return True
+    return False
+
+
+def serialize_trial_workspace_record(
+    company: Company,
+    subscription: BillingSubscription,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    now_dt = now or _now()
+    used = _trial_extension_days_used(subscription)
+    is_trial = _is_trial_subscription(subscription)
+    remaining = max(0, MAX_TRIAL_EXTENSION_DAYS - used) if is_trial else 0
+    trial_start = _to_aware(subscription.trial_start)
+    trial_end = _to_aware(subscription.trial_end)
+    expired = bool(
+        is_trial
+        and (
+            subscription.status == BillingSubscriptionStatus.EXPIRED
+            or (trial_end is not None and trial_end <= now_dt)
+        )
+    )
+    company_type = (
+        company.company_type.value
+        if hasattr(company.company_type, "value")
+        else str(company.company_type or "")
+    )
+    return {
+        "company_id": company.id,
+        "company_name": company.name,
+        "company_slug": company.slug,
+        "company_type": company_type,
+        "is_active": bool(company.is_active),
+        "subscription_id": subscription.id,
+        "subscription_status": str(subscription.status),
+        "plan_code": subscription.plan_version.plan_code if subscription.plan_version else None,
+        "trial_start": trial_start,
+        "trial_end": trial_end,
+        "trial_expired": expired,
+        "extension_days_used": used,
+        "extension_days_remaining": remaining,
+        "max_extension_days": MAX_TRIAL_EXTENSION_DAYS,
+        "can_extend": bool(is_trial and remaining > 0),
+    }
+
+
+def list_platform_trial_workspaces(
+    session: Session,
+    *,
+    q: str | None = None,
+    after_company_id: str | None = None,
+    limit: int = 50,
+) -> tuple[list[dict[str, Any]], str | None, bool]:
+    """List workspaces whose current subscription is a trial (active or expired)."""
+    if not 1 <= limit <= 100:
+        raise ValueError("Trial list limit must be between 1 and 100.")
+    newer_sub = aliased(BillingSubscription)
+    has_newer_subscription = (
+        select(newer_sub.id)
+        .where(
+            newer_sub.company_id == BillingSubscription.company_id,
+            or_(
+                newer_sub.created_at > BillingSubscription.created_at,
+                and_(
+                    newer_sub.created_at == BillingSubscription.created_at,
+                    newer_sub.id > BillingSubscription.id,
+                ),
+            ),
+        )
+        .exists()
+    )
+    has_non_trial_active = (
+        select(newer_sub.id)
+        .where(
+            newer_sub.company_id == BillingSubscription.company_id,
+            newer_sub.id != BillingSubscription.id,
+            newer_sub.status.in_(
+                (
+                    BillingSubscriptionStatus.ACTIVE,
+                    BillingSubscriptionStatus.GRACE,
+                    BillingSubscriptionStatus.MANUAL_ACTIVE,
+                )
+            ),
+        )
+        .exists()
+    )
+    query = (
+        select(Company, BillingSubscription)
+        .join(BillingSubscription, BillingSubscription.company_id == Company.id)
+        .options(selectinload(BillingSubscription.plan_version))
+        .where(
+            or_(
+                BillingSubscription.status == BillingSubscriptionStatus.TRIALING,
+                and_(
+                    BillingSubscription.status == BillingSubscriptionStatus.EXPIRED,
+                    BillingSubscription.trial_end.is_not(None),
+                ),
+            ),
+            ~has_newer_subscription,
+            ~has_non_trial_active,
+        )
+    )
+    term = (q or "").strip().lower()
+    if term:
+        query = query.where(
+            or_(
+                func.lower(Company.name).contains(term),
+                func.lower(Company.slug).contains(term),
+            )
+        )
+    if after_company_id:
+        query = query.where(Company.id > after_company_id)
+    rows = list(session.execute(query.order_by(Company.id.asc()).limit(limit + 1)).all())
+    now = _now()
+    page_rows = rows[:limit]
+    items = [serialize_trial_workspace_record(comp, sub, now=now) for comp, sub in page_rows]
+    has_more = len(rows) > limit
+    last_id = page_rows[-1][0].id if has_more and page_rows else None
+    return items, last_id, has_more
+
+
+def extend_company_trial(
+    session: Session,
+    *,
+    company_id: str,
+    extension_days: int,
+    reason: str,
+    actor_user_id: str,
+    actor_realm: str,
+    actor_role: str,
+) -> tuple[Company, BillingSubscription, dict[str, Any]]:
+    """Extend a trial workspace by 1..90 days (capped at 90 cumulative days / 3 months)."""
+    from caseops_api.core.problem_details import ProblemHTTPException
+    from caseops_api.db.session import serialize_sqlite_writer
+
+    if isinstance(extension_days, bool) or not (1 <= extension_days <= MAX_TRIAL_EXTENSION_DAYS):
+        raise ProblemHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            problem_type="trial_extension_invalid_days",
+            detail=f"Trial extension must be between 1 and {MAX_TRIAL_EXTENSION_DAYS} days.",
+            extras={"code": "trial_extension_invalid_days"},
+        )
+    cleaned_reason = reason.strip()
+    if len(cleaned_reason) < 3:
+        raise ProblemHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            problem_type="trial_extension_reason_required",
+            detail="Provide a short reason (at least 3 characters) for extending the trial.",
+            extras={"code": "trial_extension_reason_required"},
+        )
+
+    serialize_sqlite_writer(session)
+    company = session.scalar(
+        select(Company)
+        .where(Company.id == company_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if company is None:
+        raise ProblemHTTPException(
+            status.HTTP_404_NOT_FOUND,
+            problem_type="company_not_found",
+            detail="Company not found.",
+            extras={"code": "company_not_found"},
+        )
+    subscriptions = list(
+        session.scalars(
+            select(BillingSubscription)
+            .options(selectinload(BillingSubscription.plan_version))
+            .where(BillingSubscription.company_id == company.id)
+            .order_by(BillingSubscription.created_at.desc(), BillingSubscription.id.desc())
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    has_non_trial_active = any(
+        row.status
+        in {
+            BillingSubscriptionStatus.ACTIVE,
+            BillingSubscriptionStatus.GRACE,
+            BillingSubscriptionStatus.MANUAL_ACTIVE,
+        }
+        for row in subscriptions
+    )
+    subscription = next(
+        (row for row in subscriptions if row.status in ACTIVE_SUBSCRIPTION_STATUSES),
+        subscriptions[0] if subscriptions else None,
+    )
+    if (
+        has_non_trial_active
+        or subscription is None
+        or not _is_trial_subscription(subscription)
+    ):
+        raise ProblemHTTPException(
+            status.HTTP_409_CONFLICT,
+            problem_type="trial_extension_not_eligible",
+            detail="Only trial workspaces can have their trial period extended.",
+            extras={"code": "trial_extension_not_eligible"},
+        )
+
+    used = _trial_extension_days_used(subscription)
+    remaining = max(0, MAX_TRIAL_EXTENSION_DAYS - used)
+    if extension_days > remaining:
+        raise ProblemHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            problem_type="trial_extension_limit_exceeded",
+            detail=(
+                f"Cannot extend trial by {extension_days} days; "
+                f"{remaining} of the {MAX_TRIAL_EXTENSION_DAYS}-day (3-month) "
+                "maximum extension remains."
+            ),
+            extras={
+                "code": "trial_extension_limit_exceeded",
+                "remaining_days": remaining,
+                "max_extension_days": MAX_TRIAL_EXTENSION_DAYS,
+            },
+        )
+
+    now = _now()
+    previous_trial_end = _to_aware(subscription.trial_end)
+    base_end = max(now, previous_trial_end) if previous_trial_end is not None else now
+    new_trial_end = base_end + timedelta(days=extension_days)
+
+    subscription.status = BillingSubscriptionStatus.TRIALING
+    subscription.trial_start = subscription.trial_start or now
+    subscription.trial_end = new_trial_end
+    subscription.current_period_start = subscription.current_period_start or now
+    subscription.current_period_end = new_trial_end
+
+    meta = dict(subscription.metadata_json or {})
+    meta["trial_extension_days"] = used + extension_days
+    history = list(meta.get("trial_extensions") or [])[-(_MAX_TRIAL_EXTENSION_HISTORY - 1) :]
+    history.append(
+        {
+            "added_days": extension_days,
+            "previous_trial_end": previous_trial_end.isoformat() if previous_trial_end else None,
+            "new_trial_end": new_trial_end.isoformat(),
+            "reason": cleaned_reason,
+            "actor_user_id": actor_user_id,
+            "actor_realm": actor_realm,
+            "actor_role": actor_role,
+            "extended_at": now.isoformat(),
+        }
+    )
+    meta["trial_extensions"] = history
+    subscription.metadata_json = meta
+    session.add(subscription)
+    session.flush()
+    return company, subscription, serialize_trial_workspace_record(company, subscription, now=now)
+
+
 def platform_mutate_subscription(
     session: Session,
     *,

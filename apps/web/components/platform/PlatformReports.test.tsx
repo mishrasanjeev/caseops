@@ -10,7 +10,7 @@ import { PlatformReports } from "./PlatformReports";
 
 vi.mock("@/lib/platform/session", () => ({ usePlatformSession: () => ({ status: "ready", auth: { state: "authenticated", admin: { id: "viewer", role: "viewer" }, expires_at: "2099-01-01T00:00:00Z" }, signOut: vi.fn() }) }));
 vi.mock("@/lib/platform/client", () => ({
-  platformApi: { activity: vi.fn(), namedOverview: vi.fn(), namedReport: vi.fn() },
+  platformApi: { activity: vi.fn(), namedOverview: vi.fn(), namedReport: vi.fn(), trials: vi.fn(), extendTrial: vi.fn() },
   consoleErrorMessage: () => "The report response could not be verified. No data is shown.",
 }));
 
@@ -18,15 +18,18 @@ describe("all independent report views", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(platformApi.activity).mockResolvedValue(activityFixture());
+    vi.mocked(platformApi.trials).mockResolvedValue({ items: [], generated_at: "2026-10-20T00:00:00Z", next_cursor: null, has_more: false });
     vi.mocked(platformApi.namedReport).mockResolvedValue({ items: [], generated_at: "2026-10-20T00:00:00Z", next_cursor: null, has_more: false, coverage: "recorded_usage" });
     vi.mocked(platformApi.namedOverview).mockResolvedValue({ generated_at: "2026-10-20T00:00:00Z", coverage: "recorded_rollups", rollup_count: 0, mrr_minor: 0, arr_minor: 0, active_subscriptions: 4, trial_count: 1, failed_payments: 0, gross_revenue_minor: null, recognized_revenue_minor: null, total_variable_cost_minor: null, gross_profit_minor: null, gross_margin_bps: null, margin_alerts: [], margin_alerts_has_more: false });
   });
-  it("exposes all six views and loads only the selected view", async () => {
+  it("exposes all seven views including Trials for viewers and loads only the selected view", async () => {
     const user = userEvent.setup();
     render(<PlatformReports />);
-    expect(screen.getAllByRole("tab")).toHaveLength(6);
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
     await screen.findByText("Test-legal law firm");
-    expect(platformApi.namedOverview).not.toHaveBeenCalled(); expect(platformApi.namedReport).not.toHaveBeenCalled();
+    expect(platformApi.namedOverview).not.toHaveBeenCalled(); expect(platformApi.namedReport).not.toHaveBeenCalled(); expect(platformApi.trials).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("tab", { name: "Trials" }));
+    await waitFor(() => expect(platformApi.trials).toHaveBeenCalledWith({ q: undefined, cursor: null, limit: 25 }, expect.any(AbortSignal)));
     await user.click(screen.getByRole("tab", { name: "Usage" }));
     await waitFor(() => expect(platformApi.namedReport).toHaveBeenLastCalledWith("usage", null, expect.any(AbortSignal)));
     await user.click(screen.getByRole("tab", { name: "Profit" }));
