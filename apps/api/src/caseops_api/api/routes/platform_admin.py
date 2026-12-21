@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated, NoReturn
 
 from fastapi import APIRouter, Depends, Query
@@ -60,6 +61,9 @@ from caseops_api.schemas.saas_billing import (
     PlatformOverviewResponse,
     PlatformReasonRequest,
     PlatformSubscriptionMutation,
+    PlatformTrialExtendRequest,
+    PlatformTrialRecord,
+    PlatformTrialsResponse,
 )
 from caseops_api.services.billing_demo import (
     delete_platform_demo_enrollment,
@@ -110,6 +114,8 @@ from caseops_api.services.provider_costs import (
     update_provider_cost_profile,
 )
 from caseops_api.services.saas_billing import (
+    extend_company_trial,
+    list_platform_trial_workspaces,
     platform_company_billing_detail,
     platform_company_profitability,
     platform_create_coupon,
@@ -613,6 +619,79 @@ def get_company_billing_detail(
         commit=True,
     )
     return response
+
+
+@router.get("/trials", response_model=PlatformTrialsResponse)
+def get_platform_trials(
+    context: PlatformContext,
+    session: DbSession,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    cursor: Annotated[str | None, Query(max_length=36)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> PlatformTrialsResponse:
+    platform_admin = require_platform_admin(
+        session,
+        context,
+        capability="platform:billing_view",
+    )
+    items, last_id, has_more = list_platform_trial_workspaces(
+        session,
+        q=q,
+        after_company_id=cursor,
+        limit=limit,
+    )
+    record_platform_audit(
+        session,
+        context=context,
+        platform_admin=platform_admin,
+        action="platform.trials.viewed",
+        target_type="billing_subscription",
+        metadata={"returned_count": len(items)},
+        commit=True,
+    )
+    return PlatformTrialsResponse(
+        items=[PlatformTrialRecord(**item) for item in items],
+        generated_at=datetime.now(UTC),
+        next_cursor=last_id,
+        has_more=has_more,
+    )
+
+
+@router.post("/companies/{company_id}/trial/extend", response_model=PlatformTrialRecord)
+def extend_platform_company_trial(
+    company_id: str,
+    payload: PlatformTrialExtendRequest,
+    route_context: PlatformBillingManager,
+    session: DbSession,
+) -> PlatformTrialRecord:
+    _, subscription, record = extend_company_trial(
+        session,
+        company_id=company_id,
+        extension_days=payload.extension_days,
+        reason=payload.reason,
+        actor_user_id=route_context.context.user.id,
+        actor_realm="platform_admin",
+        actor_role=route_context.platform_admin.role,
+    )
+    record_platform_audit(
+        session,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
+        action="platform.trial.extended",
+        target_type="billing_subscription",
+        target_id=subscription.id,
+        company_id=company_id,
+        reason=payload.reason.strip(),
+        metadata={
+            "extension_days": payload.extension_days,
+            "extension_days_used": record["extension_days_used"],
+            "new_trial_end": (
+                record["trial_end"].isoformat() if record["trial_end"] is not None else None
+            ),
+        },
+        commit=True,
+    )
+    return PlatformTrialRecord(**record)
 
 
 @router.post("/companies/{company_id}/subscription")

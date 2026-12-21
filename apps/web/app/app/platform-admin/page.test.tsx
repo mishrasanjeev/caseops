@@ -164,4 +164,27 @@ describe("PlatformAdminPage", () => {
     expect(await screen.findByText("Unable to load enrollments.")).toBeInTheDocument();
     expect(screen.queryByText("No enrollment activity yet.")).not.toBeInTheDocument();
   });
+
+  it("lets the founder extend a trial workspace by up to 3 months (90 days)", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const user = userEvent.setup();
+    capabilityMock.mockReturnValue(true);
+    renderWithQuery(<PlatformAdminPage />);
+
+    expect(await screen.findByText("Trial Chambers")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Extend trial" }));
+    await user.click(screen.getByRole("button", { name: "+3 months (90 days)" }));
+    await user.type(screen.getByLabelText("Reason"), "Three-month founder pilot");
+    await user.click(screen.getByRole("button", { name: "Confirm trial extension" }));
+
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/api/platform-admin/companies/company-trial-1/trial/extend"),
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ extension_days: 90, reason: "Three-month founder pilot" }),
+        }),
+      ),
+    );
+  });
 });

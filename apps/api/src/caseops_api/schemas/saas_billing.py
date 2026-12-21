@@ -383,3 +383,34 @@ class PlatformOveragePolicyRequest(BaseModel):
     cap_amount_minor: int | None = Field(default=None, ge=0)
     ends_at: datetime | None = None
     reason: str = Field(min_length=3, max_length=1000)
+
+
+class PlatformTrialRecord(BaseModel):
+    company_id: str
+    company_name: str
+    company_slug: str
+    company_type: str
+    is_active: bool
+    subscription_id: str
+    subscription_status: str
+    plan_code: str | None
+    trial_start: datetime | None
+    trial_end: datetime | None
+    trial_expired: bool
+    extension_days_used: int
+    extension_days_remaining: int
+    max_extension_days: int
+    can_extend: bool
+
+
+class PlatformTrialsResponse(BaseModel):
+    items: list[PlatformTrialRecord]
+    generated_at: datetime
+    next_cursor: str | None
+    has_more: bool
+
+
+class PlatformTrialExtendRequest(BaseModel):
+    extension_days: int = Field(ge=1, le=90)
+    reason: str = Field(min_length=3, max_length=500)
+

@@ -14943,6 +14943,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/platform-admin/companies/{company_id}/trial/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extend Platform Company Trial */
+        post: operations["extend_platform_company_trial_api_platform_admin_companies__company_id__trial_extend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/platform-admin/companies/profitability": {
         parameters: {
             query?: never;
@@ -15592,6 +15609,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/platform-admin/trials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Platform Trials */
+        get: operations["get_platform_trials_api_platform_admin_trials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/platform-admin/usage-report": {
         parameters: {
             query?: never;
@@ -15960,6 +15994,40 @@ export interface paths {
         get: operations["overview_report_api_platform_console_reports_overview_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform-console/trials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Trials */
+        get: operations["list_trials_api_platform_console_trials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform-console/trials/{company_id}/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Extend Trial */
+        post: operations["extend_trial_api_platform_console_trials__company_id__extend_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -26838,6 +26906,60 @@ export interface components {
             password: string;
             /** Token */
             token: string;
+        };
+        /** ConsoleTrialExtendRequest */
+        ConsoleTrialExtendRequest: {
+            /** Extension Days */
+            extension_days: number;
+            /** Reason */
+            reason: string;
+        };
+        /** ConsoleTrialRecord */
+        ConsoleTrialRecord: {
+            /** Can Extend */
+            can_extend: boolean;
+            /** Company Id */
+            company_id: string;
+            /** Company Name */
+            company_name: string;
+            /** Company Slug */
+            company_slug: string;
+            /** Company Type */
+            company_type: string;
+            /** Extension Days Remaining */
+            extension_days_remaining: number;
+            /** Extension Days Used */
+            extension_days_used: number;
+            /** Is Active */
+            is_active: boolean;
+            /** Max Extension Days */
+            max_extension_days: number;
+            /** Plan Code */
+            plan_code: string | null;
+            /** Subscription Id */
+            subscription_id: string;
+            /** Subscription Status */
+            subscription_status: string;
+            /** Trial End */
+            trial_end: string | null;
+            /** Trial Expired */
+            trial_expired: boolean;
+            /** Trial Start */
+            trial_start: string | null;
+        };
+        /** ConsoleTrialsResponse */
+        ConsoleTrialsResponse: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["ConsoleTrialRecord"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** ConsoleUsageRecord */
         ConsoleUsageRecord: {
@@ -55327,6 +55449,60 @@ export interface components {
              * @default manual_active
              */
             status: string;
+        };
+        /** PlatformTrialExtendRequest */
+        PlatformTrialExtendRequest: {
+            /** Extension Days */
+            extension_days: number;
+            /** Reason */
+            reason: string;
+        };
+        /** PlatformTrialRecord */
+        PlatformTrialRecord: {
+            /** Can Extend */
+            can_extend: boolean;
+            /** Company Id */
+            company_id: string;
+            /** Company Name */
+            company_name: string;
+            /** Company Slug */
+            company_slug: string;
+            /** Company Type */
+            company_type: string;
+            /** Extension Days Remaining */
+            extension_days_remaining: number;
+            /** Extension Days Used */
+            extension_days_used: number;
+            /** Is Active */
+            is_active: boolean;
+            /** Max Extension Days */
+            max_extension_days: number;
+            /** Plan Code */
+            plan_code: string | null;
+            /** Subscription Id */
+            subscription_id: string;
+            /** Subscription Status */
+            subscription_status: string;
+            /** Trial End */
+            trial_end: string | null;
+            /** Trial Expired */
+            trial_expired: boolean;
+            /** Trial Start */
+            trial_start: string | null;
+        };
+        /** PlatformTrialsResponse */
+        PlatformTrialsResponse: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["PlatformTrialRecord"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** PlaybookComparisonFindingRecord */
         PlaybookComparisonFindingRecord: {
@@ -95673,6 +95849,41 @@ export interface operations {
             };
         };
     };
+    extend_platform_company_trial_api_platform_admin_companies__company_id__trial_extend_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformTrialExtendRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformTrialRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_company_profitability_api_platform_admin_companies_profitability_get: {
         parameters: {
             query?: never;
@@ -96833,6 +97044,39 @@ export interface operations {
             };
         };
     };
+    get_platform_trials_api_platform_admin_trials_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformTrialsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_platform_usage_report_api_platform_admin_usage_report_get: {
         parameters: {
             query?: never;
@@ -97498,6 +97742,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsoleNamedOverviewResponse"] | components["schemas"]["ConsoleOverviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_trials_api_platform_console_trials_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleTrialsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extend_trial_api_platform_console_trials__company_id__extend_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                company_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsoleTrialExtendRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleTrialRecord"];
                 };
             };
             /** @description Validation Error */

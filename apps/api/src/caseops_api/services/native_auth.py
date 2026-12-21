@@ -38,7 +38,7 @@ from caseops_api.services.identity import (
     build_auth_context,
     get_session_context,
 )
-from caseops_api.services.security import login_mfa_challenge_state
+from caseops_api.services.security import _policy_requires_mfa, login_mfa_challenge_state
 from caseops_api.services.session_context import SessionContext
 
 MAX_DEVICE_SESSIONS = 20
@@ -115,24 +115,42 @@ def _validate_identity(context: SessionContext) -> None:
         _invalid()
 
 
+def _tenant_mfa_policy_enforced(session: Session, context: SessionContext) -> bool:
+    """Return True only when the workspace's own TenantSecurityPolicy enforces MFA.
+
+    Native tokens are strictly tenant-scoped and blocked from ``/api/platform-admin/*``,
+    so platform-admin MFA requirements never force 2FA on mobile Connect App sign-in.
+    """
+    required, enforced_at, _ = _policy_requires_mfa(
+        session,
+        context,
+        platform_admin_required=False,
+    )
+    return bool(required and enforced_at is not None and _aware(enforced_at) <= _now())
+
+
 def _mfa_proof(
     session: Session,
     context: SessionContext,
     *,
     source_issued_at: float,
 ) -> tuple[datetime | None, datetime | None]:
-    state = login_mfa_challenge_state(session, context=context)
+    if not _tenant_mfa_policy_enforced(session, context):
+        return None, None
+    state = login_mfa_challenge_state(
+        session,
+        context=context,
+        platform_admin_snapshot=None,
+    )
     setting = session.scalar(
         select(UserMFASetting).where(UserMFASetting.user_id == context.user.id)
     )
-    if state["mfa_challenge_required"]:
+    if state["mfa_challenge_required"] or setting is None or setting.status != "enrolled":
         raise ProblemHTTPException(
             403,
             problem_type="native_mfa_required",
             detail="Complete MFA in the browser before native sign-in.",
         )
-    if setting is None or setting.status != "enrolled":
-        return None, None
     proof = session.scalar(
         select(UserMFAStepUp)
         .where(
@@ -159,27 +177,26 @@ def _check_mfa(
     context: SessionContext,
     credential: NativeAuthorizationCode | NativeDeviceSession,
 ) -> None:
-    state = login_mfa_challenge_state(session, context=context)
+    enforced = _tenant_mfa_policy_enforced(session, context)
     setting = session.scalar(
         select(UserMFASetting).where(UserMFASetting.user_id == context.user.id)
     )
     enrolled = setting is not None and setting.status == "enrolled"
-    if (
-        state["mfa_challenge_required"]
+    has_proof = (
+        credential.mfa_verified_at is not None
+        and credential.mfa_expires_at is not None
+    )
+    proof_invalid = (
+        not enrolled
+        or not has_proof
+        or _aware(credential.mfa_expires_at) <= _now()
         or (
-            enrolled
-            and (
-                credential.mfa_verified_at is None
-                or credential.mfa_expires_at is None
-                or _aware(credential.mfa_expires_at) <= _now()
-                or (
-                    setting.verified_at is not None
-                    and _aware(setting.verified_at) > _aware(credential.mfa_verified_at)
-                )
-            )
+            setting is not None
+            and setting.verified_at is not None
+            and _aware(setting.verified_at) > _aware(credential.mfa_verified_at)
         )
-        or (credential.mfa_verified_at is not None and not enrolled)
-    ):
+    )
+    if (enforced and proof_invalid) or (credential.mfa_verified_at is not None and proof_invalid):
         raise ProblemHTTPException(
             403,
             problem_type="native_mfa_required",

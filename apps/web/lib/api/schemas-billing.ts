@@ -242,6 +242,31 @@ export const platformEnrollmentsResponse = z.object({
   enrollments: z.array(platformEnrollmentRecord),
 });
 
+export const platformTrialRecord = z.object({
+  company_id: z.string(),
+  company_name: z.string(),
+  company_slug: z.string(),
+  company_type: z.string(),
+  is_active: z.boolean(),
+  subscription_id: z.string(),
+  subscription_status: z.string(),
+  plan_code: z.string().nullable(),
+  trial_start: z.string().nullable(),
+  trial_end: z.string().nullable(),
+  trial_expired: z.boolean(),
+  extension_days_used: z.number().int().nonnegative(),
+  extension_days_remaining: z.number().int().nonnegative(),
+  max_extension_days: z.number().int().positive(),
+  can_extend: z.boolean(),
+});
+
+export const platformTrialsResponse = z.object({
+  items: z.array(platformTrialRecord),
+  generated_at: z.string(),
+  next_cursor: z.string().nullable(),
+  has_more: z.boolean(),
+});
+
 
 export const platformProfitRow = z.object({
   company_id: z.string().nullable().optional(),
@@ -344,3 +369,8 @@ export type PlatformCompanyProfitabilityResponse = z.infer<
 export type PlatformProviderEventsResponse = z.infer<typeof platformProviderEventsResponse>;
 
 export type PlatformMarginAlertsResponse = z.infer<typeof platformMarginAlertsResponse>;
+
+export type PlatformTrialRecord = z.infer<typeof platformTrialRecord>;
+
+export type PlatformTrialsResponse = z.infer<typeof platformTrialsResponse>;
+

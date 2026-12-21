@@ -18,6 +18,7 @@ from caseops_api.db.models import (
     Matter,
     NativeDeviceSession,
     NativeRefreshToken,
+    TenantSecurityPolicy,
     User,
     UserMFASetting,
 )
@@ -284,6 +285,13 @@ def test_version_header_does_not_replace_a_newly_required_mfa_proof(client, monk
     device = device_for_platform(client, browser, "android")
     set_floor(monkeypatch)
     with get_session_factory()() as session:
+        session.add(
+            TenantSecurityPolicy(
+                company_id=auth["company"]["id"],
+                all_users_mfa_required=True,
+                mfa_enforced_at=datetime.now(UTC) - timedelta(minutes=1),
+            )
+        )
         session.add(UserMFASetting(
             user_id=auth["user"]["id"], status="enrolled", verified_at=datetime.now(UTC),
         ))

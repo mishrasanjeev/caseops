@@ -70,7 +70,7 @@ describe("platform reports page entry", () => {
     expect(screen.queryByText("Test-legal law firm")).not.toBeInTheDocument();
     expect(reportCalls()).toHaveLength(0);
   });
-  it("renders all six views and canonical activity for a verified reports-only viewer", async () => {
+  it("renders all seven views including Trials and canonical activity for a verified reports-only viewer", async () => {
     render(<PlatformSessionProvider><Page /></PlatformSessionProvider>);
     expect(metadata.title).toBe("Platform reports");
     expect(screen.getByText("Checking platform access...")).toBeVisible();
@@ -81,7 +81,8 @@ describe("platform reports page entry", () => {
     expect(reportCalls()).toHaveLength(1);
     await completeActivity();
     expect(screen.getByText("Test-legal law firm")).toBeVisible();
-    expect(screen.getAllByRole("tab")).toHaveLength(6);
+    expect(screen.getAllByRole("tab")).toHaveLength(7);
+    expect(screen.getByRole("tab", { name: "Trials" })).toBeVisible();
     expect(screen.getByText("All registered accounts")).toBeVisible();
     expect(screen.getByText("No recorded activity for 30 days (1)")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Administrators" })).not.toBeInTheDocument();
