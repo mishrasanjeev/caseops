@@ -51,6 +51,7 @@
     "deepmerge": "$deepmerge",
     "glob": "$glob",
     "minimatch": "11.0.10",
-    "picomatch": "$picomatch"
+    "picomatch": "$picomatch",
+    "plist": "5.0.1"
   }
 }
