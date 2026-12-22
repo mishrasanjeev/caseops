@@ -21,6 +21,7 @@ import {
   sumCounselAmounts,
 } from "@/components/app/CounselCurrencyTotals";
 import { EditCounselDialog, NewCounselDialog } from "@/components/app/NewCounselDialog";
+import { OutsideCounselDirectorySearch } from "@/components/app/OutsideCounselDirectorySearch";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -285,7 +286,12 @@ export default function OutsideCounselPage() {
         eyebrow="Outside counsel"
         title="Outside counsel & spend"
         description="Active panel counsel, assigned tasks, pending claims, approved spend, and payment tracking."
-        actions={canManage ? <NewCounselDialog /> : null}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <OutsideCounselDirectorySearch canManage={canManage} />
+            {canManage ? <NewCounselDialog /> : null}
+          </div>
+        }
       />
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">

@@ -820,8 +820,9 @@ def test_bug004_req002_cause_list_split_columns_and_hearing_notes_pdf(
     pdf_doc.close()
     assert "Court No" in full_text
     assert "Item No" in full_text
-    assert "Hearing notes:" in full_text
-    assert "Perkins Eastman" in full_text
+    assert "Notes" in full_text
+    assert "Hearing notes:" not in full_text
+    assert "Perkins Eastman" in " ".join(full_text.split())
 
     # Clearing note removes it cleanly.
     clear_note = client.patch(

@@ -28,6 +28,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { toast } from "sonner";
 
 import { HearingPackDialog } from "@/components/app/HearingPackDialog";
+import { HearingVcLinkBadge } from "@/components/matters/HearingVcLinkBadge";
 import { MockHearingReadinessPanel } from "@/components/matters/MockHearingReadinessPanel";
 import { OrderBadges } from "@/components/matters/OrderBadges";
 import { ScheduleHearingDialog } from "@/components/matters/ScheduleHearingDialog";
@@ -756,21 +757,15 @@ export default function MatterHearingsPage() {
                         ? ` · ${codeLabel(h.hearing_mode)}`
                         : ""}
                     </div>
-                    {safeVcHref ? (
-                      <div className="mt-2">
-                        <a
-                          href={safeVcHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          data-testid={`hearing-vc-link-${h.id}`}
-                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-brand-200)] bg-[var(--color-brand-50)] px-2.5 py-1 text-xs font-medium text-[var(--color-brand-700)] hover:bg-[var(--color-brand-100)]"
-                        >
-                          <Video className="h-3.5 w-3.5" aria-hidden />
-                          Join virtual hearing
-                          <ExternalLink className="h-3 w-3" aria-hidden />
-                        </a>
-                      </div>
-                    ) : null}
+                    <HearingVcLinkBadge
+                      hearingId={h.id}
+                      courtName={h.forum_name || matterCourt}
+                      courtroomNumber={data.matter.court_forum_number}
+                      hearingDate={h.hearing_on}
+                      hearingMeetingUrl={h.meeting_url}
+                      hearingMode={h.hearing_mode}
+                      canEdit={canManageHearings && !isDisposedMatter}
+                    />
                     {hearingOutcome(h) ? (
                       <p className="mt-2 line-clamp-3 text-sm text-[var(--color-ink-2)]">
                         {hearingOutcome(h)}

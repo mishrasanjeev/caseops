@@ -85,8 +85,9 @@ def test_blocked_oldest_batch_does_not_starve_supported_later_matter(client, mon
             ]
             target = session.get(Matter, created_ids[-1])
             assert target.next_hearing_on == provider.snapshot.next_hearing_on
-            assert target.status == "intake"
-            assert target.lifecycle_version == 0
+            # P2-001 (2026-12-22): eCourts Pending promotes the polled intake matter -> active.
+            assert target.status == "active"
+            assert target.lifecycle_version == 1
             assert len(provider.search_calls) == 1
             assert first[0].metadata["auto_link_backfill"]["evaluated_count"] == 50
             assert second[0].metadata["auto_link_backfill"]["evaluated_count"] == 1
@@ -112,7 +113,8 @@ def test_blocked_oldest_batch_does_not_starve_supported_later_matter(client, mon
             session.commit()
             assert session.scalar(select(func.count()).select_from(TrackedCaseBookmark)) == 51
             assert set(session.execute(select(Matter.status, Matter.lifecycle_version))) == {
-                ("intake", 0)
+                ("active", 1),
+                ("intake", 0),
             }
     finally:
         get_settings.cache_clear()

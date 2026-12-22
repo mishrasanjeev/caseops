@@ -35,8 +35,9 @@ from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.pdf_layout import pdf_text, write_wrapped_table
 from caseops_api.services.session_context import SessionContext
 
-PDF_TEMPLATE_VERSION = "caseops-cause-list-v4"
-# Column order and relative widths for the landscape PDF table (BUG-033, BUG-004 2026-12-21).
+PDF_TEMPLATE_VERSION = "caseops-cause-list-v5"
+# Column order and relative widths for the landscape PDF table
+# (BUG-033, BUG-004 2026-12-21, BUG-02 2026-12-22).
 CAUSE_LIST_PDF_HEADINGS = (
     "Sr",
     "Date",
@@ -48,8 +49,9 @@ CAUSE_LIST_PDF_HEADINGS = (
     "Court No",
     "Item No",
     "Lawyer",
+    "Notes",
 )
-CAUSE_LIST_PDF_WEIGHTS = (7, 17, 22, 34, 28, 54, 30, 15, 15, 36)
+CAUSE_LIST_PDF_WEIGHTS = (7, 16, 20, 29, 23, 41, 24, 14, 14, 36, 34)
 _MISSING = "Not available"
 
 
@@ -457,9 +459,7 @@ def _apply_overrides(
         if edit.hearing_notes is not None:
             row.hearing_notes = edit.hearing_notes or None
             edited.append("hearing_notes")
-        cleared = {
-            warning for field in edited for warning in _OVERRIDE_WARNINGS.get(field, ())
-        }
+        cleared = {warning for field in edited for warning in _OVERRIDE_WARNINGS.get(field, ())}
         row.overridden_fields = edited
         row.missing_field_warnings = [
             warning for warning in row.missing_field_warnings if warning not in cleared
@@ -534,7 +534,6 @@ def update_cause_list_row_notes(
     entry = session.scalar(
         select(MatterCauseListEntry).where(
             MatterCauseListEntry.id == payload.source_ref,
-            MatterCauseListEntry.company_id == context.company.id,
             MatterCauseListEntry.matter_id.in_(visible_matter_ids),
         )
     )
@@ -588,11 +587,57 @@ def preview_cause_list(
         drafts.extend(_rows_from_cause_entries(session, context=context, payload=payload))
     if payload.lawyer_membership_id:
         drafts = [
-            draft
-            for draft in drafts
-            if draft.lawyer_membership_id == payload.lawyer_membership_id
+            draft for draft in drafts if draft.lawyer_membership_id == payload.lawyer_membership_id
         ]
     rows = [draft.row for draft in drafts]
+
+    # Overlay latest verified Official Cause List entries (ENH-004) without touching lawyer notes.
+    matter_ids = {row.matter_id for row in rows if row.matter_id}
+    if matter_ids and payload.date_from is not None and payload.date_to is not None:
+        from caseops_api.services.official_cause_lists import (
+            load_latest_official_matches_for_rows,
+            official_entry_effective_values,
+        )
+
+        official_matches = load_latest_official_matches_for_rows(
+            session,
+            company_id=context.company.id,
+            matter_ids=matter_ids,
+            date_from=payload.date_from,
+            date_to=payload.date_to,
+        )
+        for row in rows:
+            if not row.matter_id:
+                continue
+            hit = official_matches.get((row.matter_id, row.hearing_date))
+            if hit is None:
+                continue
+            snap, official_entry = hit
+            eff_item, eff_court, eff_judge, ov_fields, orig_vals = official_entry_effective_values(
+                official_entry
+            )
+            if eff_court:
+                row.court_number = eff_court
+            if eff_item:
+                row.item_number = eff_item
+            if eff_judge:
+                row.judge_name = eff_judge
+            row.court_item = court_item_label(
+                None if row.court_number == _MISSING else row.court_number,
+                None if row.item_number == _MISSING else row.item_number,
+            )
+            row.official_entry_id = official_entry.id
+            row.official_match_status = official_entry.match_status
+            row.official_match_reason = official_entry.match_reason
+            row.official_list_type = snap.list_type
+            row.official_version = snap.version_number
+            row.official_source_name = snap.source_name
+            row.official_source_url = snap.source_url
+            row.official_published_at = snap.published_at
+            row.official_retrieved_at = snap.retrieved_at
+            row.official_manual_override_fields = ov_fields
+            row.official_original_values = orig_vals
+
     _apply_overrides(rows, payload.overrides)
     if payload.sort == "court":
         rows.sort(key=lambda row: (row.court_name, row.hearing_date, row.file_number))
@@ -627,8 +672,8 @@ def render_cause_list_pdf(
             self.set_font("Helvetica", "", 8)
             self.cell(0, 5, f"Page {self.page_no()} of {{nb}}", align="C")
 
-    # Landscape A4 gives the ten columns 277 mm; every cell wraps inside its
-    # own column and rows grow (BUG-033, BUG-004 2026-12-21).
+    # Landscape A4 gives the eleven columns 277 mm; every cell wraps inside its
+    # own column and rows grow (BUG-033, BUG-004 2026-12-21, BUG-02 2026-12-22).
     pdf = _CauseListPdf(orientation="L", format="A4", unit="mm")
     pdf.set_auto_page_break(auto=True, margin=14)
     pdf.alias_nb_pages()  # resolves {nb} in the footer to the total page count
@@ -646,6 +691,21 @@ def render_cause_list_pdf(
         new_x="LMARGIN",
         new_y="NEXT",
     )
+    official_rows = [row for row in preview.rows if row.official_match_status == "matched"]
+    if official_rows:
+        sources = sorted(
+            {row.official_source_name or "Official cause list" for row in official_rows}
+        )
+        pdf.multi_cell(
+            0,
+            5,
+            pdf_text(
+                f"Official cause list matched: {len(official_rows)} row(s) "
+                f"({', '.join(sources[:3])})."
+            ),
+            new_x="LMARGIN",
+            new_y="NEXT",
+        )
     edited_rows = [row for row in preview.rows if row.overridden_fields]
     if edited_rows:
         plural = "" if len(edited_rows) == 1 else "s"
@@ -653,8 +713,7 @@ def render_cause_list_pdf(
             0,
             5,
             pdf_text(
-                f"Edited for this list: {len(edited_rows)} row{plural} "
-                "(matter records unchanged)."
+                f"Edited for this list: {len(edited_rows)} row{plural} (matter records unchanged)."
             ),
             new_x="LMARGIN",
             new_y="NEXT",
@@ -672,15 +731,12 @@ def render_cause_list_pdf(
                     row.file_number,
                     row.court_name,
                     row.case_number,
-                    (
-                        f"{row.case_title}\nHearing notes: {row.hearing_notes}"
-                        if row.hearing_notes
-                        else row.case_title
-                    ),
+                    row.case_title,
                     row.judge_name,
                     row.court_number,
                     row.item_number,
                     row.lawyers_appearing,
+                    row.hearing_notes or "",
                 )
                 for row in preview.rows
             ],
@@ -689,9 +745,7 @@ def render_cause_list_pdf(
         pdf.cell(0, 8, "No matters found for the selected filters.", new_x="LMARGIN", new_y="NEXT")
     body = bytes(pdf.output())
     checksum = hashlib.sha256(body).hexdigest()
-    filename = (
-        f"cause-list-{payload.date_from.isoformat()}-to-{payload.date_to.isoformat()}.pdf"
-    )
+    filename = f"cause-list-{payload.date_from.isoformat()}-to-{payload.date_to.isoformat()}.pdf"
     export = CauseListExport(
         company_id=context.company.id,
         generated_by_membership_id=context.membership.id,

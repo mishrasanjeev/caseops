@@ -1026,6 +1026,17 @@ def reconcile_overdue_task_assignments(
                 ),
             )
         )
+        from caseops_api.services.task_notifications import queue_task_assignment_notification
+
+        queue_task_assignment_notification(
+            session,
+            matter=matter,
+            task=task,
+            assignee_membership_id=target.id,
+            event_type="task_reassigned",
+            actor_membership_id=None,
+            context=None,
+        )
         reassigned_ids.append(task.id)
 
     if reassigned_ids:
@@ -1333,6 +1344,19 @@ def manage_matter_task(
             },
         },
     )
+    previous_owner_id = before.get("owner_membership_id")
+    if task.owner_membership_id and task.owner_membership_id != previous_owner_id:
+        from caseops_api.services.task_notifications import queue_task_assignment_notification
+
+        queue_task_assignment_notification(
+            session,
+            matter=matter,
+            task=task,
+            assignee_membership_id=task.owner_membership_id,
+            event_type="task_reassigned" if previous_owner_id else "task_assigned",
+            actor_membership_id=context.membership.id,
+            context=context,
+        )
     session.commit()
 
     refreshed = session.scalar(

@@ -40,7 +40,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, useEffect, useId, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useState } from "react";
 
 import { Logo } from "@/components/marketing/Logo";
 import {
@@ -261,14 +261,44 @@ export function SidebarBody({
   // The current page's group shows open unless the person closed it while
   // there; that choice lasts until they move to a page in another group.
   const [closedForPage, setClosedForPage] = useState<NavItem["section"]>();
+  // Nested single-open accordion cluster under "More" (BUG-03): collapsed initially
+  // when opening More; expanding one cluster automatically collapses any other.
+  const activeMoreClusterId = useMemo(() => {
+    const moreGroup = grouped.find((g) => g.key === "more");
+    if (!moreGroup || !activeHref) return undefined;
+    const clusters = partitionMoreItems(moreGroup.items);
+    return clusters.find((c) => c.items.some((item) => item.href === activeHref))?.id;
+  }, [grouped, activeHref]);
+  const [openMoreCluster, setOpenMoreCluster] = useState<string | null>(null);
+  const [closedActiveCluster, setClosedActiveCluster] = useState<string | undefined>();
   useEffect(() => {
     setOpened(readExpandedGroups());
   }, []);
   useEffect(() => {
     setClosedForPage(undefined);
-  }, [activeGroup]);
+    setClosedActiveCluster(undefined);
+    if (activeMoreClusterId) {
+      setOpenMoreCluster(activeMoreClusterId);
+    }
+  }, [activeGroup, activeMoreClusterId]);
   const isExpanded = (key: NavItem["section"]) =>
     opened.includes(key) || (key === activeGroup && closedForPage !== key);
+  const isMoreClusterExpanded = (clusterId: string) =>
+    openMoreCluster === clusterId ||
+    (openMoreCluster === null &&
+      clusterId === activeMoreClusterId &&
+      closedActiveCluster !== clusterId);
+  function toggleMoreCluster(clusterId: string) {
+    if (isMoreClusterExpanded(clusterId)) {
+      setOpenMoreCluster(null);
+      if (clusterId === activeMoreClusterId) {
+        setClosedActiveCluster(clusterId);
+      }
+    } else {
+      setOpenMoreCluster(clusterId);
+      setClosedActiveCluster(undefined);
+    }
+  }
   function toggleGroup(key: NavItem["section"]) {
     const closing = isExpanded(key);
     const next = closing ? opened.filter((value) => value !== key) : [...opened, key];
@@ -287,10 +317,11 @@ export function SidebarBody({
       </div>
       {/* min-h-0 lets the nav shrink inside the fixed-height column so it,
           not the page, scrolls; overscroll-contain stops a scroll that
-          reaches the end of the nav from moving the main content. */}
+          reaches the end of the nav from moving the main content;
+          scrollbar-none visually hides the vertical scrollbar while keeping scrollability. */}
       <nav
         data-testid="sidebar-nav-scroller"
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-2.5 py-3"
+        className="scrollbar-none flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-2.5 py-3"
       >
         {grouped.map((group) => {
           const listId = `${idPrefix}-nav-${group.key}`;
@@ -340,30 +371,52 @@ export function SidebarBody({
               </button>
               <ul id={listId} hidden={!expanded} className="flex flex-col gap-0.5">
                 {group.key === "more"
-                  ? partitionMoreItems(group.items).map((cluster, clusterIndex) => (
-                      <Fragment key={cluster.id}>
-                        {cluster.items.map((item, itemIndex) => (
-                          <li key={item.href}>
-                            {itemIndex === 0 ? (
-                              <div
-                                data-testid={`sidebar-more-cluster-${cluster.id}`}
+                  ? partitionMoreItems(group.items).map((cluster, clusterIndex) => {
+                      const clusterExpanded = isMoreClusterExpanded(cluster.id);
+                      const clusterHoldsActive = cluster.id === activeMoreClusterId;
+                      return (
+                        <Fragment key={cluster.id}>
+                          <li className={clusterIndex > 0 ? "pt-1" : "pt-0.5"}>
+                            <button
+                              type="button"
+                              aria-expanded={clusterExpanded}
+                              onClick={() => toggleMoreCluster(cluster.id)}
+                              data-testid={`sidebar-more-cluster-${cluster.id}`}
+                              data-active-cluster={clusterHoldsActive ? "true" : undefined}
+                              className={cn(
+                                "flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2.5 py-1 text-left text-[11px] font-semibold uppercase tracking-[0.1em] transition-colors hover:bg-[var(--color-side-2)] hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-300)] max-md:min-h-10",
+                                clusterHoldsActive
+                                  ? "bg-[var(--color-side-2)]/60 text-white"
+                                  : "text-[var(--color-side-mute)]",
+                              )}
+                            >
+                              <span>{cluster.label}</span>
+                              <ChevronDown
+                                aria-hidden
                                 className={cn(
-                                  "px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-[var(--color-side-mute)]",
-                                  clusterIndex > 0 ? "pt-2.5" : "pt-1",
+                                  "h-3 w-3 shrink-0 transition-transform",
+                                  clusterExpanded ? "" : "-rotate-90",
                                 )}
-                              >
-                                {cluster.label}
-                              </div>
-                            ) : null}
-                            <NavLink
-                              item={item}
-                              active={item.href === activeHref}
-                              onNavigate={onNavigate}
-                            />
+                              />
+                            </button>
                           </li>
-                        ))}
-                      </Fragment>
-                    ))
+                          {cluster.items.map((item) => (
+                            <li
+                              key={item.href}
+                              hidden={!clusterExpanded}
+                              data-more-cluster-item={cluster.id}
+                              className="pl-2"
+                            >
+                              <NavLink
+                                item={item}
+                                active={item.href === activeHref}
+                                onNavigate={onNavigate}
+                              />
+                            </li>
+                          ))}
+                        </Fragment>
+                      );
+                    })
                   : group.items.map((item) => (
                       <li key={item.href}>
                         <NavLink

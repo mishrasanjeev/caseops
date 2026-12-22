@@ -349,6 +349,13 @@ export const causeListRow = z.object({
   matter_id: z.string().nullable().optional(),
   hearing_notes: z.string().nullable().optional(),
   meeting_url: z.string().nullable().optional(),
+  // ENH-004: official court cause-list overlay provenance when matched.
+  official_source_name: z.string().nullable().optional(),
+  official_source_url: z.string().nullable().optional(),
+  official_list_type: z.string().nullable().optional(),
+  official_version_number: z.number().int().nullable().optional(),
+  official_match_status: z.string().nullable().optional(),
+  official_retrieved_at: z.string().nullable().optional(),
   // Fields edited for this list only; the Matter is never changed.
   overridden_fields: z.array(z.string()).optional().default([]),
   missing_field_warnings: z.array(z.string()).optional().default([]),

@@ -6,6 +6,7 @@ rather than hardcoding per-template switch tables, so all 46 existing templates
 and any newly added template receive maximum accurate auto-population from
 verified Matter and Workspace records while leaving unavailable fields blank.
 """
+
 from __future__ import annotations
 
 import math
@@ -471,18 +472,16 @@ def collect_matter_prefill_context(
         matter.client_name
     )
     client_contact_name = _clean(linked_client.primary_contact_name if linked_client else None)
-    client_email = _clean(
-        linked_client.primary_contact_email if linked_client else None
-    ) or _clean(matter.client_email)
-    client_phone = _clean(
-        linked_client.primary_contact_phone if linked_client else None
-    ) or _clean(matter.client_contact_number)
+    client_email = _clean(linked_client.primary_contact_email if linked_client else None) or _clean(
+        matter.client_email
+    )
+    client_phone = _clean(linked_client.primary_contact_phone if linked_client else None) or _clean(
+        matter.client_contact_number
+    )
     client_address = _compose_client_address(linked_client) if linked_client else None
     client_city = _clean(linked_client.city if linked_client else None)
     client_state = _clean(linked_client.state if linked_client else None)
-    client_is_org = bool(
-        linked_client and str(linked_client.client_type).lower() != "individual"
-    )
+    client_is_org = bool(linked_client and str(linked_client.client_type).lower() != "individual")
 
     # 2. Advocate & Workspace / Billing profile.
     lawyer_membership = matter.responsible_lawyer_membership or matter.assignee_membership
@@ -514,9 +513,8 @@ def collect_matter_prefill_context(
             )
             .limit(1)
         )
-    firm_name = (
-        _clean(billing_profile.firm_legal_name if billing_profile else None)
-        or _clean(getattr(context.company, "name", None))
+    firm_name = _clean(billing_profile.firm_legal_name if billing_profile else None) or _clean(
+        getattr(context.company, "name", None)
     )
     billing_firm_address = _clean(billing_profile.firm_address if billing_profile else None)
     company_headquarters = _clean(getattr(context.company, "headquarters", None))
@@ -695,17 +693,15 @@ def collect_matter_prefill_context(
         assigned_clients=tuple(assigned_clients),
         opposing_party=_clean(matter.opposing_party),
         opposing_counsel=_clean(matter.opposing_counsel),
-        court_name=_clean(matter.court_name) or _clean(
-            latest_hearing.forum_name if latest_hearing else None
-        ),
+        court_name=_clean(matter.court_name)
+        or _clean(latest_hearing.forum_name if latest_hearing else None),
         court_forum_number=_clean(matter.court_forum_number),
         forum_level=_clean(matter.forum_level),
         forum_city=_clean(matter.forum_city),
         forum_district=_clean(matter.forum_district),
         forum_state=_clean(matter.forum_state),
-        judge_name=_clean(matter.judge_name) or _clean(
-            latest_hearing.judge_name if latest_hearing else None
-        ),
+        judge_name=_clean(matter.judge_name)
+        or _clean(latest_hearing.judge_name if latest_hearing else None),
         case_number=_clean(matter.case_number)
         or _clean(matter.filing_number)
         or _clean(matter.temporary_e_case_number)
@@ -845,9 +841,7 @@ def _compose_parties_block(
     multi_clients = len(clients_to_render) > 1
     for idx, client_info in enumerate(clients_to_render, start=1):
         role_label = (
-            client_base_label
-            if override_role or not client_info.role
-            else client_info.role.title()
+            client_base_label if override_role or not client_info.role else client_info.role.title()
         )
         numbered_label = f"{role_label} {idx}" if multi_clients else role_label
         client_bits = [f"{numbered_label}: {client_info.name}"]
@@ -1221,9 +1215,7 @@ def _infer_field_value(
 
     if name == "notice_requirements":
         req_bits = [
-            bit
-            for bit in (_compose_notice_service(ctx), _compose_notice_deadline(ctx))
-            if bit
+            bit for bit in (_compose_notice_service(ctx), _compose_notice_deadline(ctx)) if bit
         ]
         if req_bits:
             return "\n".join(req_bits), "attachment.notice_metadata"
@@ -1562,10 +1554,7 @@ def classify_field_semantic_role(
         return "place"
     if kind == "string" and (
         lower in _IDENTIFIER_EXACT_NAMES
-        or (
-            "number" in tokens
-            and not (tokens & {"pages", "children", "witness", "days"})
-        )
+        or ("number" in tokens and not (tokens & {"pages", "children", "witness", "days"}))
     ):
         return "identifier"
     if kind == "string" and (tokens & {"court", "forum"}):
@@ -1812,9 +1801,7 @@ def validate_draft_facts_semantics(
             kind = "string"
         constraints = _extract_property_constraints(json_schema, field_name)
         prop_max_len = (
-            int(constraints["maxLength"])
-            if isinstance(constraints.get("maxLength"), int)
-            else None
+            int(constraints["maxLength"]) if isinstance(constraints.get("maxLength"), int) else None
         )
         role = classify_field_semantic_role(field_name, label=label, kind=kind)
 
@@ -1846,7 +1833,10 @@ def validate_draft_facts_semantics(
             message = _validate_number(raw_value, field_label=label, constraints=constraints)
         elif role == "date":
             date_err, parsed_dt = _validate_calendar_date(
-                raw_value, field_name=field_name, field_label=label, today=today,
+                raw_value,
+                field_name=field_name,
+                field_label=label,
+                today=today,
             )
             message = date_err
             if parsed_dt is not None and date_err is None:
@@ -1981,10 +1971,14 @@ def validate_draft_facts_semantics(
                             message = str(exc)
                             break
             elif isinstance(raw_value, str):
+                field_lower = field_name.lower()
                 is_multiline_field = (
                     kind == "text"
                     or constraints.get("type") == "array"
                     or "\n" in raw_value
+                    or field_lower in {"research_notes", "notes", "summary", "background"}
+                    or field_lower.endswith("_notes")
+                    or field_lower.endswith("_summary")
                 )
                 default_max = 12000 if is_multiline_field else 4000
                 try:

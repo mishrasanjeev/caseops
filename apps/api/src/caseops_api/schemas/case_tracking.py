@@ -396,3 +396,77 @@ class MatterEcourtsLookupResponse(BaseModel):
     case_number: str | None = None
     filing_date: date | None = None
 
+
+class BulkOrderImportPreviewItem(BaseModel):
+    update_id: str
+    source_record_key: str
+    source_title: str
+    source_order_date: date | None = None
+    source_url: str | None = None
+    update_type: str
+    date_review_required: bool = False
+    already_imported: bool = False
+    existing_attachment_id: str | None = None
+    linked_court_order_id: str | None = None
+    linked_hearing_id: str | None = None
+    sequence_index: int | None = None
+
+
+class BulkOrderImportPreviewResponse(BaseModel):
+    bookmark_id: str
+    tracked_case_id: str
+    matter_id: str | None = None
+    matter_code: str | None = None
+    matter_title: str | None = None
+    can_upload_documents: bool = False
+    permission_reason: str | None = None
+    available_count: int = 0
+    already_imported_count: int = 0
+    items: list[BulkOrderImportPreviewItem] = Field(default_factory=list)
+
+
+class BulkOrderImportStartRequest(BaseModel):
+    update_ids: list[str] | None = Field(default=None, max_length=500)
+
+
+class BulkOrderImportItemRecord(BaseModel):
+    id: str
+    tracked_case_update_id: str | None = None
+    source_record_key: str
+    dedup_key: str
+    provider_name: str
+    source_order_id: str | None = None
+    source_url: str | None = None
+    source_title: str
+    source_order_date: date | None = None
+    date_review_required: bool = False
+    status: str
+    attachment_id: str | None = None
+    linked_court_order_id: str | None = None
+    linked_hearing_id: str | None = None
+    sequence_index: int | None = None
+    file_sha256: str | None = None
+    provider_status_code: int | None = None
+    error_message: str | None = None
+    retrieved_at: datetime | None = None
+
+
+class BulkOrderImportJobRecord(BaseModel):
+    id: str
+    bookmark_id: str | None = None
+    tracked_case_id: str
+    matter_id: str
+    matter_code: str | None = None
+    matter_title: str | None = None
+    status: str
+    total_files: int = 0
+    processed_files: int = 0
+    imported_files: int = 0
+    duplicate_files: int = 0
+    failed_files: int = 0
+    review_required_files: int = 0
+    error_summary: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    created_at: datetime
+    items: list[BulkOrderImportItemRecord] = Field(default_factory=list)

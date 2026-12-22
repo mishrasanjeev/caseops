@@ -6,11 +6,11 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `86c59a1fa6ee28cdaf38388369f2f0fe4dd22c1d84ba07c33dc1485fd7d2d657`
-- SQL tables: `403`
-- SQL columns: `6473`
-- ORM indexes: `1656`
-- Alembic/raw index declarations: `1938`
+- Canonical map SHA-256: `91d948bc465231700eff988c49d0d687228aa09d0740e0a59e6dd68918654925`
+- SQL tables: `411`
+- SQL columns: `6617`
+- ORM indexes: `1690`
+- Alembic/raw index declarations: `1972`
 - Non-SQL data classes: `19`
 
 ## Boundary
@@ -121,6 +121,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `contracts` | `tenant_restricted_legal_content` | 21 | `registry_fail_closed` |
 | `counsel_read_page_dirty` | `tenant_restricted_legal_content` | 5 | `registry_fail_closed` |
 | `counsel_read_pages` | `tenant_restricted_legal_content` | 33 | `registry_fail_closed` |
+| `court_vc_endpoints` | `tenant_operational_record` | 24 | `registry_fail_closed` |
 | `courts` | `public_or_licensed_legal_reference` | 10 | `registry_fail_closed` |
 | `custom_roles` | `tenant_operational_record` | 14 | `registry_fail_closed` |
 | `data_retention_policies` | `tenant_operational_record` | 9 | `registry_fail_closed` |
@@ -308,6 +309,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `matter_outside_counsel_assignments` | `tenant_restricted_legal_content` | 12 | `registry_fail_closed` |
 | `matter_pack_item_read_pages` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
 | `matter_portal_grants` | `tenant_restricted_legal_content` | 16 | `registry_fail_closed` |
+| `matter_portfolio_report_preferences` | `tenant_restricted_legal_content` | 6 | `registry_fail_closed` |
 | `matter_proceeding_signals` | `tenant_restricted_legal_content` | 22 | `registry_fail_closed` |
 | `matter_readthrough_dirty` | `tenant_operational_record` | 3 | `registry_fail_closed` |
 | `matter_recommendation_read_pages` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
@@ -332,6 +334,8 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `notification_delivery_intents` | `tenant_operational_record` | 46 | `registry_fail_closed` |
 | `notification_phone_contacts` | `tenant_operational_record` | 18 | `registry_fail_closed` |
 | `notification_rules` | `tenant_operational_record` | 11 | `registry_fail_closed` |
+| `official_cause_list_entries` | `tenant_operational_record` | 19 | `registry_fail_closed` |
+| `official_cause_list_snapshots` | `tenant_operational_record` | 17 | `registry_fail_closed` |
 | `outside_counsel` | `tenant_operational_record` | 13 | `registry_fail_closed` |
 | `outside_counsel_spend_records` | `billing_provider_evidence` | 19 | `registry_fail_closed` |
 | `outside_counsel_task_files` | `tenant_operational_record` | 22 | `registry_fail_closed` |
@@ -398,6 +402,8 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `tenant_security_policies` | `security_identity_control` | 9 | `registry_fail_closed` |
 | `tracked_case_backfill_cursors` | `tenant_operational_record` | 5 | `registry_fail_closed` |
 | `tracked_case_bookmarks` | `tenant_operational_record` | 13 | `registry_fail_closed` |
+| `tracked_case_bulk_import_items` | `tenant_operational_record` | 24 | `registry_fail_closed` |
+| `tracked_case_bulk_import_jobs` | `tenant_operational_record` | 18 | `registry_fail_closed` |
 | `tracked_case_poll_runs` | `tenant_operational_record` | 13 | `registry_fail_closed` |
 | `tracked_case_provider_operations` | `tenant_operational_record` | 26 | `registry_fail_closed` |
 | `tracked_case_provider_snapshots` | `tenant_restricted_legal_content` | 11 | `registry_fail_closed` |
@@ -421,6 +427,8 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `vault_review_tables` | `tenant_operational_record` | 11 | `registry_fail_closed` |
 | `vaults` | `tenant_operational_record` | 13 | `registry_fail_closed` |
 | `voyage_usage` | `billing_provider_evidence` | 13 | `registry_fail_closed` |
+| `workspace_alert_party_aliases` | `tenant_operational_record` | 9 | `registry_fail_closed` |
+| `workspace_alert_states` | `tenant_operational_record` | 27 | `registry_fail_closed` |
 | `workspace_conduct_acceptances` | `security_identity_control` | 4 | `registry_fail_closed` |
 | `workspace_conduct_reports` | `security_identity_control` | 12 | `registry_fail_closed` |
 | `workspace_registration_otps` | `platform_operational_reference` | 11 | `registry_fail_closed` |

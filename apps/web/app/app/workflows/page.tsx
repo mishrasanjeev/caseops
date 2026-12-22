@@ -63,6 +63,7 @@ import {
   startAgentWorkflowRun,
 } from "@/lib/api/workflows-office-dms";
 import { formatLegalDateTime } from "@/lib/dates";
+import { meaningfulTextError, workflowStepIdError } from "@/lib/field-validation";
 import { enumLabel } from "@/lib/display-labels";
 import { saveBlob } from "@/lib/download";
 import { internalAppHref } from "@/lib/safe-href";
@@ -896,7 +897,36 @@ export default function AgenticWorkflowsAndAudioPage() {
         </div>
       )}
 
-      {activeTab === "builder" && (
+      {activeTab === "builder" && (() => {
+        const nameError = meaningfulTextError(builderName, "Template name", {
+          required: true,
+          minLength: 3,
+          maxLength: 255,
+          allowMultiline: false,
+        });
+        const descError = meaningfulTextError(builderDescription, "Workflow description", {
+          required: true,
+          minLength: 5,
+          maxLength: 4000,
+          allowMultiline: true,
+        });
+        const stepErrors = builderSteps.map((step, idx) => {
+          const idErr = workflowStepIdError(step.step_id, `Step ${idx + 1} ID`);
+          const titleErr = meaningfulTextError(step.title, `Step ${idx + 1} title`, {
+            required: true,
+            minLength: 2,
+            maxLength: 200,
+            allowMultiline: false,
+          });
+          return { idErr, titleErr };
+        });
+        const hasAnyBuilderError =
+          Boolean(nameError) ||
+          Boolean(descError) ||
+          stepErrors.some((e) => Boolean(e.idErr) || Boolean(e.titleErr));
+        const showNameErr = Boolean(nameError) && builderName.length > 0;
+        const showDescErr = Boolean(descError) && builderDescription.length > 0;
+        return (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-7">
             <CardHeader>
@@ -907,16 +937,26 @@ export default function AgenticWorkflowsAndAudioPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div>
+                <div className="flex flex-col gap-1">
                   <Label htmlFor="tpl-name">Template name</Label>
                   <Input
                     id="tpl-name"
                     placeholder="e.g., High Court Commercial Appeal Pack"
                     value={builderName}
+                    aria-invalid={showNameErr ? "true" : undefined}
                     onChange={(e) => setBuilderName(e.target.value)}
                   />
+                  {showNameErr ? (
+                    <p
+                      role="alert"
+                      data-testid="builder-name-error"
+                      className="text-xs font-medium text-[var(--color-danger-600)]"
+                    >
+                      {nameError}
+                    </p>
+                  ) : null}
                 </div>
-                <div>
+                <div className="flex flex-col gap-1">
                   <Label htmlFor="tpl-cat">Practice category</Label>
                   <select
                     id="tpl-cat"
@@ -924,7 +964,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     onChange={(e) =>
                       setBuilderCategory(e.target.value as AgentWorkflowCategory)
                     }
-                    className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
+                    className="block h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   >
                     <option value="litigation">Litigation</option>
                     <option value="corporate_ma">Corporate &amp; M&amp;A</option>
@@ -935,14 +975,24 @@ export default function AgenticWorkflowsAndAudioPage() {
                 </div>
               </div>
 
-              <div>
+              <div className="flex flex-col gap-1">
                 <Label htmlFor="tpl-desc">Workflow description</Label>
                 <Input
                   id="tpl-desc"
                   placeholder="Describe what this firm workflow verifies and drafts..."
                   value={builderDescription}
+                  aria-invalid={showDescErr ? "true" : undefined}
                   onChange={(e) => setBuilderDescription(e.target.value)}
                 />
+                {showDescErr ? (
+                  <p
+                    role="alert"
+                    data-testid="builder-desc-error"
+                    className="text-xs font-medium text-[var(--color-danger-600)]"
+                  >
+                    {descError}
+                  </p>
+                ) : null}
               </div>
 
               <div className="space-y-2.5">
@@ -978,6 +1028,7 @@ export default function AgenticWorkflowsAndAudioPage() {
 
                 {builderSteps.map((step, index) => {
                   const precedingSteps = builderSteps.slice(0, index);
+                  const stepErr = stepErrors[index];
                   return (
                     <div
                       key={index}
@@ -1027,11 +1078,12 @@ export default function AgenticWorkflowsAndAudioPage() {
                       </div>
 
                       <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
-                        <div className="md:col-span-3">
+                        <div className="flex flex-col gap-1 md:col-span-3">
                           <Label htmlFor={`step-id-${index}`}>Step ID</Label>
                           <Input
                             id={`step-id-${index}`}
                             value={step.step_id}
+                            aria-invalid={stepErr?.idErr ? "true" : undefined}
                             onChange={(e) => {
                               const oldId = step.step_id.trim();
                               const nextId = e.target.value;
@@ -1053,8 +1105,17 @@ export default function AgenticWorkflowsAndAudioPage() {
                               setBuilderSteps(sanitizeAcyclicSteps(copy));
                             }}
                           />
+                          {stepErr?.idErr ? (
+                            <p
+                              role="alert"
+                              data-testid={`builder-step-id-error-${index}`}
+                              className="text-xs font-medium text-[var(--color-danger-600)]"
+                            >
+                              {stepErr.idErr}
+                            </p>
+                          ) : null}
                         </div>
-                        <div className="md:col-span-5">
+                        <div className="flex flex-col gap-1 md:col-span-5">
                           <Label htmlFor={`step-type-${index}`}>Step action</Label>
                           <select
                             id={`step-type-${index}`}
@@ -1067,7 +1128,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                               };
                               setBuilderSteps(copy);
                             }}
-                            className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
+                            className="block h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
                           >
                             {NODE_TYPE_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>
@@ -1076,17 +1137,27 @@ export default function AgenticWorkflowsAndAudioPage() {
                             ))}
                           </select>
                         </div>
-                        <div className="md:col-span-4">
+                        <div className="flex flex-col gap-1 md:col-span-4">
                           <Label htmlFor={`step-title-${index}`}>Step title</Label>
                           <Input
                             id={`step-title-${index}`}
                             value={step.title}
+                            aria-invalid={stepErr?.titleErr ? "true" : undefined}
                             onChange={(e) => {
                               const copy = [...builderSteps];
                               copy[index] = { ...step, title: e.target.value };
                               setBuilderSteps(copy);
                             }}
                           />
+                          {stepErr?.titleErr ? (
+                            <p
+                              role="alert"
+                              data-testid={`builder-step-title-error-${index}`}
+                              className="text-xs font-medium text-[var(--color-danger-600)]"
+                            >
+                              {stepErr.titleErr}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
 
@@ -1134,12 +1205,20 @@ export default function AgenticWorkflowsAndAudioPage() {
 
               <Button
                 type="button"
-                disabled={
-                  saveTemplateMutation.isPending ||
-                  builderName.trim().length < 3 ||
-                  builderDescription.trim().length < 5
-                }
-                onClick={() => saveTemplateMutation.mutate()}
+                disabled={saveTemplateMutation.isPending || hasAnyBuilderError}
+                onClick={() => {
+                  if (hasAnyBuilderError) {
+                    toast.error(
+                      nameError ||
+                        descError ||
+                        stepErrors.find((e) => e.idErr || e.titleErr)?.idErr ||
+                        stepErrors.find((e) => e.idErr || e.titleErr)?.titleErr ||
+                        "Please fix invalid workflow fields before saving.",
+                    );
+                    return;
+                  }
+                  saveTemplateMutation.mutate();
+                }}
                 data-testid="save-custom-template-btn"
               >
                 <Layers className="h-4 w-4" aria-hidden />
@@ -1196,7 +1275,8 @@ export default function AgenticWorkflowsAndAudioPage() {
             </CardContent>
           </Card>
         </div>
-      )}
+        );
+      })()}
 
       {activeTab === "audio" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -1208,7 +1288,7 @@ export default function AgenticWorkflowsAndAudioPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div>
+              <div className="flex flex-col gap-1">
                 <Label htmlFor="audio-title">Recording / proceeding title</Label>
                 <Input
                   id="audio-title"
@@ -1226,13 +1306,13 @@ export default function AgenticWorkflowsAndAudioPage() {
               />
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div>
+                <div className="flex flex-col gap-1">
                   <Label htmlFor="audio-kind">Proceeding kind</Label>
                   <select
                     id="audio-kind"
                     value={recordingKind}
                     onChange={(e) => setRecordingKind(e.target.value as RecordingKind)}
-                    className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
+                    className="block h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   >
                     <option value="court_hearing">Court hearing</option>
                     <option value="deposition">Witness deposition</option>
@@ -1241,7 +1321,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     <option value="client_conference">Client conference</option>
                   </select>
                 </div>
-                <div>
+                <div className="flex flex-col gap-1">
                   <Label htmlFor="audio-lang">Language</Label>
                   <select
                     id="audio-lang"
@@ -1249,7 +1329,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     onChange={(e) =>
                       setLanguageCode(e.target.value as IndicLanguageCode)
                     }
-                    className="mt-1 h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
+                    className="block h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)]"
                   >
                     {INDIC_LANGUAGES.map((lang) => (
                       <option key={lang.code} value={lang.code}>

@@ -534,7 +534,7 @@ export default function BulkMatterImportPage() {
             <p className="text-sm text-[var(--color-mute)]">Search by file name, uploader name, or uploader email.</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <div>
+            <div className="flex flex-col gap-1">
               <Label htmlFor="matter-import-history-search">Search</Label>
               <Input
                 id="matter-import-history-search"
@@ -544,11 +544,11 @@ export default function BulkMatterImportPage() {
                 placeholder="File or uploaded by"
               />
             </div>
-            <div>
+            <div className="flex flex-col gap-1">
               <Label htmlFor="matter-import-history-status">Status</Label>
               <select
                 id="matter-import-history-status"
-                className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
+                className="block h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
                 value={historyStatus}
                 onChange={(event) => setHistoryStatus(event.target.value as MatterImportJobStatus | "all")}
               >

@@ -34,6 +34,7 @@ from caseops_api.db.models import (
     MatterActivity,
     MatterHearing,
     MatterHearingStatus,
+    MatterStatus,
     NotificationDeliveryChannel,
     TrackedCase,
     TrackedCaseBackfillCursor,
@@ -221,11 +222,7 @@ def _read_cached_provider_snapshots(
     raw_items = entry.payload.get("snapshots")
     if not isinstance(raw_items, list):
         return None
-    return [
-        deserialize_provider_snapshot(item)
-        for item in raw_items
-        if isinstance(item, dict)
-    ]
+    return [deserialize_provider_snapshot(item) for item in raw_items if isinstance(item, dict)]
 
 
 def _write_cached_provider_snapshots(
@@ -270,6 +267,8 @@ def _write_cached_cnr_snapshot(
         snapshots=[snapshot],
         ttl_seconds=ttl,
     )
+
+
 _RED_PROVIDER_RESPONSE_CLASSES = {
     "ambiguous_match",
     "authentication",
@@ -2007,12 +2006,8 @@ def search_cases(
                 source_id=active_provider.provider_key,
             )
             settle_provider_spend(session, reservation_id=reservation_id)
-            cacheable = (
-                cache_resource_kind != "case_detail"
-                or (
-                    len(snapshots) == 1
-                    and normalize_cnr(snapshots[0].cnr_number) == query.cnr_number
-                )
+            cacheable = cache_resource_kind != "case_detail" or (
+                len(snapshots) == 1 and normalize_cnr(snapshots[0].cnr_number) == query.cnr_number
             )
             if cacheable:
                 _write_cached_provider_snapshots(
@@ -2047,11 +2042,15 @@ def search_cases(
     current_matter = _matter_or_none(session, context=context, matter_id=payload.matter_id)
     if current_matter is not None:
         current_identity = matter_identity(current_matter)
-        if not matter_is_operational(current_matter) or (
-            current_matter.lifecycle_version,
-            current_matter.access_policy_version,
-            _hash_value(asdict(current_identity)),
-        ) != frozen_matter:
+        if (
+            not matter_is_operational(current_matter)
+            or (
+                current_matter.lifecycle_version,
+                current_matter.access_policy_version,
+                _hash_value(asdict(current_identity)),
+            )
+            != frozen_matter
+        ):
             raise HTTPException(409, "Matter identity or access changed during lookup.")
         if len(snapshots) > MAX_MATCH_CANDIDATES:
             raise HTTPException(409, "Provider candidate list exceeded the match limit.")
@@ -2588,11 +2587,15 @@ def resolve_matter_case(
     session.expire_all()
     current = _matter_or_none(session, context=context, matter_id=matter_id)
     assert current is not None
-    if not matter_is_operational(current) or (
-        current.lifecycle_version,
-        current.access_policy_version,
-        matter_identity(current),
-    ) != frozen:
+    if (
+        not matter_is_operational(current)
+        or (
+            current.lifecycle_version,
+            current.access_policy_version,
+            matter_identity(current),
+        )
+        != frozen
+    ):
         raise HTTPException(
             status_code=409, detail="Matter identity or access changed during lookup."
         )
@@ -2604,16 +2607,9 @@ def resolve_matter_case(
     return MatterCaseResolutionResponse(
         provider=response.provider,
         status=(
-            "no_match"
-            if not verified
-            else "matched"
-            if len(verified) == 1
-            else "multiple_matches"
+            "no_match" if not verified else "matched" if len(verified) == 1 else "multiple_matches"
         ),
-        results=[
-            MatterCaseCandidateRecord(**result.model_dump())
-            for result in verified
-        ],
+        results=[MatterCaseCandidateRecord(**result.model_dump()) for result in verified],
     )
 
 
@@ -2658,9 +2654,7 @@ def link_matter_case(
     # The signed selection binds the displayed result to the provider identity
     # that search judged; link repeats exactly that decision and no other.
     candidate = _identity_from_claims(claims.get("candidate"))
-    if result.provider != "ecourtsindia" or not _matter_case_candidate_matches(
-        identity, candidate
-    ):
+    if result.provider != "ecourtsindia" or not _matter_case_candidate_matches(identity, candidate):
         raise HTTPException(409, "The selected case no longer matches this Matter.")
 
     from caseops_api.services.production_safety import assert_case_tracking_supported
@@ -2741,9 +2735,9 @@ def _reconcile_legacy_matter_links(
                 TrackedCase.cnr_number.is_(None),
                 TrackedCase.court_code.is_(None),
                 TrackedCase.normalized_case_number == case_number,
-                TrackedCase.metadata_json["source"].as_string().in_(
-                    ("matter_create_auto_link", "scheduled_existing_matter_backfill")
-                ),
+                TrackedCase.metadata_json["source"]
+                .as_string()
+                .in_(("matter_create_auto_link", "scheduled_existing_matter_backfill")),
             )
             .order_by(TrackedCaseBookmark.id)
             .limit(max_links + 1)
@@ -2860,9 +2854,7 @@ def _tracked_case_record(
         else case.cnr_number
     )
     provider_court_code_missing = (
-        case.provider == "ecourtsindia"
-        and not current_cnr
-        and not (case.court_code or "").strip()
+        case.provider == "ecourtsindia" and not current_cnr and not (case.court_code or "").strip()
     )
     identity_ready = identity_problem is None and not provider_court_code_missing
     manual_allowed = bool(
@@ -3347,9 +3339,7 @@ BOOKMARK_SEARCH_MAX_LENGTH = 120
 BOOKMARK_PAGE_MAX_SIZE = 100
 
 
-def _bookmark_search_clause(
-    session: Session, *, context: SessionContext, needle: str
-) -> Any:
+def _bookmark_search_clause(session: Session, *, context: SessionContext, needle: str) -> Any:
     """One search box over every field a lawyer recognises a bookmark by.
 
     Matter code (only for Matters the member can see), CNR in any spelling,
@@ -3748,12 +3738,18 @@ def _create_update(
             # in-flight result is fenced by its pinned source hash.
             existing.model_run_id = None
             existing.summary, existing.ai_summary_json, _ = _summary_for_update(
-                session, tracked_case=tracked_case, update_type=update_type,
-                event=event, title=existing.title,
+                session,
+                tracked_case=tracked_case,
+                update_type=update_type,
+                event=event,
+                title=existing.title,
             )
         if existing.source_text and existing.model_run_id is None:
             enqueue_update_summary(
-                session, context=context, tracked_case=tracked_case, update=existing,
+                session,
+                context=context,
+                tracked_case=tracked_case,
+                update=existing,
             )
         return None
     summary, ai_summary, model_run_id = _summary_for_update(
@@ -3807,8 +3803,7 @@ def _create_update(
 def _snapshot_indicates_closed_or_disposed(snapshot: ProviderCaseSnapshot) -> bool:
     tokens = f"{snapshot.current_status or ''} {snapshot.current_stage or ''}".casefold()
     return any(
-        marker in tokens
-        for marker in ("disposed", "closed", "dismissed", "decided", "withdrawn")
+        marker in tokens for marker in ("disposed", "closed", "dismissed", "decided", "withdrawn")
     )
 
 
@@ -4002,9 +3997,7 @@ def apply_snapshot(
     session.add(tracked_case)
     if operational_linked_matters:
         future_hearing_events = [
-            ev
-            for ev in snapshot.hearings
-            if ev.event_date is not None and ev.event_date >= today
+            ev for ev in snapshot.hearings if ev.event_date is not None and ev.event_date >= today
         ]
         # Emit TrackedCaseUpdate rows for any additional future hearings beyond
         # the primary next_hearing_on so Active Alerts surfaces every new date.
@@ -4020,8 +4013,7 @@ def apply_snapshot(
                     update_type="hearing_update",
                     source_record_key=ev_key,
                     title=(
-                        ev.title
-                        or f"New future hearing scheduled on {ev.event_date.isoformat()}"
+                        ev.title or f"New future hearing scheduled on {ev.event_date.isoformat()}"
                     ),
                     current_hash=_event_hash(ev),
                     event=ev,
@@ -4105,12 +4097,9 @@ def apply_snapshot(
                     )
                     if existing_row is None:
                         ev_ref_id = (
-                            ev.source_record_key
-                            or f"{tracked_case.id}:{ev.event_date.isoformat()}"
+                            ev.source_record_key or f"{tracked_case.id}:{ev.event_date.isoformat()}"
                         )[:120]
-                        ev_forum = (
-                            matter.court_name or tracked_case.court_name or "Court"
-                        )[:255]
+                        ev_forum = (matter.court_name or tracked_case.court_name or "Court")[:255]
                         session.add(
                             MatterHearing(
                                 company_id=matter.company_id,
@@ -4147,8 +4136,212 @@ def apply_snapshot(
                     reason="provider_confirmed_no_upcoming_hearing",
                     respect_manual_lock=True,
                 )
+
+    sync_matter_status_from_ecourts_snapshot(
+        session,
+        context=context,
+        tracked_case=tracked_case,
+        snapshot=snapshot,
+        linked_matters=operational_linked_matters,
+    )
     session.flush()
     return created
+
+
+_ECOURTS_DISPOSED_TOKENS = (
+    "disposed",
+    "decided",
+    "dismissed",
+    "closed",
+    "withdrawn",
+    "quashed",
+    "settled",
+    "compromised",
+)
+_ECOURTS_PENDING_TOKENS = (
+    "pending",
+    "active",
+    "listed",
+    "admitted",
+    "ongoing",
+    "in progress",
+    "for hearing",
+    "for arguments",
+    "for orders",
+    "reopened",
+    "restored",
+)
+
+
+def map_ecourts_status_to_matter_status(
+    current_status: str | None,
+    current_stage: str | None = None,
+) -> str | None:
+    """Map eCourts India status text to CaseOps Matter status (P2-001).
+
+    Returns ``"disposed"`` for disposed/decided/dismissed/closed cases,
+    ``"active"`` for pending/active/listed cases, or ``None`` when ambiguous.
+    """
+    combined = " ".join(
+        part.strip().lower()
+        for part in (current_status or "", current_stage or "")
+        if part and part.strip()
+    )
+    if not combined:
+        return None
+    if any(token in combined for token in _ECOURTS_DISPOSED_TOKENS):
+        return MatterStatus.DISPOSED.value
+    if any(token in combined for token in _ECOURTS_PENDING_TOKENS):
+        return MatterStatus.ACTIVE.value
+    return None
+
+
+def _normalized_cnr(value: str | None) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "", value or "").upper()
+
+
+def sync_matter_status_from_ecourts_snapshot(
+    session: Session,
+    *,
+    context: SessionContext,
+    tracked_case: TrackedCase,
+    snapshot: ProviderCaseSnapshot,
+    linked_matters: list[Matter] | None = None,
+) -> list[str]:
+    """Automatically synchronize CaseOps Matter status from an eCourts snapshot (P2-001).
+
+    Matches both bookmark-linked matters and same-tenant matters carrying the exact
+    normalized CNR. Uses canonical disposal neutralization to keep
+    ``ck_matters_status_active_consistent`` valid and emits an audit event and
+    deduplicated Active Alert on every status transition.
+    """
+    target_status = map_ecourts_status_to_matter_status(
+        snapshot.current_status,
+        snapshot.current_stage,
+    )
+    if target_status is None:
+        return []
+
+    candidate_by_id: dict[str, Matter] = {}
+    for matter in linked_matters or []:
+        if matter.company_id == context.company.id:
+            candidate_by_id[matter.id] = matter
+
+    norm_cnr = _normalized_cnr(snapshot.cnr_number or tracked_case.cnr_number)
+    if norm_cnr:
+        cnr_matches = list(
+            session.scalars(
+                select(Matter).where(
+                    Matter.company_id == context.company.id,
+                    Matter.cnr_number.is_not(None),
+                )
+            ).all()
+        )
+        for matter in cnr_matches:
+            if _normalized_cnr(matter.cnr_number) == norm_cnr:
+                candidate_by_id.setdefault(matter.id, matter)
+
+    if not candidate_by_id:
+        return []
+
+    from caseops_api.db.models import MatterActivity, WorkspaceAlertState
+    from caseops_api.services.matter_disposal_cleanup import (
+        _neutralize_disposed_matter_operations,
+    )
+
+    updated_matter_ids: list[str] = []
+    now = _now()
+    for matter in candidate_by_id.values():
+        prior_status = str(matter.status or "").strip().lower()
+        if target_status == MatterStatus.DISPOSED.value:
+            if prior_status in {MatterStatus.DISPOSED.value, "closed"}:
+                continue
+            matter.status = MatterStatus.DISPOSED.value
+            matter.is_active = False
+            matter.lifecycle_version = int(matter.lifecycle_version or 0) + 1
+            matter.updated_at = now
+            session.add(matter)
+            _neutralize_disposed_matter_operations(session, context=context, matter=matter)
+        elif target_status == MatterStatus.ACTIVE.value:
+            # Transition intake -> active cleanly; preserve manual on_hold and manual disposal.
+            if prior_status != MatterStatus.INTAKE.value:
+                continue
+            matter.status = MatterStatus.ACTIVE.value
+            matter.is_active = True
+            matter.lifecycle_version = int(matter.lifecycle_version or 0) + 1
+            matter.updated_at = now
+            session.add(matter)
+        else:
+            continue
+
+        updated_matter_ids.append(matter.id)
+        ecourts_label = snapshot.current_status or snapshot.current_stage or target_status
+        record_from_context(
+            session,
+            context,
+            action="matter.lifecycle.ecourts_status_synced",
+            target_type="matter",
+            target_id=matter.id,
+            matter_id=matter.id,
+            metadata={
+                "tracked_case_id": tracked_case.id,
+                "cnr_number": norm_cnr,
+                "prior_status": prior_status,
+                "new_status": target_status,
+                "ecourts_status": ecourts_label,
+                "provider": tracked_case.provider,
+            },
+        )
+        session.add(
+            MatterActivity(
+                matter_id=matter.id,
+                actor_membership_id=context.membership.id,
+                event_type="status_synced_ecourts",
+                title=f"Matter marked {target_status.capitalize()} via eCourts sync",
+                detail=(
+                    f"eCourts status '{ecourts_label}' automatically updated this matter "
+                    f"from {prior_status} to {target_status}."
+                ),
+            )
+        )
+        ref_id = norm_cnr or tracked_case.id
+        alert_key = f"status_changed:{matter.id}:{prior_status}:{target_status}:{ref_id}"[:240]
+        existing_alert = session.scalar(
+            select(WorkspaceAlertState).where(
+                WorkspaceAlertState.company_id == context.company.id,
+                WorkspaceAlertState.alert_key == alert_key,
+            )
+        )
+        if existing_alert is None:
+            ref_label = norm_cnr or tracked_case.case_number
+            session.add(
+                WorkspaceAlertState(
+                    company_id=context.company.id,
+                    alert_key=alert_key,
+                    event_type="status_changed",
+                    matter_id=matter.id,
+                    tracked_case_id=tracked_case.id,
+                    title=(
+                        f"Matter status changed to {target_status.capitalize()}: "
+                        f"{matter.matter_code}"
+                    ),
+                    summary=(
+                        f"eCourts India reported '{ecourts_label}'. CaseOps automatically "
+                        f"updated {matter.title} from {prior_status} to {target_status}."
+                    ),
+                    matched_party=matter.client_name or matter.opposing_party,
+                    match_confidence="confirmed",
+                    match_reason=f"Exact CNR / tracked-case match ({ref_label})",
+                    court_name=matter.court_name or tracked_case.court_name,
+                    case_number=matter.case_number or tracked_case.case_number,
+                    cnr_number=norm_cnr or matter.cnr_number,
+                    source_name="eCourts India",
+                    source_url=snapshot.source_url,
+                    event_date=now.date(),
+                    last_checked_at=now,
+                )
+            )
+    return updated_matter_ids
 
 
 def refresh_bookmark(
@@ -6577,10 +6770,7 @@ def poll_tracked_cases(
                         }
                     )
             for attempt in attempts:
-                if (
-                    attempt.operation_id in failures
-                    or attempt.operation_id in cached_results_by_op
-                ):
+                if attempt.operation_id in failures or attempt.operation_id in cached_results_by_op:
                     continue
                 try:
                     if window_closed or (
@@ -7034,7 +7224,7 @@ def lookup_matter_details_from_ecourts(
     if allow_live_provider and active_provider is None:
         try:
             status_resp = provider_status_response(session, context=context)
-            if status_resp.available:
+            if status_resp.enabled and status_resp.configured:
                 active_provider = get_case_tracking_provider()
             else:
                 provider_status_reason = status_resp.reason or "provider_unavailable"
@@ -7057,11 +7247,12 @@ def lookup_matter_details_from_ecourts(
             )
             if search_resp.results:
                 hit = search_resp.results[0]
-                meta = hit.metadata if isinstance(hit.metadata, dict) else {}
+                raw_meta = getattr(hit, "metadata", None)
+                meta = raw_meta if isinstance(raw_meta, dict) else {}
                 client_name, opposing_party = _split_parties(hit.party_names, hit.case_title)
-                hit_judge = str(
-                    meta.get("judge_name") or meta.get("bench_name") or ""
-                ).strip()[:255]
+                hit_judge = str(meta.get("judge_name") or meta.get("bench_name") or "").strip()[
+                    :255
+                ]
                 hit_court_num = str(
                     meta.get("court_number") or meta.get("court_forum_number") or ""
                 ).strip()[:120]
@@ -7103,9 +7294,7 @@ def lookup_matter_details_from_ecourts(
             parties_list = [str(item) for item in auth_doc.parties_json if item]
         client_name, opposing_party = _split_parties(parties_list, auth_doc.title)
         matched_case_num = auth_doc.case_number or auth_doc.case_reference
-        inferred_area = _infer_practice_area_from_case_number(
-            matched_case_num, auth_doc.title
-        )
+        inferred_area = _infer_practice_area_from_case_number(matched_case_num, auth_doc.title)
         return MatterEcourtsLookupResponse(
             found=True,
             source="authority_catalog",
@@ -7142,4 +7331,3 @@ def lookup_matter_details_from_ecourts(
         case_number=raw_case,
         court_name=court_name,
     )
-

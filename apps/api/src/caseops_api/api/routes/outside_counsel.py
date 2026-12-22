@@ -12,11 +12,14 @@ from caseops_api.api.dependencies import (
     require_capability,
 )
 from caseops_api.schemas.outside_counsel import (
+    ExternalCounselImportRequest,
+    ExternalCounselImportResponse,
     MatterCounselContextResponse,
     OutsideCounselAssignmentCreateRequest,
     OutsideCounselAssignmentRecord,
     OutsideCounselCreateRequest,
     OutsideCounselDetailResponse,
+    OutsideCounselDirectorySearchResponse,
     OutsideCounselOverdueCheckResponse,
     OutsideCounselRecommendationRequest,
     OutsideCounselRecommendationResponse,
@@ -45,6 +48,10 @@ from caseops_api.services.outside_counsel import (
     update_outside_counsel_profile,
     update_outside_counsel_spend_record,
 )
+from caseops_api.services.outside_counsel_directory import (
+    import_and_assign_external_counsel,
+    search_outside_counsel_directory,
+)
 from caseops_api.services.outside_counsel_tasks import (
     OC_FILE_RESPONSE_HEADERS,
     check_overdue_oc_tasks,
@@ -64,6 +71,65 @@ CounselManager = Annotated[SessionContext, Depends(require_capability("outside_c
 CounselRecommender = Annotated[
     SessionContext, Depends(require_capability("outside_counsel:recommend"))
 ]
+
+
+@router.get(
+    "/search",
+    response_model=OutsideCounselDirectorySearchResponse,
+    summary="Search workspace outside counsel and Indian external advocate directory (P2-002)",
+    tags=["outside_counsel"],
+)
+def get_outside_counsel_directory_search(
+    context: CurrentContext,
+    session: DbSession,
+    q: str | None = Query(default=None, max_length=200),
+    city: str | None = Query(default=None, max_length=120),
+    practice_area: str | None = Query(default=None, max_length=120),
+    court: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=25, ge=1, le=50),
+) -> OutsideCounselDirectorySearchResponse:
+    return OutsideCounselDirectorySearchResponse.model_validate(
+        search_outside_counsel_directory(
+            session,
+            context=context,
+            q=q,
+            city=city,
+            practice_area=practice_area,
+            court=court,
+            limit=limit,
+        )
+    )
+
+
+@router.post(
+    "/import-and-assign",
+    response_model=ExternalCounselImportResponse,
+    summary="Import external counsel into workspace and optionally assign to Matter (P2-002)",
+    tags=["outside_counsel"],
+)
+def post_outside_counsel_import_and_assign(
+    payload: ExternalCounselImportRequest,
+    context: CounselManager,
+    session: DbSession,
+) -> ExternalCounselImportResponse:
+    return ExternalCounselImportResponse.model_validate(
+        import_and_assign_external_counsel(
+            session,
+            context=context,
+            name=payload.name,
+            firm_name=payload.firm_name,
+            city=payload.city,
+            state=payload.state,
+            courts=payload.courts,
+            practice_areas=payload.practice_areas,
+            email=payload.email,
+            phone=payload.phone,
+            source_name=payload.source_name,
+            source_url=payload.source_url,
+            matter_id=payload.matter_id,
+            role_summary=payload.role_summary,
+        )
+    )
 
 
 @router.get(
@@ -116,9 +182,7 @@ def get_current_company_outside_counsel_profile_detail(
     context: CurrentContext,
     session: DbSession,
 ) -> OutsideCounselDetailResponse:
-    return get_outside_counsel_profile_detail(
-        session, context=context, counsel_id=counsel_id
-    )
+    return get_outside_counsel_profile_detail(session, context=context, counsel_id=counsel_id)
 
 
 @router.post(
@@ -254,9 +318,7 @@ def post_firm_matter_oc_task(
     context: CounselManager,
     session: DbSession,
 ) -> OutsideCounselTaskRecord:
-    return create_firm_oc_task(
-        session, context=context, matter_id=matter_id, payload=payload
-    )
+    return create_firm_oc_task(session, context=context, matter_id=matter_id, payload=payload)
 
 
 @router.get(

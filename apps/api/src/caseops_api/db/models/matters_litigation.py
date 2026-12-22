@@ -6734,6 +6734,610 @@ class MatterCourtCard(Base):
     )
 
 
+class TrackedCaseBulkImportJob(Base):
+    """Server-side bulk import job pulling eCourts order/judgment files into a Matter."""
+
+    __tablename__ = "tracked_case_bulk_import_jobs"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_tc_bulk_import_jobs_id_company"),
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_tc_bulk_import_jobs_tracked_case_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_tc_bulk_import_jobs_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["initiated_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_tc_bulk_import_jobs_actor_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_tc_bulk_import_jobs_company_bookmark", "company_id", "bookmark_id", "created_at"),
+        Index("ix_tc_bulk_import_jobs_company_matter", "company_id", "matter_id", "created_at"),
+        Index("ix_tc_bulk_import_jobs_bookmark", "bookmark_id"),
+        Index("ix_fk_tc_bulk_import_jobs_tracked_case_company", "tracked_case_id", "company_id"),
+        Index("ix_fk_tc_bulk_import_jobs_matter_company", "matter_id", "company_id"),
+        Index(
+            "ix_fk_tc_bulk_import_jobs_actor_company",
+            "initiated_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    bookmark_id: Mapped[str | None] = mapped_column(
+        ForeignKey("tracked_case_bookmarks.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    tracked_case_id: Mapped[str] = mapped_column(
+        ForeignKey("tracked_cases.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    matter_id: Mapped[str] = mapped_column(
+        ForeignKey("matters.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    initiated_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="queued", server_default="queued"
+    )
+    total_files: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    processed_files: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    imported_files: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    duplicate_files: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    failed_files: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    review_required_files: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class TrackedCaseBulkImportItem(Base):
+    """Per-file outcome, deduplication key, and provenance for a bulk order import job."""
+
+    __tablename__ = "tracked_case_bulk_import_items"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_tc_bulk_import_items_id_company"),
+        ForeignKeyConstraint(
+            ["job_id", "company_id"],
+            ["tracked_case_bulk_import_jobs.id", "tracked_case_bulk_import_jobs.company_id"],
+            name="fk_tc_bulk_import_items_job_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_tc_bulk_import_items_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["linked_hearing_id", "company_id"],
+            ["matter_hearings.id", "matter_hearings.company_id"],
+            name="fk_tc_bulk_import_items_hearing_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_tc_bulk_import_items_job", "job_id", "created_at"),
+        Index("ix_tc_bulk_import_items_dedup", "company_id", "matter_id", "dedup_key"),
+        Index("ix_tc_bulk_import_items_sha256", "company_id", "matter_id", "file_sha256"),
+        Index("ix_tc_bulk_import_items_update", "tracked_case_update_id"),
+        Index("ix_tc_bulk_import_items_attachment", "attachment_id"),
+        Index("ix_tc_bulk_import_items_court_order", "linked_court_order_id"),
+        Index("ix_fk_tc_bulk_import_items_job_company", "job_id", "company_id"),
+        Index("ix_fk_tc_bulk_import_items_matter_company", "matter_id", "company_id"),
+        Index("ix_fk_tc_bulk_import_items_hearing_company", "linked_hearing_id", "company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    job_id: Mapped[str] = mapped_column(
+        ForeignKey("tracked_case_bulk_import_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    matter_id: Mapped[str] = mapped_column(
+        ForeignKey("matters.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    tracked_case_update_id: Mapped[str | None] = mapped_column(
+        ForeignKey("tracked_case_updates.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    source_record_key: Mapped[str] = mapped_column(String(240), nullable=False)
+    dedup_key: Mapped[str] = mapped_column(String(320), nullable=False)
+    provider_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    source_order_id: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    source_title: Mapped[str] = mapped_column(String(300), nullable=False)
+    source_order_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    date_review_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="pending", server_default="pending"
+    )
+    attachment_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matter_attachments.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    linked_court_order_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matter_court_orders.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    linked_hearing_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matter_hearings.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    sequence_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provider_status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class WorkspaceAlertState(Base):
+    """Persisted read/acknowledge/dismiss state and deduplicated metadata for Active Alerts."""
+
+    __tablename__ = "workspace_alert_states"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_workspace_alert_states_id_company"),
+        UniqueConstraint("company_id", "alert_key", name="uq_workspace_alert_states_company_key"),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_workspace_alert_states_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["tracked_case_id", "company_id"],
+            ["tracked_cases.id", "tracked_cases.company_id"],
+            name="fk_workspace_alert_states_tracked_case_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["acknowledged_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_workspace_alert_states_ack_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["dismissed_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_workspace_alert_states_dismiss_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_workspace_alert_states_company_updated", "company_id", "updated_at"),
+        Index("ix_fk_workspace_alert_states_matter_company", "matter_id", "company_id"),
+        Index("ix_fk_workspace_alert_states_tracked_case_company", "tracked_case_id", "company_id"),
+        Index(
+            "ix_fk_workspace_alert_states_ack_company",
+            "acknowledged_by_membership_id",
+            "company_id",
+        ),
+        Index(
+            "ix_fk_workspace_alert_states_dismiss_company",
+            "dismissed_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    alert_key: Mapped[str] = mapped_column(String(240), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(60), nullable=False)
+    matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    tracked_case_id: Mapped[str | None] = mapped_column(
+        ForeignKey("tracked_cases.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    matched_party: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    match_confidence: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="confirmed", server_default="confirmed"
+    )
+    match_reason: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    court_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    forum_state: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    case_number: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    cnr_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    order_pdf_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    event_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dismissed_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class WorkspaceAlertPartyAlias(Base):
+    """Verified party aliases and muted party/case rules for Active Alerts matching."""
+
+    __tablename__ = "workspace_alert_party_aliases"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_workspace_alert_party_aliases_id_company"),
+        UniqueConstraint(
+            "company_id",
+            "normalized_alias",
+            "rule_kind",
+            name="uq_workspace_alert_party_aliases_company_norm_kind",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_workspace_alert_party_aliases_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_workspace_alert_party_aliases_actor_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_workspace_alert_party_aliases_company_kind", "company_id", "rule_kind"),
+        Index("ix_fk_workspace_alert_party_aliases_matter_company", "matter_id", "company_id"),
+        Index(
+            "ix_fk_workspace_alert_party_aliases_actor_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    rule_kind: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="alias", server_default="alias"
+    )
+    canonical_party: Mapped[str] = mapped_column(String(255), nullable=False)
+    alias_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    normalized_alias: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class CourtVcEndpoint(Base):
+    """Court, bench, and courtroom virtual-hearing link registry with version history."""
+
+    __tablename__ = "court_vc_endpoints"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["created_by_membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_court_vc_endpoints_actor_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_court_vc_endpoints_lookup",
+            "normalized_court_name",
+            "bench_name",
+            "courtroom_number",
+            "is_active",
+        ),
+        Index("ix_court_vc_endpoints_company_active", "company_id", "is_active"),
+        Index("ix_court_vc_endpoints_forum_catalog", "forum_catalog_entry_id"),
+        Index("ix_court_vc_endpoints_superseded_by", "superseded_by_id"),
+        Index(
+            "ix_fk_court_vc_endpoints_actor_company",
+            "created_by_membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str | None] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    forum_catalog_entry_id: Mapped[str | None] = mapped_column(
+        ForeignKey("forum_catalog_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    court_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    normalized_court_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    bench_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    courtroom_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    platform_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    meeting_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    meeting_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    access_instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_portal_only: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    source_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    source_published_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    verification_status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="manual_unverified", server_default="manual_unverified"
+    )
+    effective_from: Mapped[date | None] = mapped_column(Date, nullable=True)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    superseded_by_id: Mapped[str | None] = mapped_column(
+        ForeignKey("court_vc_endpoints.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by_membership_id: Mapped[str | None] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class OfficialCauseListSnapshot(Base):
+    """Versioned official court cause-list fetch/ingest record per court and listing date."""
+
+    __tablename__ = "official_cause_list_snapshots"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_official_cl_snapshots_id_company"),
+        Index(
+            "ix_official_cl_snapshots_lookup",
+            "company_id",
+            "normalized_court_name",
+            "listing_date",
+            "is_latest",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    court_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    normalized_court_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    bench_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    listing_date: Mapped[date] = mapped_column(Date, nullable=False)
+    list_type: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="daily", server_default="daily"
+    )
+    version_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    is_latest: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    source_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    source_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retrieved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    connector_status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="matched", server_default="matched"
+    )
+    status_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class OfficialCauseListEntry(Base):
+    """Parsed official cause-list item matched (or flagged for review) against CaseOps matters."""
+
+    __tablename__ = "official_cause_list_entries"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_official_cl_entries_id_company"),
+        ForeignKeyConstraint(
+            ["snapshot_id", "company_id"],
+            ["official_cause_list_snapshots.id", "official_cause_list_snapshots.company_id"],
+            name="fk_official_cl_entries_snapshot_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["matter_id", "company_id"],
+            ["matters.id", "matters.company_id"],
+            name="fk_official_cl_entries_matter_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["hearing_id", "company_id"],
+            ["matter_hearings.id", "matter_hearings.company_id"],
+            name="fk_official_cl_entries_hearing_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index("ix_official_cl_entries_company_matter", "company_id", "matter_id", "listing_date"),
+        Index("ix_fk_official_cl_entries_snapshot_company", "snapshot_id", "company_id"),
+        Index("ix_fk_official_cl_entries_matter_company", "matter_id", "company_id"),
+        Index("ix_fk_official_cl_entries_hearing_company", "hearing_id", "company_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    snapshot_id: Mapped[str] = mapped_column(
+        ForeignKey("official_cause_list_snapshots.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    matter_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    hearing_id: Mapped[str | None] = mapped_column(
+        ForeignKey("matter_hearings.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    listing_date: Mapped[date] = mapped_column(Date, nullable=False)
+    cnr_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    case_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    case_number: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    case_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    case_title: Mapped[str | None] = mapped_column(String(360), nullable=True)
+    item_number: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    court_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    judge_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    match_status: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="no_match", server_default="no_match"
+    )
+    match_reason: Mapped[str | None] = mapped_column(String(400), nullable=True)
+    manual_override_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class MatterPortfolioReportPreference(Base):
+    """Per-user persisted ON/OFF column selection for the Matter Portfolio report."""
+
+    __tablename__ = "matter_portfolio_report_preferences"
+    __table_args__ = (
+        UniqueConstraint("id", "company_id", name="uq_matter_portfolio_report_prefs_id_company"),
+        UniqueConstraint(
+            "company_id",
+            "membership_id",
+            name="uq_matter_portfolio_report_prefs_company_member",
+        ),
+        ForeignKeyConstraint(
+            ["membership_id", "company_id"],
+            ["company_memberships.id", "company_memberships.company_id"],
+            name="fk_matter_portfolio_report_prefs_member_company",
+            match="SIMPLE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        Index(
+            "ix_fk_matter_portfolio_report_prefs_member_company",
+            "membership_id",
+            "company_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    company_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    membership_id: Mapped[str] = mapped_column(
+        ForeignKey("company_memberships.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    selected_columns_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
 __all__ = [
     "AffidavitIntelligenceRun",
     "AffidavitQuestion",
@@ -6743,6 +7347,7 @@ __all__ = [
     "CaseTrackingSupportMatrix",
     "CauseListExport",
     "Court",
+    "CourtVcEndpoint",
     "DocumentProcessingJob",
     "EthicalWall",
     "EthicalWallCustodianPolicy",
@@ -6792,6 +7397,7 @@ __all__ = [
     "MatterNote",
     "MatterOutsideCounselAssignment",
     "MatterPortalGrant",
+    "MatterPortfolioReportPreference",
     "MatterProceedingSignal",
     "MatterStatuteReference",
     "MatterStrategyEntry",
@@ -6802,6 +7408,8 @@ __all__ = [
     "MockHearingQuestion",
     "MockHearingResponse",
     "MockHearingSession",
+    "OfficialCauseListEntry",
+    "OfficialCauseListSnapshot",
     "OutsideCounsel",
     "OutsideCounselSpendRecord",
     "PortalMagicLink",
@@ -6812,9 +7420,13 @@ __all__ = [
     "TrackedCase",
     "TrackedCaseBackfillCursor",
     "TrackedCaseBookmark",
+    "TrackedCaseBulkImportItem",
+    "TrackedCaseBulkImportJob",
     "TrackedCasePollRun",
     "TrackedCaseProviderOperation",
     "TrackedCaseProviderSnapshot",
     "TrackedCaseUpdate",
     "UserMatterRecentView",
+    "WorkspaceAlertPartyAlias",
+    "WorkspaceAlertState",
 ]

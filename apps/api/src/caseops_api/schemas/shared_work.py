@@ -115,9 +115,7 @@ class IpHearingReminderPolicyRequest(BaseModel):
             raise ValueError("reminder offsets must be unique")
         if len(set(self.channels)) != len(self.channels):
             raise ValueError("reminder channels must be unique")
-        if len(set(self.recipient_membership_ids)) != len(
-            self.recipient_membership_ids
-        ):
+        if len(set(self.recipient_membership_ids)) != len(self.recipient_membership_ids):
             raise ValueError("reminder recipients must be unique")
         return self
 
@@ -136,7 +134,7 @@ class IpSharedHearingCreateRequest(BaseModel):
     timezone: str = Field(default="Asia/Kolkata", min_length=3, max_length=64)
     hearing_mode: Literal["physical", "virtual", "hybrid", "unknown"] = "unknown"
     location_text: str | None = Field(default=None, max_length=500)
-    meeting_url: str | None = Field(default=None, max_length=2048, pattern=r"^https?://")
+    meeting_url: str | None = Field(default=None, max_length=2048)
     attendee_membership_ids: list[str] = Field(default_factory=list, max_length=50)
     source: str = Field(default="manual", min_length=2, max_length=40)
     source_ref_type: str | None = Field(default=None, max_length=40)
@@ -147,9 +145,12 @@ class IpSharedHearingCreateRequest(BaseModel):
     @field_validator("meeting_url", mode="before")
     @classmethod
     def normalize_meeting_url(cls, value: object) -> object:
+        if value is None:
+            return None
         if isinstance(value, str):
-            stripped = value.strip()
-            return stripped or None
+            from caseops_api.services.court_vc_links import validate_vc_meeting_url
+
+            return validate_vc_meeting_url(value)
         return value
 
     @model_validator(mode="after")
@@ -181,7 +182,7 @@ class IpSharedHearingUpdateRequest(BaseModel):
     purpose: str | None = Field(default=None, min_length=2, max_length=255)
     hearing_mode: Literal["physical", "virtual", "hybrid", "unknown"] | None = None
     location_text: str | None = Field(default=None, max_length=500)
-    meeting_url: str | None = Field(default=None, max_length=2048, pattern=r"^https?://")
+    meeting_url: str | None = Field(default=None, max_length=2048)
     attendee_membership_ids: list[str] | None = Field(default=None, max_length=50)
     status: Literal["scheduled", "completed", "adjourned", "cancelled"] | None = None
     outcome_note: str | None = Field(default=None, max_length=4000)
@@ -191,9 +192,12 @@ class IpSharedHearingUpdateRequest(BaseModel):
     @field_validator("meeting_url", mode="before")
     @classmethod
     def normalize_meeting_url(cls, value: object) -> object:
+        if value is None:
+            return None
         if isinstance(value, str):
-            stripped = value.strip()
-            return stripped or None
+            from caseops_api.services.court_vc_links import validate_vc_meeting_url
+
+            return validate_vc_meeting_url(value)
         return value
 
     @model_validator(mode="after")

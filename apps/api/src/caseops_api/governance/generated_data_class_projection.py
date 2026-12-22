@@ -24,16 +24,16 @@ from caseops_api.governance.types import ReviewedDataClass
 PROJECTION_SCHEMA_VERSION = 1
 
 # Fingerprints of the exact artifacts this projection was rendered from.
-MAP_DOCUMENT_FINGERPRINT = "86c59a1fa6ee28cdaf38388369f2f0fe4dd22c1d84ba07c33dc1485fd7d2d657"
-MAP_SCHEMA_FINGERPRINT = "304c4b580db2234f4191c31d32fe4d7f6f97ad86a71ab226e85bc7f91920debb"
+MAP_DOCUMENT_FINGERPRINT = "91d948bc465231700eff988c49d0d687228aa09d0740e0a59e6dd68918654925"
+MAP_SCHEMA_FINGERPRINT = "4000bf3ed9568d45c2fb36c0147ed8353f5914364d740091eceb0e9792744723"
 REGISTRY_028A_FINGERPRINT = "dd3c30cf69a9b498cea3820acb485a0368a72bf6d9348c2f0d430b5efa99802d"
 REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646ef907f40e1ad96"
 # The ORM schema at render time. Compared against the live models at runtime, so
 # an image whose models moved after this file was rendered reports stale rather
 # than answering from a projection that no longer describes it.
-ORM_SCHEMA_FINGERPRINT = "09ef38eeedfc9a0132bbec4035601e7b92254268aea6e08e73f2a10a9a16fde1"
+ORM_SCHEMA_FINGERPRINT = "b972ebc65560bab9898ffce64b22aa793720064dd892ee9e193f8408f32b4074"
 
-PROJECTION_ID = "b619f4f6903fcc182cd2233b7023df923c8ed3c8d81354eb6ff6f9a9b70790d2"
+PROJECTION_ID = "61996b5561ebf015497d26d0821820af63e58696f21677267730cb27f060b740"
 
 # Every SQL table the repository-wide map inventories. Membership here is what
 # separates "inventoried but never reviewed" from "no such data class", which
@@ -140,6 +140,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "contracts",
         "counsel_read_page_dirty",
         "counsel_read_pages",
+        "court_vc_endpoints",
         "courts",
         "custom_roles",
         "data_retention_policies",
@@ -327,6 +328,7 @@ INVENTORIED_SQL_TABLES = frozenset(
         "matter_outside_counsel_assignments",
         "matter_pack_item_read_pages",
         "matter_portal_grants",
+        "matter_portfolio_report_preferences",
         "matter_proceeding_signals",
         "matter_readthrough_dirty",
         "matter_recommendation_read_pages",
@@ -351,6 +353,8 @@ INVENTORIED_SQL_TABLES = frozenset(
         "notification_delivery_intents",
         "notification_phone_contacts",
         "notification_rules",
+        "official_cause_list_entries",
+        "official_cause_list_snapshots",
         "outside_counsel",
         "outside_counsel_spend_records",
         "outside_counsel_task_files",
@@ -417,6 +421,8 @@ INVENTORIED_SQL_TABLES = frozenset(
         "tenant_security_policies",
         "tracked_case_backfill_cursors",
         "tracked_case_bookmarks",
+        "tracked_case_bulk_import_items",
+        "tracked_case_bulk_import_jobs",
         "tracked_case_poll_runs",
         "tracked_case_provider_operations",
         "tracked_case_provider_snapshots",
@@ -440,6 +446,8 @@ INVENTORIED_SQL_TABLES = frozenset(
         "vault_review_tables",
         "vaults",
         "voyage_usage",
+        "workspace_alert_party_aliases",
+        "workspace_alert_states",
         "workspace_conduct_acceptances",
         "workspace_conduct_reports",
         "workspace_registration_otps",

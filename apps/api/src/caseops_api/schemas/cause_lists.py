@@ -138,6 +138,18 @@ class CauseListRow(BaseModel):
     matter_id: str | None = None
     hearing_notes: str | None = None
     meeting_url: str | None = None
+    # Official cause-list sync metadata (ENH-004).
+    official_entry_id: str | None = None
+    official_match_status: str | None = None
+    official_match_reason: str | None = None
+    official_list_type: str | None = None
+    official_version: int | None = None
+    official_source_name: str | None = None
+    official_source_url: str | None = None
+    official_published_at: datetime | None = None
+    official_retrieved_at: datetime | None = None
+    official_manual_override_fields: list[str] = Field(default_factory=list)
+    official_original_values: dict[str, str | None] = Field(default_factory=dict)
     # Fields the user edited for this list only (never written to the Matter).
     overridden_fields: list[str] = Field(default_factory=list)
     missing_field_warnings: list[str] = Field(default_factory=list)
@@ -153,3 +165,97 @@ class CauseListDownloadResponse(BaseModel):
     file_name: str
     checksum: str
     row_count: int
+
+
+OfficialCauseListTypeLiteral = Literal[
+    "daily",
+    "supplementary",
+    "advance",
+    "urgent",
+    "revised",
+    "civil",
+    "criminal",
+]
+
+
+class OfficialCauseListSyncRequest(BaseModel):
+    court_name: str = Field(..., min_length=2, max_length=255)
+    bench_name: str | None = Field(default=None, max_length=255)
+    listing_date: date_type
+    list_type: OfficialCauseListTypeLiteral = "daily"
+
+
+class OfficialCauseListIngestEntryInput(BaseModel):
+    cnr_number: str | None = Field(default=None, max_length=64)
+    case_type: str | None = Field(default=None, max_length=80)
+    case_number: str | None = Field(default=None, max_length=160)
+    case_year: int | None = Field(default=None, ge=1900, le=2100)
+    case_title: str | None = Field(default=None, max_length=360)
+    item_number: str | None = Field(default=None, max_length=80)
+    court_number: str | None = Field(default=None, max_length=120)
+    judge_name: str | None = Field(default=None, max_length=255)
+
+
+class OfficialCauseListIngestRequest(BaseModel):
+    court_name: str = Field(..., min_length=2, max_length=255)
+    bench_name: str | None = Field(default=None, max_length=255)
+    listing_date: date_type
+    list_type: OfficialCauseListTypeLiteral = "daily"
+    source_name: str = Field(default="Official Court Cause List", min_length=2, max_length=160)
+    source_url: str | None = Field(default=None, max_length=2048)
+    source_title: str | None = Field(default=None, max_length=300)
+    published_at: datetime | None = None
+    entries: list[OfficialCauseListIngestEntryInput] = Field(default_factory=list, max_length=1000)
+
+
+class OfficialCauseListEntryOverrideRequest(BaseModel):
+    item_number: str | None = Field(default=None, max_length=80)
+    court_number: str | None = Field(default=None, max_length=120)
+    judge_name: str | None = Field(default=None, max_length=255)
+    matter_id: str | None = Field(default=None, max_length=36)
+
+
+class OfficialCauseListEntryRecord(BaseModel):
+    id: str
+    snapshot_id: str
+    matter_id: str | None = None
+    hearing_id: str | None = None
+    listing_date: date_type
+    cnr_number: str | None = None
+    case_type: str | None = None
+    case_number: str | None = None
+    case_year: int | None = None
+    case_title: str | None = None
+    item_number: str | None = None
+    court_number: str | None = None
+    judge_name: str | None = None
+    match_status: str
+    match_reason: str | None = None
+    manual_override_fields: list[str] = Field(default_factory=list)
+    original_values: dict[str, str | None] = Field(default_factory=dict)
+    updated_at: datetime
+
+
+class OfficialCauseListSnapshotRecord(BaseModel):
+    id: str
+    court_name: str
+    bench_name: str | None = None
+    listing_date: date_type
+    list_type: str
+    version_number: int
+    is_latest: bool
+    source_name: str
+    source_url: str | None = None
+    source_title: str | None = None
+    published_at: datetime | None = None
+    retrieved_at: datetime
+    connector_status: str
+    status_detail: str | None = None
+    matched_count: int = 0
+    needs_review_count: int = 0
+    no_match_count: int = 0
+    entries: list[OfficialCauseListEntryRecord] = Field(default_factory=list)
+
+
+class OfficialCauseListSnapshotListResponse(BaseModel):
+    snapshots: list[OfficialCauseListSnapshotRecord]

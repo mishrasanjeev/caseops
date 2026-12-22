@@ -21,6 +21,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { BulkOrderImportBar } from "@/components/case-tracking/BulkOrderImportBar";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -627,18 +628,23 @@ export default function CaseTrackingPage() {
               <p className="text-sm text-[var(--color-mute)]">
                 Select a bookmark to view updates.
               </p>
-            ) : updates.isLoading ? (
-              <Skeleton className="h-24 w-full" />
-            ) : updates.data?.updates.length ? (
-              <div className="divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)]">
-                {updates.data.updates.map((update) => (
-                  <UpdateRow key={update.id} update={update} />
-                ))}
-              </div>
             ) : (
-              <p className="text-sm text-[var(--color-mute)]">
-                No updates detected for this bookmark yet.
-              </p>
+              <>
+                <BulkOrderImportBar bookmarkId={selectedBookmarkId} />
+                {updates.isLoading ? (
+                  <Skeleton className="h-24 w-full" />
+                ) : updates.data?.updates.length ? (
+                  <div className="divide-y divide-[var(--color-line)] rounded-md border border-[var(--color-line)]">
+                    {updates.data.updates.map((update) => (
+                      <UpdateRow key={update.id} update={update} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-[var(--color-mute)]">
+                    No updates detected for this bookmark yet.
+                  </p>
+                )}
+              </>
             )}
           </CardContent>
         </Card>

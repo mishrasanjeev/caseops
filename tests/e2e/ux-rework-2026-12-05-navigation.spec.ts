@@ -118,8 +118,10 @@ test("[local-only] the sidebar shows the daily links and keeps every other page 
     .evaluate((node) => ({ scroll: node.scrollHeight, client: node.clientHeight }));
   expect(scroller.scroll, "The closed sidebar needs no scrolling at 1024 x 768").toBeLessThanOrEqual(scroller.client);
 
-  // A page under More is two steps away: open the group, open the page.
+  // A page under More is reachable via its compact sub-category accordion (BUG-03):
+  // open More, open Court & reference, open Hearings.
   await expect(await openSidebarGroup(sidebar, "more")).toHaveText("More");
+  await sidebar.getByTestId("sidebar-more-cluster-court-reference").click();
   await sidebar.getByRole("link", { name: "Hearings", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/hearings$/);
   await expect(sidebar.getByRole("link", { name: "Hearings", exact: true })).toHaveAttribute("aria-current", "page");
@@ -324,6 +326,7 @@ test("[mobile][local-only] the phone drawer shows the daily links, opens a group
   await expect(drawer.getByTestId("sidebar-primary").getByRole("link")).toHaveText(DAILY);
   await expect(drawer.getByTestId("sidebar-nav-scroller").getByRole("link")).toHaveCount(DAILY.length);
   await expect(await openSidebarGroup(drawer, "more")).toHaveText("More");
+  await drawer.getByTestId("sidebar-more-cluster-court-reference").click();
   await drawer.getByRole("link", { name: "Cause list", exact: true }).click();
   await expect(drawer).toBeHidden();
   await expect(page).toHaveURL(/\/app\/cause-list$/);

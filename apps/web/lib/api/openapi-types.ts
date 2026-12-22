@@ -3562,6 +3562,74 @@ export interface paths {
         patch: operations["patch_case_tracking_bookmark_api_case_tracking_bookmarks__bookmark_id__patch"];
         trace?: never;
     };
+    "/api/case-tracking/bookmarks/{bookmark_id}/bulk-order-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import all available order/judgment files into the linked Matter (IMP-001). */
+        post: operations["post_case_tracking_bulk_order_import_api_case_tracking_bookmarks__bookmark_id__bulk_order_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/case-tracking/bookmarks/{bookmark_id}/bulk-order-import/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect progress and per-file outcomes of a bulk order import job (IMP-001). */
+        get: operations["get_case_tracking_bulk_order_import_job_api_case_tracking_bookmarks__bookmark_id__bulk_order_import__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/case-tracking/bookmarks/{bookmark_id}/bulk-order-import/{job_id}/retry-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry only failed items on a bulk order import job (IMP-001). */
+        post: operations["post_case_tracking_bulk_order_import_retry_api_case_tracking_bookmarks__bookmark_id__bulk_order_import__job_id__retry_failed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/case-tracking/bookmarks/{bookmark_id}/bulk-order-import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview order/judgment files available for bulk server-side import (IMP-001). */
+        get: operations["get_case_tracking_bulk_order_import_preview_api_case_tracking_bookmarks__bookmark_id__bulk_order_import_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/case-tracking/bookmarks/{bookmark_id}/refresh": {
         parameters: {
             query?: never;
@@ -3743,6 +3811,74 @@ export interface paths {
         put?: never;
         /** Download a date-wise cause list PDF */
         post: operations["post_cause_list_download_api_cause_lists_download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cause-lists/official": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List versioned official cause-list snapshots and matched entries (ENH-004) */
+        get: operations["get_official_cause_lists_api_cause_lists_official_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cause-lists/official/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Override parsed official cause-list values while retaining originals (ENH-004) */
+        patch: operations["patch_official_cause_list_entry_api_cause_lists_official_entries__entry_id__patch"];
+        trace?: never;
+    };
+    "/api/cause-lists/official/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ingest official cause-list entries with versioning and strict matching (ENH-004) */
+        post: operations["post_official_cause_list_ingest_api_cause_lists_official_ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cause-lists/official/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check official court cause-list connector status for a court and date (ENH-004) */
+        post: operations["post_official_cause_list_sync_api_cause_lists_official_sync_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13525,11 +13661,63 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List active court and related-matter alerts tied to visible workspace matters */
+        /** List active court and related-matter alerts for visible matters (ENH-002) */
         get: operations["current_company_workspace_active_alerts_api_matters_active_alerts_get"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/active-alerts/{alert_key}/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark read/unread, acknowledge, dismiss, restore, or mute an Active Alert (ENH-002) */
+        post: operations["post_current_company_alert_action_api_matters_active_alerts__alert_key__action_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/active-alerts/party-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List verified party aliases and muted party/case rules for Active Alerts (ENH-002) */
+        get: operations["current_company_alert_party_rules_api_matters_active_alerts_party_rules_get"];
+        put?: never;
+        /** Create a verified party alias or mute rule for Active Alerts (ENH-002) */
+        post: operations["post_current_company_alert_party_rule_api_matters_active_alerts_party_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/active-alerts/party-rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a party alias or mute rule for Active Alerts (ENH-002) */
+        delete: operations["delete_current_company_alert_party_rule_api_matters_active_alerts_party_rules__rule_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -13674,6 +13862,23 @@ export interface paths {
         head?: never;
         /** Update a custom court-wise monitoring card */
         patch: operations["update_current_company_court_card_api_matters_court_cards__card_id__patch"];
+        trace?: never;
+    };
+    "/api/matters/court-registry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List unified Indian court hierarchy, states, courts, benches, case types, and connector capabilities (ENH-001..004) */
+        get: operations["current_company_court_registry_api_matters_court_registry_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/matters/dashboard-summary": {
@@ -13923,6 +14128,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/matters/portfolio-report/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get available and enabled ON/OFF columns for Matter Portfolio report (P2-003) */
+        get: operations["current_company_portfolio_report_columns_api_matters_portfolio_report_columns_get"];
+        /** Persist user ON/OFF column preferences for the Matter Portfolio report (P2-003) */
+        put: operations["put_current_company_portfolio_report_columns_api_matters_portfolio_report_columns_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/portfolio-report/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Matter Portfolio report (PDF/XLSX/CSV) with selected columns (P2-003) */
+        post: operations["post_current_company_portfolio_report_export_api_matters_portfolio_report_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/portfolio-report/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Matter Portfolio report containing only selected columns (P2-003) */
+        post: operations["post_current_company_portfolio_report_preview_api_matters_portfolio_report_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/matters/related-search": {
         parameters: {
             query?: never;
@@ -13930,10 +14187,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search workspace matters, tracked eCourts cases, and Indian court records */
+        /** Search workspace matters, tracked eCourts cases, and Indian court records (ENH-001) */
         get: operations["current_company_related_matters_search_api_matters_related_search_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/related-search/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a reviewed Indian court record to the workspace with deduplication (ENH-001) */
+        post: operations["post_current_company_related_matter_import_api_matters_related_search_import_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13947,8 +14221,43 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Return curated Indian court video-conferencing links (including Cisco Webex) */
+        /** Return curated Indian court video-conferencing links (including Cisco Webex & NCLT) */
         get: operations["current_company_court_vc_directory_api_matters_vc_directory_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/vc-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List configured court/bench/courtroom VC endpoints and history (ENH-003) */
+        get: operations["current_company_list_vc_links_api_matters_vc_links_get"];
+        put?: never;
+        /** Save or supersede a courtroom VC link while retaining history (ENH-003) */
+        post: operations["post_current_company_vc_link_api_matters_vc_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/matters/vc-links/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve current VC link for a court, bench, courtroom, and date (ENH-003) */
+        get: operations["current_company_resolve_vc_link_api_matters_vc_links_resolve_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -14464,6 +14773,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/outside-counsel/import-and-assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import external counsel into workspace and optionally assign to Matter (P2-002) */
+        post: operations["post_outside_counsel_import_and_assign_api_outside_counsel_import_and_assign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/outside-counsel/matters/{matter_id}/context": {
         parameters: {
             query?: never;
@@ -14630,6 +14956,23 @@ export interface paths {
         put?: never;
         /** Rank outside counsel options for a matter */
         post: operations["post_current_company_outside_counsel_recommendations_api_outside_counsel_recommendations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/outside-counsel/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search workspace outside counsel and Indian external advocate directory (P2-002) */
+        get: operations["get_outside_counsel_directory_search_api_outside_counsel_search_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -18825,6 +19168,82 @@ export interface components {
              */
             time_zone: "Asia/Kolkata";
         };
+        /** AddExternalCaseToWorkspaceRequest */
+        AddExternalCaseToWorkspaceRequest: {
+            /** Bench Name */
+            bench_name?: string | null;
+            /** Case Number */
+            case_number?: string | null;
+            /** Case Type */
+            case_type?: string | null;
+            /** Case Year */
+            case_year?: number | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Courtroom */
+            courtroom?: string | null;
+            /** Filing Date */
+            filing_date?: string | null;
+            /** Filing Number */
+            filing_number?: string | null;
+            /** Forum Level */
+            forum_level?: string | null;
+            /** Judge Name */
+            judge_name?: string | null;
+            /** Next Hearing On */
+            next_hearing_on?: string | null;
+            /** Petitioner */
+            petitioner?: string | null;
+            /** Practice Area */
+            practice_area?: string | null;
+            /**
+             * Refresh Existing
+             * @default false
+             */
+            refresh_existing: boolean;
+            /** Respondent */
+            respondent?: string | null;
+            /**
+             * Source Name
+             * @default Indian Court Record
+             */
+            source_name: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Title */
+            title: string;
+        };
+        /** AddExternalCaseToWorkspaceResponse */
+        AddExternalCaseToWorkspaceResponse: {
+            /** Bookmark Id */
+            bookmark_id?: string | null;
+            /** Matter Code */
+            matter_code: string;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title: string;
+            /** Message */
+            message: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "imported" | "already_exists" | "refreshed";
+            /** Practice Area */
+            practice_area: string;
+            /**
+             * Practice Area Is Caseops Classification
+             * @default false
+             */
+            practice_area_is_caseops_classification: boolean;
+            /** Tracked Case Id */
+            tracked_case_id?: string | null;
+        };
         /** AddOnCheckoutRequest */
         AddOnCheckoutRequest: {
             /** Add On Code */
@@ -22994,6 +23413,180 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** BulkOrderImportItemRecord */
+        BulkOrderImportItemRecord: {
+            /** Attachment Id */
+            attachment_id?: string | null;
+            /**
+             * Date Review Required
+             * @default false
+             */
+            date_review_required: boolean;
+            /** Dedup Key */
+            dedup_key: string;
+            /** Error Message */
+            error_message?: string | null;
+            /** File Sha256 */
+            file_sha256?: string | null;
+            /** Id */
+            id: string;
+            /** Linked Court Order Id */
+            linked_court_order_id?: string | null;
+            /** Linked Hearing Id */
+            linked_hearing_id?: string | null;
+            /** Provider Name */
+            provider_name: string;
+            /** Provider Status Code */
+            provider_status_code?: number | null;
+            /** Retrieved At */
+            retrieved_at?: string | null;
+            /** Sequence Index */
+            sequence_index?: number | null;
+            /** Source Order Date */
+            source_order_date?: string | null;
+            /** Source Order Id */
+            source_order_id?: string | null;
+            /** Source Record Key */
+            source_record_key: string;
+            /** Source Title */
+            source_title: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Status */
+            status: string;
+            /** Tracked Case Update Id */
+            tracked_case_update_id?: string | null;
+        };
+        /** BulkOrderImportJobRecord */
+        BulkOrderImportJobRecord: {
+            /** Bookmark Id */
+            bookmark_id?: string | null;
+            /** Completed At */
+            completed_at?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Duplicate Files
+             * @default 0
+             */
+            duplicate_files: number;
+            /** Error Summary */
+            error_summary?: string | null;
+            /**
+             * Failed Files
+             * @default 0
+             */
+            failed_files: number;
+            /** Id */
+            id: string;
+            /**
+             * Imported Files
+             * @default 0
+             */
+            imported_files: number;
+            /** Items */
+            items?: components["schemas"]["BulkOrderImportItemRecord"][];
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id: string;
+            /** Matter Title */
+            matter_title?: string | null;
+            /**
+             * Processed Files
+             * @default 0
+             */
+            processed_files: number;
+            /**
+             * Review Required Files
+             * @default 0
+             */
+            review_required_files: number;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Total Files
+             * @default 0
+             */
+            total_files: number;
+            /** Tracked Case Id */
+            tracked_case_id: string;
+        };
+        /** BulkOrderImportPreviewItem */
+        BulkOrderImportPreviewItem: {
+            /**
+             * Already Imported
+             * @default false
+             */
+            already_imported: boolean;
+            /**
+             * Date Review Required
+             * @default false
+             */
+            date_review_required: boolean;
+            /** Existing Attachment Id */
+            existing_attachment_id?: string | null;
+            /** Linked Court Order Id */
+            linked_court_order_id?: string | null;
+            /** Linked Hearing Id */
+            linked_hearing_id?: string | null;
+            /** Sequence Index */
+            sequence_index?: number | null;
+            /** Source Order Date */
+            source_order_date?: string | null;
+            /** Source Record Key */
+            source_record_key: string;
+            /** Source Title */
+            source_title: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Update Id */
+            update_id: string;
+            /** Update Type */
+            update_type: string;
+        };
+        /** BulkOrderImportPreviewResponse */
+        BulkOrderImportPreviewResponse: {
+            /**
+             * Already Imported Count
+             * @default 0
+             */
+            already_imported_count: number;
+            /**
+             * Available Count
+             * @default 0
+             */
+            available_count: number;
+            /** Bookmark Id */
+            bookmark_id: string;
+            /**
+             * Can Upload Documents
+             * @default false
+             */
+            can_upload_documents: boolean;
+            /** Items */
+            items?: components["schemas"]["BulkOrderImportPreviewItem"][];
+            /** Matter Code */
+            matter_code?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Matter Title */
+            matter_title?: string | null;
+            /** Permission Reason */
+            permission_reason?: string | null;
+            /** Tracked Case Id */
+            tracked_case_id: string;
+        };
+        /** BulkOrderImportStartRequest */
+        BulkOrderImportStartRequest: {
+            /** Update Ids */
+            update_ids?: string[] | null;
+        };
         /** CalendarAssignableMember */
         CalendarAssignableMember: {
             /** Email */
@@ -24884,6 +25477,30 @@ export interface components {
             meeting_url?: string | null;
             /** Missing Field Warnings */
             missing_field_warnings?: string[];
+            /** Official Entry Id */
+            official_entry_id?: string | null;
+            /** Official List Type */
+            official_list_type?: string | null;
+            /** Official Manual Override Fields */
+            official_manual_override_fields?: string[];
+            /** Official Match Reason */
+            official_match_reason?: string | null;
+            /** Official Match Status */
+            official_match_status?: string | null;
+            /** Official Original Values */
+            official_original_values?: {
+                [key: string]: string | null;
+            };
+            /** Official Published At */
+            official_published_at?: string | null;
+            /** Official Retrieved At */
+            official_retrieved_at?: string | null;
+            /** Official Source Name */
+            official_source_name?: string | null;
+            /** Official Source Url */
+            official_source_url?: string | null;
+            /** Official Version */
+            official_version?: number | null;
             /** Overridden Fields */
             overridden_fields?: string[];
             /** Serial Number */
@@ -28143,6 +28760,65 @@ export interface components {
             /** Short Name */
             short_name: string;
         };
+        /** CourtRegistryEntryRecord */
+        CourtRegistryEntryRecord: {
+            /** Automation Mode */
+            automation_mode: string;
+            /** Benches */
+            benches: string[];
+            /** Capabilities */
+            capabilities: {
+                [key: string]: boolean;
+            };
+            /** Case Types */
+            case_types: string[];
+            /** Cause List Portal Url */
+            cause_list_portal_url?: string | null;
+            /** Connector Name */
+            connector_name: string;
+            /** Court Id */
+            court_id: string;
+            /** Court Name */
+            court_name: string;
+            /** Forum Hierarchy */
+            forum_hierarchy: string;
+            /** Official Portal Url */
+            official_portal_url: string;
+            /** Requires Captcha */
+            requires_captcha: boolean;
+            /** State */
+            state: string;
+            /** Vc Portal Url */
+            vc_portal_url?: string | null;
+        };
+        /** CourtRegistryHierarchyOption */
+        CourtRegistryHierarchyOption: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
+        /** CourtRegistryResponse */
+        CourtRegistryResponse: {
+            /** Checked At */
+            checked_at: string;
+            /** Courts */
+            courts: components["schemas"]["CourtRegistryEntryRecord"][];
+            /** Hierarchies */
+            hierarchies: components["schemas"]["CourtRegistryHierarchyOption"][];
+            /**
+             * Partner Api Configured
+             * @default false
+             */
+            partner_api_configured: boolean;
+            /**
+             * Refresh Cycle Minutes
+             * @default 30
+             */
+            refresh_cycle_minutes: number;
+            /** States */
+            states: string[];
+        };
         /** CourtRequiredFieldRuleResponse */
         CourtRequiredFieldRuleResponse: {
             /** Aliases */
@@ -28167,12 +28843,26 @@ export interface components {
             court_name: string;
             /** Id */
             id: string;
+            /**
+             * Is Portal Only
+             * @default true
+             */
+            is_portal_only: boolean;
             /** Notes */
             notes: string;
             /** Platform */
             platform: string;
+            /** Source Name */
+            source_name?: string | null;
+            /** Source Url */
+            source_url?: string | null;
             /** Url */
             url: string;
+            /**
+             * Verification Status
+             * @default verified
+             */
+            verification_status: string;
         };
         /** CourtVcDirectoryResponse */
         CourtVcDirectoryResponse: {
@@ -28180,6 +28870,108 @@ export interface components {
             entries: components["schemas"]["CourtVcDirectoryItem"][];
             /** Suggested Url */
             suggested_url?: string | null;
+        };
+        /** CourtVcEndpointCreateRequest */
+        CourtVcEndpointCreateRequest: {
+            /** Access Instructions */
+            access_instructions?: string | null;
+            /** Bench Name */
+            bench_name?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Courtroom Number */
+            courtroom_number?: string | null;
+            /** Effective From */
+            effective_from?: string | null;
+            /** Effective To */
+            effective_to?: string | null;
+            /**
+             * Is Portal Only
+             * @default false
+             */
+            is_portal_only: boolean;
+            /** Meeting Id */
+            meeting_id?: string | null;
+            /** Meeting Url */
+            meeting_url: string;
+            /**
+             * Source Name
+             * @default Admin-entered VC link
+             */
+            source_name: string;
+            /** Source Published On */
+            source_published_on?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+            /**
+             * Verified
+             * @default false
+             */
+            verified: boolean;
+        };
+        /** CourtVcEndpointListResponse */
+        CourtVcEndpointListResponse: {
+            /** Endpoints */
+            endpoints: components["schemas"]["CourtVcEndpointRecord"][];
+        };
+        /** CourtVcEndpointRecord */
+        CourtVcEndpointRecord: {
+            /** Access Instructions */
+            access_instructions?: string | null;
+            /**
+             * Action Label
+             * @default Join virtual hearing
+             */
+            action_label: string;
+            /** Bench Name */
+            bench_name?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Courtroom Number */
+            courtroom_number?: string | null;
+            /** Effective From */
+            effective_from?: string | null;
+            /** Effective To */
+            effective_to?: string | null;
+            /** Id */
+            id?: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Is Portal Only
+             * @default false
+             */
+            is_portal_only: boolean;
+            /** Last Verified At */
+            last_verified_at?: string | null;
+            /** Meeting Id */
+            meeting_id?: string | null;
+            /** Meeting Url */
+            meeting_url?: string | null;
+            /**
+             * Needs Verification Warning
+             * @default false
+             */
+            needs_verification_warning: boolean;
+            /** Platform Name */
+            platform_name: string;
+            /** Resolution Source */
+            resolution_source?: string | null;
+            /** Source Name */
+            source_name: string;
+            /** Source Published On */
+            source_published_on?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+            /** Superseded By Id */
+            superseded_by_id?: string | null;
+            /** Verification Status */
+            verification_status: string;
+            /** Warning Message */
+            warning_message?: string | null;
         };
         /** CourtWithoutBenchesRecord */
         CourtWithoutBenchesRecord: {
@@ -30760,6 +31552,93 @@ export interface components {
             matter_id: string;
             /** Reason */
             reason: string | null;
+        };
+        /** ExternalCounselImportRequest */
+        ExternalCounselImportRequest: {
+            /** City */
+            city?: string | null;
+            /** Courts */
+            courts?: string[];
+            /** Email */
+            email?: string | null;
+            /** Firm Name */
+            firm_name?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Name */
+            name: string;
+            /** Phone */
+            phone?: string | null;
+            /** Practice Areas */
+            practice_areas?: string[];
+            /**
+             * Role Summary
+             * @default Outside Counsel
+             */
+            role_summary: string;
+            /** Source Name */
+            source_name?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+            /** State */
+            state?: string | null;
+        };
+        /** ExternalCounselImportResponse */
+        ExternalCounselImportResponse: {
+            /**
+             * Assigned To Matter
+             * @default false
+             */
+            assigned_to_matter: boolean;
+            /** Assignment Id */
+            assignment_id?: string | null;
+            /** Counsel Id */
+            counsel_id: string;
+            /**
+             * Created New
+             * @default false
+             */
+            created_new: boolean;
+            /** Firm Name */
+            firm_name?: string | null;
+            /** Name */
+            name: string;
+        };
+        /** ExternalCounselSuggestionRecord */
+        ExternalCounselSuggestionRecord: {
+            /**
+             * Already In Workspace
+             * @default false
+             */
+            already_in_workspace: boolean;
+            /** City */
+            city: string;
+            /** Contact Email */
+            contact_email?: string | null;
+            /** Contact Phone */
+            contact_phone?: string | null;
+            /** Courts */
+            courts?: string[];
+            /** Directory Id */
+            directory_id: string;
+            /** Existing Counsel Id */
+            existing_counsel_id?: string | null;
+            /** Experience Summary */
+            experience_summary: string;
+            /** Firm Name */
+            firm_name: string;
+            /** Name */
+            name: string;
+            /** Practice Areas */
+            practice_areas?: string[];
+            /** Source Name */
+            source_name: string;
+            /** Source Url */
+            source_url: string;
+            /** State */
+            state: string;
+            /** Website Url */
+            website_url: string;
         };
         /** FieldSuggestionsResponse */
         FieldSuggestionsResponse: {
@@ -52340,6 +53219,191 @@ export interface components {
             /** Year Start */
             year_start?: number | null;
         };
+        /** OfficialCauseListEntryOverrideRequest */
+        OfficialCauseListEntryOverrideRequest: {
+            /** Court Number */
+            court_number?: string | null;
+            /** Item Number */
+            item_number?: string | null;
+            /** Judge Name */
+            judge_name?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+        };
+        /** OfficialCauseListEntryRecord */
+        OfficialCauseListEntryRecord: {
+            /** Case Number */
+            case_number?: string | null;
+            /** Case Title */
+            case_title?: string | null;
+            /** Case Type */
+            case_type?: string | null;
+            /** Case Year */
+            case_year?: number | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Number */
+            court_number?: string | null;
+            /** Hearing Id */
+            hearing_id?: string | null;
+            /** Id */
+            id: string;
+            /** Item Number */
+            item_number?: string | null;
+            /** Judge Name */
+            judge_name?: string | null;
+            /**
+             * Listing Date
+             * Format: date
+             */
+            listing_date: string;
+            /** Manual Override Fields */
+            manual_override_fields?: string[];
+            /** Match Reason */
+            match_reason?: string | null;
+            /** Match Status */
+            match_status: string;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Original Values */
+            original_values?: {
+                [key: string]: string | null;
+            };
+            /** Snapshot Id */
+            snapshot_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** OfficialCauseListIngestEntryInput */
+        OfficialCauseListIngestEntryInput: {
+            /** Case Number */
+            case_number?: string | null;
+            /** Case Title */
+            case_title?: string | null;
+            /** Case Type */
+            case_type?: string | null;
+            /** Case Year */
+            case_year?: number | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Number */
+            court_number?: string | null;
+            /** Item Number */
+            item_number?: string | null;
+            /** Judge Name */
+            judge_name?: string | null;
+        };
+        /** OfficialCauseListIngestRequest */
+        OfficialCauseListIngestRequest: {
+            /** Bench Name */
+            bench_name?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Entries */
+            entries?: components["schemas"]["OfficialCauseListIngestEntryInput"][];
+            /**
+             * List Type
+             * @default daily
+             * @enum {string}
+             */
+            list_type: "daily" | "supplementary" | "advance" | "urgent" | "revised" | "civil" | "criminal";
+            /**
+             * Listing Date
+             * Format: date
+             */
+            listing_date: string;
+            /** Published At */
+            published_at?: string | null;
+            /**
+             * Source Name
+             * @default Official Court Cause List
+             */
+            source_name: string;
+            /** Source Title */
+            source_title?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+        };
+        /** OfficialCauseListSnapshotListResponse */
+        OfficialCauseListSnapshotListResponse: {
+            /** Snapshots */
+            snapshots: components["schemas"]["OfficialCauseListSnapshotRecord"][];
+        };
+        /** OfficialCauseListSnapshotRecord */
+        OfficialCauseListSnapshotRecord: {
+            /** Bench Name */
+            bench_name?: string | null;
+            /** Connector Status */
+            connector_status: string;
+            /** Court Name */
+            court_name: string;
+            /** Entries */
+            entries?: components["schemas"]["OfficialCauseListEntryRecord"][];
+            /** Id */
+            id: string;
+            /** Is Latest */
+            is_latest: boolean;
+            /** List Type */
+            list_type: string;
+            /**
+             * Listing Date
+             * Format: date
+             */
+            listing_date: string;
+            /**
+             * Matched Count
+             * @default 0
+             */
+            matched_count: number;
+            /**
+             * Needs Review Count
+             * @default 0
+             */
+            needs_review_count: number;
+            /**
+             * No Match Count
+             * @default 0
+             */
+            no_match_count: number;
+            /** Published At */
+            published_at?: string | null;
+            /**
+             * Retrieved At
+             * Format: date-time
+             */
+            retrieved_at: string;
+            /** Source Name */
+            source_name: string;
+            /** Source Title */
+            source_title?: string | null;
+            /** Source Url */
+            source_url?: string | null;
+            /** Status Detail */
+            status_detail?: string | null;
+            /** Version Number */
+            version_number: number;
+        };
+        /** OfficialCauseListSyncRequest */
+        OfficialCauseListSyncRequest: {
+            /** Bench Name */
+            bench_name?: string | null;
+            /** Court Name */
+            court_name: string;
+            /**
+             * List Type
+             * @default daily
+             * @enum {string}
+             */
+            list_type: "daily" | "supplementary" | "advance" | "urgent" | "revised" | "civil" | "criminal";
+            /**
+             * Listing Date
+             * Format: date
+             */
+            listing_date: string;
+        };
         /** OoxmlCommentInspectionEntry */
         OoxmlCommentInspectionEntry: {
             /**
@@ -52881,6 +53945,22 @@ export interface components {
             spend_records: components["schemas"]["OutsideCounselSpendRecord"][];
             /** Tasks */
             tasks: components["schemas"]["OutsideCounselTaskRecord"][];
+        };
+        /** OutsideCounselDirectorySearchResponse */
+        OutsideCounselDirectorySearchResponse: {
+            /** External Directory Url */
+            external_directory_url: string;
+            /** External Source Note */
+            external_source_note: string;
+            /** External Suggestions */
+            external_suggestions?: components["schemas"]["ExternalCounselSuggestionRecord"][];
+            /**
+             * Query
+             * @default
+             */
+            query: string;
+            /** Workspace Results */
+            workspace_results?: components["schemas"]["WorkspaceCounselSearchHit"][];
         };
         /** OutsideCounselMatterSpendSummary */
         OutsideCounselMatterSpendSummary: {
@@ -56494,6 +57574,77 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** PortfolioReportColumnSpec */
+        PortfolioReportColumnSpec: {
+            /**
+             * Default Enabled
+             * @default true
+             */
+            default_enabled: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** PortfolioReportColumnsResponse */
+        PortfolioReportColumnsResponse: {
+            /** Columns */
+            columns: components["schemas"]["PortfolioReportColumnSpec"][];
+            /** Selected Columns */
+            selected_columns: string[];
+        };
+        /** PortfolioReportColumnsUpdateRequest */
+        PortfolioReportColumnsUpdateRequest: {
+            /** Selected Columns */
+            selected_columns: string[];
+        };
+        /** PortfolioReportPreviewResponse */
+        PortfolioReportPreviewResponse: {
+            /** Columns */
+            columns: components["schemas"]["PortfolioReportColumnSpec"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Rows */
+            rows: {
+                [key: string]: string;
+            }[];
+            /** Selected Columns */
+            selected_columns: string[];
+            /** Total Rows */
+            total_rows: number;
+        };
+        /** PortfolioReportQueryRequest */
+        PortfolioReportQueryRequest: {
+            /** Court Name */
+            court_name?: string | null;
+            /**
+             * Format
+             * @default pdf
+             * @enum {string}
+             */
+            format: "pdf" | "xlsx" | "csv";
+            /**
+             * Include Disposed
+             * @default true
+             */
+            include_disposed: boolean;
+            /** Practice Area */
+            practice_area?: string | null;
+            /** Q */
+            q?: string | null;
+            /** Selected Columns */
+            selected_columns?: string[] | null;
+            /** Status */
+            status?: string | null;
+        };
         /** PracticeAreaCount */
         PracticeAreaCount: {
             /** Area */
@@ -58161,20 +59312,61 @@ export interface components {
         RelatedIndianCourtRecord: {
             /** Authority Id */
             authority_id?: string | null;
+            /** Bench Name */
+            bench_name?: string | null;
             /** Case Number */
             case_number?: string | null;
+            /** Case Type */
+            case_type?: string | null;
+            /** Case Year */
+            case_year?: number | null;
             /** Citation */
             citation?: string | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
             /** Court Name */
             court_name: string;
+            /** Courtroom */
+            courtroom?: string | null;
             /** Decision Date */
             decision_date?: string | null;
+            /** Existing Matter Code */
+            existing_matter_code?: string | null;
+            /** Existing Matter Id */
+            existing_matter_id?: string | null;
+            /** Filing Date */
+            filing_date?: string | null;
+            /** Filing Number */
+            filing_number?: string | null;
             /** Forum Level */
             forum_level?: string | null;
             /** Href */
             href?: string | null;
+            /**
+             * Is Duplicate In Workspace
+             * @default false
+             */
+            is_duplicate_in_workspace: boolean;
+            /** Judge Name */
+            judge_name?: string | null;
+            /** Last Order Date */
+            last_order_date?: string | null;
+            /** Next Hearing On */
+            next_hearing_on?: string | null;
+            /** Petitioner */
+            petitioner?: string | null;
+            /** Respondent */
+            respondent?: string | null;
+            /** Retrieved At */
+            retrieved_at?: string | null;
             /** Source */
             source: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** State */
+            state?: string | null;
+            /** Status */
+            status?: string | null;
             /** Summary */
             summary?: string | null;
             /** Title */
@@ -58182,6 +59374,8 @@ export interface components {
         };
         /** RelatedMattersSearchResponse */
         RelatedMattersSearchResponse: {
+            /** Connector Name */
+            connector_name?: string | null;
             /**
              * Ecourts Live Status
              * @enum {string}
@@ -58191,8 +59385,17 @@ export interface components {
             ecourts_portal_note: string;
             /** Indian Court Records */
             indian_court_records: components["schemas"]["RelatedIndianCourtRecord"][];
+            /** Last Checked At */
+            last_checked_at?: string | null;
+            /** Official Portal Url */
+            official_portal_url?: string | null;
             /** Query */
             query: string;
+            /**
+             * Requires Manual Portal
+             * @default false
+             */
+            requires_manual_portal: boolean;
             /** Tracked Cases */
             tracked_cases: components["schemas"]["RelatedTrackedCaseRecord"][];
             /** Workspace Matters */
@@ -63983,30 +65186,62 @@ export interface components {
         };
         /** WorkspaceActiveAlertRecord */
         WorkspaceActiveAlertRecord: {
+            /** Acknowledged At */
+            acknowledged_at?: string | null;
             /**
              * Alert Type
              * @enum {string}
              */
-            alert_type: "new_order" | "hearing_update" | "related_matter" | "court_update" | "hearing_suggestion";
+            alert_type: "new_order" | "hearing_update" | "related_matter" | "court_update" | "hearing_suggestion" | "status_changed" | "cause_list_update" | "new_notice" | "new_related_case";
+            /** Case Number */
+            case_number?: string | null;
             /** Cnr Number */
             cnr_number?: string | null;
             /** Court Name */
             court_name?: string | null;
+            /** Dismissed At */
+            dismissed_at?: string | null;
+            /** Forum State */
+            forum_state?: string | null;
             /** Href */
             href: string;
             /** Id */
             id: string;
+            /**
+             * Is Muted
+             * @default false
+             */
+            is_muted: boolean;
+            /**
+             * Is Read
+             * @default false
+             */
+            is_read: boolean;
+            /** Last Checked At */
+            last_checked_at?: string | null;
+            /**
+             * Match Confidence
+             * @default confirmed
+             * @enum {string}
+             */
+            match_confidence: "confirmed" | "possible";
+            /** Match Reason */
+            match_reason?: string | null;
+            /** Matched Party */
+            matched_party?: string | null;
             /** Matter Code */
-            matter_code: string;
+            matter_code?: string | null;
             /** Matter Id */
-            matter_id: string;
+            matter_id?: string | null;
             /** Matter Title */
-            matter_title: string;
+            matter_title?: string | null;
             /**
              * Occurred At
              * Format: date-time
              */
             occurred_at: string;
+            /** Order Pdf Url */
+            order_pdf_url?: string | null;
             /**
              * Severity
              * @enum {string}
@@ -64016,7 +65251,11 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "ecourts" | "workspace" | "court_order";
+            source: "ecourts" | "workspace" | "court_order" | "official_cause_list";
+            /** Source Name */
+            source_name?: string | null;
+            /** Source Url */
+            source_url?: string | null;
             /** Summary */
             summary: string;
             /** Title */
@@ -64031,11 +65270,106 @@ export interface components {
              * @default false
              */
             ecourts_sync_enabled: boolean;
+            /** Last Checked At */
+            last_checked_at?: string | null;
+            /** Source Status Note */
+            source_status_note?: string | null;
+            /**
+             * Total Count
+             * @default 0
+             */
+            total_count: number;
             /**
              * Tracked Matter Count
              * @default 0
              */
             tracked_matter_count: number;
+            /**
+             * Unread Count
+             * @default 0
+             */
+            unread_count: number;
+        };
+        /** WorkspaceAlertActionRequest */
+        WorkspaceAlertActionRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "mark_read" | "mark_unread" | "acknowledge" | "dismiss" | "restore" | "mute_party";
+            /** Case Number */
+            case_number?: string | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Name */
+            court_name?: string | null;
+            /** Event Type */
+            event_type?: string | null;
+            /** Matched Party */
+            matched_party?: string | null;
+            /** Matter Id */
+            matter_id?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** WorkspaceAlertActionResponse */
+        WorkspaceAlertActionResponse: {
+            /** Acknowledged At */
+            acknowledged_at?: string | null;
+            /** Action */
+            action: string;
+            /** Alert Key */
+            alert_key: string;
+            /** Dismissed At */
+            dismissed_at?: string | null;
+            /**
+             * Is Read
+             * @default false
+             */
+            is_read: boolean;
+            /** Muted Rule Id */
+            muted_rule_id?: string | null;
+        };
+        /** WorkspaceAlertPartyRuleCreateRequest */
+        WorkspaceAlertPartyRuleCreateRequest: {
+            /** Alias Name */
+            alias_name: string;
+            /** Canonical Party */
+            canonical_party: string;
+            /** Matter Id */
+            matter_id?: string | null;
+            /**
+             * Rule Kind
+             * @default alias
+             * @enum {string}
+             */
+            rule_kind: "alias" | "muted";
+        };
+        /** WorkspaceAlertPartyRuleListResponse */
+        WorkspaceAlertPartyRuleListResponse: {
+            /** Rules */
+            rules: components["schemas"]["WorkspaceAlertPartyRuleRecord"][];
+        };
+        /** WorkspaceAlertPartyRuleRecord */
+        WorkspaceAlertPartyRuleRecord: {
+            /** Alias Name */
+            alias_name: string;
+            /** Canonical Party */
+            canonical_party: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Matter Id */
+            matter_id?: string | null;
+            /**
+             * Rule Kind
+             * @enum {string}
+             */
+            rule_kind: "alias" | "muted";
         };
         /** WorkspaceAssistantFeedbackCreateRequest */
         WorkspaceAssistantFeedbackCreateRequest: {
@@ -64146,6 +65480,40 @@ export interface components {
             policy_url: string;
             /** Version */
             version: string;
+        };
+        /** WorkspaceCounselSearchHit */
+        WorkspaceCounselSearchHit: {
+            /** City */
+            city?: string | null;
+            /** Courts */
+            courts?: string[];
+            /** Email */
+            email?: string | null;
+            /** Firm Name */
+            firm_name?: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Phone */
+            phone?: string | null;
+            /** Practice Areas */
+            practice_areas?: string[];
+            /** Primary Contact Name */
+            primary_contact_name?: string | null;
+            /**
+             * Source
+             * @default workspace
+             * @constant
+             */
+            source: "workspace";
+            /** State */
+            state?: string | null;
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
         };
         /** WorkspaceOtpSendRequest */
         WorkspaceOtpSendRequest: {
@@ -71305,6 +72673,136 @@ export interface operations {
             };
         };
     };
+    post_case_tracking_bulk_order_import_api_case_tracking_bookmarks__bookmark_id__bulk_order_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookmark_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderImportStartRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderImportJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_case_tracking_bulk_order_import_job_api_case_tracking_bookmarks__bookmark_id__bulk_order_import__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookmark_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderImportJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_case_tracking_bulk_order_import_retry_api_case_tracking_bookmarks__bookmark_id__bulk_order_import__job_id__retry_failed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookmark_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderImportJobRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_case_tracking_bulk_order_import_preview_api_case_tracking_bookmarks__bookmark_id__bulk_order_import_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookmark_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderImportPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     post_case_tracking_bookmark_refresh_api_case_tracking_bookmarks__bookmark_id__refresh_post: {
         parameters: {
             query?: never;
@@ -71627,6 +73125,142 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                     "application/pdf": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_official_cause_lists_api_cause_lists_official_get: {
+        parameters: {
+            query?: {
+                court_name?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                include_history?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficialCauseListSnapshotListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_official_cause_list_entry_api_cause_lists_official_entries__entry_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficialCauseListEntryOverrideRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficialCauseListEntryRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_official_cause_list_ingest_api_cause_lists_official_ingest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficialCauseListIngestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficialCauseListSnapshotRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_official_cause_list_sync_api_cause_lists_official_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficialCauseListSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficialCauseListSnapshotRecord"];
                 };
             };
             /** @description Validation Error */
@@ -92985,7 +94619,16 @@ export interface operations {
     current_company_workspace_active_alerts_api_matters_active_alerts_get: {
         parameters: {
             query?: {
+                court?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                event_type?: string | null;
+                include_dismissed?: boolean;
                 limit?: number;
+                matter_id?: string | null;
+                q?: string | null;
+                read_state?: string;
+                state?: string | null;
             };
             header?: never;
             path?: never;
@@ -93001,6 +94644,123 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkspaceActiveAlertsResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_current_company_alert_action_api_matters_active_alerts__alert_key__action_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceAlertActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceAlertActionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_company_alert_party_rules_api_matters_active_alerts_party_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceAlertPartyRuleListResponse"];
+                };
+            };
+        };
+    };
+    post_current_company_alert_party_rule_api_matters_active_alerts_party_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceAlertPartyRuleCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceAlertPartyRuleRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_current_company_alert_party_rule_api_matters_active_alerts_party_rules__rule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -93311,6 +95071,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatterCourtCardRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_company_court_registry_api_matters_court_registry_get: {
+        parameters: {
+            query?: {
+                forum_hierarchy?: string | null;
+                q?: string | null;
+                state?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtRegistryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -93754,11 +95547,141 @@ export interface operations {
             };
         };
     };
+    current_company_portfolio_report_columns_api_matters_portfolio_report_columns_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioReportColumnsResponse"];
+                };
+            };
+        };
+    };
+    put_current_company_portfolio_report_columns_api_matters_portfolio_report_columns_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioReportColumnsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioReportColumnsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_current_company_portfolio_report_export_api_matters_portfolio_report_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioReportQueryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_current_company_portfolio_report_preview_api_matters_portfolio_report_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioReportQueryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioReportPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     current_company_related_matters_search_api_matters_related_search_get: {
         parameters: {
-            query: {
+            query?: {
+                advocate_name?: string | null;
+                bench_name?: string | null;
+                case_number?: string | null;
+                case_type?: string | null;
+                case_year?: number | null;
+                cnr_number?: string | null;
+                court_name?: string | null;
+                forum_hierarchy?: string | null;
                 limit?: number;
-                q: string;
+                party_name?: string | null;
+                q?: string | null;
+                state?: string | null;
+                status_filter?: string | null;
             };
             header?: never;
             path?: never;
@@ -93773,6 +95696,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RelatedMattersSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_current_company_related_matter_import_api_matters_related_search_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddExternalCaseToWorkspaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddExternalCaseToWorkspaceResponse"];
                 };
             };
             /** @description Validation Error */
@@ -93804,6 +95760,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CourtVcDirectoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_company_list_vc_links_api_matters_vc_links_get: {
+        parameters: {
+            query?: {
+                court_name?: string | null;
+                include_inactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtVcEndpointListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_current_company_vc_link_api_matters_vc_links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CourtVcEndpointCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtVcEndpointRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_company_resolve_vc_link_api_matters_vc_links_resolve_get: {
+        parameters: {
+            query?: {
+                bench_name?: string | null;
+                court_name?: string | null;
+                courtroom_number?: string | null;
+                hearing_date?: string | null;
+                hearing_meeting_url?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CourtVcEndpointRecord"];
                 };
             };
             /** @description Validation Error */
@@ -94854,6 +96910,39 @@ export interface operations {
             };
         };
     };
+    post_outside_counsel_import_and_assign_api_outside_counsel_import_and_assign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalCounselImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalCounselImportResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_current_matter_counsel_context_api_outside_counsel_matters__matter_id__context_get: {
         parameters: {
             query?: {
@@ -95257,6 +97346,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutsideCounselRecommendationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_outside_counsel_directory_search_api_outside_counsel_search_get: {
+        parameters: {
+            query?: {
+                city?: string | null;
+                court?: string | null;
+                limit?: number;
+                practice_area?: string | null;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCounselDirectorySearchResponse"];
                 };
             };
             /** @description Validation Error */
