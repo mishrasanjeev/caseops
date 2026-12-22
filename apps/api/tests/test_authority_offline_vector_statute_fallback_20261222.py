@@ -387,3 +387,292 @@ def test_recommendations_grounding_section34_succeeds_under_no_paid_header_with_
         for cit in option["supporting_citations"]
     ]
     assert "2019 INSC 645" in citations
+
+
+def _seed_criminal_bail_authority(session, *, suffix: str) -> str:
+    body = (
+        f"Bail petition under Section 302 of CrPC and Section 439 CrPC ({suffix}) "
+        "considering custody period, FIR investigation at Connaught Place, New Delhi, "
+        "and grant of regular bail by the Delhi High Court. "
+    ) * 15
+    doc = AuthorityDocument(
+        source="test-hc-criminal",
+        adapter_name="test",
+        court_name="Delhi High Court",
+        forum_level="high_court",
+        document_type=AuthorityDocumentType.JUDGMENT,
+        title=f"State v. Accused Bail Probe {suffix}",
+        case_reference=f"BAIL APPLN. {suffix}/2026",
+        neutral_citation=f"2026 DHC {suffix}",
+        decision_date=date(2026, 2, 1),
+        canonical_key=f"bail-probe-{suffix}-{uuid4().hex[:8]}",
+        source_reference=f"https://official.example.test/dhc/bail-{suffix}.pdf",
+        summary=(
+            "Delhi High Court bail order discussing CrPC Section 302 and Section 439 "
+            "principles for regular bail after investigation."
+        ),
+        document_text=body,
+        sections_cited_json=json.dumps(["Section 302 of CrPC", "Section 439 of CrPC"]),
+        extracted_char_count=ORDINARY_CHARS,
+        language="en",
+        retrieved_at=datetime(2026, 12, 1, tzinfo=UTC),
+    )
+    doc.chunks = [
+        AuthorityDocumentChunk(
+            chunk_index=0,
+            content=body[:1200],
+            token_count=120,
+        )
+    ]
+    session.add(doc)
+    session.flush()
+    return doc.id
+
+
+def test_primary_recommendation_revalidates_locked_sources_without_second_catalog_scan(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BUG-024/BUG-029 regression: primary path verifies locked sources once without false 409."""
+    boot = bootstrap_company(client)
+    headers = {
+        **auth_headers(boot["access_token"]),
+        NO_PAID_PROVIDERS_HEADER: NO_PAID_PROVIDERS_VALUE,
+    }
+    with get_session_factory()() as session:
+        _seed_criminal_bail_authority(session, suffix="101")
+        _seed_criminal_bail_authority(session, suffix="102")
+        session.commit()
+
+    original = recommendations._gather_authorities_with_trace
+    gather_calls = 0
+
+    def _flip_if_called_twice(*args, **kwargs):
+        nonlocal gather_calls
+        gather_calls += 1
+        picked, trace = original(*args, **kwargs)
+        if gather_calls > 1:
+            return list(reversed(picked)), trace
+        return picked, trace
+
+    monkeypatch.setattr(recommendations, "_gather_authorities_with_trace", _flip_if_called_twice)
+
+    matter_resp = client.post(
+        "/api/matters/",
+        headers=headers,
+        json={
+            "title": "BUG-024 citation grounding probe",
+            "matter_code": f"BUG024-{uuid4().hex[:6]}",
+            "practice_area": "Criminal",
+            "forum_level": "high_court",
+            "court_name": "Delhi High Court",
+            "client_name": "Probe Client",
+            "description": (
+                "Bail application for accused under IPC s.302 at Connaught Place, New Delhi. "
+                "Application under CrPC s.439."
+            ),
+        },
+    )
+    assert matter_resp.status_code == 200, matter_resp.text
+    matter = matter_resp.json()
+    if matter.get("status") != "active":
+        patch_resp = client.patch(
+            f"/api/matters/{matter['id']}",
+            headers=headers,
+            json={"status": "active", "expected_updated_at": matter["updated_at"]},
+        )
+        assert patch_resp.status_code == 200, patch_resp.text
+
+    rec_resp = client.post(
+        f"/api/matters/{matter['id']}/recommendations",
+        headers=headers,
+        json={"type": "authority"},
+    )
+    assert rec_resp.status_code == 200, rec_resp.text
+    assert gather_calls == 1
+
+
+@pytest.mark.parametrize("mutation", ["authority_edition", "authority_chunk", "matter_description"])
+def test_primary_recommendation_still_rejects_409_when_source_or_matter_changes_during_llm(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mutation: str,
+) -> None:
+    """Lock-backed primary revalidation still fails closed with 409 on mid-flight edits."""
+    from sqlalchemy import select
+
+    from caseops_api.db.models import Matter, ModelRun, Recommendation
+    from caseops_api.services.llm import MockProvider
+
+    boot = bootstrap_company(client)
+    headers = auth_headers(boot["access_token"])
+    with get_session_factory()() as session:
+        doc_id = _seed_section34_judgment(session, via_sections_cited=True)
+        session.commit()
+
+    matter_resp = client.post(
+        "/api/matters/",
+        headers=headers,
+        json={
+            "title": "Section 34 patent illegality challenge",
+            "matter_code": f"MUT-{uuid4().hex[:6]}",
+            "practice_area": "Arbitration",
+            "forum_level": "high_court",
+            "court_name": "Delhi High Court",
+            "client_name": "Acme Pvt Ltd",
+            "description": (
+                "Challenge under Section 34 of the Arbitration and Conciliation Act, 1996."
+            ),
+        },
+    )
+    assert matter_resp.status_code == 200, matter_resp.text
+    matter = matter_resp.json()
+    if matter.get("status") != "active":
+        patch_resp = client.patch(
+            f"/api/matters/{matter['id']}",
+            headers=headers,
+            json={"status": "active", "expected_updated_at": matter["updated_at"]},
+        )
+        assert patch_resp.status_code == 200, patch_resp.text
+
+    class _MutatingPrimary(MockProvider):
+        def generate(self, messages, **kwargs):
+            with get_session_factory()() as writer:
+                if mutation == "authority_edition":
+                    doc = writer.get(AuthorityDocument, doc_id)
+                    assert doc is not None
+                    doc.source_version = "corrected-mid-flight"
+                elif mutation == "authority_chunk":
+                    chunk = writer.scalar(
+                        select(AuthorityDocumentChunk).where(
+                            AuthorityDocumentChunk.authority_document_id == doc_id
+                        )
+                    )
+                    assert chunk is not None
+                    chunk.content = "Corrected authority passage mid-flight."
+                else:
+                    row = writer.get(Matter, matter["id"])
+                    assert row is not None
+                    row.description = "Substantively updated matter facts mid-flight."
+                writer.commit()
+            return super().generate(messages, **kwargs)
+
+    monkeypatch.setattr(
+        recommendations,
+        "build_provider",
+        lambda *a, **k: _MutatingPrimary(model="mock-primary"),
+    )
+
+    rec_resp = client.post(
+        f"/api/matters/{matter['id']}/recommendations",
+        headers=headers,
+        json={"type": "authority"},
+    )
+    assert rec_resp.status_code == 409, rec_resp.text
+    with get_session_factory()() as session:
+        assert session.scalar(
+            select(Recommendation.id).where(Recommendation.matter_id == matter["id"])
+        ) is None
+        assert session.scalar(
+            select(ModelRun.id).where(
+                ModelRun.matter_id == matter["id"],
+                ModelRun.purpose == "recommendation:authority",
+            )
+        ) is None
+
+
+def test_lookup_statute_reference_document_ids_orders_deterministically() -> None:
+    """Statute reference lookup must order by authority_id before applying LIMIT."""
+    captured = []
+
+    class _ScalarsRecorder:
+        def scalars(self, statement):
+            captured.append(statement)
+            return []
+
+    parsed = authorities.parse_act_section_query(SECTION_34_QUERY)
+    assert authorities._lookup_statute_reference_document_ids(
+        _ScalarsRecorder(),  # type: ignore[arg-type]
+        parsed=parsed,
+        limit=30,
+    ) == set()
+    assert len(captured) == 1
+    sql = str(captured[0].compile(dialect=postgresql.dialect())).lower()
+    assert "order by authority_statute_references.authority_id" in sql
+    assert "limit" in sql
+
+
+def test_ecourts_authority_catalog_fallback_uses_indexed_pg_queries_without_recency_scan() -> None:
+    """PG authority lookup uses indexed btree/GIN expressions, defers text, avoids recency scan."""
+    from caseops_api.services import case_tracking
+
+    captured = []
+
+    class _PgScalarsRecorder:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+        def get_bind(self):
+            return self.bind
+
+        def scalars(self, statement):
+            captured.append(statement)
+            return []
+
+    result = case_tracking._lookup_indexed_authority_for_case(
+        _PgScalarsRecorder(),  # type: ignore[arg-type]
+        needle="CS(COMM) 905-12345/2026",
+    )
+    assert result is None
+    assert len(captured) == 3
+    compiled = [str(stmt.compile(dialect=postgresql.dialect())).lower() for stmt in captured]
+    # 1. Exact btree check on case_reference / neutral_citation.
+    assert "authority_documents.case_reference =" in compiled[0]
+    assert "authority_documents.neutral_citation =" in compiled[0]
+    # 2. GIN trigram on (case_reference || ' ' || neutral_citation).
+    assert "coalesce(authority_documents.case_reference" in compiled[1]
+    assert "coalesce(authority_documents.neutral_citation" in compiled[1]
+    # 3. GIN trigram on (parties_json || ' ' || title).
+    assert "coalesce(authority_documents.parties_json" in compiled[2]
+    assert "coalesce(authority_documents.title" in compiled[2]
+    for sql in compiled:
+        where_clause = sql.split("\nwhere ", 1)[1]
+        assert "order by" not in sql
+        assert "authority_documents.case_number" not in where_clause
+        assert "authority_documents.document_text" not in sql
+        assert "limit" in sql
+
+
+def test_bulk_import_preview_skips_authority_catalog_and_live_provider_for_unknown_case(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Bulk import preview never scans AuthorityDocument or calls live eCourts provider."""
+    import io
+
+    from caseops_api.services import case_tracking
+
+    boot = bootstrap_company(client)
+    headers = auth_headers(boot["access_token"])
+
+    def _forbid_catalog(*args, **kwargs):
+        raise AssertionError("bulk import preview must not scan authority_documents")
+
+    def _forbid_live(*args, **kwargs):
+        raise AssertionError("bulk import preview must not call live eCourts provider")
+
+    monkeypatch.setattr(case_tracking, "_lookup_indexed_authority_for_case", _forbid_catalog)
+    monkeypatch.setattr(case_tracking, "search_cases", _forbid_live)
+
+    csv_body = (
+        b"Matter Title,Matter Code,Practice Area,Forum,Court,Case Number\n"
+        b"Unknown Case Preview,IMP-FAST-01,Civil,High Court,"
+        b"Delhi High Court,CS(COMM) 905-99999/2026\n"
+    )
+    resp = client.post(
+        "/api/matters/imports/preview",
+        files={"file": ("fast-preview.csv", io.BytesIO(csv_body), "text/csv")},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["valid_rows"] == 1
+

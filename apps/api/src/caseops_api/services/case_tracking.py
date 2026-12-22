@@ -18,7 +18,7 @@ from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import String, and_, cast, exists, func, or_, select, text, tuple_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
+from sqlalchemy.orm import Session, contains_eager, defer, joinedload, raiseload, selectinload
 
 from caseops_api.core.automated_test_context import provider_replay_requested
 from caseops_api.core.redaction import redact_provider_error
@@ -6840,12 +6840,126 @@ def _split_parties(parties: list[str] | None, title: str | None) -> tuple[str | 
     return (cleaned[0][:255] if cleaned else None), None
 
 
+def _lookup_indexed_authority_for_case(
+    session: Session,
+    *,
+    needle: str,
+) -> AuthorityDocument | None:
+    """Bounded, index-backed authority catalog lookup for eCourts fallback.
+
+    Never combines an unindexed predicate with ``ORDER BY decision_date DESC``:
+    on an 800K+ PostgreSQL corpus, an unindexed ``case_number ILIKE`` or bare
+    ``title ILIKE`` with recency ordering forces a full recency scan that can
+    exceed Cloud Run's 60 s statement timeout.
+    """
+    cleaned = needle.strip()
+    if not cleaned:
+        return None
+    opts = (
+        defer(AuthorityDocument.document_text),
+        raiseload(AuthorityDocument.chunks),
+    )
+
+    def _pick_newest(rows: list[AuthorityDocument]) -> AuthorityDocument | None:
+        if not rows:
+            return None
+        return max(
+            rows,
+            key=lambda doc: (doc.decision_date or date.min, doc.id),
+        )
+
+    # 1. Exact btree lookup on indexed citation columns (<1ms).
+    exact_rows = list(
+        session.scalars(
+            select(AuthorityDocument)
+            .options(*opts)
+            .where(
+                or_(
+                    AuthorityDocument.case_reference == cleaned,
+                    AuthorityDocument.neutral_citation == cleaned,
+                )
+            )
+            .limit(10)
+        )
+    )
+    if exact_rows:
+        return _pick_newest(exact_rows)
+
+    if len(cleaned) < 3:
+        return None
+
+    from caseops_api.services.authorities import (
+        _escape_sql_like,
+        _indexed_search_text,
+        _is_postgresql_session,
+    )
+
+    pat = f"%{_escape_sql_like(cleaned)}%"
+    needle_cf = cleaned.casefold()
+    if _is_postgresql_session(session):
+        # 2a. Indexed GIN trigram lookup on (case_reference || ' ' || neutral_citation)
+        #     (ix_authority_documents_citation_trgm) — no SQL ORDER BY recency.
+        citation_expr = _indexed_search_text(
+            AuthorityDocument.case_reference,
+            AuthorityDocument.neutral_citation,
+        )
+        cit_rows = list(
+            session.scalars(
+                select(AuthorityDocument)
+                .options(*opts)
+                .where(citation_expr.ilike(pat, escape="\\"))
+                .limit(10)
+            )
+        )
+        if cit_rows:
+            return _pick_newest(cit_rows)
+
+        # 2b. Indexed GIN trigram lookup on (parties_json || ' ' || title)
+        #     (ix_authority_documents_party_trgm) — verify case/title match.
+        party_title_expr = _indexed_search_text(
+            AuthorityDocument.parties_json,
+            AuthorityDocument.title,
+        )
+        title_rows = [
+            doc
+            for doc in session.scalars(
+                select(AuthorityDocument)
+                .options(*opts)
+                .where(party_title_expr.ilike(pat, escape="\\"))
+                .limit(10)
+            )
+            if needle_cf in (doc.title or "").casefold()
+            or needle_cf in (doc.case_number or "").casefold()
+            or needle_cf in (doc.case_reference or "").casefold()
+        ]
+        return _pick_newest(title_rows)
+
+    # SQLite / local test fallback (bounded to 10 rows; never scans PG corpus).
+    sqlite_rows = list(
+        session.scalars(
+            select(AuthorityDocument)
+            .options(*opts)
+            .where(
+                or_(
+                    AuthorityDocument.case_number.ilike(pat, escape="\\"),
+                    AuthorityDocument.case_reference.ilike(pat, escape="\\"),
+                    AuthorityDocument.title.ilike(pat, escape="\\"),
+                )
+            )
+            .limit(10)
+        )
+    )
+    return _pick_newest(sqlite_rows)
+
+
 def lookup_matter_details_from_ecourts(
     session: Session,
     *,
     context: SessionContext,
     payload: MatterEcourtsLookupRequest,
     provider: CaseTrackingProvider | None = None,
+    allow_live_provider: bool = True,
+    allow_authority_catalog: bool = True,
 ) -> MatterEcourtsLookupResponse:
     """Fetch structured case details from eCourts India (with tracked-case and catalog fallbacks).
 
@@ -6916,8 +7030,8 @@ def lookup_matter_details_from_ecourts(
 
     # 2. Query live configured eCourts India provider when permitted and configured.
     provider_status_reason = "provider_unconfigured"
-    active_provider = provider
-    if active_provider is None:
+    active_provider = provider if allow_live_provider else None
+    if allow_live_provider and active_provider is None:
         try:
             status_resp = provider_status_response(session, context=context)
             if status_resp.available:
@@ -6978,28 +7092,19 @@ def lookup_matter_details_from_ecourts(
         except Exception:  # noqa: BLE001
             provider_status_reason = "provider_error"
 
-    # 3. Fallback: check verified public AuthorityDocument catalog by case_number / cnr_number.
+    # 3. Fallback: check verified public AuthorityDocument catalog via indexed columns.
     auth_doc: AuthorityDocument | None = None
-    if raw_case or norm_cnr:
+    if allow_authority_catalog and (raw_case or norm_cnr):
         needle = raw_case or norm_cnr or ""
-        auth_doc = session.scalar(
-            select(AuthorityDocument)
-            .where(
-                or_(
-                    AuthorityDocument.case_number.ilike(f"%{needle}%"),
-                    AuthorityDocument.title.ilike(f"%{needle}%"),
-                )
-            )
-            .order_by(AuthorityDocument.decision_date.desc())
-            .limit(1)
-        )
+        auth_doc = _lookup_indexed_authority_for_case(session, needle=needle)
     if auth_doc is not None:
         parties_list: list[str] = []
         if isinstance(auth_doc.parties_json, list):
             parties_list = [str(item) for item in auth_doc.parties_json if item]
         client_name, opposing_party = _split_parties(parties_list, auth_doc.title)
+        matched_case_num = auth_doc.case_number or auth_doc.case_reference
         inferred_area = _infer_practice_area_from_case_number(
-            auth_doc.case_number, auth_doc.title
+            matched_case_num, auth_doc.title
         )
         return MatterEcourtsLookupResponse(
             found=True,
@@ -7016,7 +7121,7 @@ def lookup_matter_details_from_ecourts(
             practice_area=inferred_area,
             next_hearing_on=None,
             cnr_number=norm_cnr,
-            case_number=auth_doc.case_number or raw_case,
+            case_number=matched_case_num or raw_case,
             filing_date=None,
         )
 

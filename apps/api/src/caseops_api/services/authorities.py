@@ -3509,7 +3509,7 @@ def _lookup_statute_reference_document_ids(
         stmt = stmt.where(
             func.lower(StatuteSection.section_number) == parsed.canonical_provision.lower()
         )
-    stmt = stmt.distinct().limit(limit)
+    stmt = stmt.distinct().order_by(AuthorityStatuteReference.authority_id).limit(limit)
     return {str(aid) for aid in session.scalars(stmt) if aid}
 
 
@@ -4404,7 +4404,7 @@ def search_authority_catalog(
         language_filter=language_filter,
     )
     if search_mode == "exact_citation":
-        extra_cit_ids = citation_graph_ids | citation_title_ids
+        extra_cit_ids = sorted(citation_graph_ids | citation_title_ids)
         if mode_clause is not None and extra_cit_ids:
             stmt = stmt.where(or_(mode_clause, AuthorityDocument.id.in_(extra_cit_ids)))
         elif mode_clause is not None:
@@ -4412,12 +4412,15 @@ def search_authority_catalog(
         elif extra_cit_ids:
             stmt = stmt.where(AuthorityDocument.id.in_(extra_cit_ids))
     elif search_mode == "act_section":
-        if mode_clause is not None and statute_ref_doc_ids:
-            stmt = stmt.where(or_(mode_clause, AuthorityDocument.id.in_(statute_ref_doc_ids)))
+        sorted_statute_ref_ids = sorted(statute_ref_doc_ids)
+        if mode_clause is not None and sorted_statute_ref_ids:
+            stmt = stmt.where(
+                or_(mode_clause, AuthorityDocument.id.in_(sorted_statute_ref_ids))
+            )
         elif mode_clause is not None:
             stmt = stmt.where(mode_clause)
-        elif statute_ref_doc_ids:
-            stmt = stmt.where(AuthorityDocument.id.in_(statute_ref_doc_ids))
+        elif sorted_statute_ref_ids:
+            stmt = stmt.where(AuthorityDocument.id.in_(sorted_statute_ref_ids))
     elif mode_clause is not None:
         stmt = stmt.where(mode_clause)
 
@@ -4427,14 +4430,15 @@ def search_authority_catalog(
             cleaned_act_filter,
             language_filter=language_filter,
         )
-        if act_filter_clause is not None and statute_ref_doc_ids:
+        sorted_statute_ref_ids = sorted(statute_ref_doc_ids)
+        if act_filter_clause is not None and sorted_statute_ref_ids:
             stmt = stmt.where(
-                or_(act_filter_clause, AuthorityDocument.id.in_(statute_ref_doc_ids))
+                or_(act_filter_clause, AuthorityDocument.id.in_(sorted_statute_ref_ids))
             )
         elif act_filter_clause is not None:
             stmt = stmt.where(act_filter_clause)
-        elif statute_ref_doc_ids:
-            stmt = stmt.where(AuthorityDocument.id.in_(statute_ref_doc_ids))
+        elif sorted_statute_ref_ids:
+            stmt = stmt.where(AuthorityDocument.id.in_(sorted_statute_ref_ids))
 
     # Applied here even when the ids came from the two reads above, which
     # already applied it: this is the read every mode goes through.
@@ -4949,7 +4953,11 @@ def search_authority_catalog(
 
     results = sorted(
         best_by_document.values(),
-        key=lambda item: (not item.has_ocr_encoding_artifacts, item.score),
+        key=lambda item: (
+            not item.has_ocr_encoding_artifacts,
+            item.score,
+            item.authority_document_id,
+        ),
         reverse=True,
     )
     results = _deduplicate_authority_results(results)
