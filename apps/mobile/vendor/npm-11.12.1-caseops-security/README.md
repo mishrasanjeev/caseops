@@ -52,3 +52,9 @@ December22 successor: private promzard 3.0.1-caseops.1 security backport
 patched release) validates ctx property names before vm.runInThisContext();
 init-package-json admits ^3.0.1 || 3.0.1-caseops.1 and npm's own CLI
 JavaScript remains unchanged.
+
+December22b successor: official postcss-selector-parser 7.1.8 replaces 7.1.6
+(GHSA-67xj-gfww-g738 affects >=7.0.0 <7.1.8) and removes orphaned cssesc 3.0.0
+(7.1.8 replaces cssesc with an internal linear copy). @npmcli/query's ^7.0.0
+range already admits 7.1.8; npm's and its dependents' JavaScript and manifests
+are unchanged.

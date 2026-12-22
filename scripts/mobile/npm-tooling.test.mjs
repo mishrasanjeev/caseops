@@ -60,11 +60,11 @@ function verify(v) { return verifyInstalledNpm(v.root, v.rows, v.directories, pe
 
 test('the exact pinned installer classifies every package, marker and embedded dependency', () => {
   const bytes = readPinnedArchive(archive), members = regularTarMembers(gunzipSync(bytes)), graph = npmAdvisoryInventory(members);
-  assert.equal(hash(bytes), NPM_ARTIFACT.sha256); assert.equal(members.length, 2235);
-  assert.equal(graph.logicalPackages, 143); assert.equal(graph.ownedModuleMarkers, 36); assert.equal(graph.rows.length, 152); assert.equal(graph.names, 140);
+  assert.equal(hash(bytes), NPM_ARTIFACT.sha256); assert.equal(members.length, 2230);
+  assert.equal(graph.logicalPackages, 142); assert.equal(graph.ownedModuleMarkers, 36); assert.equal(graph.rows.length, 151); assert.equal(graph.names, 139);
   assert.deepEqual(graph.graph.glob, ['14.0.6', '14.0.6-caseops.3']); assert.deepEqual(graph.graph.minimatch, ['11.0.10']);
   assert.deepEqual(graph.graph.semver, ['7.8.6']); assert.deepEqual(graph.graph['http-cache-semantics'], ['4.3.0']);
-  assert.deepEqual(graph.graph.promzard, ['3.0.1-caseops.1']);
+  assert.deepEqual(graph.graph.promzard, ['3.0.1-caseops.1']); assert.deepEqual(graph.graph['postcss-selector-parser'], ['7.1.8']);
   // GHSA-3924-r96c-gp9w: the installed copy and the copy inside glob's default bundles.
   assert.deepEqual(graph.rows.filter(row => row.name === 'minimatch').map(row => [row.role, row.version]).sort(),
     [['embedded-default-bundle', '11.0.10'], ['installed', '11.0.10']]);
@@ -72,7 +72,7 @@ test('the exact pinned installer classifies every package, marker and embedded d
   assert.deepEqual(graph.graph.tar, ['8.0.5', '8.0.5-caseops.1']);
   assert.deepEqual(graph.rows.filter(row => row.name === 'tar').map(row => [row.role, row.version]).sort(),
     [['explicit-upstream-mapping', '8.0.5'], ['installed', '8.0.5-caseops.1']]);
-  for (const orphan of ['chownr', '@isaacs/fs-minipass']) assert.equal(graph.graph[orphan], undefined);
+  for (const orphan of ['chownr', '@isaacs/fs-minipass', 'cssesc']) assert.equal(graph.graph[orphan], undefined);
   assert.deepEqual(graph.graph.yallist, ['4.0.0']);
   assert.deepEqual(graph.rows.filter(row => row.name === 'brace-expansion').map(row => [row.role, row.version]).sort(),
     [['embedded-default-bundle', '5.0.13'], ['installed', '5.0.13']]);
@@ -146,7 +146,7 @@ test('an incomplete installed inventory fails instead of reporting an empty succ
     () => assert.throws(() => verify(value), /NPM_TOOLING_COMPLETE_INSTALLED_INVENTORY/));
 });
 test('new staged bytes execute the unchanged npm CLI and a healthy full dependency graph', async t => {
-  const root = fixture(t), result = prepareNpm({ parent: root, archive }); assert.equal(result.files, 2235); assert.equal(result.inventory.entries, 2676); assert.equal(result.inventory.observations, 8028);
+  const root = fixture(t), result = prepareNpm({ parent: root, archive }); assert.equal(result.files, 2230); assert.equal(result.inventory.entries, 2668); assert.equal(result.inventory.observations, 8004);
   assert.ok(Object.entries(result.environment).every(([name, value]) => name.length + value.length < 8191));
   assert.ok(result.environment.CASEOPS_PINNED_NPM_ENTRY.endsWith('caseops-entry.mjs'));
   assert.equal(result.environment.CASEOPS_PINNED_NPM_BOOTSTRAP.includes('\n'), false);
@@ -179,6 +179,22 @@ test('new staged bytes execute the unchanged npm CLI and a healthy full dependen
   `], { encoding: 'utf8', timeout: 10000, windowsHide: true });
   assert.equal(promzardCheck.error, undefined);
   assert.equal(promzardCheck.status, 0, promzardCheck.stderr);
+  // GHSA-67xj-gfww-g738: verify staged postcss-selector-parser 7.1.8 parses ordinary
+  // selectors and large crafted inputs in linear time without requiring orphaned cssesc.
+  const pspPath = path.join(result.root, 'package/node_modules/postcss-selector-parser/dist/index.js');
+  const pspCheck = spawnSync(process.execPath, ['-e', `
+    const assert = require('node:assert/strict');
+    const psp = require(${JSON.stringify(pspPath)});
+    const parsed = psp().astSync('.foo > #bar[data-x="1"]:not(.baz)');
+    assert.equal(parsed.nodes.length, 1);
+    const start = performance.now();
+    psp().astSync(' '.repeat(20000) + '.a');
+    psp().astSync('[a="' + '\\\\ '.repeat(5000) + '"]');
+    psp().astSync(','.repeat(10000) + 'a');
+    assert.ok(performance.now() - start < 2000, 'postcss-selector-parser exceeded linear-time budget');
+  `], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+  assert.equal(pspCheck.error, undefined);
+  assert.equal(pspCheck.status, 0, pspCheck.stderr);
 });
 
 test('real installed workspace links retain transitive overrides after the original refusal', async t => {
