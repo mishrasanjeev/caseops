@@ -3,9 +3,12 @@
   "private": true,
   "dependencies": {
     "appium": "3.9.0",
-    "appium-uiautomator2-driver": "file:vendor/appium-uiautomator2-driver-8.7.3-caseops.8.tgz",
-    "appium-xcuitest-driver": "file:vendor/appium-xcuitest-driver-12.22.2-caseops.8.tgz",
+    "appium-uiautomator2-driver": "file:vendor/appium-uiautomator2-driver-8.7.3-caseops.9.tgz",
+    "appium-xcuitest-driver": "file:vendor/appium-xcuitest-driver-12.22.2-caseops.9.tgz",
+    "axios": "1.23.0",
     "css-what": "8.1.0",
+    "dom-serializer": "3.2.0",
+    "domutils": "4.1.2",
     "glob": "file:vendor/glob-14.0.6-caseops.3.tgz",
     "minimatch": "11.0.10",
     "parse5": "8.1.1",
@@ -17,6 +20,7 @@
   },
   "overrides": {
     "appium": {
+      "axios": "$axios",
       "glob": "$glob",
       "minimatch": "$minimatch",
       "plist": "$plist",
@@ -25,6 +29,8 @@
     },
     "webdriverio": {
       "css-what": "$css-what",
+      "dom-serializer": "$dom-serializer",
+      "domutils": "$domutils",
       "glob": "$glob",
       "minimatch": "$minimatch",
       "parse5": "$parse5",

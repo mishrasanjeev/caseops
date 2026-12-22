@@ -89,8 +89,14 @@ class Backport(unittest.TestCase):
             "http_cache_semantics_fixed_raw", (NPM / "upstream/http-cache-semantics-4.3.0.tgz").read_bytes())
         return builder.build_npm_http_cache_semantics(self.dec17_npm(**changes), hcs_raw)
 
-    def current_npm(self, **changes):
+    def dec22_promzard_npm(self, **changes):
         return builder.build_npm_promzard(self.dec21_npm(**changes))
+
+    def current_npm(self, **changes):
+        psp_raw = changes.pop(
+            "postcss_selector_parser_fixed_raw",
+            (NPM / "upstream/postcss-selector-parser-7.1.8.tgz").read_bytes())
+        return builder.build_npm_postcss_selector_parser(self.dec22_promzard_npm(**changes), psp_raw)
 
     def test_every_committed_npm_byte_reproduces_twice(self):
         first, second = self.current_npm(), self.current_npm()
@@ -472,7 +478,7 @@ class Backport(unittest.TestCase):
 
     def test_promzard_layer_changes_only_promzard_and_init_package_json_manifest(self):
         artifact = "npm-11.12.1-caseops-security.tgz"
-        previous, current = self.dec21_npm(), self.current_npm()
+        previous, current = self.dec21_npm(), self.dec22_promzard_npm()
         self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC21_SHA256)
         before, after = self.members(previous[artifact]), self.members(current[artifact])
         allowed = {
@@ -498,6 +504,60 @@ class Backport(unittest.TestCase):
     def test_promzard_layer_requires_the_exact_dec21_archive(self):
         with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
             builder.build_npm_promzard({"npm-11.12.1-caseops-security.tgz": b"not the December 21 artifact"})
+
+    def test_committed_installer_carries_only_fixed_postcss_selector_parser_and_no_cssesc_orphan(self):
+        members = self.members((NPM / "npm-11.12.1-caseops-security.tgz").read_bytes())
+        versions, cssesc_versions = [], []
+        for name, (body, _) in members.items():
+            if name.endswith("/package.json") or name == "package/package.json":
+                pkg = json.loads(body)
+                if pkg.get("name") == "postcss-selector-parser":
+                    versions.append(pkg["version"])
+                if pkg.get("name") == "cssesc":
+                    cssesc_versions.append(pkg["version"])
+        self.assertEqual(versions, ["7.1.8"])
+        self.assertEqual(cssesc_versions, [])
+        for version in versions:
+            parts = tuple(int(part) for part in version.split("."))
+            # GHSA-67xj-gfww-g738: >=7.0.0 <7.1.8.
+            self.assertFalse((7, 0, 0) <= parts < (7, 1, 8), version)
+
+    def test_postcss_selector_parser_layer_replaces_only_package_and_prunes_cssesc_orphan(self):
+        artifact = "npm-11.12.1-caseops-security.tgz"
+        previous, current = self.dec22_promzard_npm(), self.current_npm()
+        self.assertEqual(builder.digest(previous[artifact]), builder.NPM_DEC22_PROMZARD_SHA256)
+        before, after = self.members(previous[artifact]), self.members(current[artifact])
+        prefix = "package/node_modules/postcss-selector-parser/"
+        orphan = "package/node_modules/cssesc/"
+        for name, value in before.items():
+            if not name.startswith((prefix, orphan)):
+                self.assertEqual(after[name], value, name)
+        self.assertEqual({name for name in after if not name.startswith(prefix)},
+                         {name for name in before if not name.startswith((prefix, orphan))})
+        wanted = {prefix + member[8:]: value
+                  for member, value in self.members((NPM / "upstream/postcss-selector-parser-7.1.8.tgz").read_bytes()).items()}
+        self.assertEqual({member: value for member, value in after.items() if member.startswith(prefix)}, wanted)
+        self.assertFalse(any(member.startswith(orphan) for member in after))
+        proof = json.loads(current["PROVENANCE.json"])
+        layer = proof["dependencySecurityLayer20261222b"]
+        self.assertFalse(layer["npmOwnCodeChanged"])
+        self.assertFalse(layer["dependentCodeChanged"])
+        self.assertEqual(layer["previousArtifact"]["sha256"], builder.NPM_DEC22_PROMZARD_SHA256)
+        self.assertEqual(layer["advisoriesResolved"], ["GHSA-67xj-gfww-g738"])
+        self.assertEqual(layer["removedOrphans"], ["cssesc@3.0.0"])
+        self.assertEqual(layer["manifestEdits"], [])
+        self.assertEqual(set(layer["changedMembers"]), {name for name in after if after[name] != before.get(name)})
+        self.assertEqual(set(layer["removedMembers"]), set(before) - set(after))
+        inputs = {row["name"]: row for row in proof["upstreamInputs"]}
+        self.assertEqual(inputs["postcss-selector-parser"]["version"], "7.1.8")
+
+    def test_postcss_selector_parser_layer_requires_the_exact_archive(self):
+        psp_raw = (NPM / "upstream/postcss-selector-parser-7.1.8.tgz").read_bytes()
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            self.current_npm(postcss_selector_parser_fixed_raw=psp_raw + b"x")
+        with self.assertRaisesRegex(ValueError, "EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED"):
+            builder.build_npm_postcss_selector_parser(
+                {"npm-11.12.1-caseops-security.tgz": b"not the December 22 promzard artifact"}, psp_raw)
 
     def test_removed_packages_must_have_no_resolving_dependent(self):
         files = {"package/node_modules/minipass-flush/node_modules/yallist/package.json": b"{}",

@@ -144,6 +144,15 @@ PROMZARD_FIXED_SNIPPET = (
     "    const body = `(function(${ctxKeys.join(', ')}) { ${files[this.#file]}\\n })`\n"
     "    runInThisContext(body, this.#file).apply(this.#ctx, ctxValues)\n"
 )
+# December 22b layer: official postcss-selector-parser 7.1.8 (GHSA-67xj-gfww-g738
+# affects >=7.0.0 <7.1.8) replaces 7.1.6 over the exact December 22 promzard
+# artifact and removes orphaned cssesc 3.0.0 (7.1.8 inlines its linear helper).
+NPM_DEC22_PROMZARD_SHA256 = "0c0fe0fd55ff864d8786ce5ab87e841d9ae528a8d8fda026f2642cb6c3ae775e"
+POSTCSS_SELECTOR_PARSER_ADVISORY = "GHSA-67xj-gfww-g738"
+POSTCSS_SELECTOR_PARSER_FIXED_VERSION = "7.1.8"
+POSTCSS_SELECTOR_PARSER_FIXED_SHA256 = "be2f20b744f4324c5b28d83cdc31d1ea3560e9202a14e9e50253d40380d309ff"
+POSTCSS_SELECTOR_PARSER_FIXED_INTEGRITY = "sha512-4CrD1SdKVx3bWOXG6Mh5YI9s/NTEgMq4T+O0T4wj2JqGhxbi8BAPc8BJYDVrVOqXBbWGX7YMO3f3ldOSscdCew=="
+POSTCSS_SELECTOR_PARSER_ORPHAN_PREFIXES = ("package/node_modules/cssesc/",)
 
 
 
@@ -1099,6 +1108,108 @@ def build_npm_promzard(previous):
     return result
 
 
+def build_npm_postcss_selector_parser(previous, postcss_selector_parser_raw):
+    """Replace postcss-selector-parser 7.1.6 with official 7.1.8 and prune orphaned cssesc 3.0.0."""
+    if ("sha512-" + base64.b64encode(hashlib.sha512(postcss_selector_parser_raw).digest()).decode()
+            != POSTCSS_SELECTOR_PARSER_FIXED_INTEGRITY):
+        raise ValueError("EXACT_CURRENT_NPM_DEPENDENCY_INPUT_REQUIRED")
+    selected, selected_modes = _regular_package(
+        postcss_selector_parser_raw, POSTCSS_SELECTOR_PARSER_FIXED_SHA256,
+        "postcss-selector-parser", POSTCSS_SELECTOR_PARSER_FIXED_VERSION)
+    artifact_name = "npm-11.12.1-caseops-security.tgz"
+    files, modes = _regular_package(previous[artifact_name], NPM_DEC22_PROMZARD_SHA256, "npm", "11.12.1")
+    original, original_modes = dict(files), dict(modes)
+    prefix = "package/node_modules/postcss-selector-parser/"
+    manifest = json.loads(files[prefix + "package.json"])
+    if manifest.get("version") != "7.1.6" or any(m.startswith(prefix + "node_modules/") for m in files):
+        raise ValueError("EXACT_CURRENT_DEPENDENCY_REQUIRED")
+    cssesc_manifest = json.loads(files["package/node_modules/cssesc/package.json"])
+    if cssesc_manifest.get("name") != "cssesc" or cssesc_manifest.get("version") != "3.0.0":
+        raise ValueError("EXACT_CURRENT_DEPENDENCY_REQUIRED")
+    for removed_prefix in (prefix,) + POSTCSS_SELECTOR_PARSER_ORPHAN_PREFIXES:
+        members = [member for member in files if member.startswith(removed_prefix)]
+        if not members:
+            raise ValueError("CURRENT_DEPENDENCY_PREFIX_REQUIRED")
+        for member in members:
+            del files[member]
+            del modes[member]
+    for member, body in selected.items():
+        files[prefix + member[8:]], modes[prefix + member[8:]] = body, selected_modes[member]
+    after = json.loads(files[prefix + "package.json"])
+    if (manifest.get("dependencies") != {"cssesc": "^3.0.0", "util-deprecate": "^1.0.2"}
+            or after.get("dependencies") != {"util-deprecate": "^1.0.2"}
+            or any(manifest.get(field) != after.get(field)
+                   for field in ("optionalDependencies", "peerDependencies"))):
+        raise ValueError("EXACT_DEPENDENCY_RANGES_REQUIRED")
+    # Confirm no remaining package inside npm resolves to the pruned cssesc orphan.
+    for member, body in files.items():
+        if member.endswith("/package.json") and "/node_modules/" in member:
+            pkg = json.loads(body)
+            if not isinstance(pkg, dict) or "name" not in pkg:
+                continue
+            owner = member[:-len("/package.json")]
+            wanted = {}
+            for field in ("dependencies", "optionalDependencies", "peerDependencies"):
+                wanted.update(pkg.get(field) or {})
+            if "cssesc" in wanted and not _node_resolves(files, owner, "cssesc"):
+                raise ValueError("ORPHAN_DEPENDENT_REFUSED")
+    changed = sorted(name for name in files
+                     if files[name] != original.get(name) or modes[name] != original_modes.get(name))
+    removed = sorted(set(original) - set(files))
+    if (any(not name.startswith(prefix) for name in changed)
+            or any(not name.startswith((prefix,) + POSTCSS_SELECTOR_PARSER_ORPHAN_PREFIXES) for name in removed)):
+        raise ValueError("NPM_OWN_CODE_CHANGE_REFUSED")
+    if len(files) > 4096 or sum(map(len, files.values())) > 33554432:
+        raise ValueError("CURRENT_NPM_PAYLOAD_BOUND")
+    packed = pack(files, modes)
+    provenance = json.loads(previous["PROVENANCE.json"])
+    old_artifact = provenance["artifact"]
+    provenance["artifact"] = {"file": artifact_name, "sha256": digest(packed), "sizeBytes": len(packed),
+                              "integrity": "sha512-" + base64.b64encode(hashlib.sha512(packed).digest()).decode()}
+    psp_input = {
+        "name": "postcss-selector-parser", "version": POSTCSS_SELECTOR_PARSER_FIXED_VERSION, "kind": "official",
+        "targetPrefix": prefix,
+        "archive": {"sha256": POSTCSS_SELECTOR_PARSER_FIXED_SHA256, "sizeBytes": len(postcss_selector_parser_raw)},
+        "integrity": POSTCSS_SELECTOR_PARSER_FIXED_INTEGRITY,
+        "url": "https://registry.npmjs.org/postcss-selector-parser/-/postcss-selector-parser-" + POSTCSS_SELECTOR_PARSER_FIXED_VERSION + ".tgz",
+    }
+    replaced_rows = [row for row in provenance["upstreamInputs"] if row["name"] == "postcss-selector-parser"]
+    if len(replaced_rows) != 1 or replaced_rows[0].get("version") != "7.1.6":
+        raise ValueError("EXACT_CURRENT_UPSTREAM_INPUTS_REQUIRED")
+    provenance["upstreamInputs"] = [
+        psp_input if row["name"] == "postcss-selector-parser" else row
+        for row in provenance["upstreamInputs"]
+    ]
+    provenance["dependencySecurityLayer20261222b"] = {
+        "previousArtifact": old_artifact,
+        "previousLayerReproducer": "build_npm_promzard",
+        "npmOwnCodeChanged": False,
+        "dependentCodeChanged": False,
+        "changedMembers": changed, "removedMembers": removed, "manifestEdits": [],
+        "memberCount": len(files),
+        "replaced": [{"name": "postcss-selector-parser", "from": "7.1.6", "to": POSTCSS_SELECTOR_PARSER_FIXED_VERSION}],
+        "removedOrphans": ["cssesc@3.0.0"],
+        "advisoriesResolved": [POSTCSS_SELECTOR_PARSER_ADVISORY],
+        "replacedUpstreamInputs": replaced_rows,
+        "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required.",
+    }
+    catalogue = {"kind": "exact-npm-rebundle-member-catalogue", "artifactSha256": digest(packed),
+                 "members": [{"path": name, "sha256": digest(body), "sizeBytes": len(body), "mode": modes[name]}
+                             for name, body in sorted(files.items())]}
+    result = dict(previous)
+    result.update({artifact_name: packed,
+                   "PROVENANCE.json": (json.dumps(provenance, indent=2) + "\n").encode(),
+                   "MEMBERS.json": (json.dumps(catalogue, indent=2) + "\n").encode(),
+                   "upstream/postcss-selector-parser-" + POSTCSS_SELECTOR_PARSER_FIXED_VERSION + ".tgz": postcss_selector_parser_raw})
+    result["README.md"] += (
+        b"\nDecember22b successor: official postcss-selector-parser 7.1.8 replaces 7.1.6\n"
+        b"(GHSA-67xj-gfww-g738 affects >=7.0.0 <7.1.8) and removes orphaned cssesc 3.0.0\n"
+        b"(7.1.8 replaces cssesc with an internal linear copy). @npmcli/query's ^7.0.0\n"
+        b"range already admits 7.1.8; npm's and its dependents' JavaScript and manifests\n"
+        b"are unchanged.\n")
+    return result
+
+
 
 def verify_output(root, expected, deadline):
     expected_entries = {"."} | set(expected)
@@ -1195,6 +1306,7 @@ def main():
     parser.add_argument("--glob-fixed-provenance", type=Path)
     parser.add_argument("--semver-fixed-tarball", type=Path)
     parser.add_argument("--http-cache-semantics-fixed-tarball", type=Path)
+    parser.add_argument("--postcss-selector-parser-fixed-tarball", type=Path)
     args = parser.parse_args()
     if ((args.npm_baseline is None) != (args.npm_provenance is None)
             or (args.npm_baseline is None) != (args.arborist_tarball is None)
@@ -1208,7 +1320,8 @@ def main():
             or (args.npm_baseline is None) != (args.glob_fixed_tarball is None)
             or (args.npm_baseline is None) != (args.glob_fixed_provenance is None)
             or (args.npm_baseline is None) != (args.semver_fixed_tarball is None)
-            or (args.npm_baseline is None) != (args.http_cache_semantics_fixed_tarball is None)):
+            or (args.npm_baseline is None) != (args.http_cache_semantics_fixed_tarball is None)
+            or (args.npm_baseline is None) != (args.postcss_selector_parser_fixed_tarball is None)):
         raise ValueError("COMPLETE_NPM_INPUT_DOMAIN_REQUIRED")
     if not args.output.is_absolute() or args.output.parent.resolve() != args.output.parent:
         raise ValueError("NEW_CANONICAL_OUTPUT_REQUIRED")
@@ -1233,6 +1346,10 @@ def main():
         files = build_npm_http_cache_semantics(
             files, read_pinned(args.http_cache_semantics_fixed_tarball, HTTP_CACHE_SEMANTICS_FIXED_SHA256, 1048576, HTTP_CACHE_SEMANTICS_FIXED_INTEGRITY))
         files = build_npm_promzard(files)
+        files = build_npm_postcss_selector_parser(
+            files, read_pinned(
+                args.postcss_selector_parser_fixed_tarball,
+                POSTCSS_SELECTOR_PARSER_FIXED_SHA256, 1048576, POSTCSS_SELECTOR_PARSER_FIXED_INTEGRITY))
         artifact_name = "npm-11.12.1-caseops-security.tgz"
     deadline = time.monotonic() + 5
     args.output.mkdir()

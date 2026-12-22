@@ -472,13 +472,19 @@ def test_portfolio_families_evaluates_scoped_pipeline_once_per_request(
                     assert is_read_only_select(ast), grouping
 
             # Verify PostgreSQL dialect hoists each MATERIALIZED CTE exactly once
-            # above UNION ALL and stays well below the 64 KiB work-shape bound.
+            # above UNION ALL and stays well below the 64 KiB work-shape bound,
+            # without duplicating the search or ACL pipeline across date/tracker
+            # fact staging.
             pg_sql = str(
                 family_scope_queries[0][1].compile(dialect=postgresql.dialect())
             ).lower()
+            assert pg_sql.count("ip_portfolio_query_hits as materialized") == 1
+            assert pg_sql.count("ip_portfolio_scoped_apps as materialized") == 1
             assert pg_sql.count("ip_portfolio_family_members as materialized") == 1
             assert pg_sql.count("ip_portfolio_ranked_families as materialized") == 1
             assert pg_sql.count("ip_date_scoped as materialized") == 1
+            assert pg_sql.count("from trademark_application_scopes") == 1
+            assert pg_sql.count("from ip_parties_and_roles") == 1
             assert len(pg_sql.encode("utf-8")) < 65_536
 
             if grouping == "mark":
@@ -509,6 +515,31 @@ def test_portfolio_families_evaluates_scoped_pipeline_once_per_request(
                 )
                 assert body["ungrouped_member_count"] == 1
                 assert body["next_cursor"] is None
+
+        # Verify GET /api/ip/portfolio with query + renewal_tracker_state also
+        # hoists ip_portfolio_query_hits and ip_portfolio_scoped_apps once per
+        # SQL statement without duplicating search branches.
+        captured.clear()
+        listed = client.get(
+            "/api/ip/portfolio",
+            headers=headers,
+            params={"query": "SingleScan", "renewal_tracker_state": "missing", "limit": 50},
+        )
+        assert listed.status_code == 200, listed.text
+        assert listed.json()["counts"]["total"] == 3
+        scoped_queries = [
+            (sql, ast) for sql, ast in captured if "ip_portfolio_scoped_apps" in sql
+        ]
+        assert len(scoped_queries) >= 1
+        for _sql, ast in scoped_queries:
+            assert is_read_only_select(ast)
+            pg_sql = str(ast.compile(dialect=postgresql.dialect())).lower()
+            assert pg_sql.count("ip_portfolio_query_hits as materialized") == 1
+            assert pg_sql.count("ip_portfolio_scoped_apps as materialized") == 1
+            assert pg_sql.count("ip_date_scoped as materialized") == 1
+            assert pg_sql.count("from trademark_application_scopes") == 1
+            assert pg_sql.count("from ip_parties_and_roles") == 1
+            assert len(pg_sql.encode("utf-8")) < 65_536
     finally:
         event.remove(engine, "before_cursor_execute", capture)
 
