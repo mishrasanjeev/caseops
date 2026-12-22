@@ -19,9 +19,9 @@ const reportedDraftProof = Object.freeze({
   unchanged: true,
   attempted_mutations: 0,
 });
-const routes = new Set(["auth/session", "matter/bulk-update", "matter/attachment", "notice/attachment",
-  "team/list", "team/record", "team/members", "team/member-lead",
-  "ip/title-interest", "ip/application", "calendar/events", "ip/renewal-tracker",
+const routes = new Set(["auth/session", "matter/bulk-update", "matter/attachment", "matter/recommendations",
+  "notice/attachment", "team/list", "team/record", "team/members", "team/member-lead",
+  "ip/title-interest", "ip/application", "calendar/events", "ip/renewal-tracker", "ip/portfolio-families",
   "ip/madrid-list", "ip/madrid-workspace", "ip/foreign-associate-list",
   "ip/foreign-associate-workspace", "ip/recordal-list", "ip/recordal-workspace",
   "ip/portfolio-export-preview", "ip/portfolio-export", "ip/portfolio-export-status",

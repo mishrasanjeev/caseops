@@ -58,9 +58,12 @@ const EXPECTED_TEMPLATE_HEADERS = [
   "Forum",
   "Court",
   "Court Forum Number",
+  "Item Number",
+  "Judge Name",
   "Case Number",
   "Filing Number",
   "Filing Date",
+  "Next Hearing Date",
   "Matter Owner",
   "Assigned Team",
   "Responsible Lawyer",
@@ -514,9 +517,18 @@ test.describe.serial("Ram 2026-07-23 deployed bulk Matter compatibility", () => 
       .replace(/^\uFEFF/, "");
     const csvHeaders = csvTemplate.split(/\r?\n/, 1)[0].split(",");
     expect(csvHeaders).toEqual(EXPECTED_TEMPLATE_HEADERS);
-    expect(csvHeaders).toHaveLength(27);
+    expect(csvHeaders).toHaveLength(30);
     expect(csvHeaders.indexOf("Court Forum Number")).toBe(
       csvHeaders.indexOf("Court") + 1,
+    );
+    expect(csvHeaders.indexOf("Item Number")).toBe(
+      csvHeaders.indexOf("Court Forum Number") + 1,
+    );
+    expect(csvHeaders.indexOf("Judge Name")).toBe(
+      csvHeaders.indexOf("Item Number") + 1,
+    );
+    expect(csvHeaders.indexOf("Next Hearing Date")).toBe(
+      csvHeaders.indexOf("Filing Date") + 1,
     );
 
     const xlsxButton = page.getByTestId("matter-import-template-xlsx");
@@ -531,9 +543,18 @@ test.describe.serial("Ram 2026-07-23 deployed bulk Matter compatibility", () => 
       await downloadBytes(xlsxDownload),
     );
     expect(xlsxHeaders).toEqual(EXPECTED_TEMPLATE_HEADERS);
-    expect(xlsxHeaders).toHaveLength(27);
+    expect(xlsxHeaders).toHaveLength(30);
     expect(xlsxHeaders.indexOf("Court Forum Number")).toBe(
       xlsxHeaders.indexOf("Court") + 1,
+    );
+    expect(xlsxHeaders.indexOf("Item Number")).toBe(
+      xlsxHeaders.indexOf("Court Forum Number") + 1,
+    );
+    expect(xlsxHeaders.indexOf("Judge Name")).toBe(
+      xlsxHeaders.indexOf("Item Number") + 1,
+    );
+    expect(xlsxHeaders.indexOf("Next Hearing Date")).toBe(
+      xlsxHeaders.indexOf("Filing Date") + 1,
     );
 
     await page.getByTestId("matter-import-file").setInputFiles({

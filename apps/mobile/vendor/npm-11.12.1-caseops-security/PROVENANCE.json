@@ -3,9 +3,9 @@
   "npmCliVersion": "11.12.1",
   "artifact": {
     "file": "npm-11.12.1-caseops-security.tgz",
-    "sha256": "70ad7c067c34774bf9dde6cabb15782a981f3ada8a5f905ef9a7b018943ea6f2",
-    "sizeBytes": 4405700,
-    "integrity": "sha512-zBe/oWDN2tXIOpkivVuv5F8/Gn5e6p+lc00Tzt+oBBb+G7AM84MTx8MW5Fw4n8Xqv3BfAztktsa2rIRENhDFdQ=="
+    "sha256": "0c0fe0fd55ff864d8786ce5ab87e841d9ae528a8d8fda026f2642cb6c3ae775e",
+    "sizeBytes": 4406390,
+    "integrity": "sha512-eJ1z77ojTtOTZp9IuAXAACmKEMuSzy+eYV6+W8/GBzVz8O3TfDCPYbrZgBIWXqcEyGI/hwhUr0ZgiLF1o707bA=="
   },
   "upstreamInputs": [
     {
@@ -460,6 +460,12 @@
       "field": "dependencies.glob",
       "from": "14.0.6-caseops.2",
       "to": "14.0.6-caseops.3"
+    },
+    {
+      "path": "package/node_modules/init-package-json/package.json",
+      "field": "dependencies.promzard",
+      "from": "^3.0.1",
+      "to": "^3.0.1 || 3.0.1-caseops.1"
     }
   ],
   "unchanged": "Every other official upstream member, including npm own bin/lib/index source; no npm CLI source patch.",
@@ -1592,6 +1598,47 @@
     ],
     "advisoriesResolved": [
       "GHSA-f27v-pv5m-c5g6"
+    ],
+    "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
+  },
+  "dependencySecurityLayer20261222": {
+    "previousArtifact": {
+      "file": "npm-11.12.1-caseops-security.tgz",
+      "sha256": "70ad7c067c34774bf9dde6cabb15782a981f3ada8a5f905ef9a7b018943ea6f2",
+      "sizeBytes": 4405700,
+      "integrity": "sha512-zBe/oWDN2tXIOpkivVuv5F8/Gn5e6p+lc00Tzt+oBBb+G7AM84MTx8MW5Fw4n8Xqv3BfAztktsa2rIRENhDFdQ=="
+    },
+    "previousLayerReproducer": "build_npm_http_cache_semantics",
+    "npmOwnCodeChanged": false,
+    "dependentCodeChanged": false,
+    "changedMembers": [
+      "package/node_modules/init-package-json/package.json",
+      "package/node_modules/promzard/CASEOPS-BACKPORT-NOTICE.txt",
+      "package/node_modules/promzard/lib/index.js",
+      "package/node_modules/promzard/package.json"
+    ],
+    "removedMembers": [],
+    "manifestEdits": [
+      {
+        "path": "package/node_modules/init-package-json/package.json",
+        "field": "dependencies.promzard",
+        "from": "^3.0.1",
+        "to": "^3.0.1 || 3.0.1-caseops.1"
+      }
+    ],
+    "memberCount": 2235,
+    "replaced": [
+      {
+        "name": "promzard",
+        "from": "3.0.1",
+        "to": "3.0.1-caseops.1"
+      }
+    ],
+    "advisoriesResolved": [
+      "GHSA-fc4x-77cm-c82f"
+    ],
+    "cvesResolved": [
+      "CVE-2026-127109"
     ],
     "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required."
   }

@@ -31,6 +31,7 @@ import {
   type APIResponse,
   type Page,
 } from "@playwright/test";
+import { diagnosticRequestId } from "./support/prod-failure-diagnostics";
 
 const envOr = (key: string, fallback: string): string => {
   const v = (process.env[key] ?? "").trim();
@@ -169,7 +170,7 @@ test.describe("Recommendations grounding fix (2026-04-29) — prod verification"
 
   test("recommendations grounding: returns verified citations or an audited safety refusal", async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.goto(`${PROD_BASE_URL}/app`, { waitUntil: "networkidle" });
     expect(page.url()).toContain("/app");
 
@@ -179,6 +180,7 @@ test.describe("Recommendations grounding fix (2026-04-29) — prod verification"
     const matterId = await createFreshMatter(page, csrf!);
     const cookie = await cookieHeader(page);
 
+    const startedAt = new Date().toISOString();
     const resp = await page.context().request.post(
       `${PROD_API_BASE_URL}/api/matters/${matterId}/recommendations`,
       {
@@ -192,70 +194,101 @@ test.describe("Recommendations grounding fix (2026-04-29) — prod verification"
         timeout: 180_000,
       },
     );
+    const finishedAt = new Date().toISOString();
+    const attachSanitizedEvidence = async () => {
+      const responseHeaders = resp.headers();
+      await testInfo.attach("sanitized-network-evidence", {
+        contentType: "application/json",
+        body: Buffer.from(
+          JSON.stringify({
+            schemaVersion: 1,
+            drainTimedOut: false,
+            omitted: 0,
+            records: [
+              {
+                route: "matter/recommendations",
+                method: "POST",
+                startedAt,
+                finishedAt,
+                outcome: "response_completed",
+                status: resp.status(),
+                requestId: diagnosticRequestId(responseHeaders["x-request-id"]),
+                problemType: null,
+              },
+            ],
+          }),
+        ),
+      });
+    };
 
-    if (resp.status() === 422) {
-      const body = (await resp.json()) as { detail?: string };
-      if (!/unsupported wording/i.test(body.detail ?? "")) {
+    try {
+      if (resp.status() === 422) {
+        const body = (await resp.json()) as { detail?: string };
+        if (!/unsupported wording/i.test(body.detail ?? "")) {
+          throw new Error(
+            `POST /api/matters/${matterId}/recommendations returned 422 for a ` +
+              `non-safety reason — grounding remains broken. Body: ${JSON.stringify(body)}`,
+          );
+        }
+        expect(
+          resp.headers()["x-model-run-id"],
+          "A safety refusal must expose its auditable model-run handle",
+        ).toBeTruthy();
+        expect(body.detail).toMatch(/No recommendation was saved/i);
+
+        const listResp = await page.context().request.get(
+          `${PROD_API_BASE_URL}/api/matters/${matterId}/recommendations`,
+          {
+            headers: {
+              Cookie: cookie,
+              "X-CSRF-Token": csrf!,
+              Accept: "application/json",
+            },
+          },
+        );
+        await expectApiOk(listResp, "GET recommendations after safety refusal");
+        const listBody = (await listResp.json()) as { recommendations: unknown[] };
+        expect(
+          listBody.recommendations,
+          "A fail-closed safety refusal must persist no recommendation",
+        ).toHaveLength(0);
+        return;
+      }
+
+      if (!resp.ok()) {
+        const body = await resp.text();
         throw new Error(
-          `POST /api/matters/${matterId}/recommendations returned 422 for a ` +
-            `non-safety reason — grounding remains broken. Body: ${JSON.stringify(body)}`,
+          `POST /api/matters/${matterId}/recommendations returned ${resp.status()} — ` +
+            `grounding fix has not closed BUG-024/033/034. Body: ${body}`,
         );
       }
+      expect(resp.status()).toBe(200);
+
+      const payload = await resp.json();
+      expect(payload.review_required).toBe(true);
+      expect(payload.options.length).toBeGreaterThan(0);
+
+      const totalVerified = (payload.options as Array<{ supporting_citations: string[] }>)
+        .map((o) => o.supporting_citations.length)
+        .reduce((a, b) => a + b, 0);
       expect(
-        resp.headers()["x-model-run-id"],
-        "A safety refusal must expose its auditable model-run handle",
-      ).toBeTruthy();
-      expect(body.detail).toMatch(/No recommendation was saved/i);
+        totalVerified,
+        "At least one option must carry a verified citation — grounding fix proves citations are getting through",
+      ).toBeGreaterThan(0);
 
-      const listResp = await page.context().request.get(
-        `${PROD_API_BASE_URL}/api/matters/${matterId}/recommendations`,
-        {
-          headers: {
-            Cookie: cookie,
-            "X-CSRF-Token": csrf!,
-            Accept: "application/json",
-          },
-        },
-      );
-      await expectApiOk(listResp, "GET recommendations after safety refusal");
-      const listBody = (await listResp.json()) as { recommendations: unknown[] };
-      expect(
-        listBody.recommendations,
-        "A fail-closed safety refusal must persist no recommendation",
-      ).toHaveLength(0);
-      return;
-    }
-
-    if (!resp.ok()) {
-      const body = await resp.text();
-      throw new Error(
-        `POST /api/matters/${matterId}/recommendations returned ${resp.status()} — ` +
-          `grounding fix has not closed BUG-024/033/034. Body: ${body}`,
-      );
-    }
-    expect(resp.status()).toBe(200);
-
-    const payload = await resp.json();
-    expect(payload.review_required).toBe(true);
-    expect(payload.options.length).toBeGreaterThan(0);
-
-    const totalVerified = (payload.options as Array<{ supporting_citations: string[] }>)
-      .map((o) => o.supporting_citations.length)
-      .reduce((a, b) => a + b, 0);
-    expect(
-      totalVerified,
-      "At least one option must carry a verified citation — grounding fix proves citations are getting through",
-    ).toBeGreaterThan(0);
-
-    // Every surfaced citation should be a clean canonical string (no
-    // residual "[N] " prefix from the model's bracket-tag emission).
-    for (const option of payload.options as Array<{ supporting_citations: string[] }>) {
-      for (const citation of option.supporting_citations) {
-        expect(
-          citation,
-          `Citation "${citation}" still has a [N] prefix — _filter_and_verify_options should have replaced with canonical identifier`,
-        ).not.toMatch(/^\s*\[\d+\]/);
+      // Every surfaced citation should be a clean canonical string (no
+      // residual "[N] " prefix from the model's bracket-tag emission).
+      for (const option of payload.options as Array<{ supporting_citations: string[] }>) {
+        for (const citation of option.supporting_citations) {
+          expect(
+            citation,
+            `Citation "${citation}" still has a [N] prefix — _filter_and_verify_options should have replaced with canonical identifier`,
+          ).not.toMatch(/^\s*\[\d+\]/);
+        }
       }
+    } catch (error) {
+      await attachSanitizedEvidence();
+      throw error;
     }
   });
 

@@ -59,9 +59,12 @@ describe("production failure metadata minimization", () => {
       .toBe("calendar/events");
     expect(diagnosticRoute("https://api.caseops.ai/api/ip/portfolio/renewal-tracker?query=PRIVATE&cursor=SECRET", origins))
       .toBe("ip/renewal-tracker");
+    expect(diagnosticRoute("https://api.caseops.ai/api/ip/portfolio/families?query=PRIVATE&cursor=SECRET", origins))
+      .toBe("ip/portfolio-families");
     for (const url of [
       "https://api.caseops.ai/api/calendar/events/private-record",
       "https://api.caseops.ai/api/ip/portfolio/renewal-tracker/export?query=PRIVATE",
+      "https://api.caseops.ai/api/ip/portfolio/families/private-record?query=PRIVATE",
       "https://accounts.google.com/api/calendar/events?code=SECRET",
       "https://api.caseops.ai/api/calendar/google/callback?code=SECRET",
     ]) expect(diagnosticRoute(url, origins)).toBeNull();
@@ -69,6 +72,10 @@ describe("production failure metadata minimization", () => {
   it("categorizes authorized paths without retaining identifiers or queries", () => {
     expect(diagnosticRoute("https://api.caseops.ai/api/matters/private-client/attachments?token=secret", ["https://api.caseops.ai"]))
       .toBe("matter/attachment");
+    expect(diagnosticRoute("https://api.caseops.ai/api/matters/private-client/recommendations?token=secret", ["https://api.caseops.ai"]))
+      .toBe("matter/recommendations");
+    expect(diagnosticRoute("https://api.caseops.ai/api/matters/private-client/recommendations/private-rec", ["https://api.caseops.ai"]))
+      .toBeNull();
     expect(diagnosticRoute("https://caseops.ai/app/matters/private-client?email=private", ["https://caseops.ai"]))
       .toBe("web/app-navigation");
     expect(diagnosticRoute("https://accounts.google.com/sign-in?code=secret", ["https://caseops.ai"]))

@@ -1,6 +1,6 @@
 {
   "kind": "exact-npm-rebundle-member-catalogue",
-  "artifactSha256": "70ad7c067c34774bf9dde6cabb15782a981f3ada8a5f905ef9a7b018943ea6f2",
+  "artifactSha256": "0c0fe0fd55ff864d8786ce5ab87e841d9ae528a8d8fda026f2642cb6c3ae775e",
   "members": [
     {
       "path": "package/LICENSE",
@@ -6736,8 +6736,8 @@
     },
     {
       "path": "package/node_modules/init-package-json/package.json",
-      "sha256": "e39660b371cf6899f139fd410ffcc59093a046134d98291b4a9cd08dbaffc249",
-      "sizeBytes": 1544,
+      "sha256": "4d258f58009da6857a59cc50f46ab186496702f6d1f018c4d9e5ab7b8c13fc7f",
+      "sizeBytes": 1563,
       "mode": 420
     },
     {
@@ -9921,6 +9921,12 @@
       "mode": 420
     },
     {
+      "path": "package/node_modules/promzard/CASEOPS-BACKPORT-NOTICE.txt",
+      "sha256": "aeaaa99d0c8fe66793c6f0022cb32c53ab7231ae42c4a7e527a561ec0de3a778",
+      "sizeBytes": 535,
+      "mode": 420
+    },
+    {
       "path": "package/node_modules/promzard/LICENSE",
       "sha256": "05dc4d785ac3a488676d3ed10e901b75ad89dafcc63f8e66610fd4a39cc5c7e8",
       "sizeBytes": 748,
@@ -9928,14 +9934,14 @@
     },
     {
       "path": "package/node_modules/promzard/lib/index.js",
-      "sha256": "4d15120547acffc5d1d453e1630167677b9c2d732de4bacc33d902b5242710a0",
-      "sizeBytes": 4666,
+      "sha256": "98a0ca6c78d760b60756b49e044b668b2762980ad8b34ad856052ce981304393",
+      "sizeBytes": 5639,
       "mode": 420
     },
     {
       "path": "package/node_modules/promzard/package.json",
-      "sha256": "78bab026504cdf9ac780b3d4ff273733b44cce1f32285f24e97e9e2b1a06bb2f",
-      "sizeBytes": 1148,
+      "sha256": "845bedf906aad1382adc0e97edd4341e2589686c68d49af99514c0198a7a8538",
+      "sizeBytes": 1339,
       "mode": 420
     },
     {

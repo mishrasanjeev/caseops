@@ -5614,3 +5614,60 @@ def test_app_selected_case_sequence_cannot_be_repaired_by_the_union_checker(app_
         selected["tests"][-1] = selected["tests"][0]
     with pytest.raises(evidence.EvidenceError, match="app_project_selection_mismatch"):
         evidence._check_app_selection(selected["binding"], selected, canonical)
+
+
+@pytest.mark.parametrize(
+    ("route", "method"),
+    [
+        ("matter/recommendations", "POST"),
+        ("ip/portfolio-families", "GET"),
+    ],
+)
+def test_network_evidence_validator_accepts_recommendations_and_portfolio_families(
+    app_capture, capture, route: str, method: str
+) -> None:
+    diagnostic = {
+        "status": "retained",
+        "name": "sanitized-network-evidence",
+        "contentType": "application/json",
+        "snapshot": {
+            "schemaVersion": 1,
+            "omitted": 0,
+            "drainTimedOut": False,
+            "records": [
+                {
+                    "route": route,
+                    "method": method,
+                    "startedAt": "2026-12-22T01:04:24.154Z",
+                    "finishedAt": "2026-12-22T01:04:43.252Z",
+                    "outcome": "response_completed",
+                    "status": 422,
+                    "requestId": "5a5b40a1d7454dedb456398600bce991",
+                    "problemType": None,
+                }
+            ],
+        },
+    }
+    capture.runtime["suites"][0]["specs"][0]["tests"][0]["results"][0]["networkEvidence"] = (
+        diagnostic
+    )
+    assert capture.run() == 0
+    evidence.validate(capture.root, ["offline"], BASE)
+    result = json.loads((capture.path / "results.json").read_text(encoding="utf-8"))
+    assert result["tests"][0]["results"][0]["network_evidence"] == diagnostic
+
+    document = copy.deepcopy(app_capture.app_documents["ci-app-mobile"][1])
+    document.update(
+        release_sha=BASE, invocation="ci-app-mobile", phase="execution", status="passed"
+    )
+    attempt = next(iter(_app_specs(document)))["tests"][0]["results"][0]
+    attempt["networkEvidence"] = copy.deepcopy(diagnostic)
+    evidence._app_native_fields(document)
+
+    bad_document = copy.deepcopy(document)
+    bad_attempt = next(iter(_app_specs(bad_document)))["tests"][0]["results"][0]
+    bad_attempt["networkEvidence"]["snapshot"]["records"][0]["route"] = (
+        f"{route}/private-id?query=secret"
+    )
+    with pytest.raises(evidence.EvidenceError, match="app_raw_native_value_mismatch"):
+        evidence._app_native_fields(bad_document)

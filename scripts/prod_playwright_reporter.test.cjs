@@ -565,13 +565,20 @@ function applicationSnapshot() {
   return data;
 }
 
-test("Calendar and tracker read evidence survives reporter sanitization", async () => {
-  for (const route of ["calendar/events", "ip/renewal-tracker"]) {
+test("Calendar, tracker, family, and recommendation evidence survives reporter sanitization", async () => {
+  for (const [route, method] of [
+    ["calendar/events", "GET"],
+    ["ip/renewal-tracker", "GET"],
+    ["ip/portfolio-families", "GET"],
+    ["matter/recommendations", "POST"],
+  ]) {
     const data = snapshot();
-    data.records = [{ ...data.records[0], route, method: "GET" }];
+    data.records = [{ ...data.records[0], route, method }];
     const { evidence } = await diagnostic(attach(data));
     assert.equal(evidence.status, "retained");
     assert.deepEqual(evidence.snapshot, data);
+    data.records[0].route = `${route}/PRIVATE-ID?query=${sentinel}`;
+    assert.equal((await diagnostic(attach(data))).evidence.status, "rejected");
   }
   const data = snapshot();
   data.records[0].route = "calendar/events?private=secret";
