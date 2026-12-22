@@ -24,6 +24,7 @@
  *     tests/e2e/ram-batch-2026-05-01-prod.spec.ts
  */
 import { expect, test, type Page } from "@playwright/test";
+import { diagnosticRequestId } from "./support/prod-failure-diagnostics";
 
 const envOr = (key: string, fallback: string): string => {
   const v = (process.env[key] ?? "").trim();
@@ -117,7 +118,7 @@ test.describe("Ram batch 2026-05-01 — prod verification of 06f63a9 fixes", () 
   test("BUG-029: recommendations endpoint does NOT 502 on a single transient call", async ({
     page,
     request,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(240_000);
     const matterId = await firstMatterId(page);
     if (!matterId) {
@@ -138,6 +139,7 @@ test.describe("Ram batch 2026-05-01 — prod verification of 06f63a9 fixes", () 
     };
     if (csrfCookie) headers["X-CSRF-Token"] = csrfCookie.value;
 
+    const startedAt = new Date().toISOString();
     const resp = await request.post(
       `${PROD_API_BASE_URL}/api/matters/${matterId}/recommendations`,
       {
@@ -146,7 +148,32 @@ test.describe("Ram batch 2026-05-01 — prod verification of 06f63a9 fixes", () 
         timeout: 200_000,
       },
     );
+    const finishedAt = new Date().toISOString();
     const status = resp.status();
+    if (![200, 422, 503, 504].includes(status)) {
+      await testInfo.attach("sanitized-network-evidence", {
+        contentType: "application/json",
+        body: Buffer.from(
+          JSON.stringify({
+            schemaVersion: 1,
+            drainTimedOut: false,
+            omitted: 0,
+            records: [
+              {
+                route: "matter/recommendations",
+                method: "POST",
+                startedAt,
+                finishedAt,
+                outcome: "response_completed",
+                status,
+                requestId: diagnosticRequestId(resp.headers()["x-request-id"]),
+                problemType: null,
+              },
+            ],
+          }),
+        ),
+      });
+    }
     // Acceptable terminal statuses: 200 (success), 422 (zero verified
     // citations — content gate, not infrastructure), 503/504 (Cloud
     // Run frontend transient — orthogonal to the LLM retry path).

@@ -36,6 +36,7 @@ import {
   noPaidProviderHeaders,
 } from "./support/cost-controls";
 import { selectOperationalMatterForRecommendations } from "./support/operational-matter-fixture";
+import { diagnosticRequestId } from "./support/prod-failure-diagnostics";
 
 // `??` treats empty string as a value; an unset GitHub repo variable
 // materializes as "" in the workflow. Trim + truthy-check.
@@ -1188,7 +1189,7 @@ test.describe("Ram batch 2026-04-26 — prod verification of c58305b fixes", () 
   test("BUG-024 / BUG-033 / BUG-034 (Ram + Hari 2026-04-27): citation-grounding 422 rate is acceptable on a richly-described matter", async ({
     page,
     request,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(240_000);
     // Real-data probe: create a matter with a RICH description
     // (criminal, IPC s.302, court, FIR, dates) so retrieval has
@@ -1256,12 +1257,34 @@ test.describe("Ram batch 2026-04-26 — prod verification of c58305b fixes", () 
     let lastStatus = 0;
     let lastBody = "";
     let groundingRejectedTwice = true;
+    const evidenceRecords: Array<{
+      route: string;
+      method: string;
+      startedAt: string;
+      finishedAt: string;
+      outcome: string;
+      status: number;
+      requestId: string | null;
+      problemType: null;
+    }> = [];
     for (let attempt = 1; attempt <= 2; attempt++) {
+      const startedAt = new Date().toISOString();
       const recResp = await request.post(
         `${PROD_API_BASE_URL}/api/matters/${matterId}/recommendations`,
         { headers, data: { type: "authority" }, timeout: 200_000 },
       );
+      const finishedAt = new Date().toISOString();
       lastStatus = recResp.status();
+      evidenceRecords.push({
+        route: "matter/recommendations",
+        method: "POST",
+        startedAt,
+        finishedAt,
+        outcome: "response_completed",
+        status: lastStatus,
+        requestId: diagnosticRequestId(recResp.headers()["x-request-id"]),
+        problemType: null,
+      });
       lastBody = await recResp.text();
       const isGroundingReject =
         lastStatus === 422 &&
@@ -1270,6 +1293,19 @@ test.describe("Ram batch 2026-04-26 — prod verification of c58305b fixes", () 
         groundingRejectedTwice = false;
         break;
       }
+    }
+    if (groundingRejectedTwice || ![200, 201, 422, 429, 502].includes(lastStatus)) {
+      await testInfo.attach("sanitized-network-evidence", {
+        contentType: "application/json",
+        body: Buffer.from(
+          JSON.stringify({
+            schemaVersion: 1,
+            drainTimedOut: false,
+            omitted: 0,
+            records: evidenceRecords,
+          }),
+        ),
+      });
     }
     if (groundingRejectedTwice) {
       throw new Error(

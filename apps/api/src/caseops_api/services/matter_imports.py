@@ -2269,7 +2269,8 @@ def dry_run_bulk_matter_import(
 
         # BUG-005 (2026-12-21): When a bulk import row supplies a CNR or Case
         # Number and leaves structured fields blank, automatically enrich from
-        # eCourtsIndia (cached tracked case, live provider if enabled, or catalog).
+        # the workspace's indexed tenant TrackedCase cache without running
+        # per-row external HTTP calls or public judgment scans inside preview.
         if (cnr_number or case_number) and not all(
             (
                 title,
@@ -2296,6 +2297,8 @@ def dry_run_bulk_matter_import(
                         case_number=case_number,
                         court_name=court_name,
                     ),
+                    allow_live_provider=False,
+                    allow_authority_catalog=False,
                 )
                 if ecourts_hit.found:
                     title = title or ecourts_hit.title

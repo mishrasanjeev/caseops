@@ -1877,10 +1877,13 @@ def generate_recommendation(
         provider is None and llm.name == "openai" and recommendation_fallback_enabled()
     )
     # A healthy primary must behave exactly as with the fallback off, so missing
-    # or unbounded edition evidence only makes the fallback ineligible; it never
-    # blocks the primary. The baseline lets a fallback detect later source edits.
+    # or unbounded edition evidence only disables lock-based revalidation (and
+    # fallback eligibility); it never blocks the primary. Recording the baseline
+    # for all lineage-backed retrievals lets final persistence verify the exact
+    # retrieved editions under source locks instead of re-running an external
+    # embedder or an unordered catalog query under the Matter FOR UPDATE lock.
     source_grounding_state: str | None = None
-    if use_fallback_plan and all(item.grounding_lineage is not None for item in retrieved):
+    if all(item.grounding_lineage is not None for item in retrieved):
         try:
             source_grounding_state = _authority_grounding_state(session, retrieved)
         except HTTPException:
@@ -2087,12 +2090,17 @@ def generate_recommendation(
             ),
         )
 
-    if fallback_used:
+    if fallback_used or source_grounding_state is not None:
         # Keep current source locks until persistence; new chunks need the
-        # parent FK lock. Do not rerun an external embedder under these locks.
+        # parent FK lock. Do not rerun an external embedder or unordered
+        # structured catalog scan under these locks.
         current_grounding = _authority_grounding_state(session, retrieved, lock_sources=True)
         if current_grounding != source_grounding_state:
-            raise HTTPException(409, "Authority sources changed. No recommendation was saved.")
+            session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Authority sources changed. No recommendation was saved.",
+            )
         current_retrieved = retrieved
     else:
         current_retrieved, _current_bench_trace = _gather_authorities_with_trace(
