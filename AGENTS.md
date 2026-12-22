@@ -5107,6 +5107,19 @@ requirements when using the fallback.
   `_indexed_search_text(...)` (skipping `<3`-char PG trigram probes), cap and
   short-circuit multi-group proper-noun GIN lookups on the first match, and
   benchmark real endpoint latency against live production.
+- When vendoring a deterministic Linux `cp313` Python security backport wheel
+  (e.g., `pillow==13.0.0+caseops1`) for an unpatched upstream CVE instead of
+  waiving `pip-audit --strict`, never add a narrow `[tool.uv] environments`
+  filter that strips cross-platform wheels (such as `uharfbuzz`'s 19 pinned
+  wheels): keep a PEP 440-compatible base specifier (`Pillow==13.0.0`), scope
+  the local wheel in `[tool.uv.sources]` with a Linux x86_64 Python 3.13
+  marker, relock with the CI-pinned `uv` version while preserving unchanged
+  pinned wheel blocks, sync local `.venv` with `UV_LINK_MODE=copy` so every
+  installed file satisfies `st_nlink == 1` integrity checks, keep internal
+  C-extension version constants (e.g., `PIL/_version.py`) aligned with untouched
+  compiled cores, and reconcile every literal `Dockerfile` `COPY` path validator
+  across both API (`test_deploy_prod_hardening.py`) and mobile
+  (`scripts/mobile/build-config.test.mjs`) test suites before freezing.
 
 
 
