@@ -4298,6 +4298,12 @@ def search_authority_catalog(
     ):
         if precomputed_query_vector is not None:
             query_vectors = [precomputed_query_vector]
+        elif not _pg_embedding_compatible_with_request(session):
+            # Offline automated verification (X-CaseOps-Automated-Test:
+            # no-paid-providers) receives MockProvider whose SHA-256 hash
+            # vectors are incomparable with production Voyage HNSW vectors.
+            # Skip HNSW cleanly instead of querying with random noise.
+            query_embedding_attempted = True
         else:
             # One bounded provider call embeds every normalised query variant. The
             # previous loop made one external call per variant and then made the
@@ -5997,6 +6003,42 @@ def _pg_embedding_scope_available(
             select(literal(1))
             .select_from(_PG_AUTHORITY_CHUNKS)
             .where(_PG_AUTHORITY_CHUNKS.c.embedding_vector.is_not(None))
+            .limit(1)
+        ).first()
+    except Exception:
+        if not read_only_before or not _authority_read_can_release(session):
+            raise
+        session.rollback()
+        return False
+    return probe is not None
+
+
+def _pg_embedding_compatible_with_request(session: Session) -> bool:
+    """Confirm the active request's offline test embedder matches stored PG vectors.
+
+    Human traffic keeps the normal pgvector path with zero extra probes. Under
+    ``X-CaseOps-Automated-Test: no-paid-providers``, ``build_provider()``
+    returns ``MockProvider(model="caseops-automated-test-embed")``, whose
+    SHA-256 vectors are incomparable with production ``voyage-4-large`` HNSW
+    vectors (same boundary as ``statute_vectors._semantic_hits``). Probe the
+    indexed ``embedding_model`` btree once and skip HNSW when no comparable
+    chunks exist.
+    """
+    if not paid_providers_blocked_for_request():
+        return True
+    try:
+        provider = build_provider()
+    except Exception:
+        return False
+    model = str(getattr(provider, "model", "") or "").strip()
+    if not model:
+        return False
+    read_only_before = _authority_read_can_release(session)
+    try:
+        probe = session.execute(
+            select(literal(1))
+            .select_from(AuthorityDocumentChunk)
+            .where(AuthorityDocumentChunk.embedding_model == model)
             .limit(1)
         ).first()
     except Exception:
