@@ -120,6 +120,9 @@ packages = ["src/caseops_api"]
 
 [tool.uv.sources]
 fastembed = { path = "vendor/fastembed-0.8.0-1caseops1-py3-none-any.whl" }
+pillow = [
+  { path = "vendor/pillow-13.0.0+caseops1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", marker = "python_version == '3.13' and sys_platform == 'linux' and platform_machine == 'x86_64'" },
+]
 voyageai = { path = "vendor/voyageai-0.3.7-1caseops1-py3-none-any.whl" }
 
 [tool.pytest.ini_options]
