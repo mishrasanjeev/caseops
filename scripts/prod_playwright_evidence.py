@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 919, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 902, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 922, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 905, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -544,6 +544,16 @@ AISHWARYA_DEC21_DESKTOP_CASES = (
     (AISHWARYA_DEC21_FILE,
      "Conflict Check button alignment, Matter Court link same-tab navigation, Custom Court-Wise Cards, Workspace Active Alerts, and cross-India related matters search on desktop and mobile"),
 )
+# Aishwarya Bug List, Bulk Order Import, Court Enhancements & Player2 MoM (22 Dec 2026): 15 items.
+AISHWARYA_DEC22_FILE = "aishwarya-2026-12-22-bugs.spec.ts"
+AISHWARYA_DEC22_DESKTOP_CASES = (
+    (AISHWARYA_DEC22_FILE,
+     "Cause List Action header and dedicated Notes column PDF, Official Cause List sync, collapsible More sidebar accordions, Bulk Upload Status alignment, and Workflows inline validation"),
+    (AISHWARYA_DEC22_FILE,
+     "Related Matters cascading court search and deduplicated import, Active Alerts Centre filters and actions, courtroom VC link resolution, and Case Tracking bulk order import"),
+    (AISHWARYA_DEC22_FILE,
+     "Outside Counsel Indian lawyers directory search, Matter Portfolio Report customisable columns with PDF Excel CSV exports, and mobile responsiveness"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -951,6 +961,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC17_DESKTOP_CASES),
     # Aishwarya Bug List, Requirements & Provakil MoM Dec21.
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC21_DESKTOP_CASES),
+    # Aishwarya Bug List, Bulk Order Import, Court Enhancements & Player2 MoM Dec22.
+    *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC22_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { NewMatterDialog } from "@/components/app/NewMatterDialog";
 import { CourtName } from "@/components/matters/CourtName";
 import { MatterLifecycleDialog } from "@/components/matters/MatterLifecycleDialog";
+import { MatterPortfolioReportDialog } from "@/components/matters/MatterPortfolioReportDialog";
 import { MatterTagFilter } from "@/components/matters/MatterTagFilter";
 import { NextHearingCell } from "@/components/matters/NextHearingCell";
 import { RelatedMattersSearchPanel } from "@/components/matters/RelatedMattersSearchPanel";
@@ -893,6 +894,7 @@ export default function MattersPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <RelatedMattersSearchPanel initialQuery={searchText} />
+            <MatterPortfolioReportDialog triggerLabel="Customise report" triggerSize="md" />
             {canBulkImportMatters ? (
               <>
                 <Button

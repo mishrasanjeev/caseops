@@ -1,0 +1,846 @@
+"""Official Indian court cause-list sync, versioned snapshots, matching, and overrides (ENH-004).
+
+Design guarantees:
+- Fetches or ingests official cause lists by exact court + date + list_type (never by judge alone,
+  so bench transfers never drop a matter).
+- Retains every prior version in ``official_cause_list_snapshots`` while marking the latest
+  revision ``is_latest = True``.
+- Strict matching hierarchy:
+  1. Same court + exact CNR -> ``matched``.
+  2. Exact court + case type + case number + year matching ONE unique visible Matter -> ``matched``.
+  3. Multiple candidates or conflicting parties -> ``needs_review`` (never silently overwrites).
+  4. Unmatched -> ``no_match``.
+- Never bypasses official court CAPTCHAs: when a portal requires interactive CAPTCHA verification,
+  returns ``connector_status = "manual_step_required"`` alongside the official court URL so users
+  can open the official portal or ingest structured entries manually.
+- Manual overrides store original court-published values in ``manual_override_json`` alongside the
+  edited values and record an audit trail.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, date, datetime
+from urllib.parse import urlparse
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from caseops_api.db.models import (
+    Matter,
+    MatterHearing,
+    MatterHearingStatus,
+    OfficialCauseListEntry,
+    OfficialCauseListSnapshot,
+    WorkspaceAlertState,
+)
+from caseops_api.schemas.cause_lists import (
+    OfficialCauseListEntryOverrideRequest,
+    OfficialCauseListEntryRecord,
+    OfficialCauseListIngestRequest,
+    OfficialCauseListSnapshotListResponse,
+    OfficialCauseListSnapshotRecord,
+    OfficialCauseListSyncRequest,
+)
+from caseops_api.services.audit import record_from_context
+from caseops_api.services.matter_access import visible_matters_filter
+from caseops_api.services.session_context import SessionContext
+
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+
+# Official Indian court cause-list portals and access posture (never bypasses CAPTCHA).
+_OFFICIAL_PORTAL_CATALOG: tuple[dict[str, str | bool], ...] = (
+    {
+        "needle": "supreme court",
+        "source_name": "Supreme Court of India — Official Cause List",
+        "source_url": "https://www.sci.gov.in/cause-list/",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "Supreme Court of India publishes daily, supplementary, and revised cause lists at "
+            "sci.gov.in/cause-list/. Open the official link or upload/ingest parsed entries to "
+            "version and match against workspace matters."
+        ),
+    },
+    {
+        "needle": "delhi high court",
+        "source_name": "High Court of Delhi — Official Cause List",
+        "source_url": "https://delhihighcourt.nic.in/web/cause-lists",
+        "requires_captcha": True,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "Delhi High Court cause-list portal requires interactive verification/download. "
+            "CaseOps never bypasses CAPTCHAs — open the official link or ingest official entries."
+        ),
+    },
+    {
+        "needle": "bombay high court",
+        "source_name": "High Court of Bombay — Official Cause List",
+        "source_url": "https://bombayhighcourt.nic.in/causelist.php",
+        "requires_captcha": True,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "Bombay High Court cause-list portal requires interactive access. Open the official "
+            "link or ingest official entries into CaseOps."
+        ),
+    },
+    {
+        "needle": "high court",
+        "source_name": "High Court Services (eCourts) — Official Cause List",
+        "source_url": "https://hcservices.ecourts.gov.in/hcservices/main.php",
+        "requires_captcha": True,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "The eCourts High Court Services cause-list flow includes a CAPTCHA. CaseOps does not "
+            "bypass CAPTCHAs — open the official portal or ingest official cause-list entries."
+        ),
+    },
+    {
+        "needle": "nclt",
+        "source_name": "National Company Law Tribunal — Official Cause List",
+        "source_url": "https://nclt.gov.in/all-couse-list",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "NCLT publishes bench-wise daily cause lists on nclt.gov.in. Open the official portal "
+            "or ingest the published cause-list entries into CaseOps."
+        ),
+    },
+    {
+        "needle": "nclat",
+        "source_name": "National Company Law Appellate Tribunal — Official Cause List",
+        "source_url": "https://nclat.nic.in/",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "NCLAT publishes daily cause lists on nclat.nic.in. Open the official portal or ingest "
+            "the published cause-list entries into CaseOps."
+        ),
+    },
+    {
+        "needle": "district",
+        "source_name": "eCourts District & Taluka Services — Official Cause List",
+        "source_url": "https://services.ecourts.gov.in/ecourtindia_v6/?p=cause_list/index",
+        "requires_captcha": True,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "District & Taluka eCourts cause-list lookup requires interactive CAPTCHA checks. "
+            "CaseOps never bypasses CAPTCHAs — open the official link or ingest official entries."
+        ),
+    },
+)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _norm_court(value: str | None) -> str:
+    return " ".join((value or "").strip().lower().split())
+
+
+def _norm_token(value: str | None) -> str:
+    return _NON_ALNUM_RE.sub("", (value or "").strip().lower())
+
+
+def _validate_https_url(url: str | None) -> str | None:
+    if not url:
+        return None
+    cleaned = url.strip()
+    if not cleaned:
+        return None
+    parsed = urlparse(cleaned)
+    if parsed.scheme.lower() != "https" or not parsed.hostname or "." not in parsed.hostname:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Official cause-list source URL must be a valid https:// URL.",
+        )
+    return cleaned
+
+
+def _lookup_official_portal(court_name: str) -> dict[str, str | bool]:
+    folded = _norm_court(court_name)
+    for row in _OFFICIAL_PORTAL_CATALOG:
+        if str(row["needle"]) in folded:
+            return row
+    return {
+        "needle": "default",
+        "source_name": "eCourts Services — Official Cause List",
+        "source_url": "https://services.ecourts.gov.in/ecourtindia_v6/?p=cause_list/index",
+        "requires_captcha": True,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "Automated cause-list sync is not available for this court without interactive portal "
+            "verification. Open the official eCourts portal or ingest structured entries."
+        ),
+    }
+
+
+def _parse_override_blob(
+    raw: str | None,
+) -> tuple[list[str], dict[str, str | None], dict[str, str | None]]:
+    if not raw:
+        return [], {}, {}
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return [], {}, {}
+    if not isinstance(parsed, dict):
+        return [], {}, {}
+    fields = [str(f) for f in parsed.get("overridden_fields", []) if isinstance(f, str)]
+    original = parsed.get("original") if isinstance(parsed.get("original"), dict) else {}
+    overrides = parsed.get("overrides") if isinstance(parsed.get("overrides"), dict) else {}
+    return fields, original, overrides
+
+
+def _serialize_entry(entry: OfficialCauseListEntry) -> OfficialCauseListEntryRecord:
+    fields, original, overrides = _parse_override_blob(entry.manual_override_json)
+    return OfficialCauseListEntryRecord(
+        id=entry.id,
+        snapshot_id=entry.snapshot_id,
+        matter_id=entry.matter_id,
+        hearing_id=entry.hearing_id,
+        listing_date=entry.listing_date,
+        cnr_number=entry.cnr_number,
+        case_type=entry.case_type,
+        case_number=entry.case_number,
+        case_year=entry.case_year,
+        case_title=entry.case_title,
+        item_number=overrides.get("item_number", entry.item_number),
+        court_number=overrides.get("court_number", entry.court_number),
+        judge_name=overrides.get("judge_name", entry.judge_name),
+        match_status=entry.match_status,
+        match_reason=entry.match_reason,
+        manual_override_fields=fields,
+        original_values=original,
+        updated_at=entry.updated_at
+        if entry.updated_at.tzinfo
+        else entry.updated_at.replace(tzinfo=UTC),
+    )
+
+
+def _serialize_snapshot(
+    snapshot: OfficialCauseListSnapshot,
+    entries: list[OfficialCauseListEntry],
+) -> OfficialCauseListSnapshotRecord:
+    matched = sum(1 for e in entries if e.match_status == "matched")
+    needs_review = sum(1 for e in entries if e.match_status == "needs_review")
+    no_match = sum(1 for e in entries if e.match_status == "no_match")
+    return OfficialCauseListSnapshotRecord(
+        id=snapshot.id,
+        court_name=snapshot.court_name,
+        bench_name=snapshot.bench_name,
+        listing_date=snapshot.listing_date,
+        list_type=snapshot.list_type,
+        version_number=snapshot.version_number,
+        is_latest=snapshot.is_latest,
+        source_name=snapshot.source_name,
+        source_url=snapshot.source_url,
+        source_title=snapshot.source_title,
+        published_at=snapshot.published_at,
+        retrieved_at=snapshot.retrieved_at,
+        connector_status=snapshot.connector_status,
+        status_detail=snapshot.status_detail,
+        matched_count=matched,
+        needs_review_count=needs_review,
+        no_match_count=no_match,
+        entries=[_serialize_entry(e) for e in entries],
+    )
+
+
+def _courts_compatible(matter_court: str | None, snapshot_court: str) -> bool:
+    m_norm = _norm_court(matter_court)
+    s_norm = _norm_court(snapshot_court)
+    if not m_norm or not s_norm:
+        return True
+    if m_norm == s_norm or m_norm in s_norm or s_norm in m_norm:
+        return True
+    m_words = {w for w in m_norm.split() if len(w) > 2}
+    s_words = {w for w in s_norm.split() if len(w) > 2}
+    return len(m_words & s_words) >= 2
+
+
+def _case_number_matches(
+    matter: Matter,
+    *,
+    case_type: str | None,
+    case_number: str | None,
+    case_year: int | None,
+) -> bool:
+    m_num = _norm_token(matter.case_number)
+    if not m_num:
+        return False
+    e_num = _norm_token(case_number)
+    e_type = _norm_token(case_type)
+    e_year = str(case_year) if case_year else ""
+    if e_num and e_num == m_num:
+        return True
+    if e_type and e_num and e_year:
+        combined = f"{e_type}{e_num}{e_year}"
+        if combined == m_num:
+            return True
+        if e_type in m_num and e_num in m_num and e_year in m_num:
+            return True
+    if e_num and e_year and e_num in m_num and e_year in m_num:
+        return True
+    return False
+
+
+def _match_entry_to_matter(
+    *,
+    visible_matters: list[Matter],
+    snapshot_court: str,
+    cnr_number: str | None,
+    case_type: str | None,
+    case_number: str | None,
+    case_year: int | None,
+    case_title: str | None,
+) -> tuple[Matter | None, str, str]:
+    """Apply strict ENH-004 matching rules (CNR first, then unique court+type+number+year)."""
+    norm_cnr = _norm_token(cnr_number)
+    if norm_cnr:
+        cnr_hits = [
+            m
+            for m in visible_matters
+            if _norm_token(m.cnr_number) == norm_cnr
+            and _courts_compatible(m.court_name, snapshot_court)
+        ]
+        if len(cnr_hits) == 1:
+            return cnr_hits[0], "matched", f"Exact CNR match ({cnr_number}) on {snapshot_court}"
+        if len(cnr_hits) > 1:
+            return (
+                None,
+                "needs_review",
+                f"Multiple workspace matters share CNR {cnr_number}; manual review required.",
+            )
+
+    if case_number:
+        num_hits = [
+            m
+            for m in visible_matters
+            if _courts_compatible(m.court_name, snapshot_court)
+            and _case_number_matches(
+                m,
+                case_type=case_type,
+                case_number=case_number,
+                case_year=case_year,
+            )
+        ]
+        if len(num_hits) == 1:
+            candidate = num_hits[0]
+            # Confirm title/party alignment if both carry substantial party words.
+            if case_title and candidate.title:
+                e_words = {w for w in _norm_court(case_title).split() if len(w) >= 4}
+                m_text = (
+                    f"{candidate.title} {candidate.client_name or ''} "
+                    f"{candidate.opposing_party or ''}"
+                )
+                m_words = {w for w in _norm_court(m_text).split() if len(w) >= 4}
+                if e_words and m_words and not (e_words & m_words):
+                    return (
+                        None,
+                        "needs_review",
+                        (
+                            f"Case number matched {candidate.matter_code}, but party/title "
+                            f"('{case_title}') differs — review before applying."
+                        ),
+                    )
+            return (
+                candidate,
+                "matched",
+                f"Unique court + case number match ({candidate.matter_code})",
+            )
+        if len(num_hits) > 1:
+            codes = ", ".join(m.matter_code for m in num_hits[:4])
+            return (
+                None,
+                "needs_review",
+                (
+                    f"Ambiguous match across {len(num_hits)} matters ({codes}); "
+                    "manual review required."
+                ),
+            )
+
+    return None, "no_match", "Official entry did not uniquely match an active workspace matter."
+
+
+def _emit_cause_list_alert(
+    session: Session,
+    *,
+    company_id: str,
+    matter: Matter,
+    snapshot: OfficialCauseListSnapshot,
+    entry: OfficialCauseListEntry,
+) -> None:
+    alert_key = (
+        f"cause_list:{matter.id}:{snapshot.listing_date.isoformat()}:"
+        f"{snapshot.list_type}:v{snapshot.version_number}:{entry.item_number or 'na'}"
+    )[:240]
+    existing = session.scalar(
+        select(WorkspaceAlertState).where(
+            WorkspaceAlertState.company_id == company_id,
+            WorkspaceAlertState.alert_key == alert_key,
+        )
+    )
+    if existing is not None:
+        return
+    parts = []
+    if entry.item_number:
+        parts.append(f"Item {entry.item_number}")
+    if entry.court_number:
+        parts.append(f"Court {entry.court_number}")
+    if entry.judge_name:
+        parts.append(entry.judge_name)
+    detail = " · ".join(parts) if parts else "Official listing updated"
+    session.add(
+        WorkspaceAlertState(
+            company_id=company_id,
+            alert_key=alert_key,
+            event_type="cause_list_update",
+            matter_id=matter.id,
+            title=(
+                f"Cause list ({snapshot.list_type} v{snapshot.version_number}): "
+                f"{matter.matter_code}"
+            ),
+            summary=f"{snapshot.court_name} ({snapshot.listing_date.isoformat()}): {detail}",
+            matched_party=matter.client_name or matter.opposing_party,
+            match_confidence="confirmed",
+            match_reason=entry.match_reason,
+            court_name=snapshot.court_name,
+            case_number=entry.case_number or matter.case_number,
+            cnr_number=entry.cnr_number or matter.cnr_number,
+            source_name=snapshot.source_name[:120],
+            source_url=snapshot.source_url,
+            event_date=snapshot.listing_date,
+            last_checked_at=snapshot.retrieved_at,
+        )
+    )
+
+
+def _create_versioned_snapshot(
+    session: Session,
+    *,
+    context: SessionContext,
+    court_name: str,
+    bench_name: str | None,
+    listing_date: date,
+    list_type: str,
+    source_name: str,
+    source_url: str | None,
+    source_title: str | None,
+    published_at: datetime | None,
+    connector_status: str,
+    status_detail: str | None,
+) -> OfficialCauseListSnapshot:
+    norm_court = _norm_court(court_name)
+    prior_snapshots = list(
+        session.scalars(
+            select(OfficialCauseListSnapshot).where(
+                OfficialCauseListSnapshot.company_id == context.company.id,
+                OfficialCauseListSnapshot.normalized_court_name == norm_court,
+                OfficialCauseListSnapshot.listing_date == listing_date,
+                OfficialCauseListSnapshot.list_type == list_type,
+            )
+        ).all()
+    )
+    max_version = 0
+    for old in prior_snapshots:
+        max_version = max(max_version, int(old.version_number or 0))
+        if old.is_latest:
+            old.is_latest = False
+            session.add(old)
+    snapshot = OfficialCauseListSnapshot(
+        company_id=context.company.id,
+        court_name=court_name.strip(),
+        normalized_court_name=norm_court,
+        bench_name=bench_name.strip() if bench_name else None,
+        listing_date=listing_date,
+        list_type=list_type,
+        version_number=max_version + 1,
+        is_latest=True,
+        source_name=source_name.strip()[:160],
+        source_url=source_url,
+        source_title=source_title.strip()[:300] if source_title else None,
+        published_at=published_at,
+        retrieved_at=_now(),
+        connector_status=connector_status,
+        status_detail=status_detail,
+    )
+    session.add(snapshot)
+    session.flush()
+    return snapshot
+
+
+def sync_official_cause_list(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: OfficialCauseListSyncRequest,
+) -> OfficialCauseListSnapshotRecord:
+    """Check official cause-list connector posture for a court + date (never bypasses CAPTCHA)."""
+    portal = _lookup_official_portal(payload.court_name)
+    default_title = (
+        f"{payload.court_name.strip()} — {payload.list_type.title()} Cause List "
+        f"({payload.listing_date.isoformat()})"
+    )
+    snapshot = _create_versioned_snapshot(
+        session,
+        context=context,
+        court_name=payload.court_name,
+        bench_name=payload.bench_name,
+        listing_date=payload.listing_date,
+        list_type=payload.list_type,
+        source_name=str(portal["source_name"]),
+        source_url=str(portal["source_url"]),
+        source_title=default_title,
+        published_at=None,
+        connector_status=str(portal["automated_status"]),
+        status_detail=str(portal["detail"]),
+    )
+    record_from_context(
+        session,
+        context,
+        action="official_cause_list.sync_checked",
+        target_type="official_cause_list_snapshot",
+        target_id=snapshot.id,
+        metadata={
+            "court_name": snapshot.court_name,
+            "listing_date": snapshot.listing_date.isoformat(),
+            "list_type": snapshot.list_type,
+            "version_number": snapshot.version_number,
+            "connector_status": snapshot.connector_status,
+        },
+    )
+    session.commit()
+    return _serialize_snapshot(snapshot, [])
+
+
+def ingest_official_cause_list(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: OfficialCauseListIngestRequest,
+) -> OfficialCauseListSnapshotRecord:
+    """Ingest official cause list, preserve version history, and match visible matters."""
+    source_url = _validate_https_url(payload.source_url)
+    portal = _lookup_official_portal(payload.court_name)
+    resolved_url = source_url or str(portal["source_url"])
+
+    visible_matters = list(
+        session.scalars(
+            select(Matter).where(
+                Matter.company_id == context.company.id,
+                Matter.is_active.is_(True),
+                visible_matters_filter(session, context=context),
+            )
+        ).all()
+    )
+    visible_ids = [m.id for m in visible_matters]
+    hearing_by_matter_id: dict[str, MatterHearing] = {}
+    if visible_ids:
+        hearings = list(
+            session.scalars(
+                select(MatterHearing).where(
+                    MatterHearing.company_id == context.company.id,
+                    MatterHearing.matter_id.in_(visible_ids),
+                    MatterHearing.hearing_on == payload.listing_date,
+                    MatterHearing.status != MatterHearingStatus.CANCELLED.value,
+                )
+            ).all()
+        )
+        for h in hearings:
+            hearing_by_matter_id.setdefault(h.matter_id, h)
+
+    default_title = (
+        f"{payload.court_name.strip()} — {payload.list_type.title()} Cause List "
+        f"({payload.listing_date.isoformat()})"
+    )
+    snapshot = _create_versioned_snapshot(
+        session,
+        context=context,
+        court_name=payload.court_name,
+        bench_name=payload.bench_name,
+        listing_date=payload.listing_date,
+        list_type=payload.list_type,
+        source_name=payload.source_name,
+        source_url=resolved_url,
+        source_title=payload.source_title or default_title,
+        published_at=payload.published_at,
+        connector_status="matched" if payload.entries else "no_match",
+        status_detail=f"Ingested {len(payload.entries)} official cause-list item(s).",
+    )
+
+    entries: list[OfficialCauseListEntry] = []
+    for raw in payload.entries:
+        matched_matter, match_status, match_reason = _match_entry_to_matter(
+            visible_matters=visible_matters,
+            snapshot_court=snapshot.court_name,
+            cnr_number=raw.cnr_number,
+            case_type=raw.case_type,
+            case_number=raw.case_number,
+            case_year=raw.case_year,
+            case_title=raw.case_title,
+        )
+        matched_hearing = (
+            hearing_by_matter_id.get(matched_matter.id) if matched_matter is not None else None
+        )
+        entry = OfficialCauseListEntry(
+            company_id=context.company.id,
+            snapshot_id=snapshot.id,
+            matter_id=matched_matter.id if matched_matter is not None else None,
+            hearing_id=matched_hearing.id if matched_hearing is not None else None,
+            listing_date=payload.listing_date,
+            cnr_number=raw.cnr_number.strip() if raw.cnr_number else None,
+            case_type=raw.case_type.strip() if raw.case_type else None,
+            case_number=raw.case_number.strip() if raw.case_number else None,
+            case_year=raw.case_year,
+            case_title=raw.case_title.strip() if raw.case_title else None,
+            item_number=raw.item_number.strip() if raw.item_number else None,
+            court_number=raw.court_number.strip() if raw.court_number else None,
+            judge_name=raw.judge_name.strip() if raw.judge_name else None,
+            match_status=match_status,
+            match_reason=match_reason[:400],
+        )
+        session.add(entry)
+        session.flush()
+        entries.append(entry)
+        if matched_matter is not None and match_status == "matched":
+            _emit_cause_list_alert(
+                session,
+                company_id=context.company.id,
+                matter=matched_matter,
+                snapshot=snapshot,
+                entry=entry,
+            )
+
+    matched_cnt = sum(1 for e in entries if e.match_status == "matched")
+    review_cnt = sum(1 for e in entries if e.match_status == "needs_review")
+    if entries and matched_cnt == 0 and review_cnt > 0:
+        snapshot.connector_status = "needs_review"
+    elif entries and matched_cnt == 0:
+        snapshot.connector_status = "no_match"
+    else:
+        snapshot.connector_status = "matched" if matched_cnt > 0 else "no_match"
+    session.add(snapshot)
+
+    record_from_context(
+        session,
+        context,
+        action="official_cause_list.ingested",
+        target_type="official_cause_list_snapshot",
+        target_id=snapshot.id,
+        metadata={
+            "court_name": snapshot.court_name,
+            "listing_date": snapshot.listing_date.isoformat(),
+            "list_type": snapshot.list_type,
+            "version_number": snapshot.version_number,
+            "entry_count": len(entries),
+            "matched_count": matched_cnt,
+            "needs_review_count": review_cnt,
+        },
+    )
+    session.commit()
+    return _serialize_snapshot(snapshot, entries)
+
+
+def override_official_cause_list_entry(
+    session: Session,
+    *,
+    context: SessionContext,
+    entry_id: str,
+    payload: OfficialCauseListEntryOverrideRequest,
+) -> OfficialCauseListEntryRecord:
+    """Manually override parsed official cause-list fields while retaining original court values."""
+    entry = session.scalar(
+        select(OfficialCauseListEntry).where(
+            OfficialCauseListEntry.id == entry_id,
+            OfficialCauseListEntry.company_id == context.company.id,
+        )
+    )
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Official cause-list entry not found.",
+        )
+
+    fields_set = payload.model_fields_set
+    existing_fields, original, overrides = _parse_override_blob(entry.manual_override_json)
+    updated_fields = list(existing_fields)
+
+    for key in ("item_number", "court_number", "judge_name"):
+        if key in fields_set:
+            if key not in original:
+                original[key] = getattr(entry, key)
+            new_val = getattr(payload, key)
+            cleaned = new_val.strip() if isinstance(new_val, str) and new_val.strip() else None
+            overrides[key] = cleaned
+            if key not in updated_fields:
+                updated_fields.append(key)
+
+    if "matter_id" in fields_set and payload.matter_id:
+        matter = session.scalar(
+            select(Matter).where(
+                Matter.id == payload.matter_id,
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+            )
+        )
+        if matter is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Target matter not found or inaccessible.",
+            )
+        entry.matter_id = matter.id
+        entry.match_status = "matched"
+        entry.match_reason = f"Manually linked to {matter.matter_code}"
+        if "matter_id" not in updated_fields:
+            updated_fields.append("matter_id")
+
+    entry.manual_override_json = json.dumps(
+        {
+            "overridden_fields": updated_fields,
+            "original": original,
+            "overrides": overrides,
+        },
+        sort_keys=True,
+    )
+    session.add(entry)
+    record_from_context(
+        session,
+        context,
+        action="official_cause_list.entry_overridden",
+        target_type="official_cause_list_entry",
+        target_id=entry.id,
+        matter_id=entry.matter_id,
+        metadata={
+            "overridden_fields": updated_fields,
+            "original": original,
+            "overrides": overrides,
+        },
+    )
+    session.commit()
+    session.refresh(entry)
+    return _serialize_entry(entry)
+
+
+def list_official_cause_list_snapshots(
+    session: Session,
+    *,
+    context: SessionContext,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    court_name: str | None = None,
+    include_history: bool = True,
+    limit: int = 30,
+) -> OfficialCauseListSnapshotListResponse:
+    stmt = select(OfficialCauseListSnapshot).where(
+        OfficialCauseListSnapshot.company_id == context.company.id
+    )
+    if date_from is not None:
+        stmt = stmt.where(OfficialCauseListSnapshot.listing_date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(OfficialCauseListSnapshot.listing_date <= date_to)
+    if court_name and court_name.strip():
+        needle = f"%{_norm_court(court_name)}%"
+        stmt = stmt.where(OfficialCauseListSnapshot.normalized_court_name.like(needle))
+    if not include_history:
+        stmt = stmt.where(OfficialCauseListSnapshot.is_latest.is_(True))
+
+    snapshots = list(
+        session.scalars(
+            stmt.order_by(
+                OfficialCauseListSnapshot.listing_date.desc(),
+                OfficialCauseListSnapshot.version_number.desc(),
+                OfficialCauseListSnapshot.created_at.desc(),
+            ).limit(limit)
+        ).all()
+    )
+    if not snapshots:
+        return OfficialCauseListSnapshotListResponse(snapshots=[])
+
+    snap_ids = [s.id for s in snapshots]
+    visible_matter_ids = set(
+        session.scalars(
+            select(Matter.id).where(
+                Matter.company_id == context.company.id,
+                visible_matters_filter(session, context=context),
+            )
+        ).all()
+    )
+    all_entries = list(
+        session.scalars(
+            select(OfficialCauseListEntry)
+            .where(
+                OfficialCauseListEntry.company_id == context.company.id,
+                OfficialCauseListEntry.snapshot_id.in_(snap_ids),
+            )
+            .order_by(OfficialCauseListEntry.created_at.asc())
+        ).all()
+    )
+    entries_by_snap: dict[str, list[OfficialCauseListEntry]] = {}
+    for e in all_entries:
+        # Never disclose entries linked exclusively to hidden/ethical-walled matters.
+        if e.matter_id is not None and e.matter_id not in visible_matter_ids:
+            continue
+        entries_by_snap.setdefault(e.snapshot_id, []).append(e)
+
+    return OfficialCauseListSnapshotListResponse(
+        snapshots=[_serialize_snapshot(s, entries_by_snap.get(s.id, [])) for s in snapshots]
+    )
+
+
+def load_latest_official_matches_for_rows(
+    session: Session,
+    *,
+    company_id: str,
+    matter_ids: set[str],
+    date_from: date,
+    date_to: date,
+) -> dict[tuple[str, date], tuple[OfficialCauseListSnapshot, OfficialCauseListEntry]]:
+    """Return latest matched ``(snapshot, entry)`` keyed by ``(matter_id, listing_date)``."""
+    if not matter_ids:
+        return {}
+    rows = list(
+        session.execute(
+            select(OfficialCauseListSnapshot, OfficialCauseListEntry)
+            .join(
+                OfficialCauseListEntry,
+                OfficialCauseListEntry.snapshot_id == OfficialCauseListSnapshot.id,
+            )
+            .where(
+                OfficialCauseListSnapshot.company_id == company_id,
+                OfficialCauseListSnapshot.is_latest.is_(True),
+                OfficialCauseListEntry.company_id == company_id,
+                OfficialCauseListEntry.matter_id.in_(matter_ids),
+                OfficialCauseListEntry.listing_date >= date_from,
+                OfficialCauseListEntry.listing_date <= date_to,
+                OfficialCauseListEntry.match_status == "matched",
+            )
+            .order_by(
+                OfficialCauseListSnapshot.version_number.desc(),
+                OfficialCauseListSnapshot.retrieved_at.desc(),
+            )
+        ).all()
+    )
+    result: dict[tuple[str, date], tuple[OfficialCauseListSnapshot, OfficialCauseListEntry]] = {}
+    for snap, entry in rows:
+        if entry.matter_id is None:
+            continue
+        key = (entry.matter_id, entry.listing_date)
+        result.setdefault(key, (snap, entry))
+    return result
+
+
+def official_entry_effective_values(
+    entry: OfficialCauseListEntry,
+) -> tuple[str | None, str | None, str | None, list[str], dict[str, str | None]]:
+    fields, original, overrides = _parse_override_blob(entry.manual_override_json)
+    return (
+        overrides.get("item_number", entry.item_number),
+        overrides.get("court_number", entry.court_number),
+        overrides.get("judge_name", entry.judge_name),
+        fields,
+        original,
+    )

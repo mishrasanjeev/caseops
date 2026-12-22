@@ -765,8 +765,8 @@ def test_wave3d_orm_metadata_zero_warnings_and_100pct_wave_a_complete() -> None:
         configure_mappers()
         sorted_tables = Base.metadata.sorted_tables
     assert [str(item.message) for item in caught] == []
-    assert len(sorted_tables) == len(Base.metadata.tables) == 403
-    assert sum(len(tbl.columns) for tbl in sorted_tables) == 6473
+    assert len(sorted_tables) == len(Base.metadata.tables) == 411
+    assert sum(len(tbl.columns) for tbl in sorted_tables) == 6617
     assert orm_schema_fingerprint() == compiled.ORM_SCHEMA_FINGERPRINT
     assert ensure_foreign_key_indexes(Base.metadata) == ()
 

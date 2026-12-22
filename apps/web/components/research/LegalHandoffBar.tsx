@@ -106,12 +106,18 @@ export function LegalHandoffBar({
   const createDraftMutation = useMutation({
     mutationFn: async (matterId: string) => {
       const draftTitle = title.trim().slice(0, 200) || "Research-backed draft";
+      // Preserve Markdown headings, bold, backticks, bullets, and legal citations;
+      // gently strip disallowed ASCII control characters only.
+      const sanitizedResearchNotes = summaryBody
+        .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
+        .trim()
+        .slice(0, 8_000);
       const created = await createDraft({
         matterId,
         title: draftTitle,
         draftType: defaultDraftType,
         facts: {
-          research_notes: summaryBody.trim().slice(0, 8_000),
+          research_notes: sanitizedResearchNotes,
           source_title: draftTitle,
         },
       });

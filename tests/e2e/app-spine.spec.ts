@@ -265,6 +265,10 @@ test.describe("App spine", () => {
     await page.waitForURL("**/app");
 
     await openSidebarGroup(page, "more");
+    const contractsCluster = page.getByTestId("sidebar-more-cluster-contracts-diligence");
+    if ((await contractsCluster.getAttribute("aria-expanded")) !== "true") {
+      await contractsCluster.click();
+    }
     await page.getByRole("link", { name: "Contracts", exact: true }).click();
     await page.waitForURL(/\/app\/contracts$/);
     await expect(

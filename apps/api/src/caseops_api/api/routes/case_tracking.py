@@ -7,6 +7,9 @@ from fastapi.responses import Response
 
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.schemas.case_tracking import (
+    BulkOrderImportJobRecord,
+    BulkOrderImportPreviewResponse,
+    BulkOrderImportStartRequest,
     CaseTrackingBookmarkCreateRequest,
     CaseTrackingBookmarkListResponse,
     CaseTrackingBookmarkRecord,
@@ -24,6 +27,12 @@ from caseops_api.schemas.case_tracking import (
     MatterEcourtsLookupResponse,
 )
 from caseops_api.schemas.production_safety import CaseTrackingTenantSupportMatrixResponse
+from caseops_api.services.bulk_order_imports import (
+    get_bulk_order_import_job,
+    preview_bulk_order_import,
+    retry_failed_bulk_order_import,
+    start_bulk_order_import,
+)
 from caseops_api.services.case_tracking import (
     BOOKMARK_PAGE_MAX_SIZE,
     BOOKMARK_SEARCH_MAX_LENGTH,
@@ -266,4 +275,75 @@ def get_case_tracking_update_source(
             "Content-Disposition": f'attachment; filename="{download.filename}"',
             "X-CaseOps-Source-Format": download.source_format,
         },
+    )
+
+
+@router.get(
+    "/bookmarks/{bookmark_id}/bulk-order-import/preview",
+    response_model=BulkOrderImportPreviewResponse,
+    summary="Preview order/judgment files available for bulk server-side import (IMP-001).",
+)
+def get_case_tracking_bulk_order_import_preview(
+    bookmark_id: str,
+    context: CaseTrackingUser,
+    session: DbSession,
+) -> BulkOrderImportPreviewResponse:
+    return preview_bulk_order_import(session, context=context, bookmark_id=bookmark_id)
+
+
+@router.post(
+    "/bookmarks/{bookmark_id}/bulk-order-import",
+    response_model=BulkOrderImportJobRecord,
+    status_code=status.HTTP_201_CREATED,
+    summary="Import all available order/judgment files into the linked Matter (IMP-001).",
+)
+def post_case_tracking_bulk_order_import(
+    bookmark_id: str,
+    context: CaseTrackingUser,
+    session: DbSession,
+    payload: BulkOrderImportStartRequest | None = None,
+) -> BulkOrderImportJobRecord:
+    return start_bulk_order_import(
+        session,
+        context=context,
+        bookmark_id=bookmark_id,
+        payload=payload,
+    )
+
+
+@router.get(
+    "/bookmarks/{bookmark_id}/bulk-order-import/{job_id}",
+    response_model=BulkOrderImportJobRecord,
+    summary="Inspect progress and per-file outcomes of a bulk order import job (IMP-001).",
+)
+def get_case_tracking_bulk_order_import_job(
+    bookmark_id: str,
+    job_id: str,
+    context: CaseTrackingUser,
+    session: DbSession,
+) -> BulkOrderImportJobRecord:
+    return get_bulk_order_import_job(
+        session,
+        context=context,
+        bookmark_id=bookmark_id,
+        job_id=job_id,
+    )
+
+
+@router.post(
+    "/bookmarks/{bookmark_id}/bulk-order-import/{job_id}/retry-failed",
+    response_model=BulkOrderImportJobRecord,
+    summary="Retry only failed items on a bulk order import job (IMP-001).",
+)
+def post_case_tracking_bulk_order_import_retry(
+    bookmark_id: str,
+    job_id: str,
+    context: CaseTrackingUser,
+    session: DbSession,
+) -> BulkOrderImportJobRecord:
+    return retry_failed_bulk_order_import(
+        session,
+        context=context,
+        bookmark_id=bookmark_id,
+        job_id=job_id,
     )

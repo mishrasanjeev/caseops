@@ -51,6 +51,7 @@ describe("SidebarBody resolved capability navigation", () => {
 
     render(<SidebarBody pathname="/app" />);
     openAllGroups();
+    fireEvent.click(screen.getByTestId("sidebar-more-cluster-workspace-files"));
 
     expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute(
       "href",
@@ -247,10 +248,13 @@ describe("SidebarBody primary links and collapsible groups", () => {
   });
 
   it("keeps every destination: each one is a primary link or inside exactly one group", () => {
-    render(<SidebarBody pathname="/app" />);
+    const { container } = render(<SidebarBody pathname="/app" />);
     openAllGroups();
     for (const item of APP_NAV) {
-      expect(screen.getAllByRole("link", { name: item.label }).length, item.label).toBeGreaterThan(0);
+      expect(
+        container.querySelectorAll(`a[aria-label="${item.label}"]`).length,
+        item.label,
+      ).toBeGreaterThan(0);
     }
   });
 
@@ -270,8 +274,23 @@ describe("SidebarBody primary links and collapsible groups", () => {
       }
       fireEvent.click(toggle);
       expect(toggle).toHaveAttribute("aria-expanded", "true");
-      for (const label of labels) {
-        expect(screen.getAllByRole("link", { name: label }).length).toBeGreaterThan(0);
+      if (key === "more") {
+        // BUG-03: More renders 4 collapsible sub-category accordions instead of one long flat list.
+        const clusterButtons = [...list!.querySelectorAll('[data-testid^="sidebar-more-cluster-"]')];
+        expect(clusterButtons).toHaveLength(4);
+        const seen = new Set<string>();
+        for (const btn of clusterButtons) {
+          fireEvent.click(btn);
+          for (const link of screen.getAllByRole("link")) {
+            const label = link.getAttribute("aria-label");
+            if (label && labels.includes(label)) seen.add(label);
+          }
+        }
+        expect([...seen].sort()).toEqual([...labels].sort());
+      } else {
+        for (const label of labels) {
+          expect(screen.getAllByRole("link", { name: label }).length).toBeGreaterThan(0);
+        }
       }
       fireEvent.click(toggle);
       expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -286,6 +305,12 @@ describe("SidebarBody primary links and collapsible groups", () => {
 
     const second = render(<SidebarBody pathname="/app" />);
     expect(screen.getByTestId("sidebar-group-more")).toHaveAttribute("aria-expanded", "true");
+    // BUG-03: Nested clusters start collapsed until expanded or active.
+    expect(screen.getByTestId("sidebar-more-cluster-court-reference")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    fireEvent.click(screen.getByTestId("sidebar-more-cluster-court-reference"));
     expect(screen.getByRole("link", { name: "Hearings" })).toBeInTheDocument();
     expect(screen.getByTestId("sidebar-group-ip")).toHaveAttribute("aria-expanded", "false");
 
@@ -343,11 +368,16 @@ describe("SidebarBody primary links and collapsible groups", () => {
     expect(container.querySelector('a[href="/"]')).toBeNull();
   });
 
-  it("removes the dead Early access banner and partitions More into four domain clusters inside one ul", () => {
+  it("partitions More into four collapsible single-open sub-category accordions inside one ul with hidden scrollbar (BUG-03)", () => {
     render(<SidebarBody pathname="/app" />);
 
     expect(screen.queryByText("Early access")).toBeNull();
     expect(screen.queryByText(/Pilot build/i)).toBeNull();
+
+    // BUG-03: Sidebar scroller hides the scrollbar visually while retaining overflow-y-auto.
+    const scroller = screen.getByTestId("sidebar-nav-scroller");
+    expect(scroller.className).toContain("overflow-y-auto");
+    expect(scroller.className).toContain("scrollbar-none");
 
     const moreToggle = screen.getByTestId("sidebar-group-more");
     fireEvent.click(moreToggle);
@@ -362,15 +392,23 @@ describe("SidebarBody primary links and collapsible groups", () => {
       true,
     );
 
-    const headings = [...list!.querySelectorAll('[data-testid^="sidebar-more-cluster-"]')].map(
-      (node) => node.textContent?.trim(),
-    );
-    expect(headings).toEqual([
+    const clusterButtons = [...list!.querySelectorAll('[data-testid^="sidebar-more-cluster-"]')];
+    expect(clusterButtons.map((node) => node.textContent?.trim())).toEqual([
       "AI & workflows",
       "Contracts & diligence",
       "Court & reference",
       "Workspace & files",
     ]);
+
+    // Single-open accordion: opening AI & workflows reveals Ask Workspace; opening Court & reference collapses AI & workflows.
+    fireEvent.click(screen.getByTestId("sidebar-more-cluster-ai-workflows"));
+    expect(screen.getByTestId("sidebar-more-cluster-ai-workflows")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Ask Workspace" })).toBeVisible();
+
+    fireEvent.click(screen.getByTestId("sidebar-more-cluster-court-reference"));
+    expect(screen.getByTestId("sidebar-more-cluster-court-reference")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("sidebar-more-cluster-ai-workflows")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("link", { name: "Hearings" })).toBeVisible();
 
     const moreLinks = [...list!.querySelectorAll("a[aria-label]")];
     const expectedMore = APP_NAV.filter((item) => item.section === "more");

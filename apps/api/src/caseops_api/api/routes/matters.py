@@ -118,8 +118,14 @@ from caseops_api.schemas.matter_tags import (
     MatterTagSuggestionsResponse,
 )
 from caseops_api.schemas.matters import (
+    AddExternalCaseToWorkspaceRequest,
+    AddExternalCaseToWorkspaceResponse,
+    CourtRegistryResponse,
     CourtVcDirectoryItem,
     CourtVcDirectoryResponse,
+    CourtVcEndpointCreateRequest,
+    CourtVcEndpointListResponse,
+    CourtVcEndpointRecord,
     MatterAttachmentMetadataUpdateRequest,
     MatterAttachmentPreviewResponse,
     MatterAttachmentRecord,
@@ -164,8 +170,17 @@ from caseops_api.schemas.matters import (
     MatterTimelineResponse,
     MatterUpdateRequest,
     MatterWorkspaceResponse,
+    PortfolioReportColumnsResponse,
+    PortfolioReportColumnsUpdateRequest,
+    PortfolioReportPreviewResponse,
+    PortfolioReportQueryRequest,
     RelatedMattersSearchResponse,
     WorkspaceActiveAlertsResponse,
+    WorkspaceAlertActionRequest,
+    WorkspaceAlertActionResponse,
+    WorkspaceAlertPartyRuleCreateRequest,
+    WorkspaceAlertPartyRuleListResponse,
+    WorkspaceAlertPartyRuleRecord,
 )
 from caseops_api.schemas.mock_hearing import (
     MockHearingListResponse,
@@ -195,18 +210,27 @@ from caseops_api.services.compliance_extraction import (
 )
 from caseops_api.services.court_cards import (
     create_court_card,
+    create_workspace_alert_party_rule,
     delete_court_card,
+    delete_workspace_alert_party_rule,
+    import_external_case_to_workspace,
     list_court_cards,
     list_workspace_active_alerts,
+    list_workspace_alert_party_rules,
+    perform_workspace_alert_action,
     search_related_matters_across_india,
     update_court_card,
 )
+from caseops_api.services.court_registry import list_court_registry
 from caseops_api.services.court_sync_jobs import (
     create_matter_court_sync_job,
 )
 from caseops_api.services.court_vc_links import (
     list_court_vc_directory,
+    list_vc_endpoints,
+    resolve_court_vc_endpoint,
     resolve_default_vc_url,
+    upsert_vc_endpoint,
 )
 from caseops_api.services.csv_security import csv_safe_mapping
 from caseops_api.services.deadlines import (
@@ -299,6 +323,12 @@ from caseops_api.services.matter_imports import (
     parse_matter_import_document_manifest,
     parse_matter_import_mapping,
     preview_matter_import,
+)
+from caseops_api.services.matter_portfolio_report import (
+    export_portfolio_report,
+    get_portfolio_report_columns,
+    preview_portfolio_report,
+    save_portfolio_report_columns,
 )
 from caseops_api.services.matter_summary import (
     MatterExecutiveSummary,
@@ -568,36 +598,183 @@ def delete_current_company_court_card(
 
 
 @router.get(
+    "/court-registry",
+    response_model=CourtRegistryResponse,
+    summary=(
+        "List unified Indian court hierarchy, states, courts, benches, "
+        "case types, and connector capabilities (ENH-001..004)"
+    ),
+)
+def current_company_court_registry(
+    context: CurrentContext,
+    session: DbSession,
+    forum_hierarchy: str | None = Query(default=None, max_length=40),
+    state: str | None = Query(default=None, max_length=120),
+    q: str | None = Query(default=None, max_length=160),
+) -> CourtRegistryResponse:
+    _ = context
+    return CourtRegistryResponse.model_validate(
+        list_court_registry(
+            session,
+            forum_hierarchy=forum_hierarchy,
+            state=state,
+            q=q,
+        )
+    )
+
+
+@router.get(
     "/active-alerts",
     response_model=WorkspaceActiveAlertsResponse,
-    summary="List active court and related-matter alerts tied to visible workspace matters",
+    summary="List active court and related-matter alerts for visible matters (ENH-002)",
 )
 def current_company_workspace_active_alerts(
     context: CurrentContext,
     session: DbSession,
     limit: int = Query(default=30, ge=1, le=100),
+    q: str | None = Query(default=None, max_length=200),
+    court: str | None = Query(default=None, max_length=200),
+    state: str | None = Query(default=None, max_length=120),
+    event_type: str | None = Query(default=None, max_length=60),
+    matter_id: str | None = Query(default=None, max_length=36),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    read_state: str = Query(default="all", max_length=24),
+    include_dismissed: bool = Query(default=False),
 ) -> WorkspaceActiveAlertsResponse:
-    return list_workspace_active_alerts(session, context=context, limit=limit)
+    return list_workspace_active_alerts(
+        session,
+        context=context,
+        limit=limit,
+        q=q,
+        court=court,
+        state=state,
+        event_type=event_type,
+        matter_id=matter_id,
+        date_from=date_from,
+        date_to=date_to,
+        read_state=read_state,
+        include_dismissed=include_dismissed,
+    )
+
+
+@router.get(
+    "/active-alerts/party-rules",
+    response_model=WorkspaceAlertPartyRuleListResponse,
+    summary="List verified party aliases and muted party/case rules for Active Alerts (ENH-002)",
+)
+def current_company_alert_party_rules(
+    context: CurrentContext,
+    session: DbSession,
+) -> WorkspaceAlertPartyRuleListResponse:
+    return list_workspace_alert_party_rules(session, context=context)
+
+
+@router.post(
+    "/active-alerts/party-rules",
+    response_model=WorkspaceAlertPartyRuleRecord,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a verified party alias or mute rule for Active Alerts (ENH-002)",
+)
+def post_current_company_alert_party_rule(
+    payload: WorkspaceAlertPartyRuleCreateRequest,
+    context: MatterWriter,
+    session: DbSession,
+) -> WorkspaceAlertPartyRuleRecord:
+    return create_workspace_alert_party_rule(session, context=context, payload=payload)
+
+
+@router.delete(
+    "/active-alerts/party-rules/{rule_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a party alias or mute rule for Active Alerts (ENH-002)",
+)
+def delete_current_company_alert_party_rule(
+    rule_id: str,
+    context: MatterWriter,
+    session: DbSession,
+) -> Response:
+    delete_workspace_alert_party_rule(session, context=context, rule_id=rule_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/active-alerts/{alert_key:path}/action",
+    response_model=WorkspaceAlertActionResponse,
+    summary="Mark read/unread, acknowledge, dismiss, restore, or mute an Active Alert (ENH-002)",
+)
+def post_current_company_alert_action(
+    alert_key: str,
+    payload: WorkspaceAlertActionRequest,
+    context: AnyRoleContext,
+    session: DbSession,
+) -> WorkspaceAlertActionResponse:
+    return perform_workspace_alert_action(
+        session,
+        context=context,
+        alert_key=alert_key,
+        payload=payload,
+    )
 
 
 @router.get(
     "/related-search",
     response_model=RelatedMattersSearchResponse,
-    summary="Search workspace matters, tracked eCourts cases, and Indian court records",
+    summary="Search workspace matters, tracked eCourts cases, and Indian court records (ENH-001)",
 )
 def current_company_related_matters_search(
     context: CurrentContext,
     session: DbSession,
-    q: str = Query(min_length=2, max_length=200),
+    q: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=25, ge=1, le=50),
+    forum_hierarchy: str | None = Query(default=None, max_length=40),
+    state: str | None = Query(default=None, max_length=120),
+    court_name: str | None = Query(default=None, max_length=255),
+    bench_name: str | None = Query(default=None, max_length=255),
+    case_type: str | None = Query(default=None, max_length=80),
+    case_number: str | None = Query(default=None, max_length=120),
+    case_year: int | None = Query(default=None, ge=1900, le=2100),
+    cnr_number: str | None = Query(default=None, max_length=64),
+    party_name: str | None = Query(default=None, max_length=200),
+    advocate_name: str | None = Query(default=None, max_length=200),
+    status_filter: str | None = Query(default=None, max_length=40),
 ) -> RelatedMattersSearchResponse:
-    return search_related_matters_across_india(session, context=context, q=q, limit=limit)
+    return search_related_matters_across_india(
+        session,
+        context=context,
+        q=q,
+        limit=limit,
+        forum_hierarchy=forum_hierarchy,
+        state=state,
+        court_name=court_name,
+        bench_name=bench_name,
+        case_type=case_type,
+        case_number=case_number,
+        case_year=case_year,
+        cnr_number=cnr_number,
+        party_name=party_name,
+        advocate_name=advocate_name,
+        status_filter=status_filter,
+    )
+
+
+@router.post(
+    "/related-search/import",
+    response_model=AddExternalCaseToWorkspaceResponse,
+    summary="Add a reviewed Indian court record to the workspace with deduplication (ENH-001)",
+)
+def post_current_company_related_matter_import(
+    payload: AddExternalCaseToWorkspaceRequest,
+    context: MatterCreator,
+    session: DbSession,
+) -> AddExternalCaseToWorkspaceResponse:
+    return import_external_case_to_workspace(session, context=context, payload=payload)
 
 
 @router.get(
     "/vc-directory",
     response_model=CourtVcDirectoryResponse,
-    summary="Return curated Indian court video-conferencing links (including Cisco Webex)",
+    summary="Return curated Indian court video-conferencing links (including Cisco Webex & NCLT)",
 )
 def current_company_court_vc_directory(
     context: CurrentContext,
@@ -613,10 +790,161 @@ def current_company_court_vc_directory(
                 platform=item.platform,
                 url=item.url,
                 notes=item.notes,
+                source_name=item.source_name,
+                source_url=item.source_url,
+                is_portal_only=item.is_portal_only,
+                verification_status=item.verification_status,
             )
             for item in entries
         ],
         suggested_url=resolve_default_vc_url(court),
+    )
+
+
+@router.get(
+    "/vc-links/resolve",
+    response_model=CourtVcEndpointRecord,
+    summary="Resolve current VC link for a court, bench, courtroom, and date (ENH-003)",
+)
+def current_company_resolve_vc_link(
+    context: CurrentContext,
+    session: DbSession,
+    court_name: str | None = Query(default=None, max_length=255),
+    bench_name: str | None = Query(default=None, max_length=255),
+    courtroom_number: str | None = Query(default=None, max_length=80),
+    hearing_date: date | None = None,
+    hearing_meeting_url: str | None = Query(default=None, max_length=2048),
+) -> CourtVcEndpointRecord:
+    return CourtVcEndpointRecord.model_validate(
+        resolve_court_vc_endpoint(
+            session,
+            company_id=context.company.id,
+            court_name=court_name,
+            bench_name=bench_name,
+            courtroom_number=courtroom_number,
+            hearing_date=hearing_date,
+            hearing_meeting_url=hearing_meeting_url,
+        )
+    )
+
+
+@router.get(
+    "/vc-links",
+    response_model=CourtVcEndpointListResponse,
+    summary="List configured court/bench/courtroom VC endpoints and history (ENH-003)",
+)
+def current_company_list_vc_links(
+    context: CurrentContext,
+    session: DbSession,
+    court_name: str | None = Query(default=None, max_length=255),
+    include_inactive: bool = Query(default=False),
+) -> CourtVcEndpointListResponse:
+    rows = list_vc_endpoints(
+        session,
+        context=context,
+        court_name=court_name,
+        include_inactive=include_inactive,
+    )
+    return CourtVcEndpointListResponse(
+        endpoints=[CourtVcEndpointRecord.model_validate(row) for row in rows]
+    )
+
+
+@router.post(
+    "/vc-links",
+    response_model=CourtVcEndpointRecord,
+    status_code=status.HTTP_201_CREATED,
+    summary="Save or supersede a courtroom VC link while retaining history (ENH-003)",
+)
+def post_current_company_vc_link(
+    payload: CourtVcEndpointCreateRequest,
+    context: MatterWriter,
+    session: DbSession,
+) -> CourtVcEndpointRecord:
+    saved = upsert_vc_endpoint(
+        session,
+        context=context,
+        court_name=payload.court_name,
+        bench_name=payload.bench_name,
+        courtroom_number=payload.courtroom_number,
+        meeting_url=payload.meeting_url,
+        meeting_id=payload.meeting_id,
+        access_instructions=payload.access_instructions,
+        is_portal_only=payload.is_portal_only,
+        source_name=payload.source_name,
+        source_url=payload.source_url,
+        source_published_on=payload.source_published_on,
+        verified=payload.verified,
+        effective_from=payload.effective_from,
+        effective_to=payload.effective_to,
+    )
+    return CourtVcEndpointRecord.model_validate(saved)
+
+
+@router.get(
+    "/portfolio-report/columns",
+    response_model=PortfolioReportColumnsResponse,
+    summary="Get available and enabled ON/OFF columns for Matter Portfolio report (P2-003)",
+)
+def current_company_portfolio_report_columns(
+    context: CurrentContext,
+    session: DbSession,
+) -> PortfolioReportColumnsResponse:
+    return get_portfolio_report_columns(session, context=context)
+
+
+@router.put(
+    "/portfolio-report/columns",
+    response_model=PortfolioReportColumnsResponse,
+    summary="Persist user ON/OFF column preferences for the Matter Portfolio report (P2-003)",
+)
+def put_current_company_portfolio_report_columns(
+    payload: PortfolioReportColumnsUpdateRequest,
+    context: AnyRoleContext,
+    session: DbSession,
+) -> PortfolioReportColumnsResponse:
+    return save_portfolio_report_columns(
+        session,
+        context=context,
+        selected_columns=payload.selected_columns,
+    )
+
+
+@router.post(
+    "/portfolio-report/preview",
+    response_model=PortfolioReportPreviewResponse,
+    summary="Preview Matter Portfolio report containing only selected columns (P2-003)",
+)
+def post_current_company_portfolio_report_preview(
+    payload: PortfolioReportQueryRequest,
+    context: AnyRoleContext,
+    session: DbSession,
+) -> PortfolioReportPreviewResponse:
+    return preview_portfolio_report(session, context=context, payload=payload)
+
+
+@router.post(
+    "/portfolio-report/export",
+    summary="Export Matter Portfolio report (PDF/XLSX/CSV) with selected columns (P2-003)",
+)
+def post_current_company_portfolio_report_export(
+    payload: PortfolioReportQueryRequest,
+    context: AnyRoleContext,
+    session: DbSession,
+) -> Response:
+    body, media_type, filename, checksum, row_count = export_portfolio_report(
+        session,
+        context=context,
+        payload=payload,
+    )
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-CaseOps-Checksum": checksum,
+            "X-CaseOps-Row-Count": str(row_count),
+        },
     )
 
 
@@ -1007,9 +1335,7 @@ def get_current_company_matter_ethical_walls(
     q: Annotated[str | None, Query(max_length=200)] = None,
     matter_id: Annotated[str | None, Query(max_length=36)] = None,
 ) -> MatterEthicalWallDirectoryResponse:
-    return list_matter_ethical_wall_directory(
-        session, context=context, q=q, matter_id=matter_id
-    )
+    return list_matter_ethical_wall_directory(session, context=context, q=q, matter_id=matter_id)
 
 
 @router.post(
@@ -2954,7 +3280,9 @@ async def pull_current_company_matter_court_sync(
 
     await run_in_threadpool(
         dispatch_court_sync_processing_job,
-        session=session, background_tasks=background_tasks, job_id=job.id,
+        session=session,
+        background_tasks=background_tasks,
+        job_id=job.id,
     )
     return job
 
@@ -3534,9 +3862,7 @@ def preview_current_company_matter_attachment(
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "private, no-store, max-age=0"
     response.headers["Pragma"] = "no-cache"
-    canonical_docx_mime = (
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    )
+    canonical_docx_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     normalized_type = (content_type or "").split(";", 1)[0].strip().lower()
     return MatterAttachmentPreviewResponse(
         attachment_id=att_id,

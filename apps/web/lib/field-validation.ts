@@ -13,6 +13,8 @@ const ALNUM_RE = /[\p{L}\p{N}]/u;
 const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
 const REPEATED_GARBAGE_SINGLE_RE = /[@#$%!*?^~]{2,}/;
 const REPEATED_GARBAGE_MULTI_RE = /[@$%^~]{2,}|[@#$%!^~]{3,}/;
+const MARKDOWN_HEADING_PREFIX_RE = /^[ \t]*(?:>[ \t]*)?#{1,6}(?=[ \t]+\S)/gm;
+const WORKFLOW_STEP_ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,79}$/;
 const DISALLOWED_NAME_SYMBOL_RE = /[@#$%!*?^~<>{}\[\]|\\\"`=+]/;
 const REPEATED_NAME_PUNCT_RE = /[.,'\-&/]{3,}/;
 const REPEATED_CASE_PUNCT_RE = /[./()\-:,&'#]{3,}/;
@@ -63,9 +65,24 @@ export function meaningfulTextError(
   if (!LETTER_RE.test(trimmed)) {
     return `${label} must contain letters and cannot be only numbers or special characters.`;
   }
+  const garbageTarget = allowMultiline ? trimmed.replace(MARKDOWN_HEADING_PREFIX_RE, "") : trimmed;
   const garbageRe = allowMultiline ? REPEATED_GARBAGE_MULTI_RE : REPEATED_GARBAGE_SINGLE_RE;
-  if (garbageRe.test(trimmed)) {
+  if (garbageRe.test(garbageTarget)) {
     return `${label} contains unsupported repeated special characters.`;
+  }
+  return null;
+}
+
+export function workflowStepIdError(
+  value: string | null | undefined,
+  label = "Step ID",
+): string | null {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) {
+    return `${label} is required.`;
+  }
+  if (!WORKFLOW_STEP_ID_RE.test(trimmed)) {
+    return `${label} must start with a letter and use only letters, numbers, underscores, or hyphens.`;
   }
   return null;
 }

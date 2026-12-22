@@ -3346,8 +3346,25 @@ def _reassign_offboarding_objects(
             )
         )
     )
+    from caseops_api.services.task_notifications import queue_task_assignment_notification
+
+    matter_cache: dict[str, Matter | None] = {}
     for task in tasks:
         task.owner_membership_id = replacement_id
+        if task.matter_id:
+            if task.matter_id not in matter_cache:
+                matter_cache[task.matter_id] = session.get(Matter, task.matter_id)
+            task_matter = matter_cache[task.matter_id]
+            if task_matter is not None:
+                queue_task_assignment_notification(
+                    session,
+                    matter=task_matter,
+                    task=task,
+                    assignee_membership_id=replacement_id,
+                    event_type="task_reassigned",
+                    actor_membership_id=None,
+                    context=None,
+                )
     docket_tasks = list(
         session.scalars(
             select(MatterTask)

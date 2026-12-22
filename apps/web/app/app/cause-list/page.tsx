@@ -18,6 +18,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
+import { OfficialCauseListDialog } from "@/components/cause-list/OfficialCauseListDialog";
 import { ScheduleViews } from "@/components/app/ScheduleViews";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { apiErrorMessage } from "@/lib/api/config";
@@ -32,7 +33,7 @@ import {
 } from "@/lib/api/endpoints";
 import type { CauseListPreviewResponse } from "@/lib/api/schemas";
 import { formatLegalDate } from "@/lib/dates";
-import { DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
+import { codeLabel, DISPOSED_MATTER_LABEL } from "@/lib/display-labels";
 import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 type CauseListRow = CauseListPreviewResponse["rows"][number];
@@ -326,6 +327,12 @@ export default function CauseListPage() {
       <PageHeader
         title="Cause list"
         description="Generate a date-wise printable cause list from visible hearings and imported cause-list entries."
+        actions={
+          <OfficialCauseListDialog
+            defaultDate={dateFrom}
+            onSynced={() => runPreview(payload())}
+          />
+        }
       />
 
       <Card>
@@ -540,7 +547,7 @@ export default function CauseListPage() {
             <EmptyState icon={FileText} title="No listed matters" description="No visible matters matched the selected filters." />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1060px] text-sm">
+              <table className="w-full min-w-[1160px] text-sm">
                 <thead>
                   <tr className="border-b border-[var(--color-line)] text-left text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
                     <th className="px-3 py-2">Sr</th>
@@ -552,10 +559,16 @@ export default function CauseListPage() {
                     <th className="px-3 py-2">Court number</th>
                     <th className="px-3 py-2">Item number</th>
                     <th className="px-3 py-2">Lawyer</th>
+                    <th className="px-3 py-2" data-testid="cause-list-col-notes">Notes</th>
                     <th className="px-3 py-2">Date</th>
                     <th className="px-3 py-2">Warnings</th>
-                    {/* Pinned so the row's edit action stays on screen while the table scrolls. */}
-                    <th className="sticky right-0 bg-white px-3 py-2"><span className="sr-only">Edit for this list</span></th>
+                    {/* BUG-01: Visible Action column header pinned alongside the row edit icon. */}
+                    <th
+                      className="sticky right-0 bg-white px-3 py-2 text-right"
+                      data-testid="cause-list-col-action"
+                    >
+                      Action
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -642,6 +655,7 @@ function CauseListTableRow({
 
   const matterId = row.matter_id;
   const vcHref = externalHref(safeExternalHttpsUrl(row.meeting_url));
+  const officialSourceHref = externalHref(safeExternalHttpsUrl(row.official_source_url));
   const rowHref = internalAppHref(
     matterId
       ? `/app/matters/${encodeURIComponent(matterId)}/hearings${
@@ -703,7 +717,7 @@ function CauseListTableRow({
             row.case_number
           )}
         </td>
-        <td className="px-3 py-2">
+        <td className="px-3 py-2" data-testid="cause-list-title-cell">
           <div>
             {rowHref && row.case_title !== MISSING ? (
               <Link
@@ -716,15 +730,6 @@ function CauseListTableRow({
               row.case_title
             )}
           </div>
-          {row.hearing_notes ? (
-            <p
-              className="mt-1 rounded bg-[var(--color-bg-2)] px-2 py-1 text-xs text-[var(--color-ink-2)]"
-              data-testid="cause-list-hearing-notes"
-            >
-              <span className="font-semibold text-[var(--color-ink)]">Hearing notes:</span>{" "}
-              {row.hearing_notes}
-            </p>
-          ) : null}
         </td>
         <td className="px-3 py-2">{row.judge_name}</td>
         <td className="px-3 py-2" data-testid="cause-list-court-number">
@@ -732,12 +737,39 @@ function CauseListTableRow({
           {marker(edited.has("court_number") || edited.has("court_item"))}
         </td>
         <td className="px-3 py-2" data-testid="cause-list-item-number">
-          {row.item_number}
-          {marker(edited.has("item_number") || edited.has("court_item"))}
+          <div>
+            {row.item_number}
+            {marker(edited.has("item_number") || edited.has("court_item"))}
+          </div>
+          {row.official_version_number ? (
+            <div className="mt-0.5 text-[11px] text-[var(--color-brand-700)]">
+              {officialSourceHref ? (
+                <a
+                  href={officialSourceHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:underline"
+                >
+                  Official {codeLabel(row.official_list_type ?? "list")} v{row.official_version_number}
+                </a>
+              ) : (
+                <span>
+                  Official {codeLabel(row.official_list_type ?? "list")} v{row.official_version_number}
+                </span>
+              )}
+            </div>
+          ) : null}
         </td>
         <td className="px-3 py-2" data-testid="cause-list-lawyer">
           {row.lawyers_appearing}
           {marker(edited.has("lawyers_appearing"))}
+        </td>
+        <td className="max-w-[240px] px-3 py-2 text-xs text-[var(--color-ink-2)]" data-testid="cause-list-notes-cell">
+          {row.hearing_notes ? (
+            <span className="whitespace-pre-wrap break-words" data-testid="cause-list-hearing-notes">
+              {row.hearing_notes}
+            </span>
+          ) : null}
         </td>
         <td className="px-3 py-2" data-testid="cause-list-date">
           {formatLegalDate(row.hearing_date)}
@@ -787,7 +819,7 @@ function CauseListTableRow({
       </tr>
       {isEditing && values ? (
         <tr className="border-b border-[var(--color-line-2)] bg-[var(--color-bg-2)]">
-          <td colSpan={12} className="px-3 py-3">
+          <td colSpan={13} className="px-3 py-3">
             <form
               className="grid gap-3 md:grid-cols-3 md:items-end"
               aria-label={`Edit row ${row.serial_number} for this list`}
@@ -846,7 +878,7 @@ function CauseListTableRow({
               <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-3">
                 <p className="text-xs text-[var(--color-mute)]">
                   Court number, item number, and lawyer edits apply to this cause list and its PDF.
-                  Hearing notes are saved to this hearing and printed under it in the downloaded PDF.
+                  Notes are saved to this hearing and displayed in the dedicated Notes column on screen and in the PDF.
                 </p>
                 <div className="flex gap-2">
                   {values.hearing_notes.trim() ? (

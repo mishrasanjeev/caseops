@@ -94,9 +94,7 @@ class OutsideCounselCreateRequest(BaseModel):
     @field_validator("primary_contact_name")
     @classmethod
     def _validate_contact_name(cls, value: str | None) -> str | None:
-        return validate_person_or_org_name(
-            value, field_label="Primary contact", required=False
-        )
+        return validate_person_or_org_name(value, field_label="Primary contact", required=False)
 
     @field_validator("primary_contact_email")
     @classmethod
@@ -173,9 +171,7 @@ class OutsideCounselUpdateRequest(BaseModel):
     @field_validator("primary_contact_name")
     @classmethod
     def _validate_contact_name(cls, value: str | None) -> str | None:
-        return validate_person_or_org_name(
-            value, field_label="Primary contact", required=False
-        )
+        return validate_person_or_org_name(value, field_label="Primary contact", required=False)
 
     @field_validator("primary_contact_email")
     @classmethod
@@ -819,3 +815,68 @@ class OutsideCounselRecommendationResponse(BaseModel):
     matter_code: str
     generated_at: datetime
     results: list[OutsideCounselRecommendationRecord]
+
+
+class WorkspaceCounselSearchHit(BaseModel):
+    id: str
+    name: str
+    firm_name: str | None = None
+    primary_contact_name: str | None = None
+    city: str | None = None
+    state: str | None = None
+    courts: list[str] = Field(default_factory=list)
+    practice_areas: list[str] = Field(default_factory=list)
+    email: str | None = None
+    phone: str | None = None
+    status: str = "active"
+    source: Literal["workspace"] = "workspace"
+
+
+class ExternalCounselSuggestionRecord(BaseModel):
+    directory_id: str
+    name: str
+    firm_name: str
+    city: str
+    state: str
+    courts: list[str] = Field(default_factory=list)
+    practice_areas: list[str] = Field(default_factory=list)
+    contact_email: str | None = None
+    contact_phone: str | None = None
+    website_url: str
+    source_name: str
+    source_url: str
+    experience_summary: str
+    already_in_workspace: bool = False
+    existing_counsel_id: str | None = None
+
+
+class OutsideCounselDirectorySearchResponse(BaseModel):
+    query: str = ""
+    workspace_results: list[WorkspaceCounselSearchHit] = Field(default_factory=list)
+    external_suggestions: list[ExternalCounselSuggestionRecord] = Field(default_factory=list)
+    external_directory_url: str
+    external_source_note: str
+
+
+class ExternalCounselImportRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=255)
+    firm_name: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=120)
+    state: str | None = Field(default=None, max_length=120)
+    courts: list[str] = Field(default_factory=list, max_length=20)
+    practice_areas: list[str] = Field(default_factory=list, max_length=20)
+    email: str | None = Field(default=None, max_length=320)
+    phone: str | None = Field(default=None, max_length=40)
+    source_name: str | None = Field(default=None, max_length=160)
+    source_url: str | None = Field(default=None, max_length=2048)
+    matter_id: str | None = Field(default=None, max_length=36)
+    role_summary: str = Field(default="Outside Counsel", max_length=255)
+
+
+class ExternalCounselImportResponse(BaseModel):
+    counsel_id: str
+    name: str
+    firm_name: str | None = None
+    created_new: bool = False
+    assigned_to_matter: bool = False
+    assignment_id: str | None = None

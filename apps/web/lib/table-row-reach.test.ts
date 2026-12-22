@@ -54,6 +54,7 @@ const ACKNOWLEDGED: Record<string, string> = {
   "app/app/platform-admin/paid-production/page.tsx#7": "read-only operator report",
   "app/app/platform-admin/profit/page.tsx#1": "read-only operator report",
   "app/app/statutes/[statute_id]/sections/[section_number]/page.tsx#1": "read-only amendment history",
+  "components/matters/MatterPortfolioReportDialog.tsx#1": "read-only report preview columns",
   "components/platform/PlatformActivity.tsx#1": "read-only operator report",
   "components/platform/PlatformActivity.tsx#2": "read-only operator report",
   "components/platform/PlatformFinancialReport.tsx#1": "read-only operator report",

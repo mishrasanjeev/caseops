@@ -161,9 +161,10 @@ def test_older_matter_is_backfilled_synced_and_idempotent_without_reopening(
             matter = session.get(Matter, matter_id)
             assert matter is not None
             assert matter.next_hearing_on == upcoming
-            assert matter.status == "intake"
+            # P2-001 (2026-12-22): eCourts Pending automatically promotes intake -> active once.
+            assert matter.status == "active"
             assert matter.is_active is True
-            assert matter.lifecycle_version == 0
+            assert matter.lifecycle_version == 1
             assert session.scalar(select(func.count(TrackedCaseBookmark.id))) == 1
             assert session.scalar(select(func.count(MatterNextHearingSuggestion.id))) == 0
 
@@ -178,8 +179,8 @@ def test_older_matter_is_backfilled_synced_and_idempotent_without_reopening(
             matter = session.get(Matter, matter_id)
             assert matter is not None
             assert matter.next_hearing_on == upcoming
-            assert matter.status == "intake"
-            assert matter.lifecycle_version == 0
+            assert matter.status == "active"
+            assert matter.lifecycle_version == 1
         assert len(provider.bulk_calls) == 2
     finally:
         get_settings.cache_clear()
@@ -350,8 +351,8 @@ def test_case_number_refresh_converges_on_existing_cnr_row_without_manual_replay
             matter = session.get(Matter, matter_id)
             assert matter is not None
             assert matter.next_hearing_on == upcoming
-            assert matter.status == "intake"
-            assert matter.lifecycle_version == 0
+            assert matter.status == "active"
+            assert matter.lifecycle_version == 1
             assert len(provider.search_calls) == 1
     finally:
         get_settings.cache_clear()
@@ -428,7 +429,7 @@ def test_confirmed_absence_clears_unlocked_date_but_respects_manual_lock(
             if not expected_cleared:
                 assert matter.next_hearing_on == existing
             assert matter.next_hearing_manual_lock is manual_lock
-            assert matter.status == "intake"
+            assert matter.status == "active"
             assert session.scalar(select(func.count(MatterNextHearingSuggestion.id))) == 0
     finally:
         get_settings.cache_clear()

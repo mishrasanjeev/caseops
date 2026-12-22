@@ -5,6 +5,7 @@ import { Briefcase, PanelsTopLeft } from "lucide-react";
 import Link from "next/link";
 
 import { CustomCourtCardsSection } from "@/components/matters/CustomCourtCardsSection";
+import { MatterPortfolioReportDialog } from "@/components/matters/MatterPortfolioReportDialog";
 import {
   Card,
   CardContent,
@@ -44,6 +45,7 @@ export default function PortfolioPage() {
         eyebrow="Portfolio"
         title="Portfolio health"
         description="Firm-wide roll-up of every matter you can see. Break-outs by status, forum, and practice area; plus the active matters that need attention."
+        actions={<MatterPortfolioReportDialog triggerLabel="Customise portfolio report" />}
       />
 
       {healthQuery.isPending ? (

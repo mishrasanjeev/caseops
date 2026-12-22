@@ -73,6 +73,7 @@ from caseops_api.db.models import (
     OutsideCounselTaskFile,
     OutsideCounselTaskReferenceDoc,
     PrivateSavedOutputAccess,
+    TrackedCaseBulkImportItem,
 )
 from caseops_api.schemas.matter_document_removal import (
     MatterDocumentDeleteRequest,
@@ -109,6 +110,7 @@ CITING_FOREIGN_KEYS: dict[tuple[str, str], str] = {
     ("drive_file_candidates", "imported_attachment_id"): "drive_import",
     ("outside_counsel_task_reference_docs", "matter_attachment_id"): "outside_counsel_reference",
     ("outside_counsel_task_files", "matter_attachment_id"): "outside_counsel_submission",
+    ("tracked_case_bulk_import_items", "attachment_id"): "case_tracking_bulk_import",
 }
 # References by id without a foreign key, and how each is handled.
 CITING_ID_REFERENCES: dict[tuple[str, str], str] = {
@@ -564,6 +566,27 @@ def _dependencies(
                 ),
                 count=drive_count,
                 href="/app/drive",
+            )
+        )
+    bulk_import_count = _count(
+        session,
+        select(func.count(TrackedCaseBulkImportItem.id)).where(
+            TrackedCaseBulkImportItem.company_id == matter.company_id,
+            TrackedCaseBulkImportItem.attachment_id == document_id,
+        ),
+    )
+    if bulk_import_count:
+        found.append(
+            MatterDocumentDependency(
+                kind="case_tracking_bulk_import",
+                blocking=False,
+                label="Imported via Case Tracking bulk order download",
+                detail=(
+                    "The bulk-import audit record stays while the removed document is hidden; "
+                    "re-running Download All Files can import a fresh copy if needed."
+                ),
+                count=bulk_import_count,
+                href="/app/case-tracking",
             )
         )
     ip_count = _count(

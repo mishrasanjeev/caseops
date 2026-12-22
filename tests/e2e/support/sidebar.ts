@@ -43,15 +43,23 @@ export async function openAllSidebarGroups(scope: Page | Locator): Promise<void>
 
 /**
  * Brings one sidebar destination into view: opens the group that holds it
- * when that group is closed. The daily links need no step. Returns the link.
+ * when that group is closed, and opens its nested sub-category accordion inside
+ * More (BUG-03, 2026-12-22) if applicable. The daily links need no step.
  */
 export async function revealSidebarLink(scope: Page | Locator, label: string): Promise<Locator> {
   const nav = scope.getByTestId("sidebar-nav-scroller");
   const anchor = nav.locator(`a[aria-label=${JSON.stringify(label)}]`);
   await expect(anchor, `${label} is a sidebar destination`).toHaveCount(1);
-  const listId = await anchor.evaluate((node) => node.closest("ul")?.id ?? "");
+  const { listId, clusterId } = await anchor.evaluate((node) => ({
+    listId: node.closest("ul")?.id ?? "",
+    clusterId: node.closest("li[data-more-cluster-item]")?.getAttribute("data-more-cluster-item") ?? "",
+  }));
   const toggle = nav.locator(`button[aria-controls=${JSON.stringify(listId)}]`);
   if ((await toggle.count()) > 0) await ensureOpen(toggle);
+  if (clusterId) {
+    const clusterToggle = nav.getByTestId(`sidebar-more-cluster-${clusterId}`);
+    if ((await clusterToggle.count()) > 0) await ensureOpen(clusterToggle);
+  }
   const link = nav.getByRole("link", { name: label, exact: true });
   await link.scrollIntoViewIfNeeded();
   await expect(link, `${label} is reachable in the sidebar`).toBeVisible();

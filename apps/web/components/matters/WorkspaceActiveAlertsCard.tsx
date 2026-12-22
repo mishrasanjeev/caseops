@@ -1,11 +1,25 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, BellRing } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowUpRight,
+  BellOff,
+  BellRing,
+  Check,
+  CheckCheck,
+  ExternalLink,
+  RotateCcw,
+  Settings2,
+  Trash2,
+  X,
+} from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   Card,
   CardContent,
@@ -13,10 +27,25 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Label } from "@/components/ui/Label";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { fetchWorkspaceActiveAlerts, type WorkspaceActiveAlert } from "@/lib/api/endpoints";
+import { apiErrorMessage } from "@/lib/api/config";
+import {
+  createWorkspaceAlertPartyRule,
+  deleteWorkspaceAlertPartyRule,
+  fetchWorkspaceAlertPartyRules,
+  performWorkspaceAlertAction,
+  type WorkspaceAlertPartyRuleRecord,
+} from "@/lib/api/dec22-enhancements";
+import {
+  fetchWorkspaceActiveAlerts,
+  type WorkspaceActiveAlert,
+  type WorkspaceActiveAlertsFilter,
+} from "@/lib/api/endpoints";
 import { formatLegalDateTime } from "@/lib/dates";
-import { internalAppHref } from "@/lib/safe-href";
+import { codeLabel } from "@/lib/display-labels";
+import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 const ALERT_TYPE_LABEL: Record<WorkspaceActiveAlert["alert_type"], string> = {
   new_order: "New order",
@@ -24,20 +53,26 @@ const ALERT_TYPE_LABEL: Record<WorkspaceActiveAlert["alert_type"], string> = {
   related_matter: "Related matter",
   court_update: "Court update",
   hearing_suggestion: "Hearing date suggested",
+  status_changed: "Status changed",
+  cause_list_update: "Cause list update",
+  new_notice: "New notice",
+  new_related_case: "New related case",
 };
 
 const SOURCE_LABEL: Record<WorkspaceActiveAlert["source"], string> = {
   ecourts: "eCourts",
   workspace: "Workspace",
   court_order: "Court order",
+  official_cause_list: "Official cause list",
 };
 
 /**
- * Workspace-connected Active Alerts card (MOM-003).
+ * Active Alerts Centre on Home (MOM-003 & ENH-002).
  *
- * Surfaces strictly updates connected to visible matters in the current workspace
- * (eCourts updates, new orders, pending hearing suggestions, and newly identified
- * related matters) — never unrelated general court news.
+ * Surfaces strictly updates connected to actor-visible workspace matters (eCourts updates,
+ * new orders, status changes, official cause-list listings, pending hearing suggestions, and
+ * related matters) with search/filters, confirmed vs possible match badges, in-place
+ * read/unread/acknowledge/dismiss/mute actions, and verified party alias & mute rules.
  */
 export function WorkspaceActiveAlertsCard({
   enabled = true,
@@ -46,32 +81,333 @@ export function WorkspaceActiveAlertsCard({
   enabled?: boolean;
   limit?: number;
 }) {
+  const queryClient = useQueryClient();
+  const [searchText, setSearchText] = useState("");
+  const [eventType, setEventType] = useState("");
+  const [readState, setReadState] = useState<"all" | "unread" | "read" | "acknowledged">("all");
+  const [courtFilter, setCourtFilter] = useState("");
+  const [includeDismissed, setIncludeDismissed] = useState(false);
+  const [showRulesPanel, setShowRulesPanel] = useState(false);
+  const [ruleKind, setRuleKind] = useState<"alias" | "muted">("alias");
+  const [canonicalParty, setCanonicalParty] = useState("");
+  const [aliasName, setAliasName] = useState("");
+  const [deletingRule, setDeletingRule] = useState<WorkspaceAlertPartyRuleRecord | null>(null);
+
+  const filters: WorkspaceActiveAlertsFilter = {
+    limit,
+    q: searchText.trim() || undefined,
+    event_type: eventType || undefined,
+    read_state: readState,
+    court: courtFilter.trim() || undefined,
+    include_dismissed: includeDismissed,
+  };
+
   const alertsQuery = useQuery({
-    queryKey: ["matters", "active-alerts", { limit }],
-    queryFn: () => fetchWorkspaceActiveAlerts(limit),
+    queryKey: ["matters", "active-alerts", filters],
+    queryFn: () => fetchWorkspaceActiveAlerts(filters),
     enabled,
+  });
+
+  const rulesQuery = useQuery({
+    queryKey: ["matters", "active-alerts", "party-rules"],
+    queryFn: fetchWorkspaceAlertPartyRules,
+    enabled: enabled && showRulesPanel,
+  });
+
+  const actionMutation = useMutation({
+    mutationFn: ({
+      alert,
+      action,
+    }: {
+      alert: WorkspaceActiveAlert;
+      action: "mark_read" | "mark_unread" | "acknowledge" | "dismiss" | "restore" | "mute_party";
+    }) =>
+      performWorkspaceAlertAction(alert.id, {
+        action,
+        matter_id: alert.matter_id,
+        event_type: alert.alert_type,
+        title: alert.title,
+        matched_party: alert.matched_party ?? alert.matter_title,
+        case_number: alert.case_number,
+        cnr_number: alert.cnr_number,
+        court_name: alert.court_name,
+      }),
+    onSuccess: async (_resp, vars) => {
+      await queryClient.invalidateQueries({ queryKey: ["matters", "active-alerts"] });
+      if (vars.action === "mute_party") {
+        toast.success("Party muted for future alerts.");
+      }
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not update alert state."));
+    },
+  });
+
+  const createRuleMutation = useMutation({
+    mutationFn: () =>
+      createWorkspaceAlertPartyRule({
+        rule_kind: ruleKind,
+        canonical_party: canonicalParty.trim(),
+        alias_name: aliasName.trim() || canonicalParty.trim(),
+      }),
+    onSuccess: async () => {
+      setCanonicalParty("");
+      setAliasName("");
+      await queryClient.invalidateQueries({ queryKey: ["matters", "active-alerts"] });
+      toast.success(ruleKind === "muted" ? "Party mute rule added." : "Party alias saved.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not save party alert rule."));
+    },
+  });
+
+  const deleteRuleMutation = useMutation({
+    mutationFn: (ruleId: string) => deleteWorkspaceAlertPartyRule(ruleId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["matters", "active-alerts"] });
+      toast.success("Rule removed.");
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not delete rule."));
+    },
   });
 
   const data = alertsQuery.data;
   const alerts = data?.alerts ?? [];
+  const unreadCount = data?.unread_count ?? 0;
 
   return (
     <Card data-testid="workspace-active-alerts-card">
-      <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
+      <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle as="h2" className="flex items-center gap-2">
+          <CardTitle as="h2" className="flex flex-wrap items-center gap-2">
             <BellRing className="h-4 w-4 text-[var(--color-brand-600)]" aria-hidden />
             Active alerts
+            {unreadCount > 0 ? (
+              <Badge tone="brand" data-testid="active-alerts-unread-badge">
+                {unreadCount} unread
+              </Badge>
+            ) : null}
           </CardTitle>
           <CardDescription>
-            eCourts updates, new orders, hearing changes, and related matters connected to your workspace matters.
+            eCourts updates, status changes, official cause-list matches, new orders, and related
+            matters connected to your workspace.
           </CardDescription>
+          {data?.last_checked_at ? (
+            <p
+              className="mt-1 text-[11px] text-[var(--color-mute)]"
+              data-testid="active-alerts-last-checked"
+            >
+              Last checked {formatLegalDateTime(data.last_checked_at)}
+              {data.source_status_note ? ` · ${data.source_status_note}` : ""}
+            </p>
+          ) : null}
         </div>
-        <Button href="/app/case-tracking" variant="outline" size="sm" className="shrink-0 whitespace-nowrap">
-          Case tracking
-        </Button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setShowRulesPanel((v) => !v)}
+            data-testid="active-alerts-party-rules-toggle"
+          >
+            <Settings2 className="h-3.5 w-3.5" aria-hidden /> Party aliases &amp; mutes
+          </Button>
+          <Button
+            href="/app/case-tracking"
+            variant="outline"
+            size="sm"
+            className="whitespace-nowrap"
+          >
+            Case tracking
+          </Button>
+        </div>
       </CardHeader>
-      <CardContent>
+
+      <CardContent className="space-y-3">
+        {/* ENH-002: Filter controls */}
+        <div
+          className="grid gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)]/50 p-2.5 sm:grid-cols-4"
+          data-testid="active-alerts-filters"
+        >
+          <Input
+            aria-label="Search active alerts"
+            placeholder="Search matter, party, case no…"
+            className="h-8 text-xs"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            data-testid="active-alerts-search"
+          />
+          <select
+            aria-label="Filter by alert type"
+            className="h-8 rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
+            value={eventType}
+            onChange={(e) => setEventType(e.target.value)}
+            data-testid="active-alerts-event-type"
+          >
+            <option value="">All event types</option>
+            {Object.entries(ALERT_TYPE_LABEL).map(([val, label]) => (
+              <option key={val} value={val}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by read status"
+            className="h-8 rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
+            value={readState}
+            onChange={(e) => setReadState(e.target.value as typeof readState)}
+            data-testid="active-alerts-read-state"
+          >
+            <option value="all">All alerts</option>
+            <option value="unread">Unread only</option>
+            <option value="read">Read</option>
+            <option value="acknowledged">Acknowledged</option>
+          </select>
+          <div className="flex items-center gap-2">
+            <Input
+              aria-label="Filter by court"
+              placeholder="Court filter…"
+              className="h-8 flex-1 text-xs"
+              value={courtFilter}
+              onChange={(e) => setCourtFilter(e.target.value)}
+            />
+            <label className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--color-mute)]">
+              <input
+                type="checkbox"
+                checked={includeDismissed}
+                onChange={(e) => setIncludeDismissed(e.target.checked)}
+                data-testid="active-alerts-show-dismissed"
+              />
+              Dismissed
+            </label>
+          </div>
+        </div>
+
+        {/* ENH-002: Party aliases & mute rules manager */}
+        {showRulesPanel ? (
+          <div
+            className="space-y-3 rounded-lg border border-[var(--color-line)] bg-white p-3"
+            data-testid="active-alerts-party-rules-panel"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-[var(--color-ink)]">
+                Verified party aliases &amp; muted parties
+              </h3>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowRulesPanel(false)}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden /> Close
+              </Button>
+            </div>
+            <form
+              className="grid gap-2 sm:grid-cols-4 sm:items-end"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (canonicalParty.trim().length < 2) {
+                  toast.error("Enter a party name (at least 2 characters).");
+                  return;
+                }
+                createRuleMutation.mutate();
+              }}
+            >
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="alert-rule-kind">Rule type</Label>
+                <select
+                  id="alert-rule-kind"
+                  className="h-8 rounded-md border border-[var(--color-line)] bg-white px-2 text-xs"
+                  value={ruleKind}
+                  onChange={(e) => setRuleKind(e.target.value as "alias" | "muted")}
+                >
+                  <option value="alias">Verified alias</option>
+                  <option value="muted">Mute party</option>
+                </select>
+              </div>
+              <div>
+                <Label htmlFor="alert-rule-canonical">Party name</Label>
+                <Input
+                  id="alert-rule-canonical"
+                  className="h-8 text-xs"
+                  value={canonicalParty}
+                  onChange={(e) => setCanonicalParty(e.target.value)}
+                  placeholder="e.g. Acme Infrastructure Pvt Ltd"
+                  data-testid="alert-rule-canonical-input"
+                />
+              </div>
+              <div>
+                <Label htmlFor="alert-rule-alias">Alias / variant</Label>
+                <Input
+                  id="alert-rule-alias"
+                  className="h-8 text-xs"
+                  value={aliasName}
+                  onChange={(e) => setAliasName(e.target.value)}
+                  placeholder="e.g. Acme Infra"
+                  data-testid="alert-rule-alias-input"
+                />
+              </div>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={createRuleMutation.isPending}
+                data-testid="alert-rule-save-btn"
+              >
+                Save rule
+              </Button>
+            </form>
+            {(rulesQuery.data?.rules ?? []).length > 0 ? (
+              <ul className="divide-y divide-[var(--color-line-2)] text-xs">
+                {(rulesQuery.data?.rules ?? []).map((rule) => (
+                  <li key={rule.id} className="flex items-center justify-between gap-2 py-1.5">
+                    <div>
+                      <Badge tone={rule.rule_kind === "muted" ? "warning" : "neutral"}>
+                        {rule.rule_kind === "muted" ? "Muted" : "Alias"}
+                      </Badge>{" "}
+                      <span className="font-medium text-[var(--color-ink)]">
+                        {rule.canonical_party}
+                      </span>
+                      {rule.alias_name !== rule.canonical_party ? (
+                        <span className="text-[var(--color-mute)]"> → {rule.alias_name}</span>
+                      ) : null}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={deleteRuleMutation.isPending}
+                      onClick={() => setDeletingRule(rule)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-[var(--color-mute)]">
+                No party aliases or muted rules configured yet.
+              </p>
+            )}
+            {deletingRule ? (
+              <ConfirmDialog
+                open
+                onOpenChange={(open) => {
+                  if (!open) setDeletingRule(null);
+                }}
+                title={`Remove ${deletingRule.rule_kind === "muted" ? "mute" : "alias"} rule for "${deletingRule.canonical_party}"?`}
+                description="Future alerts will stop using this party alias or mute rule."
+                confirmLabel="Remove rule"
+                pendingLabel="Removing…"
+                onConfirm={() => deleteRuleMutation.mutateAsync(deletingRule.id)}
+                errorFallback="Could not remove this rule."
+                testId="alert-rule-delete-dialog"
+              />
+            ) : null}
+          </div>
+        ) : null}
+
         {alertsQuery.isPending ? (
           <div className="flex flex-col gap-2">
             <Skeleton className="h-12 w-full" />
@@ -79,47 +415,187 @@ export function WorkspaceActiveAlertsCard({
           </div>
         ) : alerts.length === 0 ? (
           <div className="rounded-lg border border-dashed border-[var(--color-line)] bg-[var(--color-bg-2)]/50 px-4 py-4 text-sm text-[var(--color-mute)]">
-            No active alerts for your workspace matters yet. Bookmark your matters by CNR in{" "}
-            <Link href="/app/case-tracking" className="font-medium text-[var(--color-brand-700)] hover:underline">
+            {searchText.trim() || eventType || courtFilter.trim() || readState !== "all"
+              ? "No active alerts match your current filters."
+              : "No active alerts for your workspace matters yet."}{" "}
+            Bookmark your matters by CNR in{" "}
+            <Link
+              href="/app/case-tracking"
+              className="font-medium text-[var(--color-brand-700)] hover:underline"
+            >
               Case tracking
             </Link>{" "}
-            to receive automatic eCourts hearing, order, and related-matter updates here.
+            to receive automatic eCourts hearing, order, status, and related-matter updates here.
           </div>
         ) : (
           <ul className="divide-y divide-[var(--color-line-2)]" data-testid="workspace-active-alerts-list">
             {alerts.map((alert) => {
-              const targetHref = internalAppHref(alert.href) ?? `/app/matters/${encodeURIComponent(alert.matter_id)}`;
+              const targetHref =
+                internalAppHref(alert.href) ??
+                (alert.matter_id ? `/app/matters/${encodeURIComponent(alert.matter_id)}` : "/app/matters");
+              const sourceHref = externalHref(safeExternalHttpsUrl(alert.source_url));
+              const isRead = Boolean(alert.is_read);
+              const isAck = Boolean(alert.acknowledged_at);
+              const isDismissed = Boolean(alert.dismissed_at);
+
               return (
-                <li key={alert.id} className="py-3 first:pt-0 last:pb-0">
-                  <Link
-                    href={targetHref}
-                    className="group flex items-start justify-between gap-3 rounded-md p-1.5 transition-colors hover:bg-[var(--color-bg-2)]"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone={alert.severity === "high" ? "warning" : "neutral"}>
-                          {ALERT_TYPE_LABEL[alert.alert_type]}
-                        </Badge>
-                        <Badge tone="neutral">{SOURCE_LABEL[alert.source]}</Badge>
-                        <span className="font-mono text-xs text-[var(--color-mute)]">
-                          {alert.matter_code}
-                        </span>
-                        {alert.court_name ? (
-                          <span className="text-xs text-[var(--color-mute)]">· {alert.court_name}</span>
-                        ) : null}
-                      </div>
-                      <div className="mt-1 text-sm font-medium text-[var(--color-ink)] group-hover:text-[var(--color-brand-700)]">
-                        {alert.title}
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 text-xs text-[var(--color-ink-2)]">
-                        {alert.summary}
-                      </p>
-                      <div className="mt-1 text-[11px] text-[var(--color-mute)]">
-                        {alert.matter_title} · {formatLegalDateTime(alert.occurred_at)}
-                      </div>
+                <li
+                  key={alert.id}
+                  className={`py-3 first:pt-0 last:pb-0 ${!isRead ? "bg-[var(--color-brand-50)]/30" : ""}`}
+                  data-testid={`active-alert-item-${alert.id}`}
+                >
+                  <div className="flex flex-col gap-2 rounded-md p-1.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <Link
+                        href={targetHref}
+                        className="group min-w-0 flex-1"
+                        onClick={() => {
+                          if (!isRead) {
+                            actionMutation.mutate({ alert, action: "mark_read" });
+                          }
+                        }}
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {!isRead ? (
+                            <span
+                              className="h-2 w-2 rounded-full bg-[var(--color-brand-600)]"
+                              aria-label="Unread"
+                            />
+                          ) : null}
+                          <Badge tone={alert.severity === "high" ? "warning" : "neutral"}>
+                            {ALERT_TYPE_LABEL[alert.alert_type] ?? codeLabel(alert.alert_type)}
+                          </Badge>
+                          <Badge tone="neutral">
+                            {SOURCE_LABEL[alert.source] ?? codeLabel(alert.source)}
+                          </Badge>
+                          {alert.match_confidence ? (
+                            <Badge
+                              tone={alert.match_confidence === "confirmed" ? "success" : "warning"}
+                            >
+                              {alert.match_confidence === "confirmed"
+                                ? "Confirmed match"
+                                : "Possible match"}
+                            </Badge>
+                          ) : null}
+                          {isAck ? <Badge tone="success">Acknowledged</Badge> : null}
+                          {alert.matter_code ? (
+                            <span className="font-mono text-xs text-[var(--color-mute)]">
+                              {alert.matter_code}
+                            </span>
+                          ) : null}
+                          {alert.court_name ? (
+                            <span className="text-xs text-[var(--color-mute)]">
+                              · {alert.court_name}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-1 text-sm font-medium text-[var(--color-ink)] group-hover:text-[var(--color-brand-700)]">
+                          {alert.title}
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-xs text-[var(--color-ink-2)]">
+                          {alert.summary}
+                        </p>
+                        <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-[var(--color-mute)]">
+                          {alert.matter_title ? <span>{alert.matter_title}</span> : null}
+                          {alert.match_reason ? <span>· {alert.match_reason}</span> : null}
+                          <span>· {formatLegalDateTime(alert.occurred_at)}</span>
+                        </div>
+                      </Link>
+                      <Link
+                        href={targetHref}
+                        aria-label={`Open ${alert.title}`}
+                        className="mt-1 inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-brand-700)]"
+                      >
+                        Open
+                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+                      </Link>
                     </div>
-                    <ArrowUpRight className="mt-1 h-4 w-4 shrink-0 text-[var(--color-mute)] group-hover:text-[var(--color-brand-700)]" aria-hidden />
-                  </Link>
+
+                    {/* ENH-002: In-place persisted alert actions */}
+                    <div className="flex flex-wrap items-center gap-1.5 pl-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        disabled={actionMutation.isPending}
+                        onClick={() =>
+                          actionMutation.mutate({
+                            alert,
+                            action: isRead ? "mark_unread" : "mark_read",
+                          })
+                        }
+                        data-testid={`alert-action-read-${alert.id}`}
+                      >
+                        <Check className="h-3 w-3" aria-hidden />
+                        {isRead ? "Mark unread" : "Mark read"}
+                      </Button>
+                      {!isAck ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          disabled={actionMutation.isPending}
+                          onClick={() =>
+                            actionMutation.mutate({ alert, action: "acknowledge" })
+                          }
+                          data-testid={`alert-action-ack-${alert.id}`}
+                        >
+                          <CheckCheck className="h-3 w-3" aria-hidden /> Acknowledge
+                        </Button>
+                      ) : null}
+                      {alert.matched_party ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2 text-xs"
+                          disabled={actionMutation.isPending}
+                          onClick={() =>
+                            actionMutation.mutate({ alert, action: "mute_party" })
+                          }
+                          data-testid={`alert-action-mute-${alert.id}`}
+                        >
+                          <BellOff className="h-3 w-3" aria-hidden /> Mute party
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        disabled={actionMutation.isPending}
+                        onClick={() =>
+                          actionMutation.mutate({
+                            alert,
+                            action: isDismissed ? "restore" : "dismiss",
+                          })
+                        }
+                        data-testid={`alert-action-dismiss-${alert.id}`}
+                      >
+                        {isDismissed ? (
+                          <>
+                            <RotateCcw className="h-3 w-3" aria-hidden /> Restore
+                          </>
+                        ) : (
+                          <>
+                            <X className="h-3 w-3" aria-hidden /> Dismiss
+                          </>
+                        )}
+                      </Button>
+                      {sourceHref ? (
+                        <a
+                          href={sourceHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+                        >
+                          Source <ExternalLink className="h-3 w-3" aria-hidden />
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
                 </li>
               );
             })}

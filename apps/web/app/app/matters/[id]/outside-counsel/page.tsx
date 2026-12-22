@@ -18,6 +18,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { CounselCurrencyTotals, formatCounselAmount as formatMoney, sumCounselAmounts } from "@/components/app/CounselCurrencyTotals";
+import { OutsideCounselDirectorySearch } from "@/components/app/OutsideCounselDirectorySearch";
 import { Badge } from "@/components/ui/Badge";
 import {
   Card,
@@ -157,6 +158,11 @@ export default function PerMatterOutsideCounselPage() {
         </div>
         {canManage ? (
           <div className="flex flex-wrap items-center gap-2">
+            <OutsideCounselDirectorySearch
+              matterId={matterId}
+              canManage={canManage}
+              triggerLabel="Find external counsel"
+            />
             <AssignCounselDialog
               matterId={matterId}
               availableCounsel={workspaceQuery.data?.profiles ?? []}
@@ -169,12 +175,19 @@ export default function PerMatterOutsideCounselPage() {
             ) : null}
           </div>
         ) : (
-          <Link
-            className="text-xs text-[var(--color-brand-700)] underline-offset-4 hover:underline"
-            href="/app/outside-counsel"
-          >
-            Open panel →
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <OutsideCounselDirectorySearch
+              matterId={matterId}
+              canManage={false}
+              triggerLabel="Find external counsel"
+            />
+            <Link
+              className="text-xs text-[var(--color-brand-700)] underline-offset-4 hover:underline"
+              href="/app/outside-counsel"
+            >
+              Open panel →
+            </Link>
+          </div>
         )}
       </header>
 

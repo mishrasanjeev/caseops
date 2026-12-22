@@ -2157,17 +2157,39 @@ export async function deleteMatterCourtCard(cardId: string): Promise<void> {
 
 export type WorkspaceActiveAlert = {
   id: string;
-  alert_type: "new_order" | "hearing_update" | "related_matter" | "court_update" | "hearing_suggestion";
+  alert_type:
+    | "new_order"
+    | "hearing_update"
+    | "related_matter"
+    | "court_update"
+    | "hearing_suggestion"
+    | "status_changed"
+    | "cause_list_update"
+    | "new_notice"
+    | "new_related_case";
   severity: "high" | "medium" | "info";
   title: string;
   summary: string;
-  matter_id: string;
-  matter_code: string;
-  matter_title: string;
+  matter_id: string | null;
+  matter_code: string | null;
+  matter_title: string | null;
   court_name: string | null;
+  forum_state?: string | null;
+  case_number?: string | null;
   cnr_number: string | null;
-  source: "ecourts" | "workspace" | "court_order";
+  matched_party?: string | null;
+  match_confidence?: "confirmed" | "possible";
+  match_reason?: string | null;
+  source: "ecourts" | "workspace" | "court_order" | "official_cause_list";
+  source_name?: string | null;
+  source_url?: string | null;
+  order_pdf_url?: string | null;
   occurred_at: string;
+  last_checked_at?: string | null;
+  is_read?: boolean;
+  acknowledged_at?: string | null;
+  dismissed_at?: string | null;
+  is_muted?: boolean;
   href: string;
 };
 
@@ -2175,14 +2197,44 @@ export type WorkspaceActiveAlertsResponse = {
   alerts: WorkspaceActiveAlert[];
   tracked_matter_count: number;
   ecourts_sync_enabled: boolean;
+  unread_count?: number;
+  total_count?: number;
+  last_checked_at?: string | null;
+  source_status_note?: string | null;
+};
+
+export type WorkspaceActiveAlertsFilter = {
+  limit?: number;
+  q?: string;
+  court?: string;
+  state?: string;
+  event_type?: string;
+  matter_id?: string;
+  date_from?: string;
+  date_to?: string;
+  read_state?: "all" | "unread" | "read" | "acknowledged";
+  include_dismissed?: boolean;
 };
 
 export async function fetchWorkspaceActiveAlerts(
-  limit = 20,
+  limitOrFilters: number | WorkspaceActiveAlertsFilter = 20,
   options?: EndpointRequestOptions,
 ): Promise<WorkspaceActiveAlertsResponse> {
+  const filters: WorkspaceActiveAlertsFilter =
+    typeof limitOrFilters === "number" ? { limit: limitOrFilters } : limitOrFilters;
+  const sp = new URLSearchParams();
+  sp.set("limit", String(filters.limit ?? 20));
+  if (filters.q?.trim()) sp.set("q", filters.q.trim());
+  if (filters.court?.trim()) sp.set("court", filters.court.trim());
+  if (filters.state?.trim()) sp.set("state", filters.state.trim());
+  if (filters.event_type?.trim()) sp.set("event_type", filters.event_type.trim());
+  if (filters.matter_id?.trim()) sp.set("matter_id", filters.matter_id.trim());
+  if (filters.date_from?.trim()) sp.set("date_from", filters.date_from.trim());
+  if (filters.date_to?.trim()) sp.set("date_to", filters.date_to.trim());
+  if (filters.read_state && filters.read_state !== "all") sp.set("read_state", filters.read_state);
+  if (filters.include_dismissed) sp.set("include_dismissed", "true");
   return apiGetRequest<WorkspaceActiveAlertsResponse>(
-    `/api/matters/active-alerts?limit=${encodeURIComponent(String(limit))}`,
+    `/api/matters/active-alerts?${sp.toString()}`,
     options,
   );
 }
@@ -2218,12 +2270,31 @@ export type RelatedIndianCourtRecord = {
   title: string;
   court_name: string;
   forum_level: string | null;
+  state?: string | null;
+  bench_name?: string | null;
+  case_type?: string | null;
   case_number: string | null;
+  case_year?: number | null;
+  filing_number?: string | null;
+  cnr_number?: string | null;
+  petitioner?: string | null;
+  respondent?: string | null;
+  status?: string | null;
+  filing_date?: string | null;
+  next_hearing_on?: string | null;
+  last_order_date?: string | null;
+  judge_name?: string | null;
+  courtroom?: string | null;
   citation: string | null;
   decision_date: string | null;
   source: string;
+  source_url?: string | null;
+  retrieved_at?: string | null;
   summary: string | null;
   href: string | null;
+  existing_matter_id?: string | null;
+  existing_matter_code?: string | null;
+  is_duplicate_in_workspace?: boolean;
 };
 
 export type RelatedMattersSearchResponse = {
@@ -2233,15 +2304,51 @@ export type RelatedMattersSearchResponse = {
   indian_court_records: RelatedIndianCourtRecord[];
   ecourts_live_status: "available" | "provider_not_configured" | "unavailable";
   ecourts_portal_note: string;
+  connector_name?: string | null;
+  requires_manual_portal?: boolean;
+  official_portal_url?: string | null;
+  last_checked_at?: string | null;
+};
+
+export type RelatedMattersSearchParams = {
+  q?: string;
+  limit?: number;
+  forum_hierarchy?: string;
+  state?: string;
+  court_name?: string;
+  bench_name?: string;
+  case_type?: string;
+  case_number?: string;
+  case_year?: number | null;
+  cnr_number?: string;
+  party_name?: string;
+  advocate_name?: string;
+  status_filter?: string;
 };
 
 export async function searchRelatedMattersAcrossIndia(
-  query: string,
+  queryOrParams: string | RelatedMattersSearchParams,
   limit = 20,
   options?: EndpointRequestOptions,
 ): Promise<RelatedMattersSearchResponse> {
+  const params: RelatedMattersSearchParams =
+    typeof queryOrParams === "string" ? { q: queryOrParams, limit } : queryOrParams;
+  const sp = new URLSearchParams();
+  if (params.q?.trim()) sp.set("q", params.q.trim());
+  sp.set("limit", String(params.limit ?? limit));
+  if (params.forum_hierarchy?.trim()) sp.set("forum_hierarchy", params.forum_hierarchy.trim());
+  if (params.state?.trim()) sp.set("state", params.state.trim());
+  if (params.court_name?.trim()) sp.set("court_name", params.court_name.trim());
+  if (params.bench_name?.trim()) sp.set("bench_name", params.bench_name.trim());
+  if (params.case_type?.trim()) sp.set("case_type", params.case_type.trim());
+  if (params.case_number?.trim()) sp.set("case_number", params.case_number.trim());
+  if (params.case_year) sp.set("case_year", String(params.case_year));
+  if (params.cnr_number?.trim()) sp.set("cnr_number", params.cnr_number.trim());
+  if (params.party_name?.trim()) sp.set("party_name", params.party_name.trim());
+  if (params.advocate_name?.trim()) sp.set("advocate_name", params.advocate_name.trim());
+  if (params.status_filter?.trim()) sp.set("status_filter", params.status_filter.trim());
   return apiGetRequest<RelatedMattersSearchResponse>(
-    `/api/matters/related-search?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(String(limit))}`,
+    `/api/matters/related-search?${sp.toString()}`,
     options,
   );
 }
@@ -2252,6 +2359,10 @@ export type CourtVcDirectoryItem = {
   platform: string;
   url: string;
   notes: string;
+  source_name?: string;
+  source_url?: string | null;
+  is_portal_only?: boolean;
+  verification_status?: string;
 };
 
 export type CourtVcDirectoryResponse = {

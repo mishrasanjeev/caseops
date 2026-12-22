@@ -112,6 +112,10 @@ async function openWorkspaceHome(page: Page, rt: Runtime): Promise<string> {
 /** The sidebar groups are disclosures that start closed; User guide is in More. */
 async function userGuideLink(nav: Locator): Promise<Locator> {
   await expect(await openSidebarGroup(nav, "more")).toHaveText("More");
+  const workspaceCluster = nav.getByTestId("sidebar-more-cluster-workspace-files");
+  if ((await workspaceCluster.getAttribute("aria-expanded")) !== "true") {
+    await workspaceCluster.click();
+  }
   const link = nav.getByRole("link", { name: "User guide", exact: true });
   await link.scrollIntoViewIfNeeded();
   await expect(link).toBeVisible();

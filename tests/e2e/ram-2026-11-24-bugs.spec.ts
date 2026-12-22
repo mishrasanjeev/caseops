@@ -307,7 +307,16 @@ for (const phone of [false, true]) {
       await expect(list).toBeHidden();
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      await expect(list.getByRole("link")).toHaveCount(links);
+      const nestedClusters = list.locator('[data-testid^="sidebar-more-cluster-"]');
+      const clusterCount = await nestedClusters.count();
+      if (clusterCount > 0) {
+        // BUG-03: More partitions its items into collapsible nested accordions.
+        await expect(nestedClusters.first()).toBeVisible();
+        await nestedClusters.first().click();
+        await expect(list.getByRole("link").first()).toBeVisible();
+      } else {
+        await expect(list.getByRole("link")).toHaveCount(links);
+      }
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "false");
       await expect(list).toBeHidden();

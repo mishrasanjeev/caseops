@@ -622,7 +622,7 @@ export default function PointInTimeStatutesPage() {
                     />
                   </div>
                 </div>
-                <div>
+                <div className="flex flex-col gap-1">
                   <Label htmlFor="circular-status-select">Legal status</Label>
                   <select
                     id="circular-status-select"
@@ -633,7 +633,7 @@ export default function PointInTimeStatutesPage() {
                       setCircularStatusFilter(next);
                       setUrlParams({ status: next });
                     }}
-                    className="mt-1 flex h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
+                    className="block h-10 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 text-sm text-[var(--color-ink)]"
                   >
                     <option value="ALL">All statuses</option>
                     <option value="in_force">In force</option>

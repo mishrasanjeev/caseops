@@ -2378,17 +2378,34 @@ class WorkspaceActiveAlertRecord(BaseModel):
         "related_matter",
         "court_update",
         "hearing_suggestion",
+        "status_changed",
+        "cause_list_update",
+        "new_notice",
+        "new_related_case",
     ]
     severity: Literal["high", "medium", "info"]
     title: str
     summary: str
-    matter_id: str
-    matter_code: str
-    matter_title: str
+    matter_id: str | None = None
+    matter_code: str | None = None
+    matter_title: str | None = None
     court_name: str | None = None
+    forum_state: str | None = None
+    case_number: str | None = None
     cnr_number: str | None = None
-    source: Literal["ecourts", "workspace", "court_order"]
+    matched_party: str | None = None
+    match_confidence: Literal["confirmed", "possible"] = "confirmed"
+    match_reason: str | None = None
+    source: Literal["ecourts", "workspace", "court_order", "official_cause_list"]
+    source_name: str | None = None
+    source_url: str | None = None
+    order_pdf_url: str | None = None
     occurred_at: datetime
+    last_checked_at: datetime | None = None
+    is_read: bool = False
+    acknowledged_at: datetime | None = None
+    dismissed_at: datetime | None = None
+    is_muted: bool = False
     href: str
 
 
@@ -2396,6 +2413,50 @@ class WorkspaceActiveAlertsResponse(BaseModel):
     alerts: list[WorkspaceActiveAlertRecord]
     tracked_matter_count: int = 0
     ecourts_sync_enabled: bool = False
+    unread_count: int = 0
+    total_count: int = 0
+    last_checked_at: datetime | None = None
+    source_status_note: str | None = None
+
+
+class WorkspaceAlertActionRequest(BaseModel):
+    action: Literal["mark_read", "mark_unread", "acknowledge", "dismiss", "restore", "mute_party"]
+    matter_id: str | None = Field(default=None, max_length=36)
+    event_type: str | None = Field(default=None, max_length=60)
+    title: str | None = Field(default=None, max_length=300)
+    matched_party: str | None = Field(default=None, max_length=255)
+    case_number: str | None = Field(default=None, max_length=160)
+    cnr_number: str | None = Field(default=None, max_length=64)
+    court_name: str | None = Field(default=None, max_length=255)
+
+
+class WorkspaceAlertActionResponse(BaseModel):
+    alert_key: str
+    action: str
+    is_read: bool = False
+    acknowledged_at: datetime | None = None
+    dismissed_at: datetime | None = None
+    muted_rule_id: str | None = None
+
+
+class WorkspaceAlertPartyRuleCreateRequest(BaseModel):
+    matter_id: str | None = Field(default=None, max_length=36)
+    rule_kind: Literal["alias", "muted"] = "alias"
+    canonical_party: str = Field(..., min_length=2, max_length=255)
+    alias_name: str = Field(..., min_length=2, max_length=255)
+
+
+class WorkspaceAlertPartyRuleRecord(BaseModel):
+    id: str
+    matter_id: str | None = None
+    rule_kind: Literal["alias", "muted"]
+    canonical_party: str
+    alias_name: str
+    created_at: datetime
+
+
+class WorkspaceAlertPartyRuleListResponse(BaseModel):
+    rules: list[WorkspaceAlertPartyRuleRecord]
 
 
 class RelatedWorkspaceMatterRecord(BaseModel):
@@ -2429,12 +2490,31 @@ class RelatedIndianCourtRecord(BaseModel):
     title: str
     court_name: str
     forum_level: str | None = None
+    state: str | None = None
+    bench_name: str | None = None
+    case_type: str | None = None
     case_number: str | None = None
+    case_year: int | None = None
+    filing_number: str | None = None
+    cnr_number: str | None = None
+    petitioner: str | None = None
+    respondent: str | None = None
+    status: str | None = None
+    filing_date: date | None = None
+    next_hearing_on: date | None = None
+    last_order_date: date | None = None
+    judge_name: str | None = None
+    courtroom: str | None = None
     citation: str | None = None
     decision_date: date | None = None
     source: str
+    source_url: str | None = None
+    retrieved_at: datetime | None = None
     summary: str | None = None
     href: str | None = None
+    existing_matter_id: str | None = None
+    existing_matter_code: str | None = None
+    is_duplicate_in_workspace: bool = False
 
 
 class RelatedMattersSearchResponse(BaseModel):
@@ -2444,6 +2524,75 @@ class RelatedMattersSearchResponse(BaseModel):
     indian_court_records: list[RelatedIndianCourtRecord]
     ecourts_live_status: Literal["available", "provider_not_configured", "unavailable"]
     ecourts_portal_note: str
+    connector_name: str | None = None
+    requires_manual_portal: bool = False
+    official_portal_url: str | None = None
+    last_checked_at: datetime | None = None
+
+
+class AddExternalCaseToWorkspaceRequest(BaseModel):
+    title: str = Field(..., min_length=2, max_length=255)
+    court_name: str = Field(..., min_length=2, max_length=255)
+    forum_level: str | None = Field(default=None, max_length=40)
+    bench_name: str | None = Field(default=None, max_length=255)
+    case_type: str | None = Field(default=None, max_length=80)
+    case_number: str | None = Field(default=None, max_length=120)
+    case_year: int | None = Field(default=None, ge=1900, le=2100)
+    filing_number: str | None = Field(default=None, max_length=120)
+    cnr_number: str | None = Field(default=None, max_length=64)
+    petitioner: str | None = Field(default=None, max_length=255)
+    respondent: str | None = Field(default=None, max_length=255)
+    judge_name: str | None = Field(default=None, max_length=255)
+    courtroom: str | None = Field(default=None, max_length=120)
+    status: str | None = Field(default=None, max_length=80)
+    filing_date: date | None = None
+    next_hearing_on: date | None = None
+    practice_area: str | None = Field(default=None, max_length=120)
+    source_name: str = Field(default="Indian Court Record", max_length=160)
+    source_url: str | None = Field(default=None, max_length=2048)
+    refresh_existing: bool = False
+
+
+class AddExternalCaseToWorkspaceResponse(BaseModel):
+    outcome: Literal["imported", "already_exists", "refreshed"]
+    matter_id: str
+    matter_code: str
+    matter_title: str
+    tracked_case_id: str | None = None
+    bookmark_id: str | None = None
+    practice_area: str
+    practice_area_is_caseops_classification: bool = False
+    message: str
+
+
+class CourtRegistryHierarchyOption(BaseModel):
+    value: str
+    label: str
+
+
+class CourtRegistryEntryRecord(BaseModel):
+    court_id: str
+    forum_hierarchy: str
+    state: str
+    court_name: str
+    benches: list[str]
+    case_types: list[str]
+    connector_name: str
+    automation_mode: str
+    requires_captcha: bool
+    official_portal_url: str
+    vc_portal_url: str | None = None
+    cause_list_portal_url: str | None = None
+    capabilities: dict[str, bool]
+
+
+class CourtRegistryResponse(BaseModel):
+    hierarchies: list[CourtRegistryHierarchyOption]
+    states: list[str]
+    courts: list[CourtRegistryEntryRecord]
+    partner_api_configured: bool = False
+    refresh_cycle_minutes: int = 30
+    checked_at: str
 
 
 class CourtVcDirectoryItem(BaseModel):
@@ -2452,9 +2601,91 @@ class CourtVcDirectoryItem(BaseModel):
     platform: str
     url: str
     notes: str
+    source_name: str | None = None
+    source_url: str | None = None
+    is_portal_only: bool = True
+    verification_status: str = "verified"
 
 
 class CourtVcDirectoryResponse(BaseModel):
     entries: list[CourtVcDirectoryItem]
     suggested_url: str | None = None
 
+
+class CourtVcEndpointCreateRequest(BaseModel):
+    court_name: str = Field(..., min_length=2, max_length=255)
+    bench_name: str | None = Field(default=None, max_length=255)
+    courtroom_number: str | None = Field(default=None, max_length=80)
+    meeting_url: str = Field(..., min_length=8, max_length=2048)
+    meeting_id: str | None = Field(default=None, max_length=120)
+    access_instructions: str | None = Field(default=None, max_length=2000)
+    is_portal_only: bool = False
+    source_name: str = Field(default="Admin-entered VC link", min_length=2, max_length=160)
+    source_url: str | None = Field(default=None, max_length=2048)
+    source_published_on: date | None = None
+    verified: bool = False
+    effective_from: date | None = None
+    effective_to: date | None = None
+
+
+class CourtVcEndpointRecord(BaseModel):
+    id: str | None = None
+    court_name: str
+    bench_name: str | None = None
+    courtroom_number: str | None = None
+    platform_name: str
+    meeting_url: str | None = None
+    meeting_id: str | None = None
+    access_instructions: str | None = None
+    is_portal_only: bool = False
+    action_label: str = "Join virtual hearing"
+    source_name: str
+    source_url: str | None = None
+    source_published_on: date | None = None
+    last_verified_at: datetime | None = None
+    verification_status: str
+    needs_verification_warning: bool = False
+    warning_message: str | None = None
+    effective_from: date | None = None
+    effective_to: date | None = None
+    is_active: bool = True
+    superseded_by_id: str | None = None
+    resolution_source: str | None = None
+
+
+class CourtVcEndpointListResponse(BaseModel):
+    endpoints: list[CourtVcEndpointRecord]
+
+
+class PortfolioReportColumnSpec(BaseModel):
+    key: str
+    label: str
+    default_enabled: bool = True
+    enabled: bool = True
+
+
+class PortfolioReportColumnsResponse(BaseModel):
+    columns: list[PortfolioReportColumnSpec]
+    selected_columns: list[str]
+
+
+class PortfolioReportColumnsUpdateRequest(BaseModel):
+    selected_columns: list[str] = Field(..., min_length=1, max_length=30)
+
+
+class PortfolioReportQueryRequest(BaseModel):
+    selected_columns: list[str] | None = Field(default=None, max_length=30)
+    status: str | None = Field(default=None, max_length=24)
+    court_name: str | None = Field(default=None, max_length=255)
+    practice_area: str | None = Field(default=None, max_length=120)
+    q: str | None = Field(default=None, max_length=200)
+    include_disposed: bool = True
+    format: Literal["pdf", "xlsx", "csv"] = "pdf"
+
+
+class PortfolioReportPreviewResponse(BaseModel):
+    generated_at: datetime
+    columns: list[PortfolioReportColumnSpec]
+    selected_columns: list[str]
+    total_rows: int
+    rows: list[dict[str, str]]

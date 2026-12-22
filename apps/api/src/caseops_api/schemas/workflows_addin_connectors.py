@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from caseops_api.services.field_validation import has_letter, validate_meaningful_text
+
+_STEP_ID_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,79}$")
+_WORKFLOW_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 # ---------------------------------------------------------------------------
 # 1. Agentic Workflows & No-Code DAG Builder (GAP-30)
@@ -66,6 +72,95 @@ class AgentWorkflowTemplateCreateRequest(BaseModel):
     category: AgentWorkflowCategoryLiteral
     description: str = Field(..., min_length=5, max_length=4000)
     steps: list[AgentWorkflowStepSpec] = Field(..., min_length=1, max_length=40)
+
+    @field_validator("slug")
+    @classmethod
+    def _validate_slug(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().lower()
+        if not cleaned:
+            return None
+        if not _WORKFLOW_SLUG_RE.match(cleaned) or not has_letter(cleaned):
+            raise ValueError(
+                "Workflow slug must use lowercase letters, numbers, and hyphens, "
+                "and contain at least one letter."
+            )
+        return cleaned
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        cleaned = validate_meaningful_text(
+            value,
+            field_label="Template name",
+            required=True,
+            min_length=3,
+            max_length=255,
+            allow_multiline=False,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str) -> str:
+        cleaned = validate_meaningful_text(
+            value,
+            field_label="Workflow description",
+            required=True,
+            min_length=5,
+            max_length=4000,
+            allow_multiline=True,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("steps")
+    @classmethod
+    def _validate_steps(cls, steps: list[AgentWorkflowStepSpec]) -> list[AgentWorkflowStepSpec]:
+        validated: list[AgentWorkflowStepSpec] = []
+        seen_ids: set[str] = set()
+        for idx, step in enumerate(steps, start=1):
+            step_id = (step.step_id or "").strip()
+            if not _STEP_ID_RE.match(step_id):
+                raise ValueError(
+                    f"Step {idx} ID must start with a letter and use only letters, numbers, "
+                    "underscores, or hyphens."
+                )
+            if step_id in seen_ids:
+                raise ValueError(f"Duplicate step ID '{step_id}' in workflow template.")
+            seen_ids.add(step_id)
+            title = validate_meaningful_text(
+                step.title,
+                field_label=f"Step {idx} title",
+                required=True,
+                min_length=2,
+                max_length=200,
+                allow_multiline=False,
+            )
+            assert title is not None
+            description = ""
+            if step.description and step.description.strip():
+                validated_desc = validate_meaningful_text(
+                    step.description,
+                    field_label=f"Step {idx} description",
+                    required=False,
+                    min_length=2,
+                    max_length=1000,
+                    allow_multiline=True,
+                )
+                description = validated_desc or ""
+            validated.append(
+                step.model_copy(
+                    update={
+                        "step_id": step_id,
+                        "title": title,
+                        "description": description,
+                    }
+                )
+            )
+        return validated
 
 
 class AgentWorkflowTemplateRecord(BaseModel):
