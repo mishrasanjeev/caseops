@@ -5779,11 +5779,18 @@ _CASE_NAME_STOPWORDS = frozenset({
     "Damages", "Notice", "Claim", "Claims", "Relief", "Issue", "Issues",
     "Document", "Documents", "Verified", "Sources", "Source", "Narrow",
     "Scope", "Indian", "Act",
+    # Sentence-initial legal modifiers / procedural nouns (2026-12-21 prod
+    # latency fix: "Unilateral appointment ... Perkins Eastman" previously
+    # treated "Unilateral" as a party token and triggered a second GIN scan).
+    "Unilateral", "Bilateral", "Arbitral", "Tribunal", "Validity",
+    "Enforcement", "Challenge", "Termination", "Breach", "Indemnity",
+    "Limitation", "Jurisdiction", "Injunction", "Specific", "Performance",
+    "Contractual", "Statutory",
 })
 
 
 def _proper_noun_candidate_groups(query: str) -> list[list[str]]:
-    """Extract up to 4 bounded candidate proper-noun token groups from a query.
+    """Extract up to 2 bounded candidate proper-noun token groups from a query.
 
     Handles both short case-name queries ("Perkins Eastman") and long analytical
     prompts containing contract/matter names plus a trailing precedent name
@@ -5818,7 +5825,7 @@ def _proper_noun_candidate_groups(query: str) -> list[list[str]]:
 
     def _add(pair: list[str]) -> None:
         key = tuple(tok.casefold() for tok in pair)
-        if key not in seen_groups and len(groups) < 4:
+        if key not in seen_groups and len(groups) < 2:
             seen_groups.add(key)
             groups.append(pair)
 
@@ -5833,8 +5840,10 @@ def _proper_noun_candidate_groups(query: str) -> list[list[str]]:
         elif idx_b == idx_a + 2 and words[idx_a + 1].strip(".,;:").casefold() in bridge_words:
             _add([tok_a, tok_b])
 
-    # Fallback: first two distinctive proper nouns in query order.
-    _add([indexed[0][1], indexed[1][1]])
+    # Fallback: first two distinctive proper nouns in query order only when no
+    # adjacent or v./vs.-bridged case-name pair was already extracted.
+    if not groups:
+        _add([indexed[0][1], indexed[1][1]])
     return groups
 
 
@@ -5880,9 +5889,9 @@ def _exact_name_match_document_ids(
 
     # Build a WHERE clause that requires EVERY token in a candidate group (AND)
     # to appear in the one immutable parties/title/bench expression covered by
-    # the production trigram index. Trying up to 4 bounded groups ensures a
-    # trailing precedent name ("Perkins Eastman") still hits the trigram index
-    # even when a long prompt also mentions fictional workspace party names.
+    # the production trigram index. Trying at most 2 bounded groups (and
+    # stopping on the first matching group) keeps trailing precedents
+    # ("Perkins Eastman") discoverable without repeating multi-second GIN scans.
     name_search_text = _indexed_search_text(
         AuthorityDocument.parties_json,
         AuthorityDocument.title,
@@ -5930,7 +5939,7 @@ def _exact_name_match_document_ids(
                 ids.append(doc_id)
                 if len(ids) >= limit:
                     break
-        if len(ids) >= limit:
+        if ids:
             break
 
     broad_cap = max(limit * 2, 20)

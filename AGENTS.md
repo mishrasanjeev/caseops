@@ -5098,5 +5098,15 @@ requirements when using the fallback.
   custom court cards, workspace active alerts, and cross-India related-matter
   searches strictly through `visible_matters_filter`, and import-smoke-test
   every newly created lazy-imported Python service module alongside `ruff`.
+- A new query over `authority_documents` that returns in milliseconds on a small
+  SQLite or local Docker DB can trigger a 20+ second full sequential scan on
+  production's 800k+ judgment corpus if it touches unindexed columns (`summary`,
+  `case_number`), omits `defer(AuthorityDocument.document_text)`, or combines
+  `ILIKE` with SQL `ORDER BY decision_date DESC`. Bind every production corpus
+  keyword probe strictly to existing `pg_trgm` GIN expression indexes via
+  `_indexed_search_text(...)` (skipping `<3`-char PG trigram probes), cap and
+  short-circuit multi-group proper-noun GIN lookups on the first match, and
+  benchmark real endpoint latency against live production.
+
 
 

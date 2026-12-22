@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import exists, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer, raiseload
 
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
@@ -35,6 +35,10 @@ from caseops_api.schemas.matters import (
     WorkspaceActiveAlertsResponse,
 )
 from caseops_api.services.audit import record_from_context
+from caseops_api.services.authorities import (
+    _indexed_search_text,
+    _is_postgresql_session,
+)
 from caseops_api.services.case_tracking_providers import (
     CaseTrackingProviderUnavailable,
     get_case_tracking_provider,
@@ -45,6 +49,27 @@ from caseops_api.services.session_context import SessionContext
 MAX_COURT_CARDS_PER_COMPANY = 50
 _PENDING_MATTER_STATUSES = frozenset({"active", "on_hold"})
 _DISPOSED_MATTER_STATUSES = frozenset({"disposed", "closed"})
+_COURT_QUERY_HINTS = (
+    "court",
+    "bench",
+    "tribunal",
+    "nclt",
+    "nclat",
+    "itat",
+    "drt",
+    "drat",
+    "sat",
+    "high",
+    "supreme",
+    "district",
+    "commercial",
+    "sessions",
+    "family",
+    "consumer",
+    "cestat",
+    "aptel",
+    "cat",
+)
 
 
 def _as_utc(value: datetime | None) -> datetime:
@@ -766,27 +791,11 @@ def search_related_matters_across_india(
         )
 
     # 3. Indian court records across India from CaseOps's verified judgments/orders corpus.
-    authorities = list(
-        session.scalars(
-            select(AuthorityDocument)
-            .where(
-                AuthorityDocument.source_access_state == "available",
-                or_(
-                    AuthorityDocument.title.ilike(pattern, escape="\\"),
-                    AuthorityDocument.case_reference.ilike(pattern, escape="\\"),
-                    AuthorityDocument.case_number.ilike(pattern, escape="\\"),
-                    AuthorityDocument.neutral_citation.ilike(pattern, escape="\\"),
-                    AuthorityDocument.court_name.ilike(pattern, escape="\\"),
-                    AuthorityDocument.parties_json.ilike(pattern, escape="\\"),
-                    AuthorityDocument.summary.ilike(pattern, escape="\\"),
-                ),
-            )
-            .order_by(
-                AuthorityDocument.decision_date.desc().nullslast(),
-                AuthorityDocument.id.desc(),
-            )
-            .limit(limit)
-        ).all()
+    authorities = _search_indexed_indian_court_records(
+        session,
+        cleaned=cleaned,
+        pattern=pattern,
+        limit=limit,
     )
     indian_records = [
         RelatedIndianCourtRecord(
@@ -827,3 +836,108 @@ def search_related_matters_across_india(
         ecourts_live_status=ecourts_live_status,
         ecourts_portal_note=ecourts_portal_note,
     )
+
+
+def _build_indian_court_record_probes(
+    *,
+    cleaned: str,
+    pattern: str,
+    is_pg: bool,
+) -> list[object]:
+    """Build bounded GIN-trigram-indexed filter clauses for ``authority_documents``.
+
+    Production holds 800k+ judgments, so related-matter search must ONLY query
+    the immutable expressions covered by existing ``pg_trgm`` GIN indexes
+    (``ix_authority_documents_party_trgm``, ``ix_authority_documents_citation_trgm``,
+    and ``ix_authority_documents_court_name_trgm``) — never unindexed ``summary``
+    or ``case_number`` columns and never with SQL ``ORDER BY decision_date DESC``.
+    """
+    if is_pg and len(cleaned) < 3:
+        return []
+
+    party_expr = _indexed_search_text(
+        AuthorityDocument.parties_json,
+        AuthorityDocument.title,
+    )
+    citation_expr = _indexed_search_text(
+        AuthorityDocument.case_reference,
+        AuthorityDocument.neutral_citation,
+    )
+    clauses: list[object] = [party_expr.ilike(pattern, escape="\\")]
+
+    folded = cleaned.casefold()
+    looks_like_citation_or_docket = (
+        any(ch.isdigit() for ch in cleaned)
+        or "/" in cleaned
+        or ":" in cleaned
+        or "-" in cleaned
+    )
+    if not is_pg or looks_like_citation_or_docket:
+        clauses.append(citation_expr.ilike(pattern, escape="\\"))
+
+    if not is_pg or any(hint in folded for hint in _COURT_QUERY_HINTS):
+        clauses.append(AuthorityDocument.court_name.ilike(pattern, escape="\\"))
+
+    if not is_pg:
+        clauses.append(AuthorityDocument.case_number.ilike(pattern, escape="\\"))
+
+    return clauses
+
+
+def _search_indexed_indian_court_records(
+    session: Session,
+    *,
+    cleaned: str,
+    pattern: str,
+    limit: int,
+) -> list[AuthorityDocument]:
+    """Run bounded indexed trigram probes and hydrate metadata with deferred body text."""
+    is_pg = _is_postgresql_session(session)
+    probes = _build_indian_court_record_probes(
+        cleaned=cleaned,
+        pattern=pattern,
+        is_pg=is_pg,
+    )
+    if not probes:
+        return []
+
+    probe_limit = max(limit * 2, 20)
+    matched_ids: list[str] = []
+    seen_ids: set[str] = set()
+    for clause in probes:
+        remaining = probe_limit - len(matched_ids)
+        if remaining <= 0:
+            break
+        batch_ids = list(
+            session.scalars(
+                select(AuthorityDocument.id)
+                .where(
+                    AuthorityDocument.source_access_state == "available",
+                    clause,
+                )
+                .limit(remaining)
+            ).all()
+        )
+        for doc_id in batch_ids:
+            if doc_id not in seen_ids:
+                seen_ids.add(doc_id)
+                matched_ids.append(doc_id)
+
+    if not matched_ids:
+        return []
+
+    docs = list(
+        session.scalars(
+            select(AuthorityDocument)
+            .options(
+                defer(AuthorityDocument.document_text),
+                raiseload(AuthorityDocument.chunks),
+            )
+            .where(AuthorityDocument.id.in_(matched_ids))
+        ).all()
+    )
+    docs.sort(
+        key=lambda doc: (doc.decision_date or date.min, doc.id),
+        reverse=True,
+    )
+    return docs[:limit]
