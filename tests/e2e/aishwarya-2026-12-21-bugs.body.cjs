@@ -248,6 +248,7 @@ async function hybridAssistantBillingEmailAndScratchDraft({ page, request }) {
     // Verify Arbitration Act s.12(5) + Perkins Eastman search hygiene via authority search API.
     const authSearch = await request.post(`${cfg.apiBase}/api/authorities/search`, {
       headers: auth.headers,
+      timeout: 30_000,
       data: {
         query:
           "Unilateral appointment of sole arbitrator Section 12(5) Arbitration and Conciliation Act Perkins Eastman",

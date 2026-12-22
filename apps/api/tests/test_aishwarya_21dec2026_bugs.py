@@ -1270,3 +1270,89 @@ def test_mom002_003_004_005_court_cards_active_alerts_related_search_and_vc_link
     assert patched.status_code == 200, patched.text
     assert patched.json()["hearing_mode"] == "hybrid"
     assert patched.json()["meeting_url"] == "https://delhihighcourt.nic.in/virtual-court"
+
+
+def test_prod_trigram_search_hygiene_related_matters_and_proper_noun_bounds() -> None:
+    """2026-12-21 live prod regression:
+    1) MOM-004 related-matter search on PostgreSQL must query ONLY immutable
+       pg_trgm-indexed expressions (party/title, citation, court_name) — never
+       unindexed summary/case_number columns and never <3-char trigram probes.
+    2) BUG-001 proper-noun group extraction must not treat sentence-initial
+       legal adjectives ('Unilateral') as party tokens or emit redundant
+       fallback cross-pairs once an adjacent case-name pair is found.
+    """
+    from sqlalchemy.dialects import postgresql
+
+    from caseops_api.services.authorities import _proper_noun_candidate_groups
+    from caseops_api.services.court_cards import _build_indian_court_record_probes
+
+    # 1. PostgreSQL probes for a pure party/case-name query hit ONLY party_trgm.
+    pg_party_probes = _build_indian_court_record_probes(
+        cleaned="Perkins Eastman",
+        pattern="%Perkins Eastman%",
+        is_pg=True,
+    )
+    assert len(pg_party_probes) == 1
+    party_sql = str(
+        pg_party_probes[0].compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    ).casefold()
+    assert "parties_json" in party_sql and "title" in party_sql
+    assert "summary" not in party_sql
+    assert "case_number" not in party_sql
+
+    # 2. Alphanumeric/citation query hits party_trgm + citation_trgm (never summary/court).
+    pg_cit_probes = _build_indian_court_record_probes(
+        cleaned="NorthstarSolar8500d1",
+        pattern="%NorthstarSolar8500d1%",
+        is_pg=True,
+    )
+    assert len(pg_cit_probes) == 2
+    for clause in pg_cit_probes:
+        sql = str(
+            clause.compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"literal_binds": True},
+            )
+        ).casefold()
+        assert "summary" not in sql
+        assert "case_number" not in sql
+
+    # 3. Court query hits party_trgm + court_name_trgm.
+    pg_court_probes = _build_indian_court_record_probes(
+        cleaned="Delhi High Court",
+        pattern="%Delhi High Court%",
+        is_pg=True,
+    )
+    assert len(pg_court_probes) == 2
+    assert any(
+        "court_name"
+        in str(
+            clause.compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"literal_binds": True},
+            )
+        ).casefold()
+        for clause in pg_court_probes
+    )
+
+    # 4. <3-char queries skip PG trigram scans altogether.
+    assert _build_indian_court_record_probes(cleaned="AB", pattern="%AB%", is_pg=True) == []
+
+    # 5. Proper-noun group extraction ignores "Unilateral" and returns ONLY ["Perkins", "Eastman"].
+    groups = _proper_noun_candidate_groups(
+        "Unilateral appointment of sole arbitrator Section 12(5) "
+        "Arbitration and Conciliation Act Perkins Eastman"
+    )
+    assert groups == [["Perkins", "Eastman"]]
+
+    # Long analytical prompt with fictional contract parties + trailing precedent stays <= 2 groups.
+    long_groups = _proper_noun_candidate_groups(
+        "Evaluate Northstar vs BluePeak Vendor MSA against Section 12(5) "
+        "of the Arbitration Act and Perkins Eastman"
+    )
+    assert len(long_groups) == 2
+    assert ["Perkins", "Eastman"] in long_groups
+
