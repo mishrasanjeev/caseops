@@ -100,6 +100,50 @@ HTTP_CACHE_SEMANTICS_ADVISORY = "GHSA-f27v-pv5m-c5g6"
 HTTP_CACHE_SEMANTICS_FIXED_VERSION = "4.3.0"
 HTTP_CACHE_SEMANTICS_FIXED_SHA256 = "d75e1e6a11587954da5e2f0e2b5c4b397a16d28cc2f7bdf64e9027fc2fe593ee"
 HTTP_CACHE_SEMANTICS_FIXED_INTEGRITY = "sha512-M5t5LlJpS1UHMjvwRQVdFHvPISGeLAxNcrWuJkeGh0KxsqCHZ1O3NXZU/8x7cD0BDcGW8kapxMKTvwlqrNkHkA=="
+# December 22 layer: private promzard 3.0.1-caseops.1 security backport
+# (GHSA-fc4x-77cm-c82f / CVE-2026-127109 affects <=4.0.0 with no upstream
+# patched release) validates ctx property names before vm.runInThisContext().
+NPM_DEC21_SHA256 = "70ad7c067c34774bf9dde6cabb15782a981f3ada8a5f905ef9a7b018943ea6f2"
+PROMZARD_ADVISORY = "GHSA-fc4x-77cm-c82f"
+PROMZARD_CVE = "CVE-2026-127109"
+PROMZARD_FIXED_VERSION = "3.0.1-caseops.1"
+PROMZARD_ORIG_INDEX_SHA256 = "4d15120547acffc5d1d453e1630167677b9c2d732de4bacc33d902b5242710a0"
+PROMZARD_ORIG_MANIFEST_SHA256 = "78bab026504cdf9ac780b3d4ff273733b44cce1f32285f24e97e9e2b1a06bb2f"
+INIT_PKG_JSON_ORIG_MANIFEST_SHA256 = "e39660b371cf6899f139fd410ffcc59093a046134d98291b4a9cd08dbaffc249"
+PROMZARD_NOTICE = (
+    "promzard 3.0.1-caseops.1: private CaseOps security backport, not an upstream release.\n"
+    "Origin: promzard@3.0.1 bundled inside npm@11.12.1 (original ISC LICENSE retained unchanged).\n"
+    "Advisory: GHSA-fc4x-77cm-c82f / CVE-2026-127109 (CWE-94, affects <=4.0.0 with no upstream fix).\n"
+    "Change: lib/index.js validates every own context property name against a strict JavaScript\n"
+    "identifier allowlist and rejects reserved parameter keywords before passing the parameter list\n"
+    "to vm.runInThisContext(), preventing code injection via crafted ctx keys.\n"
+)
+PROMZARD_VULN_SNIPPET = (
+    "    const body = `(function(${Object.keys(this.#ctx).join(', ')}) { ${files[this.#file]}\\n })`\n"
+    "    runInThisContext(body, this.#file).apply(this.#ctx, Object.values(this.#ctx))\n"
+)
+PROMZARD_FIXED_SNIPPET = (
+    "    // CaseOps backport for GHSA-fc4x-77cm-c82f / CVE-2026-127109 (CWE-94):\n"
+    "    // Validate every context key before inserting into the generated function\n"
+    "    // parameter list so crafted property names cannot inject JavaScript.\n"
+    "    const ctxKeys = Object.keys(this.#ctx)\n"
+    "    const validIdentifier = /^[A-Za-z_$][A-Za-z0-9_$]*$/\n"
+    "    const reservedParamNames = new Set([\n"
+    "      'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger',\n"
+    "      'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'false',\n"
+    "      'finally', 'for', 'function', 'if', 'import', 'in', 'instanceof', 'new',\n"
+    "      'null', 'return', 'super', 'switch', 'this', 'throw', 'true', 'try',\n"
+    "      'typeof', 'var', 'void', 'while', 'with',\n"
+    "    ])\n"
+    "    for (const key of ctxKeys) {\n"
+    "      if (!validIdentifier.test(key) || reservedParamNames.has(key)) {\n"
+    "        throw new TypeError(`Invalid promzard context property name: ${JSON.stringify(key)}`)\n"
+    "      }\n"
+    "    }\n"
+    "    const ctxValues = ctxKeys.map((key) => this.#ctx[key])\n"
+    "    const body = `(function(${ctxKeys.join(', ')}) { ${files[this.#file]}\\n })`\n"
+    "    runInThisContext(body, this.#file).apply(this.#ctx, ctxValues)\n"
+)
 
 
 
@@ -969,6 +1013,92 @@ def build_npm_http_cache_semantics(previous, http_cache_semantics_raw):
     return result
 
 
+def build_npm_promzard(previous):
+    """Apply private promzard 3.0.1-caseops.1 backport (GHSA-fc4x-77cm-c82f) over the December 21 output."""
+    artifact_name = "npm-11.12.1-caseops-security.tgz"
+    files, modes = _regular_package(previous[artifact_name], NPM_DEC21_SHA256, "npm", "11.12.1")
+    original, original_modes = dict(files), dict(modes)
+    prefix = "package/node_modules/promzard/"
+    index_path = prefix + "lib/index.js"
+    manifest_path = prefix + "package.json"
+    notice_path = prefix + "CASEOPS-BACKPORT-NOTICE.txt"
+    parent_path = "package/node_modules/init-package-json/package.json"
+    if (digest(files[index_path]) != PROMZARD_ORIG_INDEX_SHA256
+            or digest(files[manifest_path]) != PROMZARD_ORIG_MANIFEST_SHA256
+            or digest(files[parent_path]) != INIT_PKG_JSON_ORIG_MANIFEST_SHA256
+            or any(m.startswith(prefix + "node_modules/") for m in files)):
+        raise ValueError("EXACT_CURRENT_DEPENDENCY_REQUIRED")
+    index_text = files[index_path].decode("utf-8")
+    if index_text.count(PROMZARD_VULN_SNIPPET) != 1:
+        raise ValueError("EXACT_PROMZARD_PATCH_TARGET_REQUIRED")
+    files[index_path] = index_text.replace(PROMZARD_VULN_SNIPPET, PROMZARD_FIXED_SNIPPET, 1).encode("utf-8")
+    manifest = json.loads(files[manifest_path])
+    if manifest.get("name") != "promzard" or manifest.get("version") != "3.0.1":
+        raise ValueError("EXACT_CURRENT_DEPENDENCY_REQUIRED")
+    manifest["version"] = PROMZARD_FIXED_VERSION
+    manifest["private"] = True
+    manifest["caseopsBackport"] = {
+        "upstream": "promzard@3.0.1",
+        "advisory": PROMZARD_ADVISORY,
+        "cve": PROMZARD_CVE,
+        "notUpstreamRelease": True,
+    }
+    files[manifest_path] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    files[notice_path] = PROMZARD_NOTICE.encode("utf-8")
+    modes[notice_path] = 0o644
+    parent_manifest = json.loads(files[parent_path])
+    if parent_manifest.get("dependencies", {}).get("promzard") != "^3.0.1":
+        raise ValueError("EXACT_DEPENDENCY_RANGES_REQUIRED")
+    parent_manifest["dependencies"]["promzard"] = "^3.0.1 || " + PROMZARD_FIXED_VERSION
+    files[parent_path] = (json.dumps(parent_manifest, indent=2) + "\n").encode("utf-8")
+    allowed = {index_path, manifest_path, notice_path, parent_path}
+    changed = sorted(name for name in files
+                     if files[name] != original.get(name) or modes[name] != original_modes.get(name))
+    removed = sorted(set(original) - set(files))
+    if set(changed) != allowed or removed:
+        raise ValueError("NPM_OWN_CODE_CHANGE_REFUSED")
+    if len(files) > 4096 or sum(map(len, files.values())) > 33554432:
+        raise ValueError("CURRENT_NPM_PAYLOAD_BOUND")
+    packed = pack(files, modes)
+    provenance = json.loads(previous["PROVENANCE.json"])
+    old_artifact = provenance["artifact"]
+    provenance["artifact"] = {"file": artifact_name, "sha256": digest(packed), "sizeBytes": len(packed),
+                              "integrity": "sha512-" + base64.b64encode(hashlib.sha512(packed).digest()).decode()}
+    manifest_edits = [{
+        "path": parent_path,
+        "field": "dependencies.promzard",
+        "from": "^3.0.1",
+        "to": "^3.0.1 || " + PROMZARD_FIXED_VERSION,
+    }]
+    provenance["manifestEdits"].extend(manifest_edits)
+    provenance["dependencySecurityLayer20261222"] = {
+        "previousArtifact": old_artifact,
+        "previousLayerReproducer": "build_npm_http_cache_semantics",
+        "npmOwnCodeChanged": False,
+        "dependentCodeChanged": False,
+        "changedMembers": changed, "removedMembers": removed, "manifestEdits": manifest_edits,
+        "memberCount": len(files),
+        "replaced": [{"name": "promzard", "from": "3.0.1", "to": PROMZARD_FIXED_VERSION}],
+        "advisoriesResolved": [PROMZARD_ADVISORY],
+        "cvesResolved": [PROMZARD_CVE],
+        "acceptance": "Fresh actual CLI health, audit, install-equivalence and native gates required.",
+    }
+    catalogue = {"kind": "exact-npm-rebundle-member-catalogue", "artifactSha256": digest(packed),
+                 "members": [{"path": name, "sha256": digest(body), "sizeBytes": len(body), "mode": modes[name]}
+                             for name, body in sorted(files.items())]}
+    result = dict(previous)
+    result.update({artifact_name: packed,
+                   "PROVENANCE.json": (json.dumps(provenance, indent=2) + "\n").encode(),
+                   "MEMBERS.json": (json.dumps(catalogue, indent=2) + "\n").encode()})
+    result["README.md"] += (
+        b"\nDecember22 successor: private promzard 3.0.1-caseops.1 security backport\n"
+        b"(GHSA-fc4x-77cm-c82f / CVE-2026-127109 affects <=4.0.0 with no upstream\n"
+        b"patched release) validates ctx property names before vm.runInThisContext();\n"
+        b"init-package-json admits ^3.0.1 || 3.0.1-caseops.1 and npm's own CLI\n"
+        b"JavaScript remains unchanged.\n")
+    return result
+
+
 
 def verify_output(root, expected, deadline):
     expected_entries = {"."} | set(expected)
@@ -1102,6 +1232,7 @@ def main():
             files, read_pinned(args.semver_fixed_tarball, SEMVER_FIXED_SHA256, 1048576, SEMVER_FIXED_INTEGRITY))
         files = build_npm_http_cache_semantics(
             files, read_pinned(args.http_cache_semantics_fixed_tarball, HTTP_CACHE_SEMANTICS_FIXED_SHA256, 1048576, HTTP_CACHE_SEMANTICS_FIXED_INTEGRITY))
+        files = build_npm_promzard(files)
         artifact_name = "npm-11.12.1-caseops-security.tgz"
     deadline = time.monotonic() + 5
     args.output.mkdir()

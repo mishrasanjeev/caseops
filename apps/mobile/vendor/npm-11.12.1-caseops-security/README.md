@@ -46,3 +46,9 @@ December21 successor: official http-cache-semantics 4.3.0 replaces 4.2.0
 (GHSA-f27v-pv5m-c5g6 affects <4.3.0). make-fetch-happen's existing ^4.1.1
 range already admits 4.3.0; npm's and its dependents' JavaScript and
 manifests are unchanged.
+
+December22 successor: private promzard 3.0.1-caseops.1 security backport
+(GHSA-fc4x-77cm-c82f / CVE-2026-127109 affects <=4.0.0 with no upstream
+patched release) validates ctx property names before vm.runInThisContext();
+init-package-json admits ^3.0.1 || 3.0.1-caseops.1 and npm's own CLI
+JavaScript remains unchanged.

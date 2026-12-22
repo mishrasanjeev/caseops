@@ -2785,13 +2785,14 @@ def _app_native_fields(document):
         if snapshot["schemaVersion"] != 1 or len(snapshot["records"]) > 64:
             refuse()
         routes = {
-            "auth/session", "matter/bulk-update", "matter/attachment", "notice/attachment",
-            "team/list", "team/record", "team/members", "team/member-lead",
+            "auth/session", "matter/bulk-update", "matter/attachment", "matter/recommendations",
+            "notice/attachment", "team/list", "team/record", "team/members", "team/member-lead",
             "ip/title-interest", "ip/application", "calendar/events", "ip/renewal-tracker",
-            "ip/madrid-list", "ip/madrid-workspace", "ip/foreign-associate-list",
-            "ip/foreign-associate-workspace", "ip/recordal-list", "ip/recordal-workspace",
-            "ip/portfolio-export-preview", "ip/portfolio-export", "ip/portfolio-export-status",
-            "ip/portfolio-export-download", "ip/portfolio-export-retry", "web/sign-in", "web/app-navigation",
+            "ip/portfolio-families", "ip/madrid-list", "ip/madrid-workspace",
+            "ip/foreign-associate-list", "ip/foreign-associate-workspace", "ip/recordal-list",
+            "ip/recordal-workspace", "ip/portfolio-export-preview", "ip/portfolio-export",
+            "ip/portfolio-export-status", "ip/portfolio-export-download", "ip/portfolio-export-retry",
+            "web/sign-in", "web/app-navigation",
         }
         problems = {
             "database_lock_timeout", "database_busy", "database_unavailable", "invalid_token",
