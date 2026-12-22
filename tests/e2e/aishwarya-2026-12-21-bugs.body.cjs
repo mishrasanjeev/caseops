@@ -372,13 +372,22 @@ async function hybridAssistantBillingEmailAndScratchDraft({ page, request }) {
       { headers: auth.headers },
     );
     expect(invIssue.status(), `Issue invoice failed: ${await invIssue.text()}`).toBe(200);
+    const issuedInv = await invIssue.json();
+    const invoiceTotalMinor = Number(
+      issuedInv.balance_due_minor ??
+        issuedInv.total_amount_minor ??
+        inv.total_amount_minor ??
+        100_000,
+    );
+    const partialAmountMinor = Math.min(40_000, Math.max(1, Math.floor(invoiceTotalMinor / 2)));
+    const remainingAmountMinor = Math.max(1, invoiceTotalMinor - partialAmountMinor);
 
     const partPay = await request.post(
       `${cfg.apiBase}/api/matters/${matter.id}/invoices/${inv.id}/payments`,
       {
         headers: auth.headers,
         data: {
-          amount_minor: 40_000,
+          amount_minor: partialAmountMinor,
           paid_on: todayIso,
           payment_mode: "bank_transfer",
           payment_reference: `UTR-P1-${stamp.slice(-4)}`,
@@ -392,7 +401,7 @@ async function hybridAssistantBillingEmailAndScratchDraft({ page, request }) {
       {
         headers: auth.headers,
         data: {
-          amount_minor: 60_000,
+          amount_minor: remainingAmountMinor,
           paid_on: todayIso,
           payment_mode: "upi",
           payment_reference: `UTR-P2-${stamp.slice(-4)}`,
