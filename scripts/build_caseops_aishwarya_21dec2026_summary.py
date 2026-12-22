@@ -634,6 +634,18 @@ LEARNINGS_ROWS = [
         "Internal Next.js <Link> carried target='_blank', ConflictCheckCard drifted left, raw DELETE lacked ConfirmDialog, and Cause List VC href needed externalHref wrapper.",
         "Never attach target='_blank' to internal /app/... links, verify header button alignment with browser bounding boxes, wrap every DELETE in ConfirmDialog, pass every external stored href through externalHref/safeExternalHttpsUrl, and run all 9 static web audit gates before committing.",
     ),
+    (
+        "Production 800k-Row authority_documents Trigram Index Discipline & Multi-Group Scan Bounds",
+        "MOM-004, BUG-001",
+        "Live production Playwright caught a 20.24s sequential scan in court_cards.py (unindexed summary/case_number OR ILIKE + ORDER BY decision_date DESC + non-deferred document_text) and a redundant second GIN scan in authorities.py for sentence-initial 'Unilateral' — both <50ms on small local/CI DBs.",
+        "Bind every production authority_documents keyword probe strictly to existing pg_trgm GIN expression indexes via _indexed_search_text(...) with defer(document_text) and Python recency sort (skipping <3-char PG probes), short-circuit multi-group proper-noun GIN scans on first hit (fixed in PR #844 14848ee), and benchmark live production latency.",
+    ),
+    (
+        "GST-Enabled Production Tenant Fixtures & Time-Bound Dependency Advisories",
+        "BUG-002, Release Security",
+        "Test 1 hardcoded a 0%-tax final payment (60,000) on a 100,000 subtotal, whereas production test-legal has 18% GST (total_amount_minor=118,000), proving the billing email engine worked correctly; separately, midnight-UTC OSV CVE-2026-137940 (MODERATE, pillow==13.0.0 ImageMath, 0 usages, no PyPI fix yet) published at 2026-12-22T00:26Z after PR #842 deployed.",
+        "Always compute E2E payment amounts from server-returned balance_due_minor / total_amount_minor; never waive pip-audit --strict or conflate pre-disclosure passing audits with newly published advisories (retain both records separately).",
+    ),
 ]
 
 
