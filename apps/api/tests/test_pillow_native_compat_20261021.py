@@ -36,7 +36,9 @@ def no_network(monkeypatch):
 def test_native_security_versions_and_installed_rebuild_metadata():
     from importlib.metadata import distribution
 
-    assert version("pillow") == "13.0.0"
+    assert version("pillow") == "13.0.0+caseops1"
+    pillow_dist = distribution("pillow")
+    assert "CaseOps-Provenance" in pillow_dist.read_text("METADATA")
     dist = distribution("fastembed")
     assert dist.version == "0.8.0"
     assert "Build: 1caseops1" in dist.read_text("WHEEL")

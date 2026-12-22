@@ -5255,7 +5255,7 @@ _WEB_DIRTY_CLOSURE_REGRESSIONS = (
 
 
 def _literal_build_path(value: str) -> str:
-    assert re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*/?", value), (
+    assert re.fullmatch(r"[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*/?", value), (
         f"Build input must be a literal repository path: {value!r}"
     )
     assert not {".", ".."}.intersection(value.split("/")), "Build input escapes its root"

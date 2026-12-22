@@ -193,6 +193,8 @@ def test_api_copies_only_reviewed_wheel_and_provenance_before_frozen_export():
     for name in (
         "fastembed-0.8.0-1caseops1-py3-none-any.whl",
         "fastembed-0.8.0-1caseops1.json",
+        "pillow-13.0.0+caseops1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "pillow-13.0.0+caseops1.json",
         "voyageai-0.3.7-1caseops1-py3-none-any.whl",
         "voyageai-0.3.7-1caseops1.json",
     ):
@@ -201,6 +203,7 @@ def test_api_copies_only_reviewed_wheel_and_provenance_before_frozen_export():
     assert "COPY vendor/ ./vendor/" not in source
     assert "COPY vendor/*" not in source
     assert "rebuild_fastembed.py" not in source
+    assert "rebuild_pillow.py" not in source
     assert "rebuild_voyageai.py" not in source
     assert "--frozen" in source
 

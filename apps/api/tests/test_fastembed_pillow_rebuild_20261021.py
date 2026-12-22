@@ -80,8 +80,17 @@ def test_project_and_frozen_lock_bind_exact_local_wheel_without_override(artifac
     fastembed = next(item for item in lock["package"] if item["name"] == "fastembed")
     assert fastembed["version"] == "0.8.0" and fastembed["source"] == {"path": expected}
     assert fastembed["wheels"][0]["hash"] == "sha256:" + manifest["rebuilt"]["sha256"]
-    pillow = next(item for item in lock["package"] if item["name"] == "pillow")
-    assert pillow["version"] == "13.0.0"
+    pillow_entries = [item for item in lock["package"] if item["name"] == "pillow"]
+    assert any(
+        item["version"] == "13.0.0+caseops1"
+        and item["source"] == {
+            "path": (
+                "vendor/pillow-13.0.0+caseops1-cp313-cp313-"
+                "manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+            )
+        }
+        for item in pillow_entries
+    )
 
 
 def test_rebuilder_rejects_every_nonofficial_input_without_patching_code(artifact):

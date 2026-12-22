@@ -354,7 +354,7 @@ function mobileWebBuildInputs() {
       const words = line.trim().split(/\s+/);
       if (words.some(word => word.startsWith('--from='))) continue;
       for (const value of words.slice(1, -1).filter(word => !word.startsWith('--'))) {
-        assert.match(value, /^[A-Za-z0-9_.\/-]+$/, 'LITERAL_ROOT_COPY_INPUT_REQUIRED');
+        assert.match(value, /^[A-Za-z0-9_.\/+-]+$/, 'LITERAL_ROOT_COPY_INPUT_REQUIRED');
         assert.ok(!value.split('/').includes('..'));
         copies[image].add((image === 'api' ? 'apps/api/' : '') + value.replace(/\/$/, ''));
       }

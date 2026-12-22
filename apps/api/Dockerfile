@@ -48,6 +48,8 @@ FROM runtime-base AS api
 COPY pyproject.toml uv.lock README.md ./
 COPY vendor/fastembed-0.8.0-1caseops1-py3-none-any.whl ./vendor/
 COPY vendor/fastembed-0.8.0-1caseops1.json ./vendor/
+COPY vendor/pillow-13.0.0+caseops1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl ./vendor/
+COPY vendor/pillow-13.0.0+caseops1.json ./vendor/
 COPY vendor/voyageai-0.3.7-1caseops1-py3-none-any.whl ./vendor/
 COPY vendor/voyageai-0.3.7-1caseops1.json ./vendor/
 # API-only LGPL notices and the exact unmodified corresponding source archive.
