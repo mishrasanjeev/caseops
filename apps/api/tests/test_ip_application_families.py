@@ -387,3 +387,128 @@ def test_uj06_normal_record_prosecution_event_and_read_timeline(
         "final_disposition_count",
     ):
         assert key in body
+
+
+def test_portfolio_families_evaluates_scoped_pipeline_once_per_request(
+    client: TestClient,
+) -> None:
+    """Families pagination must evaluate the portfolio/source-fact scope once per request."""
+    from sqlalchemy import event
+    from sqlalchemy.dialects import postgresql
+
+    from caseops_api.db.session import get_engine
+    from tests.sql_observation import is_read_only_select
+
+    bootstrap = bootstrap_company(client)
+    token = str(bootstrap["access_token"])
+    headers = auth_headers(token)
+    client_resp = _mk_client(
+        client,
+        token,
+        name="Single Scan Client",
+        primary_contact_email="single-scan@example.com",
+        kyc_status="verified",
+    )
+    assert client_resp.status_code == 200, client_resp.text
+    client_row = client_resp.json()
+    matter = _mk_matter(client, token, "IP-SINGLE-SCAN-1")
+    assigned = client.post(
+        f"/api/matters/{matter['id']}/clients",
+        headers=headers,
+        json={"client_id": client_row["id"], "role": "proprietor"},
+    )
+    assert assigned.status_code == 200, assigned.text
+    docket_a = _docket(client, headers, matter_id=matter["id"], title="SingleScan Alpha")
+    asset_a = _asset(client, headers, docket_id=docket_a["id"], title="SingleScan Alpha")
+    app_a1 = _application(client, headers, docket_id=docket_a["id"], asset_id=asset_a["id"])
+    app_a2 = _application(
+        client,
+        headers,
+        docket_id=docket_a["id"],
+        asset_id=asset_a["id"],
+        jurisdiction="GB",
+        office="UKIPO",
+    )
+    ungrouped_matter = _mk_matter(client, token, "IP-SINGLE-SCAN-2")
+    docket_b = _docket(
+        client,
+        headers,
+        matter_id=ungrouped_matter["id"],
+        title="SingleScan Beta",
+    )
+    asset_b = _asset(client, headers, docket_id=docket_b["id"], title="SingleScan Beta")
+    app_b = _application(client, headers, docket_id=docket_b["id"], asset_id=asset_b["id"])
+
+    engine = get_engine()
+    captured: list[tuple[str, object]] = []
+
+    def capture(_conn, _cursor, statement, _parameters, context, _executemany):
+        ast = getattr(getattr(context, "compiled", None), "statement", None)
+        captured.append((statement, ast))
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        for grouping in ("mark", "client"):
+            captured.clear()
+            resp = _families(
+                client,
+                headers,
+                grouping=grouping,
+                query="SingleScan",
+                renewal_tracker_state="missing",
+                limit=1,
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+
+            family_scope_queries = [
+                (sql, ast) for sql, ast in captured if "ip_portfolio_family_members" in sql
+            ]
+            source_fact_queries = [sql for sql, _ast in captured if "ip_date_scoped" in sql]
+            assert len(family_scope_queries) == 1, (grouping, len(family_scope_queries))
+            assert len(source_fact_queries) == 1, (grouping, len(source_fact_queries))
+            for _sql, ast in captured:
+                if ast is not None:
+                    assert is_read_only_select(ast), grouping
+
+            # Verify PostgreSQL dialect hoists each MATERIALIZED CTE exactly once
+            # above UNION ALL and stays well below the 64 KiB work-shape bound.
+            pg_sql = str(
+                family_scope_queries[0][1].compile(dialect=postgresql.dialect())
+            ).lower()
+            assert pg_sql.count("ip_portfolio_family_members as materialized") == 1
+            assert pg_sql.count("ip_portfolio_ranked_families as materialized") == 1
+            assert pg_sql.count("ip_date_scoped as materialized") == 1
+            assert len(pg_sql.encode("utf-8")) < 65_536
+
+            if grouping == "mark":
+                assert len(body["families"]) == 1
+                assert body["families"][0]["member_count"] == 2
+                assert body["ungrouped_member_count"] == 0
+                assert body["next_cursor"]
+                captured.clear()
+                page2 = _families(
+                    client,
+                    headers,
+                    grouping="mark",
+                    query="SingleScan",
+                    renewal_tracker_state="missing",
+                    limit=1,
+                    cursor=body["next_cursor"],
+                )
+                assert page2.status_code == 200, page2.text
+                body2 = page2.json()
+                assert len(body2["families"]) == 1
+                assert body2["families"][0]["members"][0]["application_id"] == app_b["id"]
+                assert body2["next_cursor"] is None
+                assert sum("ip_portfolio_family_members" in sql for sql, _ in captured) == 1
+            else:
+                assert len(body["families"]) == 1
+                assert sorted(m["application_id"] for m in body["families"][0]["members"]) == (
+                    sorted([app_a1["id"], app_a2["id"]])
+                )
+                assert body["ungrouped_member_count"] == 1
+                assert body["next_cursor"] is None
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
