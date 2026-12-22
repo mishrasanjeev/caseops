@@ -186,6 +186,7 @@ class _AuthorityDocumentSnapshot:
     neutral_citation: str | None
     bench_name: str | None
     summary: str
+    raw_summary: str
     source: str
     source_reference: str | None
     source_version: str | None
@@ -4664,6 +4665,7 @@ def search_authority_catalog(
             neutral_citation=document.neutral_citation,
             bench_name=document.bench_name,
             summary=cleaned_summary,
+            raw_summary=document.summary,
             source=document.source,
             source_reference=document.source_reference,
             source_version=document.source_version,
@@ -4934,9 +4936,9 @@ def search_authority_catalog(
         # produced this result; a later reread must not relabel an old excerpt.
         frozen._grounding_lineage = (
             document.id,
-            document.title,
+            document.raw_title,
             document.case_reference,
-            document.summary,
+            document.raw_summary,
             document.source_reference,
             document.source_version,
             document.content_hash,

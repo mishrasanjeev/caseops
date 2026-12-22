@@ -20,7 +20,20 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import Select, String, and_, case, false, func, literal, or_, select
+from sqlalchemy import (
+    BigInteger,
+    Select,
+    String,
+    and_,
+    case,
+    cast,
+    false,
+    func,
+    literal,
+    or_,
+    select,
+    union_all,
+)
 from sqlalchemy.orm import Session
 
 from caseops_api.core.settings import get_settings
@@ -297,37 +310,6 @@ def _primary_client_expressions(company_id: str, *, matter_readable):
         else_="",
     )
     return family_key, label
-
-
-def _client_family_scope(statement: Select, *, family_key, family_label):
-    """Work out each record's client family once, then read it as a plain column.
-
-    The client key is a CASE over per-record seeks, so PostgreSQL has no
-    statistics for a test on it: it took "key IS NULL" and "key IN (one
-    family)" to match about one record, and with that estimate joined
-    trademark_applications and ip_assets by a sequential scan per record
-    (measured 2026-12-05 on 1,000 records; the same failure as the 2026-11-06
-    portfolio timeouts). Materialising (application, key, label) keeps the
-    scope a single pass, every later join is by primary key, and the key is
-    evaluated once per record instead of once per clause that names it.
-    """
-    keyed = (
-        statement.with_only_columns(
-            TrademarkApplication.id.label("application_id"),
-            family_key.label("family_key"),
-            family_label.label("family_label"),
-        )
-        .order_by(None)
-        .cte("ip_portfolio_client_families")
-        .prefix_with("MATERIALIZED", dialect="postgresql")
-    )
-    scoped = (
-        select(TrademarkApplication, IpAsset, IpDocketRecord)
-        .join_from(keyed, TrademarkApplication, TrademarkApplication.id == keyed.c.application_id)
-        .join(IpDocketRecord, IpDocketRecord.id == TrademarkApplication.docket_id)
-        .outerjoin(IpAsset, IpAsset.id == TrademarkApplication.asset_id)
-    )
-    return scoped, keyed.c.family_key, keyed.c.family_label
 
 
 def _confirmed_registry_sync_conditions():
@@ -1441,23 +1423,33 @@ def list_ip_portfolio_families(
             context.company.id,
             matter_readable=_linked_matter_readable(session, context=context),
         )
-        statement, family_key_expression, family_label_expression = _client_family_scope(
-            statement,
-            family_key=family_key_expression,
-            family_label=family_label_expression,
-        )
 
-    member_count_expression = func.count(TrademarkApplication.id)
-    label_sort_expression = func.lower(func.coalesce(family_label_expression, ""))
-    family_statement = (
+    # Materialise the authorized (application, family_key, family_label) projection
+    # once so paging, member selection and ungrouped counts never re-run the
+    # portfolio ACL, search and source-fact pipeline three times per request.
+    scoped_members = (
         statement.with_only_columns(
+            TrademarkApplication.id.label("application_id"),
             family_key_expression.label("family_key"),
             family_label_expression.label("family_label"),
+        )
+        .order_by(None)
+        .cte(name="ip_portfolio_family_members", nesting=True)
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+
+    member_count_expression = func.count(scoped_members.c.application_id)
+    label_sort_expression = func.lower(func.coalesce(scoped_members.c.family_label, ""))
+    family_statement = (
+        select(
+            scoped_members.c.family_key.label("family_key"),
+            scoped_members.c.family_label.label("family_label"),
             label_sort_expression.label("family_sort_label"),
             member_count_expression.label("member_count"),
         )
-        .where(family_key_expression.is_not(None))
-        .group_by(family_key_expression, family_label_expression)
+        .select_from(scoped_members)
+        .where(scoped_members.c.family_key.is_not(None))
+        .group_by(scoped_members.c.family_key, scoped_members.c.family_label)
     )
     if continuation:
         cursor_count, cursor_label, cursor_key = continuation
@@ -1471,42 +1463,118 @@ def list_ip_portfolio_families(
                 and_(
                     member_count_expression == cursor_count,
                     label_sort_expression == cursor_label,
-                    family_key_expression > cursor_key,
+                    scoped_members.c.family_key > cursor_key,
                 ),
             )
         )
-    family_rows = list(
-        session.execute(
-            family_statement.order_by(
-                member_count_expression.desc(),
-                label_sort_expression,
-                family_key_expression,
-            ).limit(limit + 1)
-        ).all()
+    paged_subquery = (
+        family_statement.order_by(
+            member_count_expression.desc(),
+            label_sort_expression,
+            scoped_members.c.family_key,
+        )
+        .limit(limit + 1)
+        .subquery("ip_portfolio_paged_families")
+    )
+    ranked_families = (
+        select(
+            paged_subquery.c.family_key,
+            paged_subquery.c.family_label,
+            paged_subquery.c.family_sort_label,
+            paged_subquery.c.member_count,
+            func.row_number()
+            .over(
+                order_by=(
+                    paged_subquery.c.member_count.desc(),
+                    paged_subquery.c.family_sort_label,
+                    paged_subquery.c.family_key,
+                )
+            )
+            .label("family_rank"),
+        )
+        .select_from(paged_subquery)
+        .cte(name="ip_portfolio_ranked_families", nesting=True)
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
+    selected_family_keys = (
+        select(ranked_families.c.family_key)
+        .select_from(ranked_families)
+        .where(ranked_families.c.family_rank <= limit)
+    )
+    family_branch = select(
+        literal("family").label("row_kind"),
+        cast(ranked_families.c.family_rank, BigInteger).label("family_rank"),
+        cast(ranked_families.c.family_key, String).label("family_key"),
+        cast(ranked_families.c.family_label, String).label("family_label"),
+        cast(ranked_families.c.family_sort_label, String).label("family_sort_label"),
+        cast(ranked_families.c.member_count, BigInteger).label("member_count"),
+        cast(literal(None), String).label("application_id"),
+    ).select_from(ranked_families)
+    member_branch = (
+        select(
+            literal("member").label("row_kind"),
+            cast(literal(0), BigInteger).label("family_rank"),
+            cast(scoped_members.c.family_key, String).label("family_key"),
+            cast(literal(None), String).label("family_label"),
+            cast(literal(None), String).label("family_sort_label"),
+            cast(literal(0), BigInteger).label("member_count"),
+            cast(scoped_members.c.application_id, String).label("application_id"),
+        )
+        .select_from(scoped_members)
+        .where(scoped_members.c.family_key.in_(selected_family_keys))
+    )
+    ungrouped_branch = (
+        select(
+            literal("ungrouped").label("row_kind"),
+            cast(literal(0), BigInteger).label("family_rank"),
+            cast(literal(None), String).label("family_key"),
+            cast(literal(None), String).label("family_label"),
+            cast(literal(None), String).label("family_sort_label"),
+            cast(func.count(scoped_members.c.application_id), BigInteger).label("member_count"),
+            cast(literal(None), String).label("application_id"),
+        )
+        .select_from(scoped_members)
+        .where(scoped_members.c.family_key.is_(None))
+    )
+    combined_rows = list(
+        session.execute(union_all(family_branch, member_branch, ungrouped_branch)).all()
+    )
+    family_rows = sorted(
+        (row for row in combined_rows if row.row_kind == "family"),
+        key=lambda row: int(row.family_rank),
     )
     has_more = len(family_rows) > limit
     family_rows = family_rows[:limit]
-    selected_keys = [row.family_key for row in family_rows]
-
-    if selected_keys:
-        visible = list(
+    ungrouped = next(
+        (int(row.member_count or 0) for row in combined_rows if row.row_kind == "ungrouped"),
+        0,
+    )
+    family_key_by_app_id = {
+        row.application_id: row.family_key
+        for row in combined_rows
+        if row.row_kind == "member" and row.application_id and row.family_key
+    }
+    selected_app_ids = sorted(family_key_by_app_id)
+    if selected_app_ids:
+        loaded = list(
             session.execute(
-                statement.add_columns(family_key_expression.label("family_key"))
-                .where(family_key_expression.in_(selected_keys))
+                select(TrademarkApplication, IpAsset, IpDocketRecord)
+                .join(IpDocketRecord, IpDocketRecord.id == TrademarkApplication.docket_id)
+                .outerjoin(IpAsset, IpAsset.id == TrademarkApplication.asset_id)
+                .where(
+                    TrademarkApplication.company_id == context.company.id,
+                    IpDocketRecord.company_id == context.company.id,
+                    TrademarkApplication.id.in_(selected_app_ids),
+                )
                 .order_by(TrademarkApplication.id)
             ).all()
         )
+        visible = [
+            (application, asset, docket, family_key_by_app_id[application.id])
+            for application, asset, docket in loaded
+        ]
     else:
         visible = []
-
-    ungrouped = int(
-        session.scalar(
-            statement.with_only_columns(func.count(TrademarkApplication.id))
-            .where(family_key_expression.is_(None))
-            .order_by(None)
-        )
-        or 0
-    )
 
     deadlines = _deadline_counts(
         session,

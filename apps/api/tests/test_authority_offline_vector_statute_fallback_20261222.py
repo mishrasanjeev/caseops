@@ -676,3 +676,133 @@ def test_bulk_import_preview_skips_authority_catalog_and_live_provider_for_unkno
     assert resp.status_code == 200, resp.text
     assert resp.json()["valid_rows"] == 1
 
+
+def test_grounding_lineage_preserves_raw_title_and_summary_when_display_cleaned(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cleaned display_title or stripped summary URLs must not break grounding baseline."""
+    boot = bootstrap_company(client)
+    headers = {
+        **auth_headers(boot["access_token"]),
+        NO_PAID_PROVIDERS_HEADER: NO_PAID_PROVIDERS_VALUE,
+    }
+    raw_title = "Judgment — Delhi High Court"
+    raw_summary = (
+        "Bail order under Section 302 of CrPC and Section 439 of CrPC "
+        "https://services.ecourts.gov.in/ecourtindia_v6/ for regular bail."
+    )
+    body = (
+        "IN THE HIGH COURT OF DELHI AT NEW DELHI\n"
+        "State v. Rajesh Kumar\n"
+        "Bail application under Section 302 CrPC and Section 439 CrPC considering "
+        "Connaught Place investigation and judicial custody period. "
+    ) * 15
+    with get_session_factory()() as session:
+        doc = AuthorityDocument(
+            source="test-hc-cleaned",
+            adapter_name="test",
+            court_name="Delhi High Court",
+            forum_level="high_court",
+            document_type=AuthorityDocumentType.JUDGMENT,
+            title=raw_title,
+            case_reference="BAIL APPLN. 999/2026",
+            neutral_citation="2026 DHC 999",
+            decision_date=date(2026, 2, 1),
+            canonical_key=f"cleaned-lineage-{uuid4().hex[:8]}",
+            source_reference="https://official.example.test/dhc/bail-999.pdf",
+            summary=raw_summary,
+            document_text=body,
+            parties_json=json.dumps(["State", "Rajesh Kumar"]),
+            sections_cited_json=json.dumps(["Section 302 of CrPC", "Section 439 of CrPC"]),
+            extracted_char_count=ORDINARY_CHARS,
+            language="en",
+            retrieved_at=datetime(2026, 12, 1, tzinfo=UTC),
+        )
+        doc.chunks = [
+            AuthorityDocumentChunk(
+                chunk_index=0,
+                content=body[:1200],
+                token_count=120,
+            )
+        ]
+        session.add(doc)
+        session.commit()
+
+    # Open a fresh session (matching real HTTP requests, avoiding SQLite's
+    # expire_on_commit=False keeping tz-aware updated_at in the identity map).
+    with get_session_factory()() as session:
+        # Verify display_title and cleaned_summary genuinely differ from raw DB columns.
+        results = authorities.search_authority_catalog(
+            session,
+            query="Bail application under Section 302 CrPC and Section 439 CrPC",
+            limit=6,
+            search_mode="act_section",
+            skip_rerank=True,
+        )
+        assert results
+        hit = results[0]
+        assert hit.title != raw_title
+        assert hit.summary != raw_summary
+        assert hit._grounding_lineage is not None
+        assert hit._grounding_lineage[1] == raw_title
+        assert hit._grounding_lineage[3] == raw_summary
+
+        # Baseline grounding fingerprint succeeds immediately (never raises 409).
+        picked, _ = recommendations._gather_authorities_with_trace(
+            session,
+            query="Criminal Bail application under IPC s.302 and CrPC s.439",
+            forum_level="high_court",
+        )
+        fingerprint = recommendations._authority_grounding_state(session, picked)
+        assert len(fingerprint) == 64
+
+    # Full HTTP path runs _gather_authorities_with_trace only once and returns 200.
+    original = recommendations._gather_authorities_with_trace
+    calls = 0
+
+    def _count_and_flip(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        picked, trace = original(*args, **kwargs)
+        if calls > 1:
+            return [], trace
+        return picked, trace
+
+    monkeypatch.setattr(recommendations, "_gather_authorities_with_trace", _count_and_flip)
+
+    matter_resp = client.post(
+        "/api/matters/",
+        headers=headers,
+        json={
+            "title": "BUG-024 cleaned-title probe",
+            "matter_code": f"CLN-{uuid4().hex[:6]}",
+            "practice_area": "Criminal",
+            "forum_level": "high_court",
+            "court_name": "Delhi High Court",
+            "client_name": "Probe Client",
+            "description": (
+                "Bail application for accused under IPC s.302 at Connaught Place, New Delhi. "
+                "Application under CrPC s.439."
+            ),
+        },
+    )
+    assert matter_resp.status_code == 200, matter_resp.text
+    matter = matter_resp.json()
+    if matter.get("status") != "active":
+        patch_resp = client.patch(
+            f"/api/matters/{matter['id']}",
+            headers=headers,
+            json={"status": "active", "expected_updated_at": matter["updated_at"]},
+        )
+        assert patch_resp.status_code == 200, patch_resp.text
+
+    rec_resp = client.post(
+        f"/api/matters/{matter['id']}/recommendations",
+        headers=headers,
+        json={"type": "authority"},
+    )
+    assert rec_resp.status_code == 200, rec_resp.text
+    assert calls == 1
+
+
