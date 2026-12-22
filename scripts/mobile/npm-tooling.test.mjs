@@ -777,14 +777,17 @@ test('ordinary registry transport accepts only default or explicit verified TLS 
 const appiumTooling = await import('./appium-tooling.mjs');
 const { sourceSnapshot } = await import('./source-snapshot.mjs');
 const sri = b => 'sha512-' + createHash('sha512').update(b).digest('base64');
-test('Appium locks the repaired Sharp native family, semver 7.8.6 and plist 5.2.2 in every root and bundled copy', () => {
+test('Appium locks the repaired Sharp native family, semver 7.8.6, plist 5.2.2, axios 1.23.0, domutils 4.1.2 and dom-serializer 3.2.0 in every root and bundled copy', () => {
   const project = new URL('./appium-tooling/', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('package.json', project), 'utf8'));
   const lock = JSON.parse(fs.readFileSync(new URL('package-lock.json', project), 'utf8'));
   assert.equal(manifest.dependencies.sharp, '0.35.6');
   assert.equal(manifest.dependencies.semver, '7.8.6');
   assert.equal(manifest.dependencies.plist, '5.2.2');
-  let sharpCopies = 0, nativeCopies = 0, semverCopies = 0, plistCopies = 0;
+  assert.equal(manifest.dependencies.axios, '1.23.0');
+  assert.equal(manifest.dependencies.domutils, '4.1.2');
+  assert.equal(manifest.dependencies['dom-serializer'], '3.2.0');
+  let sharpCopies = 0, nativeCopies = 0, semverCopies = 0, plistCopies = 0, axiosCopies = 0, domutilsCopies = 0, domSerializerCopies = 0;
   for (const [key, entry] of Object.entries(lock.packages)) {
     const name = entry.name ?? key.split('node_modules/').pop();
     if (name === 'semver') {
@@ -794,6 +797,18 @@ test('Appium locks the repaired Sharp native family, semver 7.8.6 and plist 5.2.
     if (name === 'plist') {
       assert.equal(entry.version, '5.2.2', key);
       plistCopies++;
+    }
+    if (name === 'axios') {
+      assert.equal(entry.version, '1.23.0', key);
+      axiosCopies++;
+    }
+    if (name === 'domutils') {
+      assert.equal(entry.version, '4.1.2', key);
+      domutilsCopies++;
+    }
+    if (name === 'dom-serializer') {
+      assert.equal(entry.version, '3.2.0', key);
+      domSerializerCopies++;
     }
     if (name === 'sharp') {
       assert.equal(entry.version, '0.35.6', key);
@@ -808,7 +823,8 @@ test('Appium locks the repaired Sharp native family, semver 7.8.6 and plist 5.2.
       nativeCopies++;
     }
   }
-  assert.ok(sharpCopies >= 3 && nativeCopies >= 26 && semverCopies >= 3 && plistCopies >= 3, 'all bundled and portable native identities remain inventoried');
+  assert.ok(sharpCopies >= 3 && nativeCopies >= 26 && semverCopies >= 3 && plistCopies >= 3 && axiosCopies === 3 && domutilsCopies >= 1 && domSerializerCopies >= 1,
+    'all bundled and portable native identities remain inventoried');
   for (const driver of appiumTooling.DRIVER_REBUNDLES) {
     assert.deepEqual(driver.replacements.filter(item => item.name === 'sharp').map(({ into, replaces, version }) =>
       ({ into, replaces, version })), [{ into: 'node_modules/sharp', replaces: '0.35.5', version: '0.35.6' }]);
@@ -816,6 +832,12 @@ test('Appium locks the repaired Sharp native family, semver 7.8.6 and plist 5.2.
       ({ into, replaces, version })), [{ into: 'node_modules/semver', replaces: '7.8.5', version: '7.8.6' }]);
     assert.deepEqual(driver.replacements.filter(item => item.name === 'plist').map(({ into, replaces, version }) =>
       ({ into, replaces, version })), [{ into: 'node_modules/plist', replaces: '4.0.0', version: '5.2.2' }]);
+    assert.deepEqual(driver.replacements.filter(item => item.name === 'axios').map(({ into, replaces, version }) =>
+      ({ into, replaces, version })), [{ into: 'node_modules/axios', replaces: '1.21.0', version: '1.23.0' }]);
+    assert.deepEqual(driver.prunedNested.map(({ into, name, replaces }) => ({ into, name, replaces })), [
+      { into: 'node_modules/@appium/base-driver/node_modules/axios', name: 'axios', replaces: '1.20.0' },
+      { into: 'node_modules/@appium/support/node_modules/axios', name: 'axios', replaces: '1.20.0' },
+    ]);
   }
 });
 function packageArchive(files) {
@@ -824,7 +846,7 @@ function packageArchive(files) {
 }
 function driverFixture() {
   const archives = {
-    'appium-uiautomator2-driver': packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: ['build/lib'], optionalDependencies: { sharp: '0.35.5', unrelated: '1.0.0' } },
+    'appium-uiautomator2-driver': packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: ['build/lib'], dependencies: { axios: '1.21.0' }, optionalDependencies: { sharp: '0.35.5', unrelated: '1.0.0' } },
       'LICENSE': 'Apache', 'build/lib/driver.js': 'driver', 'node_modules/glob/package.json': { name: 'glob', version: '13.0.6' }, 'node_modules/glob/old.js': 'old',
       'node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' },
       'node_modules/brace-expansion/package.json': { name: 'brace-expansion', version: '5.0.12' },
@@ -832,7 +854,13 @@ function driverFixture() {
       'node_modules/semver/package.json': { name: 'semver', version: '7.8.5' }, 'node_modules/semver/index.js': 'old-vulnerable-semver',
       'node_modules/ws/package.json': { name: 'ws', version: '8.22.0' }, 'node_modules/ws/old.js': 'old-ws',
       'node_modules/plist/package.json': { name: 'plist', version: '4.0.0' }, 'node_modules/plist/old.js': 'old-plist',
-      'node_modules/@appium/support/package.json': { name: '@appium/support', version: '7.2.9', dependencies: { glob: '13.0.6', semver: '7.8.5', plist: '4.0.0' } },
+      'node_modules/axios/package.json': { name: 'axios', version: '1.21.0' }, 'node_modules/axios/old.js': 'old-axios',
+      'node_modules/@appium/base-driver/package.json': { name: '@appium/base-driver', version: '10.8.2', dependencies: { axios: '1.20.0' } },
+      'node_modules/@appium/base-driver/node_modules/axios/package.json': { name: 'axios', version: '1.20.0' },
+      'node_modules/@appium/base-driver/node_modules/axios/index.js': 'nested-old-axios',
+      'node_modules/@appium/support/package.json': { name: '@appium/support', version: '7.2.9', dependencies: { glob: '13.0.6', semver: '7.8.5', plist: '4.0.0', axios: '1.20.0' } },
+      'node_modules/@appium/support/node_modules/axios/package.json': { name: 'axios', version: '1.20.0' },
+      'node_modules/@appium/support/node_modules/axios/index.js': 'nested-old-axios',
       'node_modules/readdir-glob/package.json': { name: 'readdir-glob', version: '3.0.0', dependencies: { minimatch: '^10.2.2' } },
       'node_modules/parse-listing/.Makefile.un~': 'undo' }),
     glob: packageArchive({ 'package.json': { name: 'glob', version: '14.0.6-caseops.3', dependencies: { minimatch: '^11.0.0' } }, 'LICENSE.md': 'BlueOak', 'dist/index.js': 'new' }),
@@ -844,6 +872,7 @@ function driverFixture() {
     semver: packageArchive({ 'package.json': { name: 'semver', version: '7.8.6', license: 'ISC' }, 'LICENSE': 'ISC', 'index.js': 'new-fixed-semver' }),
     ws: packageArchive({ 'package.json': { name: 'ws', version: '8.23.1', license: 'MIT' }, 'LICENSE': 'MIT', 'index.js': 'new-ws' }),
     plist: packageArchive({ 'package.json': { name: 'plist', version: '5.2.2', license: 'MIT' }, 'LICENSE': 'MIT', 'dist/index.js': 'new-plist' }),
+    axios: packageArchive({ 'package.json': { name: 'axios', version: '1.23.0', license: 'MIT' }, 'LICENSE': 'MIT', 'index.js': 'new-axios' }),
   };
   const spec = { ...appiumTooling.UIA2_REBUNDLE, tarSha256: null,
     upstream: { ...appiumTooling.UIA2_REBUNDLE.upstream, integrity: sri(archives['appium-uiautomator2-driver']) },
@@ -856,7 +885,7 @@ test('appium driver rebundle replaces only selected dependency copies and record
   const { archives, spec } = driverFixture(), first = appiumTooling.rebundleDriver(archives, spec);
   assert.ok(first.tgz.equals(appiumTooling.rebundleDriver(archives, spec).tgz)); assert.equal(first.tgz[9], 3);
   const rows = memberMap(first.tgz), json = name => JSON.parse(rows.get('package/' + name).bytes.toString('utf8'));
-  assert.deepEqual(json('package.json'), { name: 'appium-uiautomator2-driver', version: '8.7.3-caseops.8', files: ['build/lib', 'CASEOPS-REBUNDLE.json'], optionalDependencies: { sharp: '0.35.6', unrelated: '1.0.0' } });
+  assert.deepEqual(json('package.json'), { name: 'appium-uiautomator2-driver', version: '8.7.3-caseops.9', files: ['build/lib', 'CASEOPS-REBUNDLE.json'], dependencies: { axios: '1.23.0' }, optionalDependencies: { sharp: '0.35.6', unrelated: '1.0.0' } });
   assert.equal(json('node_modules/glob/package.json').version, '14.0.6-caseops.3'); assert.ok(!rows.has('package/node_modules/glob/old.js'));
   assert.equal(json('node_modules/minimatch/package.json').version, '11.0.10');
   assert.equal(json('node_modules/brace-expansion/package.json').version, '5.0.13');
@@ -869,16 +898,28 @@ test('appium driver rebundle replaces only selected dependency copies and record
   assert.equal(json('node_modules/ws/package.json').version, '8.23.1'); assert.ok(!rows.has('package/node_modules/ws/old.js'));
   assert.equal(json('node_modules/plist/package.json').version, '5.2.2'); assert.ok(!rows.has('package/node_modules/plist/old.js'));
   assert.equal(rows.get('package/node_modules/plist/dist/index.js').bytes.toString(), 'new-plist');
-  assert.deepEqual(json('node_modules/@appium/support/package.json').dependencies, { glob: '14.0.6-caseops.3', semver: '7.8.6', plist: '5.2.2' });
+  assert.equal(json('node_modules/axios/package.json').version, '1.23.0'); assert.ok(!rows.has('package/node_modules/axios/old.js'));
+  assert.equal(rows.get('package/node_modules/axios/index.js').bytes.toString(), 'new-axios');
+  assert.ok(!rows.has('package/node_modules/@appium/base-driver/node_modules/axios/package.json'));
+  assert.ok(!rows.has('package/node_modules/@appium/support/node_modules/axios/package.json'));
+  assert.deepEqual(json('node_modules/@appium/base-driver/package.json').dependencies, { axios: '1.23.0' });
+  assert.deepEqual(json('node_modules/@appium/support/package.json').dependencies, { glob: '14.0.6-caseops.3', semver: '7.8.6', plist: '5.2.2', axios: '1.23.0' });
   assert.deepEqual(json('node_modules/readdir-glob/package.json').dependencies, { minimatch: '11.0.10' });
   assert.equal(rows.get('package/build/lib/driver.js').bytes.toString(), 'driver'); assert.ok(rows.has('package/node_modules/parse-listing/.Makefile.un~'));
   const provenance = json('CASEOPS-REBUNDLE.json');
   assert.deepEqual(provenance.dependentSpecs.map(r => [r.package, r.name, r.from, r.to]),
-    [['@appium/support@7.2.9', 'glob', '13.0.6', '14.0.6-caseops.3'], ['@appium/support@7.2.9', 'semver', '7.8.5', '7.8.6'], ['@appium/support@7.2.9', 'plist', '4.0.0', '5.2.2'], ['readdir-glob@3.0.0', 'minimatch', '^10.2.2', '11.0.10']]);
+    [['@appium/base-driver@10.8.2', 'axios', '1.20.0', '1.23.0'], ['@appium/support@7.2.9', 'glob', '13.0.6', '14.0.6-caseops.3'], ['@appium/support@7.2.9', 'semver', '7.8.5', '7.8.6'], ['@appium/support@7.2.9', 'plist', '4.0.0', '5.2.2'], ['@appium/support@7.2.9', 'axios', '1.20.0', '1.23.0'], ['readdir-glob@3.0.0', 'minimatch', '^10.2.2', '11.0.10']]);
   assert.deepEqual(provenance.replacements.map(r => [r.directory, r.from, r.to]), [['node_modules/glob', '13.0.6', '14.0.6-caseops.3'],
-    ['node_modules/minimatch', '10.2.6', '11.0.10'], ['node_modules/@isaacs/nonrecursive-glob-match', null, '1.1.0'], ['node_modules/brace-expansion', '5.0.12', '5.0.13'], ['node_modules/glob/node_modules/path-scurry', null, '3.0.0'], ['node_modules/sharp', '0.35.5', '0.35.6'], ['node_modules/semver', '7.8.5', '7.8.6'], ['node_modules/ws', '8.22.0', '8.23.1'], ['node_modules/plist', '4.0.0', '5.2.2']]);
-  assert.deepEqual(provenance.rootSpecs, [{ field: 'optionalDependencies', name: 'sharp', from: '0.35.5', to: '0.35.6' }]);
-  assert.deepEqual(provenance.advisories, ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh', 'GHSA-3924-r96c-gp9w', 'CVE-2026-115506', 'CVE-2026-134703', 'GHSA-rfgr-cjwv-66j6', 'GHSA-37g9-w4hg-h9qr', 'GHSA-rwwr-mcmf-whxp']);
+    ['node_modules/minimatch', '10.2.6', '11.0.10'], ['node_modules/@isaacs/nonrecursive-glob-match', null, '1.1.0'], ['node_modules/brace-expansion', '5.0.12', '5.0.13'], ['node_modules/glob/node_modules/path-scurry', null, '3.0.0'], ['node_modules/sharp', '0.35.5', '0.35.6'], ['node_modules/semver', '7.8.5', '7.8.6'], ['node_modules/ws', '8.22.0', '8.23.1'], ['node_modules/plist', '4.0.0', '5.2.2'], ['node_modules/axios', '1.21.0', '1.23.0']]);
+  assert.deepEqual(provenance.prunedNested.map(r => [r.directory, r.name, r.from, r.removedFiles]), [
+    ['node_modules/@appium/base-driver/node_modules/axios', 'axios', '1.20.0', 2],
+    ['node_modules/@appium/support/node_modules/axios', 'axios', '1.20.0', 2],
+  ]);
+  assert.deepEqual(provenance.rootSpecs, [
+    { field: 'optionalDependencies', name: 'sharp', from: '0.35.5', to: '0.35.6' },
+    { field: 'dependencies', name: 'axios', from: '1.21.0', to: '1.23.0' },
+  ]);
+  assert.deepEqual(provenance.advisories, ['GHSA-3g3m-2fjr-6pw4', 'GHSA-g3hv-75wg-m249', 'GHSA-6jwq-xf8q-xcwh', 'GHSA-3924-r96c-gp9w', 'CVE-2026-115506', 'CVE-2026-134703', 'GHSA-rfgr-cjwv-66j6', 'GHSA-37g9-w4hg-h9qr', 'GHSA-rwwr-mcmf-whxp', 'GHSA-6746-99mh-37fc', 'GHSA-vwp8-gcp6-rrjw', 'GHSA-2wqf-6cw6-52qw', 'GHSA-m3mp-849r-88jp', 'GHSA-4vhc-5rcx-96xx', 'GHSA-7fv8-vcrp-2rqm']);
   assert.throws(() => appiumTooling.rebundleDriver(archives, { ...spec, tarSha256: '0'.repeat(64) }), /APPIUM_TOOLING_REBUNDLE_DIGEST/);
 });
 
@@ -890,36 +931,31 @@ test('appium driver rebundle refuses unpinned inputs, unexpected prior versions 
   assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': swapped }, spec), /APPIUM_TOOLING_UPSTREAM_INTEGRITY/);
   assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': swapped },
     { ...spec, upstream: { ...spec.upstream, integrity: sri(swapped) } }), /APPIUM_TOOLING_REPLACED_IDENTITY/);
-  const nested = packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: [], optionalDependencies: { sharp: '0.35.5' } }, 'LICENSE': 'Apache',
+  const baseNested = {
+    'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: [], dependencies: { axios: '1.21.0' }, optionalDependencies: { sharp: '0.35.5' } }, 'LICENSE': 'Apache',
     'node_modules/glob/package.json': { name: 'glob', version: '13.0.6' }, 'node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' },
     'node_modules/brace-expansion/package.json': { name: 'brace-expansion', version: '5.0.12' },
     'node_modules/sharp/package.json': { name: 'sharp', version: '0.35.5' },
     'node_modules/semver/package.json': { name: 'semver', version: '7.8.5' },
     'node_modules/ws/package.json': { name: 'ws', version: '8.22.0' },
     'node_modules/plist/package.json': { name: 'plist', version: '4.0.0' },
-    'node_modules/archiver/node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' } });
-  assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': nested },
-    { ...spec, upstream: { ...spec.upstream, integrity: sri(nested) } }), /APPIUM_TOOLING_SINGLE_FIXED_COPY/);
-  const nestedSemver = packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: [], optionalDependencies: { sharp: '0.35.5' } }, 'LICENSE': 'Apache',
-    'node_modules/glob/package.json': { name: 'glob', version: '13.0.6' }, 'node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' },
-    'node_modules/brace-expansion/package.json': { name: 'brace-expansion', version: '5.0.12' },
-    'node_modules/sharp/package.json': { name: 'sharp', version: '0.35.5' },
-    'node_modules/semver/package.json': { name: 'semver', version: '7.8.5' },
-    'node_modules/ws/package.json': { name: 'ws', version: '8.22.0' },
-    'node_modules/plist/package.json': { name: 'plist', version: '4.0.0' },
-    'node_modules/other/node_modules/semver/package.json': { name: 'semver', version: '7.8.5' } });
-  assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': nestedSemver },
-    { ...spec, upstream: { ...spec.upstream, integrity: sri(nestedSemver) } }), /APPIUM_TOOLING_SINGLE_FIXED_COPY/);
-  const nestedPlist = packageArchive({ 'package.json': { name: 'appium-uiautomator2-driver', version: '8.7.3', files: [], optionalDependencies: { sharp: '0.35.5' } }, 'LICENSE': 'Apache',
-    'node_modules/glob/package.json': { name: 'glob', version: '13.0.6' }, 'node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' },
-    'node_modules/brace-expansion/package.json': { name: 'brace-expansion', version: '5.0.12' },
-    'node_modules/sharp/package.json': { name: 'sharp', version: '0.35.5' },
-    'node_modules/semver/package.json': { name: 'semver', version: '7.8.5' },
-    'node_modules/ws/package.json': { name: 'ws', version: '8.22.0' },
-    'node_modules/plist/package.json': { name: 'plist', version: '4.0.0' },
-    'node_modules/other/node_modules/plist/package.json': { name: 'plist', version: '4.0.0' } });
-  assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': nestedPlist },
-    { ...spec, upstream: { ...spec.upstream, integrity: sri(nestedPlist) } }), /APPIUM_TOOLING_SINGLE_FIXED_COPY/);
+    'node_modules/axios/package.json': { name: 'axios', version: '1.21.0' },
+    'node_modules/@appium/base-driver/node_modules/axios/package.json': { name: 'axios', version: '1.20.0' },
+    'node_modules/@appium/support/node_modules/axios/package.json': { name: 'axios', version: '1.20.0' },
+  };
+  for (const extra of [
+    { 'node_modules/archiver/node_modules/minimatch/package.json': { name: 'minimatch', version: '10.2.6' } },
+    { 'node_modules/other/node_modules/semver/package.json': { name: 'semver', version: '7.8.5' } },
+    { 'node_modules/other/node_modules/plist/package.json': { name: 'plist', version: '4.0.0' } },
+    { 'node_modules/other/node_modules/axios/package.json': { name: 'axios', version: '1.20.0' } },
+  ]) {
+    const dup = packageArchive({ ...baseNested, ...extra });
+    assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': dup },
+      { ...spec, upstream: { ...spec.upstream, integrity: sri(dup) } }), /APPIUM_TOOLING_SINGLE_FIXED_COPY/);
+  }
+  const wrongPruned = packageArchive({ ...baseNested, 'node_modules/@appium/support/node_modules/axios/package.json': { name: 'axios', version: '1.19.0' } });
+  assert.throws(() => appiumTooling.rebundleDriver({ ...archives, 'appium-uiautomator2-driver': wrongPruned },
+    { ...spec, upstream: { ...spec.upstream, integrity: sri(wrongPruned) } }), /APPIUM_TOOLING_PRUNED_IDENTITY/);
 });
 
 test('appium package archive reader accepts long USTAR and GNU regular members but refuses unsafe members', () => {
@@ -942,7 +978,7 @@ test('appium driver rebundle records each shipped licence and refuses a pinned r
   const { archives, spec } = driverFixture(), provenance = appiumTooling.rebundleDriver(archives, spec).provenance;
   assert.deepEqual(provenance.driverLicence.licenseFile.path, 'LICENSE');
   assert.deepEqual(provenance.replacements.map(r => r.licenseFile.path), ['node_modules/glob/LICENSE.md', 'node_modules/minimatch/LICENSE.md',
-    'node_modules/@isaacs/nonrecursive-glob-match/LICENSE.md', 'node_modules/brace-expansion/LICENSE', 'node_modules/glob/node_modules/path-scurry/LICENSE.md', 'node_modules/sharp/LICENSE', 'node_modules/semver/LICENSE', 'node_modules/ws/LICENSE', 'node_modules/plist/LICENSE']);
+    'node_modules/@isaacs/nonrecursive-glob-match/LICENSE.md', 'node_modules/brace-expansion/LICENSE', 'node_modules/glob/node_modules/path-scurry/LICENSE.md', 'node_modules/sharp/LICENSE', 'node_modules/semver/LICENSE', 'node_modules/ws/LICENSE', 'node_modules/plist/LICENSE', 'node_modules/axios/LICENSE']);
   const bare = packageArchive({ 'package.json': { name: 'minimatch', version: '11.0.10' } });
   assert.throws(() => appiumTooling.rebundleDriver({ ...archives, minimatch: bare },
     { ...spec, replacements: spec.replacements.map(r => r.name === 'minimatch' ? { ...r, integrity: sri(bare) } : r) }), /APPIUM_TOOLING_LICENCE_REQUIRED/);
@@ -974,7 +1010,7 @@ test('appium rebundler preserves an explicitly synthetic legacy policy without S
   assert.equal(root.optionalDependencies.sharp, '0.35.5');
   assert.equal(rows.get('package/node_modules/sharp/old.js').bytes.toString(), 'old-sharp');
   assert.equal(JSON.parse(rows.get('package/node_modules/sharp/package.json').bytes).version, '0.35.5');
-  assert.deepEqual(result.provenance.rootSpecs, []);
+  assert.deepEqual(result.provenance.rootSpecs, [{ field: 'dependencies', name: 'axios', from: '1.21.0', to: '1.23.0' }]);
   assert.ok(!result.provenance.replacements.some(item => item.name === 'sharp'));
   assert.ok(!result.provenance.advisories.some(item => item.startsWith('CVE-2026-')));
 });
@@ -1275,7 +1311,7 @@ test('committed appium tooling lock pins the rebundled driver and only fixed glo
   for (const spec of appiumTooling.DRIVER_REBUNDLES)
     assert.equal(manifest.dependencies[spec.upstream.name], `file:vendor/${spec.upstream.name}-${spec.localVersion}.tgz`);
   assert.equal(manifest.dependencies.glob, 'file:vendor/' + path.basename(appiumTooling.VENDORED_GLOB.relative));
-  assert.deepEqual(manifest.overrides, { appium: { glob: '$glob', minimatch: '$minimatch', plist: '$plist', semver: '$semver', ws: '$ws' }, webdriverio: { 'css-what': '$css-what', glob: '$glob', minimatch: '$minimatch', parse5: '$parse5', ws: '$ws' } });
+  assert.deepEqual(manifest.overrides, { appium: { axios: '$axios', glob: '$glob', minimatch: '$minimatch', plist: '$plist', semver: '$semver', ws: '$ws' }, webdriverio: { 'css-what': '$css-what', 'dom-serializer': '$dom-serializer', domutils: '$domutils', glob: '$glob', minimatch: '$minimatch', parse5: '$parse5', ws: '$ws' } });
   const lockfile = path.join(project, 'package-lock.json'), lock = JSON.parse(fs.readFileSync(lockfile, 'utf8')).packages;
   for (const spec of appiumTooling.DRIVER_REBUNDLES) {
     assert.equal(lock[`node_modules/${spec.upstream.name}`].integrity, spec.tgzIntegrity);
@@ -1285,6 +1321,7 @@ test('committed appium tooling lock pins the rebundled driver and only fixed glo
   const graph = appiumTooling.lockedAdvisoryInventory(lockfile).graph;
   assert.deepEqual(graph.glob, ['14.0.6-caseops.3']); assert.deepEqual(graph.minimatch, ['11.0.10']);
   assert.deepEqual(graph.semver, ['7.8.6']); assert.deepEqual(graph.plist, ['5.2.2']); assert.deepEqual(graph.parse5, ['8.1.1']);
+  assert.deepEqual(graph.axios, ['1.23.0']); assert.deepEqual(graph.domutils, ['4.1.2']); assert.deepEqual(graph['dom-serializer'], ['3.2.0']);
   assert.deepEqual(graph.ws, ['8.23.1']); assert.deepEqual(graph['css-what'], ['8.1.0']);
   assert.deepEqual(graph['brace-expansion'], ['5.0.13']); assert.deepEqual(graph['@isaacs/nonrecursive-glob-match'], ['1.1.0']);
   assert.deepEqual(graph['path-scurry'], ['3.0.0']);
