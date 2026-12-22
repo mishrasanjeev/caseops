@@ -1434,7 +1434,7 @@ def list_ip_portfolio_families(
             family_label_expression.label("family_label"),
         )
         .order_by(None)
-        .cte(name="ip_portfolio_family_members", nesting=True)
+        .cte(name="ip_portfolio_family_members")
         .prefix_with("MATERIALIZED", dialect="postgresql")
     )
 
@@ -1493,7 +1493,7 @@ def list_ip_portfolio_families(
             .label("family_rank"),
         )
         .select_from(paged_subquery)
-        .cte(name="ip_portfolio_ranked_families", nesting=True)
+        .cte(name="ip_portfolio_ranked_families")
         .prefix_with("MATERIALIZED", dialect="postgresql")
     )
     selected_family_keys = (

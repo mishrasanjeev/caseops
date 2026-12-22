@@ -471,12 +471,15 @@ def test_portfolio_families_evaluates_scoped_pipeline_once_per_request(
                 if ast is not None:
                     assert is_read_only_select(ast), grouping
 
-            # Verify PostgreSQL dialect compiles both CTEs with MATERIALIZED.
+            # Verify PostgreSQL dialect hoists each MATERIALIZED CTE exactly once
+            # above UNION ALL and stays well below the 64 KiB work-shape bound.
             pg_sql = str(
                 family_scope_queries[0][1].compile(dialect=postgresql.dialect())
             ).lower()
-            assert "ip_portfolio_family_members as materialized" in pg_sql
-            assert "ip_portfolio_ranked_families as materialized" in pg_sql
+            assert pg_sql.count("ip_portfolio_family_members as materialized") == 1
+            assert pg_sql.count("ip_portfolio_ranked_families as materialized") == 1
+            assert pg_sql.count("ip_date_scoped as materialized") == 1
+            assert len(pg_sql.encode("utf-8")) < 65_536
 
             if grouping == "mark":
                 assert len(body["families"]) == 1
