@@ -4298,6 +4298,12 @@ def search_authority_catalog(
     ):
         if precomputed_query_vector is not None:
             query_vectors = [precomputed_query_vector]
+        elif not _pg_embedding_compatible_with_request(session):
+            # Offline automated verification (X-CaseOps-Automated-Test:
+            # no-paid-providers) receives MockProvider whose SHA-256 hash
+            # vectors are incomparable with production Voyage HNSW vectors.
+            # Skip HNSW cleanly instead of querying with random noise.
+            query_embedding_attempted = True
         else:
             # One bounded provider call embeds every normalised query variant. The
             # previous loop made one external call per variant and then made the
@@ -4344,13 +4350,27 @@ def search_authority_catalog(
     if not pg_any_attempted:
         pg_document_ids = None
 
+    statute_fallback_ids: list[str] = []
+    if not structured_mode and not name_match_ids and pg_document_ids is None:
+        statute_fallback_ids = _statute_fallback_document_ids(
+            session,
+            query=query,
+            language_variants=language_variants,
+            forum_level=forum_level,
+            court_name=court_name,
+            document_type=document_type,
+            limit=candidate_limit,
+            **scope,
+        )
+
     # Merge: exact-name matches first (highest confidence), then vector
-    # results. Dedup while preserving order.
+    # results, or indexed Act+Section fallback when neither narrowed.
+    # Dedup while preserving order.
     merged_ids: list[str] | None = None
-    if name_match_ids or pg_document_ids is not None:
+    if name_match_ids or pg_document_ids is not None or statute_fallback_ids:
         seen: set[str] = set()
         merged_ids = []
-        for doc_id in (*name_match_ids, *(pg_document_ids or [])):
+        for doc_id in (*name_match_ids, *(pg_document_ids or []), *statute_fallback_ids):
             if doc_id in seen:
                 continue
             seen.add(doc_id)
@@ -6005,6 +6025,163 @@ def _pg_embedding_scope_available(
         session.rollback()
         return False
     return probe is not None
+
+
+def _pg_embedding_compatible_with_request(session: Session) -> bool:
+    """Confirm the active request's offline test embedder matches stored PG vectors.
+
+    Human traffic keeps the normal pgvector path with zero extra probes. Under
+    ``X-CaseOps-Automated-Test: no-paid-providers``, ``build_provider()``
+    returns ``MockProvider(model="caseops-automated-test-embed")``, whose
+    SHA-256 vectors are incomparable with production ``voyage-4-large`` HNSW
+    vectors (same boundary as ``statute_vectors._semantic_hits``). Probe the
+    indexed ``embedding_model`` btree once and skip HNSW when no comparable
+    chunks exist.
+    """
+    if not paid_providers_blocked_for_request():
+        return True
+    try:
+        provider = build_provider()
+    except Exception:
+        return False
+    model = str(getattr(provider, "model", "") or "").strip()
+    if not model:
+        return False
+    read_only_before = _authority_read_can_release(session)
+    try:
+        probe = session.execute(
+            select(literal(1))
+            .select_from(AuthorityDocumentChunk)
+            .where(AuthorityDocumentChunk.embedding_model == model)
+            .limit(1)
+        ).first()
+    except Exception:
+        if not read_only_before or not _authority_read_can_release(session):
+            raise
+        session.rollback()
+        return False
+    return probe is not None
+
+
+def _statute_fallback_document_ids(
+    session: Session,
+    *,
+    query: str,
+    language_variants: list[str],
+    forum_level: str | None,
+    court_name: str | None,
+    document_type: str | None,
+    limit: int,
+    include_short: bool = False,
+    include_other_languages: bool = False,
+    language_filter: str | None = None,
+) -> list[str]:
+    """Indexed Act+Section candidate prefilter when neither party name nor
+    vector prefilter narrowed the corpus.
+
+    Requires BOTH a recognised ``statute_id`` and an explicit
+    ``provision_number`` so bare-section or purely topical queries stay
+    unchanged. Uses the indexed ``authority_statute_references`` join first and
+    the production GIN trigram expression on
+    ``sections_cited_json || ' ' || title`` second, applying all scope and
+    visibility filters BEFORE ``LIMIT``. When fewer than ``limit`` indexed
+    statute matches exist, fills remaining slots with the normal recency order
+    so small corpora never drop lexical-only matches.
+    """
+    parsed = _parse_act_section_variants(language_variants, query)
+    if not parsed.statute_id or not parsed.provision_number:
+        return []
+
+    shared_filters = []
+    if forum_level is not None:
+        shared_filters.append(AuthorityDocument.forum_level == forum_level)
+    court_clause = _court_name_filter_clause(court_name)
+    if court_clause is not None:
+        shared_filters.append(court_clause)
+    if document_type is not None:
+        shared_filters.append(AuthorityDocument.document_type == document_type)
+    shared_filters.extend(
+        default_search_clauses(
+            AuthorityDocument,
+            include_short=include_short,
+            include_other_languages=include_other_languages,
+            language_filter=language_filter,
+        )
+    )
+
+    read_only_before = _authority_read_can_release(session)
+    ids: list[str] = []
+    seen_ids: set[str] = set()
+
+    def _extend(rows) -> None:
+        for doc_id in rows:
+            if not doc_id:
+                continue
+            doc_id_str = str(doc_id)
+            if doc_id_str in seen_ids:
+                continue
+            seen_ids.add(doc_id_str)
+            ids.append(doc_id_str)
+            if len(ids) >= limit:
+                break
+
+    try:
+        ref_stmt = (
+            select(AuthorityDocument.id)
+            .join(
+                AuthorityStatuteReference,
+                AuthorityStatuteReference.authority_id == AuthorityDocument.id,
+            )
+            .join(
+                StatuteSection,
+                StatuteSection.id == AuthorityStatuteReference.section_id,
+            )
+            .where(
+                StatuteSection.statute_id == parsed.statute_id,
+                *shared_filters,
+            )
+        )
+        if parsed.canonical_provision:
+            ref_stmt = ref_stmt.where(
+                func.lower(StatuteSection.section_number)
+                == parsed.canonical_provision.lower()
+            )
+        _extend(session.scalars(ref_stmt.distinct().limit(limit)))
+
+        if len(ids) < limit:
+            mode_clause = _authority_mode_filter_clause(
+                "act_section",
+                query,
+                language_filter=language_filter,
+            )
+            if mode_clause is not None:
+                trgm_stmt = (
+                    select(AuthorityDocument.id)
+                    .where(mode_clause, *shared_filters)
+                    .limit(limit)
+                )
+                _extend(session.scalars(trgm_stmt))
+
+        if not ids:
+            return []
+
+        if len(ids) < limit:
+            recent_stmt = (
+                select(AuthorityDocument.id)
+                .where(*shared_filters)
+                .order_by(
+                    AuthorityDocument.decision_date.desc(),
+                    AuthorityDocument.updated_at.desc(),
+                )
+                .limit(limit)
+            )
+            _extend(session.scalars(recent_stmt))
+    except Exception:
+        if not read_only_before or not _authority_read_can_release(session):
+            raise
+        session.rollback()
+        return []
+    return ids[:limit]
 
 
 def _embed_query_variants(queries: list[str]) -> list[list[float]]:
