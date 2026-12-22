@@ -663,6 +663,28 @@ test.describe("Ram 2026-08-16 PR #237 production-safe UX proof", () => {
         }
         await expect(groupToggle).toHaveAttribute("aria-expanded", "true");
         group = groupToggle.locator("..");
+        // Nested sub-category accordion inside More (BUG-03, 2026-12-22):
+        // expand the item's cluster disclosure before verifying reachability.
+        const anchor = group.locator(
+          `a[aria-label=${JSON.stringify(action.label)}]`,
+        );
+        const clusterId = await anchor.evaluate(
+          (node) =>
+            node
+              .closest("li[data-more-cluster-item]")
+              ?.getAttribute("data-more-cluster-item") ?? "",
+        );
+        if (clusterId) {
+          const clusterToggle = group.getByTestId(
+            `sidebar-more-cluster-${clusterId}`,
+          );
+          await clusterToggle.scrollIntoViewIfNeeded();
+          await expect(clusterToggle).toBeVisible();
+          if ((await clusterToggle.getAttribute("aria-expanded")) !== "true") {
+            await clusterToggle.click();
+          }
+          await expect(clusterToggle).toHaveAttribute("aria-expanded", "true");
+        }
       }
       const link = group.getByRole("link", {
         name: action.label,

@@ -5145,7 +5145,9 @@ requirements when using the fallback.
   as nested `More` sidebar accordions, dedicated Cause List `Notes`/`Action`
   columns, or Markdown vs garbage text validation across Workflow -> Drafting
   handoffs) with `icon-only-controls`, `table-row-reach`, and cross-spec E2E
-  navigation sweeps before merging.
+  navigation sweeps that explicitly audit and replay production-only specs
+  (`tests/e2e/*-prod.spec.ts`, especially `ram-2026-08-16-prod.spec.ts`'s manual
+  360px drawer walk) as well as PR App CI specs before merging.
 
 
 

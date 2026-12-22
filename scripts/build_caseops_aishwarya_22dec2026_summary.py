@@ -671,8 +671,8 @@ SIBLING_AUDIT_ROWS = [
     ),
     (
         "Global Sidebar Nested Accordions & E2E Navigation (BUG-03)",
-        "Sidebar.tsx desktop & mobile drawers; Sidebar.test.tsx; all E2E specs clicking More links (app-spine, uday-2026-11-29-guide, ux-rework-2026-12-05-navigation, sidebar.ts)",
-        "Converted all 5 More category groups to single-open nested accordions with hidden scrollbars and preserved scrolling; audited and updated all sibling E2E specs so nested clusters expand cleanly across desktop and 393px mobile.",
+        "Sidebar.tsx desktop & mobile drawers; Sidebar.test.tsx; all App CI and prod-only E2E specs clicking More links (app-spine, uday-2026-11-29-guide, ux-rework-2026-12-05-navigation, ram-2026-08-16-prod, sidebar.ts)",
+        "Converted all 5 More category groups to single-open nested accordions with hidden scrollbars and preserved scrolling; audited and updated both App CI and prod-only E2E specs (verified 360px drawer walk 1/1 PASS on live caseops.ai).",
         "Sidebar.test.tsx; full Playwright App CI (922 desktop + 98 mobile = 1,020 PASS); aishwarya-2026-12-22-bugs.spec.ts",
     ),
     (
@@ -727,10 +727,10 @@ LEARNINGS_ROWS = [
         "Always use exact-or-subdomain _host_matches (host == d or host.endswith(f'.{d}')), avoid secret-like hyphenated fixture tokens, and regenerate openapi-types.ts with the exact CI command (npx --yes openapi-typescript@7.13.0 --alphabetize <json> --output <ts>).",
     ),
     (
-        "Sidebar Restructuring & Static Accessibility / Table-Reach Audits",
+        "Sidebar Restructuring, Prod-Only Drawer Walk & Static Audits",
         "BUG-01, BUG-02, BUG-03, ENH-002, P2-003",
-        "Regrouping More into nested accordions broke 3 sibling E2E specs expecting flat More links; icon-only controls in WorkspaceActiveAlertsCard and an unacknowledged table in MatterPortfolioReportDialog failed Vitest static audits; shortening a Cause List form field label broke a page test.",
-        "Whenever changing global navigation, tables, or labels, grep and update every E2E spec consumer and run icon-only-controls, table-row-reach, and affected page Vitest suites locally before pushing.",
+        "Regrouping More into nested accordions broke 3 App CI specs AND prod-only ram-2026-08-16-prod.spec.ts:671 (which uses a manual More loop outside App CI and failed in prod-verify.yml 51141307074 — the 3rd time in repo history); icon-only controls in WorkspaceActiveAlertsCard and an unacknowledged table in MatterPortfolioReportDialog failed Vitest static audits.",
+        "Whenever changing global navigation, tables, or labels, grep and update EVERY App CI AND production-only E2E spec (especially tests/e2e/*-prod.spec.ts / ram-2026-08-16-prod.spec.ts), replay the 360px drawer walk, and run icon-only-controls and table-row-reach Vitest suites locally before pushing.",
     ),
     (
         "Honest External Portal Boundaries (No CAPTCHA / Cloudflare Bypass)",
@@ -1011,10 +1011,11 @@ def main() -> None:
     parser.add_argument(
         "--prod-e2e-note",
         default=(
-            "Live Playwright E2E (--retries=0, 3.4m) against https://caseops.ai using tester tenant "
+            "Live Playwright E2E (--retries=0) against https://caseops.ai using tester tenant "
             "test-legal: aishwarya-2026-12-22-bugs.spec.ts 3/3 PASS + aishwarya-2026-12-21-bugs.spec.ts "
-            "3/3 PASS (6/6 PASS total); verified 0 lingering synthetic test matters/rules on test-legal; "
-            "hosted prod-verify.yml run 51141307074 dispatched automatically for 295cc98."
+            "3/3 PASS (6/6 PASS, 3.4m) + patched ram-2026-08-16-prod.spec.ts 360px drawer walk 1/1 PASS (1.4m) "
+            "after hosted prod-verify.yml 51141307074 caught the prod-only nested More cluster loop; "
+            "verified 0 lingering synthetic test matters/rules on test-legal."
         ),
     )
     args = parser.parse_args()
