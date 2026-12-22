@@ -37,6 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, selectinload
 
+from caseops_api.core.automated_test_context import paid_providers_blocked_for_request
 from caseops_api.core.settings import get_settings
 from caseops_api.db.models import (
     AuditResult,
@@ -59,7 +60,10 @@ from caseops_api.db.models import (
     Statute,
     StatuteSection,
 )
-from caseops_api.services.authorities import search_authority_catalog
+from caseops_api.services.authorities import (
+    parse_act_section_query,
+    search_authority_catalog,
+)
 from caseops_api.services.citations import (
     Claim,
     SourceDoc,
@@ -813,6 +817,31 @@ def _gather_authorities_with_trace(
             limit=fetch_limit,
             forum_level=filter_forum,
         )
+        # Mirror research_answers.py's explicit act_section pass: when vector
+        # search is unavailable (offline no-paid verification against a
+        # Voyage-embedded corpus or a live embedding outage), the unnarrowed
+        # recency read over an 800K+ corpus can miss judgments citing the
+        # matter's statute/provision. Query indexed statute references + GIN
+        # trigram citations when the matter explicitly names both Act & Section.
+        if not results or paid_providers_blocked_for_request():
+            parsed_act = parse_act_section_query(query)
+            if parsed_act.statute_id and parsed_act.provision_number:
+                act_results = search_authority_catalog(
+                    session,
+                    query=query,
+                    limit=fetch_limit,
+                    forum_level=filter_forum,
+                    search_mode="act_section",
+                    skip_rerank=True,
+                )
+                if act_results:
+                    seen_ids = {row.authority_document_id for row in act_results}
+                    merged = list(act_results)
+                    for row in results:
+                        if row.authority_document_id not in seen_ids:
+                            seen_ids.add(row.authority_document_id)
+                            merged.append(row)
+                    results = merged[:fetch_limit]
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001

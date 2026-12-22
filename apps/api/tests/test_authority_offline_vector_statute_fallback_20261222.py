@@ -1,4 +1,4 @@
-"""Regressions for offline-vector model compatibility and indexed Act+Section fallback.
+"""Regressions for offline-vector model compatibility and recommendation Act+Section fallback.
 
 Prod-verify runs 50933979058 (dbad1b17) and 50971696316 (9bfd2e34) surfaced a
 422 in ``recommendations-grounding-2026-04-29-prod.spec.ts`` after PR #842
@@ -9,12 +9,12 @@ correctly added generic legal nouns ("Arbitration", "Conciliation") to
    returns ``MockProvider(model="caseops-automated-test-embed")`` whose SHA-256
    vectors live in an incomparable vector space relative to production
    PostgreSQL's ``voyage-4-large`` HNSW index.
-2. When neither exact case-party matching nor pgvector narrows an 800K+ corpus,
-   a query that explicitly names both an Act and a Section (such as Section 34
-   of the Arbitration and Conciliation Act, 1996) must prefilter via indexed
-   ``authority_statute_references`` and the production GIN trigram expression on
-   ``sections_cited_json || ' ' || title`` instead of reading only the newest
-   unrelated judgments.
+2. When vector search is unavailable (offline automated verification or a live
+   embedding outage), ``recommendations._gather_authorities_with_trace`` now
+   mirrors ``research_answers.py`` by running an explicit indexed
+   ``search_mode="act_section"`` pass whenever the matter explicitly names both
+   a recognised Act and Section — while keeping ``search_authority_catalog``'s
+   ``keyword``/``contextual`` contract untouched.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ from caseops_api.db.models import (
     StatuteSection,
 )
 from caseops_api.db.session import _proven_read_statement, get_session_factory
-from caseops_api.services import authorities
+from caseops_api.services import authorities, recommendations
 from tests.test_auth_company import auth_headers, bootstrap_company
 
 SECTION_34_QUERY = (
@@ -64,10 +64,6 @@ class _ProbeRecorder:
     def execute(self, statement, *_args, **_kwargs):
         self.statements.append(statement)
         return SimpleNamespace(first=lambda: self.first_row)
-
-    def scalars(self, statement, *_args, **_kwargs):
-        self.statements.append(statement)
-        return []
 
 
 def _seed_unrelated_recent_docs(session, count: int) -> list[str]:
@@ -220,25 +216,14 @@ def test_pg_embedding_compatible_with_request_probes_indexed_model_under_no_paid
         reset_automated_test_request(token)
 
 
-@pytest.mark.parametrize(
-    ("via_statute_ref", "via_sections_cited"),
-    [(True, False), (False, True)],
-    ids=["statute-reference-join", "sections-cited-trigram"],
-)
-def test_search_authority_catalog_skips_hnsw_for_mismatched_offline_embedder_and_finds_section34(
+def test_search_authority_catalog_skips_hnsw_for_mismatched_offline_embedder(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
-    via_statute_ref: bool,
-    via_sections_cited: bool,
 ) -> None:
     del client
     with get_session_factory()() as session:
         _seed_unrelated_recent_docs(session, 60)
-        arb_id = _seed_section34_judgment(
-            session,
-            via_statute_ref=via_statute_ref,
-            via_sections_cited=via_sections_cited,
-        )
+        arb_id = _seed_section34_judgment(session, via_sections_cited=True)
         session.commit()
 
     embed_calls: list[list[str]] = []
@@ -259,7 +244,10 @@ def test_search_authority_catalog_skips_hnsw_for_mismatched_offline_embedder_and
     token = set_automated_test_request(NO_PAID_PROVIDERS_VALUE)
     try:
         with get_session_factory()() as session:
-            results = authorities.search_authority_catalog(
+            # Keyword/contextual search skips mismatched HNSW AND stays on its
+            # existing vectorless recency contract (never hiding contextual
+            # preconditions such as test_research_answer_focus_act_section).
+            contextual_results = authorities.search_authority_catalog(
                 session,
                 query=SECTION_34_QUERY,
                 limit=18,
@@ -270,64 +258,73 @@ def test_search_authority_catalog_skips_hnsw_for_mismatched_offline_embedder_and
 
     assert embed_calls == []
     assert hnsw_calls == []
-    assert results
-    assert results[0].authority_document_id == arb_id
+    assert arb_id not in {row.authority_document_id for row in contextual_results}
 
 
-def test_statute_fallback_negative_controls_visibility_and_small_corpus_preservation(
+@pytest.mark.parametrize(
+    ("via_statute_ref", "via_sections_cited"),
+    [(True, False), (False, True)],
+    ids=["statute-reference-join", "sections-cited-trigram"],
+)
+def test_recommendations_gather_authorities_rescues_act_section_over_crowded_corpus(
     client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    via_statute_ref: bool,
+    via_sections_cited: bool,
 ) -> None:
     del client
-    recorder = _ProbeRecorder(first_row=None)
-    assert (
-        authorities._statute_fallback_document_ids(
-            recorder,  # type: ignore[arg-type]
-            query="explain the section 138?",
-            language_variants=["explain the section 138?"],
-            forum_level=None,
-            court_name=None,
-            document_type=None,
-            limit=30,
-        )
-        == []
-    )
-    assert recorder.statements == []
-
-    # Provenance check on generated SQL statements for an explicit Act+Section query.
-    authorities._statute_fallback_document_ids(
-        recorder,  # type: ignore[arg-type]
-        query=SECTION_34_QUERY,
-        language_variants=[SECTION_34_QUERY],
-        forum_level=None,
-        court_name=None,
-        document_type=None,
-        limit=30,
-    )
-    assert len(recorder.statements) == 2
-    assert all(_proven_read_statement(stmt) for stmt in recorder.statements)
-
-    # Small corpus: short/non-English matches are excluded BEFORE limit, while
-    # remaining slots still include lexical-only docs without sections_cited_json.
     with get_session_factory()() as session:
+        _seed_unrelated_recent_docs(session, 60)
         short_id = _seed_section34_judgment(session, short=True)
         hindi_id = _seed_section34_judgment(session, language="hi")
-        valid_id = _seed_section34_judgment(session, via_sections_cited=True)
-        lexical_only_id = _seed_section34_judgment(session, via_sections_cited=False)
+        arb_id = _seed_section34_judgment(
+            session,
+            via_statute_ref=via_statute_ref,
+            via_sections_cited=via_sections_cited,
+        )
         session.commit()
 
-        fallback_ids = authorities._statute_fallback_document_ids(
+    monkeypatch.setattr(authorities, "_pg_embedding_scope_available", lambda *a, **kw: True)
+    monkeypatch.setattr(authorities, "_pg_embedding_compatible_with_request", lambda _s: False)
+
+    token = set_automated_test_request(NO_PAID_PROVIDERS_VALUE)
+    try:
+        with get_session_factory()() as session:
+            picked, _trace = recommendations._gather_authorities_with_trace(
+                session,
+                query=SECTION_34_QUERY,
+                forum_level="high_court",
+            )
+    finally:
+        reset_automated_test_request(token)
+
+    picked_ids = [item.authority_document_id for item in picked]
+    assert arb_id in picked_ids
+    assert short_id not in picked_ids
+    assert hindi_id not in picked_ids
+
+
+def test_recommendations_gather_authorities_does_not_call_act_section_for_bare_section_queries(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del client
+    calls: list[dict[str, object]] = []
+
+    def _spy(session, **kwargs):
+        del session
+        calls.append(kwargs)
+        return []
+
+    monkeypatch.setattr(recommendations, "search_authority_catalog", _spy)
+    with get_session_factory()() as session:
+        recommendations._gather_authorities_with_trace(
             session,
-            query=SECTION_34_QUERY,
-            language_variants=[SECTION_34_QUERY],
-            forum_level=None,
-            court_name=None,
-            document_type=None,
-            limit=30,
+            query="explain the section 138?",
+            forum_level="high_court",
         )
-        assert valid_id in fallback_ids
-        assert lexical_only_id in fallback_ids
-        assert short_id not in fallback_ids
-        assert hindi_id not in fallback_ids
+    assert len(calls) == 1
+    assert "search_mode" not in calls[0]
 
 
 def test_recommendations_grounding_section34_succeeds_under_no_paid_header_with_crowded_corpus(
