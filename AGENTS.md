@@ -5120,6 +5120,33 @@ requirements when using the fallback.
   compiled cores, and reconcile every literal `Dockerfile` `COPY` path validator
   across both API (`test_deploy_prod_hardening.py`) and mobile
   (`scripts/mobile/build-config.test.mjs`) test suites before freezing.
+- Before pushing any PR that adds SQL tables, foreign keys, or migrations,
+  verify zero FK index gaps (an index starting with `company_id` does not
+  cover a single-column child FK), zero left-prefix redundant indexes, and
+  exact referenced column lengths (e.g., `forum_catalog_entries.id` is
+  `String(120)`) against a real PostgreSQL 17 `compare_metadata` and
+  `build_index_health_report` run, then regenerate `DATA_GOVERNANCE_MAP.yaml`,
+  `DATA_GOVERNANCE_MAP.md`, and `generated_data_class_projection.py` and run
+  all 12 CI contract validators together. Keep `openpyxl` and other heavy
+  export libraries lazily imported inside export handlers for cold-start
+  hygiene, use `services.tenant_time.company_today(company)` instead of
+  server `.date()`, gate every mutating `/api` route with `AnyRoleContext` or
+  a capability dependency (never bare `CurrentContext`), register every new
+  `matter_attachments.id` FK in `matter_document_removal.CITING_FOREIGN_KEYS`,
+  extract shared lifecycle cleanup helpers into leaf modules to prevent
+  `services/*` import cycles, and test real ORM persistence paths rather than
+  relying on static typing alone.
+- Enforce exact-or-subdomain hostname matching (`host == domain or
+  host.endswith(f".{domain}")`) instead of bare `.endswith("domain")` to
+  satisfy CodeQL URL sanitization, avoid secret-looking high-entropy fixture
+  identifiers that trip Gitleaks across PR commit history, run
+  `openapi-typescript` with `--alphabetize` before the input path to match
+  CI's exact union ordering, and pair any UI navigation or table rework (such
+  as nested `More` sidebar accordions, dedicated Cause List `Notes`/`Action`
+  columns, or Markdown vs garbage text validation across Workflow -> Drafting
+  handoffs) with `icon-only-controls`, `table-row-reach`, and cross-spec E2E
+  navigation sweeps before merging.
+
 
 
 
