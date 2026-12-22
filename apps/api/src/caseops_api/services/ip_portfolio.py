@@ -32,6 +32,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    union,
     union_all,
 )
 from sqlalchemy.orm import Session
@@ -66,7 +67,7 @@ from caseops_api.schemas.ip_portfolio import (
     IpPortfolioListResponse,
     IpPortfolioRow,
 )
-from caseops_api.services.ip_portfolio_search import portfolio_target_search_predicate
+from caseops_api.services.ip_identifier_rules import normalize_ip_identifier
 from caseops_api.services.matter_access import visible_ip_dockets_filter, visible_matters_filter
 from caseops_api.services.session_context import SessionContext
 from caseops_api.services.tenant_time import company_today
@@ -108,12 +109,61 @@ def _effective_include_inactive(filters: IpPortfolioFilters) -> bool:
     return bool(requested_statuses & TERMINAL_DOCKET_STATUSES)
 
 
-def _docket_id_or_status_search_clauses(query: str) -> list:
+def _portfolio_query_hits_cte(*, company_id: str, query: str, matter_readable):
+    """Build one tenant-scoped CTE of matching application IDs for free-text search.
+
+    Splitting search targets into index-eligible UNION branches lets PostgreSQL
+    drive title and word-mark lookups from the existing GIN trigram indexes
+    (ix_ip_docket_records_title_trgm, ix_ip_assets_title_trgm) and PK/status
+    lookups from B-tree indexes, scanning child tables once rather than running
+    correlated EXISTS SubPlans per row across the full tenant portfolio.
+    """
+
     cleaned = query.strip()
     lowered = cleaned.lower()
-    clauses = [func.lower(IpDocketRecord.id) == lowered]
+    like = f"%{lowered}%"
+    normalized_query = normalize_ip_identifier(cleaned)
+
+    docket_branches = [
+        select(IpDocketRecord.id.label("docket_id")).where(
+            IpDocketRecord.company_id == company_id,
+            func.lower(IpDocketRecord.title).like(like),
+        ),
+        select(IpDocketRecord.id.label("docket_id")).where(
+            IpDocketRecord.company_id == company_id,
+            IpDocketRecord.id.in_((cleaned, lowered))
+            if cleaned != lowered
+            else IpDocketRecord.id == lowered,
+        ),
+        select(IpAsset.docket_id.label("docket_id")).where(
+            IpAsset.company_id == company_id,
+            func.lower(IpAsset.title).like(like),
+        ),
+        select(TrademarkApplication.docket_id.label("docket_id"))
+        .join(
+            IpAsset,
+            and_(
+                IpAsset.id == TrademarkApplication.asset_id,
+                IpAsset.company_id == company_id,
+            ),
+        )
+        .where(
+            TrademarkApplication.company_id == company_id,
+            func.lower(IpAsset.title).like(like),
+        ),
+        select(IpPartyAndRole.docket_id.label("docket_id")).where(
+            IpPartyAndRole.company_id == company_id,
+            IpPartyAndRole.effective_until.is_(None),
+            func.lower(IpPartyAndRole.party_name).like(like),
+        ),
+    ]
     if len(lowered) >= 8 and all(ch in "0123456789abcdef-" for ch in lowered):
-        clauses.append(func.lower(IpDocketRecord.id).like(f"{lowered}%"))
+        docket_branches.append(
+            select(IpDocketRecord.id.label("docket_id")).where(
+                IpDocketRecord.company_id == company_id,
+                func.lower(IpDocketRecord.id).like(f"{lowered}%"),
+            )
+        )
     matched_statuses = [
         status_name
         for status_name in _SEARCHABLE_DOCKET_STATUSES
@@ -125,8 +175,101 @@ def _docket_id_or_status_search_clauses(query: str) -> list:
         )
     ]
     if matched_statuses:
-        clauses.append(IpDocketRecord.status.in_(matched_statuses))
-    return clauses
+        docket_branches.append(
+            select(IpDocketRecord.id.label("docket_id")).where(
+                IpDocketRecord.company_id == company_id,
+                IpDocketRecord.status.in_(matched_statuses),
+            )
+        )
+    if normalized_query:
+        docket_branches.append(
+            select(IpIdentifier.docket_id.label("docket_id")).where(
+                IpIdentifier.company_id == company_id,
+                IpIdentifier.effective_until.is_(None),
+                IpIdentifier.superseded_by_identifier_id.is_(None),
+                IpIdentifier.normalized_value == normalized_query,
+            )
+        )
+    linked_client_match = (
+        select(MatterClientAssignment.id)
+        .join(Client, Client.id == MatterClientAssignment.client_id)
+        .where(
+            MatterClientAssignment.matter_id == Matter.id,
+            Client.company_id == company_id,
+            func.lower(Client.name).like(like),
+        )
+        .correlate(Matter)
+        .exists()
+    )
+    lawyer_match = (
+        select(CompanyMembership.id)
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(
+            CompanyMembership.id == Matter.responsible_lawyer_membership_id,
+            CompanyMembership.company_id == company_id,
+            func.lower(User.full_name).like(like),
+        )
+        .correlate(Matter)
+        .exists()
+    )
+    team_match = (
+        select(Team.id)
+        .where(
+            Team.id == Matter.team_id,
+            Team.company_id == company_id,
+            func.lower(Team.name).like(like),
+        )
+        .correlate(Matter)
+        .exists()
+    )
+    docket_branches.append(
+        select(IpDocketRecord.id.label("docket_id"))
+        .join(
+            Matter,
+            and_(
+                Matter.id == IpDocketRecord.matter_id,
+                Matter.company_id == company_id,
+            ),
+        )
+        .where(
+            IpDocketRecord.company_id == company_id,
+            IpDocketRecord.matter_id.is_not(None),
+            matter_readable,
+            or_(
+                func.lower(func.coalesce(Matter.client_name, "")).like(like),
+                linked_client_match,
+                lawyer_match,
+                team_match,
+            ),
+        )
+    )
+    docket_hits = union(*docket_branches).subquery("ip_portfolio_query_dockets")
+    docket_app_hits = (
+        select(TrademarkApplication.id.label("application_id"))
+        .select_from(docket_hits)
+        .join(
+            TrademarkApplication,
+            and_(
+                TrademarkApplication.docket_id == docket_hits.c.docket_id,
+                TrademarkApplication.company_id == company_id,
+            ),
+        )
+    )
+    scope_app_hits = select(
+        TrademarkApplicationScope.application_id.label("application_id")
+    ).where(
+        TrademarkApplicationScope.company_id == company_id,
+        TrademarkApplicationScope.effective_until.is_(None),
+        or_(
+            func.lower(TrademarkApplicationScope.specification).like(like),
+            func.cast(TrademarkApplicationScope.class_number, String).like(cleaned),
+        ),
+    )
+    return (
+        union(docket_app_hits, scope_app_hits)
+        .cte(name="ip_portfolio_query_hits")
+        .prefix_with("MATERIALIZED", dialect="postgresql")
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -573,82 +716,15 @@ def _scoped_query(
         statement = statement.where(
             or_(*[_registry_state_predicate(state) for state in filters.registry_sync_state])
         )
-    if filters.query:
-        like = f"%{filters.query.strip().lower()}%"
-        party_match = (
-            select(IpPartyAndRole.id)
-            .where(
-                IpPartyAndRole.company_id == context.company.id,
-                IpPartyAndRole.docket_id == IpDocketRecord.id,
-                IpPartyAndRole.effective_until.is_(None),
-                func.lower(IpPartyAndRole.party_name).like(like),
-            )
-            .exists()
+    if filters.query and filters.query.strip():
+        query_hits = _portfolio_query_hits_cte(
+            company_id=context.company.id,
+            query=filters.query,
+            matter_readable=matter_readable,
         )
-        scope_match = (
-            select(TrademarkApplicationScope.id)
-            .where(
-                TrademarkApplicationScope.company_id == context.company.id,
-                TrademarkApplicationScope.application_id == TrademarkApplication.id,
-                TrademarkApplicationScope.effective_until.is_(None),
-                or_(
-                    func.lower(TrademarkApplicationScope.specification).like(like),
-                    func.cast(TrademarkApplicationScope.class_number, String).like(
-                        filters.query.strip()
-                    ),
-                ),
-            )
-            .exists()
-        )
-        linked_client_match = (
-            select(MatterClientAssignment.id)
-            .join(Client, Client.id == MatterClientAssignment.client_id)
-            .where(
-                MatterClientAssignment.matter_id == Matter.id,
-                Client.company_id == context.company.id,
-                func.lower(Client.name).like(like),
-            )
-            .exists()
-        )
-        lawyer_match = (
-            select(CompanyMembership.id)
-            .join(User, User.id == CompanyMembership.user_id)
-            .where(
-                CompanyMembership.id == Matter.responsible_lawyer_membership_id,
-                CompanyMembership.company_id == context.company.id,
-                func.lower(User.full_name).like(like),
-            )
-            .exists()
-        )
-        team_match = (
-            select(Team.id)
-            .where(
-                Team.id == Matter.team_id,
-                Team.company_id == context.company.id,
-                func.lower(Team.name).like(like),
-            )
-            .exists()
-        )
-        matter_match = and_(
-            matter_readable,
-            or_(
-                func.lower(func.coalesce(Matter.client_name, "")).like(like),
-                linked_client_match,
-                lawyer_match,
-                team_match,
-            ),
-        )
-        statement = statement.where(
-            or_(
-                portfolio_target_search_predicate(
-                    company_id=context.company.id,
-                    query=filters.query,
-                ),
-                *_docket_id_or_status_search_clauses(filters.query),
-                party_match,
-                scope_match,
-                matter_match,
-            )
+        statement = statement.join(
+            query_hits,
+            query_hits.c.application_id == TrademarkApplication.id,
         )
     if any(
         (
@@ -666,12 +742,33 @@ def _scoped_query(
             tracker_source_facts,
         )
 
-        # Stage distinct dockets only after the complete portfolio/ACL scope;
-        # retain the outer application predicates for per-application semantics.
+        # Hoist the authorized per-application scope once so neither
+        # current_date_facts nor the outer portfolio/family query re-evaluates
+        # the full ACL and multi-table search pipeline a second time.
+        scoped_apps = (
+            statement.with_only_columns(
+                TrademarkApplication.id.label("application_id"),
+                IpDocketRecord.id.label("docket_id"),
+            )
+            .order_by(None)
+            .cte(name="ip_portfolio_scoped_apps")
+            .prefix_with("MATERIALIZED", dialect="postgresql")
+        )
+        scoped_docket_candidates = (
+            select(IpDocketRecord.id)
+            .select_from(scoped_apps)
+            .join(
+                IpDocketRecord,
+                and_(
+                    IpDocketRecord.id == scoped_apps.c.docket_id,
+                    IpDocketRecord.company_id == context.company.id,
+                ),
+            )
+        )
         if filters.renewal_tracker_state:
-            facts = tracker_source_facts(statement, company_id=context.company.id)
+            facts = tracker_source_facts(scoped_docket_candidates, company_id=context.company.id)
         else:
-            dates = current_date_facts(statement, company_id=context.company.id)
+            dates = current_date_facts(scoped_docket_candidates, company_id=context.company.id)
             facts = select(dates).subquery()
         conditions = []
         for expression, lower, upper in (
@@ -718,8 +815,39 @@ def _scoped_query(
             .cte(name="ip_portfolio_fact_match", nesting=True)
             .prefix_with("MATERIALIZED", dialect="postgresql")
         )
-        statement = statement.join(matched, matched.c.docket_id == IpDocketRecord.id).where(
-            matched.c.fact_filters_match
+        statement = (
+            select(TrademarkApplication, IpAsset, IpDocketRecord)
+            .select_from(scoped_apps)
+            .join(matched, matched.c.docket_id == scoped_apps.c.docket_id)
+            .join(
+                TrademarkApplication,
+                and_(
+                    TrademarkApplication.id == scoped_apps.c.application_id,
+                    TrademarkApplication.company_id == context.company.id,
+                ),
+            )
+            .join(
+                IpDocketRecord,
+                and_(
+                    IpDocketRecord.id == scoped_apps.c.docket_id,
+                    IpDocketRecord.company_id == context.company.id,
+                ),
+            )
+            .outerjoin(
+                IpAsset,
+                and_(
+                    IpAsset.id == TrademarkApplication.asset_id,
+                    IpAsset.company_id == context.company.id,
+                ),
+            )
+            .outerjoin(
+                Matter,
+                and_(
+                    Matter.id == IpDocketRecord.matter_id,
+                    Matter.company_id == context.company.id,
+                ),
+            )
+            .where(matched.c.fact_filters_match)
         )
     return statement
 
