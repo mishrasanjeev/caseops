@@ -637,14 +637,14 @@ LEARNINGS_ROWS = [
     (
         "Production 800k-Row authority_documents Trigram Index Discipline & Multi-Group Scan Bounds",
         "MOM-004, BUG-001",
-        "Live production Playwright caught a 20.24s sequential scan in court_cards.py (unindexed summary/case_number OR ILIKE + ORDER BY decision_date DESC + non-deferred document_text) and a redundant second GIN scan in authorities.py for sentence-initial 'Unilateral' — both <50ms on small local/CI DBs.",
-        "Bind every production authority_documents keyword probe strictly to existing pg_trgm GIN expression indexes via _indexed_search_text(...) with defer(document_text) and Python recency sort (skipping <3-char PG probes), short-circuit multi-group proper-noun GIN scans on first hit (fixed in PR #844 14848ee), and benchmark live production latency.",
+        "Live production Playwright caught a 20.24s sequential scan in court_cards.py (unindexed summary/case_number OR ILIKE + ORDER BY decision_date DESC + non-deferred document_text) and a redundant second GIN scan in authorities.py for sentence-initial 'Unilateral' — both <50ms on small local/CI DBs. Fixed in PR #844 (14848ee) and verified live after rollout: related-search dropped from 20.24s to 1.21s–1.34s (~16x faster, 94% reduction).",
+        "Bind every production authority_documents keyword probe strictly to existing pg_trgm GIN expression indexes via _indexed_search_text(...) with defer(document_text) and Python recency sort (skipping <3-char PG probes), short-circuit multi-group proper-noun GIN scans on first hit, and benchmark real endpoint latency against live production.",
     ),
     (
-        "GST-Enabled Production Tenant Fixtures & Time-Bound Dependency Advisories",
+        "GST-Enabled Production Fixtures & Deterministic Backport Wheel Security Remediation",
         "BUG-002, Release Security",
-        "Test 1 hardcoded a 0%-tax final payment (60,000) on a 100,000 subtotal, whereas production test-legal has 18% GST (total_amount_minor=118,000), proving the billing email engine worked correctly; separately, midnight-UTC OSV CVE-2026-137940 (MODERATE, pillow==13.0.0 ImageMath, 0 usages, no PyPI fix yet) published at 2026-12-22T00:26Z after PR #842 deployed.",
-        "Always compute E2E payment amounts from server-returned balance_due_minor / total_amount_minor; never waive pip-audit --strict or conflate pre-disclosure passing audits with newly published advisories (retain both records separately).",
+        "Test 1 hardcoded a 0%-tax final payment (60,000) on a 100,000 subtotal whereas production test-legal has 18% GST (118,000); separately, OSV published CVE-2026-137940 (MODERATE, pillow==13.0.0 ImageMath, 0 usages, no PyPI fix yet) at 2026-12-22T00:26Z. Resolved cleanly without waiving pip-audit --strict in PR #846 (4d8c0711) via deterministic CaseOps backport wheel pillow==13.0.0+caseops1 (upstream commit f1d7ae17), passing main Security 8/8 and rolling out to production.",
+        "Always derive E2E payment amounts from server-returned balance_due_minor / total_amount_minor; never waive pip-audit --strict; for deterministic Python backport wheels, keep universal lockfiles intact with marker-scoped [tool.uv.sources], CI-pinned uv 0.13.7, unchanged uharfbuzz 19-wheel retention, UV_LINK_MODE=copy (st_nlink==1), real Dockerfile smoke builds, and PEP 427 '+' support in both API and mobile literal COPY validators.",
     ),
 ]
 
