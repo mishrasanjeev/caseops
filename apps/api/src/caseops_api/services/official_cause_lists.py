@@ -250,16 +250,136 @@ def _serialize_snapshot(
     )
 
 
+_GENERIC_COURT_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "high",
+        "court",
+        "courts",
+        "district",
+        "sessions",
+        "session",
+        "bench",
+        "principal",
+        "seat",
+        "judicature",
+        "of",
+        "at",
+        "the",
+        "and",
+        "for",
+        "state",
+        "tribunal",
+        "india",
+        "national",
+        "company",
+        "law",
+        "appellate",
+        "civil",
+        "criminal",
+        "honble",
+    }
+)
+
+_GENERIC_PORTAL_URLS: frozenset[str] = frozenset(
+    {
+        str(row["source_url"]).rstrip("/").lower()
+        for row in _OFFICIAL_PORTAL_CATALOG
+        if row.get("source_url")
+    }
+    | {
+        "https://services.ecourts.gov.in/ecourtindia_v6/?p=cause_list/index",
+        "https://services.ecourts.gov.in",
+        "https://delhihighcourt.nic.in",
+        "https://delhihighcourt.nic.in/web/cause-lists",
+        "https://bombayhighcourt.nic.in/causelist.php",
+        "https://hcservices.ecourts.gov.in/hcservices/main.php",
+        "https://www.sci.gov.in/cause-list",
+        "https://nclt.gov.in/all-couse-list",
+        "https://nclat.nic.in",
+    }
+)
+
+
+def is_generic_court_portal_url(url: str | None) -> bool:
+    """Return True when a URL is only a generic court portal landing page, not a specific record."""
+    if not url:
+        return False
+    cleaned = url.strip().rstrip("/").lower()
+    if not cleaned:
+        return False
+    if cleaned in _GENERIC_PORTAL_URLS:
+        return True
+    parsed = urlparse(cleaned)
+    path_only = (parsed.path or "").rstrip("/")
+    if not path_only and not parsed.query:
+        return True
+    return False
+
+
 def _courts_compatible(matter_court: str | None, snapshot_court: str) -> bool:
+    """Ensure matters only match snapshots from the same court (never High+Court overlap)."""
     m_norm = _norm_court(matter_court)
     s_norm = _norm_court(snapshot_court)
     if not m_norm or not s_norm:
-        return True
+        return False
     if m_norm == s_norm or m_norm in s_norm or s_norm in m_norm:
         return True
-    m_words = {w for w in m_norm.split() if len(w) > 2}
-    s_words = {w for w in s_norm.split() if len(w) > 2}
-    return len(m_words & s_words) >= 2
+    m_tokens = {
+        w
+        for w in re.findall(r"[a-z0-9]+", m_norm)
+        if len(w) > 2 and w not in _GENERIC_COURT_STOPWORDS
+    }
+    s_tokens = {
+        w
+        for w in re.findall(r"[a-z0-9]+", s_norm)
+        if len(w) > 2 and w not in _GENERIC_COURT_STOPWORDS
+    }
+    if not m_tokens or not s_tokens:
+        return False
+    return bool(m_tokens & s_tokens)
+
+
+def _format_court_number_label(court_number: str) -> str:
+    cleaned = court_number.strip()
+    if cleaned.lower().startswith("court"):
+        return cleaned
+    return f"Court {cleaned}"
+
+
+def _sync_official_values_to_matter_and_hearing(
+    session: Session,
+    *,
+    matter: Matter,
+    hearing: MatterHearing | None,
+    listing_date: date,
+    item_number: str | None,
+    court_number: str | None,
+    judge_name: str | None,
+) -> None:
+    """Backfill verified official item/court/judge values onto Matter & MatterHearing (BUG-02)."""
+    if hearing is not None:
+        if item_number:
+            hearing.item_number = item_number[:80]
+        if court_number:
+            hearing.court_number = court_number[:120]
+        if judge_name and not hearing.judge_name:
+            hearing.judge_name = judge_name[:255]
+        session.add(hearing)
+
+    # Update Matter summary fields when this listing matches its next hearing or fields are empty.
+    is_current_hearing = matter.next_hearing_on is None or matter.next_hearing_on == listing_date
+    matter_dirty = False
+    if item_number and (is_current_hearing or not matter.item_number):
+        matter.item_number = item_number[:64]
+        matter_dirty = True
+    if court_number and (is_current_hearing or not matter.court_forum_number):
+        matter.court_forum_number = court_number[:64]
+        matter_dirty = True
+    if judge_name and not matter.judge_name:
+        matter.judge_name = judge_name[:255]
+        matter_dirty = True
+    if matter_dirty:
+        session.add(matter)
 
 
 def _case_number_matches(
@@ -373,6 +493,7 @@ def _emit_cause_list_alert(
     matter: Matter,
     snapshot: OfficialCauseListSnapshot,
     entry: OfficialCauseListEntry,
+    explicit_source_url: str | None = None,
 ) -> None:
     alert_key = (
         f"cause_list:{matter.id}:{snapshot.listing_date.isoformat()}:"
@@ -390,10 +511,21 @@ def _emit_cause_list_alert(
     if entry.item_number:
         parts.append(f"Item {entry.item_number}")
     if entry.court_number:
-        parts.append(f"Court {entry.court_number}")
+        parts.append(_format_court_number_label(entry.court_number))
     if entry.judge_name:
         parts.append(entry.judge_name)
     detail = " · ".join(parts) if parts else "Official listing updated"
+    # BUG-03 (2026-12-23): Never attach a generic court homepage (like Delhi HC landing
+    # page) as an alert's direct Source link; only attach a specific cause-list record URL.
+    direct_source_url = (
+        explicit_source_url
+        if explicit_source_url and not is_generic_court_portal_url(explicit_source_url)
+        else (
+            snapshot.source_url
+            if snapshot.source_url and not is_generic_court_portal_url(snapshot.source_url)
+            else None
+        )
+    )
     session.add(
         WorkspaceAlertState(
             company_id=company_id,
@@ -412,7 +544,7 @@ def _emit_cause_list_alert(
             case_number=entry.case_number or matter.case_number,
             cnr_number=entry.cnr_number or matter.cnr_number,
             source_name=snapshot.source_name[:120],
-            source_url=snapshot.source_url,
+            source_url=direct_source_url,
             event_date=snapshot.listing_date,
             last_checked_at=snapshot.retrieved_at,
         )
@@ -607,12 +739,22 @@ def ingest_official_cause_list(
         session.flush()
         entries.append(entry)
         if matched_matter is not None and match_status == "matched":
+            _sync_official_values_to_matter_and_hearing(
+                session,
+                matter=matched_matter,
+                hearing=matched_hearing,
+                listing_date=payload.listing_date,
+                item_number=entry.item_number,
+                court_number=entry.court_number,
+                judge_name=entry.judge_name,
+            )
             _emit_cause_list_alert(
                 session,
                 company_id=context.company.id,
                 matter=matched_matter,
                 snapshot=snapshot,
                 entry=entry,
+                explicit_source_url=source_url,
             )
 
     matched_cnt = sum(1 for e in entries if e.match_status == "matched")
@@ -708,6 +850,7 @@ def override_official_cause_list_entry(
             if key not in updated_fields:
                 updated_fields.append(key)
 
+    linked_matter: Matter | None = None
     if "matter_id" in fields_set and payload.matter_id:
         matter = session.scalar(
             select(Matter).where(
@@ -724,8 +867,16 @@ def override_official_cause_list_entry(
         entry.matter_id = matter.id
         entry.match_status = "matched"
         entry.match_reason = f"Manually linked to {matter.matter_code}"
+        linked_matter = matter
         if "matter_id" not in updated_fields:
             updated_fields.append("matter_id")
+    elif entry.matter_id:
+        linked_matter = session.scalar(
+            select(Matter).where(
+                Matter.id == entry.matter_id,
+                Matter.company_id == context.company.id,
+            )
+        )
 
     entry.manual_override_json = json.dumps(
         {
@@ -736,6 +887,32 @@ def override_official_cause_list_entry(
         sort_keys=True,
     )
     session.add(entry)
+    if linked_matter is not None and entry.match_status == "matched":
+        eff_item, eff_court, eff_judge, _, _ = official_entry_effective_values(entry)
+        linked_hearing = (
+            session.get(MatterHearing, entry.hearing_id)
+            if entry.hearing_id
+            else session.scalar(
+                select(MatterHearing).where(
+                    MatterHearing.company_id == context.company.id,
+                    MatterHearing.matter_id == linked_matter.id,
+                    MatterHearing.hearing_on == entry.listing_date,
+                    MatterHearing.status != MatterHearingStatus.CANCELLED.value,
+                )
+            )
+        )
+        if linked_hearing is not None and entry.hearing_id is None:
+            entry.hearing_id = linked_hearing.id
+            session.add(entry)
+        _sync_official_values_to_matter_and_hearing(
+            session,
+            matter=linked_matter,
+            hearing=linked_hearing,
+            listing_date=entry.listing_date,
+            item_number=eff_item,
+            court_number=eff_court,
+            judge_name=eff_judge,
+        )
     record_from_context(
         session,
         context,

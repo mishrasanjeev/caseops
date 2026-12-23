@@ -18,6 +18,7 @@ from caseops_api.schemas.vaults_and_knowledge import (
     VaultAskResponse,
     VaultCellUpdateRequest,
     VaultCreateRequest,
+    VaultDeleteResponse,
     VaultDetailResponse,
     VaultDocumentDetailResponse,
     VaultExtractionCellRecord,
@@ -33,6 +34,7 @@ from caseops_api.services.vaults_service import (
     ask_vault,
     create_vault,
     create_vault_review_table,
+    delete_vault,
     export_review_table_xlsx,
     get_vault_detail,
     get_vault_document_detail,
@@ -103,6 +105,19 @@ def get_single_vault(
     session: DbSession,
 ) -> VaultDetailResponse:
     return get_vault_detail(session, context=context, vault_id=vault_id)
+
+
+@router.delete(
+    "/{vault_id}",
+    response_model=VaultDeleteResponse,
+    summary="Soft-delete an unwanted or duplicate Vault (Admin/Owner or creator Partner only)",
+)
+def delete_single_vault(
+    vault_id: str,
+    context: VaultCreator,
+    session: DbSession,
+) -> VaultDeleteResponse:
+    return delete_vault(session, context=context, vault_id=vault_id)
 
 
 @router.post(

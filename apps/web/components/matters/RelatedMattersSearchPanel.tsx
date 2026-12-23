@@ -41,12 +41,26 @@ import {
 } from "@/lib/api/endpoints";
 import { formatLegalDate, formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+import { caseNumberError, personOrOrgNameError } from "@/lib/field-validation";
 import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
+
+const STRICT_CNR_RE = /^[A-Z]{4}[0-9]{12}$/;
+const STRICT_YEAR_RE = /^[0-9]{4}$/;
+const ALLOWED_STATUS_FILTERS = new Set(["", "active", "disposed"]);
+const UNSAFE_QUERY_RE =
+  /< ?\/? ?[a-z!][^>]*>|javascript ?:|on(?:error|load|click|mouseover) ?=|\b(?:union (?:all )?select|drop table|delete from|insert into|xp_cmdshell)\b|['"] ?(?:or|and) ?['"]? ?\d+ ?= ?\d+|--$|; ?--/i;
+const REPEATED_GARBAGE_SEARCH_RE = /[@#$%!*?^~<>{}[\]|\\`=+]{2,}/;
+
+function hasUnsafePayload(raw: string): boolean {
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  return UNSAFE_QUERY_RE.test(normalized);
+}
 
 /**
  * Cross-India Related Matters Search & Court-Wise Import Dialog (MOM-004 & ENH-001).
  *
  * Features:
+ * - Strict client- and server-side input validation (BUG-06) across every search field.
  * - Cascading Indian court selectors (Hierarchy -> State -> Court -> Bench -> dynamic Case Type)
  *   where changing Hierarchy/State/Court resets dependent selections so stale case types never leak.
  * - Keyword + structured search across actor-visible Workspace Matters, tracked eCourts cases,
@@ -77,9 +91,20 @@ export function RelatedMattersSearchPanel({
 
   const [result, setResult] = useState<RelatedMattersSearchResponse | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [importedByKey, setImportedByKey] = useState<
     Record<string, AddExternalCaseToWorkspaceResponse>
   >({});
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    setErrorText(null);
+  };
 
   const registryQuery = useQuery({
     queryKey: ["matters", "court-registry"],
@@ -125,24 +150,161 @@ export function RelatedMattersSearchPanel({
   const benchesForCourt = selectedCourtEntry?.benches ?? [];
   const caseTypesForCourt = selectedCourtEntry?.case_types ?? [];
 
-  const buildSearchParams = (overrideQ?: string): RelatedMattersSearchParams => {
-    const parsedYear = Number.parseInt(caseYear.trim(), 10);
+  const validateSearchInputs = (overrideQ?: string): {
+    params: RelatedMattersSearchParams | null;
+    errors: Record<string, string>;
+    summary: string | null;
+  } => {
+    const errors: Record<string, string> = {};
+    const maxYear = new Date().getFullYear() + 1;
+    const rawQ = overrideQ ?? query;
+    const trimmedQ = rawQ.trim();
+    const trimmedCnr = cnrNumber.trim();
+    const trimmedCaseNo = caseNumber.trim();
+    const trimmedYear = caseYear.trim();
+    const trimmedParty = partyName.trim();
+    const trimmedAdvocate = advocateName.trim();
+
+    // 1. Keyword / Case name / Party / CNR field
+    if (rawQ.length > 0 && !trimmedQ) {
+      errors.query = "Search query cannot contain only spaces.";
+    } else if (trimmedQ) {
+      if (trimmedQ.length > 200) {
+        errors.query = "Search query must be at most 200 characters.";
+      } else if (hasUnsafePayload(trimmedQ)) {
+        errors.query = "Search query contains unsupported HTML, script, or SQL syntax.";
+      } else if (!/[\p{L}\p{N}]/u.test(trimmedQ) || REPEATED_GARBAGE_SEARCH_RE.test(trimmedQ)) {
+        errors.query =
+          "Enter a valid case name, party name, CNR, or keyword (special-character-only input is not allowed).";
+      } else if (trimmedQ.length < 2) {
+        errors.query = "Enter at least 2 characters in the search field.";
+      }
+    }
+
+    // 2. Case Number
+    if (caseNumber.length > 0 && !trimmedCaseNo) {
+      errors.caseNumber = "Case number cannot contain only spaces.";
+    } else if (trimmedCaseNo) {
+      if (trimmedCaseNo.length > 120) {
+        errors.caseNumber = "Case number must be at most 120 characters.";
+      } else if (hasUnsafePayload(trimmedCaseNo)) {
+        errors.caseNumber = "Case number contains unsupported characters.";
+      } else {
+        const err = caseNumberError(trimmedCaseNo, "Case number");
+        if (err) errors.caseNumber = err;
+      }
+    }
+
+    // 3. Year
+    let parsedYear: number | null = null;
+    if (caseYear.length > 0 && !trimmedYear) {
+      errors.caseYear = "Year cannot contain only spaces.";
+    } else if (trimmedYear) {
+      if (!STRICT_YEAR_RE.test(trimmedYear)) {
+        errors.caseYear = `Year must be a valid 4-digit year between 1900 and ${maxYear}.`;
+      } else {
+        const y = Number.parseInt(trimmedYear, 10);
+        if (y < 1900 || y > maxYear) {
+          errors.caseYear = `Year must be between 1900 and ${maxYear}.`;
+        } else {
+          parsedYear = y;
+        }
+      }
+    }
+
+    // 4. CNR Number (strict 16-char Indian CNR format)
+    let normalizedCnr: string | undefined;
+    if (cnrNumber.length > 0 && !trimmedCnr) {
+      errors.cnrNumber = "CNR number cannot contain only spaces.";
+    } else if (trimmedCnr) {
+      const compactCnr = trimmedCnr.replace(/[\s-]+/g, "").toUpperCase();
+      if (hasUnsafePayload(trimmedCnr) || !STRICT_CNR_RE.test(compactCnr)) {
+        errors.cnrNumber =
+          "CNR number must be a valid 16-character CNR (4 letters followed by 12 digits, e.g. DLHC010012342026).";
+      } else {
+        normalizedCnr = compactCnr;
+      }
+    }
+
+    // 5. Party Name
+    if (partyName.length > 0 && !trimmedParty) {
+      errors.partyName = "Party name cannot contain only spaces.";
+    } else if (trimmedParty) {
+      if (hasUnsafePayload(trimmedParty)) {
+        errors.partyName = "Party name contains unsupported HTML, script, or SQL syntax.";
+      } else {
+        const err = personOrOrgNameError(trimmedParty, "Party name", {
+          required: false,
+          minLength: 2,
+          maxLength: 200,
+        });
+        if (err) errors.partyName = err;
+      }
+    }
+
+    // 6. Advocate Name
+    if (advocateName.length > 0 && !trimmedAdvocate) {
+      errors.advocateName = "Advocate name cannot contain only spaces.";
+    } else if (trimmedAdvocate) {
+      if (hasUnsafePayload(trimmedAdvocate)) {
+        errors.advocateName = "Advocate name contains unsupported HTML, script, or SQL syntax.";
+      } else {
+        const err = personOrOrgNameError(trimmedAdvocate, "Advocate name", {
+          required: false,
+          minLength: 2,
+          maxLength: 200,
+        });
+        if (err) errors.advocateName = err;
+      }
+    }
+
+    // 7. Case Type requires a selected Court
+    if (caseType && !courtName) {
+      errors.caseType = "Select a Court / Tribunal before choosing a Case type.";
+    }
+
+    // 8. Status filter allowlist
+    if (!ALLOWED_STATUS_FILTERS.has(statusFilter)) {
+      errors.statusFilter = "Choose a valid status option.";
+    }
+
+    const hasStructured = Boolean(
+      normalizedCnr ||
+        trimmedCaseNo ||
+        trimmedParty ||
+        trimmedAdvocate ||
+        courtName ||
+        (forumHierarchy && (selectedState || statusFilter)),
+    );
+
+    if (Object.keys(errors).length === 0 && !trimmedQ && !hasStructured) {
+      const msg = "Enter at least 2 characters or choose court-wise search fields.";
+      return { params: null, errors: { query: msg }, summary: msg };
+    }
+
+    if (Object.keys(errors).length > 0) {
+      const firstErr = Object.values(errors)[0] ?? "Please fix the highlighted search fields.";
+      return { params: null, errors, summary: firstErr };
+    }
+
     return {
-      q: (overrideQ ?? query).trim() || undefined,
-      limit: 25,
-      forum_hierarchy: forumHierarchy || undefined,
-      state: selectedState || undefined,
-      court_name: courtName || undefined,
-      bench_name: benchName || undefined,
-      case_type: caseType || undefined,
-      case_number: caseNumber.trim() || undefined,
-      case_year: Number.isInteger(parsedYear) && parsedYear >= 1900 && parsedYear <= 2100
-        ? parsedYear
-        : null,
-      cnr_number: cnrNumber.trim() || undefined,
-      party_name: partyName.trim() || undefined,
-      advocate_name: advocateName.trim() || undefined,
-      status_filter: statusFilter || undefined,
+      params: {
+        q: trimmedQ || undefined,
+        limit: 25,
+        forum_hierarchy: forumHierarchy || undefined,
+        state: selectedState || undefined,
+        court_name: courtName || undefined,
+        bench_name: benchName || undefined,
+        case_type: caseType || undefined,
+        case_number: trimmedCaseNo || undefined,
+        case_year: parsedYear,
+        cnr_number: normalizedCnr,
+        party_name: trimmedParty || undefined,
+        advocate_name: trimmedAdvocate || undefined,
+        status_filter: statusFilter || undefined,
+      },
+      errors: {},
+      summary: null,
     };
   };
 
@@ -151,6 +313,7 @@ export function RelatedMattersSearchPanel({
     onSuccess: (data) => {
       setResult(data);
       setErrorText(null);
+      setFieldErrors({});
     },
     onError: (err) => {
       setErrorText(apiErrorMessage(err, "Could not search related matters."));
@@ -202,7 +365,10 @@ export function RelatedMattersSearchPanel({
     if (nextOpen && initialQuery.trim().length >= 2 && !query.trim()) {
       const seed = initialQuery.trim();
       setQuery(seed);
-      searchMutation.mutate(buildSearchParams(seed));
+      const checked = validateSearchInputs(seed);
+      if (checked.params) {
+        searchMutation.mutate(checked.params);
+      }
     }
   };
 
@@ -230,22 +396,18 @@ export function RelatedMattersSearchPanel({
 
         <form
           className="flex flex-col gap-3"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            const params = buildSearchParams();
-            const hasStructured = Boolean(
-              params.cnr_number ||
-                params.case_number ||
-                params.party_name ||
-                params.advocate_name ||
-                params.court_name,
-            );
-            if ((!params.q || params.q.length < 2) && !hasStructured) {
-              setErrorText("Enter at least 2 characters or choose court-wise search fields.");
+            const checked = validateSearchInputs();
+            if (!checked.params) {
+              setFieldErrors(checked.errors);
+              setErrorText(checked.summary);
               return;
             }
+            setFieldErrors({});
             setErrorText(null);
-            searchMutation.mutate(params);
+            searchMutation.mutate(checked.params);
           }}
         >
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
@@ -254,10 +416,23 @@ export function RelatedMattersSearchPanel({
               <Input
                 id="related-matters-keyword"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                maxLength={220}
+                aria-invalid={Boolean(fieldErrors.query)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  clearFieldError("query");
+                }}
                 placeholder="e.g. Perkins Eastman, Northstar, DLHC010012342026"
                 data-testid="related-matters-keyword"
               />
+              {fieldErrors.query ? (
+                <p
+                  className="mt-1 text-xs text-[var(--color-danger-text)]"
+                  data-testid="rm-error-query"
+                >
+                  {fieldErrors.query}
+                </p>
+              ) : null}
             </div>
             <Button
               type="submit"
@@ -293,6 +468,7 @@ export function RelatedMattersSearchPanel({
                   setCourtName("");
                   setBenchName("");
                   setCaseType("");
+                  clearFieldError("caseType");
                 }}
                 data-testid="rm-hierarchy-select"
               >
@@ -316,6 +492,7 @@ export function RelatedMattersSearchPanel({
                   setCourtName("");
                   setBenchName("");
                   setCaseType("");
+                  clearFieldError("caseType");
                 }}
                 data-testid="rm-state-select"
               >
@@ -339,6 +516,7 @@ export function RelatedMattersSearchPanel({
                   setBenchName("");
                   // ENH-001: Always clear Case Type when court changes so stale types never carry over.
                   setCaseType("");
+                  clearFieldError("caseType");
                 }}
                 data-testid="rm-court-select"
               >
@@ -378,7 +556,10 @@ export function RelatedMattersSearchPanel({
                 className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs text-[var(--color-ink)]"
                 value={caseType}
                 disabled={caseTypesForCourt.length === 0}
-                onChange={(e) => setCaseType(e.target.value)}
+                onChange={(e) => {
+                  setCaseType(e.target.value);
+                  clearFieldError("caseType");
+                }}
                 data-testid="rm-case-type-select"
               >
                 <option value="">
@@ -390,6 +571,9 @@ export function RelatedMattersSearchPanel({
                   </option>
                 ))}
               </select>
+              {fieldErrors.caseType ? (
+                <p className="text-[11px] text-[var(--color-danger-text)]">{fieldErrors.caseType}</p>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -399,10 +583,23 @@ export function RelatedMattersSearchPanel({
                   id="rm-case-no"
                   className="h-9 text-xs"
                   value={caseNumber}
-                  onChange={(e) => setCaseNumber(e.target.value)}
+                  maxLength={125}
+                  aria-invalid={Boolean(fieldErrors.caseNumber)}
+                  onChange={(e) => {
+                    setCaseNumber(e.target.value);
+                    clearFieldError("caseNumber");
+                  }}
                   placeholder="412"
                   data-testid="rm-case-number"
                 />
+                {fieldErrors.caseNumber ? (
+                  <p
+                    className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                    data-testid="rm-error-case-number"
+                  >
+                    {fieldErrors.caseNumber}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label htmlFor="rm-case-year">Year</Label>
@@ -410,10 +607,23 @@ export function RelatedMattersSearchPanel({
                   id="rm-case-year"
                   className="h-9 text-xs"
                   value={caseYear}
-                  onChange={(e) => setCaseYear(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+                  maxLength={12}
+                  aria-invalid={Boolean(fieldErrors.caseYear)}
+                  onChange={(e) => {
+                    setCaseYear(e.target.value);
+                    clearFieldError("caseYear");
+                  }}
                   placeholder="2026"
                   data-testid="rm-case-year"
                 />
+                {fieldErrors.caseYear ? (
+                  <p
+                    className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                    data-testid="rm-error-case-year"
+                  >
+                    {fieldErrors.caseYear}
+                  </p>
+                ) : null}
               </div>
             </div>
 
@@ -423,10 +633,23 @@ export function RelatedMattersSearchPanel({
                 id="rm-cnr"
                 className="h-9 font-mono text-xs"
                 value={cnrNumber}
-                onChange={(e) => setCnrNumber(e.target.value)}
+                maxLength={24}
+                aria-invalid={Boolean(fieldErrors.cnrNumber)}
+                onChange={(e) => {
+                  setCnrNumber(e.target.value);
+                  clearFieldError("cnrNumber");
+                }}
                 placeholder="16-char CNR"
                 data-testid="rm-cnr-input"
               />
+              {fieldErrors.cnrNumber ? (
+                <p
+                  className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                  data-testid="rm-error-cnr"
+                >
+                  {fieldErrors.cnrNumber}
+                </p>
+              ) : null}
             </div>
 
             <div>
@@ -435,10 +658,23 @@ export function RelatedMattersSearchPanel({
                 id="rm-party"
                 className="h-9 text-xs"
                 value={partyName}
-                onChange={(e) => setPartyName(e.target.value)}
+                maxLength={210}
+                aria-invalid={Boolean(fieldErrors.partyName)}
+                onChange={(e) => {
+                  setPartyName(e.target.value);
+                  clearFieldError("partyName");
+                }}
                 placeholder="Petitioner or respondent"
                 data-testid="rm-party-input"
               />
+              {fieldErrors.partyName ? (
+                <p
+                  className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                  data-testid="rm-error-party"
+                >
+                  {fieldErrors.partyName}
+                </p>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -448,9 +684,23 @@ export function RelatedMattersSearchPanel({
                   id="rm-advocate"
                   className="h-9 text-xs"
                   value={advocateName}
-                  onChange={(e) => setAdvocateName(e.target.value)}
+                  maxLength={210}
+                  aria-invalid={Boolean(fieldErrors.advocateName)}
+                  onChange={(e) => {
+                    setAdvocateName(e.target.value);
+                    clearFieldError("advocateName");
+                  }}
                   placeholder="Optional"
+                  data-testid="rm-advocate-input"
                 />
+                {fieldErrors.advocateName ? (
+                  <p
+                    className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                    data-testid="rm-error-advocate"
+                  >
+                    {fieldErrors.advocateName}
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="rm-status">Status</Label>
@@ -458,7 +708,11 @@ export function RelatedMattersSearchPanel({
                   id="rm-status"
                   className="h-9 rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    clearFieldError("statusFilter");
+                  }}
+                  data-testid="rm-status-select"
                 >
                   <option value="">All</option>
                   <option value="active">Pending / Active</option>
@@ -472,6 +726,7 @@ export function RelatedMattersSearchPanel({
         {errorText ? (
           <p
             role="alert"
+            data-testid="related-matters-validation-error"
             className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger-text)]"
           >
             {errorText}

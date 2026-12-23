@@ -528,6 +528,7 @@ def create_shared_space(
             select(Vault).where(
                 Vault.id == payload.vault_id,
                 Vault.company_id == context.company.id,
+                Vault.status != "deleted",
             )
         )
         if vault is None:

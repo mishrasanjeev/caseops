@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
+from urllib.parse import quote_plus, urlparse
 
 from fastapi import HTTPException, status
 from sqlalchemy import exists, func, or_, select
@@ -16,9 +18,11 @@ from caseops_api.db.models import (
     MatterCourtOrder,
     MatterNextHearingSuggestion,
     MatterNextHearingSuggestionStatus,
+    MatterOutsideCounselAssignment,
     MatterStatus,
     MatterTag,
     MatterTagAssignment,
+    OutsideCounsel,
     TrackedCase,
     TrackedCaseBookmark,
     TrackedCaseUpdate,
@@ -53,13 +57,43 @@ from caseops_api.services.case_tracking_providers import (
     CaseTrackingProviderUnavailable,
     get_case_tracking_provider,
 )
-from caseops_api.services.court_registry import lookup_court_registry_entry
+from caseops_api.services.court_registry import (
+    list_court_registry,
+    lookup_court_registry_entry,
+)
+from caseops_api.services.field_validation import (
+    has_letter,
+    validate_case_number,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+)
 from caseops_api.services.matter_access import visible_matters_filter
+from caseops_api.services.official_cause_lists import is_generic_court_portal_url
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 MAX_COURT_CARDS_PER_COMPANY = 50
+_ACTIVE_ALERTS_SOURCE_CAP = 1000
 _PENDING_MATTER_STATUSES = frozenset({"active", "on_hold"})
 _DISPOSED_MATTER_STATUSES = frozenset({"disposed", "closed"})
+_ALLOWED_SEARCH_STATUSES = frozenset(
+    {"all", "pending", "active", "disposed", "intake", "closed", "on_hold"}
+)
+_ALLOWED_FORUM_HIERARCHIES = frozenset(
+    {"supreme_court", "high_court", "district_court", "tribunal"}
+)
+_STRICT_CNR_RE = re.compile(r"^[A-Z]{4}[0-9]{12}$")
+_CASE_NUM_YEAR_RE = re.compile(r"^\d{1,7}/\d{4}$")
+_MALICIOUS_INPUT_RE = re.compile(
+    r"(?:< ?/? ?(?:script|iframe|img|svg|object|embed|style|link|meta|body)\b"
+    r"|(?:javascript|vbscript) ?:"
+    r"|on(?:error|load|click|mouseover) ?="
+    r"|['\"] ?(?:or|and) ?['\"]? ?\d+ ?= ?\d+"
+    r"|; ?(?:drop|delete|truncate|alter|insert|update|exec)\b"
+    r"|\bunion (?:all )?select\b|--$|/\*|\*/)",
+    re.IGNORECASE,
+)
+_DUPLICATE_COURT_WORD_RE = re.compile(r"\bCourt\s+Court\b", re.IGNORECASE)
 _COURT_QUERY_HINTS = (
     "court",
     "bench",
@@ -81,6 +115,54 @@ _COURT_QUERY_HINTS = (
     "aptel",
     "cat",
 )
+
+
+def is_authenticated_partner_api_url(url: str | None) -> bool:
+    """Return True when URL points at an authenticated eCourtsIndia Partner API endpoint."""
+    if not url:
+        return False
+    cleaned = url.strip()
+    if not cleaned:
+        return False
+    lowered = cleaned.lower()
+    if lowered.startswith("/api/partner/"):
+        return True
+    parsed = urlparse(cleaned)
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+    if "/api/partner/" in path:
+        return True
+    if host == "webapi.ecourtsindia.com" or host.endswith(".ecourtsindia.com"):
+        return True
+    configured_base = (get_settings().ecourtsindia_api_base_url or "").strip()
+    if configured_base:
+        configured_host = (urlparse(configured_base).hostname or "").lower()
+        if configured_host and host == configured_host:
+            return True
+    return False
+
+
+def safe_alert_source_url(
+    raw_url: str | None,
+    *,
+    bookmark_id: str | None = None,
+    update_id: str | None = None,
+) -> str | None:
+    """Never expose raw authenticated partner API URLs to browsers (BUG-04 2026-12-23)."""
+    if not raw_url:
+        return None
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return None
+    if is_authenticated_partner_api_url(cleaned):
+        if bookmark_id and update_id:
+            return f"/api/case-tracking/bookmarks/{bookmark_id}/updates/{update_id}/source"
+        return None
+    if cleaned.startswith("/api/"):
+        return cleaned
+    if cleaned.startswith("https://"):
+        return cleaned
+    return None
 
 
 def _as_utc(value: datetime | None) -> datetime:
@@ -370,6 +452,7 @@ def list_workspace_active_alerts(
     *,
     context: SessionContext,
     limit: int = 30,
+    offset: int = 0,
     q: str | None = None,
     court: str | None = None,
     state: str | None = None,
@@ -412,7 +495,11 @@ def list_workspace_active_alerts(
             tracked_matter_count=0,
             ecourts_sync_enabled=live_enabled,
             unread_count=0,
+            filtered_unread_count=0,
             total_count=0,
+            offset=offset,
+            limit=limit,
+            has_more=False,
             last_checked_at=now,
             source_status_note=source_note,
         )
@@ -447,7 +534,11 @@ def list_workspace_active_alerts(
     # 1. Tracked-case eCourts updates linked strictly to visible workspace matters.
     bookmark_rows = list(
         session.execute(
-            select(TrackedCaseBookmark.tracked_case_id, TrackedCaseBookmark.matter_id).where(
+            select(
+                TrackedCaseBookmark.id,
+                TrackedCaseBookmark.tracked_case_id,
+                TrackedCaseBookmark.matter_id,
+            ).where(
                 TrackedCaseBookmark.company_id == context.company.id,
                 TrackedCaseBookmark.is_archived.is_(False),
                 TrackedCaseBookmark.matter_id.in_(visible_ids),
@@ -455,16 +546,19 @@ def list_workspace_active_alerts(
         ).all()
     )
     tracked_case_to_matter_ids: dict[str, list[str]] = {}
+    tracked_case_to_bookmark_id: dict[str, str] = {}
     tracked_matter_ids: set[str] = set()
-    for tc_id, m_id in bookmark_rows:
+    for bm_id, tc_id, m_id in bookmark_rows:
         if m_id is None or m_id not in matter_by_id:
             continue
         tracked_matter_ids.add(m_id)
+        tracked_case_to_bookmark_id.setdefault(tc_id, bm_id)
         tracked_case_to_matter_ids.setdefault(tc_id, [])
         if m_id not in tracked_case_to_matter_ids[tc_id]:
             tracked_case_to_matter_ids[tc_id].append(m_id)
 
     seen_order_keys: set[tuple[str, str]] = set()
+    partner_url_to_proxy: dict[tuple[str, str], str] = {}
     if tracked_case_to_matter_ids:
         tc_updates = list(
             session.scalars(
@@ -474,7 +568,7 @@ def list_workspace_active_alerts(
                     TrackedCaseUpdate.tracked_case_id.in_(list(tracked_case_to_matter_ids.keys())),
                 )
                 .order_by(TrackedCaseUpdate.created_at.desc(), TrackedCaseUpdate.id.desc())
-                .limit(max(limit * 2, 60))
+                .limit(_ACTIVE_ALERTS_SOURCE_CAP)
             ).all()
         )
         for upd in tc_updates:
@@ -482,6 +576,7 @@ def list_workspace_active_alerts(
             if not linked_m_ids:
                 continue
             matter = matter_by_id[linked_m_ids[0]]
+            bookmark_id = tracked_case_to_bookmark_id.get(upd.tracked_case_id)
             raw_type = (upd.update_type or "").strip().lower()
             if "order" in raw_type or "judgment" in raw_type:
                 alert_type = "new_order"
@@ -503,6 +598,17 @@ def list_workspace_active_alerts(
                 f"eCourts update on {matter.court_name or 'tracked court'}"
                 + (f" (hearing {upd.hearing_date.isoformat()})" if upd.hearing_date else "")
             )
+            proxied_source_url = safe_alert_source_url(
+                upd.source_url,
+                bookmark_id=bookmark_id,
+                update_id=upd.id,
+            )
+            if upd.source_url and proxied_source_url and proxied_source_url.startswith("/api/"):
+                for linked_mid in linked_m_ids:
+                    partner_url_to_proxy.setdefault(
+                        (linked_mid, upd.source_url.strip()),
+                        proxied_source_url,
+                    )
             alerts.append(
                 WorkspaceActiveAlertRecord(
                     id=alert_id,
@@ -521,8 +627,8 @@ def list_workspace_active_alerts(
                     match_reason="Tracked case linked directly to workspace matter",
                     source="ecourts",
                     source_name="eCourts India",
-                    source_url=upd.source_url,
-                    order_pdf_url=upd.source_url if alert_type == "new_order" else None,
+                    source_url=proxied_source_url,
+                    order_pdf_url=proxied_source_url if alert_type == "new_order" else None,
                     occurred_at=_as_utc(upd.created_at),
                     last_checked_at=now,
                     is_read=bool(st.is_read) if st else False,
@@ -542,7 +648,7 @@ def list_workspace_active_alerts(
                 MatterCourtOrder.created_at >= recent_cutoff,
             )
             .order_by(MatterCourtOrder.order_date.desc(), MatterCourtOrder.created_at.desc())
-            .limit(max(limit, 50))
+            .limit(_ACTIVE_ALERTS_SOURCE_CAP)
         ).all()
     )
     for order in recent_orders:
@@ -560,9 +666,11 @@ def list_workspace_active_alerts(
         alert_id = f"court-order:{order.id}"
         seen_alert_ids.add(alert_id)
         st = state_by_key.get(alert_id)
+        raw_ref = (order.source_reference or "").strip()
         source_link = (
-            order.source_reference
-            if order.source_reference and order.source_reference.startswith("https://")
+            partner_url_to_proxy.get((matter.id, raw_ref))
+            or safe_alert_source_url(raw_ref)
+            if raw_ref
             else None
         )
         alerts.append(
@@ -608,7 +716,7 @@ def list_workspace_active_alerts(
                 == MatterNextHearingSuggestionStatus.PENDING.value,
             )
             .order_by(MatterNextHearingSuggestion.created_at.desc())
-            .limit(max(limit, 50))
+            .limit(_ACTIVE_ALERTS_SOURCE_CAP)
         ).all()
     )
     for suggestion in pending_suggestions:
@@ -666,11 +774,49 @@ def list_workspace_active_alerts(
                 "ecourts" if (row.source_name or "").lower().startswith("ecourt") else "workspace"
             )
         )
-        href = (
-            "/app/cause-list"
-            if ev_type == "cause_list_update"
-            else (f"/app/matters/{matter.id}" if matter else "/app/matters")
+        effective_court = row.court_name or (matter.court_name if matter else None)
+        if ev_type == "cause_list_update":
+            cl_params: list[str] = []
+            if row.event_date is not None:
+                cl_params.append(f"date={row.event_date.isoformat()}")
+            if effective_court:
+                cl_params.append(f"court={quote_plus(effective_court)}")
+            href = f"/app/cause-list?{'&'.join(cl_params)}" if cl_params else "/app/cause-list"
+        else:
+            href = f"/app/matters/{matter.id}" if matter else "/app/matters"
+
+        raw_row_url = (row.source_url or "").strip()
+        raw_pdf_url = (row.order_pdf_url or "").strip()
+        resolved_row_url = (
+            (
+                partner_url_to_proxy.get((matter.id, raw_row_url))
+                if matter is not None and raw_row_url
+                else None
+            )
+            or safe_alert_source_url(raw_row_url)
+            if raw_row_url
+            else None
         )
+        resolved_pdf_url = (
+            (
+                partner_url_to_proxy.get((matter.id, raw_pdf_url))
+                if matter is not None and raw_pdf_url
+                else None
+            )
+            or safe_alert_source_url(raw_pdf_url)
+            if raw_pdf_url
+            else None
+        )
+        # BUG-03 (2026-12-23): Strip generic court landing pages from cause-list alerts
+        # (including legacy persisted rows) so clicking Source never redirects to an
+        # unrelated court homepage like delhihighcourt.nic.in/web/cause-lists.
+        if ev_type == "cause_list_update" and is_generic_court_portal_url(resolved_row_url):
+            resolved_row_url = None
+        if ev_type == "cause_list_update" and is_generic_court_portal_url(resolved_pdf_url):
+            resolved_pdf_url = None
+
+        raw_summary = (row.summary or row.title)[:320]
+        cleaned_summary = _DUPLICATE_COURT_WORD_RE.sub("Court", raw_summary)
         alerts.append(
             WorkspaceActiveAlertRecord(
                 id=row.alert_key,
@@ -679,11 +825,11 @@ def list_workspace_active_alerts(
                 if ev_type in {"status_changed", "cause_list_update", "new_order"}
                 else "medium",
                 title=row.title,
-                summary=(row.summary or row.title)[:320],
+                summary=cleaned_summary,
                 matter_id=matter.id if matter else None,
                 matter_code=matter.matter_code if matter else None,
                 matter_title=matter.title if matter else None,
-                court_name=row.court_name or (matter.court_name if matter else None),
+                court_name=effective_court,
                 forum_state=row.forum_state,
                 case_number=row.case_number or (matter.case_number if matter else None),
                 cnr_number=row.cnr_number or (matter.cnr_number if matter else None),
@@ -692,8 +838,8 @@ def list_workspace_active_alerts(
                 match_reason=row.match_reason,
                 source=src,
                 source_name=row.source_name,
-                source_url=row.source_url,
-                order_pdf_url=row.order_pdf_url,
+                source_url=resolved_row_url,
+                order_pdf_url=resolved_pdf_url,
                 occurred_at=_as_utc(row.created_at),
                 last_checked_at=_as_utc(row.last_checked_at or row.updated_at),
                 is_read=bool(row.is_read),
@@ -815,13 +961,14 @@ def list_workspace_active_alerts(
         )
         seen_alert_ids.add(alert_id)
 
-    # Apply mute rules & Active Alerts Centre filters.
+    # Apply mute rules & Active Alerts Centre filters over the full dataset (BUG-05).
     filtered: list[WorkspaceActiveAlertRecord] = []
     q_norm = _norm_token(q)
     court_norm = _norm_token(court)
     state_norm = _norm_token(state)
     ev_norm = _norm_token(event_type)
     rs_norm = _norm_token(read_state or "all")
+    global_unread_count = 0
 
     for alert in alerts:
         party_norm = _norm_token(alert.matched_party)
@@ -833,6 +980,13 @@ def list_workspace_active_alerts(
             or (cnr_norm and cnr_norm in muted_tokens)
         )
         alert.is_muted = is_muted
+        if (
+            not is_muted
+            and alert.dismissed_at is None
+            and not alert.is_read
+            and (not matter_id or alert.matter_id == matter_id)
+        ):
+            global_unread_count += 1
         if is_muted and rs_norm != "muted":
             continue
         if alert.dismissed_at is not None and not include_dismissed and rs_norm != "dismissed":
@@ -877,14 +1031,20 @@ def list_workspace_active_alerts(
                 continue
         filtered.append(alert)
 
-    filtered.sort(key=lambda item: item.occurred_at, reverse=True)
-    unread_count = sum(1 for a in filtered if not a.is_read and a.dismissed_at is None)
+    filtered.sort(key=lambda item: (item.occurred_at, item.id), reverse=True)
+    filtered_unread_count = sum(1 for a in filtered if not a.is_read and a.dismissed_at is None)
+    safe_offset = max(0, offset)
+    page = filtered[safe_offset : safe_offset + limit]
     return WorkspaceActiveAlertsResponse(
-        alerts=filtered[:limit],
+        alerts=page,
         tracked_matter_count=len(tracked_matter_ids),
         ecourts_sync_enabled=live_enabled,
-        unread_count=unread_count,
+        unread_count=global_unread_count,
+        filtered_unread_count=filtered_unread_count,
         total_count=len(filtered),
+        offset=safe_offset,
+        limit=limit,
+        has_more=(safe_offset + len(page)) < len(filtered),
         last_checked_at=now,
         source_status_note=source_note,
     )
@@ -1008,6 +1168,11 @@ def perform_workspace_alert_action(
         },
     )
     session.commit()
+    updated_unread_count = list_workspace_active_alerts(
+        session,
+        context=context,
+        limit=1,
+    ).unread_count
     return WorkspaceAlertActionResponse(
         alert_key=cleaned_key,
         action=payload.action,
@@ -1015,6 +1180,7 @@ def perform_workspace_alert_action(
         acknowledged_at=row.acknowledged_at,
         dismissed_at=row.dismissed_at,
         muted_rule_id=muted_rule_id,
+        unread_count=updated_unread_count,
     )
 
 
@@ -1132,6 +1298,348 @@ def delete_workspace_alert_party_rule(
     session.commit()
 
 
+def _reject_malicious_payload(value: str, *, field_label: str) -> None:
+    normalized = " ".join(value.split())
+    if _MALICIOUS_INPUT_RE.search(normalized):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"{field_label} contains unsupported script, HTML, or SQL syntax.",
+        )
+
+
+def _validate_search_query_text(value: str, *, field_label: str = "Search query") -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"{field_label} cannot contain only spaces.",
+        )
+    if len(cleaned) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"{field_label} must be at least 2 characters.",
+        )
+    if len(cleaned) > 200:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"{field_label} must be at most 200 characters.",
+        )
+    _reject_malicious_payload(cleaned, field_label=field_label)
+    if _CASE_NUM_YEAR_RE.match(cleaned):
+        return cleaned
+    if not has_letter(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"{field_label} must contain letters (or a valid case number like 101/2026) "
+                "and cannot be only special characters or symbols."
+            ),
+        )
+    try:
+        validated = validate_meaningful_text(
+            cleaned,
+            field_label=field_label,
+            required=True,
+            min_length=2,
+            max_length=200,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    assert validated is not None
+    return validated
+
+
+def _validate_related_search_params(
+    session: Session,
+    *,
+    today: date,
+    q: str | None,
+    forum_hierarchy: str | None,
+    state: str | None,
+    court_name: str | None,
+    bench_name: str | None,
+    case_type: str | None,
+    case_number: str | None,
+    case_year: int | None,
+    cnr_number: str | None,
+    party_name: str | None,
+    advocate_name: str | None,
+    status_filter: str | None,
+) -> dict[str, object]:
+    """Validate every Search Related Matters field before executing queries (BUG-06 2026-12-23)."""
+    max_year = today.year + 1
+
+    # Detect explicit whitespace-only values when the user typed spaces into a field.
+    if q is not None and q != "" and not q.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Search query cannot contain only spaces.",
+        )
+    if party_name is not None and party_name != "" and not party_name.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Party name cannot contain only spaces.",
+        )
+    if advocate_name is not None and advocate_name != "" and not advocate_name.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Advocate name cannot contain only spaces.",
+        )
+    if case_number is not None and case_number != "" and not case_number.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Case number cannot contain only spaces.",
+        )
+    if cnr_number is not None and cnr_number != "" and not cnr_number.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="CNR number cannot contain only spaces.",
+        )
+
+    cleaned_q: str | None = None
+    if q and q.strip():
+        cleaned_q = _validate_search_query_text(q, field_label="Case name, party, CNR, or keyword")
+
+    cleaned_hierarchy = (forum_hierarchy or "").strip().lower() or None
+    if cleaned_hierarchy and cleaned_hierarchy not in _ALLOWED_FORUM_HIERARCHIES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Select a valid court hierarchy (Supreme Court, High Court, "
+                "District Court, or Tribunal)."
+            ),
+        )
+
+    cleaned_state: str | None = None
+    if state and state.strip():
+        _reject_malicious_payload(state.strip(), field_label="State")
+        try:
+            cleaned_state = validate_meaningful_text(
+                state, field_label="State", required=True, min_length=2, max_length=120
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+
+    cleaned_court: str | None = None
+    if court_name and court_name.strip():
+        _reject_malicious_payload(court_name.strip(), field_label="Court / Tribunal")
+        try:
+            cleaned_court = validate_meaningful_text(
+                court_name,
+                field_label="Court / Tribunal",
+                required=True,
+                min_length=2,
+                max_length=255,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+
+    cleaned_bench: str | None = None
+    if bench_name and bench_name.strip():
+        _reject_malicious_payload(bench_name.strip(), field_label="Bench")
+        try:
+            cleaned_bench = validate_meaningful_text(
+                bench_name, field_label="Bench", required=True, min_length=2, max_length=255
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+
+    # Cross-validate court / hierarchy / state combination against the court registry.
+    reg_entry: dict[str, object] | None = None
+    if cleaned_court:
+        full_reg = list_court_registry(session)
+        all_courts = full_reg.get("courts") if isinstance(full_reg, dict) else []
+        matched_any = None
+        if isinstance(all_courts, list):
+            for row in all_courts:
+                if (
+                    isinstance(row, dict)
+                    and _norm_token(str(row.get("court_name") or "")) == _norm_token(cleaned_court)
+                ):
+                    matched_any = row
+                    break
+        if matched_any is not None:
+            reg_entry = matched_any
+            matched_hierarchy = str(matched_any.get("forum_hierarchy") or "")
+            if cleaned_hierarchy and matched_hierarchy != cleaned_hierarchy:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=(
+                        f"{cleaned_court} does not belong to the selected court hierarchy. "
+                        "Select a matching court hierarchy or court."
+                    ),
+                )
+            entry_state = str(matched_any.get("state") or "")
+            if (
+                cleaned_state
+                and _norm_token(entry_state) not in {"all india", _norm_token(cleaned_state)}
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=(
+                        f"{cleaned_court} is not located in {cleaned_state}. "
+                        "Select a matching state or court."
+                    ),
+                )
+        else:
+            reg_entry = lookup_court_registry_entry(
+                session, court_name=cleaned_court, forum_hierarchy=cleaned_hierarchy
+            )
+    elif cleaned_hierarchy:
+        reg_entry = lookup_court_registry_entry(session, forum_hierarchy=cleaned_hierarchy)
+
+    cleaned_case_type: str | None = None
+    if case_type and case_type.strip():
+        raw_ct = case_type.strip()
+        _reject_malicious_payload(raw_ct, field_label="Case type")
+        if not cleaned_court and not cleaned_hierarchy:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Select a court or court hierarchy before filtering by case type.",
+            )
+        try:
+            cleaned_case_type = validate_meaningful_text(
+                raw_ct, field_label="Case type", required=True, min_length=2, max_length=80
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+        if reg_entry is not None:
+            allowed_types = reg_entry.get("case_types")
+            if isinstance(allowed_types, list) and allowed_types:
+                allowed_norm = {_norm_token(str(ct)) for ct in allowed_types}
+                if _norm_token(cleaned_case_type) not in allowed_norm:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=(
+                            f"Case type '{cleaned_case_type}' is not supported for "
+                            f"{cleaned_court or cleaned_hierarchy}. Select an applicable case type."
+                        ),
+                    )
+
+    cleaned_case_number: str | None = None
+    if case_number and case_number.strip():
+        _reject_malicious_payload(case_number.strip(), field_label="Case number")
+        try:
+            cleaned_case_number = validate_case_number(case_number, field_label="Case number")
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+
+    if case_year is not None and not (1900 <= case_year <= max_year):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Case year must be a valid four-digit year between 1900 and {max_year}.",
+        )
+
+    cleaned_cnr: str | None = None
+    if cnr_number and cnr_number.strip():
+        _reject_malicious_payload(cnr_number.strip(), field_label="CNR number")
+        compact_cnr = re.sub(r"[\s\-]", "", cnr_number.strip().upper())
+        if not _STRICT_CNR_RE.match(compact_cnr):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    "CNR number must be a valid 16-character eCourts CNR "
+                    "(4 letters followed by 12 digits, e.g. DLHC010317282019)."
+                ),
+            )
+        cleaned_cnr = compact_cnr
+
+    cleaned_party: str | None = None
+    if party_name and party_name.strip():
+        _reject_malicious_payload(party_name.strip(), field_label="Party name")
+        try:
+            cleaned_party = validate_person_or_org_name(
+                party_name,
+                field_label="Party name",
+                required=True,
+                min_length=2,
+                max_length=200,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+
+    cleaned_advocate: str | None = None
+    if advocate_name and advocate_name.strip():
+        _reject_malicious_payload(advocate_name.strip(), field_label="Advocate name")
+        try:
+            cleaned_advocate = validate_person_or_org_name(
+                advocate_name,
+                field_label="Advocate name",
+                required=True,
+                min_length=2,
+                max_length=200,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+            ) from exc
+
+    cleaned_status = (status_filter or "").strip().lower() or None
+    if cleaned_status and cleaned_status not in _ALLOWED_SEARCH_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Select a valid status option "
+                "(All, Pending, Active, Disposed, Intake, or Closed)."
+            ),
+        )
+
+    structured_parts = [
+        part
+        for part in (
+            cleaned_cnr,
+            " ".join(
+                str(p)
+                for p in (cleaned_case_type, cleaned_case_number, case_year)
+                if p is not None and str(p).strip()
+            ).strip()
+            or None,
+            cleaned_party,
+            cleaned_advocate,
+            cleaned_court,
+        )
+        if part and str(part).strip()
+    ]
+    effective_query = cleaned_q or " ".join(str(p).strip() for p in structured_parts[:2]).strip()
+    if len(effective_query) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Enter at least 2 characters or select court-wise case search fields.",
+        )
+
+    return {
+        "q": cleaned_q,
+        "effective_query": effective_query,
+        "forum_hierarchy": cleaned_hierarchy,
+        "state": cleaned_state,
+        "court_name": cleaned_court,
+        "bench_name": cleaned_bench,
+        "case_type": cleaned_case_type,
+        "case_number": cleaned_case_number,
+        "case_year": case_year,
+        "cnr_number": cleaned_cnr,
+        "party_name": cleaned_party,
+        "advocate_name": cleaned_advocate,
+        "status_filter": cleaned_status,
+        "reg_entry": reg_entry,
+    }
+
+
 def search_related_matters_across_india(
     session: Session,
     *,
@@ -1152,30 +1660,43 @@ def search_related_matters_across_india(
 ) -> RelatedMattersSearchResponse:
     """Search workspace matters, tracked eCourts cases, and Indian court records (ENH-001)."""
     now = datetime.now(UTC)
-    structured_parts = [
-        part
-        for part in (
-            cnr_number,
-            " ".join(
-                str(p)
-                for p in (case_type, case_number, case_year)
-                if p is not None and str(p).strip()
-            ).strip()
-            or None,
-            party_name,
-            advocate_name,
-            court_name,
-        )
-        if part and str(part).strip()
-    ]
-    cleaned = (q or "").strip() or " ".join(str(p).strip() for p in structured_parts[:2]).strip()
-    if len(cleaned) < 2:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Enter at least 2 characters or select court-wise case search fields.",
-        )
+    validated = _validate_related_search_params(
+        session,
+        today=company_today(context.company),
+        q=q,
+        forum_hierarchy=forum_hierarchy,
+        state=state,
+        court_name=court_name,
+        bench_name=bench_name,
+        case_type=case_type,
+        case_number=case_number,
+        case_year=case_year,
+        cnr_number=cnr_number,
+        party_name=party_name,
+        advocate_name=advocate_name,
+        status_filter=status_filter,
+    )
+    cleaned = str(validated["effective_query"])
+    q_clean = validated["q"] if isinstance(validated["q"], str) else None
+    forum_hierarchy = (
+        validated["forum_hierarchy"] if isinstance(validated["forum_hierarchy"], str) else None
+    )
+    state = validated["state"] if isinstance(validated["state"], str) else None
+    court_name = validated["court_name"] if isinstance(validated["court_name"], str) else None
+    bench_name = validated["bench_name"] if isinstance(validated["bench_name"], str) else None
+    case_type = validated["case_type"] if isinstance(validated["case_type"], str) else None
+    case_number = validated["case_number"] if isinstance(validated["case_number"], str) else None
+    case_year = validated["case_year"] if isinstance(validated["case_year"], int) else None
+    cnr_number = validated["cnr_number"] if isinstance(validated["cnr_number"], str) else None
+    party_name = validated["party_name"] if isinstance(validated["party_name"], str) else None
+    advocate_name = (
+        validated["advocate_name"] if isinstance(validated["advocate_name"], str) else None
+    )
+    status_filter = (
+        validated["status_filter"] if isinstance(validated["status_filter"], str) else None
+    )
 
-    pattern = f"%{_escape_like(cleaned)}%"
+    pattern = f"%{_escape_like(q_clean or cleaned)}%"
     visible_clause = visible_matters_filter(session, context=context)
 
     # Load visible matters for duplicate detection across search results.
@@ -1191,37 +1712,99 @@ def search_related_matters_across_india(
         Matter.company_id == context.company.id,
         Matter.is_active.is_(True),
         visible_clause,
-        or_(
-            Matter.title.ilike(pattern, escape="\\"),
-            Matter.matter_code.ilike(pattern, escape="\\"),
-            Matter.case_number.ilike(pattern, escape="\\"),
-            Matter.cnr_number.ilike(pattern, escape="\\"),
-            Matter.client_name.ilike(pattern, escape="\\"),
-            Matter.opposing_party.ilike(pattern, escape="\\"),
-            Matter.court_name.ilike(pattern, escape="\\"),
-            Matter.judge_name.ilike(pattern, escape="\\"),
-            Matter.item_number.ilike(pattern, escape="\\"),
-            Matter.description.ilike(pattern, escape="\\"),
-            exists(
-                select(1)
-                .select_from(MatterTagAssignment)
-                .join(MatterTag, MatterTag.id == MatterTagAssignment.tag_id)
-                .where(
-                    MatterTagAssignment.matter_id == Matter.id,
-                    MatterTag.company_id == context.company.id,
-                    MatterTag.name.ilike(pattern, escape="\\"),
-                )
-            ),
-        ),
     )
-    if court_name and court_name.strip():
+    if q_clean or not (cnr_number or case_number or party_name or advocate_name or court_name):
         ws_stmt = ws_stmt.where(
-            Matter.court_name.ilike(f"%{_escape_like(court_name.strip())}%", escape="\\")
+            or_(
+                Matter.title.ilike(pattern, escape="\\"),
+                Matter.matter_code.ilike(pattern, escape="\\"),
+                Matter.case_number.ilike(pattern, escape="\\"),
+                Matter.cnr_number.ilike(pattern, escape="\\"),
+                Matter.client_name.ilike(pattern, escape="\\"),
+                Matter.opposing_party.ilike(pattern, escape="\\"),
+                Matter.court_name.ilike(pattern, escape="\\"),
+                Matter.judge_name.ilike(pattern, escape="\\"),
+                Matter.item_number.ilike(pattern, escape="\\"),
+                Matter.description.ilike(pattern, escape="\\"),
+                exists(
+                    select(1)
+                    .select_from(MatterTagAssignment)
+                    .join(MatterTag, MatterTag.id == MatterTagAssignment.tag_id)
+                    .where(
+                        MatterTagAssignment.matter_id == Matter.id,
+                        MatterTag.company_id == context.company.id,
+                        MatterTag.name.ilike(pattern, escape="\\"),
+                    )
+                ),
+            )
         )
-    if status_filter and status_filter.strip().lower() in {"pending", "active"}:
+    if court_name:
+        ws_stmt = ws_stmt.where(
+            Matter.court_name.ilike(f"%{_escape_like(court_name)}%", escape="\\")
+        )
+    if cnr_number:
+        ws_stmt = ws_stmt.where(
+            Matter.cnr_number.ilike(f"%{_escape_like(cnr_number)}%", escape="\\")
+        )
+    if case_number:
+        ws_stmt = ws_stmt.where(
+            Matter.case_number.ilike(f"%{_escape_like(case_number)}%", escape="\\")
+        )
+    if case_type:
+        ws_stmt = ws_stmt.where(
+            or_(
+                Matter.case_number.ilike(f"%{_escape_like(case_type)}%", escape="\\"),
+                Matter.title.ilike(f"%{_escape_like(case_type)}%", escape="\\"),
+            )
+        )
+    if case_year is not None:
+        yr_pat = f"%{case_year}%"
+        ws_stmt = ws_stmt.where(
+            or_(
+                Matter.case_number.ilike(yr_pat),
+                Matter.cnr_number.ilike(yr_pat),
+                Matter.title.ilike(yr_pat),
+            )
+        )
+    if party_name:
+        p_pat = f"%{_escape_like(party_name)}%"
+        ws_stmt = ws_stmt.where(
+            or_(
+                Matter.client_name.ilike(p_pat, escape="\\"),
+                Matter.opposing_party.ilike(p_pat, escape="\\"),
+                Matter.title.ilike(p_pat, escape="\\"),
+            )
+        )
+    if advocate_name:
+        adv_pat = f"%{_escape_like(advocate_name)}%"
+        ws_stmt = ws_stmt.where(
+            or_(
+                Matter.description.ilike(adv_pat, escape="\\"),
+                Matter.title.ilike(adv_pat, escape="\\"),
+                exists(
+                    select(1)
+                    .select_from(MatterOutsideCounselAssignment)
+                    .join(
+                        OutsideCounsel,
+                        OutsideCounsel.id == MatterOutsideCounselAssignment.counsel_id,
+                    )
+                    .where(
+                        MatterOutsideCounselAssignment.matter_id == Matter.id,
+                        OutsideCounsel.company_id == context.company.id,
+                        or_(
+                            OutsideCounsel.name.ilike(adv_pat, escape="\\"),
+                            OutsideCounsel.primary_contact_name.ilike(adv_pat, escape="\\"),
+                        ),
+                    )
+                ),
+            )
+        )
+    if status_filter in {"pending", "active"}:
         ws_stmt = ws_stmt.where(Matter.status.in_(tuple(_PENDING_MATTER_STATUSES)))
-    elif status_filter and status_filter.strip().lower() == "disposed":
+    elif status_filter == "disposed":
         ws_stmt = ws_stmt.where(Matter.status.in_(tuple(_DISPOSED_MATTER_STATUSES)))
+    elif status_filter in {"intake", "closed", "on_hold"}:
+        ws_stmt = ws_stmt.where(Matter.status == status_filter)
 
     direct_matters = list(
         session.scalars(
@@ -1314,18 +1897,31 @@ def search_related_matters_across_india(
 
     # 2. Tenant-tracked eCourts cases matching the query (respecting matter visibility).
     visible_matter_ids = {m.id for m in all_visible}
-    tc_stmt = select(TrackedCase).where(
-        TrackedCase.company_id == context.company.id,
-        or_(
-            TrackedCase.case_title.ilike(pattern, escape="\\"),
-            TrackedCase.case_number.ilike(pattern, escape="\\"),
-            TrackedCase.cnr_number.ilike(pattern, escape="\\"),
-            TrackedCase.court_name.ilike(pattern, escape="\\"),
-        ),
-    )
-    if court_name and court_name.strip():
+    tc_stmt = select(TrackedCase).where(TrackedCase.company_id == context.company.id)
+    if q_clean or not (cnr_number or case_number or party_name or advocate_name or court_name):
         tc_stmt = tc_stmt.where(
-            TrackedCase.court_name.ilike(f"%{_escape_like(court_name.strip())}%", escape="\\")
+            or_(
+                TrackedCase.case_title.ilike(pattern, escape="\\"),
+                TrackedCase.case_number.ilike(pattern, escape="\\"),
+                TrackedCase.cnr_number.ilike(pattern, escape="\\"),
+                TrackedCase.court_name.ilike(pattern, escape="\\"),
+            )
+        )
+    if court_name:
+        tc_stmt = tc_stmt.where(
+            TrackedCase.court_name.ilike(f"%{_escape_like(court_name)}%", escape="\\")
+        )
+    if cnr_number:
+        tc_stmt = tc_stmt.where(
+            TrackedCase.cnr_number.ilike(f"%{_escape_like(cnr_number)}%", escape="\\")
+        )
+    if case_number:
+        tc_stmt = tc_stmt.where(
+            TrackedCase.case_number.ilike(f"%{_escape_like(case_number)}%", escape="\\")
+        )
+    if party_name:
+        tc_stmt = tc_stmt.where(
+            TrackedCase.case_title.ilike(f"%{_escape_like(party_name)}%", escape="\\")
         )
     tracked_cases = list(
         session.scalars(tc_stmt.order_by(TrackedCase.updated_at.desc()).limit(limit)).all()
@@ -1365,9 +1961,10 @@ def search_related_matters_across_india(
 
     # 3. Indian court records across India from CaseOps's indexed court records corpus.
     probe_query = (
-        (cnr_number or "").strip()
-        or (case_number or "").strip()
-        or (party_name or "").strip()
+        cnr_number
+        or case_number
+        or party_name
+        or advocate_name
         or cleaned
     )
     probe_pattern = f"%{_escape_like(probe_query)}%"
@@ -1377,12 +1974,12 @@ def search_related_matters_across_india(
         pattern=probe_pattern,
         limit=limit,
     )
-    if court_name and court_name.strip():
+    if court_name:
         cn_low = _norm_token(court_name)
         court_filtered = [doc for doc in authorities if cn_low in _norm_token(doc.court_name)]
         if court_filtered:
             authorities = court_filtered
-    if forum_hierarchy and forum_hierarchy.strip():
+    if forum_hierarchy:
         fh_low = _norm_token(forum_hierarchy)
         fh_filtered = [doc for doc in authorities if fh_low in _norm_token(doc.forum_level)]
         if fh_filtered:
@@ -1421,18 +2018,20 @@ def search_related_matters_across_india(
                 else None,
                 retrieved_at=now,
                 summary=(doc.summary or "")[:280] or None,
-                href=f"/app/research?q={probe_query}",
+                href=f"/app/research?q={quote_plus(probe_query)}",
                 existing_matter_id=existing.id if existing else None,
                 existing_matter_code=existing.matter_code if existing else None,
                 is_duplicate_in_workspace=existing is not None,
             )
         )
 
-    reg_entry = lookup_court_registry_entry(
-        session,
-        court_name=court_name,
-        forum_hierarchy=forum_hierarchy,
-    )
+    reg_entry = validated["reg_entry"] if isinstance(validated["reg_entry"], dict) else None
+    if reg_entry is None:
+        reg_entry = lookup_court_registry_entry(
+            session,
+            court_name=court_name,
+            forum_hierarchy=forum_hierarchy,
+        )
     connector_name = str(reg_entry["connector_name"]) if reg_entry else "CaseOps Indian Court Index"
     official_portal_url = (
         str(reg_entry["official_portal_url"]) if reg_entry else "https://services.ecourts.gov.in/"

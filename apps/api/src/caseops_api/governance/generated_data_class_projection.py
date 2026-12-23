@@ -24,7 +24,7 @@ from caseops_api.governance.types import ReviewedDataClass
 PROJECTION_SCHEMA_VERSION = 1
 
 # Fingerprints of the exact artifacts this projection was rendered from.
-MAP_DOCUMENT_FINGERPRINT = "1fe2a02103957ad93a073db4ab76555aca906ab548f230fca609ff0d85f0b655"
+MAP_DOCUMENT_FINGERPRINT = "c51e36be6a085f110283ac16ba7b9ed196f2b11ea7d55ffb91332a37d1fc8d91"
 MAP_SCHEMA_FINGERPRINT = "a2d9fdc82b7f36737f565b86041590c3f34c0a50ab98905bacd3f10127515111"
 REGISTRY_028A_FINGERPRINT = "dd3c30cf69a9b498cea3820acb485a0368a72bf6d9348c2f0d430b5efa99802d"
 REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646ef907f40e1ad96"
@@ -33,7 +33,7 @@ REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646e
 # than answering from a projection that no longer describes it.
 ORM_SCHEMA_FINGERPRINT = "9c7a852c5ba57098a4dff972a2a56481affce5339d5e7a7bde550c52dcd05d60"
 
-PROJECTION_ID = "a87443e6c4b2a85544d027c0e78656767a57d3a8750c5b45f1f981c9d2bb8f72"
+PROJECTION_ID = "f794d88b3c0f61f4c5f2fd36953685ac9882bb0caafb1f3476265ea04a605625"
 
 # Every SQL table the repository-wide map inventories. Membership here is what
 # separates "inventoried but never reviewed" from "no such data class", which

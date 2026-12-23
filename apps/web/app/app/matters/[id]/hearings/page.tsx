@@ -201,6 +201,8 @@ export default function MatterHearingsPage() {
     hearing_on: string;
     forum_name: string;
     judge_name: string;
+    court_number: string;
+    item_number: string;
     purpose: string;
     status: "scheduled" | "completed" | "adjourned" | "cancelled";
     outcome_summary: string;
@@ -210,6 +212,8 @@ export default function MatterHearingsPage() {
     hearing_on: "",
     forum_name: "",
     judge_name: "",
+    court_number: "",
+    item_number: "",
     purpose: "",
     status: "scheduled",
     outcome_summary: "",
@@ -596,6 +600,8 @@ export default function MatterHearingsPage() {
         hearing_on: form.hearing_on,
         forum_name: form.forum_name.trim(),
         judge_name: form.judge_name.trim() || null,
+        court_number: form.court_number.trim() || null,
+        item_number: form.item_number.trim() || null,
         purpose: form.purpose.trim(),
         status: form.status,
         outcome_summary: form.outcome_summary.trim() || null,
@@ -653,6 +659,8 @@ export default function MatterHearingsPage() {
       hearing_on: day,
       forum_name: hearing.forum_name ?? "",
       judge_name: hearing.judge_name ?? "",
+      court_number: hearing.court_number ?? "",
+      item_number: hearing.item_number ?? "",
       purpose: hearing.purpose ?? hearing.hearing_type ?? "",
       status: statusValue,
       outcome_summary: hearingOutcome(hearing) ?? "",
@@ -1197,6 +1205,34 @@ export default function MatterHearingsPage() {
                     <option value="completed">Completed</option>
                     <option value="cancelled">Cancelled</option>
                   </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="edit-hearing-court-number">Court number (optional)</Label>
+                  <Input
+                    id="edit-hearing-court-number"
+                    maxLength={120}
+                    placeholder="e.g. Court 08"
+                    value={editHearingForm.court_number}
+                    onChange={(e) =>
+                      setEditHearingForm((cur) => ({ ...cur, court_number: e.target.value }))
+                    }
+                    data-testid="edit-hearing-court-number"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="edit-hearing-item-number">Item number (optional)</Label>
+                  <Input
+                    id="edit-hearing-item-number"
+                    maxLength={80}
+                    placeholder="e.g. 14"
+                    value={editHearingForm.item_number}
+                    onChange={(e) =>
+                      setEditHearingForm((cur) => ({ ...cur, item_number: e.target.value }))
+                    }
+                    data-testid="edit-hearing-item-number"
+                  />
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

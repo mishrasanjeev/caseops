@@ -5,7 +5,10 @@ import {
   createDec22ParityRepository,
   filterAssistantSuggestions,
   formatPortfolioReportCsv,
+  isPlaceholderEmail,
   meaningfulTextError,
+  sanitizeDirectoryEmail,
+  validateRelatedMattersSearchInput,
   validateVcMeetingUrl,
   validateWorkflowTemplateInput,
   workflowStepIdError,
@@ -623,5 +626,63 @@ test("dec22-parity validators and repository decoders cover sparse payloads, fal
   const emptyIdRepo = createDec22ParityRepository(async <T,>() => ({ cards: [{ id: "  ", title: "X" }] }) as T);
   await assert.rejects(() => emptyIdRepo.listCourtCards());
   assert.ok(requestedUrls.some((u) => u.includes("include_dismissed=true")));
+});
+
+test("Dec 23 validators strip placeholder emails, enforce related search rules, and decode alert pagination + deleteVault", async () => {
+  // BUG-01: Placeholder email stripping (all branches)
+  assert.equal(isPlaceholderEmail(null), false);
+  assert.equal(isPlaceholderEmail(undefined), false);
+  assert.equal(isPlaceholderEmail("adv.test@example.in"), true);
+  assert.equal(isPlaceholderEmail("counsel@sub.example.com"), true);
+  assert.equal(isPlaceholderEmail("advocate@chambers.in"), false);
+  assert.equal(sanitizeDirectoryEmail(null), null);
+  assert.equal(sanitizeDirectoryEmail("adv.test@example.in"), null);
+  assert.equal(sanitizeDirectoryEmail("  "), null);
+  assert.equal(sanitizeDirectoryEmail("advocate@chambers.in"), "advocate@chambers.in");
+
+  // BUG-06: Related Matters Search validation (all branches)
+  assert.match(validateRelatedMattersSearchInput({ q: "x".repeat(201) }) ?? "", /200 characters/i);
+  assert.match(validateRelatedMattersSearchInput({ q: "^^$^%^%^%" }) ?? "", /special-character-only/i);
+  assert.match(validateRelatedMattersSearchInput({ q: "a" }) ?? "", /at least 2/i);
+  assert.match(validateRelatedMattersSearchInput({ q: "<script>alert(1)</script>" }) ?? "", /unsupported HTML/i);
+  assert.match(validateRelatedMattersSearchInput({ q: "1' OR '1'='1" }) ?? "", /unsupported HTML/i);
+  assert.match(validateRelatedMattersSearchInput({ cnr_number: "<script>1</script>" }) ?? "", /unsupported characters/i);
+  assert.match(validateRelatedMattersSearchInput({ cnr_number: "12345" }) ?? "", /16-character CNR/i);
+  assert.match(validateRelatedMattersSearchInput({ case_year: "abcd" }) ?? "", /4-digit year/i);
+  assert.match(validateRelatedMattersSearchInput({ case_year: "1800" }) ?? "", /between 1900/i);
+  assert.match(validateRelatedMattersSearchInput({ case_year: "2999" }) ?? "", /between 1900/i);
+  assert.match(validateRelatedMattersSearchInput({ case_number: "@@@@" }) ?? "", /valid case number/i);
+  assert.match(validateRelatedMattersSearchInput({ case_number: "WP!@#" }) ?? "", /valid case number/i);
+  assert.match(validateRelatedMattersSearchInput({ party_name: "12345" }) ?? "", /alphabetic/i);
+  assert.match(validateRelatedMattersSearchInput({ party_name: "A" }) ?? "", /alphabetic/i);
+  assert.match(validateRelatedMattersSearchInput({ advocate_name: "%%%%" }) ?? "", /alphabetic/i);
+  assert.match(validateRelatedMattersSearchInput({ advocate_name: "X" }) ?? "", /alphabetic/i);
+  assert.match(validateRelatedMattersSearchInput({ case_type: "WP(C)" }) ?? "", /Select a court/i);
+  assert.match(validateRelatedMattersSearchInput({}) ?? "", /at least one valid search filter/i);
+  assert.equal(validateRelatedMattersSearchInput({ q: "Acme Holdings" }), null);
+  assert.equal(validateRelatedMattersSearchInput({ cnr_number: "DLHC010123452026" }), null);
+  assert.equal(
+    validateRelatedMattersSearchInput({
+      court_name: "Delhi High Court",
+      case_type: "WP(C)",
+      case_number: "123/2026",
+      case_year: "2026",
+      party_name: "Acme Holdings",
+      advocate_name: "Adv. R. Sharma",
+    }),
+    null,
+  );
+
+  // BUG-05 + BUG-13: Alert offset pagination & deleteVault contract
+  const api = createMockMobileApi();
+  const page = await api.dec22Parity.listActiveAlerts({ limit: 10, offset: 5 });
+  assert.equal(page.offset, 5);
+  assert.equal(page.has_more, false);
+  assert.ok(api.calls.some((c) => c.path.includes("offset=5")));
+
+  const deleted = await api.legalIntel.deleteVault("v-1");
+  assert.equal(deleted.deleted, true);
+  assert.equal(deleted.linked_matter_preserved, true);
+  assert.ok(api.calls.some((c) => c.path === "/api/vaults/v-1" && c.method === "DELETE"));
 });
 

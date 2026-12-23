@@ -56,8 +56,8 @@ APP_FILE_RANGES = {
     "ci-app-chromium-3": ("ram-2026-10-15-ip-controls.spec.ts", None),
 }
 APP_TEST_DIR = Path("tests/e2e")
-APP_PROJECT_COUNTS = {"app-chromium": 922, "app-mobile": 98}
-APP_BASE_PROJECT_COUNTS = {"app-chromium": 905, "app-mobile": 88}
+APP_PROJECT_COUNTS = {"app-chromium": 925, "app-mobile": 98}
+APP_BASE_PROJECT_COUNTS = {"app-chromium": 908, "app-mobile": 88}
 COMPACT_MATTER_FILE = "matter-compact-cards.spec.ts"
 COMPACT_MATTER_SUITE = "BUG-016 compact Matter cards"
 COMPACT_MATTER_TITLES = {
@@ -554,6 +554,16 @@ AISHWARYA_DEC22_DESKTOP_CASES = (
     (AISHWARYA_DEC22_FILE,
      "Outside Counsel Indian lawyers directory search, Matter Portfolio Report customisable columns with PDF Excel CSV exports, and mobile responsiveness"),
 )
+# Aishwarya Bug List (23 Dec 2026): BUG-01..BUG-15.
+AISHWARYA_DEC23_FILE = "aishwarya-2026-12-23-bugs.spec.ts"
+AISHWARYA_DEC23_DESKTOP_CASES = (
+    (AISHWARYA_DEC23_FILE,
+     "Outside Counsel honest directory emails, Cause List court and item persistence with long note expansion, and Official Cause List clean default court"),
+    (AISHWARYA_DEC23_FILE,
+     "Workspace Active Alerts pagination and authenticated order source viewer, Related Matters strict input validation, and Matter Portfolio Report clean PDF header"),
+    (AISHWARYA_DEC23_FILE,
+     "Scratch Draft and Approved Clause text validation, Notices listing balanced layout, and Vaults validation duplicate guard RBAC deletion and source verification layout"),
+)
 APP_REQUIRED_CASES = (
     ("app-chromium", "control-crawl-contract.spec.ts", (
         "control-crawl-contract.spec.ts",
@@ -963,6 +973,8 @@ APP_REQUIRED_CASES = (
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC21_DESKTOP_CASES),
     # Aishwarya Bug List, Bulk Order Import, Court Enhancements & Player2 MoM Dec22.
     *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC22_DESKTOP_CASES),
+    # Aishwarya Bug List Dec23.
+    *(("app-chromium", file, (file, title)) for file, title in AISHWARYA_DEC23_DESKTOP_CASES),
 )
 # Exact pre-existing capability/provider skips retained from the complete
 # source-bound partial run, plus the reviewed production-only cases that skip

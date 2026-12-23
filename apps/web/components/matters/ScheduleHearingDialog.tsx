@@ -66,6 +66,8 @@ export function ScheduleHearingDialog({
   const [forumName, setForumName] = useState("");
   const [purpose, setPurpose] = useState("");
   const [judgeName, setJudgeName] = useState("");
+  const [courtNumber, setCourtNumber] = useState("");
+  const [itemNumber, setItemNumber] = useState("");
   const [hearingMode, setHearingMode] = useState<"unknown" | "physical" | "virtual" | "hybrid">("unknown");
   const [meetingUrl, setMeetingUrl] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -101,6 +103,8 @@ export function ScheduleHearingDialog({
         forum_name: forumName.trim(),
         purpose: purpose.trim(),
         judge_name: judgeName.trim() || null,
+        court_number: courtNumber.trim() || null,
+        item_number: itemNumber.trim() || null,
         hearing_mode: effectiveMode,
         meeting_url: effectiveMode === "physical" ? null : cleanedUrl,
         ...(phoneChannels.length
@@ -114,6 +118,8 @@ export function ScheduleHearingDialog({
       setForumName("");
       setPurpose("");
       setJudgeName("");
+      setCourtNumber("");
+      setItemNumber("");
       setHearingMode("unknown");
       setMeetingUrl("");
       setFormError(null);
@@ -252,6 +258,32 @@ export function ScheduleHearingDialog({
               value={judgeName}
               onChange={(e) => setJudgeName(e.target.value)}
             />
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="schedule_court_number">Court number (optional)</Label>
+              <Input
+                id="schedule_court_number"
+                type="text"
+                maxLength={120}
+                placeholder="e.g. Court 08"
+                value={courtNumber}
+                onChange={(e) => setCourtNumber(e.target.value)}
+                data-testid="schedule-hearing-court-number"
+              />
+            </div>
+            <div>
+              <Label htmlFor="schedule_item_number">Item number (optional)</Label>
+              <Input
+                id="schedule_item_number"
+                type="text"
+                maxLength={80}
+                placeholder="e.g. 14"
+                value={itemNumber}
+                onChange={(e) => setItemNumber(e.target.value)}
+                data-testid="schedule-hearing-item-number"
+              />
+            </div>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>

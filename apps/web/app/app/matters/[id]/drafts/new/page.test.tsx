@@ -1,26 +1,32 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  createDraftMock,
   fetchTemplateRecommendationsMock,
   listDraftingTemplatesMock,
+  pushMock,
   searchParamsState,
   useMatterWorkspaceMock,
 } = vi.hoisted(() => ({
+  createDraftMock: vi.fn(),
   fetchTemplateRecommendationsMock: vi.fn(),
   listDraftingTemplatesMock: vi.fn(),
+  pushMock: vi.fn(),
   searchParamsState: { value: new URLSearchParams() },
   useMatterWorkspaceMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "matter-7" }),
+  useRouter: () => ({ push: pushMock }),
   useSearchParams: () => searchParamsState.value,
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
+  createDraft: createDraftMock,
   fetchTemplateRecommendations: fetchTemplateRecommendationsMock,
   listDraftingTemplates: listDraftingTemplatesMock,
 }));
@@ -75,8 +81,10 @@ const TEMPLATES = [
 describe("NewDraftPage", () => {
   beforeEach(() => {
     searchParamsState.value = new URLSearchParams();
+    createDraftMock.mockReset();
     listDraftingTemplatesMock.mockReset();
     fetchTemplateRecommendationsMock.mockReset();
+    pushMock.mockReset();
     useMatterWorkspaceMock.mockReset();
     useMatterWorkspaceMock.mockReturnValue({
       data: { matter: { forum_level: "high_court", practice_area: "Constitutional" } },
@@ -127,5 +135,22 @@ describe("NewDraftPage", () => {
     render(withClient(<NewDraftPage />));
     expect(await screen.findByText("Could not load drafting templates")).toBeInTheDocument();
     expect(screen.queryByTestId("suggested-templates")).not.toBeInTheDocument();
+  });
+
+  it("BUG-08: ScratchDraftEditor rejects numeric-only and symbol-only title/body inline without calling createDraft", () => {
+    searchParamsState.value = new URLSearchParams("mode=scratch");
+    render(withClient(<NewDraftPage />));
+
+    fireEvent.change(screen.getByTestId("scratch-draft-title"), {
+      target: { value: "1234567890" },
+    });
+    fireEvent.change(screen.getByTestId("scratch-draft-body"), {
+      target: { value: "@@@@@@@@@@" },
+    });
+    fireEvent.click(screen.getByTestId("scratch-draft-save"));
+
+    expect(screen.getByTestId("scratch-draft-title-error")).toBeInTheDocument();
+    expect(screen.getByTestId("scratch-draft-body-error")).toBeInTheDocument();
+    expect(createDraftMock).not.toHaveBeenCalled();
   });
 });
