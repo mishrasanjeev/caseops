@@ -272,6 +272,19 @@ class Settings(BaseSettings):
     ip_rule_governance_enabled: bool = Field(default=True)
     ip_rule_governance_rollout_expires_at: datetime | None = Field(default=None)
 
+    # All-India IP Registry live providers (CAPTCHA-free):
+    # - IndiaCos licensed API (Trademarks, Patents, Designs, Copyrights; cached 24h)
+    # - Free official EPO Open Patent Services (Indian IN published patent biblio/INPADOC/family)
+    indiacos_enabled: bool = Field(default=False)
+    indiacos_api_base_url: str = Field(default="https://indiacos.com/api/v1")
+    indiacos_api_key: str | None = Field(default=None)
+    indiacos_cache_ttl_seconds: int = Field(default=86400, ge=300, le=604800)
+    epo_ops_enabled: bool = Field(default=True)
+    epo_ops_api_base_url: str = Field(default="https://ops.epo.org/3.2")
+    epo_ops_consumer_key: str | None = Field(default=None)
+    epo_ops_consumer_secret: str | None = Field(default=None)
+    epo_ops_cache_ttl_seconds: int = Field(default=86400, ge=300, le=2592000)
+
     # IPLF-027A reliability/workflow foundations. A deploy must not start
     # draining the shared outbox merely because Temporal or a broader IP
     # workspace flag is enabled; the outbox serves every module, so it stays

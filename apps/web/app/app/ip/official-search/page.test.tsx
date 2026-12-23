@@ -4,11 +4,22 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { capabilityMock, dismissMock, linkMock, listMock, stageMock, uploadMock } = vi.hoisted(() => ({
+const {
+  capabilityMock,
+  dismissMock,
+  linkMock,
+  listMock,
+  liveProvidersMock,
+  liveSearchMock,
+  stageMock,
+  uploadMock,
+} = vi.hoisted(() => ({
   capabilityMock: vi.fn(),
   dismissMock: vi.fn(),
   linkMock: vi.fn(),
   listMock: vi.fn(),
+  liveProvidersMock: vi.fn(),
+  liveSearchMock: vi.fn(),
   stageMock: vi.fn(),
   uploadMock: vi.fn(),
 }));
@@ -19,8 +30,10 @@ vi.mock("@/lib/capabilities", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api/ip-official-search", () => ({
   dismissIpOfficialSearchImport: dismissMock,
+  fetchAllIndiaIpRegistryProviders: liveProvidersMock,
   linkIpOfficialSearchImport: linkMock,
   listIpOfficialSearchImports: listMock,
+  liveSearchAllIndiaIpRegistry: liveSearchMock,
   stageIpOfficialSearchImport: stageMock,
   uploadIpOfficialSearchPage: uploadMock,
 }));
@@ -66,6 +79,26 @@ function renderPage(ui: ReactNode = <OfficialSearchPage />) {
 beforeEach(() => {
   capabilityMock.mockReturnValue(true);
   listMock.mockResolvedValue({ records: [RECORD], total: 1, limit: 25, offset: 0 });
+  liveProvidersMock.mockResolvedValue({
+    journal_watch_schedule_ist: "Every 2 hours at :15 IST",
+    tm_journal_documents: 2,
+    tm_journal_entries: 120,
+    patent_design_journal_documents: 1,
+    patent_design_journal_notices: 45,
+    providers: [],
+  });
+  liveSearchMock.mockResolvedValue({
+    asset_type: "trademark",
+    sources_consulted: ["ipindia_public_journal"],
+    sources_skipped: {},
+    indiacos_provider_calls: 0,
+    indiacos_from_cache: false,
+    epo_ops_provider_calls: 0,
+    epo_ops_from_cache: false,
+    total_results: 0,
+    results: [],
+    checked_at: "2026-12-23T12:00:00Z",
+  });
 });
 
 afterEach(() => {
@@ -210,5 +243,93 @@ describe("IPLF-052D official trade mark search page", () => {
     renderPage();
     expect(screen.getByText("IP access required")).toBeInTheDocument();
     expect(listMock).not.toHaveBeenCalled();
+  });
+
+  it("renders All-India live IP registry sources and displays unified search results", async () => {
+    const user = userEvent.setup();
+    liveProvidersMock.mockResolvedValue({
+      journal_watch_schedule_ist: "Every 2 hours at :15 IST",
+      tm_journal_documents: 3,
+      tm_journal_entries: 240,
+      patent_design_journal_documents: 2,
+      patent_design_journal_notices: 90,
+      providers: [
+        {
+          provider_key: "ipindia_tm_journal_archive",
+          display_name: "IP India Official Trade Marks Journal (Weekly PDF Feed)",
+          asset_scope: ["trademark"],
+          automation_mode: "public_pdf_feed",
+          requires_captcha: false,
+          configured: true,
+          enabled: true,
+          cost_note: "Free",
+          coverage_summary: "3 journal PDF(s)",
+          reason: null,
+        },
+        {
+          provider_key: "ipindia_captcha_manual",
+          display_name: "IP India e-Register / e-Status / Public Search",
+          asset_scope: ["trademark", "patent", "design", "copyright"],
+          automation_mode: "assisted_manual_import",
+          requires_captcha: true,
+          configured: true,
+          enabled: false,
+          cost_note: "Manual",
+          coverage_summary: "Interactive portal",
+          reason: "Portal requires interactive CAPTCHA verification.",
+        },
+      ],
+    });
+    liveSearchMock.mockResolvedValue({
+      asset_type: "trademark",
+      sources_consulted: ["ipindia_public_journal"],
+      sources_skipped: { indiacos_api: "indiacos_disabled" },
+      indiacos_provider_calls: 0,
+      indiacos_from_cache: false,
+      epo_ops_provider_calls: 0,
+      epo_ops_from_cache: false,
+      total_results: 1,
+      results: [
+        {
+          source_kind: "ipindia_public_journal",
+          source_label: "IP India Official Trade Marks Journal Archive",
+          asset_type: "trademark",
+          application_number: "5901234",
+          title: "VAYU QUANTUM",
+          applicant_or_proprietor: "Vayu Robotics India Pvt Ltd",
+          status: "Advertised in Trade Marks Journal",
+          filing_date: "2026-01-15",
+          publication_date: "2026-12-14",
+          classes_or_ipc: ["9", "42"],
+          journal_number: "2199",
+          legal_status_events: [],
+          family_members: [],
+          source_url: "https://search.ipindia.gov.in/IPOJournal/Journal/Trademark",
+          from_cache: true,
+          raw_fields: {},
+        },
+      ],
+      checked_at: "2026-12-23T12:00:00Z",
+    });
+
+    renderPage();
+    expect(await screen.findByTestId("ip-live-providers-strip")).toBeInTheDocument();
+    expect(screen.getByText(/IP India Official Trade Marks Journal · Live/)).toBeInTheDocument();
+    expect(screen.getByText(/CAPTCHA \(manual\)/)).toBeInTheDocument();
+
+    await user.type(screen.getByTestId("ip-live-query-input"), "Vayu Quantum");
+    await user.click(screen.getByTestId("ip-live-search-submit"));
+
+    await waitFor(() => expect(liveSearchMock).toHaveBeenCalledTimes(1));
+    expect(liveSearchMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        asset_type: "trademark",
+        query: "Vayu Quantum",
+        include_journal_archive: true,
+      }),
+    );
+    expect(await screen.findByText("VAYU QUANTUM")).toBeInTheDocument();
+    expect(screen.getByText("5901234")).toBeInTheDocument();
+    expect(screen.getByText(/Journal: 2199/)).toBeInTheDocument();
   });
 });

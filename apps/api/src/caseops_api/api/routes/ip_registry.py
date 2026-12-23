@@ -8,6 +8,9 @@ from fastapi import APIRouter, Depends, Query, status
 
 from caseops_api.api.dependencies import DbSession, require_capability
 from caseops_api.schemas.ip_registry import (
+    IpLiveRegistryProvidersResponse,
+    IpLiveRegistrySearchRequest,
+    IpLiveRegistrySearchResponse,
     IpRegistryDiffPageResponse,
     IpRegistryDiffResolveRequest,
     IpRegistryDiffResponse,
@@ -21,6 +24,10 @@ from caseops_api.schemas.ip_registry import (
     IpTrackedCaseLinkCreateRequest,
     IpTrackedCaseLinkDecisionRequest,
     IpTrackedCaseReferenceResponse,
+)
+from caseops_api.services.all_india_ip_registry import (
+    list_all_india_ip_registry_providers,
+    live_search_all_india_ip_registry,
 )
 from caseops_api.services.ip_registry import (
     create_registry_link,
@@ -246,3 +253,34 @@ def tracked_case_reference_decision(
         )
         if item.id == row.id
     )
+
+
+@router.get(
+    "/registry/providers",
+    response_model=IpLiveRegistryProvidersResponse,
+    summary="List lawful All-India IP Registry provider readiness & journal coverage",
+)
+def get_all_india_ip_registry_providers(
+    session: DbSession,
+    context: Annotated[SessionContext, Depends(require_capability("ip:read"))],
+) -> IpLiveRegistryProvidersResponse:
+    _ = context
+    return list_all_india_ip_registry_providers(session)
+
+
+@router.post(
+    "/registry/live-search",
+    response_model=IpLiveRegistrySearchResponse,
+    summary="Search lawful CAPTCHA-free All-India IP registries (Journals, IndiaCos, EPO OPS)",
+)
+def post_all_india_ip_registry_live_search(
+    payload: IpLiveRegistrySearchRequest,
+    session: DbSession,
+    context: Annotated[SessionContext, Depends(require_capability("ip:read"))],
+) -> IpLiveRegistrySearchResponse:
+    return live_search_all_india_ip_registry(
+        session,
+        context=context,
+        payload=payload,
+    )
+
