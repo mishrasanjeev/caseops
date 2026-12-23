@@ -70,6 +70,7 @@ from caseops_api.services.field_validation import (
 from caseops_api.services.matter_access import visible_matters_filter
 from caseops_api.services.official_cause_lists import is_generic_court_portal_url
 from caseops_api.services.session_context import SessionContext
+from caseops_api.services.tenant_time import company_today
 
 MAX_COURT_CARDS_PER_COMPANY = 50
 _ACTIVE_ALERTS_SOURCE_CAP = 1000
@@ -1354,6 +1355,7 @@ def _validate_search_query_text(value: str, *, field_label: str = "Search query"
 def _validate_related_search_params(
     session: Session,
     *,
+    today: date,
     q: str | None,
     forum_hierarchy: str | None,
     state: str | None,
@@ -1368,7 +1370,7 @@ def _validate_related_search_params(
     status_filter: str | None,
 ) -> dict[str, object]:
     """Validate every Search Related Matters field before executing queries (BUG-06 2026-12-23)."""
-    max_year = date.today().year + 1
+    max_year = today.year + 1
 
     # Detect explicit whitespace-only values when the user typed spaces into a field.
     if q is not None and q != "" and not q.strip():
@@ -1660,6 +1662,7 @@ def search_related_matters_across_india(
     now = datetime.now(UTC)
     validated = _validate_related_search_params(
         session,
+        today=company_today(context.company),
         q=q,
         forum_hierarchy=forum_hierarchy,
         state=state,

@@ -322,6 +322,7 @@ async function causeListActionNotesSidebarImportsAndWorkflows({ page, request })
     await page.getByTestId("official-cause-list-open").click();
     const oclDialog = page.getByTestId("official-cause-list-dialog");
     await expect(oclDialog).toBeVisible({ timeout: 10_000 });
+    await oclDialog.getByLabel("Court name").fill("Delhi High Court");
     await oclDialog.getByTestId("ocl-date-input").fill(futureDate);
     await oclDialog.getByTestId("ocl-check-portal-btn").click();
     await expect(oclDialog.getByTestId("ocl-snapshots-list")).toContainText(/Manual step required/i, {
@@ -452,6 +453,29 @@ async function relatedMattersActiveAlertsVcLinksAndBulkOrderImport({ page, reque
   try {
     await page.setViewportSize({ width: 1366, height: 860 });
     await signInThroughUi(page, cfg);
+
+    // Ensure at least one matter exists on a fresh bootstrapped local CI firm so
+    // /app renders the active workspace dashboard (and Active Alerts card) rather
+    // than the zero-matter onboarding checklist.
+    if (cfg.localBootstrapped) {
+      const seedResp = await request.post(`${cfg.apiBase}/api/matters/`, {
+        headers: auth.headers,
+        data: {
+          matter_code: `DEC22T2-${stamp}`,
+          title: `Dec22 Active Alerts Seed Matter ${stamp}`,
+          matter_type: "litigation",
+          forum_level: "high_court",
+          court_name: "Delhi High Court",
+          case_number: `CS(OS) ${stamp.slice(-4)}/2026`,
+          client_name: `Apex Seed ${stamp}`,
+          opposing_party: `Harbour Corp ${stamp}`,
+          practice_area: "Commercial Litigation",
+          status: "active",
+        },
+      });
+      expect(seedResp.status(), `Test 2 seed matter failed: ${await seedResp.text()}`).toBe(200);
+      cleanupMatterIds.push((await seedResp.json()).id);
+    }
 
     // -------------------------------------------------------------------------
     // ENH-002: Active Alerts Centre on Home Dashboard

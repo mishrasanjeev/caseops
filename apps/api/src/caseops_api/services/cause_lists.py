@@ -507,22 +507,9 @@ def update_cause_list_row_notes(
         if payload.item_number is not None:
             hearing.item_number = _clean(payload.item_number)
         session.add(hearing)
-        # Sync parent Matter's court_forum_number / item_number when editing its next hearing.
-        if payload.court_number is not None or payload.item_number is not None:
-            parent_matter = session.get(Matter, hearing.matter_id)
-            if parent_matter is not None and (
-                parent_matter.next_hearing_on is None
-                or parent_matter.next_hearing_on == hearing.hearing_on
-            ):
-                if payload.court_number is not None:
-                    parent_matter.court_forum_number = (
-                        hearing.court_number[:64] if hearing.court_number else None
-                    )
-                if payload.item_number is not None:
-                    parent_matter.item_number = (
-                        hearing.item_number[:64] if hearing.item_number else None
-                    )
-                session.add(parent_matter)
+        # Persist court_number and item_number on the hearing row itself (BUG-02 2026-12-23)
+        # without mutating the parent Matter record (preserves BUG-004 2026-12-02 contract:
+        # cause-list row edits stay scoped to that hearing/cause-list row).
         record_from_context(
             session,
             context,
