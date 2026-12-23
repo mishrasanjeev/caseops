@@ -5148,6 +5148,36 @@ requirements when using the fallback.
   navigation sweeps that explicitly audit and replay production-only specs
   (`tests/e2e/*-prod.spec.ts`, especially `ram-2026-08-16-prod.spec.ts`'s manual
   360px drawer walk) as well as PR App CI specs before merging.
+- Never ship RFC-2606 `.example.*` placeholder emails or contacts in production
+  runtime catalogs or controlled React `useState(...)` defaults (use HTML
+  `placeholder=` only and render absent verified contacts honestly as `"Email
+  not available"`). Never expose credentialed upstream partner API URLs (such as
+  `webapi.ecourtsindia.com/api/partner/...`) as direct browser links; rewrite
+  them exclusively to same-origin authenticated backend proxy routes with
+  `?inline=true` and verify `fetched.ok` before creating a Blob preview URL.
+- Whenever a dashboard badge displays a total or unread count (`Active Alerts`),
+  expose `offset`, `limit`, `has_more`, full-dataset server search/filters, and
+  action-returned `unread_count` so every unread record is reachable and badges
+  stay exact after mutations. Never default a court-sync dialog to a hardcoded
+  court (`"Delhi High Court"`) or match courts via generic substrings (`"high
+  court"`). Persist all edited Cause List row fields (`court_number`,
+  `item_number`, `hearing_notes`) across full reload and normalize camelCase/
+  snake_case eCourts payload fields without fabricating missing item numbers.
+- Apply write-only meaningful-text validation consistently across sibling forms
+  and schemas (Related Matters Search with XSS/SQLi/CNR/Year checks, Scratch &
+  Manual Drafts, Vaults, Approved Firm Clauses, Strategy Entries, Tags, Shared
+  Spaces) while keeping response-reachable schemas free of write hygiene
+  validators so legacy DB rows remain readable. Enforce tenant-locked duplicate
+  Vault checks (`409 Conflict`) in the service layer (avoiding destructive DB
+  unique indexes over legacy tenants) alongside RBAC-gated `ConfirmDialog`
+  deletion (`Owner`/`Admin`/creator `Partner`) that preserves linked Matters.
+- Keep viewer page-navigation toolbars (`SourceVerificationDrawer`, `PDFViewer`)
+  as `shrink-0` headers strictly outside the `min-h-0 flex-1 overflow-y-auto`
+  scroll container—never `sticky` inside the scroll box—and prove zero overlap
+  with scrolled Playwright bounding-box checks plus `?doc=&page=&view=full`
+  deep-link restoration. Bound long table cells (Cause List Notes with
+  `line-clamp-2` + detail dialog; Notices Dates single-line + truncated action
+  filenames) and omit duplicate `Columns (N): ...` subtitles in tabular PDFs.
 
 
 

@@ -507,6 +507,22 @@ def update_cause_list_row_notes(
         if payload.item_number is not None:
             hearing.item_number = _clean(payload.item_number)
         session.add(hearing)
+        # Sync parent Matter's court_forum_number / item_number when editing its next hearing.
+        if payload.court_number is not None or payload.item_number is not None:
+            parent_matter = session.get(Matter, hearing.matter_id)
+            if parent_matter is not None and (
+                parent_matter.next_hearing_on is None
+                or parent_matter.next_hearing_on == hearing.hearing_on
+            ):
+                if payload.court_number is not None:
+                    parent_matter.court_forum_number = (
+                        hearing.court_number[:64] if hearing.court_number else None
+                    )
+                if payload.item_number is not None:
+                    parent_matter.item_number = (
+                        hearing.item_number[:64] if hearing.item_number else None
+                    )
+                session.add(parent_matter)
         record_from_context(
             session,
             context,
@@ -618,10 +634,19 @@ def preview_cause_list(
             )
             if eff_court:
                 row.court_number = eff_court
+                row.missing_field_warnings = [
+                    w for w in row.missing_field_warnings if w != "court number not available"
+                ]
             if eff_item:
                 row.item_number = eff_item
+                row.missing_field_warnings = [
+                    w for w in row.missing_field_warnings if w != "item number not available"
+                ]
             if eff_judge:
                 row.judge_name = eff_judge
+                row.missing_field_warnings = [
+                    w for w in row.missing_field_warnings if w != "judge name not available"
+                ]
             row.court_item = court_item_label(
                 None if row.court_number == _MISSING else row.court_number,
                 None if row.item_number == _MISSING else row.item_number,

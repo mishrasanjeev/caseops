@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from caseops_api.services.field_validation import validate_meaningful_text
+
 DraftStatusLiteral = Literal[
     "draft",
     "in_review",
@@ -39,6 +41,37 @@ class DraftCreateRequest(BaseModel):
     # REQ-001 (2026-12-21): optional initial manual body for "Create from scratch"
     # drafts. Omitting or passing null preserves the exact legacy empty-shell flow.
     body: str | None = Field(default=None, max_length=524_288)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Draft title",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("body")
+    @classmethod
+    def _validate_body(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Draft content must contain meaningful text.")
+        validate_meaningful_text(
+            cleaned,
+            field_label="Draft content",
+            required=True,
+            min_length=3,
+            max_length=524_288,
+            allow_multiline=True,
+        )
+        return value
 
 
 class DraftGenerateRequest(BaseModel):
@@ -99,6 +132,22 @@ class IpDraftLifecycleRequest(BaseModel):
 
 class DraftEditRequest(BaseModel):
     body: str = Field(min_length=1, max_length=524_288)
+
+    @field_validator("body")
+    @classmethod
+    def _validate_body(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Draft content must contain meaningful text.")
+        validate_meaningful_text(
+            cleaned,
+            field_label="Draft content",
+            required=True,
+            min_length=3,
+            max_length=524_288,
+            allow_multiline=True,
+        )
+        return value
 
 
 class _PersistedDraftRecord(BaseModel):
@@ -191,6 +240,19 @@ class IpPleadingDraftCreateRequest(BaseModel):
     title: str = Field(min_length=3, max_length=255)
     template_key: str = Field(min_length=3, max_length=60)
     facts: dict | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Draft title",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+        assert result is not None
+        return result
 
 
 class IpDraftValidationFindingRecord(BaseModel):

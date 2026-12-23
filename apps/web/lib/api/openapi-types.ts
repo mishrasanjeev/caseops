@@ -3688,7 +3688,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Download a tracked-case source document through CaseOps provider auth. */
+        /** Download or preview a tracked-case source document through CaseOps provider auth. */
         get: operations["get_case_tracking_update_source_api_case_tracking_bookmarks__bookmark_id__updates__update_id__source_get"];
         put?: never;
         post?: never;
@@ -18360,7 +18360,8 @@ export interface paths {
         get: operations["get_single_vault_api_vaults__vault_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Soft-delete an unwanted or duplicate Vault (Admin/Owner or creator Partner only) */
+        delete: operations["delete_single_vault_api_vaults__vault_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -64645,6 +64646,32 @@ export interface components {
             /** Vault Code */
             vault_code?: string | null;
         };
+        /** VaultDeleteResponse */
+        VaultDeleteResponse: {
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
+            /**
+             * Detached Shared Space Count
+             * @default 0
+             */
+            detached_shared_space_count: number;
+            /**
+             * Linked Matter Preserved
+             * @default true
+             */
+            linked_matter_preserved: boolean;
+            /** Message */
+            message: string;
+            /** Name */
+            name: string;
+            /** Vault Code */
+            vault_code: string;
+            /** Vault Id */
+            vault_id: string;
+        };
         /** VaultDetailResponse */
         VaultDetailResponse: {
             /** Documents */
@@ -64817,6 +64844,11 @@ export interface components {
         };
         /** VaultRecord */
         VaultRecord: {
+            /**
+             * Can Delete
+             * @default false
+             */
+            can_delete: boolean;
             /** Company Id */
             company_id: string;
             /**
@@ -65270,8 +65302,28 @@ export interface components {
              * @default false
              */
             ecourts_sync_enabled: boolean;
+            /**
+             * Filtered Unread Count
+             * @default 0
+             */
+            filtered_unread_count: number;
+            /**
+             * Has More
+             * @default false
+             */
+            has_more: boolean;
             /** Last Checked At */
             last_checked_at?: string | null;
+            /**
+             * Limit
+             * @default 30
+             */
+            limit: number;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
             /** Source Status Note */
             source_status_note?: string | null;
             /**
@@ -65329,6 +65381,8 @@ export interface components {
             is_read: boolean;
             /** Muted Rule Id */
             muted_rule_id?: string | null;
+            /** Unread Count */
+            unread_count?: number | null;
         };
         /** WorkspaceAlertPartyRuleCreateRequest */
         WorkspaceAlertPartyRuleCreateRequest: {
@@ -72902,7 +72956,9 @@ export interface operations {
     };
     get_case_tracking_update_source_api_case_tracking_bookmarks__bookmark_id__updates__update_id__source_get: {
         parameters: {
-            query?: never;
+            query?: {
+                inline?: boolean;
+            };
             header?: never;
             path: {
                 bookmark_id: string;
@@ -94626,6 +94682,7 @@ export interface operations {
                 include_dismissed?: boolean;
                 limit?: number;
                 matter_id?: string | null;
+                offset?: number;
                 q?: string | null;
                 read_state?: string;
                 state?: string | null;
@@ -104068,6 +104125,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VaultDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_single_vault_api_vaults__vault_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vault_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VaultDeleteResponse"];
                 };
             };
             /** @description Validation Error */

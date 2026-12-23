@@ -67,6 +67,7 @@ import {
   formatDraftEntitySyncNotice,
   syncEditedEntitiesInDraftBody,
 } from "@/lib/draft-entity-sync";
+import { meaningfulTextError } from "@/lib/field-validation";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 import {
   UnsavedDraftBanner,
@@ -1024,6 +1025,16 @@ function DraftBody({
                 className="flex flex-col gap-3"
                 onSubmit={async (event) => {
                   event.preventDefault();
+                  const bodyErr = meaningfulTextError(editBody, "Draft content", {
+                    required: true,
+                    minLength: 3,
+                    maxLength: 524288,
+                    allowMultiline: true,
+                  });
+                  if (bodyErr) {
+                    toast.error(bodyErr);
+                    return;
+                  }
                   const synced = syncEditedEntitiesInDraftBody(
                     currentVersion?.body ?? "",
                     editBody,

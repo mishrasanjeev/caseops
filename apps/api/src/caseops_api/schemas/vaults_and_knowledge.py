@@ -6,7 +6,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from caseops_api.services.field_validation import validate_meaningful_text
 
 ReviewColumnDataType = Literal["text", "boolean", "date", "currency", "enum", "risk_rating"]
 CellReviewStatus = Literal["pending", "approved", "flagged"]
@@ -58,12 +60,60 @@ class ReviewTableTemplateListResponse(BaseModel):
 class VaultCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(..., min_length=1, max_length=255)
+    name: str = Field(..., min_length=3, max_length=255)
     vault_code: str | None = Field(default=None, max_length=80)
     practice_type: str = Field(default="ma_diligence", max_length=64)
     description: str | None = Field(default=None, max_length=4000)
     linked_matter_id: str | None = Field(default=None, max_length=36)
     is_shared_external: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Vault name",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Vault description",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("practice_type")
+    @classmethod
+    def _validate_practice_type(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Practice type",
+            required=True,
+            min_length=2,
+            max_length=64,
+        )
+        assert result is not None
+        return result
+
+
+class VaultDeleteResponse(BaseModel):
+    vault_id: str
+    vault_code: str
+    name: str
+    deleted: bool = True
+    linked_matter_preserved: bool = True
+    detached_shared_space_count: int = 0
+    message: str
 
 
 class VaultRecord(BaseModel):
@@ -80,6 +130,7 @@ class VaultRecord(BaseModel):
     status: str
     document_count: int
     is_shared_external: bool
+    can_delete: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -137,10 +188,48 @@ class VaultUploadResponse(BaseModel):
 class VaultReviewTableCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(..., min_length=1, max_length=255)
+    name: str = Field(..., min_length=2, max_length=255)
     template_key: str | None = Field(default=None, max_length=64)
     custom_columns: list[ReviewColumnDefinition] | None = None
     auto_run: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Review table name",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("custom_columns")
+    @classmethod
+    def _validate_custom_columns(
+        cls, value: list[ReviewColumnDefinition] | None
+    ) -> list[ReviewColumnDefinition] | None:
+        if not value:
+            return value
+        for col in value:
+            validate_meaningful_text(
+                col.label,
+                field_label="Column label",
+                required=True,
+                min_length=2,
+                max_length=160,
+            )
+            validate_meaningful_text(
+                col.extraction_instructions,
+                field_label="Extraction instructions",
+                required=True,
+                min_length=3,
+                max_length=2000,
+                allow_multiline=True,
+            )
+        return value
 
 
 class VaultReviewTableRecord(BaseModel):
@@ -207,12 +296,38 @@ class VaultCellUpdateRequest(BaseModel):
     reviewer_note: str | None = Field(default=None, max_length=2000)
     extracted_value: str | None = Field(default=None, max_length=4000)
 
+    @field_validator("reviewer_note")
+    @classmethod
+    def _validate_reviewer_note(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Reviewer note",
+            required=False,
+            min_length=2,
+            max_length=2000,
+            allow_multiline=True,
+        )
+
 
 class VaultAskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(..., min_length=3, max_length=2000)
     document_ids: list[str] | None = None
+
+    @field_validator("question")
+    @classmethod
+    def _validate_question(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Question",
+            required=True,
+            min_length=3,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
 
 
 class VaultCitationItem(BaseModel):
@@ -359,6 +474,17 @@ class DocxImportToDraftRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255)
     matter_id: str | None = Field(default=None, max_length=36)
 
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Draft title",
+            required=False,
+            min_length=3,
+            max_length=255,
+        )
+
 
 class DocxImportToDraftResponse(BaseModel):
     draft_id: str
@@ -382,8 +508,8 @@ class DocxImportToDraftResponse(BaseModel):
 class FirmClauseCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(..., min_length=1, max_length=255)
-    clause_category: str = Field(..., min_length=1, max_length=80)
+    title: str = Field(..., min_length=3, max_length=255)
+    clause_category: str = Field(..., min_length=2, max_length=80)
     contract_type_key: str | None = Field(default=None, max_length=64)
     party_stance: PartyStanceLiteral = "neutral"
     tier: ClauseTierLiteral = "preferred"
@@ -394,6 +520,83 @@ class FirmClauseCreateRequest(BaseModel):
     deal_metrics_json: dict[str, Any] | None = None
     tags_json: list[str] | None = None
     is_approved: bool = True
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Clause name",
+            required=True,
+            min_length=3,
+            max_length=255,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("clause_category")
+    @classmethod
+    def _validate_category(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Clause category",
+            required=True,
+            min_length=2,
+            max_length=80,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("jurisdiction")
+    @classmethod
+    def _validate_jurisdiction(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Jurisdiction",
+            required=True,
+            min_length=2,
+            max_length=120,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("clause_text")
+    @classmethod
+    def _validate_clause_text(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Operative legal text",
+            required=True,
+            min_length=5,
+            max_length=50_000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
+    @field_validator("practice_note")
+    @classmethod
+    def _validate_practice_note(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Attorney practice guidance",
+            required=False,
+            min_length=3,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
+    @field_validator("negotiation_rationale")
+    @classmethod
+    def _validate_negotiation_rationale(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Negotiation rationale",
+            required=False,
+            min_length=3,
+            max_length=4000,
+            allow_multiline=True,
+        )
 
 
 class FirmClauseRecord(BaseModel):

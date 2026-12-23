@@ -2414,7 +2414,11 @@ class WorkspaceActiveAlertsResponse(BaseModel):
     tracked_matter_count: int = 0
     ecourts_sync_enabled: bool = False
     unread_count: int = 0
+    filtered_unread_count: int = 0
     total_count: int = 0
+    offset: int = 0
+    limit: int = 30
+    has_more: bool = False
     last_checked_at: datetime | None = None
     source_status_note: str | None = None
 
@@ -2437,6 +2441,7 @@ class WorkspaceAlertActionResponse(BaseModel):
     acknowledged_at: datetime | None = None
     dismissed_at: datetime | None = None
     muted_rule_id: str | None = None
+    unread_count: int | None = None
 
 
 class WorkspaceAlertPartyRuleCreateRequest(BaseModel):
@@ -2444,6 +2449,24 @@ class WorkspaceAlertPartyRuleCreateRequest(BaseModel):
     rule_kind: Literal["alias", "muted"] = "alias"
     canonical_party: str = Field(..., min_length=2, max_length=255)
     alias_name: str = Field(..., min_length=2, max_length=255)
+
+    @field_validator("canonical_party")
+    @classmethod
+    def _validate_canonical_party(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Canonical party name", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("alias_name")
+    @classmethod
+    def _validate_alias_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Alias or muted name", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
 
 
 class WorkspaceAlertPartyRuleRecord(BaseModel):

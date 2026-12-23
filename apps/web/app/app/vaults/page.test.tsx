@@ -16,6 +16,7 @@ const {
   createVaultReviewTableMock,
   runVaultReviewTableMock,
   downloadVaultMatrixXlsxMock,
+  deleteVaultMock,
   listMattersMock,
   fetchMatterWorkspaceMock,
   fetchMatterAttachmentBlobMock,
@@ -36,6 +37,7 @@ const {
   createVaultReviewTableMock: vi.fn(),
   runVaultReviewTableMock: vi.fn(),
   downloadVaultMatrixXlsxMock: vi.fn(),
+  deleteVaultMock: vi.fn(),
   listMattersMock: vi.fn(),
   fetchMatterWorkspaceMock: vi.fn(),
   fetchMatterAttachmentBlobMock: vi.fn(),
@@ -72,6 +74,7 @@ vi.mock("@/lib/api/vaults-knowledge", () => ({
   createVaultReviewTable: createVaultReviewTableMock,
   runVaultReviewTable: runVaultReviewTableMock,
   downloadVaultMatrixXlsx: downloadVaultMatrixXlsxMock,
+  deleteVault: deleteVaultMock,
 }));
 
 vi.mock("@/lib/capabilities", () => ({
@@ -558,5 +561,123 @@ describe("VaultsDiligencePage", () => {
       expect(screen.queryByTestId("vault-stop-query")).not.toBeInTheDocument();
     });
     expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("BUG-11/12/13/14: validates vault fields, displays 409 duplicate inline, gates RBAC delete behind ConfirmDialog, and renders full-page document view", async () => {
+    const deletableVault = { ...VAULT_FIXTURE, can_delete: true };
+    listVaultsMock.mockResolvedValue({ vaults: [deletableVault] });
+    getVaultDetailMock.mockResolvedValue({
+      vault: deletableVault,
+      documents: [DOC_FIXTURE],
+      review_tables: [TABLE_FIXTURE],
+    });
+    getVaultReviewTableMatrixMock.mockResolvedValue({
+      table: TABLE_FIXTURE,
+      documents: [DOC_FIXTURE],
+      cells: [],
+      summary_stats: {
+        total_cells: 0,
+        populated_cells: 0,
+        approved_cells: 0,
+        flagged_cells: 0,
+        pending_cells: 0,
+        high_risk_cells: 0,
+        total_char_indexed: 0,
+      },
+    });
+    deleteVaultMock.mockResolvedValue({
+      vault_id: "vlt-1",
+      vault_name: "Project Falcon VDR",
+      deleted: true,
+      linked_matter_preserved: true,
+      status: "archived",
+      message: "Vault deleted.",
+    });
+
+    render(withClient(<VaultsDiligencePage />));
+
+    // BUG-11: Reject numeric-only name and symbol-only description without calling API
+    fireEvent.click(await screen.findByTestId("toggle-new-vault-btn"));
+    fireEvent.change(screen.getByTestId("new-vault-name-input"), {
+      target: { value: "1234567890" },
+    });
+    fireEvent.change(screen.getByTestId("new-vault-desc-input"), {
+      target: { value: "@@@@@@@@" },
+    });
+    fireEvent.click(screen.getByTestId("create-vault-submit-btn"));
+    expect(screen.getByTestId("new-vault-name-error")).toBeInTheDocument();
+    expect(screen.getByTestId("new-vault-desc-error")).toBeInTheDocument();
+    expect(createVaultMock).not.toHaveBeenCalled();
+
+    // BUG-12: 409 duplicate vault surfaces inline on Vault Name input
+    const duplicateErr = Object.assign(new Error("A vault with this name already exists."), {
+      status: 409,
+      detail: "A vault named 'Project Falcon VDR' already exists for this matter.",
+    });
+    createVaultMock.mockRejectedValueOnce(duplicateErr);
+    fireEvent.change(screen.getByTestId("new-vault-name-input"), {
+      target: { value: "Project Falcon VDR" },
+    });
+    fireEvent.change(screen.getByTestId("new-vault-desc-input"), {
+      target: { value: "Valid description" },
+    });
+    fireEvent.click(screen.getByTestId("create-vault-submit-btn"));
+    expect(await screen.findByTestId("new-vault-name-error")).toHaveTextContent(/already exists/i);
+
+    // BUG-13: Delete vault button visible for authorized creator/admin and uses ConfirmDialog
+    const deleteBtn = await screen.findByTestId("vault-delete-btn");
+    fireEvent.click(deleteBtn);
+    expect(await screen.findByTestId("vault-delete-confirm-dialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("vault-delete-confirm-dialog-confirm"));
+    await waitFor(() => {
+      expect(deleteVaultMock).toHaveBeenCalledWith("vlt-1");
+    });
+  });
+
+  it("BUG-13/14: hides Delete vault when can_delete=false and renders full-page document reader from ?doc=&page=&view=full", async () => {
+    const readOnlyVault = { ...VAULT_FIXTURE, can_delete: false };
+    listVaultsMock.mockResolvedValue({ vaults: [readOnlyVault] });
+    getVaultDetailMock.mockResolvedValue({
+      vault: readOnlyVault,
+      documents: [DOC_FIXTURE],
+      review_tables: [TABLE_FIXTURE],
+    });
+    getVaultReviewTableMatrixMock.mockResolvedValue({
+      table: TABLE_FIXTURE,
+      documents: [DOC_FIXTURE],
+      cells: [],
+      summary_stats: {
+        total_cells: 0,
+        populated_cells: 0,
+        approved_cells: 0,
+        flagged_cells: 0,
+        pending_cells: 0,
+        high_risk_cells: 0,
+        total_char_indexed: 0,
+      },
+    });
+    getVaultDocumentDetailMock.mockResolvedValue({
+      ...DOC_FIXTURE,
+      pages: [
+        { page_number: 1, text: "Page one cover sheet" },
+        { page_number: 2, text: "Page two governing law clause in full." },
+      ],
+    });
+
+    // First verify Delete button is hidden when can_delete=false
+    const { unmount } = render(withClient(<VaultsDiligencePage />));
+    await screen.findByText("Project Falcon VDR");
+    expect(screen.queryByTestId("vault-delete-btn")).not.toBeInTheDocument();
+    unmount();
+
+    // Now hydrate full-page document reader URL
+    window.history.replaceState(
+      null,
+      "",
+      "/app/vaults?vault=vlt-1&doc=doc-1&page=2&view=full",
+    );
+    render(withClient(<VaultsDiligencePage />));
+    expect(await screen.findByTestId("vault-full-page-reader")).toBeInTheDocument();
+    expect(await screen.findByText(/Page two governing law clause in full/)).toBeInTheDocument();
   });
 });

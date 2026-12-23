@@ -353,6 +353,7 @@ export const causeListRow = z.object({
   official_source_name: z.string().nullable().optional(),
   official_source_url: z.string().nullable().optional(),
   official_list_type: z.string().nullable().optional(),
+  official_version: z.number().int().nullable().optional(),
   official_version_number: z.number().int().nullable().optional(),
   official_match_status: z.string().nullable().optional(),
   official_retrieved_at: z.string().nullable().optional(),

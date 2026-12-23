@@ -125,8 +125,8 @@ export default function EnterpriseConnectorsAdminPage() {
   const [esignTitle, setEsignTitle] = useState<string>(
     "Settlement & Non-Disclosure Agreement",
   );
-  const [signerName, setSignerName] = useState<string>("Aarav Mehta");
-  const [signerEmail, setSignerEmail] = useState<string>("aarav.mehta@client.example.in");
+  const [signerName, setSignerName] = useState<string>("");
+  const [signerEmail, setSignerEmail] = useState<string>("");
   const [signerVidLast4, setSignerVidLast4] = useState<string>("4829");
   const [estampState, setEstampState] = useState<string>("MH");
   const [esignResult, setEsignResult] = useState<ESignHandoffResponse | null>(null);
@@ -530,6 +530,7 @@ export default function EnterpriseConnectorsAdminPage() {
                   <Label htmlFor="signer-name">Signatory name</Label>
                   <Input
                     id="signer-name"
+                    placeholder="Full name of signatory"
                     value={signerName}
                     onChange={(e) => setSignerName(e.target.value)}
                   />
@@ -538,6 +539,7 @@ export default function EnterpriseConnectorsAdminPage() {
                   <Label htmlFor="signer-email">Signatory email</Label>
                   <Input
                     id="signer-email"
+                    placeholder="signatory@company.in"
                     value={signerEmail}
                     onChange={(e) => setSignerEmail(e.target.value)}
                   />

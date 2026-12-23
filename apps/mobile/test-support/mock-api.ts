@@ -214,6 +214,7 @@ export function createMockMobileApi() {
     linked_matter_id: TEST_MATTER_ID,
     linked_matter_code: "MAT-2026-001",
     linked_matter_title: matter.title,
+    can_delete: true,
     created_at: "2026-12-10T00:00:00Z",
     updated_at: "2026-12-19T00:00:00Z",
   };
@@ -2083,6 +2084,16 @@ export function createMockMobileApi() {
         deduplicated_skipped: [],
         rejected: [],
         total_vault_documents: 3,
+      } as T;
+    }
+    if (basePath === "/api/vaults/v-1" && method === "DELETE") {
+      return {
+        vault_id: "v-1",
+        vault_name: vaultObj.name,
+        deleted: true,
+        linked_matter_preserved: true,
+        status: "archived",
+        message: "Vault deleted.",
       } as T;
     }
     if (basePath === "/api/vaults/v-1") return { vault: vaultObj, documents: [vaultDoc], review_tables: [vaultMatrix.table] } as T;

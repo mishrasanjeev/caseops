@@ -123,8 +123,18 @@ export type VaultRecord = {
   linked_matter_id: string | null;
   linked_matter_title: string | null;
   linked_matter_code: string | null;
+  can_delete: boolean;
   created_at: string | null;
   updated_at: string | null;
+};
+
+export type VaultDeleteResult = {
+  vault_id: string;
+  vault_name: string;
+  deleted: boolean;
+  linked_matter_preserved: boolean;
+  status: string;
+  message: string;
 };
 
 export type VaultDocument = {
@@ -255,6 +265,7 @@ export function decodeVault(raw: unknown): VaultRecord {
     linked_matter_id: optStr(row.linked_matter_id),
     linked_matter_title: optStr(row.linked_matter_title),
     linked_matter_code: optStr(row.linked_matter_code),
+    can_delete: asBool(row.can_delete, false),
     created_at: optStr(row.created_at),
     updated_at: optStr(row.updated_at),
   };
@@ -1230,6 +1241,26 @@ export function createLegalIntelVaultsRepository(request: AuthorizedRequest) {
           ),
         ),
       ),
+    deleteVault: async (
+      vaultId: string,
+      signal?: AbortSignal,
+    ): Promise<VaultDeleteResult> => {
+      const row = asObj(
+        await request<unknown>(`/api/vaults/${encodeURIComponent(vaultId)}`, {
+          method: "DELETE",
+          signal,
+        }),
+        "vault delete response",
+      );
+      return {
+        vault_id: optStr(row.vault_id) ?? vaultId,
+        vault_name: optStr(row.vault_name) ?? "Vault",
+        deleted: asBool(row.deleted, true),
+        linked_matter_preserved: asBool(row.linked_matter_preserved, true),
+        status: optStr(row.status) ?? "archived",
+        message: optStr(row.message) ?? "Vault deleted.",
+      };
+    },
     uploadVaultFiles: async (
       vaultId: string,
       files: ReadonlyArray<{

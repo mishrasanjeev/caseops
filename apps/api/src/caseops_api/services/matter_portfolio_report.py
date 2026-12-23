@@ -387,8 +387,7 @@ def export_portfolio_report(
             5,
             pdf_text(
                 f"Generated: {format_display_date(tenant_today)} | "
-                f"Matters: {preview.total_rows} | "
-                f"Columns ({len(headings)}): {', '.join(headings)}"
+                f"Matters: {preview.total_rows}"
             ),
             new_x="LMARGIN",
             new_y="NEXT",

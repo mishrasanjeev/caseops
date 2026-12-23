@@ -236,6 +236,8 @@ def _ensure_hearing_row_for_next_hearing(
             source_ref_type=source_ref_type,
             source_ref_id=source_ref_id,
             forum_name=_calendar_forum_name(matter),
+            court_number=matter.court_forum_number,
+            item_number=matter.item_number,
             judge_name=matter.judge_name,
             purpose="Next hearing",
             status=MatterHearingStatus.SCHEDULED,
@@ -247,6 +249,10 @@ def _ensure_hearing_row_for_next_hearing(
         # rows; overwriting a manual row here loses the user's court identity.
         if hearing.source != "manual":
             hearing.forum_name = _calendar_forum_name(matter)
+        if not hearing.court_number and matter.court_forum_number:
+            hearing.court_number = matter.court_forum_number
+        if not hearing.item_number and matter.item_number:
+            hearing.item_number = matter.item_number
         hearing.judge_name = matter.judge_name
         hearing.status = MatterHearingStatus.SCHEDULED
         if source_ref_type and source_ref_id:

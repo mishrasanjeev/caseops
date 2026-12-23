@@ -302,6 +302,25 @@ def _events(raw: object, *, prefix: str) -> list[ProviderCaseEvent]:
             item.get("id") or item.get("source_record_key") or item.get("pdf_url"),
             limit=160,
         ) or _stable_key(prefix, item)
+        event_metadata: dict[str, object] = {
+            key: str(value)[:500]
+            for key, value in item.items()
+            if key
+            not in {
+                "text",
+                "order_text",
+                "raw_payload",
+                "summary",
+                "ai_summary",
+            }
+        }
+        ev_court_no, ev_item_no, ev_judge = _extract_cause_list_fields(item)
+        if ev_court_no and not event_metadata.get("court_number"):
+            event_metadata["court_number"] = ev_court_no
+        if ev_item_no and not event_metadata.get("item_number"):
+            event_metadata["item_number"] = ev_item_no
+        if ev_judge and not event_metadata.get("judge_name"):
+            event_metadata["judge_name"] = ev_judge
         events.append(
             ProviderCaseEvent(
                 source_record_key=f"{prefix}:{source_key}",
@@ -319,21 +338,59 @@ def _events(raw: object, *, prefix: str) -> list[ProviderCaseEvent]:
                     item.get("summary") or item.get("ai_summary"),
                     limit=2000,
                 ),
-                metadata={
-                    key: str(value)[:500]
-                    for key, value in item.items()
-                    if key
-                    not in {
-                        "text",
-                        "order_text",
-                        "raw_payload",
-                        "summary",
-                        "ai_summary",
-                    }
-                },
+                metadata=event_metadata,
             )
         )
     return events
+
+
+def _extract_cause_list_fields(
+    source: dict[str, object] | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Extract court_number, item_number, and judge_name from eCourts payload keys."""
+    if not isinstance(source, dict):
+        return None, None, None
+    court_number = _compact(
+        source.get("court_number")
+        or source.get("courtNumber")
+        or source.get("court_no")
+        or source.get("courtNo")
+        or source.get("court_forum_number")
+        or source.get("courtHall")
+        or source.get("court_hall")
+        or source.get("courtRoom")
+        or source.get("courtroom")
+        or source.get("courtNoAndJudge"),
+        limit=120,
+    )
+    item_number = _compact(
+        source.get("item_number")
+        or source.get("itemNumber")
+        or source.get("item_no")
+        or source.get("itemNo")
+        or source.get("cause_list_item_number")
+        or source.get("causeListItemNumber")
+        or source.get("causeListNumber")
+        or source.get("causeListNo")
+        or source.get("serial_number")
+        or source.get("serialNumber")
+        or source.get("serialNo")
+        or source.get("srNo")
+        or source.get("sr_no"),
+        limit=80,
+    )
+    judge_name = _compact(
+        source.get("judge_name")
+        or source.get("judgeName")
+        or source.get("judge")
+        or source.get("bench_name")
+        or source.get("benchName")
+        or source.get("coram")
+        or source.get("presidingJudge")
+        or source.get("courtAndJudge"),
+        limit=255,
+    )
+    return court_number, item_number, judge_name
 
 
 def _data_payload(payload: object) -> object:
@@ -625,6 +682,59 @@ def _snapshot_from_payload(
         next_hearing_evidence_state = "confirmed_absent"
     else:
         next_hearing_evidence_state = "unavailable"
+    case_court_no, case_item_no, case_judge = _extract_cause_list_fields(case)
+    entity_court_no, entity_item_no, entity_judge = _extract_cause_list_fields(entity_info)
+    hearing_court_no: str | None = None
+    hearing_item_no: str | None = None
+    hearing_judge: str | None = None
+    if hearings:
+        # Prefer a hearing event matching direct_next_parsed; fall back to the latest dated hearing.
+        matching_hearings = (
+            [h for h in hearings if direct_next_parsed and h.event_date == direct_next_parsed]
+            if direct_next_parsed
+            else []
+        )
+        ordered_candidates = matching_hearings + [
+            h for h in reversed(hearings) if h not in matching_hearings
+        ]
+        for h_ev in ordered_candidates:
+            h_meta = h_ev.metadata if isinstance(h_ev.metadata, dict) else {}
+            if not hearing_court_no:
+                hearing_court_no = _compact(h_meta.get("court_number"), limit=120)
+            if not hearing_item_no:
+                hearing_item_no = _compact(h_meta.get("item_number"), limit=80)
+            if not hearing_judge:
+                hearing_judge = _compact(h_meta.get("judge_name"), limit=255)
+            if hearing_court_no and hearing_item_no and hearing_judge:
+                break
+    resolved_court_no = case_court_no or entity_court_no or hearing_court_no
+    resolved_item_no = case_item_no or entity_item_no or hearing_item_no
+    resolved_judge = case_judge or entity_judge or hearing_judge
+    filing_date_parsed = _parse_date(
+        case.get("filing_date")
+        or case.get("filingDate")
+        or case.get("dateOfFiling")
+        or entity_info.get("filingDate")
+    )
+    snapshot_metadata: dict[str, object] = {
+        "provenance": "provider_normalized",
+        "has_orders": bool(orders),
+        "has_judgments": bool(judgments),
+        "next_hearing_evidence": {
+            "state": next_hearing_evidence_state,
+            "direct_field_present": direct_next_present,
+            "hearing_collection_present": hearing_collection_present,
+            "hearing_event_count": len(hearings),
+        },
+    }
+    if resolved_court_no:
+        snapshot_metadata["court_number"] = resolved_court_no
+    if resolved_item_no:
+        snapshot_metadata["item_number"] = resolved_item_no
+    if resolved_judge:
+        snapshot_metadata["judge_name"] = resolved_judge
+    if filing_date_parsed:
+        snapshot_metadata["filing_date"] = filing_date_parsed.isoformat()
     return ProviderCaseSnapshot(
         provider=provider,
         cnr_number=cnr,
@@ -647,17 +757,7 @@ def _snapshot_from_payload(
         judgments=judgments,
         hearings=hearings,
         source_url=_compact(case.get("source_url") or case.get("case_url"), limit=800),
-        metadata={
-            "provenance": "provider_normalized",
-            "has_orders": bool(orders),
-            "has_judgments": bool(judgments),
-            "next_hearing_evidence": {
-                "state": next_hearing_evidence_state,
-                "direct_field_present": direct_next_present,
-                "hearing_collection_present": hearing_collection_present,
-                "hearing_event_count": len(hearings),
-            },
-        },
+        metadata=snapshot_metadata,
         matching_identity=replace(
             provider_identity(case, descriptions_dict),
             cnr=cnr,

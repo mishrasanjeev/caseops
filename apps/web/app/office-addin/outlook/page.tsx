@@ -64,7 +64,7 @@ export default function CaseOpsOutlookTaskpanePage() {
   const [subject, setSubject] = useState<string>(
     "Urgent Cause List Notice — Commercial Appeal Listed for Hearing on 22-12-2026",
   );
-  const [sender, setSender] = useState<string>("registry.hc@courts.example.in");
+  const [sender, setSender] = useState<string>("");
   const [attachmentsCsv, setAttachmentsCsv] = useState<string>(
     "CauseList_Order_22_12_2026.pdf, Annexures_Bundle.zip",
   );
@@ -293,6 +293,7 @@ export default function CaseOpsOutlookTaskpanePage() {
             <Input
               id="outlook-sender"
               value={sender}
+              placeholder="e.g. counsel@firm.in"
               onChange={(e) => setSender(e.target.value)}
             />
           </div>

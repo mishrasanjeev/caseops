@@ -58,6 +58,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { safeDownloadName, saveBlob } from "@/lib/download";
+import { meaningfulTextError } from "@/lib/field-validation";
 import { internalAppHref } from "@/lib/safe-href";
 import { useDebouncedValue, useUrlQueryParams } from "@/lib/use-url-query-state";
 
@@ -148,6 +149,7 @@ export default function FirmKnowledgeStudioPage() {
   const [newClauseTier, setNewClauseTier] = useState<ClauseTier>("preferred");
   const [newClauseText, setNewClauseText] = useState("");
   const [newClauseNote, setNewClauseNote] = useState("");
+  const [clauseFieldErrors, setClauseFieldErrors] = useState<Record<string, string>>({});
 
   const [minerText, setMinerText] = useState("");
   const [minerStance, setMinerStance] = useState<PartyStance>("buyer");
@@ -417,12 +419,32 @@ export default function FirmKnowledgeStudioPage() {
                 {showAddClause ? (
                   <CardContent className="flex flex-col gap-3 border-b border-[var(--color-line)] bg-[var(--color-bg-2)]">
                     <div className="grid gap-2 md:grid-cols-3">
-                      <Input
-                        aria-label="New clause title"
-                        placeholder="Buyer Preferred 35% Indemnity Cap"
-                        value={newClauseTitle}
-                        onChange={(e) => setNewClauseTitle(e.target.value)}
-                      />
+                      <div className="flex flex-col gap-1">
+                        <Input
+                          aria-label="New clause title"
+                          aria-invalid={Boolean(clauseFieldErrors.title)}
+                          placeholder="Buyer Preferred 35% Indemnity Cap"
+                          value={newClauseTitle}
+                          onChange={(e) => {
+                            setNewClauseTitle(e.target.value);
+                            setClauseFieldErrors((prev) => {
+                              if (!prev.title) return prev;
+                              const next = { ...prev };
+                              delete next.title;
+                              return next;
+                            });
+                          }}
+                          data-testid="clause-title-input"
+                        />
+                        {clauseFieldErrors.title ? (
+                          <p
+                            className="text-xs text-[var(--color-danger-text)]"
+                            data-testid="clause-title-error"
+                          >
+                            {clauseFieldErrors.title}
+                          </p>
+                        ) : null}
+                      </div>
                       <select
                         aria-label="New clause stance"
                         className="h-10 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-sm"
@@ -449,36 +471,152 @@ export default function FirmKnowledgeStudioPage() {
                         <option value="walk_away">Walk-Away Floor</option>
                       </select>
                     </div>
-                    <Input
-                      aria-label="New clause category"
-                      placeholder="indemnification / limitation_of_liability / dispute_resolution"
-                      value={newClauseCat}
-                      onChange={(e) => setNewClauseCat(e.target.value)}
-                    />
-                    <Textarea
-                      aria-label="New clause text"
-                      placeholder="Operative legal text..."
-                      value={newClauseText}
-                      onChange={(e) => setNewClauseText(e.target.value)}
-                    />
-                    <Input
-                      aria-label="Practice note"
-                      placeholder="Attorney practice guidance & statutory carve-out note..."
-                      value={newClauseNote}
-                      onChange={(e) => setNewClauseNote(e.target.value)}
-                    />
+                    <div className="flex flex-col gap-1">
+                      <Input
+                        aria-label="New clause category"
+                        aria-invalid={Boolean(clauseFieldErrors.category)}
+                        placeholder="indemnification / limitation_of_liability / dispute_resolution"
+                        value={newClauseCat}
+                        onChange={(e) => {
+                          setNewClauseCat(e.target.value);
+                          setClauseFieldErrors((prev) => {
+                            if (!prev.category) return prev;
+                            const next = { ...prev };
+                            delete next.category;
+                            return next;
+                          });
+                        }}
+                        data-testid="clause-category-input"
+                      />
+                      {clauseFieldErrors.category ? (
+                        <p
+                          className="text-xs text-[var(--color-danger-text)]"
+                          data-testid="clause-category-error"
+                        >
+                          {clauseFieldErrors.category}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Textarea
+                        aria-label="New clause text"
+                        aria-invalid={Boolean(clauseFieldErrors.clauseText)}
+                        placeholder="Operative legal text..."
+                        value={newClauseText}
+                        onChange={(e) => {
+                          setNewClauseText(e.target.value);
+                          setClauseFieldErrors((prev) => {
+                            if (!prev.clauseText) return prev;
+                            const next = { ...prev };
+                            delete next.clauseText;
+                            return next;
+                          });
+                        }}
+                        data-testid="clause-text-input"
+                      />
+                      {clauseFieldErrors.clauseText ? (
+                        <p
+                          className="text-xs text-[var(--color-danger-text)]"
+                          data-testid="clause-text-error"
+                        >
+                          {clauseFieldErrors.clauseText}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <Input
+                        aria-label="Practice note"
+                        aria-invalid={Boolean(clauseFieldErrors.practiceNote)}
+                        placeholder="Attorney practice guidance & statutory carve-out note..."
+                        value={newClauseNote}
+                        onChange={(e) => {
+                          setNewClauseNote(e.target.value);
+                          setClauseFieldErrors((prev) => {
+                            if (!prev.practiceNote) return prev;
+                            const next = { ...prev };
+                            delete next.practiceNote;
+                            return next;
+                          });
+                        }}
+                        data-testid="clause-practice-note-input"
+                      />
+                      {clauseFieldErrors.practiceNote ? (
+                        <p
+                          className="text-xs text-[var(--color-danger-text)]"
+                          data-testid="clause-practice-note-error"
+                        >
+                          {clauseFieldErrors.practiceNote}
+                        </p>
+                      ) : null}
+                    </div>
+                    {Object.keys(clauseFieldErrors).length > 0 ? (
+                      <p
+                        role="alert"
+                        data-testid="clause-form-error"
+                        className="rounded-md border border-[var(--color-danger-border)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs text-[var(--color-danger-text)]"
+                      >
+                        {Object.values(clauseFieldErrors)[0]}
+                      </p>
+                    ) : null}
                     <div className="flex justify-end gap-2">
                       <Button
                         type="button"
                         variant="ghost"
-                        onClick={() => setShowAddClause(false)}
+                        onClick={() => {
+                          setShowAddClause(false);
+                          setClauseFieldErrors({});
+                        }}
                       >
                         Cancel
                       </Button>
                       <Button
                         type="button"
-                        disabled={!newClauseTitle.trim() || !newClauseText.trim()}
-                        onClick={() => createClauseMut.mutate()}
+                        disabled={createClauseMut.isPending}
+                        data-testid="clause-save-btn"
+                        onClick={() => {
+                          const errs: Record<string, string> = {};
+                          const titleErr = meaningfulTextError(newClauseTitle, "Clause name", {
+                            required: true,
+                            minLength: 3,
+                            maxLength: 255,
+                            allowMultiline: false,
+                          });
+                          if (titleErr) errs.title = titleErr;
+                          const catErr = meaningfulTextError(newClauseCat, "Clause category", {
+                            required: true,
+                            minLength: 2,
+                            maxLength: 80,
+                            allowMultiline: false,
+                          });
+                          if (catErr) errs.category = catErr;
+                          const textErr = meaningfulTextError(
+                            newClauseText,
+                            "Operative legal text",
+                            {
+                              required: true,
+                              minLength: 10,
+                              maxLength: 50000,
+                              allowMultiline: true,
+                            },
+                          );
+                          if (textErr) errs.clauseText = textErr;
+                          if (newClauseNote.trim()) {
+                            const noteErr = meaningfulTextError(
+                              newClauseNote,
+                              "Attorney practice guidance",
+                              {
+                                required: false,
+                                minLength: 3,
+                                maxLength: 5000,
+                                allowMultiline: true,
+                              },
+                            );
+                            if (noteErr) errs.practiceNote = noteErr;
+                          }
+                          setClauseFieldErrors(errs);
+                          if (Object.keys(errs).length > 0) return;
+                          createClauseMut.mutate();
+                        }}
                       >
                         Save clause
                       </Button>

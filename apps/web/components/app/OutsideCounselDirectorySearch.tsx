@@ -300,7 +300,13 @@ export function OutsideCounselDirectorySearch({
                             {ext.experience_summary}
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[var(--color-mute)]">
-                            {ext.contact_email ? <span>{ext.contact_email}</span> : null}
+                            {ext.contact_email && !/\.example(?:\.[a-z]+)?$/i.test(ext.contact_email) ? (
+                              <span>{ext.contact_email}</span>
+                            ) : (
+                              <span data-testid={`oc-dir-email-unavailable-${ext.directory_id}`}>
+                                Email not available
+                              </span>
+                            )}
                             {ext.contact_phone ? <span>{ext.contact_phone}</span> : null}
                             {extUrl ? (
                               <a

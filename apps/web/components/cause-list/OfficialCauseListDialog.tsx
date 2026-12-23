@@ -49,14 +49,16 @@ const LIST_TYPES: Array<{ value: ListType; label: string }> = [
  */
 export function OfficialCauseListDialog({
   defaultDate,
+  defaultCourt = "",
   onSynced,
 }: {
   defaultDate: string;
+  defaultCourt?: string;
   onSynced?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [courtName, setCourtName] = useState("Delhi High Court");
+  const [courtName, setCourtName] = useState(defaultCourt);
   const [benchName, setBenchName] = useState("");
   const [listingDate, setListingDate] = useState(defaultDate);
   const [listType, setListType] = useState<ListType>("daily");

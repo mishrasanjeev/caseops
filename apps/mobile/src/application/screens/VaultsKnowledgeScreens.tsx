@@ -12,6 +12,7 @@ import { Empty, Fact, ResourceView } from "../../components/Content";
 import {
   ActionChip,
   ChamberIcon,
+  ConfirmSheet,
   CounterStrip,
   FilterChipRow,
   FocusedInput,
@@ -32,6 +33,7 @@ import {
 } from "../../components/BoundRegister";
 import { colors, fonts, radii, styles } from "../../components/theme";
 import type { Attachment, Matter } from "../../domain/contracts";
+import { meaningfulTextError } from "../../domain/dec22-parity";
 import {
   encodeBytesBase64,
   type CellReviewStatus,
@@ -170,6 +172,9 @@ export function VaultsScreen({
     useState<MatterPickerRef | null>(null);
   const [createMatterPickerOpen, setCreateMatterPickerOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [vaultFormError, setVaultFormError] = useState<string | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingVault, setDeletingVault] = useState(false);
 
   // Vault upload & import from matter state
   const [uploadingVaultFile, setUploadingVaultFile] = useState(false);
@@ -288,7 +293,20 @@ export function VaultsScreen({
     (matrixRes.resource.state === "ready" ? matrixRes.resource.data : null);
 
   async function handleCreateVault() {
-    if (!newName.trim() || creating) return;
+    if (creating) return;
+    const nameErr = meaningfulTextError(newName, "Vault name", 3);
+    if (nameErr) {
+      setVaultFormError(nameErr);
+      return;
+    }
+    if (newDesc.trim()) {
+      const descErr = meaningfulTextError(newDesc, "Vault description", 3, true);
+      if (descErr) {
+        setVaultFormError(descErr);
+        return;
+      }
+    }
+    setVaultFormError(null);
     setCreating(true);
     try {
       const created = await repo.createVault({
@@ -300,14 +318,43 @@ export function VaultsScreen({
       setNewName("");
       setNewDesc("");
       setNewLinkedMatter(null);
+      setVaultFormError(null);
       setShowCreate(false);
       vaultsRes.reload();
       setSelectedVaultId(created.id);
       toast.show("Vault created", "success");
     } catch (error) {
-      toast.show(mutationFailureMessage(error, "Could not create vault."), "danger");
+      const msg = mutationFailureMessage(error, "Could not create vault.");
+      setVaultFormError(msg);
+      toast.show(msg, "danger");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleDeleteVault() {
+    if (!selectedVaultId || deletingVault) return;
+    setDeletingVault(true);
+    try {
+      const res = await repo.deleteVault(selectedVaultId);
+      setDeleteConfirmOpen(false);
+      setSelectedVaultId(null);
+      setSelectedDocId(null);
+      setSelectedTableId(null);
+      setAskAnswer(null);
+      setAskError(null);
+      vaultsRes.reload();
+      toast.show(
+        `Vault "${res.vault_name}" deleted. Linked matter preserved.`,
+        "success",
+      );
+    } catch (error) {
+      toast.show(
+        mutationFailureMessage(error, "Could not delete vault."),
+        "danger",
+      );
+    } finally {
+      setDeletingVault(false);
     }
   }
 
@@ -843,28 +890,54 @@ export function VaultsScreen({
                 `${readyDetail.documents.length} document${readyDetail.documents.length === 1 ? "" : "s"} · ${readyDetail.review_tables.length} review table${readyDetail.review_tables.length === 1 ? "" : "s"}`
               }
             />
-            {readyDetail.vault.linked_matter_id ? (
-              <View style={styles.row}>
-                <StatusMarker
-                  status="info"
-                  label={
-                    readyDetail.vault.linked_matter_code
-                      ? `Matter ${readyDetail.vault.linked_matter_code}`
-                      : "Linked Matter"
-                  }
-                />
-                {onOpenMatter ? (
-                  <ActionChip
-                    label="Open Matter"
-                    icon="briefcase-outline"
-                    variant="outline"
-                    onPress={() =>
-                      onOpenMatter(readyDetail.vault.linked_matter_id!)
+            <View style={styles.row}>
+              {readyDetail.vault.linked_matter_id ? (
+                <>
+                  <StatusMarker
+                    status="info"
+                    label={
+                      readyDetail.vault.linked_matter_code
+                        ? `Matter ${readyDetail.vault.linked_matter_code}`
+                        : "Linked Matter"
                     }
                   />
-                ) : null}
-              </View>
-            ) : null}
+                  {onOpenMatter ? (
+                    <ActionChip
+                      label="Open Matter"
+                      icon="briefcase-outline"
+                      variant="outline"
+                      onPress={() =>
+                        onOpenMatter(readyDetail.vault.linked_matter_id!)
+                      }
+                    />
+                  ) : null}
+                </>
+              ) : null}
+              {readyDetail.vault.can_delete ? (
+                <ActionChip
+                  testID="vault-delete-btn"
+                  label="Delete Vault"
+                  icon="trash-outline"
+                  variant="danger"
+                  disabled={deletingVault}
+                  onPress={() => setDeleteConfirmOpen(true)}
+                />
+              ) : null}
+            </View>
+            <ConfirmSheet
+              testID="vault-delete-confirm"
+              visible={deleteConfirmOpen}
+              title={`Delete vault "${readyDetail.vault.name}"?`}
+              message={
+                readyDetail.vault.linked_matter_id
+                  ? "This archives the diligence vault and detaches external share links. The linked Matter and audit history will remain untouched."
+                  : "This archives the diligence vault and removes it from your active workspace list. Audit history will be preserved."
+              }
+              confirmLabel="Delete Vault"
+              busy={deletingVault}
+              onCancel={() => setDeleteConfirmOpen(false)}
+              onConfirm={() => void handleDeleteVault()}
+            />
             <HorizontalTabStrip
               value={detailTab}
               onChange={setDetailTab}
@@ -1340,7 +1413,10 @@ export function VaultsScreen({
                   <FocusedInput
                     label="Vault Name"
                     value={newName}
-                    onChangeText={setNewName}
+                    onChangeText={(next) => {
+                      setNewName(next);
+                      if (vaultFormError) setVaultFormError(null);
+                    }}
                     placeholder="e.g. Acme Acquisition Data Room"
                     testID="vault-create-name"
                   />
@@ -1365,17 +1441,24 @@ export function VaultsScreen({
                   <FocusedInput
                     label="Description (optional)"
                     value={newDesc}
-                    onChangeText={setNewDesc}
+                    onChangeText={(next) => {
+                      setNewDesc(next);
+                      if (vaultFormError) setVaultFormError(null);
+                    }}
                     placeholder="Scope of diligence or review objectives"
                     multiline
                     numberOfLines={2}
+                    testID="vault-create-description"
                   />
+                  {vaultFormError ? (
+                    <InlineBanner tone="danger" message={vaultFormError} />
+                  ) : null}
                   <ActionChip
                     label={creating ? "Creating..." : "Create Vault"}
                     icon="checkmark-outline"
                     variant="primary"
                     fullWidth
-                    disabled={!newName.trim() || creating}
+                    disabled={creating}
                     onPress={handleCreateVault}
                     testID="vault-create-submit"
                   />
@@ -1626,6 +1709,7 @@ export function KnowledgeScreen({
   const [clauseText, setClauseText] = useState("");
   const [clauseNote, setClauseNote] = useState("");
   const [savingClause, setSavingClause] = useState(false);
+  const [clauseFormError, setClauseFormError] = useState<string | null>(null);
 
   // Precedents
   const [precQuery, setPrecQuery] = useState("");
@@ -1707,7 +1791,32 @@ export function KnowledgeScreen({
   }, [backHandler, selectedPrecKey]);
 
   async function handleSaveClause() {
-    if (!clauseTitle.trim() || !clauseText.trim() || savingClause) return;
+    if (savingClause) return;
+    const titleErr = meaningfulTextError(clauseTitle, "Clause title", 3);
+    if (titleErr) {
+      setClauseFormError(titleErr);
+      return;
+    }
+    if (clauseCategory.trim()) {
+      const catErr = meaningfulTextError(clauseCategory, "Clause category", 2);
+      if (catErr) {
+        setClauseFormError(catErr);
+        return;
+      }
+    }
+    const textErr = meaningfulTextError(clauseText, "Clause text", 10, true);
+    if (textErr) {
+      setClauseFormError(textErr);
+      return;
+    }
+    if (clauseNote.trim()) {
+      const noteErr = meaningfulTextError(clauseNote, "Practice note", 3, true);
+      if (noteErr) {
+        setClauseFormError(noteErr);
+        return;
+      }
+    }
+    setClauseFormError(null);
     setSavingClause(true);
     try {
       await repo.createClause({
@@ -1720,14 +1829,14 @@ export function KnowledgeScreen({
       setClauseTitle("");
       setClauseText("");
       setClauseNote("");
+      setClauseFormError(null);
       setShowAddClause(false);
       clausesRes.reload();
       toast.show("Clause saved to firm bank", "success");
     } catch (error) {
-      toast.show(
-        mutationFailureMessage(error, "Could not save firm clause."),
-        "danger",
-      );
+      const msg = mutationFailureMessage(error, "Could not save firm clause.");
+      setClauseFormError(msg);
+      toast.show(msg, "danger");
     } finally {
       setSavingClause(false);
     }
@@ -2123,6 +2232,7 @@ export function KnowledgeScreen({
               </View>
               {canWrite ? (
                 <ActionChip
+                  testID="knowledge-add-clause-toggle"
                   label={showAddClause ? "Close" : "Add"}
                   icon={showAddClause ? "close-outline" : "add-outline"}
                   variant={showAddClause ? "outline" : "primary"}
@@ -2140,41 +2250,59 @@ export function KnowledgeScreen({
               <SurfaceCard>
                 <SectionRule title="Add Approved Clause" icon="bookmark-outline" />
                 <FocusedInput
+                  testID="clause-create-title"
                   label="Clause Title"
                   value={clauseTitle}
-                  onChangeText={setClauseTitle}
+                  onChangeText={(next) => {
+                    setClauseTitle(next);
+                    if (clauseFormError) setClauseFormError(null);
+                  }}
                   placeholder="e.g. Capped Indemnity (100% Contract Value)"
                 />
                 <FocusedInput
+                  testID="clause-create-category"
                   label="Category"
                   value={clauseCategory}
-                  onChangeText={setClauseCategory}
+                  onChangeText={(next) => {
+                    setClauseCategory(next);
+                    if (clauseFormError) setClauseFormError(null);
+                  }}
                   placeholder="indemnification, limitation_of_liability, arbitration..."
                 />
                 <FocusedInput
+                  testID="clause-create-text"
                   label="Clause Text"
                   value={clauseText}
-                  onChangeText={setClauseText}
+                  onChangeText={(next) => {
+                    setClauseText(next);
+                    if (clauseFormError) setClauseFormError(null);
+                  }}
                   placeholder="Full legal drafting text..."
                   multiline
                   numberOfLines={4}
                 />
                 <FocusedInput
+                  testID="clause-create-note"
                   label="Practice Note (optional)"
                   value={clauseNote}
-                  onChangeText={setClauseNote}
+                  onChangeText={(next) => {
+                    setClauseNote(next);
+                    if (clauseFormError) setClauseFormError(null);
+                  }}
                   placeholder="Negotiation fallback guidance"
                   multiline
                   numberOfLines={2}
                 />
+                {clauseFormError ? (
+                  <InlineBanner tone="danger" message={clauseFormError} />
+                ) : null}
                 <ActionChip
+                  testID="clause-create-submit"
                   label={savingClause ? "Saving..." : "Save to Clause Bank"}
                   icon="checkmark-outline"
                   variant="primary"
                   fullWidth
-                  disabled={
-                    !clauseTitle.trim() || !clauseText.trim() || savingClause
-                  }
+                  disabled={savingClause}
                   onPress={handleSaveClause}
                 />
               </SurfaceCard>

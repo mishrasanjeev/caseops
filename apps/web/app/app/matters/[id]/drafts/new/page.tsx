@@ -23,6 +23,7 @@ import {
   type DraftTemplateType,
 } from "@/lib/api/endpoints";
 import type { DraftType } from "@/lib/api/schemas";
+import { meaningfulTextError } from "@/lib/field-validation";
 import { useMatterWorkspace } from "@/lib/use-matter-workspace";
 
 // Ram BUG-2026-05-01 / ENH-004 root-cause fix:
@@ -108,6 +109,7 @@ const DRAFT_TYPE_OPTIONS: Array<{ value: DraftType; label: string }> = [
   { value: "memo", label: "Legal memo / opinion" },
   { value: "other", label: "Other document" },
 ];
+const VALID_DRAFT_TYPES = new Set<string>(DRAFT_TYPE_OPTIONS.map((opt) => opt.value));
 
 /**
  * REQ-001 (2026-12-21): Manual draft creation ("Create from scratch").
@@ -121,6 +123,8 @@ function ScratchDraftEditor({ matterId }: { matterId: string }) {
   const [title, setTitle] = useState("");
   const [draftType, setDraftType] = useState<DraftType>("brief");
   const [body, setBody] = useState("");
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [bodyError, setBodyError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const saveMutation = useMutation({
@@ -156,6 +160,7 @@ function ScratchDraftEditor({ matterId }: { matterId: string }) {
     const selected = body.slice(start, end) || placeholder;
     const next = `${body.slice(0, start)}${prefix}${selected}${suffix}${body.slice(end)}`;
     setBody(next);
+    setBodyError(null);
     requestAnimationFrame(() => {
       el.focus();
       const cursorPos = start + prefix.length + selected.length + suffix.length;
@@ -174,14 +179,28 @@ function ScratchDraftEditor({ matterId }: { matterId: string }) {
       <CardContent>
         <form
           className="flex flex-col gap-4"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (title.trim().length < 3) {
-              setFormError("Enter a draft title of at least 3 characters.");
-              return;
-            }
-            if (!body.trim()) {
-              setFormError("Enter draft content before saving.");
+            const nextTitleErr = meaningfulTextError(title, "Draft title", {
+              required: true,
+              minLength: 3,
+              maxLength: 255,
+              allowMultiline: false,
+            });
+            const nextBodyErr = meaningfulTextError(body, "Draft content", {
+              required: true,
+              minLength: 3,
+              maxLength: 524288,
+              allowMultiline: true,
+            });
+            const nextTypeErr = VALID_DRAFT_TYPES.has(draftType)
+              ? null
+              : "Please select a valid draft type.";
+            setTitleError(nextTitleErr);
+            setBodyError(nextBodyErr);
+            if (nextTitleErr || nextBodyErr || nextTypeErr) {
+              setFormError(nextTitleErr ?? nextBodyErr ?? nextTypeErr);
               return;
             }
             setFormError(null);
@@ -196,11 +215,24 @@ function ScratchDraftEditor({ matterId }: { matterId: string }) {
                 required
                 minLength={3}
                 maxLength={255}
+                aria-invalid={Boolean(titleError)}
                 placeholder="e.g. Written submissions on preliminary objection"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (titleError) setTitleError(null);
+                  if (formError) setFormError(null);
+                }}
                 data-testid="scratch-draft-title"
               />
+              {titleError ? (
+                <p
+                  className="mt-1 text-xs text-[var(--color-danger-text)]"
+                  data-testid="scratch-draft-title-error"
+                >
+                  {titleError}
+                </p>
+              ) : null}
             </div>
             <div>
               <Label htmlFor="scratch-draft-type">Draft type</Label>
@@ -285,11 +317,24 @@ function ScratchDraftEditor({ matterId }: { matterId: string }) {
               ref={textareaRef}
               id="scratch-draft-body"
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              aria-invalid={Boolean(bodyError)}
+              onChange={(e) => {
+                setBody(e.target.value);
+                if (bodyError) setBodyError(null);
+                if (formError) setFormError(null);
+              }}
               placeholder="Start typing your pleading, notice, application, or legal note here..."
               className="min-h-[380px] w-full resize-y rounded-md border border-[var(--color-line)] bg-white px-3 py-2 font-sans text-sm leading-relaxed text-[var(--color-ink)] shadow-inner outline-none focus:border-[var(--color-brand-500)] focus:ring-2 focus:ring-[var(--color-brand-100)]"
               data-testid="scratch-draft-body"
             />
+            {bodyError ? (
+              <p
+                className="text-xs text-[var(--color-danger-text)]"
+                data-testid="scratch-draft-body-error"
+              >
+                {bodyError}
+              </p>
+            ) : null}
           </div>
 
           {formError ? (

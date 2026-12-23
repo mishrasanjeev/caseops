@@ -983,10 +983,10 @@ function NoticeActionsCell({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex w-[13.5rem] max-w-[14rem] flex-wrap items-center gap-1.5" data-testid="notice-actions-cell">
       {canManage && !legacy ? (
         <Button type="button" size="sm" variant="outline" onClick={() => onEdit(notice)}>
-          <Pencil className="h-3.5 w-3.5" aria-hidden /> Manage details & links
+          <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden /> Manage details & links
         </Button>
       ) : null}
       {notice.has_file ? (
@@ -997,13 +997,15 @@ function NoticeActionsCell({
           disabled={downloading}
           onClick={() => onDownload(notice)}
           aria-label={`Download ${notice.filename ?? "notice document"}`}
+          title={notice.filename ?? "Download document"}
+          className="max-w-full"
         >
           {downloading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
           ) : (
-            <Download className="h-3.5 w-3.5" aria-hidden />
+            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden />
           )}
-          {notice.filename ?? "Download document"}
+          <span className="max-w-[9.5rem] truncate">{notice.filename ?? "Download document"}</span>
         </Button>
       ) : null}
       {canAttach ? (
@@ -1028,7 +1030,7 @@ function NoticeActionsCell({
             onClick={() => fileInput.current?.click()}
             aria-label={`${notice.has_file ? "Replace" : "Attach"} document for ${notice.subject}`}
           >
-            <Paperclip className="h-3.5 w-3.5" aria-hidden />
+            <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden />
             {notice.has_file ? "Replace document" : "Attach document"}
           </Button>
         </>
@@ -1065,7 +1067,7 @@ function NoticeSubjectCell({ notice }: { notice: NoticeRecord }) {
   const legacy = isLegacy(notice);
   const picked = notice.id === focusedNoticeId;
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-[14rem] max-w-[22rem] flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge tone={notice.direction === "received" ? "brand" : "neutral"}>
           {notice.direction === "received" ? (
@@ -1105,8 +1107,8 @@ function NoticeSubjectCell({ notice }: { notice: NoticeRecord }) {
 function NoticeDatesCell({ notice }: { notice: NoticeRecord }) {
   const today = todayLocalDateInput();
   return (
-    <div className="flex flex-col gap-1 text-xs">
-      <span className="text-[var(--color-ink-2)]">
+    <div className="flex min-w-[10.5rem] flex-col gap-1 whitespace-nowrap text-xs" data-testid="notice-dates-cell">
+      <span className="whitespace-nowrap text-[var(--color-ink-2)]">
         {notice.direction === "received" ? "Received" : "Sent"}:{" "}
         {formatDate(noticeDate(notice))}
       </span>
@@ -1114,8 +1116,8 @@ function NoticeDatesCell({ notice }: { notice: NoticeRecord }) {
         <span
           className={
             isOverdue(notice, today)
-              ? "font-medium text-[var(--color-warn-text)]"
-              : "text-[var(--color-mute)]"
+              ? "whitespace-nowrap font-medium text-[var(--color-warn-text)]"
+              : "whitespace-nowrap text-[var(--color-mute)]"
           }
         >
           Reply due: {formatDate(notice.reply_due_on)}
@@ -1132,7 +1134,7 @@ function NoticeStatusOwnerCell({ notice }: { notice: NoticeRecord }) {
   const updating = updatingNoticeId === notice.id;
   if (canManage && !legacy) {
     return (
-      <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-[9.5rem] flex-col gap-1.5">
         <select
           id={`notice-status-${notice.id}`}
           aria-label={`Status for ${notice.subject}`}
@@ -1176,7 +1178,7 @@ function NoticeStatusOwnerCell({ notice }: { notice: NoticeRecord }) {
     );
   }
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="flex min-w-[8rem] flex-col items-start gap-1">
       <Badge>{humanize(notice.status)}</Badge>
     </div>
   );
@@ -1227,18 +1229,23 @@ const NOTICE_COLUMNS: ColumnDef<NoticeRecord, unknown>[] = [
       const notice = ctx.row.original;
       return (
         <div
-          className="flex flex-wrap items-center gap-1.5"
+          className="flex min-w-[12.5rem] max-w-[18rem] flex-col items-start gap-1.5"
           role="group"
           aria-label="Linked matters"
+          data-testid="notice-linked-matters-cell"
         >
           {notice.matter_links.length ? (
             notice.matter_links.map((matter) => (
               <Link
                 key={matter.matter_id}
                 href={`/app/matters/${matter.matter_id}`}
-                className="rounded-full border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2.5 py-1 text-xs font-medium"
+                title={`${matter.matter_code} - ${matter.matter_title}`}
+                className="inline-flex max-w-full items-center gap-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2.5 py-1 text-xs font-medium text-[var(--color-ink)] hover:border-[var(--color-brand-500)]"
               >
-                {matter.matter_code} - {matter.matter_title}
+                <span className="shrink-0 font-mono text-[11px] text-[var(--color-brand-700)]">
+                  {matter.matter_code}
+                </span>
+                <span className="truncate">- {matter.matter_title}</span>
               </Link>
             ))
           ) : (

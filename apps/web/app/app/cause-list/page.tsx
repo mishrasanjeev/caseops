@@ -14,6 +14,14 @@ import {
 } from "@/components/matters/ForumSelector";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconButton } from "@/components/ui/IconButton";
 import { Input } from "@/components/ui/Input";
@@ -147,6 +155,8 @@ export default function CauseListPage() {
   // BUG-002 / BUG-004: edits for this generated list only; the Matter is never changed.
   const [overrides, setOverrides] = useState<Record<string, CauseListExtendedOverride>>({});
   const [editing, setEditing] = useState<{ key: string; values: RowEdit } | null>(null);
+  const [viewingNoteRow, setViewingNoteRow] = useState<CauseListRow | null>(null);
+  const urlHydratedRef = useRef(false);
   // The page opens with tomorrow's list already loaded through React Query (UX rework Phase 4).
   // Changing any non-sort filter clears row edits and this active preview so the screen
   // never shows stale rows or "Edited" markers until the user explicitly previews again.
@@ -163,6 +173,39 @@ export default function CauseListPage() {
     sort: "court",
     overrides: [],
   }));
+
+  // Hydrate ?date=YYYY-MM-DD and ?court=... deep links from Cause List alerts (BUG-03).
+  useEffect(() => {
+    if (urlHydratedRef.current || typeof window === "undefined") return;
+    urlHydratedRef.current = true;
+    const sp = new URLSearchParams(window.location.search);
+    const urlDate = sp.get("date")?.trim() ?? "";
+    const urlCourt = sp.get("court")?.trim() ?? "";
+    const validDate = /^\d{4}-\d{2}-\d{2}$/.test(urlDate) ? urlDate : "";
+    if (!validDate && !urlCourt) return;
+    const nextDate = validDate || defaultDay;
+    if (validDate) {
+      setDateFrom(validDate);
+      setDateTo(validDate);
+    }
+    if (urlCourt) {
+      setForumFilterActive(true);
+      setForumSelection((prev) => ({ ...prev, court_name: urlCourt }));
+    }
+    setRequestedPreview({
+      date_from: nextDate,
+      date_to: nextDate,
+      court: urlCourt || null,
+      forum_category: null,
+      forum_state: null,
+      forum_catalog_entry_id: null,
+      court_id: null,
+      matter_status: null,
+      source: "both",
+      sort: "court",
+      overrides: [],
+    });
+  }, [defaultDay]);
 
   const forumCatalogQuery = useQuery({
     queryKey: ["courts", "forum-catalog"],
@@ -280,8 +323,16 @@ export default function CauseListPage() {
 
     const prevNotes = (row.hearing_notes ?? "").trim();
     const nextNotes = values.hearing_notes.trim();
+    const prevCourtNo = editable(row.court_number).trim();
+    const nextCourtNo = values.court_number.trim();
+    const prevItemNo = editable(row.item_number).trim();
+    const nextItemNo = values.item_number.trim();
+    const notesChanged = nextNotes !== prevNotes;
+    const courtNoChanged = nextCourtNo !== prevCourtNo && nextCourtNo.length > 0;
+    const itemNoChanged = nextItemNo !== prevItemNo && nextItemNo.length > 0;
+
     if (
-      nextNotes !== prevNotes &&
+      (notesChanged || courtNoChanged || itemNoChanged) &&
       (row.source === "hearings" || row.source === "cause_list_entries") &&
       row.source_ref
     ) {
@@ -289,12 +340,22 @@ export default function CauseListPage() {
         await saveCauseListRowNotes({
           source: row.source,
           source_ref: row.source_ref,
-          hearing_notes: nextNotes || null,
-          clear_hearing_notes: nextNotes.length === 0,
+          ...(notesChanged
+            ? {
+                hearing_notes: nextNotes || null,
+                clear_hearing_notes: nextNotes.length === 0,
+              }
+            : {}),
+          ...(courtNoChanged ? { court_number: nextCourtNo } : {}),
+          ...(itemNoChanged ? { item_number: nextItemNo } : {}),
         });
-        toast.success(nextNotes ? "Hearing note saved." : "Hearing note removed.");
+        if (notesChanged && !courtNoChanged && !itemNoChanged) {
+          toast.success(nextNotes ? "Hearing note saved." : "Hearing note removed.");
+        } else {
+          toast.success("Cause list row updated.");
+        }
       } catch (err) {
-        toast.error(apiErrorMessage(err, "Could not save hearing note."));
+        toast.error(apiErrorMessage(err, "Could not save cause list row changes."));
         return;
       }
     }
@@ -330,6 +391,7 @@ export default function CauseListPage() {
         actions={
           <OfficialCauseListDialog
             defaultDate={dateFrom}
+            defaultCourt={forumFilterActive ? (forumSelection.court_name?.trim() ?? "") : ""}
             onSynced={() => runPreview(payload())}
           />
         }
@@ -559,7 +621,7 @@ export default function CauseListPage() {
                     <th className="px-3 py-2">Court number</th>
                     <th className="px-3 py-2">Item number</th>
                     <th className="px-3 py-2">Lawyer</th>
-                    <th className="px-3 py-2" data-testid="cause-list-col-notes">Notes</th>
+                    <th className="min-w-[180px] max-w-[260px] px-3 py-2" data-testid="cause-list-col-notes">Notes</th>
                     <th className="px-3 py-2">Date</th>
                     <th className="px-3 py-2">Warnings</th>
                     {/* BUG-01: Visible Action column header pinned alongside the row edit icon. */}
@@ -585,6 +647,7 @@ export default function CauseListPage() {
                         values={isEditing ? editing.values : null}
                         canEdit={Boolean(row.source_ref) && !isPreviewBusy}
                         employeeOptions={employeeOptions}
+                        onViewFullNote={() => setViewingNoteRow(row)}
                         onStart={() =>
                           setEditing({
                             key,
@@ -611,6 +674,55 @@ export default function CauseListPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* BUG-10: Full Notes detail dialog so lengthy notes never distort Cause List row height */}
+      <Dialog
+        open={Boolean(viewingNoteRow)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setViewingNoteRow(null);
+        }}
+      >
+        <DialogContent className="max-w-lg" data-testid="cause-list-note-detail-dialog">
+          <DialogHeader>
+            <DialogTitle>Hearing notes</DialogTitle>
+            <DialogDescription>
+              {viewingNoteRow
+                ? `${viewingNoteRow.case_number !== MISSING ? viewingNoteRow.case_number : viewingNoteRow.file_number} · ${viewingNoteRow.case_title}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] overflow-y-auto rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3 text-sm leading-relaxed whitespace-pre-wrap break-words text-[var(--color-ink)]">
+            {viewingNoteRow?.hearing_notes ?? ""}
+          </div>
+          <DialogFooter>
+            {viewingNoteRow?.source_ref ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const target = viewingNoteRow;
+                  setViewingNoteRow(null);
+                  setEditing({
+                    key: rowKey(target),
+                    values: {
+                      court_number: editable(target.court_number),
+                      item_number: editable(target.item_number),
+                      lawyers_appearing: editable(target.lawyers_appearing),
+                      hearing_notes: target.hearing_notes ?? "",
+                    },
+                  });
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit note
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" onClick={() => setViewingNoteRow(null)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -622,6 +734,7 @@ function CauseListTableRow({
   values,
   canEdit,
   employeeOptions,
+  onViewFullNote,
   onStart,
   onChange,
   onCancel,
@@ -634,6 +747,7 @@ function CauseListTableRow({
   values: RowEdit | null;
   canEdit: boolean;
   employeeOptions: Array<{ id: string; label: string }>;
+  onViewFullNote: () => void;
   onStart: () => void;
   onChange: (values: RowEdit) => void;
   onCancel: () => void;
@@ -656,6 +770,9 @@ function CauseListTableRow({
   const matterId = row.matter_id;
   const vcHref = externalHref(safeExternalHttpsUrl(row.meeting_url));
   const officialSourceHref = externalHref(safeExternalHttpsUrl(row.official_source_url));
+  const officialVersion = row.official_version ?? row.official_version_number;
+  const noteText = row.hearing_notes ?? "";
+  const isLongNote = noteText.length > 90 || noteText.includes("\n");
   const rowHref = internalAppHref(
     matterId
       ? `/app/matters/${encodeURIComponent(matterId)}/hearings${
@@ -741,7 +858,7 @@ function CauseListTableRow({
             {row.item_number}
             {marker(edited.has("item_number") || edited.has("court_item"))}
           </div>
-          {row.official_version_number ? (
+          {officialVersion ? (
             <div className="mt-0.5 text-[11px] text-[var(--color-brand-700)]">
               {officialSourceHref ? (
                 <a
@@ -750,11 +867,11 @@ function CauseListTableRow({
                   rel="noopener noreferrer"
                   className="hover:underline"
                 >
-                  Official {codeLabel(row.official_list_type ?? "list")} v{row.official_version_number}
+                  Official {codeLabel(row.official_list_type ?? "list")} v{officialVersion}
                 </a>
               ) : (
                 <span>
-                  Official {codeLabel(row.official_list_type ?? "list")} v{row.official_version_number}
+                  Official {codeLabel(row.official_list_type ?? "list")} v{officialVersion}
                 </span>
               )}
             </div>
@@ -764,11 +881,30 @@ function CauseListTableRow({
           {row.lawyers_appearing}
           {marker(edited.has("lawyers_appearing"))}
         </td>
-        <td className="max-w-[240px] px-3 py-2 text-xs text-[var(--color-ink-2)]" data-testid="cause-list-notes-cell">
-          {row.hearing_notes ? (
-            <span className="whitespace-pre-wrap break-words" data-testid="cause-list-hearing-notes">
-              {row.hearing_notes}
-            </span>
+        <td
+          className="min-w-[180px] max-w-[260px] px-3 py-2 align-top text-xs text-[var(--color-ink-2)]"
+          data-testid="cause-list-notes-cell"
+        >
+          {noteText ? (
+            <div className="flex flex-col items-start gap-1">
+              <span
+                className="line-clamp-2 whitespace-pre-wrap break-words"
+                title={isLongNote ? noteText : undefined}
+                data-testid="cause-list-hearing-notes"
+              >
+                {noteText}
+              </span>
+              {isLongNote ? (
+                <button
+                  type="button"
+                  onClick={onViewFullNote}
+                  data-testid="cause-list-note-read-more"
+                  className="text-[11px] font-medium text-[var(--color-brand-700)] hover:underline"
+                >
+                  Read more
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </td>
         <td className="px-3 py-2" data-testid="cause-list-date">

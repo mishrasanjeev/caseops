@@ -2198,13 +2198,18 @@ export type WorkspaceActiveAlertsResponse = {
   tracked_matter_count: number;
   ecourts_sync_enabled: boolean;
   unread_count?: number;
+  filtered_unread_count?: number;
   total_count?: number;
+  offset?: number;
+  limit?: number;
+  has_more?: boolean;
   last_checked_at?: string | null;
   source_status_note?: string | null;
 };
 
 export type WorkspaceActiveAlertsFilter = {
   limit?: number;
+  offset?: number;
   q?: string;
   court?: string;
   state?: string;
@@ -2224,6 +2229,9 @@ export async function fetchWorkspaceActiveAlerts(
     typeof limitOrFilters === "number" ? { limit: limitOrFilters } : limitOrFilters;
   const sp = new URLSearchParams();
   sp.set("limit", String(filters.limit ?? 20));
+  if (typeof filters.offset === "number" && filters.offset > 0) {
+    sp.set("offset", String(filters.offset));
+  }
   if (filters.q?.trim()) sp.set("q", filters.q.trim());
   if (filters.court?.trim()) sp.set("court", filters.court.trim());
   if (filters.state?.trim()) sp.set("state", filters.state.trim());

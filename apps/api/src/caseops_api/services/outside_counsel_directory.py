@@ -65,10 +65,52 @@ class ExternalCounselSuggestion:
     experience_summary: str
 
 
+_PLACEHOLDER_EMAIL_DOMAINS: frozenset[str] = frozenset(
+    {
+        "example.com",
+        "example.org",
+        "example.net",
+        "example.in",
+        "example.co.in",
+        "example.edu",
+        "invalid",
+        "test",
+        "localhost",
+    }
+)
+
+
+def is_placeholder_or_unverified_email(email: str | None) -> bool:
+    """Return True for RFC-2606 / synthetic example-style email addresses (BUG-01 2026-12-23)."""
+    if not email:
+        return False
+    cleaned = email.strip().lower()
+    if "@" not in cleaned:
+        return True
+    domain = cleaned.rsplit("@", 1)[1].strip(".")
+    if not domain or "." not in domain:
+        return True
+    if domain in _PLACEHOLDER_EMAIL_DOMAINS:
+        return True
+    labels = domain.split(".")
+    if "example" in labels or labels[-1] in {"example", "invalid", "test", "localhost"}:
+        return True
+    return False
+
+
+def _sanitize_verified_email(email: str | None) -> str | None:
+    if not email:
+        return None
+    cleaned = email.strip()
+    if not cleaned or is_placeholder_or_unverified_email(cleaned):
+        return None
+    return cleaned
+
+
 EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ExternalCounselSuggestion(
         directory_id="ext-in-del-01",
-        name="Adv. Siddharth Luthra Chambers (Litigation Desk)",
+        name="Luthra & Luthra Law Offices India (Litigation Desk)",
         firm_name="Luthra & Luthra Law Offices India",
         city="New Delhi",
         state="Delhi",
@@ -79,8 +121,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Constitutional & Writ",
             "Arbitration",
         ),
-        contact_email="delhi.desk@luthra.example.in",
-        contact_phone="+91-11-41215100",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/lawyers/delhi",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/lawyers/delhi",
@@ -90,7 +132,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-del-02",
-        name="Adv. Meenakshi Arora Associates",
+        name="Shardul Amarchand Mangaldas & Co. (Delhi Disputes Desk)",
         firm_name="Shardul Amarchand Mangaldas & Co.",
         city="New Delhi",
         state="Delhi",
@@ -101,8 +143,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Commercial Litigation",
             "Competition Law",
         ),
-        contact_email="litigation.del@samco.example.in",
-        contact_phone="+91-11-41590700",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/corporate-lawyers/delhi",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/corporate-lawyers/delhi",
@@ -112,7 +154,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-del-03",
-        name="Adv. Pravin Anand Chambers",
+        name="Anand and Anand (IP Litigation Desk)",
         firm_name="Anand and Anand",
         city="New Delhi",
         state="Delhi",
@@ -123,8 +165,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Trademark & Copyright",
             "Technology Law",
         ),
-        contact_email="ip.desk@anandandanand.example.in",
-        contact_phone="+91-120-4059300",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/intellectual-property-lawyers/delhi",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/intellectual-property-lawyers/delhi",
@@ -134,7 +176,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-bom-01",
-        name="Adv. Darius Khambata Chambers (Briefing Desk)",
+        name="Cyril Amarchand Mangaldas (Mumbai Disputes Desk)",
         firm_name="Cyril Amarchand Mangaldas",
         city="Mumbai",
         state="Maharashtra",
@@ -145,8 +187,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Securities & Regulatory",
             "Arbitration",
         ),
-        contact_email="mumbai.disputes@cyrilshroff.example.in",
-        contact_phone="+91-22-24964455",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/lawyers/mumbai",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/lawyers/mumbai",
@@ -156,7 +198,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-bom-02",
-        name="Adv. Zal Andhyarujina Chambers",
+        name="Khaitan & Co (Mumbai Commercial & IBC Desk)",
         firm_name="Khaitan & Co",
         city="Mumbai",
         state="Maharashtra",
@@ -167,8 +209,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Real Estate",
             "Taxation",
         ),
-        contact_email="mumbai.counsel@khaitanco.example.in",
-        contact_phone="+91-22-66365000",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/commercial-lawyers/mumbai",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/commercial-lawyers/mumbai",
@@ -178,7 +220,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-blr-01",
-        name="Adv. Udaya Holla Associates",
+        name="Trilegal Bengaluru (Dispute Resolution Desk)",
         firm_name="Trilegal Bengaluru",
         city="Bengaluru",
         state="Karnataka",
@@ -193,8 +235,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Arbitration",
             "Employment Law",
         ),
-        contact_email="bengaluru.disputes@trilegal.example.in",
-        contact_phone="+91-80-43434646",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/lawyers/bangalore",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/lawyers/bangalore",
@@ -202,7 +244,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-che-01",
-        name="Adv. P.S. Raman Chambers",
+        name="Lakshmikumaran & Sridharan (Chennai Tax & Litigation Desk)",
         firm_name="Lakshmikumaran & Sridharan",
         city="Chennai",
         state="Tamil Nadu",
@@ -213,8 +255,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Commercial Litigation",
             "Intellectual Property",
         ),
-        contact_email="chennai.litigation@lakshmisri.example.in",
-        contact_phone="+91-44-28334700",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/lawyers/chennai",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/lawyers/chennai",
@@ -224,7 +266,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-kol-01",
-        name="Adv. Ratnanko Banerji Associates",
+        name="Fox & Mandal (Kolkata Litigation Desk)",
         firm_name="Fox & Mandal",
         city="Kolkata",
         state="West Bengal",
@@ -235,8 +277,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Insolvency & Bankruptcy",
             "Arbitration",
         ),
-        contact_email="kolkata.desk@foxandmandal.example.in",
-        contact_phone="+91-33-22484843",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/lawyers/kolkata",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/lawyers/kolkata",
@@ -246,7 +288,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-hyd-01",
-        name="Adv. Niranjan Reddy Chambers",
+        name="AZB & Partners Hyderabad (Disputes & Corporate Desk)",
         firm_name="AZB & Partners Hyderabad",
         city="Hyderabad",
         state="Telangana",
@@ -257,8 +299,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Real Estate",
             "Infrastructure",
         ),
-        contact_email="hyderabad.counsel@azb.example.in",
-        contact_phone="+91-40-44334400",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/lawyers/hyderabad",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/lawyers/hyderabad",
@@ -268,7 +310,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-ahm-01",
-        name="Adv. Mihir Joshi Associates",
+        name="Nanavati Associates (Ahmedabad Litigation Desk)",
         firm_name="Nanavati Associates",
         city="Ahmedabad",
         state="Gujarat",
@@ -279,8 +321,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Constitutional & Writ",
             "Labour & Employment",
         ),
-        contact_email="ahmedabad.desk@nanavati.example.in",
-        contact_phone="+91-79-26403030",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/lawyers/ahmedabad",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/lawyers/ahmedabad",
@@ -290,14 +332,14 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-pun-01",
-        name="Adv. Milind Sathe Chambers",
+        name="DSK Legal Pune (Real Estate & Civil Desk)",
         firm_name="DSK Legal Pune",
         city="Pune",
         state="Maharashtra",
         courts=("District & Sessions Court Pune", "Bombay High Court", "RERA"),
         practice_areas=("Real Estate", "Consumer Disputes", "Civil Litigation", "Family Law"),
-        contact_email="pune.litigation@dsklegal.example.in",
-        contact_phone="+91-20-66865000",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/lawyers/pune",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/lawyers/pune",
@@ -305,7 +347,7 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
     ),
     ExternalCounselSuggestion(
         directory_id="ext-in-del-04",
-        name="Adv. Rebecca John Chambers",
+        name="IndusLaw Dispute Resolution (New Delhi)",
         firm_name="IndusLaw Dispute Resolution",
         city="New Delhi",
         state="Delhi",
@@ -316,8 +358,8 @@ EXTERNAL_INDIAN_COUNSEL_DIRECTORY: tuple[ExternalCounselSuggestion, ...] = (
             "Constitutional & Writ",
             "Family Law",
         ),
-        contact_email="criminal.litigation@induslaw.example.in",
-        contact_phone="+91-11-47821000",
+        contact_email=None,
+        contact_phone=None,
         website_url="https://lawrato.com/criminal-lawyers/delhi",
         source_name="Indian Advocates & Law Firms Directory (LawRato Reference)",
         source_url="https://lawrato.com/criminal-lawyers/delhi",
@@ -444,8 +486,9 @@ def search_outside_counsel_directory(
         existing = workspace_by_name.get(_norm(entry.firm_name)) or workspace_by_name.get(
             _norm(entry.name)
         )
-        if existing is None and entry.contact_email:
-            existing = workspace_by_email.get(_norm(entry.contact_email))
+        verified_email = _sanitize_verified_email(entry.contact_email)
+        if existing is None and verified_email:
+            existing = workspace_by_email.get(_norm(verified_email))
 
         external_matches.append(
             {
@@ -456,7 +499,7 @@ def search_outside_counsel_directory(
                 "state": entry.state,
                 "courts": list(entry.courts),
                 "practice_areas": list(entry.practice_areas),
-                "contact_email": entry.contact_email,
+                "contact_email": verified_email,
                 "contact_phone": entry.contact_phone,
                 "website_url": entry.website_url,
                 "source_name": entry.source_name,
@@ -473,10 +516,12 @@ def search_outside_counsel_directory(
         "external_suggestions": external_matches[:limit],
         "external_directory_url": _lawrato_directory_url(q, city, practice_area),
         "external_source_note": (
-            "Showing matching workspace counsel and curated Indian advocate & law-firm directory "
-            "suggestions. Live automated scraping of lawrato.com is not performed because LawRato "
-            "uses Cloudflare protection without a public API; open LawRato directly to browse more "
-            "lawyers or click Select / Add to import any suggestion into your workspace."
+            "Showing matching workspace counsel and curated Indian law-firm directory references. "
+            "Only verified contact emails backed by a reliable source are shown; when no verified "
+            "email is available, CaseOps displays 'Email not available' rather than placeholder "
+            "addresses. Automated scraping of lawrato.com is not performed because LawRato uses "
+            "Cloudflare protection without a public API; open the listed source link or LawRato "
+            "directly to verify counsel contact details."
         ),
     }
 
@@ -501,7 +546,8 @@ def import_and_assign_external_counsel(
     """Import an external advocate/law firm (deduplicated) and optionally assign to a Matter."""
     display_name = (firm_name or "").strip() or name.strip()
     contact_person = name.strip() if firm_name and firm_name.strip() else None
-    clean_email = email.strip().lower() if email and email.strip() else None
+    sanitized_email = _sanitize_verified_email(email)
+    clean_email = sanitized_email.lower() if sanitized_email else None
     city_label = ", ".join(part for part in ((city or "").strip(), (state or "").strip()) if part)
 
     existing_rows = list(

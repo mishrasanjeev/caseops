@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from caseops_api.services.field_validation import validate_meaningful_text
 
 SharedItemType = Literal[
     "document",
@@ -85,6 +87,27 @@ class SharedClientSpaceCreateRequest(BaseModel):
     require_portal_mfa: bool = False
     participants: list[SharedSpaceParticipantRecord] = Field(default_factory=list)
 
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Shared space name", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Description",
+            required=False,
+            min_length=2,
+            max_length=4000,
+            allow_multiline=True,
+        )
+
 
 class SharedClientSpaceRecord(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -132,6 +155,15 @@ class SharedSpaceItemCreateRequest(BaseModel):
     turnaround_due_on: date | None = None
     status: SharedItemStatus = "shared"
 
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Item title", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
 
 class SharedSpaceCommentCreateRequest(BaseModel):
     item_id: str = Field(min_length=1, max_length=64)
@@ -140,6 +172,20 @@ class SharedSpaceCommentCreateRequest(BaseModel):
     proposed_redline_text: str | None = Field(default=None, max_length=20_000)
     body: str = Field(min_length=1, max_length=10_000)
     author_side: SharedActorSide = "firm"
+
+    @field_validator("body")
+    @classmethod
+    def _validate_body(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value,
+            field_label="Comment",
+            required=True,
+            min_length=2,
+            max_length=10_000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
 
 
 class SharedSpaceCitation(BaseModel):

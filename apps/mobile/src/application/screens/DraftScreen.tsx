@@ -14,6 +14,7 @@ import {
   useToast,
 } from "../../components/BoundRegister";
 import { colors, styles } from "../../components/theme";
+import { meaningfulTextError } from "../../domain/dec22-parity";
 import { mutationFailureMessage, type Repository } from "../../domain/repository";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
@@ -334,6 +335,11 @@ export function DraftScreen({
                   disabled={Boolean(busy) || !editBody.trim()}
                   onPress={async () => {
                     if (!parity) return;
+                    const bodyErr = meaningfulTextError(editBody, "Draft content", 3, true);
+                    if (bodyErr) {
+                      setEditErr(bodyErr);
+                      return;
+                    }
                     setBusy("save");
                     setEditErr(null);
                     try {

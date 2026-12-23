@@ -137,7 +137,10 @@ export function renderHighlightedLegalText(
   }
 }
 
-function buildFullPageHref(target: SourceVerificationTarget): string | null {
+function buildFullPageHref(
+  target: SourceVerificationTarget,
+  activePage: number,
+): string | null {
   switch (target.kind) {
     case "authority":
       return authorityViewerHref(target.authorityId, target.returnHref ?? null);
@@ -149,10 +152,12 @@ function buildFullPageHref(target: SourceVerificationTarget): string | null {
       return internalAppHref(
         `/app/matters/${encodeURIComponent(target.matterId)}/documents/${encodeURIComponent(target.attachmentId)}/view`,
       );
-    case "vault_document":
+    case "vault_document": {
+      const pageNum = Math.max(1, activePage || target.pageNumber || 1);
       return internalAppHref(
-        `/app/vaults?vault=${encodeURIComponent(target.vaultId)}`,
+        `/app/vaults?vault=${encodeURIComponent(target.vaultId)}&doc=${encodeURIComponent(target.documentId)}&page=${pageNum}&view=full`,
       );
+    }
   }
 }
 
@@ -312,7 +317,7 @@ export function SourceVerificationDrawer({
     if (hit) setActivePage(hit.pageNumber);
   }, [authorityPages, target]);
 
-  const fullPageHref = target ? buildFullPageHref(target) : null;
+  const fullPageHref = target ? buildFullPageHref(target, activePage) : null;
 
   const heading = useMemo(() => {
     if (!target) return "Verify source";
@@ -354,9 +359,9 @@ export function SourceVerificationDrawer({
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/35" />
         <DialogPrimitive.Content
           data-testid="source-verification-drawer"
-          className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-2xl flex-col border-l border-[var(--color-line)] bg-[var(--color-bg)] shadow-2xl focus:outline-none"
+          className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-2xl flex-col overflow-hidden border-l border-[var(--color-line)] bg-[var(--color-bg)] shadow-2xl focus:outline-none"
         >
-          <div className="flex items-start justify-between gap-3 border-b border-[var(--color-line)] px-5 py-4">
+          <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--color-line)] bg-[var(--color-bg)] px-5 py-4">
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
                 <FileCheck2 className="h-3.5 w-3.5 text-[var(--color-brand-700)]" aria-hidden />
@@ -403,7 +408,7 @@ export function SourceVerificationDrawer({
           {target && "quote" in target && target.quote ? (
             <div
               data-testid="source-verification-quoted-excerpt"
-              className="border-b border-[var(--color-line-2)] bg-[var(--color-bg-2)] px-5 py-2.5 text-xs text-[var(--color-ink-2)]"
+              className="shrink-0 border-b border-[var(--color-line-2)] bg-[var(--color-bg-2)] px-5 py-2.5 text-xs text-[var(--color-ink-2)]"
             >
               <span className="font-semibold text-[var(--color-ink)]">
                 Cited excerpt:{" "}
@@ -412,23 +417,25 @@ export function SourceVerificationDrawer({
             </div>
           ) : null}
 
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-4">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {target?.kind === "vault_document" ? (
               vaultDocQuery.isPending ? (
-                <div className="flex items-center gap-2 py-8 text-sm text-[var(--color-mute)]">
+                <div className="flex items-center gap-2 px-5 py-8 text-sm text-[var(--color-mute)]">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   Loading vault document pages…
                 </div>
               ) : vaultDocQuery.isError ? (
-                <QueryErrorState
-                  title="Could not load vault document"
-                  error={vaultDocQuery.error}
-                  onRetry={() => {
-                    void vaultDocQuery.refetch();
-                  }}
-                />
+                <div className="px-5 py-4">
+                  <QueryErrorState
+                    title="Could not load vault document"
+                    error={vaultDocQuery.error}
+                    onRetry={() => {
+                      void vaultDocQuery.refetch();
+                    }}
+                  />
+                </div>
               ) : vaultPages.length === 0 ? (
-                <p className="text-sm text-[var(--color-mute)]">
+                <p className="px-5 py-4 text-sm text-[var(--color-mute)]">
                   No extracted text pages are available for this document yet.
                 </p>
               ) : (
@@ -446,21 +453,23 @@ export function SourceVerificationDrawer({
 
             {target?.kind === "authority" ? (
               authorityQuery.isPending ? (
-                <div className="flex items-center gap-2 py-8 text-sm text-[var(--color-mute)]">
+                <div className="flex items-center gap-2 px-5 py-8 text-sm text-[var(--color-mute)]">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   Loading judgment text…
                 </div>
               ) : authorityQuery.isError ? (
-                <QueryErrorState
-                  title="Could not load judgment"
-                  error={authorityQuery.error}
-                  onRetry={() => {
-                    void authorityQuery.refetch();
-                  }}
-                />
+                <div className="px-5 py-4">
+                  <QueryErrorState
+                    title="Could not load judgment"
+                    error={authorityQuery.error}
+                    onRetry={() => {
+                      void authorityQuery.refetch();
+                    }}
+                  />
+                </div>
               ) : authorityQuery.data ? (
-                <div className="flex flex-col gap-4">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-line-2)] bg-[var(--color-bg)] px-5 py-2.5 text-xs text-[var(--color-mute)]">
                     <span>{authorityQuery.data.court_name}</span>
                     {authorityQuery.data.decision_date ? (
                       <span>
@@ -481,10 +490,12 @@ export function SourceVerificationDrawer({
                   </div>
                   {authorityQuery.data.text_state !== "available" ||
                   authorityPages.length === 0 ? (
-                    <div className="rounded-lg border border-[var(--color-warn-border)] bg-[var(--color-warn-bg)] p-3 text-xs text-[var(--color-warn-text)]">
-                      {authorityQuery.data.text_withheld_reason ??
-                        authorityQuery.data.summary ??
-                        "Full judgment text is not extracted in the local corpus."}
+                    <div className="p-5">
+                      <div className="rounded-lg border border-[var(--color-warn-border)] bg-[var(--color-warn-bg)] p-3 text-xs text-[var(--color-warn-text)]">
+                        {authorityQuery.data.text_withheld_reason ??
+                          authorityQuery.data.summary ??
+                          "Full judgment text is not extracted in the local corpus."}
+                      </div>
                     </div>
                   ) : (
                     <PaginatedSerifReader
@@ -500,20 +511,22 @@ export function SourceVerificationDrawer({
 
             {target?.kind === "statute_section" ? (
               statuteQuery.isPending ? (
-                <div className="flex items-center gap-2 py-8 text-sm text-[var(--color-mute)]">
+                <div className="flex items-center gap-2 px-5 py-8 text-sm text-[var(--color-mute)]">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   Loading statutory section…
                 </div>
               ) : statuteQuery.isError ? (
-                <QueryErrorState
-                  title="Could not load statute section"
-                  error={statuteQuery.error}
-                  onRetry={() => {
-                    void statuteQuery.refetch();
-                  }}
-                />
+                <div className="px-5 py-4">
+                  <QueryErrorState
+                    title="Could not load statute section"
+                    error={statuteQuery.error}
+                    onRetry={() => {
+                      void statuteQuery.refetch();
+                    }}
+                  />
+                </div>
               ) : statuteQuery.data ? (
-                <div className="flex flex-col gap-3">
+                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge
                       status={statuteQuery.data.section.verification_status}
@@ -565,18 +578,20 @@ export function SourceVerificationDrawer({
 
             {target?.kind === "matter_document" ? (
               matterBlobQuery.isPending ? (
-                <div className="flex items-center gap-2 py-8 text-sm text-[var(--color-mute)]">
+                <div className="flex items-center gap-2 px-5 py-8 text-sm text-[var(--color-mute)]">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   Loading authorized document…
                 </div>
               ) : matterBlobQuery.isError ? (
-                <QueryErrorState
-                  title="Could not load matter document"
-                  error={matterBlobQuery.error}
-                  onRetry={() => {
-                    void matterBlobQuery.refetch();
-                  }}
-                />
+                <div className="px-5 py-4">
+                  <QueryErrorState
+                    title="Could not load matter document"
+                    error={matterBlobQuery.error}
+                    onRetry={() => {
+                      void matterBlobQuery.refetch();
+                    }}
+                  />
+                </div>
               ) : matterBlobQuery.data ? (
                 (() => {
                   const blob = matterBlobQuery.data;
@@ -593,33 +608,40 @@ export function SourceVerificationDrawer({
                     lowerName.endsWith(".docx");
                   if (isPdf) {
                     return (
-                      <LazyPDFViewer
-                        url=""
-                        file={blob}
-                        filename={target.filename ?? "document.pdf"}
-                        allowDownload={false}
-                        page={activePage}
-                        onPageChange={setActivePage}
-                      />
+                      <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+                        <LazyPDFViewer
+                          url=""
+                          file={blob}
+                          filename={target.filename ?? "document.pdf"}
+                          allowDownload={false}
+                          page={activePage}
+                          onPageChange={setActivePage}
+                          className="min-h-0 flex-1"
+                        />
+                      </div>
                     );
                   }
                   if (isDocx) {
                     return (
-                      <LazyDocxViewer
-                        blob={blob}
-                        filename={target.filename ?? "document.docx"}
-                      />
+                      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                        <LazyDocxViewer
+                          blob={blob}
+                          filename={target.filename ?? "document.docx"}
+                        />
+                      </div>
                     );
                   }
                   return (
-                    <div
-                      data-testid="source-verification-matter-text"
-                      className="max-w-[72ch] whitespace-pre-wrap font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]"
-                    >
-                      {renderHighlightedLegalText(
-                        matterPlainText ?? "Loading text preview…",
-                        target.quote,
-                      )}
+                    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+                      <div
+                        data-testid="source-verification-matter-text"
+                        className="max-w-[72ch] whitespace-pre-wrap font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]"
+                      >
+                        {renderHighlightedLegalText(
+                          matterPlainText ?? "Loading text preview…",
+                          target.quote,
+                        )}
+                      </div>
                     </div>
                   );
                 })()
@@ -632,7 +654,7 @@ export function SourceVerificationDrawer({
   );
 }
 
-function PaginatedSerifReader({
+export function PaginatedSerifReader({
   pages,
   activePage,
   onPageChange,
@@ -652,8 +674,12 @@ function PaginatedSerifReader({
   const hasNext = currentIndex < pages.length - 1;
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-2 text-xs">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/* BUG-14: Dedicated non-scrolling toolbar outside and above the scrollable document container. */}
+      <div
+        data-testid="source-verification-page-toolbar"
+        className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-5 py-2.5 text-xs"
+      >
         <span
           data-testid="source-verification-page-indicator"
           className="font-medium text-[var(--color-ink)]"
@@ -705,10 +731,15 @@ function PaginatedSerifReader({
       </div>
 
       <div
-        data-testid="source-verification-page-body"
-        className="max-w-[72ch] whitespace-pre-line rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg)] p-4 font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]"
+        data-testid="source-verification-scroll-body"
+        className="min-h-0 flex-1 overflow-y-auto px-5 py-4"
       >
-        {renderHighlightedLegalText(current?.text ?? "", quote)}
+        <div
+          data-testid="source-verification-page-body"
+          className="max-w-[72ch] whitespace-pre-line rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg)] p-4 font-serif text-[1.02rem] leading-[1.8] text-[var(--color-ink)]"
+        >
+          {renderHighlightedLegalText(current?.text ?? "", quote)}
+        </div>
       </div>
     </div>
   );

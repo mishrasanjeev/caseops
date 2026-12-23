@@ -27,13 +27,16 @@ from uuid import uuid4
 
 from docx import Document as DocxDocument
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from caseops_api.core.redaction import redact_provider_error
 from caseops_api.db.models import (
     AuditResult,
+    Company,
     Matter,
+    MembershipRole,
+    SharedClientSpace,
     Vault,
     VaultDocument,
     VaultExtractionCell,
@@ -48,6 +51,7 @@ from caseops_api.schemas.vaults_and_knowledge import (
     VaultCellUpdateRequest,
     VaultCitationItem,
     VaultCreateRequest,
+    VaultDeleteResponse,
     VaultDetailResponse,
     VaultDocumentDetailResponse,
     VaultDocumentRecord,
@@ -1260,6 +1264,7 @@ def _load_accessible_vault(
         select(Vault).where(
             Vault.id == vault_id,
             Vault.company_id == context.company.id,
+            Vault.status != "deleted",
         )
     )
     if vault is None:
@@ -1282,7 +1287,12 @@ def verify_vault_upload_access(
     return vault
 
 
-def _serialize_vault(vault: Vault, linked_matter: Matter | None = None) -> VaultRecord:
+def _serialize_vault(
+    vault: Vault,
+    linked_matter: Matter | None = None,
+    *,
+    can_delete: bool = False,
+) -> VaultRecord:
     return VaultRecord(
         id=vault.id,
         company_id=vault.company_id,
@@ -1297,6 +1307,7 @@ def _serialize_vault(vault: Vault, linked_matter: Matter | None = None) -> Vault
         status=vault.status,
         document_count=vault.document_count,
         is_shared_external=vault.is_shared_external,
+        can_delete=can_delete,
         created_at=vault.created_at,
         updated_at=vault.updated_at,
     )
@@ -1370,7 +1381,10 @@ def list_vaults(session: Session, *, context: SessionContext) -> VaultListRespon
     rows = list(
         session.scalars(
             select(Vault)
-            .where(Vault.company_id == context.company.id)
+            .where(
+                Vault.company_id == context.company.id,
+                Vault.status != "deleted",
+            )
             .order_by(Vault.updated_at.desc(), Vault.created_at.desc())
         )
     )
@@ -1388,7 +1402,9 @@ def list_vaults(session: Session, *, context: SessionContext) -> VaultListRespon
                     Matter.company_id == context.company.id,
                 )
             )
-        visible_records.append(_serialize_vault(vault, linked_matter))
+        visible_records.append(
+            _serialize_vault(vault, linked_matter, can_delete=can_delete_vault(context, vault))
+        )
     return VaultListResponse(vaults=visible_records)
 
 
@@ -1460,14 +1476,45 @@ def create_vault(
             )
         )
 
+    # BUG-12 (2026-12-23): Serialize concurrent vault creations per tenant under a
+    # company row lock and reject duplicate active (name + linked_matter_id) tuples
+    # without breaking legacy historical duplicates already persisted in production.
+    session.scalar(
+        select(Company.id).where(Company.id == context.company.id).with_for_update()
+    )
+    cleaned_name = " ".join(payload.name.strip().split())
+    norm_name = cleaned_name.lower()
+    dup_stmt = select(Vault.id).where(
+        Vault.company_id == context.company.id,
+        Vault.status != "deleted",
+        func.lower(func.trim(Vault.name)) == norm_name,
+    )
+    if linked_matter is not None:
+        dup_stmt = dup_stmt.where(Vault.linked_matter_id == linked_matter.id)
+    else:
+        dup_stmt = dup_stmt.where(Vault.linked_matter_id.is_(None))
+    if session.scalar(dup_stmt.limit(1)) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "A Vault with this name already exists for the selected Matter. "
+                "Please use a different Vault Name."
+                if linked_matter is not None
+                else (
+                    "A Workspace Vault with this name already exists. "
+                    "Please use a different Vault Name."
+                )
+            ),
+        )
+
     code = _generate_unique_vault_code(
-        session, context.company.id, payload.vault_code, payload.name
+        session, context.company.id, payload.vault_code, cleaned_name
     )
     vault = Vault(
         company_id=context.company.id,
         linked_matter_id=linked_matter.id if linked_matter is not None else None,
         created_by_membership_id=context.membership.id,
-        name=payload.name.strip(),
+        name=cleaned_name,
         vault_code=code,
         practice_type=payload.practice_type.strip() or "ma_diligence",
         description=payload.description.strip() if payload.description else None,
@@ -1492,7 +1539,97 @@ def create_vault(
     )
     session.commit()
     session.refresh(vault)
-    return _serialize_vault(vault, linked_matter)
+    return _serialize_vault(vault, linked_matter, can_delete=can_delete_vault(context, vault))
+
+
+def can_delete_vault(context: SessionContext, vault: Vault) -> bool:
+    """Return True iff caller is Owner, Admin, or the Partner who created the Vault (BUG-13)."""
+    if context.membership.role in {MembershipRole.OWNER, MembershipRole.ADMIN}:
+        return True
+    if (
+        context.membership.role == MembershipRole.PARTNER
+        and vault.created_by_membership_id is not None
+        and vault.created_by_membership_id == context.membership.id
+    ):
+        return True
+    return False
+
+
+def delete_vault(
+    session: Session,
+    *,
+    context: SessionContext,
+    vault_id: str,
+) -> VaultDeleteResponse:
+    """Soft-delete an unwanted or duplicate Vault while protecting its linked Matter (BUG-13)."""
+    vault, _ = _load_accessible_vault(session, context, vault_id, require_write=True)
+    if not can_delete_vault(context, vault):
+        record_from_context(
+            session,
+            context,
+            action="access_denied",
+            target_type="vault",
+            target_id=vault.id,
+            matter_id=vault.linked_matter_id,
+            result=AuditResult.DENIED,
+            metadata={
+                "reason": "vault_delete_requires_admin_owner_or_creator_partner",
+                "actor_role": str(context.membership.role),
+            },
+        )
+        session.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Only a Tenant Admin, Owner, or the Partner who created this Vault "
+                "can delete it."
+            ),
+        )
+
+    # Detach any Shared Client Spaces pointing to this vault (composite FK safety).
+    linked_spaces = list(
+        session.scalars(
+            select(SharedClientSpace).where(
+                SharedClientSpace.company_id == context.company.id,
+                SharedClientSpace.vault_id == vault.id,
+            )
+        ).all()
+    )
+    for space in linked_spaces:
+        space.vault_id = None
+        session.add(space)
+
+    vault.status = "deleted"
+    vault.updated_at = datetime.now(UTC)
+    session.add(vault)
+    record_from_context(
+        session,
+        context,
+        action="vault.deleted",
+        target_type="vault",
+        target_id=vault.id,
+        matter_id=vault.linked_matter_id,
+        metadata={
+            "vault_code": vault.vault_code,
+            "vault_name": vault.name,
+            "linked_matter_id": vault.linked_matter_id,
+            "detached_shared_space_count": len(linked_spaces),
+            "retention_mode": "soft_delete",
+        },
+    )
+    session.commit()
+    return VaultDeleteResponse(
+        vault_id=vault.id,
+        vault_code=vault.vault_code,
+        name=vault.name,
+        deleted=True,
+        linked_matter_preserved=True,
+        detached_shared_space_count=len(linked_spaces),
+        message=(
+            f"Vault '{vault.name}' ({vault.vault_code}) has been deleted. "
+            "Linked Matters and retained workspace documents were not affected."
+        ),
+    )
 
 
 def get_vault_detail(
@@ -1523,7 +1660,7 @@ def get_vault_detail(
         )
     )
     return VaultDetailResponse(
-        vault=_serialize_vault(vault, linked_matter),
+        vault=_serialize_vault(vault, linked_matter, can_delete=can_delete_vault(context, vault)),
         documents=[_serialize_vault_doc(d) for d in docs],
         review_tables=[_serialize_review_table(t) for t in tables],
     )
