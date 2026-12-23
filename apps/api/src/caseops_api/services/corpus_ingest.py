@@ -29,9 +29,11 @@ from collections import deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -165,6 +167,13 @@ class ParsedJudgment:
     source_reference: str
     summary: str
     document_text: str
+    cnr_number: str | None = None
+    ocr_provider: str | None = None
+    ocr_confidence_min: Decimal | None = None
+    is_substantive_judgment: bool = True
+    sensitivity_status: str = "public"
+    raw_pdf_gcs_uri: str | None = None
+    full_text_gcs_uri: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -203,6 +212,7 @@ def parse_judgment_pdf(
     year: int,
     source_reference: str | None = None,
     court_display: str | None = None,
+    archive: bool | None = None,
 ) -> ParsedJudgment | None:
     """Extract text + basic metadata from a judgment PDF.
 
@@ -216,12 +226,19 @@ def parse_judgment_pdf(
     except Exception as exc:
         logger.warning("Could not extract text from %s: %s", path.name, exc)
 
-    from caseops_api.services.ocr import ocr_pdf, should_fallback_to_ocr
+    from caseops_api.services.judicial_case_graph import (
+        classify_sensitivity_and_pii,
+        classify_substantive_judgment,
+        extract_cnr_candidates,
+    )
+    from caseops_api.services.ocr import ocr_pdf_tiered, should_fallback_to_ocr
     from caseops_api.services.retrieval import CID_ARTIFACT_RE, has_cid_encoding_artifacts
 
     ocr_note: str | None = None
+    ocr_provider_used: str | None = "pdf_text_layer" if text.strip() else None
+    ocr_conf_min: Decimal | None = None
     if should_fallback_to_ocr(text):
-        ocr_result = ocr_pdf(path)
+        ocr_result = ocr_pdf_tiered(path)
         if ocr_result and ocr_result.text.strip():
             # When pdfminer produced non-empty CID-corrupted text, prefer OCR
             # output whenever OCR has fewer CID artifacts (or pdfminer was empty).
@@ -233,6 +250,10 @@ def parse_judgment_pdf(
                 or ocr_cid_count < pdf_cid_count
             ):
                 text = ocr_result.text
+                ocr_provider_used = ocr_result.provider
+                accepted_confs = [p.confidence for p in ocr_result.pages if p.accepted]
+                if accepted_confs:
+                    ocr_conf_min = Decimal(f"{min(accepted_confs):.4f}")
                 ocr_note = (
                     f"ocr:{ocr_result.provider} "
                     f"pages={ocr_result.pages_processed}/{ocr_result.pages_total}"
@@ -254,6 +275,36 @@ def parse_judgment_pdf(
     if ocr_note:
         summary = f"[{ocr_note}] {summary}"
 
+    cnr_candidates = extract_cnr_candidates(path.stem) or extract_cnr_candidates(cleaned[:6000])
+    cnr_number = cnr_candidates[0] if cnr_candidates else None
+    is_substantive, _ = classify_substantive_judgment(
+        cleaned,
+        document_type=AuthorityDocumentType.JUDGMENT.value,
+    )
+    sensitivity = classify_sensitivity_and_pii(
+        cleaned,
+        title=title,
+        forum_level=forum_level,
+    )
+
+    raw_pdf_uri: str | None = None
+    full_text_uri: str | None = None
+    should_archive = get_settings().corpus_archive_enabled if archive is None else bool(archive)
+    if should_archive:
+        try:
+            from caseops_api.services.corpus_archive import archive_judgment_artifacts
+
+            receipt = archive_judgment_artifacts(
+                court_slug=court,
+                year=decision_date.year if decision_date else year,
+                pdf_bytes=path.read_bytes(),
+                full_text=cleaned,
+            )
+            raw_pdf_uri = receipt.raw_pdf_uri
+            full_text_uri = receipt.full_text_uri
+        except Exception as exc:
+            logger.warning("Corpus archive skipped for %s: %s", path.name, exc)
+
     return ParsedJudgment(
         title=title,
         court_name=court_name,
@@ -267,6 +318,13 @@ def parse_judgment_pdf(
         source_reference=source_reference or path.name,
         summary=summary,
         document_text=cleaned,
+        cnr_number=cnr_number,
+        ocr_provider=ocr_provider_used,
+        ocr_confidence_min=ocr_conf_min,
+        is_substantive_judgment=is_substantive,
+        sensitivity_status=sensitivity.status,
+        raw_pdf_gcs_uri=raw_pdf_uri,
+        full_text_gcs_uri=full_text_uri,
     )
 
 
@@ -475,12 +533,25 @@ def persist_judgment(
     parsed: ParsedJudgment,
     embedding_provider: EmbeddingProvider,
     chunk_target_size: int = MAX_CHUNK_CHARS,
+    link_docket: bool = False,
+    skip_non_substantive_embeddings: bool | None = None,
 ) -> tuple[AuthorityDocument, list[AuthorityDocumentChunk]]:
     require_read_only_upload_session(
         session, detail="Corpus embedding requires a session without caller-owned writes."
     )
-    chunks_text = _chunk_text(parsed.document_text, target_size=chunk_target_size)
-    header = _build_title_header(parsed)
+    provider_name = getattr(embedding_provider, "name", "")
+    skip_non_sub = (
+        provider_name in {"voyage", "gemini"}
+        if skip_non_substantive_embeddings is None
+        else bool(skip_non_substantive_embeddings)
+    )
+    should_embed = parsed.sensitivity_status == "public" and (
+        parsed.is_substantive_judgment or not skip_non_sub
+    )
+    chunks_text = (
+        _chunk_text(parsed.document_text, target_size=chunk_target_size) if should_embed else []
+    )
+    header = _build_title_header(parsed) if should_embed else ""
     has_header = bool(header)
     if chunks_text and has_header:
         # Case-name queries need a dedicated metadata target beside the judgment prose.
@@ -488,6 +559,31 @@ def persist_judgment(
 
     # Provider I/O precedes every source insert/flush and owns no database transaction.
     session.rollback()
+    if (
+        chunks_text
+        and getattr(embedding_provider, "name", "") in {"voyage", "gemini"}
+        and get_settings().effective_corpus_pipeline_budget_enabled
+    ):
+        from caseops_api.services.corpus_pipeline_budget import (
+            CORPUS_STAGE_VOYAGE_EMBED,
+            CorpusPipelineBudgetError,
+            estimate_voyage_embed_minor,
+            reserve_corpus_stage_spend,
+        )
+
+        # Conservative token estimate (~1 token per 3 UTF-8 bytes) before calling Voyage.
+        estimated_tokens = max(
+            1, sum(max(1, (len(chunk.encode("utf-8")) + 2) // 3) for chunk in chunks_text)
+        )
+        try:
+            reserve_corpus_stage_spend(
+                stage=CORPUS_STAGE_VOYAGE_EMBED,
+                amount_minor=estimate_voyage_embed_minor(token_count=estimated_tokens),
+                units=estimated_tokens,
+            )
+        except CorpusPipelineBudgetError as exc:
+            raise EmbeddingMoneyBudgetError(str(exc)) from exc
+
     embed_result = embedding_provider.embed(chunks_text) if chunks_text else None
     document = AuthorityDocument(
         source=parsed.source,
@@ -504,10 +600,54 @@ def persist_judgment(
         document_text=parsed.document_text,
         extracted_char_count=len(parsed.document_text),
         language=language_from_source_reference(parsed.source_reference),
+        cnr_number=parsed.cnr_number,
+        raw_pdf_gcs_uri=parsed.raw_pdf_gcs_uri,
+        full_text_gcs_uri=parsed.full_text_gcs_uri,
+        ocr_provider=parsed.ocr_provider,
+        ocr_confidence_min=parsed.ocr_confidence_min,
+        is_substantive_judgment=parsed.is_substantive_judgment,
+        sensitivity_status=parsed.sensitivity_status,
+        takedown_status="active",
         ingested_at=datetime.now(UTC),
     )
     session.add(document)
     session.flush()
+
+    if link_docket or (
+        parsed.cnr_number
+        and session.bind is not None
+        and sa.inspect(session.bind).has_table("public_case_dockets")
+    ):
+        from caseops_api.services.judicial_case_graph import (
+            PublicDocketUpsertInput,
+            extract_fir_and_statutes,
+            extract_impugned_order_references,
+            upsert_public_case_docket,
+        )
+
+        fir_details, statutes = extract_fir_and_statutes(parsed.document_text)
+        lineage_refs = extract_impugned_order_references(
+            parsed.document_text,
+            own_cnr=parsed.cnr_number,
+            own_case_number=parsed.case_reference,
+        )
+        upsert_public_case_docket(
+            session,
+            PublicDocketUpsertInput(
+                court_name=parsed.court_name,
+                forum_level=parsed.forum_level,
+                source_key=parsed.source,
+                cnr_number=parsed.cnr_number,
+                case_number=parsed.case_reference,
+                case_title=parsed.title,
+                decision_date=parsed.decision_date,
+                acts_sections=statutes or None,
+                fir_details=fir_details,
+                sensitivity_status=parsed.sensitivity_status,
+                lineage_refs=lineage_refs,
+            ),
+            link_authority_document=document,
+        )
 
     if embed_result is None:
         return document, []

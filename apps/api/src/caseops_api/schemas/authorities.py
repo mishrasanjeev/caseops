@@ -730,3 +730,115 @@ class AuthorityTreatmentSummaryResponse(BaseModel):
     statutory_treatments: list[AuthorityStatutoryTreatmentRecord] = Field(
         default_factory=list
     )
+
+
+class PublicCaseDocketSummary(BaseModel):
+    id: str
+    canonical_docket_key: str
+    cnr_number: str | None = None
+    case_number: str | None = None
+    case_type: str | None = None
+    case_year: int | None = None
+    filing_number: str | None = None
+    registration_number: str | None = None
+    diary_number: str | None = None
+    neutral_citation: str | None = None
+    court_name: str
+    bench_name: str | None = None
+    forum_level: str
+    state_name: str | None = None
+    district_name: str | None = None
+    case_title: str | None = None
+    current_status: str | None = None
+    current_stage: str | None = None
+    disposal_nature: str | None = None
+    filing_date: str | None = None
+    registration_date: str | None = None
+    decision_date: str | None = None
+    next_hearing_date: str | None = None
+    parties: dict | list | None = None
+    advocates: dict | list | None = None
+    judges: list[str] | None = None
+    acts_sections: list[dict] | list[str] | None = None
+    fir_details: dict | None = None
+    source_key: str
+    source_url: str | None = None
+
+
+class PublicCaseIdentifierRecord(BaseModel):
+    identifier_kind: str
+    raw_value: str
+    normalized_value: str
+    is_primary: bool
+    source_key: str
+
+
+class PublicCaseLinkedAuthorityRecord(BaseModel):
+    id: str
+    title: str
+    court_name: str
+    forum_level: str
+    document_type: str
+    decision_date: str | None = None
+    neutral_citation: str | None = None
+    case_reference: str | None = None
+    cnr_number: str | None = None
+    is_substantive_judgment: bool = True
+    ocr_provider: str | None = None
+    source: str
+
+
+class PublicCaseLineageEdgeRecord(BaseModel):
+    id: str
+    direction: Literal["outgoing", "incoming"]
+    relation_type: str
+    target_identifier_kind: str
+    target_identifier_raw: str
+    target_court_name: str | None = None
+    target_order_date: str | None = None
+    confidence: int
+    resolved_docket_id: str | None = None
+    resolved_cnr_number: str | None = None
+    resolved_case_number: str | None = None
+    resolved_case_title: str | None = None
+
+
+class PublicCaseDocketLookupResponse(BaseModel):
+    docket: PublicCaseDocketSummary
+    identifiers: list[PublicCaseIdentifierRecord] = Field(default_factory=list)
+    authorities: list[PublicCaseLinkedAuthorityRecord] = Field(default_factory=list)
+    lineage: list[PublicCaseLineageEdgeRecord] = Field(default_factory=list)
+
+
+class CorpusPipelineStageBudgetRecord(BaseModel):
+    stage: str
+    limit_minor: int
+    admitted_minor: int
+    remaining_minor: int
+    units_admitted: int
+
+
+class CorpusPipelineBudgetResponse(BaseModel):
+    month: str
+    currency: str
+    monthly_ceiling_minor: int
+    total_admitted_minor: int
+    total_remaining_minor: int
+    stages: list[CorpusPipelineStageBudgetRecord] = Field(default_factory=list)
+
+
+class CorpusRtbfTakedownRequest(BaseModel):
+    docket_id: str | None = Field(default=None, max_length=64)
+    authority_document_id: str | None = Field(default=None, max_length=64)
+    cnr_number: str | None = Field(default=None, max_length=32)
+    reason: str = Field(min_length=5, max_length=1000)
+
+
+class CorpusRtbfTakedownResponse(BaseModel):
+    dockets_removed: int
+    documents_removed: int
+    chunks_deleted: int
+    archive_objects_purged: int
+    affected_docket_ids: list[str] = Field(default_factory=list)
+    affected_document_ids: list[str] = Field(default_factory=list)
+

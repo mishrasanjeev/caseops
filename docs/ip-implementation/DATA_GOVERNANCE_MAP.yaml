@@ -184,7 +184,12 @@
     "ip_journal_feed_settings": "tenant_operational_record",
     "ip_journal_feed_tenant_runs": "tenant_operational_record",
     "notification_phone_contacts": "tenant_operational_record",
-    "ip_official_search_imports": "tenant_restricted_legal_content"
+    "ip_official_search_imports": "tenant_restricted_legal_content",
+    "court_registry_codes": "public_or_licensed_legal_reference",
+    "public_case_dockets": "public_or_licensed_legal_reference",
+    "public_case_identifiers": "public_or_licensed_legal_reference",
+    "public_case_lineage_edges": "public_or_licensed_legal_reference",
+    "corpus_pipeline_spend_months": "billing_provider_evidence"
   },
   "table_disposition_handler_overrides": {
     "matter_task_queue_groups": "registry_fail_closed",
@@ -575,7 +580,12 @@
     "benches": "Global canonical court bench (seat) catalogue used by curator bench aliases. Release-owned rows are inserted by migrations 20261127_0006 and 20261217_0001 from official court sources (the court's own website or the eCourts High Court Services bench list) with source name, URL and the supporting page wording covering all 25 Indian High Courts and 44 official seats; there is no tenant column and no workspace customer content.",
     "company_document_brandings": "ENH-001 firm letterhead settings for billing PDFs: one row per company with the authorised signatory name and designation, the watermark choice and text, and the document-storage key, SHA-256 and pixel size of the firm logo and authorised signature images. Images are accepted as PNG or JPEG only, virus-scanned, decoded under pixel bounds and stored as re-encoded PNG under the company's branding storage prefix; the renderer refuses an object whose digest no longer matches. Admin-only and audited; no retention, export or disposition authority is added.",
     "billing_document_verifications": "ENH-001 verification receipts behind the QR code on each generated billing PDF (matter invoice, receipt, outside-counsel invoice, CaseOps subscription invoice). Stores the document kind, source identifier, number, issue date, issuer name, amount, currency and status at generation, the SHA-256 of a random 256-bit token (the token itself is never stored), the SHA-256 of the exact PDF bytes served, the generating membership and revocation time and reason (set when the document is voided). The public lookup is rate-limited and returns no client, matter or tenant identifier. Rows back documents already sent to clients, so the migration is restore-forward; no export, purge or disposition authority is added.",
-    "external_provider_cache": "Shared content-aware cache for public/licensed external legal provider responses (eCourtsIndia search, CNR case detail, content-addressed order PDFs stored in document_storage under external-provider-cache/<provider>/<resource_kind>/, and licensed Indian Kanoon search, document, fragment, and docmeta payloads). Stores SHA-256 content hashes, HTTP ETag/Last-Modified validators, provider timestamps, TTL/retention expiry bounds, and license_policy_version so unchanged records are not refetched across tenants or Cloud Run replicas. Never stores tenant ACLs, workspace notes, user identities, or credentials; every caller rechecks tenant RBAC and active provider license/retention rules before serving cached data. No new retention, export, or disposition authority is added."
+    "external_provider_cache": "Shared content-aware cache for public/licensed external legal provider responses (eCourtsIndia search, CNR case detail, content-addressed order PDFs stored in document_storage under external-provider-cache/<provider>/<resource_kind>/, and licensed Indian Kanoon search, document, fragment, and docmeta payloads). Stores SHA-256 content hashes, HTTP ETag/Last-Modified validators, provider timestamps, TTL/retention expiry bounds, and license_policy_version so unchanged records are not refetched across tenants or Cloud Run replicas. Never stores tenant ACLs, workspace notes, user identities, or credentials; every caller rechecks tenant RBAC and active provider license/retention rules before serving cached data. No new retention, export, or disposition authority is added.",
+    "court_registry_codes": "Global public reference bridge mapping eCourts CNR prefixes (e.g. ESCR01, DLHC01, BRHC01), AWS Open Data S3 High Court partition codes (e.g. 7_26), and national tribunal codes onto canonical courts, benches, and forum_catalog_entries rows. Contains no tenant column, customer data, or credentials.",
+    "public_case_dockets": "Canonical tenant-independent public court docket master across Indian courts and tribunals (keyed by canonical_docket_key and unique nullable normalized_cnr). Populated exclusively from CAPTCHA-free public court archives (AWS Open Data S3 SC/HC metadata tarballs) and strictly public-only court record fields extracted via the licensed eCourtsIndia Tenant-to-Public Flywheel (excluding mock/QA providers, blocked QA slugs, company_id, matter_id, and private tenant notes). Enforces fail-closed DPDP Act 2023 / statutory sensitivity holds (sensitivity_status) and irreversible RTBF / court-suppression tombstones (takedown_status='removed').",
+    "public_case_identifiers": "Global O(1) normalized lookup index mapping CNRs, case numbers, filing/registration/diary numbers, neutral citations, reported citations, and provider case IDs to public_case_dockets. Contains no tenant column or private workspace data.",
+    "public_case_lineage_edges": "Directed cross-court appeal, SLP, writ, revision, transfer, and remand lineage edges between public_case_dockets, retaining raw and normalized target identifiers so appellate orders ingested before lower-court dockets auto-link when lower-court dockets arrive. Contains no tenant column or private workspace data.",
+    "corpus_pipeline_spend_months": "Atomic Option 1 monthly INR spend ledger per IST month and paid judicial-corpus pipeline stage (voyage_embed, stage_b_extract, sarvam_ocr, ecourtsindia_proactive), enforcing the owner-approved combined INR 10,000/month (1,000,000 paise) hard ceiling before external transport. Tenant-independent and content-free; no tenant, matter, user, prompt, or document content is stored."
   },
   "change_controls": {
     "migration_marker": "DATA-GOVERNANCE-MAP: updated",
@@ -584,6 +594,30 @@
     "rule": "A changed Alembic migration or registered storage/provider/telemetry boundary must change this map and use the migration marker. A future runtime operation may replace the fail-closed handler only after the required machine policy, dry-run, and exact-release checks pass."
   },
   "non_sql_data_classes": [
+    {
+      "id": "legal-corpus-archive-objects",
+      "kind": "object_prefix_version",
+      "purpose": "Content-addressed (SHA-256) archival storage of public court-published judgment PDFs (raw-pdf/<court>/<year>/<sha256>.pdf) and extracted canonical UTF-8 full text (full-text/<court>/<year>/<sha256>.txt) under the configured legal-corpus prefix in GCS or local dev storage. Stores public court documents only (never tenant uploads or private matter attachments); platform-admin RTBF takedown (execute_rtbf_takedown) purges archived PDF/text objects alongside pgvector chunks and SQL tombstones.",
+      "legal_policy_basis": "Owner Option 1 approval (2026-12-23) for lawful public judicial-corpus archival from CAPTCHA-free AWS Open Data S3 and official court feeds, paired with DPDP Act 2023 RTBF purge support.",
+      "sensitivity": "public_judicial_record_with_rtbf_purge",
+      "default_retention": "Retained as public legal reference until superseded or permanently purged via audited platform-admin RTBF/court-suppression takedown.",
+      "tenant_configurable": false,
+      "tenant_retention_bounds": "Tenant-independent global public corpus; no tenant retention override or tenant-private data is stored.",
+      "disposition": "Audited platform-admin RTBF takedown deletes referenced archive objects; registry_fail_closed prevents unapproved bulk deletion.",
+      "hold_behavior": "Public court records are unaffected by tenant legal holds; court suppression/RTBF orders supersede display and purge archived copies.",
+      "source_licence_limits": "Restricted to public court-published judgments from CAPTCHA-free official archives (AWS Open Data S3 SC/HC buckets and official non-CAPTCHA feeds). Licensed third-party texts are excluded unless expressly permitted.",
+      "region_subprocessor": "Google Cloud Storage in the existing project (asia-south1) or local development filesystem; AWS Open Data S3 unsigned public read only.",
+      "owner": "CaseOps Engineering",
+      "disposition_handler_id": "registry_fail_closed",
+      "status": "inventory_registered_runtime_policy_unapproved",
+      "implementation_refs": [
+        "apps/api/src/caseops_api/services/corpus_archive.py",
+        "apps/api/src/caseops_api/services/corpus_ingest.py",
+        "apps/api/src/caseops_api/services/judicial_case_graph.py",
+        "apps/api/src/caseops_api/services/s3_metadata_ingest.py",
+        "apps/api/src/caseops_api/services/corpus_pipeline_budget.py"
+      ]
+    },
     {
       "id": "portfolio-export-dispatch-envelope",
       "kind": "queue_outbox_dead_letter",
@@ -3451,6 +3485,11 @@
           "sql_type": "VARCHAR(255)",
           "nullable": true
         },
+        "cnr_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(32)",
+          "nullable": true
+        },
         "content_hash": {
           "category_id": "privileged_or_raw_content",
           "sql_type": "VARCHAR(64)",
@@ -3469,6 +3508,11 @@
         "decision_date": {
           "category_id": "temporal_or_version_metadata",
           "sql_type": "DATE",
+          "nullable": true
+        },
+        "docket_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
           "nullable": true
         },
         "document_text": {
@@ -3501,6 +3545,11 @@
           "sql_type": "VARCHAR(40)",
           "nullable": false
         },
+        "full_text_gcs_uri": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(512)",
+          "nullable": true
+        },
         "id": {
           "category_id": "tenant_or_access_identifier",
           "sql_type": "VARCHAR(36)",
@@ -3509,6 +3558,11 @@
         "ingested_at": {
           "category_id": "temporal_or_version_metadata",
           "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "is_substantive_judgment": {
+          "category_id": "domain_attribute",
+          "sql_type": "BOOLEAN",
           "nullable": false
         },
         "issuing_body": {
@@ -3551,6 +3605,16 @@
           "sql_type": "VARCHAR(255)",
           "nullable": true
         },
+        "ocr_confidence_min": {
+          "category_id": "domain_attribute",
+          "sql_type": "NUMERIC(5, 4)",
+          "nullable": true
+        },
+        "ocr_provider": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(40)",
+          "nullable": true
+        },
         "outcome_label": {
           "category_id": "domain_attribute",
           "sql_type": "VARCHAR(120)",
@@ -3569,6 +3633,11 @@
         "publisher_name": {
           "category_id": "personal_or_contact_data",
           "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "raw_pdf_gcs_uri": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(512)",
           "nullable": true
         },
         "retrieved_at": {
@@ -3590,6 +3659,11 @@
           "category_id": "domain_attribute",
           "sql_type": "TEXT",
           "nullable": true
+        },
+        "sensitivity_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(32)",
+          "nullable": false
         },
         "source": {
           "category_id": "external_or_provider_identifier",
@@ -3629,6 +3703,21 @@
         "summary": {
           "category_id": "domain_attribute",
           "sql_type": "TEXT",
+          "nullable": false
+        },
+        "takedown_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "takedown_reason": {
+          "category_id": "domain_attribute",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "takedown_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(32)",
           "nullable": false
         },
         "title": {
@@ -9233,6 +9322,50 @@
       }
     },
     {
+      "id": "corpus_pipeline_spend_months",
+      "table_name": "corpus_pipeline_spend_months",
+      "purpose": "Atomic Option 1 monthly INR spend ledger per IST month and paid judicial-corpus pipeline stage (voyage_embed, stage_b_extract, sarvam_ocr, ecourtsindia_proactive), enforcing the owner-approved combined INR 10,000/month (1,000,000 paise) hard ceiling before external transport. Tenant-independent and content-free; no tenant, matter, user, prompt, or document content is stored.",
+      "policy_profile_id": "billing_provider_evidence",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "admitted_minor": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "limit_minor": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "month": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(7)",
+          "nullable": false
+        },
+        "stage": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "units_admitted": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        }
+      }
+    },
+    {
       "id": "counsel_read_page_dirty",
       "table_name": "counsel_read_page_dirty",
       "purpose": "Private transient current-transaction scope coordination for atomic counsel projection maintenance. Server-derived transaction and source scope identifiers are inserted by existing source/label triggers and removed only by the successful same-transaction deferred finalizer; rollback removes uncommitted markers. This is normal projection coordination, not retention disposition or authority to delete source/legal/audit rows. No endpoint, content payload, credentials, tenant export or independent access authority is added.",
@@ -9436,6 +9569,100 @@
         "record_kind": {
           "category_id": "configuration_or_state_metadata",
           "sql_type": "VARCHAR(16)",
+          "nullable": false
+        }
+      }
+    },
+    {
+      "id": "court_registry_codes",
+      "table_name": "court_registry_codes",
+      "purpose": "Global public reference bridge mapping eCourts CNR prefixes (e.g. ESCR01, DLHC01, BRHC01), AWS Open Data S3 High Court partition codes (e.g. 7_26), and national tribunal codes onto canonical courts, benches, and forum_catalog_entries rows. Contains no tenant column, customer data, or credentials.",
+      "policy_profile_id": "public_or_licensed_legal_reference",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "bench_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "bench_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "code_system": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "code_value": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": false
+        },
+        "court_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "court_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "district_code": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(16)",
+          "nullable": true
+        },
+        "district_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "forum_catalog_entry_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "forum_level": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "is_active": {
+          "category_id": "domain_attribute",
+          "sql_type": "BOOLEAN",
+          "nullable": false
+        },
+        "source_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(120)",
+          "nullable": false
+        },
+        "state_code": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(8)",
+          "nullable": true
+        },
+        "state_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
           "nullable": false
         }
       }
@@ -32526,6 +32753,378 @@
       }
     },
     {
+      "id": "public_case_dockets",
+      "table_name": "public_case_dockets",
+      "purpose": "Canonical tenant-independent public court docket master across Indian courts and tribunals (keyed by canonical_docket_key and unique nullable normalized_cnr). Populated exclusively from CAPTCHA-free public court archives (AWS Open Data S3 SC/HC metadata tarballs) and strictly public-only court record fields extracted via the licensed eCourtsIndia Tenant-to-Public Flywheel (excluding mock/QA providers, blocked QA slugs, company_id, matter_id, and private tenant notes). Enforces fail-closed DPDP Act 2023 / statutory sensitivity holds (sensitivity_status) and irreversible RTBF / court-suppression tombstones (takedown_status='removed').",
+      "policy_profile_id": "public_or_licensed_legal_reference",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "acts_sections_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "advocates_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "bench_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "bench_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "canonical_docket_key": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(120)",
+          "nullable": false
+        },
+        "case_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "case_title": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(500)",
+          "nullable": true
+        },
+        "case_type": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "case_year": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": true
+        },
+        "cnr_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(32)",
+          "nullable": true
+        },
+        "content_hash": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(64)",
+          "nullable": true
+        },
+        "court_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "court_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "court_registry_code": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "current_stage": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(160)",
+          "nullable": true
+        },
+        "current_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(80)",
+          "nullable": true
+        },
+        "decision_date": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATE",
+          "nullable": true
+        },
+        "diary_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "disposal_nature": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(160)",
+          "nullable": true
+        },
+        "district_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "filing_date": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATE",
+          "nullable": true
+        },
+        "filing_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "fir_details_json": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "forum_catalog_entry_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "forum_level": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "judges_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "last_seen_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "neutral_citation": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "next_hearing_date": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATE",
+          "nullable": true
+        },
+        "normalized_case_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "normalized_cnr": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(32)",
+          "nullable": true
+        },
+        "parties_json": {
+          "category_id": "domain_attribute",
+          "sql_type": "JSON",
+          "nullable": true
+        },
+        "registration_date": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATE",
+          "nullable": true
+        },
+        "registration_number": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "sensitivity_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(32)",
+          "nullable": false
+        },
+        "source_key": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(120)",
+          "nullable": false
+        },
+        "source_url": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(512)",
+          "nullable": true
+        },
+        "state_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "takedown_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": true
+        },
+        "takedown_reason": {
+          "category_id": "domain_attribute",
+          "sql_type": "TEXT",
+          "nullable": true
+        },
+        "takedown_status": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(32)",
+          "nullable": false
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        }
+      }
+    },
+    {
+      "id": "public_case_identifiers",
+      "table_name": "public_case_identifiers",
+      "purpose": "Global O(1) normalized lookup index mapping CNRs, case numbers, filing/registration/diary numbers, neutral citations, reported citations, and provider case IDs to public_case_dockets. Contains no tenant column or private workspace data.",
+      "policy_profile_id": "public_or_licensed_legal_reference",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "court_scope": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(120)",
+          "nullable": true
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "docket_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "identifier_kind": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "is_primary": {
+          "category_id": "domain_attribute",
+          "sql_type": "BOOLEAN",
+          "nullable": false
+        },
+        "normalized_value": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "raw_value": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "source_key": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(120)",
+          "nullable": false
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        }
+      }
+    },
+    {
+      "id": "public_case_lineage_edges",
+      "table_name": "public_case_lineage_edges",
+      "purpose": "Directed cross-court appeal, SLP, writ, revision, transfer, and remand lineage edges between public_case_dockets, retaining raw and normalized target identifiers so appellate orders ingested before lower-court dockets auto-link when lower-court dockets arrive. Contains no tenant column or private workspace data.",
+      "policy_profile_id": "public_or_licensed_legal_reference",
+      "disposition_handler_id": "registry_fail_closed",
+      "columns": {
+        "confidence": {
+          "category_id": "domain_attribute",
+          "sql_type": "INTEGER",
+          "nullable": false
+        },
+        "created_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        },
+        "evidence_authority_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "evidence_excerpt": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(500)",
+          "nullable": true
+        },
+        "id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "relation_type": {
+          "category_id": "configuration_or_state_metadata",
+          "sql_type": "VARCHAR(48)",
+          "nullable": false
+        },
+        "source_docket_id": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": false
+        },
+        "source_key": {
+          "category_id": "external_or_provider_identifier",
+          "sql_type": "VARCHAR(120)",
+          "nullable": false
+        },
+        "target_court_name": {
+          "category_id": "personal_or_contact_data",
+          "sql_type": "VARCHAR(255)",
+          "nullable": true
+        },
+        "target_docket_id": {
+          "category_id": "tenant_or_access_identifier",
+          "sql_type": "VARCHAR(36)",
+          "nullable": true
+        },
+        "target_identifier_kind": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(40)",
+          "nullable": false
+        },
+        "target_identifier_norm": {
+          "category_id": "domain_attribute",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "target_identifier_raw": {
+          "category_id": "privileged_or_raw_content",
+          "sql_type": "VARCHAR(255)",
+          "nullable": false
+        },
+        "target_order_date": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATE",
+          "nullable": true
+        },
+        "updated_at": {
+          "category_id": "temporal_or_version_metadata",
+          "sql_type": "DATETIME",
+          "nullable": false
+        }
+      }
+    },
+    {
       "id": "recommendation_decisions",
       "table_name": "recommendation_decisions",
       "purpose": "Repository SQL persistence class `recommendation_decisions`; its exact column inventory is intentionally versioned below.",
@@ -37860,12 +38459,12 @@
       }
     }
   ],
-  "schema_fingerprint": "521df92cc4d00a8555dd35ee391a620443c929ee1a0574ee9b5575e1a3ffe1c0",
+  "schema_fingerprint": "a2d9fdc82b7f36737f565b86041590c3f34c0a50ab98905bacd3f10127515111",
   "index_inventory": {
-    "orm_index_count": 1691,
-    "orm_index_fingerprint": "6bb4a0dcb4b20f8f075a13b2db0121dd415dabbc78663d55ad5056e94180bb81",
-    "migration_index_count": 1975,
-    "migration_index_fingerprint": "f3200ccf22982c3d07bad6265fc60979cfc10cc84a5514d33ef874b5466f5583",
+    "orm_index_count": 1715,
+    "orm_index_fingerprint": "637f36523d46034c51d5cd9c29833aa1e3d32676a4fd287fe24678860829d98b",
+    "migration_index_count": 1999,
+    "migration_index_fingerprint": "e42645ac5300159cbee7a35e42954df0ef05c8b2e2a2fecf240e31279e86e28a",
     "interpretation": "Relational indexes inherit registered source table/column treatment. The fingerprints deliberately force a reviewed map update for every index change; the named non-SQL classes separately identify pgvector projections."
   }
 }
