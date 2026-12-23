@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from caseops_api.api.dependencies import (
     DbSession,
@@ -40,6 +40,7 @@ from caseops_api.schemas.authorities import (
     JudgmentAlertRunRequest,
     JudgmentAlertRunResponse,
     JudgmentAlertUpdateRequest,
+    PublicCaseDocketLookupResponse,
     SavedAnnotationListResponse,
     SavedAuthorityAnnotationRecord,
 )
@@ -757,3 +758,31 @@ def get_saved_annotations(
             for ann, auth in pairs
         ]
     )
+
+
+@router.get(
+    "/dockets/lookup",
+    response_model=PublicCaseDocketLookupResponse,
+    summary="Look up a public court docket, identifiers, judgments, and appeal lineage",
+)
+def lookup_public_case_docket(
+    context: AuthoritySearcher,
+    session: DbSession,
+    query: str = Query(min_length=2, max_length=255),
+    identifier_kind: str | None = Query(default=None, max_length=40),
+) -> PublicCaseDocketLookupResponse:
+    del context
+    from caseops_api.services.judicial_case_graph import lookup_case_graph_by_identifier
+
+    result = lookup_case_graph_by_identifier(
+        session,
+        query=query,
+        identifier_kind=identifier_kind,
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Public case docket not found.",
+        )
+    return PublicCaseDocketLookupResponse(**result)
+

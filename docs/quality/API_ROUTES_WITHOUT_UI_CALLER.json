@@ -302,6 +302,10 @@
       "class": "platform-operator",
       "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
     },
+    "POST /api/platform-admin/corpus/rtbf-takedown": {
+      "class": "platform-operator",
+      "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."
+    },
     "PATCH /api/platform-admin/cost-profiles/{profile_id}": {
       "class": "platform-operator",
       "reason": "CaseOps operator tooling, not a tenant screen; documented operator API."

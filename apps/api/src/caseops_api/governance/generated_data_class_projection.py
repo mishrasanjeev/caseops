@@ -24,16 +24,16 @@ from caseops_api.governance.types import ReviewedDataClass
 PROJECTION_SCHEMA_VERSION = 1
 
 # Fingerprints of the exact artifacts this projection was rendered from.
-MAP_DOCUMENT_FINGERPRINT = "0aa811cf34450dce8ba3ca1e1f1b2653c0ce6e3b341ee6224ae09276ee19edae"
-MAP_SCHEMA_FINGERPRINT = "521df92cc4d00a8555dd35ee391a620443c929ee1a0574ee9b5575e1a3ffe1c0"
+MAP_DOCUMENT_FINGERPRINT = "4d31711fd0e9fda0e29fb320c1434c8d94d42a408f0e16d84a8fa9719ba480bc"
+MAP_SCHEMA_FINGERPRINT = "a2d9fdc82b7f36737f565b86041590c3f34c0a50ab98905bacd3f10127515111"
 REGISTRY_028A_FINGERPRINT = "dd3c30cf69a9b498cea3820acb485a0368a72bf6d9348c2f0d430b5efa99802d"
 REGISTRY_027A_FINGERPRINT = "10b97a818b23d4fae8fe7f54b63edb50b0e04c16778cf0e646ef907f40e1ad96"
 # The ORM schema at render time. Compared against the live models at runtime, so
 # an image whose models moved after this file was rendered reports stale rather
 # than answering from a projection that no longer describes it.
-ORM_SCHEMA_FINGERPRINT = "b972ebc65560bab9898ffce64b22aa793720064dd892ee9e193f8408f32b4074"
+ORM_SCHEMA_FINGERPRINT = "9c7a852c5ba57098a4dff972a2a56481affce5339d5e7a7bde550c52dcd05d60"
 
-PROJECTION_ID = "2449a5cbb4c35e1aef9cd14bcfb9e55ea175cd468ccebb717495ab727ed22a15"
+PROJECTION_ID = "738c54a6d5ff8fe67b7b8bf962a984576aa708fd2d0663d4b1489cee6927b8bc"
 
 # Every SQL table the repository-wide map inventories. Membership here is what
 # separates "inventoried but never reviewed" from "no such data class", which
@@ -138,8 +138,10 @@ INVENTORIED_SQL_TABLES = frozenset(
         "contract_playbook_rules",
         "contract_term_suggestions",
         "contracts",
+        "corpus_pipeline_spend_months",
         "counsel_read_page_dirty",
         "counsel_read_pages",
+        "court_registry_codes",
         "court_vc_endpoints",
         "courts",
         "custom_roles",
@@ -390,6 +392,9 @@ INVENTORIED_SQL_TABLES = frozenset(
         "production_billing_signoffs",
         "provider_cost_profiles",
         "provider_spend_reservations",
+        "public_case_dockets",
+        "public_case_identifiers",
+        "public_case_lineage_edges",
         "recommendation_decisions",
         "recommendation_options",
         "recommendations",
@@ -468,6 +473,7 @@ INVENTORIED_NON_SQL_CLASSES = frozenset(
         "database-queues-outbox-and-dead-letter",
         "document-materialization-cache",
         "document-object-prefix-and-version",
+        "legal-corpus-archive-objects",
         "llm-and-embedding-provider-held-content",
         "matter-attachment-pgvector-index",
         "ocr-translation-provider-processing",

@@ -145,6 +145,7 @@ IP_RULE_GOVERNANCE_A1_REVISION=20261031_0002
 PRIVATE_PROJECTION_SCHEDULER_HOLD="${CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD:-true}"
 PROBE_VERTEX_DRAFTING="${CASEOPS_PROBE_VERTEX_DRAFTING:-false}"
 RUN_MISSING_HC_INGEST="${CASEOPS_RUN_MISSING_HC_INGEST:-false}"
+RUN_S3_METADATA_GRAPH_SYNC="${CASEOPS_RUN_S3_METADATA_GRAPH_SYNC:-false}"
 # Only fresh admissions snapshot the versioned owner notification policy.
 # Deployments never retrofit eligibility onto historical or replayed requests.
 PUBLIC_LEAD_MAIL_ENV="CASEOPS_DEMO_NOTIFICATION_ENABLED=true|CASEOPS_DEMO_RETENTION_ENABLED=false"
@@ -179,6 +180,10 @@ if [[ "${PROBE_VERTEX_DRAFTING}" != "true" && "${PROBE_VERTEX_DRAFTING}" != "fal
 fi
 if [[ "${RUN_MISSING_HC_INGEST}" != "true" && "${RUN_MISSING_HC_INGEST}" != "false" ]]; then
   echo "ERROR: CASEOPS_RUN_MISSING_HC_INGEST must be true or false."
+  exit 2
+fi
+if [[ "${RUN_S3_METADATA_GRAPH_SYNC}" != "true" && "${RUN_S3_METADATA_GRAPH_SYNC}" != "false" ]]; then
+  echo "ERROR: CASEOPS_RUN_S3_METADATA_GRAPH_SYNC must be true or false."
   exit 2
 fi
 
@@ -1892,6 +1897,42 @@ if [[ "${RUN_MISSING_HC_INGEST}" == "true" ]]; then
   gcloud run jobs execute "${HC_INGEST_JOB}" \
     --region "${REGION}" --project "${PROJECT}" --async --quiet
   echo "  ${HC_INGEST_JOB} started asynchronously from ${API_IMMUTABLE_IMAGE} (voyage-4-large, 1024 dims)."
+fi
+
+if [[ "${RUN_S3_METADATA_GRAPH_SYNC}" == "true" ]]; then
+  echo "--- launch zero-cost S3 metadata docket graph sync job (async) ---"
+  assert_current_main "pre-s3-metadata-graph-sync-job gate"
+  S3_GRAPH_JOB=caseops-s3-metadata-graph-sync
+  S3_GRAPH_ACTION=update
+  if ! gcloud run jobs describe "${S3_GRAPH_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" >/dev/null 2>&1; then
+    S3_GRAPH_ACTION=create
+  fi
+  gcloud run jobs "${S3_GRAPH_ACTION}" "${S3_GRAPH_JOB}" \
+    --image "${API_IMMUTABLE_IMAGE}" \
+    --command python \
+    --args "^|^-m|caseops_api.scripts.ingest_s3_metadata_graph|--years|2025,2024|--max-records-per-archive|500|--max-total-records|5000|--verbose" \
+    --service-account "caseops-runtime@${PROJECT}.iam.gserviceaccount.com" \
+    --set-env-vars "CASEOPS_ENV=cloud,CASEOPS_AUTO_MIGRATE=false,CASEOPS_DB_STATEMENT_TIMEOUT_MS=120000,CASEOPS_DB_LOCK_TIMEOUT_MS=10000,CASEOPS_DB_IDLE_TRANSACTION_TIMEOUT_MS=120000" \
+    --set-secrets "CASEOPS_DATABASE_URL=caseops-database-url:latest,CASEOPS_AUTH_SECRET=caseops-auth-secret:latest" \
+    --set-cloudsql-instances "${PROJECT}:${REGION}:caseops-db" \
+    --cpu 1 \
+    --memory 2Gi \
+    --task-timeout 3600s \
+    --tasks 1 \
+    --parallelism 1 \
+    --max-retries 0 \
+    --region "${REGION}" --project "${PROJECT}" --quiet
+  S3_GRAPH_IMAGE=$(gcloud run jobs describe "${S3_GRAPH_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" \
+    --format='value(spec.template.spec.template.spec.containers[0].image)')
+  if [[ "${S3_GRAPH_IMAGE}" != "${API_IMMUTABLE_IMAGE}" ]]; then
+    echo "ERROR: ${S3_GRAPH_JOB} is not pinned to the candidate API digest."
+    exit 1
+  fi
+  gcloud run jobs execute "${S3_GRAPH_JOB}" \
+    --region "${REGION}" --project "${PROJECT}" --async --quiet
+  echo "  ${S3_GRAPH_JOB} started asynchronously from ${API_IMMUTABLE_IMAGE} (zero-cost AWS Open Data S3 metadata)."
 fi
 
 echo "=== deploy-prod.sh — DONE ${TAG} ==="

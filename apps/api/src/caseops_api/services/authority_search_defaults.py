@@ -128,6 +128,12 @@ def default_search_clauses(
     Such a row is not known to be short and is not hidden.
     """
     clauses: list[ColumnElement[bool]] = []
+    takedown_col = getattr(document, "takedown_status", None)
+    if takedown_col is not None:
+        clauses.append(takedown_col == "active")
+    sensitivity_col = getattr(document, "sensitivity_status", None)
+    if sensitivity_col is not None:
+        clauses.append(sensitivity_col == "public")
     if not include_short:
         clauses.append(
             or_(

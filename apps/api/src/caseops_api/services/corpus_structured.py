@@ -204,10 +204,12 @@ _GPT_5_1 = "gpt-5.1"
 _TIER_MODEL: dict[str, str] = {
     "standard": _GPT_5_1,
     "premium": _GPT_5_1,
+    "stage_b": "gpt-5-mini",
 }
 _TIER_VERSION: dict[str, int] = {
     "standard": STANDARD_VERSION,
     "premium": PREMIUM_VERSION,
+    "stage_b": STANDARD_VERSION,
 }
 
 # OpenAI pricing as of 2026-05 (USD per 1M tokens). Conservative rates
@@ -237,20 +239,19 @@ def build_tier_provider(tier: str) -> LLMProvider:
 
     2026-05-01: both tiers map to gpt-5.1. The function still accepts
     "standard" / "premium" labels so the triage router doesn't need to
-    change. Mock/noop providers fall back to the per-purpose mock so
+    change. ``stage_b`` routes to ``settings.corpus_stage_b_model``
+    (default ``gpt-5-mini``) for Option 1 lean structured extraction.
+    Mock/noop providers fall back to the per-purpose mock so
     tests keep working without an OpenAI key.
     """
     settings = get_settings()
     if tier not in _TIER_MODEL:
         raise ValueError(f"unknown tier: {tier!r}")
-    # Allow CASEOPS_LLM_MODEL_METADATA_EXTRACT to override the tier
-    # default. This is what makes Layer-2 model A/Bs possible without a
-    # code change per candidate — set the env var, run a small batch,
-    # rate the cohort, compare. The override applies to BOTH tier names
-    # ("standard" and "premium") since post-cutover both already resolve to
-    # a single model.
     override = getattr(settings, "llm_model_metadata_extract", None)
-    model = override or _TIER_MODEL[tier]
+    if tier == "stage_b":
+        model = override or getattr(settings, "corpus_stage_b_model", None) or _TIER_MODEL[tier]
+    else:
+        model = override or _TIER_MODEL[tier]
     provider_name = (settings.llm_provider or "").lower()
     if provider_name in {"mock", "noop", "off"}:
         return build_provider(purpose=PURPOSE_METADATA_EXTRACT)
@@ -588,6 +589,19 @@ def extract_and_persist_structured(
     Safe to call repeatedly; the second call overwrites the first. The
     caller owns the transaction — we only ``flush``, not ``commit``.
     """
+    if (
+        getattr(document, "takedown_status", "active") != "active"
+        or getattr(document, "sensitivity_status", "public") != "public"
+        or getattr(document, "is_substantive_judgment", True) is False
+    ):
+        return StructuredExtractionSummary(
+            document_id=document.id,
+            chunks_annotated=0,
+            provider="caseops-skip",
+            model="none",
+            tier=tier,
+        )
+
     chunks = list(
         session.scalars(
             select(AuthorityDocumentChunk)
@@ -618,12 +632,40 @@ def extract_and_persist_structured(
     else:
         llm = provider
 
+    messages = _build_prompt(document=document, chunks=chunks)
+
     # 2026-05-01: enforce the $20/day Layer 2 cap before incurring more
     # spend on this doc. Skipped for mock providers (test path) so unit
     # tests don't need a model_runs table populated.
     if getattr(llm, "name", "") not in {"caseops-mock", "mock"}:
         ensure_daily_cap_not_exceeded(session)
-    messages = _build_prompt(document=document, chunks=chunks)
+
+    # Option 1 hard monthly INR ceiling for paid Stage B structured extraction.
+    if (
+        getattr(llm, "name", "") in {"openai", "gemini", "vertex"}
+        and get_settings().effective_corpus_pipeline_budget_enabled
+    ):
+        from caseops_api.services.corpus_pipeline_budget import (
+            CORPUS_STAGE_B_EXTRACT,
+            CorpusPipelineBudgetError,
+            estimate_stage_b_minor,
+            reserve_corpus_stage_spend,
+        )
+
+        input_bytes = sum(len((m.content or "").encode("utf-8")) for m in messages)
+        resolved_model = str(getattr(llm, "model", None) or _TIER_MODEL.get(tier, _GPT_5_1))
+        try:
+            reserve_corpus_stage_spend(
+                stage=CORPUS_STAGE_B_EXTRACT,
+                amount_minor=estimate_stage_b_minor(
+                    model=resolved_model,
+                    input_bytes=input_bytes,
+                    max_output_tokens=16384,
+                ),
+                units=1,
+            )
+        except CorpusPipelineBudgetError as exc:
+            raise LLMDailyCapReachedError(str(exc)) from exc
 
     # Audit ledger: every Layer-2 LLM call must produce a row in
     # ``model_runs`` with ``purpose=PURPOSE_METADATA_EXTRACT`` so

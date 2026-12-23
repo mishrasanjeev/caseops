@@ -195,6 +195,18 @@ def text_display_decision(document: AuthorityDocument) -> tuple[AuthorityTextSta
         SOURCE_TYPE_UNLICENSED,
     )
 
+    if (getattr(document, "takedown_status", "active") or "active").strip() != "active":
+        return (
+            "withheld",
+            "This judgment has been removed under a right-to-be-forgotten or "
+            "court suppression order.",
+        )
+    if (getattr(document, "sensitivity_status", "public") or "public").strip() != "public":
+        return (
+            "withheld",
+            "This judgment is withheld pending statutory privacy and "
+            "identity-masking review.",
+        )
     if (document.source_access_state or "").strip() != "available":
         return (
             "withheld",

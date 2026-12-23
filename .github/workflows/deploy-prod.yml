@@ -39,6 +39,11 @@ on:
         required: false
         default: false
         type: boolean
+      run_s3_metadata_graph_sync:
+        description: "Update and asynchronously execute zero-cost caseops-s3-metadata-graph-sync Cloud Run Job to populate SC/HC public_case_dockets, CNRs, and lineage from AWS Open Data S3 (default false)"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: deploy-prod
@@ -156,6 +161,7 @@ jobs:
           CASEOPS_PRIVATE_PROJECTION_SCHEDULER_HOLD: ${{ inputs.private_projection_scheduler_hold }}
           CASEOPS_PROBE_VERTEX_DRAFTING: ${{ inputs.probe_vertex_gemini_drafting }}
           CASEOPS_RUN_MISSING_HC_INGEST: ${{ inputs.run_missing_hc_ingest }}
+          CASEOPS_RUN_S3_METADATA_GRAPH_SYNC: ${{ inputs.run_s3_metadata_graph_sync }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

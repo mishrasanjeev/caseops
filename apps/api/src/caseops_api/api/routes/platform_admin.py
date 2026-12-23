@@ -10,6 +10,11 @@ from fastapi.responses import StreamingResponse
 from caseops_api.api.dependencies import DbSession, get_current_context
 from caseops_api.core.problem_details import ProblemHTTPException
 from caseops_api.db.models import PlatformAdminMembership
+from caseops_api.schemas.authorities import (
+    CorpusPipelineBudgetResponse,
+    CorpusRtbfTakedownRequest,
+    CorpusRtbfTakedownResponse,
+)
 from caseops_api.schemas.forum_catalog import (
     ForumAliasVerificationStatus,
     ForumCatalogAliasCreateRequest,
@@ -1381,3 +1386,83 @@ def patch_platform_case_tracking_support_matrix(
         payload=payload,
     )
     return CaseTrackingSupportMatrixResponse(rows=[row])
+
+
+@router.get(
+    "/corpus/pipeline-budget",
+    response_model=CorpusPipelineBudgetResponse,
+    summary="Read Option 1 monthly INR corpus pipeline spend ledger and stage ceilings",
+)
+def get_platform_corpus_pipeline_budget(
+    route_context: PlatformUsageViewer,
+    session: DbSession,
+    month: str | None = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+) -> CorpusPipelineBudgetResponse:
+    from caseops_api.services.corpus_pipeline_budget import get_corpus_pipeline_budget_status
+
+    status_payload = get_corpus_pipeline_budget_status(session, month=month)
+    record_platform_audit(
+        session,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
+        action="platform.corpus_pipeline_budget.viewed",
+        target_type="corpus_pipeline_spend_month",
+        target_id=str(status_payload["month"]),
+        metadata={"total_admitted_minor": status_payload["total_admitted_minor"]},
+        commit=True,
+    )
+    return CorpusPipelineBudgetResponse(**status_payload)
+
+
+@router.post(
+    "/corpus/rtbf-takedown",
+    response_model=CorpusRtbfTakedownResponse,
+    summary="Execute an atomic DPDP/RTBF tombstone and vector/archive purge",
+)
+def post_platform_corpus_rtbf_takedown(
+    payload: CorpusRtbfTakedownRequest,
+    route_context: PlatformBillingManager,
+    session: DbSession,
+) -> CorpusRtbfTakedownResponse:
+    from caseops_api.services.judicial_case_graph import execute_rtbf_takedown
+
+    require_recent_step_up(
+        session,
+        context=route_context.context,
+        purpose="platform_admin_access",
+        platform_admin=route_context.platform_admin,
+    )
+    try:
+        result = execute_rtbf_takedown(
+            session,
+            docket_id=payload.docket_id,
+            authority_document_id=payload.authority_document_id,
+            cnr_number=payload.cnr_number,
+            reason=payload.reason,
+        )
+    except ValueError as exc:
+        raise ProblemHTTPException(status_code=400, detail=str(exc)) from exc
+    record_platform_audit(
+        session,
+        context=route_context.context,
+        platform_admin=route_context.platform_admin,
+        action="platform.corpus_rtbf_takedown.executed",
+        target_type="public_case_docket",
+        target_id=payload.docket_id or payload.cnr_number or payload.authority_document_id,
+        metadata={
+            "dockets_removed": result.dockets_removed,
+            "documents_removed": result.documents_removed,
+            "chunks_deleted": result.chunks_deleted,
+            "archive_objects_purged": result.archive_objects_purged,
+        },
+        commit=True,
+    )
+    return CorpusRtbfTakedownResponse(
+        dockets_removed=result.dockets_removed,
+        documents_removed=result.documents_removed,
+        chunks_deleted=result.chunks_deleted,
+        archive_objects_purged=result.archive_objects_purged,
+        affected_docket_ids=list(result.affected_docket_ids),
+        affected_document_ids=list(result.affected_document_ids),
+    )
+
