@@ -91,7 +91,7 @@ def test_checked_in_inventory_is_complete_and_valid() -> None:
     inventory = scheduler_inventory.load_inventory(INVENTORY_PATH)
 
     assert scheduler_inventory.validate_inventory(inventory) == []
-    assert len(inventory["jobs"]) == 13
+    assert len(inventory["jobs"]) == 14
     document_job = next(
         job for job in inventory["jobs"] if job["run_job_name"] == "caseops-document-processing"
     )
@@ -122,6 +122,7 @@ def test_checked_in_inventory_is_complete_and_valid() -> None:
         "caseops-court-sync",
         "caseops-ai-jobs",
         "caseops-portfolio-export-recovery",
+        "caseops-instant-causelist-sync",
     }
     authority_job = next(
         job
@@ -200,6 +201,19 @@ def test_checked_in_inventory_is_complete_and_valid() -> None:
     environment = tracking_job["bootstrap"]["environment"]
     assert environment["CASEOPS_CASE_TRACKING_DAILY_WINDOW_START"] == "18:00"
     assert environment["CASEOPS_CASE_TRACKING_DAILY_WINDOW_END"] == "20:00"
+    causelist_job = next(
+        job for job in inventory["jobs"] if job["run_job_name"] == "caseops-instant-causelist-sync"
+    )
+    assert causelist_job["scheduler_name"] == "caseops-instant-causelist-sync-peak-ist"
+    assert causelist_job["schedule"] == "*/15 7-10,17-23 * * *"
+    assert causelist_job["time_zone"] == "Asia/Kolkata"
+    assert causelist_job["bootstrap"]["command"] == ["caseops-sync-instant-causelists"]
+    assert causelist_job["bootstrap"]["args"] == ["--mode=auto"]
+    assert causelist_job["bootstrap"]["max_retries"] == 0
+    assert (
+        causelist_job["bootstrap"]["environment"]["CASEOPS_PAID_PROVIDER_BLOCKED_COMPANY_SLUGS"]
+        == "caseops-qa;caseops-ip-qa;test-legal"
+    )
 
 
 def test_release_hold_pauses_only_the_named_effective_scheduler() -> None:
@@ -244,7 +258,7 @@ def test_activity_report_reuses_its_scheduler_at_0730_with_four_private_recipien
         "CASEOPS_ACTIVITY_REPORT_RECIPIENT_EMAIL="
         + report["bootstrap"]["environment"]["CASEOPS_ACTIVITY_REPORT_RECIPIENT_EMAIL"]
     ) in environment.split(",")
-    assert len(inventory["jobs"]) == 13
+    assert len(inventory["jobs"]) == 14
 
 
 def test_release_hold_rejects_an_unknown_scheduler() -> None:
@@ -913,7 +927,7 @@ def test_reconcile_grants_each_job_invoker_before_its_scheduler(monkeypatch) -> 
 
     token_calls = _reconcile_through_rest(monkeypatch, inventory, calls)
 
-    assert len(inventory["jobs"]) == 13
+    assert len(inventory["jobs"]) == 14
     assert token_calls == [["auth", "print-access-token"]]
     for job in inventory["jobs"]:
         run_job = job["run_job_name"]
