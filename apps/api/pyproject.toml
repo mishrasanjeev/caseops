@@ -101,6 +101,7 @@ caseops-ip-journal-watch = "caseops_api.scripts.run_ip_journal_watch:main"
 caseops-refresh-bench-analysis-layers = "caseops_api.scripts.refresh_bench_analysis_layers:main"
 caseops-db-index-health = "caseops_api.scripts.check_database_indexes:main"
 caseops-private-projection-maintenance = "caseops_api.scripts.private_projection_integrity:main"
+caseops-sync-instant-causelists = "caseops_api.scripts.run_instant_causelist_sync:main"
 
 [dependency-groups]
 dev = [

@@ -3851,6 +3851,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cause-lists/official/auto-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auto-sync official cause lists and dispatch instant change alerts */
+        post: operations["post_official_cause_list_auto_sync_api_cause_lists_official_auto_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cause-lists/official/entries/{entry_id}": {
         parameters: {
             query?: never;
@@ -3879,6 +3896,23 @@ export interface paths {
         put?: never;
         /** Ingest official cause-list entries with versioning and strict matching (ENH-004) */
         post: operations["post_official_cause_list_ingest_api_cause_lists_official_ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cause-lists/official/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect lawful official cause-list provider readiness and coverage */
+        get: operations["get_official_cause_list_providers_api_cause_lists_official_providers_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -53325,6 +53359,73 @@ export interface components {
             /** Year Start */
             year_start?: number | null;
         };
+        /** OfficialCauseListAutoSyncRequest */
+        OfficialCauseListAutoSyncRequest: {
+            /** Court Name */
+            court_name?: string | null;
+            /**
+             * Include Ecourtsindia Batch
+             * @default true
+             */
+            include_ecourtsindia_batch: boolean;
+            /**
+             * Include Public Feeds
+             * @default true
+             */
+            include_public_feeds: boolean;
+            /**
+             * List Type
+             * @default daily
+             * @enum {string}
+             */
+            list_type: "daily" | "supplementary" | "advance" | "urgent" | "revised" | "civil" | "criminal";
+            /** Listing Date */
+            listing_date?: string | null;
+            /**
+             * Notify Portal Clients
+             * @default false
+             */
+            notify_portal_clients: boolean;
+        };
+        /** OfficialCauseListAutoSyncResponse */
+        OfficialCauseListAutoSyncResponse: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Ecourtsindia Cache Hits
+             * @default 0
+             */
+            ecourtsindia_cache_hits: number;
+            /**
+             * Ecourtsindia Cnrs Checked
+             * @default 0
+             */
+            ecourtsindia_cnrs_checked: number;
+            /**
+             * Ecourtsindia Provider Calls
+             * @default 0
+             */
+            ecourtsindia_provider_calls: number;
+            /** Ecourtsindia Skipped Reason */
+            ecourtsindia_skipped_reason?: string | null;
+            /**
+             * Listing Date
+             * Format: date
+             */
+            listing_date: string;
+            notifications?: components["schemas"]["OfficialCauseListNotificationSummaryRecord"];
+            /** Public Feeds Checked */
+            public_feeds_checked?: string[];
+            /** Public Feeds Refused */
+            public_feeds_refused?: {
+                [key: string]: string;
+            };
+            /** Snapshots */
+            snapshots?: components["schemas"]["OfficialCauseListSnapshotRecord"][];
+        };
         /** OfficialCauseListEntryOverrideRequest */
         OfficialCauseListEntryOverrideRequest: {
             /** Court Number */
@@ -53432,6 +53533,74 @@ export interface components {
             source_title?: string | null;
             /** Source Url */
             source_url?: string | null;
+        };
+        /** OfficialCauseListNotificationSummaryRecord */
+        OfficialCauseListNotificationSummaryRecord: {
+            /** Change Kinds */
+            change_kinds?: {
+                [key: string]: number;
+            };
+            /**
+             * Changes Detected
+             * @default 0
+             */
+            changes_detected: number;
+            /** Channel Counts */
+            channel_counts?: {
+                [key: string]: number;
+            };
+            /**
+             * Intents Dispatched
+             * @default 0
+             */
+            intents_dispatched: number;
+            /**
+             * Intents Enqueued
+             * @default 0
+             */
+            intents_enqueued: number;
+            /**
+             * Portal Intents Enqueued
+             * @default 0
+             */
+            portal_intents_enqueued: number;
+        };
+        /** OfficialCauseListProviderRecord */
+        OfficialCauseListProviderRecord: {
+            /** Automation Mode */
+            automation_mode: string;
+            /** Configured */
+            configured: boolean;
+            /** Cost Note */
+            cost_note: string;
+            /** Display Name */
+            display_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Forum Scope */
+            forum_scope: string;
+            /** Provider Key */
+            provider_key: string;
+            /** Reason */
+            reason?: string | null;
+            /** Requires Captcha */
+            requires_captcha: boolean;
+        };
+        /** OfficialCauseListProvidersResponse */
+        OfficialCauseListProvidersResponse: {
+            /**
+             * Default Listing Date
+             * Format: date
+             */
+            default_listing_date: string;
+            /** Instant Notify Enabled */
+            instant_notify_enabled: boolean;
+            /** Live Sync Enabled */
+            live_sync_enabled: boolean;
+            /** Peak Schedule Ist */
+            peak_schedule_ist: string;
+            /** Providers */
+            providers: components["schemas"]["OfficialCauseListProviderRecord"][];
         };
         /** OfficialCauseListSnapshotListResponse */
         OfficialCauseListSnapshotListResponse: {
@@ -73520,6 +73689,39 @@ export interface operations {
             };
         };
     };
+    post_official_cause_list_auto_sync_api_cause_lists_official_auto_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfficialCauseListAutoSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficialCauseListAutoSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     patch_official_cause_list_entry_api_cause_lists_official_entries__entry_id__patch: {
         parameters: {
             query?: never;
@@ -73584,6 +73786,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_official_cause_list_providers_api_cause_lists_official_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficialCauseListProvidersResponse"];
                 };
             };
         };

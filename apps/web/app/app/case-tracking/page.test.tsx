@@ -497,8 +497,12 @@ describe("CaseTrackingPage", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Refresh/i }));
+    await waitFor(() => expect(refreshCaseTrackingBookmarkMock).toHaveBeenCalledTimes(1));
     expect(refreshCaseTrackingBookmarkMock.mock.calls[0][0]).toBe("bm-1");
-    await user.click(screen.getByRole("button", { name: "Disable notifications" }));
+    const disableButton = screen.getByRole("button", { name: "Disable notifications" });
+    await waitFor(() => expect(disableButton).toBeEnabled());
+    await user.click(disableButton);
+    await waitFor(() => expect(updateCaseTrackingBookmarkMock).toHaveBeenCalledTimes(1));
     expect(updateCaseTrackingBookmarkMock.mock.calls[0][1]).toEqual({
       notification_enabled: false,
     });
