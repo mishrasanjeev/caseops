@@ -12,6 +12,8 @@ import type { MatterRef } from "../../domain/contracts";
 import {
   formatPortfolioReportCsv,
   meaningfulTextError,
+  sanitizeDirectoryEmail,
+  validateRelatedMattersSearchInput,
   validateVcMeetingUrl,
   type BulkOrderImportJob,
   type BulkOrderImportPreview,
@@ -206,12 +208,17 @@ export function ActiveAlertsScreen({
   const [aliasName, setAliasName] = useState("");
   const [ruleError, setRuleError] = useState<string | null>(null);
   const [savingRule, setSavingRule] = useState(false);
+  const [extraAlerts, setExtraAlerts] = useState<WorkspaceActiveAlert[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMoreOverride, setHasMoreOverride] = useState<boolean | null>(null);
+  const [unreadOverride, setUnreadOverride] = useState<number | null>(null);
 
   const alertsKey = `active-alerts:${debouncedQuery}:${readState}:${eventType}:${includeDismissed}`;
   const { resource, reload } = useResource(alertsKey, (signal) =>
     dec22.listActiveAlerts(
       {
         limit: 50,
+        offset: 0,
         q: debouncedQuery,
         read_state: readState,
         event_type: eventType,
@@ -225,6 +232,44 @@ export function ActiveAlertsScreen({
     (signal) => dec22.listAlertPartyRules(signal),
     rulesOpen,
   );
+
+  useEffect(() => {
+    setExtraAlerts([]);
+    setHasMoreOverride(null);
+    setUnreadOverride(null);
+  }, [alertsKey]);
+
+  const handleLoadMore = async (currentCount: number) => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const next = await dec22.listActiveAlerts({
+        limit: 50,
+        offset: currentCount,
+        q: debouncedQuery,
+        read_state: readState,
+        event_type: eventType,
+        include_dismissed: includeDismissed,
+      });
+      setExtraAlerts((prev) => {
+        const seen = new Set(prev.map((a) => a.id));
+        const merged = [...prev];
+        for (const item of next.alerts) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        return merged;
+      });
+      setHasMoreOverride(next.has_more);
+      setUnreadOverride(next.unread_count);
+    } catch (err) {
+      toast.show(mutationFailureMessage(err, "Could not load more alerts."), "danger");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     if (!backHandler) return;
@@ -243,7 +288,7 @@ export function ActiveAlertsScreen({
   const handleAction = async (alert: WorkspaceActiveAlert, action: WorkspaceAlertActionKind) => {
     setBusyId(`${alert.id}:${action}`);
     try {
-      await dec22.actOnActiveAlert(alert.id, {
+      const res = await dec22.actOnActiveAlert(alert.id, {
         action,
         matter_id: alert.matter_id,
         event_type: alert.alert_type,
@@ -253,6 +298,11 @@ export function ActiveAlertsScreen({
         cnr_number: alert.cnr_number,
         court_name: alert.court_name,
       });
+      if (res.unread_count !== null) {
+        setUnreadOverride(res.unread_count);
+      }
+      setExtraAlerts([]);
+      setHasMoreOverride(null);
       toast.show(`Alert updated (${formatEnumLabel(action)}).`, "success");
       reload();
     } catch (err) {
@@ -380,11 +430,22 @@ export function ActiveAlertsScreen({
       </View>
 
       <ResourceView resource={resource} reload={reload}>
-        {(data) => (
+        {(data) => {
+          const seen = new Set<string>();
+          const combinedAlerts: WorkspaceActiveAlert[] = [];
+          for (const item of [...data.alerts, ...extraAlerts]) {
+            if (seen.has(item.id)) continue;
+            seen.add(item.id);
+            combinedAlerts.push(item);
+          }
+          const unreadCount = unreadOverride ?? data.unread_count;
+          const hasMore = hasMoreOverride ?? data.has_more;
+
+          return (
           <View style={{ gap: 12 }}>
             <CounterStrip
               items={[
-                { key: "unread", label: "Unread", value: data.unread_count, tone: data.unread_count > 0 ? "warning" : "success" },
+                { key: "unread", label: "Unread", value: unreadCount, tone: unreadCount > 0 ? "warning" : "success" },
                 { key: "total", label: "Total", value: data.total_count },
                 { key: "tracked", label: "Tracked", value: data.tracked_matter_count, tone: "info" },
               ]}
@@ -392,19 +453,26 @@ export function ActiveAlertsScreen({
             {data.source_status_note ? (
               <InlineBanner tone="info" message={data.source_status_note} />
             ) : null}
-            {data.alerts.length === 0 ? (
+            {combinedAlerts.length === 0 ? (
               <Empty
                 title="No matching alerts"
                 message="New court orders, hearing reschedules, and related cases will appear here automatically."
               />
             ) : (
-              data.alerts.map((alert) => {
+              <>
+                <Text testID="alerts-showing-count" style={styles.muted}>
+                  {`Showing ${combinedAlerts.length} of ${data.total_count} alert${data.total_count === 1 ? "" : "s"}`}
+                </Text>
+                {combinedAlerts.map((alert) => {
                 const accent =
                   alert.severity === "high"
                     ? colors.danger
                     : alert.severity === "medium"
                       ? colors.warning
                       : undefined;
+                const isProxiedSource = Boolean(
+                  alert.source_url && alert.source_url.startsWith("/api/"),
+                );
                 return (
                   <SurfaceCard
                     key={alert.id}
@@ -503,19 +571,54 @@ export function ActiveAlertsScreen({
                       ) : null}
                       {alert.source_url ? (
                         <ActionChip
-                          label="Source"
-                          icon="open-outline"
+                          testID={`alert-source-${alert.id}`}
+                          label={isProxiedSource ? "View Order" : "Source"}
+                          icon={isProxiedSource ? "document-text-outline" : "open-outline"}
                           variant="ghost"
-                          onPress={() => openVerifiedHttpsUrl(alert.source_url, toast)}
+                          onPress={() => {
+                            if (isProxiedSource) {
+                              if (alert.matter_id && alert.matter_title) {
+                                onOpenMatter({
+                                  id: alert.matter_id,
+                                  matter_code: alert.matter_code ?? "",
+                                  title: alert.matter_title,
+                                });
+                                toast.show(
+                                  "Opened linked matter to view the authorized order document.",
+                                  "info",
+                                );
+                              } else {
+                                toast.show(
+                                  "Open this order from Case Tracking to view the authorized document.",
+                                  "info",
+                                );
+                              }
+                            } else {
+                              void openVerifiedHttpsUrl(alert.source_url, toast);
+                            }
+                          }}
                         />
                       ) : null}
                     </View>
                   </SurfaceCard>
                 );
-              })
+              })}
+                {hasMore ? (
+                  <ActionChip
+                    testID="alerts-load-more-btn"
+                    label={loadingMore ? "Loading more alerts..." : "Load more alerts"}
+                    icon="chevron-down"
+                    variant="secondary"
+                    fullWidth
+                    disabled={loadingMore}
+                    onPress={() => void handleLoadMore(combinedAlerts.length)}
+                  />
+                ) : null}
+              </>
             )}
           </View>
-        )}
+          );
+        }}
       </ResourceView>
 
       <SheetModal
@@ -1204,11 +1307,17 @@ export function RelatedMattersSearchScreen({
   );
 
   const runSearch = async () => {
-    const hasCriteria = [q, partyName, caseNumber, cnrNumber, courtName].some(
-      (v) => v.trim().length >= 2,
-    );
-    if (!hasCriteria) {
-      setSearchError("Enter at least 2 characters in search, party, case number, CNR, or court.");
+    const validationErr = validateRelatedMattersSearchInput({
+      q,
+      court_name: courtName,
+      case_type: caseType,
+      case_number: caseNumber,
+      case_year: caseYear,
+      cnr_number: cnrNumber,
+      party_name: partyName,
+    });
+    if (validationErr) {
+      setSearchError(validationErr);
       return;
     }
     setSearchError(null);
@@ -1863,7 +1972,7 @@ export function OfficialCauseListSheet({
   visible,
   dec22,
   listingDate,
-  defaultCourt = "Delhi High Court",
+  defaultCourt = "",
   canWrite,
   onClose,
   onUpdated,
@@ -2462,7 +2571,7 @@ export function OutsideCounselDirectorySheet({
         state: item.state,
         courts: item.courts,
         practice_areas: item.practice_areas,
-        email: item.contact_email,
+        email: sanitizeDirectoryEmail(item.contact_email),
         phone: item.contact_phone,
         source_name: item.source_name,
         source_url: item.source_url,
@@ -2565,7 +2674,9 @@ export function OutsideCounselDirectorySheet({
           {res.external_suggestions.length === 0 ? (
             <Text style={styles.muted}>No external directory suggestions matched.</Text>
           ) : (
-            res.external_suggestions.map((ext) => (
+            res.external_suggestions.map((ext) => {
+              const verifiedEmail = sanitizeDirectoryEmail(ext.contact_email);
+              return (
               <SurfaceCard key={ext.directory_id} testID={`oc-dir-ext-${ext.directory_id}`}>
                 <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
                   <StatusMarker status="info" label={ext.city || "India"} />
@@ -2576,6 +2687,9 @@ export function OutsideCounselDirectorySheet({
                 <Text style={styles.heading}>{ext.name}</Text>
                 <Text style={styles.muted}>
                   {[ext.firm_name, ext.courts.join(", ")].filter(Boolean).join(" · ")}
+                </Text>
+                <Text testID={`oc-dir-ext-email-${ext.directory_id}`} style={styles.muted}>
+                  {verifiedEmail ?? "Email not available"}
                 </Text>
                 {ext.experience_summary ? (
                   <Text style={styles.body}>{ext.experience_summary}</Text>
@@ -2601,7 +2715,8 @@ export function OutsideCounselDirectorySheet({
                   ) : null}
                 </View>
               </SurfaceCard>
-            ))
+              );
+            })
           )}
         </View>
       ) : null}

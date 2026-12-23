@@ -507,6 +507,9 @@ def update_cause_list_row_notes(
         if payload.item_number is not None:
             hearing.item_number = _clean(payload.item_number)
         session.add(hearing)
+        # Persist court_number and item_number on the hearing row itself (BUG-02 2026-12-23)
+        # without mutating the parent Matter record (preserves BUG-004 2026-12-02 contract:
+        # cause-list row edits stay scoped to that hearing/cause-list row).
         record_from_context(
             session,
             context,
@@ -618,10 +621,19 @@ def preview_cause_list(
             )
             if eff_court:
                 row.court_number = eff_court
+                row.missing_field_warnings = [
+                    w for w in row.missing_field_warnings if w != "court number not available"
+                ]
             if eff_item:
                 row.item_number = eff_item
+                row.missing_field_warnings = [
+                    w for w in row.missing_field_warnings if w != "item number not available"
+                ]
             if eff_judge:
                 row.judge_name = eff_judge
+                row.missing_field_warnings = [
+                    w for w in row.missing_field_warnings if w != "judge name not available"
+                ]
             row.court_item = court_item_label(
                 None if row.court_number == _MISSING else row.court_number,
                 None if row.item_number == _MISSING else row.item_number,

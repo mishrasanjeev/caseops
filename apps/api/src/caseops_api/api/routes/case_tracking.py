@@ -254,13 +254,14 @@ def get_case_tracking_bookmark_updates(
 
 @router.get(
     "/bookmarks/{bookmark_id}/updates/{update_id}/source",
-    summary="Download a tracked-case source document through CaseOps provider auth.",
+    summary="Download or preview a tracked-case source document through CaseOps provider auth.",
 )
 def get_case_tracking_update_source(
     bookmark_id: str,
     update_id: str,
     context: CaseTrackingUser,
     session: DbSession,
+    inline: bool = Query(default=False),
 ) -> Response:
     download = download_case_tracking_source(
         session,
@@ -268,12 +269,15 @@ def get_case_tracking_update_source(
         bookmark_id=bookmark_id,
         update_id=update_id,
     )
+    disposition = "inline" if inline else "attachment"
     return Response(
         content=download.content,
         media_type=download.content_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{download.filename}"',
+            "Content-Disposition": f'{disposition}; filename="{download.filename}"',
             "X-CaseOps-Source-Format": download.source_format,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
         },
     )
 

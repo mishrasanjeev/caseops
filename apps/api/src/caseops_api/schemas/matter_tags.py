@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from caseops_api.services.field_validation import validate_meaningful_text
 
 MatterTagColorKeyLiteral = Literal["slate", "red", "amber", "green", "blue", "violet"]
 MatterTagAssignmentSourceLiteral = Literal["manual", "suggested", "bulk", "import"]
@@ -19,10 +21,26 @@ class MatterTagCreateRequest(BaseModel):
     )
     color_key: MatterTagColorKeyLiteral | None = None
 
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        result = validate_meaningful_text(
+            value, field_label="Tag name", required=True, min_length=2, max_length=120
+        )
+        assert result is not None
+        return result
+
 
 class MatterTagUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     color_key: MatterTagColorKeyLiteral | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value, field_label="Tag name", required=False, min_length=2, max_length=120
+        )
 
 
 class MatterTagRecord(BaseModel):

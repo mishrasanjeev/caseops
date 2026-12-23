@@ -166,6 +166,122 @@ export function validateWorkflowTemplateInput(input: {
   return null;
 }
 
+const PLACEHOLDER_EMAIL_DOMAIN_RE =
+  /@(?:[a-z0-9-]+\.)*example(?:\.(?:com|org|net|in|co\.in))?$/i;
+
+export function isPlaceholderEmail(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== "string") return false;
+  return PLACEHOLDER_EMAIL_DOMAIN_RE.test(raw.trim());
+}
+
+export function sanitizeDirectoryEmail(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || isPlaceholderEmail(trimmed)) return null;
+  return trimmed;
+}
+
+const UNSAFE_SEARCH_PAYLOAD_RE =
+  /(< ?\/? ?(script|img|svg|iframe|object|embed|style|link|meta|body)\b|javascript ?:|on[a-z]+ ?=|\bunion (?:all )?select\b|\bdrop table\b|\bdelete from\b|\binsert into\b|--$|; ?(?:drop|select|delete|update|insert)\b|' ?or ?['"]?\d+['"]? ?= ?['"]?\d+)/i;
+function hasUnsafeSearchPayload(raw: string): boolean {
+  return UNSAFE_SEARCH_PAYLOAD_RE.test(raw.replace(/\s+/g, " ").trim());
+}
+const STRICT_CNR_RE = /^[A-Z0-9]{16}$/;
+const STRICT_YEAR_RE = /^\d{4}$/;
+const CASE_NUMBER_CHARS_RE = /^[A-Za-z0-9\s/().-]+$/;
+const PERSON_NAME_CHARS_RE = /^[A-Za-z\u0900-\u097F\s.'&(),/-]+$/;
+
+export function validateRelatedMattersSearchInput(input: {
+  q?: string;
+  court_name?: string;
+  case_type?: string;
+  case_number?: string;
+  case_year?: string;
+  cnr_number?: string;
+  party_name?: string;
+  advocate_name?: string;
+}): string | null {
+  const q = (input.q ?? "").trim();
+  const courtName = (input.court_name ?? "").trim();
+  const caseType = (input.case_type ?? "").trim();
+  const caseNumber = (input.case_number ?? "").trim();
+  const caseYearRaw = input.case_year ?? "";
+  const caseYear = caseYearRaw.trim();
+  const cnrRaw = (input.cnr_number ?? "").trim();
+  const partyName = (input.party_name ?? "").trim();
+  const advocateName = (input.advocate_name ?? "").trim();
+
+  const textFields: Array<[string, string, number]> = [
+    ["Search keyword", q, 200],
+    ["Court name", courtName, 160],
+    ["Case type", caseType, 60],
+    ["Case number", caseNumber, 60],
+    ["Party name", partyName, 160],
+    ["Advocate name", advocateName, 120],
+  ];
+  for (const [label, val, maxLen] of textFields) {
+    if (!val) continue;
+    if (val.length > maxLen) return `${label} must be ${maxLen} characters or fewer.`;
+    if (hasUnsafeSearchPayload(val)) {
+      return `${label} contains unsupported HTML, script, or query-injection syntax.`;
+    }
+  }
+
+  if (q) {
+    if (!/[A-Za-z0-9\u0900-\u097F]/.test(q)) {
+      return "Search keyword cannot be special-character-only. Enter a case number, party, or CNR.";
+    }
+    if (q.length < 2) {
+      return "Search keyword must be at least 2 characters.";
+    }
+  }
+  if (cnrRaw) {
+    if (hasUnsafeSearchPayload(cnrRaw)) {
+      return "CNR number contains unsupported characters.";
+    }
+    const normalized = cnrRaw.replace(/[\s-]+/g, "").toUpperCase();
+    if (!STRICT_CNR_RE.test(normalized)) {
+      return "Enter a valid 16-character CNR number (letters and digits only, e.g. DLHC010123452025).";
+    }
+  }
+  if (caseYearRaw.length > 0) {
+    if (!STRICT_YEAR_RE.test(caseYear)) {
+      return "Enter a valid 4-digit year (e.g. 2026).";
+    }
+    const yearNum = Number(caseYear);
+    const maxYear = new Date().getFullYear() + 1;
+    if (yearNum < 1900 || yearNum > maxYear) {
+      return `Year must be between 1900 and ${maxYear}.`;
+    }
+  }
+  if (caseNumber) {
+    if (!/[A-Za-z0-9]/.test(caseNumber) || !CASE_NUMBER_CHARS_RE.test(caseNumber)) {
+      return "Enter a valid case number (letters, digits, /, -, or spaces).";
+    }
+  }
+  if (partyName) {
+    if (!HAS_LETTER.test(partyName) || !PERSON_NAME_CHARS_RE.test(partyName) || partyName.length < 2) {
+      return "Party name must include alphabetic characters (at least 2 characters).";
+    }
+  }
+  if (advocateName) {
+    if (!HAS_LETTER.test(advocateName) || !PERSON_NAME_CHARS_RE.test(advocateName) || advocateName.length < 2) {
+      return "Advocate name must include alphabetic characters (at least 2 characters).";
+    }
+  }
+  if (caseType && !courtName) {
+    return "Select a court before filtering by case type.";
+  }
+
+  const hasAnyCriteria = Boolean(
+    q || cnrRaw || caseNumber || partyName || advocateName || courtName,
+  );
+  if (!hasAnyCriteria) {
+    return "Enter at least one valid search filter (keyword, party, case number, CNR, or court).";
+  }
+  return null;
+}
+
 export function formatPortfolioReportCsv(
   columns: ReadonlyArray<{ key: string; label: string }>,
   rows: ReadonlyArray<Record<string, string>>,
@@ -255,7 +371,11 @@ export type WorkspaceActiveAlertsPage = {
   tracked_matter_count: number;
   ecourts_sync_enabled: boolean;
   unread_count: number;
+  filtered_unread_count: number;
   total_count: number;
+  offset: number;
+  limit: number;
+  has_more: boolean;
   last_checked_at: string | null;
   source_status_note: string | null;
 };
@@ -918,6 +1038,7 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
     async listActiveAlerts(
       params: {
         limit?: number;
+        offset?: number;
         q?: string;
         court?: string;
         state?: string;
@@ -929,7 +1050,10 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
       signal?: AbortSignal,
     ): Promise<WorkspaceActiveAlertsPage> {
       const qs = new URLSearchParams();
-      qs.set("limit", String(params.limit ?? 30));
+      const limit = params.limit ?? 30;
+      const offset = params.offset ?? 0;
+      qs.set("limit", String(limit));
+      if (offset > 0) qs.set("offset", String(offset));
       if (params.q?.trim()) qs.set("q", params.q.trim());
       if (params.court?.trim()) qs.set("court", params.court.trim());
       if (params.state?.trim()) qs.set("state", params.state.trim());
@@ -938,12 +1062,21 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
       if (params.read_state && params.read_state !== "all") qs.set("read_state", params.read_state);
       if (params.include_dismissed) qs.set("include_dismissed", "true");
       const raw = asObj(await get(`/api/matters/active-alerts?${qs}`, signal), "active alerts");
+      const alerts = asArr(raw.alerts, decodeActiveAlert);
+      const totalCount = optNum(raw.total_count) ?? alerts.length;
+      const unreadCount = optNum(raw.unread_count) ?? 0;
+      const resolvedOffset = optNum(raw.offset) ?? offset;
+      const resolvedLimit = optNum(raw.limit) ?? limit;
       return {
-        alerts: asArr(raw.alerts, decodeActiveAlert),
+        alerts,
         tracked_matter_count: optNum(raw.tracked_matter_count) ?? 0,
         ecourts_sync_enabled: asBool(raw.ecourts_sync_enabled, false),
-        unread_count: optNum(raw.unread_count) ?? 0,
-        total_count: optNum(raw.total_count) ?? 0,
+        unread_count: unreadCount,
+        filtered_unread_count: optNum(raw.filtered_unread_count) ?? unreadCount,
+        total_count: totalCount,
+        offset: resolvedOffset,
+        limit: resolvedLimit,
+        has_more: asBool(raw.has_more, resolvedOffset + alerts.length < totalCount),
         last_checked_at: optStr(raw.last_checked_at),
         source_status_note: optStr(raw.source_status_note),
       };
@@ -984,6 +1117,7 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
         acknowledged_at: optStr(raw.acknowledged_at),
         dismissed_at: optStr(raw.dismissed_at),
         muted_rule_id: optStr(raw.muted_rule_id),
+        unread_count: optNum(raw.unread_count),
       };
     },
 
@@ -1728,7 +1862,7 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
             state: optStr(o.state) ?? "",
             courts: asArr(o.courts, (c) => String(c)),
             practice_areas: asArr(o.practice_areas, (p) => String(p)),
-            contact_email: optStr(o.contact_email),
+            contact_email: sanitizeDirectoryEmail(optStr(o.contact_email)),
             contact_phone: optStr(o.contact_phone),
             website_url: optStr(o.website_url) ?? "",
             source_name: optStr(o.source_name) ?? "Indian Legal Directory",
@@ -1763,6 +1897,7 @@ export function createDec22ParityRepository(request: AuthorizedRequest) {
           jsonInit("POST", {
             ...payload,
             name: payload.name.trim(),
+            email: sanitizeDirectoryEmail(payload.email),
             role_summary: payload.role_summary?.trim() || "Outside Counsel",
           }),
         ),

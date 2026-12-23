@@ -205,6 +205,7 @@ export interface WorkspaceAlertActionResponse {
   acknowledged_at: string | null;
   dismissed_at: string | null;
   muted_rule_id: string | null;
+  unread_count?: number;
 }
 
 export function performWorkspaceAlertAction(

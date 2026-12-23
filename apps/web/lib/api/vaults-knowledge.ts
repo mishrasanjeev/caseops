@@ -62,8 +62,19 @@ export type VaultRecord = {
   status: string;
   document_count: number;
   is_shared_external: boolean;
+  can_delete?: boolean;
   created_at: string;
   updated_at: string;
+};
+
+export type VaultDeleteResponse = {
+  deleted: boolean;
+  vault_id: string;
+  vault_code: string;
+  vault_name: string;
+  status: string;
+  linked_matter_preserved: boolean;
+  detached_shared_space_count: number;
 };
 
 export type VaultDocumentRecord = {
@@ -384,6 +395,12 @@ export function createVault(payload: {
 
 export function getVaultDetail(vaultId: string): Promise<VaultDetailResponse> {
   return apiRequest(`/api/vaults/${encodeURIComponent(vaultId)}`);
+}
+
+export function deleteVault(vaultId: string): Promise<VaultDeleteResponse> {
+  return apiRequest(`/api/vaults/${encodeURIComponent(vaultId)}`, {
+    method: "DELETE",
+  });
 }
 
 export function uploadVaultFiles(

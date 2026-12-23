@@ -35,6 +35,7 @@ import { CounselScreen } from "./CounselScreen.tsx";
 import { createDec22ParityRepository } from "../../domain/dec22-parity.ts";
 import { createRepository } from "../../domain/repository.ts";
 import { createWorkspaceParityRepository } from "../../domain/workspace-parity.ts";
+import { KnowledgeScreen, VaultsScreen } from "./VaultsKnowledgeScreens.tsx";
 
 function wrap(el: React.ReactElement) {
   return <ToastProvider>{el}</ToastProvider>;
@@ -238,6 +239,8 @@ test("HearingVcLinkPanel, OfficialCauseListSheet, BulkOrderImportPanel, and Outs
     ),
   );
   await clTree.flush(6);
+  assert.equal(clTree.findByTestId("official-cl-court-input").props.value, "");
+  await clTree.changeText(clTree.findByTestId("official-cl-court-input"), "Delhi High Court");
   assert.match(clTree.textContent(), /Delhi High Court/i);
   await clTree.press(clTree.findByTestId("official-cl-sync-btn"));
   await clTree.flush(6);
@@ -1521,6 +1524,289 @@ test("AssistantScreen suppresses internal prompt suggestions (BUG-001) and Draft
     await tApproved.flush(4);
   }
   tApproved.unmount();
+});
+
+test("Dec 23 mobile parity screens enforce validation, pagination, proxied order source, RBAC vault delete, and clean directory emails", async () => {
+  rnMockControls.reset();
+  const api = createMockMobileApi();
+
+  // BUG-04 & BUG-05: ActiveAlertsScreen pagination (Load more alerts) + proxied /api/ source
+  let openedMatterId = "";
+  let pageCalls = 0;
+  const paginatedDec22 = {
+    ...api.dec22Parity,
+    async listActiveAlerts(params: { offset?: number } = {}) {
+      pageCalls += 1;
+      if ((params.offset ?? 0) === 0) {
+        return {
+          alerts: [
+            {
+              id: "a-1",
+              alert_type: "new_order",
+              severity: "high" as const,
+              title: "Order Uploaded #1",
+              summary: "Order summary",
+              matter_id: TEST_MATTER_ID,
+              matter_code: "MAT-01",
+              matter_title: "Acme v Union",
+              court_name: "Delhi High Court",
+              forum_state: "Delhi",
+              case_number: "WP 1/2026",
+              cnr_number: "DLHC010012342026",
+              matched_party: "Acme",
+              match_confidence: "confirmed" as const,
+              match_reason: "CNR",
+              source: "ecourts",
+              source_name: "eCourts",
+              source_url: "/api/case-tracking/bookmarks/bm-1/updates/upd-1/source",
+              order_pdf_url: null,
+              occurred_at: "2026-12-23T08:00:00Z",
+              last_checked_at: "2026-12-23T08:00:00Z",
+              is_read: false,
+              acknowledged_at: null,
+              dismissed_at: null,
+              is_muted: false,
+              href: `/app/matters/${TEST_MATTER_ID}`,
+            },
+          ],
+          tracked_matter_count: 2,
+          ecourts_sync_enabled: true,
+          unread_count: 2,
+          filtered_unread_count: 2,
+          total_count: 2,
+          offset: 0,
+          limit: 50,
+          has_more: true,
+          last_checked_at: "2026-12-23T08:00:00Z",
+          source_status_note: null,
+        };
+      }
+      return {
+        alerts: [
+          {
+            id: "a-2",
+            alert_type: "court_update",
+            severity: "info" as const,
+            title: "Older Alert #2",
+            summary: "Loaded via Load more alerts",
+            matter_id: null,
+            matter_code: null,
+            matter_title: null,
+            court_name: "Bombay High Court",
+            forum_state: "Maharashtra",
+            case_number: null,
+            cnr_number: null,
+            matched_party: null,
+            match_confidence: "possible" as const,
+            match_reason: null,
+            source: "ecourts",
+            source_name: "eCourts",
+            source_url: "/api/case-tracking/bookmarks/bm-2/updates/upd-2/source",
+            order_pdf_url: null,
+            occurred_at: "2026-12-22T08:00:00Z",
+            last_checked_at: "2026-12-22T08:00:00Z",
+            is_read: false,
+            acknowledged_at: null,
+            dismissed_at: null,
+            is_muted: false,
+            href: "/app/matters",
+          },
+        ],
+        tracked_matter_count: 2,
+        ecourts_sync_enabled: true,
+        unread_count: 2,
+        filtered_unread_count: 2,
+        total_count: 2,
+        offset: 1,
+        limit: 50,
+        has_more: false,
+        last_checked_at: "2026-12-23T08:00:00Z",
+        source_status_note: null,
+      };
+    },
+  };
+  const alertsTree = renderTree(
+    wrap(
+      <ActiveAlertsScreen
+        dec22={paginatedDec22}
+        capabilities={[...FULL_CAPABILITIES]}
+        onOpenMatter={(m) => {
+          openedMatterId = m.id;
+        }}
+      />,
+    ),
+  );
+  await alertsTree.flush(6);
+  assert.match(alertsTree.textContent(), /Showing 1 of 2 alerts/i);
+  await alertsTree.press(alertsTree.findByTestId("alert-source-a-1"));
+  assert.equal(openedMatterId, TEST_MATTER_ID);
+  await alertsTree.press(alertsTree.findByTestId("alerts-load-more-btn"));
+  await alertsTree.flush(6);
+  assert.equal(pageCalls, 2);
+  assert.match(alertsTree.textContent(), /Older Alert #2/i);
+  await alertsTree.press(alertsTree.findByTestId("alert-source-a-2"));
+  alertsTree.unmount();
+
+  // BUG-06: RelatedMattersSearchScreen blocks invalid special chars without hitting API
+  const beforeSearchCalls = api.calls.length;
+  const relTree = renderTree(
+    wrap(
+      <RelatedMattersSearchScreen
+        dec22={api.dec22Parity}
+        capabilities={[...FULL_CAPABILITIES]}
+        onOpenMatter={() => {}}
+      />,
+    ),
+  );
+  await relTree.flush(6);
+  await relTree.changeText(relTree.findByTestId("related-search-q-input"), "^^$^%^%^%");
+  await relTree.press(relTree.findByTestId("related-search-submit-btn"));
+  await relTree.flush(4);
+  assert.match(relTree.textContent(), /special-character-only/i);
+  assert.equal(
+    api.calls.slice(beforeSearchCalls).some((c) => c.path.startsWith("/api/matters/related-search")),
+    false,
+  );
+  relTree.unmount();
+
+  // BUG-08: DraftScreen rejects numeric-only manual body
+  const dId = "88888888-8888-4888-8888-888888888881";
+  const dCaps = [...FULL_CAPABILITIES, "drafts:create", "drafts:edit"];
+  const dReq = async <T,>(path: string, init?: RequestInit): Promise<T> => {
+    if (path.endsWith(`/drafts/${dId}`) && (!init?.method || init.method === "GET")) {
+      return {
+        id: dId,
+        matter_id: TEST_MATTER_ID,
+        ip_docket_id: null,
+        title: "Dec 23 Draft",
+        status: "draft",
+        current_version_id: "99999999-9999-4999-8999-999999999991",
+        versions: [
+          {
+            id: "99999999-9999-4999-8999-999999999991",
+            draft_id: dId,
+            revision: 1,
+            body: "Original pleading text.",
+            citations: [],
+            verified_citation_count: 0,
+          },
+        ],
+      } as T;
+    }
+    return api.request<T>(path, init);
+  };
+  const draftTree = renderTree(
+    wrap(
+      <DraftScreen
+        repository={createRepository(dReq)}
+        parity={createWorkspaceParityRepository(dReq, dCaps)}
+        canWrite
+        capabilities={dCaps}
+        matterId={TEST_MATTER_ID}
+        draftId={dId}
+        initialEditBody="1234567890"
+      />,
+    ),
+  );
+  await draftTree.flush(6);
+  await draftTree.press(draftTree.findByTestId("draft-save-manual-btn"));
+  await draftTree.flush(4);
+  assert.match(draftTree.textContent(), /descriptive words/i);
+  draftTree.unmount();
+
+  // BUG-11 & BUG-13: VaultsScreen validates new vault name and deletes authorized vault via ConfirmSheet
+  const vaultTree = renderTree(
+    wrap(
+      <VaultsScreen
+        repo={api.legalIntel}
+        repository={api.repository}
+        capabilities={[...FULL_CAPABILITIES]}
+      />,
+    ),
+  );
+  await vaultTree.flush(6);
+  await vaultTree.press(vaultTree.findByTestId("vaults-new-toggle"));
+  await vaultTree.flush(4);
+  await vaultTree.changeText(vaultTree.findByTestId("vault-create-name"), "123456789");
+  await vaultTree.press(vaultTree.findByTestId("vault-create-submit"));
+  await vaultTree.flush(4);
+  assert.match(vaultTree.textContent(), /descriptive words/i);
+  await vaultTree.press(vaultTree.findByTestId("vault-card-v-1"));
+  await vaultTree.flush(6);
+  await vaultTree.press(vaultTree.findByTestId("vault-delete-btn"));
+  await vaultTree.flush(4);
+  await vaultTree.press(vaultTree.findByTestId("vault-delete-confirm-confirm"));
+  await vaultTree.flush(6);
+  assert.ok(api.calls.some((c) => c.path === "/api/vaults/v-1" && c.method === "DELETE"));
+  vaultTree.unmount();
+
+  // BUG-15: KnowledgeScreen rejects numeric-only Approved Clause inputs
+  const knowTree = renderTree(
+    wrap(
+      <KnowledgeScreen
+        repo={api.legalIntel}
+        repository={api.repository}
+        capabilities={[...FULL_CAPABILITIES]}
+      />,
+    ),
+  );
+  await knowTree.flush(6);
+  await knowTree.press(knowTree.findByTestId("knowledge-add-clause-toggle"));
+  await knowTree.flush(4);
+  await knowTree.changeText(knowTree.findByTestId("clause-create-title"), "999999");
+  await knowTree.changeText(knowTree.findByTestId("clause-create-text"), "1234567890123");
+  await knowTree.press(knowTree.findByTestId("clause-create-submit"));
+  await knowTree.flush(4);
+  assert.match(knowTree.textContent(), /descriptive words/i);
+  knowTree.unmount();
+
+  // BUG-01: OutsideCounselDirectorySheet shows Email not available when null/placeholder
+  const ocDec22 = {
+    ...api.dec22Parity,
+    async searchOutsideCounselDirectory() {
+      return {
+        query: "Mumbai",
+        workspace_results: [],
+        external_suggestions: [
+          {
+            directory_id: "dir-no-email",
+            name: "Adv. Honest Counsel",
+            firm_name: "Chambers",
+            city: "Mumbai",
+            state: "Maharashtra",
+            courts: ["Bombay High Court"],
+            practice_areas: ["IP"],
+            contact_email: null,
+            contact_phone: null,
+            website_url: "",
+            source_name: "LawRato",
+            source_url: "https://lawrato.com/lawyers",
+            experience_summary: "Verified profile",
+            already_in_workspace: false,
+            existing_counsel_id: null,
+          },
+        ],
+        external_directory_url: "https://lawrato.com/lawyers",
+        external_source_note: "Curated list",
+      };
+    },
+  };
+  const ocTree = renderTree(
+    wrap(
+      <OutsideCounselDirectorySheet
+        visible
+        dec22={ocDec22}
+        canManage
+        onClose={() => {}}
+      />,
+    ),
+  );
+  await ocTree.flush(4);
+  await ocTree.changeText(ocTree.findByTestId("oc-dir-search-input"), "Mumbai");
+  await ocTree.press(ocTree.findByTestId("oc-dir-run-search"));
+  await ocTree.flush(6);
+  assert.match(ocTree.textContent(), /Email not available/i);
+  ocTree.unmount();
 });
 
 

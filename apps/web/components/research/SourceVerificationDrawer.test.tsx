@@ -90,12 +90,22 @@ describe("SourceVerificationDrawer", () => {
     );
     expect(
       screen.getByTestId("source-verification-open-full-page"),
-    ).toHaveAttribute("href", "/app/vaults?vault=v-1");
+    ).toHaveAttribute("href", "/app/vaults?vault=v-1&doc=doc-1&page=2&view=full");
+    expect(screen.getByTestId("source-verification-page-toolbar")).toBeInTheDocument();
+    expect(screen.getByTestId("source-verification-scroll-body")).toBeInTheDocument();
+    expect(
+      screen
+        .getByTestId("source-verification-scroll-body")
+        .contains(screen.getByTestId("source-verification-page-toolbar")),
+    ).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(
       screen.getByTestId("source-verification-page-indicator"),
     ).toHaveTextContent("Page 3 of 3");
+    expect(
+      screen.getByTestId("source-verification-open-full-page"),
+    ).toHaveAttribute("href", "/app/vaults?vault=v-1&doc=doc-1&page=3&view=full");
 
     fireEvent.click(screen.getByTestId("source-verification-close"));
     expect(onClose).toHaveBeenCalledTimes(1);
