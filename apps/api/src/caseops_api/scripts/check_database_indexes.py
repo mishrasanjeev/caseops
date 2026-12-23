@@ -47,6 +47,7 @@ REQUIRED_POSTGRES_SPECIAL_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("ip_assets", "ix_ip_assets_title_trgm", "gin"),
     ("ip_docket_records", "ix_ip_docket_records_identifier_trgm", "gin"),
     ("ip_docket_records", "ix_ip_docket_records_title_trgm", "gin"),
+    ("ip_parties_and_roles", "ix_ip_parties_party_name_trgm", "gin"),
     ("ip_public_journal_entries", "ix_ip_public_journal_entries_search_trgm", "gin"),
     ("ip_public_journal_notices", "ix_ip_public_journal_notices_search_trgm", "gin"),
     ("matters", "ix_matters_case_number_trgm", "gin"),
@@ -58,6 +59,7 @@ REQUIRED_POSTGRES_SPECIAL_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("matters", "ix_matters_temporary_e_case_number_trgm", "gin"),
     ("matters", "ix_matters_title_trgm", "gin"),
     ("private_index_projections", "ix_private_projection_content_trgm", "gin"),
+    ("trademark_application_scopes", "ix_tm_scopes_specification_trgm", "gin"),
 )
 
 _UNUSED_INDEX_MIN_BYTES = 1024 * 1024

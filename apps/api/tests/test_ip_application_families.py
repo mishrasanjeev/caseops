@@ -534,12 +534,68 @@ def test_portfolio_families_evaluates_scoped_pipeline_once_per_request(
         for _sql, ast in scoped_queries:
             assert is_read_only_select(ast)
             pg_sql = str(ast.compile(dialect=postgresql.dialect())).lower()
+            assert pg_sql.count("ip_portfolio_query_assets as materialized") == 1
             assert pg_sql.count("ip_portfolio_query_hits as materialized") == 1
             assert pg_sql.count("ip_portfolio_scoped_apps as materialized") == 1
             assert pg_sql.count("ip_date_scoped as materialized") == 1
             assert pg_sql.count("from trademark_application_scopes") == 1
             assert pg_sql.count("from ip_parties_and_roles") == 1
+            assert pg_sql.count("substr(matters.id,") == 2
+            assert "cast(trademark_application_scopes.class_number" not in pg_sql
+            assert "source_applications_terminal" not in pg_sql
+            assert len(pg_sql.encode("utf-8")) < 65_536
+
+        # Verify GET /api/ip/portfolio/renewal-tracker also uses a single
+        # materialized ip_tracker_query_hits CTE with index-eligible branches.
+        captured.clear()
+        tracker_res = client.get(
+            "/api/ip/portfolio/renewal-tracker",
+            headers=headers,
+            params={"query": "SingleScan", "category": "missing", "limit": 50},
+        )
+        assert tracker_res.status_code == 200, tracker_res.text
+        tracker_queries = [
+            (sql, ast) for sql, ast in captured if "ip_tracker_query_hits" in sql
+        ]
+        assert len(tracker_queries) >= 2
+        for _sql, ast in tracker_queries:
+            assert is_read_only_select(ast)
+            pg_sql = str(ast.compile(dialect=postgresql.dialect())).lower()
+            assert pg_sql.count("ip_tracker_query_hits as materialized") == 1
+            assert pg_sql.count("ip_tracker_query_hits_assets as materialized") == 1
             assert len(pg_sql.encode("utf-8")) < 65_536
     finally:
         event.remove(engine, "before_cursor_execute", capture)
+
+
+def test_ip_search_indexes_migration_20261223_0001_contract() -> None:
+    import importlib.util
+    from pathlib import Path
+
+    import pytest
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "alembic"
+        / "versions"
+        / "20261223_0001_ip_portfolio_search_indexes.py"
+    )
+    source = migration_path.read_text(encoding="utf-8")
+    assert "DATA-GOVERNANCE-MAP: updated" in source
+    assert "MIGRATION-LOCK-RISK: acknowledged" in source
+    assert "MIGRATION-ROLLBACK: restore-forward" in source
+    spec = importlib.util.spec_from_file_location("migration_20261223_0001", migration_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "20261223_0001"
+    assert module.down_revision == "20261222_0001"
+    assert {name for name, _ddl in module.POSTGRES_CONCURRENT_INDEXES} == {
+        "ix_ip_parties_party_name_trgm",
+        "ix_tm_scopes_specification_trgm",
+        "ix_ip_identifiers_company_normalized",
+    }
+    with pytest.raises(RuntimeError, match="restore-forward"):
+        module.downgrade()
+
 

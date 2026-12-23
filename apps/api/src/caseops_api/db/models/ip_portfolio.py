@@ -1667,6 +1667,11 @@ class IpIdentifier(Base):
             "identifier_kind",
             "normalized_value",
         ),
+        Index(
+            "ix_ip_identifiers_company_normalized",
+            "company_id",
+            "normalized_value",
+        ),
         Index("ix_ip_identifiers_company_docket", "company_id", "docket_id"),
     )
 

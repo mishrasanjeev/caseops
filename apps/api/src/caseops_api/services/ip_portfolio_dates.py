@@ -209,14 +209,20 @@ def _source_fact_stage(statement, *, name):
 
 def current_date_facts(candidates, *, company_id):
     """Resolve proof and safe current dates once for the already authorized scope."""
-    scoped = _source_fact_stage(
-        candidates.with_only_columns(
-            IpDocketRecord.id.label("docket_id"), maintain_column_froms=True
+    if (
+        hasattr(candidates, "selected_columns")
+        and list(candidates.selected_columns.keys()) == ["docket_id"]
+    ):
+        scoped_query = candidates.order_by(None).distinct()
+    else:
+        scoped_query = (
+            candidates.with_only_columns(
+                IpDocketRecord.id.label("docket_id"), maintain_column_froms=True
+            )
+            .order_by(None)
+            .distinct()
         )
-        .order_by(None)
-        .distinct(),
-        name="ip_date_scoped",
-    )
+    scoped = _source_fact_stage(scoped_query, name="ip_date_scoped")
     proof = _source_fact_stage(
         select(
             IpDocketRecord.id.label("docket_id"),

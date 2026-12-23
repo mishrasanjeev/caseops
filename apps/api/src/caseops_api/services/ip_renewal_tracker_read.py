@@ -35,7 +35,7 @@ from caseops_api.services.ip_portfolio_dates import (
     date_expression,
     docket_date_edit_operational,
 )
-from caseops_api.services.ip_portfolio_search import portfolio_target_search_predicate
+from caseops_api.services.ip_portfolio_search import portfolio_target_search_dockets_cte
 from caseops_api.services.ip_renewal_tracker import month_start, policy
 from caseops_api.services.ip_renewal_tracker_source import source_stop_reason_expression
 from caseops_api.services.matter_access import visible_ip_dockets_filter
@@ -170,22 +170,30 @@ def _scoped_tracker_candidates(session, *, context, query=None, docket_id=None):
         )
     )
     if query and query.strip():
-        statement = statement.where(
-            portfolio_target_search_predicate(company_id=context.company.id, query=query)
+        query_hits = portfolio_target_search_dockets_cte(
+            company_id=context.company.id,
+            query=query,
+        )
+        statement = statement.join(
+            query_hits,
+            query_hits.c.docket_id == IpDocketRecord.id,
         )
     if docket_id is not None:
         statement = statement.where(IpDocketRecord.id == docket_id)
     return statement
 
 
-def tracker_source_facts(candidates, *, company_id):
+def tracker_source_facts(candidates, *, company_id, has_active_application: bool = False):
     dates = current_date_facts(candidates, company_id=company_id)
     stopped = (
         select(
             dates,
-            source_stop_reason_expression(dates.c.renewal_due_on, correlate_sources=(dates,)).label(
-                "stop_reason"
-            ),
+            source_stop_reason_expression(
+                dates.c.renewal_due_on,
+                correlate_sources=(dates,),
+                company_id=company_id,
+                has_active_application=has_active_application,
+            ).label("stop_reason"),
         )
         .select_from(dates)
         .join(IpDocketRecord, IpDocketRecord.id == dates.c.docket_id)
