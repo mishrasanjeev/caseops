@@ -2127,12 +2127,14 @@ export function ConfirmSheet({
       ) : null}
       <View style={[styles.row, { justifyContent: "flex-end", paddingTop: 4 }]}>
         <ActionChip
+          testID={testID ? `${testID}-cancel` : undefined}
           label={cancelLabel}
           variant="outline"
           disabled={busy}
           onPress={onCancel}
         />
         <ActionChip
+          testID={testID ? `${testID}-confirm` : undefined}
           label={busy ? "Working…" : confirmLabel}
           variant={destructive ? "dangerSolid" : "primary"}
           disabled={!canConfirm}

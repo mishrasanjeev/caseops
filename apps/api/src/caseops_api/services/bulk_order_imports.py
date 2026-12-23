@@ -202,7 +202,18 @@ def _extract_sequence_index(update: TrackedCaseUpdate) -> int | None:
     return None
 
 
-def _serialize_item(item: TrackedCaseBulkImportItem) -> BulkOrderImportItemRecord:
+def _serialize_item(
+    item: TrackedCaseBulkImportItem,
+    *,
+    bookmark_id: str | None = None,
+) -> BulkOrderImportItemRecord:
+    from caseops_api.services.court_cards import safe_alert_source_url
+
+    safe_url = safe_alert_source_url(
+        item.source_url,
+        bookmark_id=bookmark_id,
+        update_id=item.tracked_case_update_id,
+    )
     return BulkOrderImportItemRecord(
         id=item.id,
         tracked_case_update_id=item.tracked_case_update_id,
@@ -210,7 +221,7 @@ def _serialize_item(item: TrackedCaseBulkImportItem) -> BulkOrderImportItemRecor
         dedup_key=item.dedup_key,
         provider_name=item.provider_name,
         source_order_id=item.source_order_id,
-        source_url=item.source_url,
+        source_url=safe_url,
         source_title=item.source_title,
         source_order_date=item.source_order_date,
         date_review_required=bool(item.date_review_required),
@@ -263,7 +274,7 @@ def _serialize_job(
         started_at=job.started_at,
         completed_at=job.completed_at,
         created_at=job.created_at,
-        items=[_serialize_item(item) for item in items],
+        items=[_serialize_item(item, bookmark_id=job.bookmark_id) for item in items],
     )
 
 
@@ -343,13 +354,19 @@ def preview_bulk_order_import(
                 title=upd.title,
                 source_url=upd.source_url,
             )
+        from caseops_api.services.court_cards import safe_alert_source_url
+
         items.append(
             BulkOrderImportPreviewItem(
                 update_id=upd.id,
                 source_record_key=upd.source_record_key,
                 source_title=upd.title,
                 source_order_date=valid_date,
-                source_url=upd.source_url,
+                source_url=safe_alert_source_url(
+                    upd.source_url,
+                    bookmark_id=bookmark.id,
+                    update_id=upd.id,
+                ),
                 update_type=upd.update_type,
                 date_review_required=review_req,
                 already_imported=existing_att_id is not None,

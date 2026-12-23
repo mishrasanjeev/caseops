@@ -205,6 +205,7 @@ export interface WorkspaceAlertActionResponse {
   acknowledged_at: string | null;
   dismissed_at: string | null;
   muted_rule_id: string | null;
+  unread_count?: number;
 }
 
 export function performWorkspaceAlertAction(
@@ -434,6 +435,66 @@ export function overrideOfficialCauseListEntry(
       body: payload,
     },
   );
+}
+
+export interface OfficialCauseListProviderRecord {
+  provider_key: string;
+  display_name: string;
+  forum_scope: string;
+  automation_mode: string;
+  requires_captcha: boolean;
+  configured: boolean;
+  enabled: boolean;
+  cost_note: string;
+  reason: string | null;
+}
+
+export interface OfficialCauseListProvidersResponse {
+  live_sync_enabled: boolean;
+  instant_notify_enabled: boolean;
+  default_listing_date: string;
+  peak_schedule_ist: string;
+  providers: OfficialCauseListProviderRecord[];
+}
+
+export interface OfficialCauseListNotificationSummaryRecord {
+  changes_detected: number;
+  change_kinds: Record<string, number>;
+  intents_enqueued: number;
+  intents_dispatched: number;
+  channel_counts: Record<string, number>;
+  portal_intents_enqueued: number;
+}
+
+export interface OfficialCauseListAutoSyncResponse {
+  listing_date: string;
+  snapshots: OfficialCauseListSnapshotRecord[];
+  ecourtsindia_cnrs_checked: number;
+  ecourtsindia_cache_hits: number;
+  ecourtsindia_provider_calls: number;
+  ecourtsindia_skipped_reason: string | null;
+  public_feeds_checked: string[];
+  public_feeds_refused: Record<string, string>;
+  notifications: OfficialCauseListNotificationSummaryRecord;
+  checked_at: string;
+}
+
+export function fetchOfficialCauseListProviders() {
+  return apiRequest<OfficialCauseListProvidersResponse>("/api/cause-lists/official/providers");
+}
+
+export function autoSyncOfficialCauseLists(payload: {
+  listing_date?: string | null;
+  court_name?: string | null;
+  list_type?: "daily" | "supplementary" | "advance" | "urgent" | "revised" | "civil" | "criminal";
+  include_ecourtsindia_batch?: boolean;
+  include_public_feeds?: boolean;
+  notify_portal_clients?: boolean;
+}) {
+  return apiRequest<OfficialCauseListAutoSyncResponse>("/api/cause-lists/official/auto-sync", {
+    method: "POST",
+    body: payload,
+  });
 }
 
 // --- P2-002: Outside Counsel Directory Search (Workspace + External Suggestions) ---

@@ -712,6 +712,17 @@ class Settings(BaseSettings):
     corpus_stage_cap_sarvam_ocr_minor: int = Field(default=200_000, ge=0, le=1_000_000)
     corpus_stage_cap_ecourtsindia_proactive_minor: int = Field(default=0, ge=0, le=1_000_000)
 
+    # Instant Official Cause-List Engine + Multi-Channel Customer Notifications.
+    # Live network fetches stay off by default in local/unit runs and are
+    # enabled on the peak-window Cloud Run Job (17:00-23:30 & 07:30-10:30 IST).
+    # Zero CAPTCHA bypass: eCourtsIndia partner batch API covers district/taluka
+    # courts; polite non-CAPTCHA fetchers cover sci.gov.in, nclt.gov.in, nclat.nic.in.
+    cause_list_live_sync_enabled: bool = Field(default=False)
+    cause_list_ecourtsindia_batch_enabled: bool = Field(default=True)
+    cause_list_public_feed_enabled: bool = Field(default=True)
+    cause_list_cache_ttl_seconds: int = Field(default=900, ge=60, le=86400)
+    cause_list_instant_notify_enabled: bool = Field(default=True)
+
     # Observability. JSON logging is the default; text mode is for
     # local dev. OTel is opt-in because the exporter + instrumentations
     # need a live collector to be useful.

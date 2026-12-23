@@ -128,6 +128,8 @@ export default defineConfig({
     /aishwarya-2026-12-21-bugs\.spec\.ts$/,
     // Aishwarya Bug List, Bulk Order Import, Court Enhancements & Player2 MoM (22 Dec 2026): Cause List Action header & Notes PDF, Official Cause List sync, collapsible More sidebar accordions, Bulk Upload Status alignment, Workflows inline validation, Related Matters cascading search/import, Active Alerts Centre, Courtroom VC links, Case Tracking bulk order import, Outside Counsel Indian directory, and Matter Portfolio Report customisable columns.
     /aishwarya-2026-12-22-bugs\.spec\.ts$/,
+    // Aishwarya Bug List (23 Dec 2026): BUG-01..BUG-15 across Outside Counsel, Cause List, Active Alerts, Related Matters, Portfolio PDF, Drafts, Notices, Vaults, and Clause Bank.
+    /aishwarya-2026-12-23-bugs\.spec\.ts$/,
     // UX rework Phase 1 (4 Dec 2026): hearing day and calendar sync, desktop and phone.
     /ux-rework-2026-12-04-hearings\.spec\.ts$/,
     // UX rework Phase 2 (5 Dec 2026): sidebar, landing page and search, desktop and phone.

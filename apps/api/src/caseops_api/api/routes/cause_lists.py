@@ -13,9 +13,12 @@ from caseops_api.schemas.cause_lists import (
     CauseListPreviewResponse,
     CauseListRowNoteUpdateRequest,
     CauseListRowNoteUpdateResponse,
+    OfficialCauseListAutoSyncRequest,
+    OfficialCauseListAutoSyncResponse,
     OfficialCauseListEntryOverrideRequest,
     OfficialCauseListEntryRecord,
     OfficialCauseListIngestRequest,
+    OfficialCauseListProvidersResponse,
     OfficialCauseListSnapshotListResponse,
     OfficialCauseListSnapshotRecord,
     OfficialCauseListSyncRequest,
@@ -26,7 +29,9 @@ from caseops_api.services.cause_lists import (
     update_cause_list_row_notes,
 )
 from caseops_api.services.official_cause_lists import (
+    auto_sync_official_cause_lists,
     ingest_official_cause_list,
+    list_official_cause_list_providers,
     list_official_cause_list_snapshots,
     override_official_cause_list_entry,
     sync_official_cause_list,
@@ -117,6 +122,35 @@ def get_official_cause_lists(
         court_name=court_name,
         include_history=include_history,
         limit=limit,
+    )
+
+
+@router.get(
+    "/official/providers",
+    response_model=OfficialCauseListProvidersResponse,
+    summary="Inspect lawful official cause-list provider readiness and coverage",
+)
+def get_official_cause_list_providers(
+    context: CauseListViewer,
+) -> OfficialCauseListProvidersResponse:
+    _ = context
+    return list_official_cause_list_providers()
+
+
+@router.post(
+    "/official/auto-sync",
+    response_model=OfficialCauseListAutoSyncResponse,
+    summary="Auto-sync official cause lists and dispatch instant change alerts",
+)
+def post_official_cause_list_auto_sync(
+    payload: OfficialCauseListAutoSyncRequest,
+    context: CauseListEditor,
+    session: DbSession,
+) -> OfficialCauseListAutoSyncResponse:
+    return auto_sync_official_cause_lists(
+        session,
+        context=context,
+        payload=payload,
     )
 
 

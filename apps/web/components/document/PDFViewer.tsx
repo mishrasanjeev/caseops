@@ -251,13 +251,16 @@ export function PDFViewer({
       ref={containerRef}
       tabIndex={0}
       className={cn(
-        "flex min-h-[600px] w-full flex-col rounded-md border border-[var(--color-border)] bg-white",
+        "flex min-h-[600px] w-full flex-col overflow-hidden rounded-md border border-[var(--color-border)] bg-white",
         className,
       )}
       data-testid="pdf-viewer"
     >
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-3 py-2">
+      <div
+        data-testid="pdf-viewer-toolbar"
+        className="relative z-10 flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-white px-3 py-2"
+      >
         <Button
           type="button"
           size="sm"
@@ -386,7 +389,10 @@ export function PDFViewer({
       ) : null}
 
       {/* Document canvas */}
-      <div className="flex-1 overflow-auto bg-[var(--color-surface-raised)] p-4">
+      <div
+        data-testid="pdf-viewer-canvas-scroll"
+        className="min-h-0 flex-1 overflow-auto bg-[var(--color-surface-raised)] p-4"
+      >
         <Document
           file={docOpts}
           options={PDF_DOCUMENT_OPTIONS}
@@ -496,7 +502,7 @@ export function PDFViewer({
         </Document>
       </div>
 
-      <div className="border-t border-[var(--color-border)] px-3 py-1 text-xs text-[var(--color-mute)]">
+      <div className="shrink-0 border-t border-[var(--color-border)] bg-white px-3 py-1 text-xs text-[var(--color-mute)]">
         Shortcuts: ← / → page, + / − zoom.
         {query
           ? noSearchMatches

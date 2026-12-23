@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   listFirmClausesMock,
+  createFirmClauseMock,
   listCorporatePrecedentsMock,
   getCorporatePrecedentDetailMock,
   getMarketStandardsBenchmarksMock,
@@ -17,6 +18,7 @@ const {
   toastErrorMock,
 } = vi.hoisted(() => ({
   listFirmClausesMock: vi.fn(),
+  createFirmClauseMock: vi.fn(),
   listCorporatePrecedentsMock: vi.fn(),
   getCorporatePrecedentDetailMock: vi.fn(),
   getMarketStandardsBenchmarksMock: vi.fn(),
@@ -41,7 +43,7 @@ vi.mock("@/lib/api/endpoints", () => ({
 
 vi.mock("@/lib/api/vaults-knowledge", () => ({
   listFirmClauses: listFirmClausesMock,
-  createFirmClause: vi.fn(),
+  createFirmClause: createFirmClauseMock,
   mineClausesFromDocument: vi.fn(),
   listCorporatePrecedents: listCorporatePrecedentsMock,
   getCorporatePrecedentDetail: getCorporatePrecedentDetailMock,
@@ -408,5 +410,29 @@ describe("FirmKnowledgeStudioPage", () => {
         expect.objectContaining({ q: "arbitration" }),
       );
     });
+  });
+
+  it("BUG-15: rejects numeric-only and symbol-only Approved Firm Clause inputs inline without calling createFirmClause", async () => {
+    createFirmClauseMock.mockReset();
+    render(withClient(<FirmKnowledgeStudioPage />));
+    const addBtn = await screen.findByRole("button", { name: /Add approved clause/i });
+    fireEvent.click(addBtn);
+
+    fireEvent.change(screen.getByTestId("clause-title-input"), {
+      target: { value: "1234567890" },
+    });
+    fireEvent.change(screen.getByTestId("clause-category-input"), {
+      target: { value: "@@@@@" },
+    });
+    fireEvent.change(screen.getByTestId("clause-text-input"), {
+      target: { value: "99999999999999" },
+    });
+    fireEvent.click(screen.getByTestId("clause-save-btn"));
+
+    expect(screen.getByTestId("clause-form-error")).toBeInTheDocument();
+    expect(screen.getByTestId("clause-title-error")).toBeInTheDocument();
+    expect(screen.getByTestId("clause-category-error")).toBeInTheDocument();
+    expect(screen.getByTestId("clause-text-error")).toBeInTheDocument();
+    expect(createFirmClauseMock).not.toHaveBeenCalled();
   });
 });

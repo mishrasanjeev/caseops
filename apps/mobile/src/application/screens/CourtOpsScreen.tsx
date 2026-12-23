@@ -425,7 +425,7 @@ export function CauseListScreen({
           visible={officialOpen}
           dec22={dec22}
           listingDate={date}
-          defaultCourt={appliedCourt || "Delhi High Court"}
+          defaultCourt={appliedCourt || ""}
           canWrite={canWrite}
           onClose={() => setOfficialOpen(false)}
           onUpdated={preview.reload}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, ExternalLink, Loader2, Plus, RefreshCw, Upload } from "lucide-react";
+import { BellRing, Building2, ExternalLink, Loader2, Plus, RefreshCw, Upload } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -19,6 +19,8 @@ import { Input } from "@/components/ui/Input";
 import { Label } from "@/components/ui/Label";
 import { apiErrorMessage } from "@/lib/api/config";
 import {
+  autoSyncOfficialCauseLists,
+  fetchOfficialCauseListProviders,
   fetchOfficialCauseLists,
   ingestOfficialCauseList,
   overrideOfficialCauseListEntry,
@@ -41,22 +43,26 @@ const LIST_TYPES: Array<{ value: ListType; label: string }> = [
 ];
 
 /**
- * Official Court Cause List Sync & Ingest Dialog (ENH-004).
+ * Official Court Cause List Sync & Ingest Dialog (ENH-004 + Instant Cause-List Engine).
  *
  * Checks official court cause-list portal status honestly (never bypassing CAPTCHA),
- * lets authorised users ingest official cause-list entries with strict CNR / court+case-number
- * matching, preserves version history (v1, v2, ...), and supports auditable manual overrides.
+ * supports one-click lawful auto-sync across eCourtsIndia Batch CNR + SCI/NCLT/NCLAT feeds
+ * with instant multi-channel customer alerts, lets authorised users ingest official cause-list
+ * entries with strict CNR / court+case-number matching, preserves version history, and
+ * supports auditable manual overrides.
  */
 export function OfficialCauseListDialog({
   defaultDate,
+  defaultCourt = "",
   onSynced,
 }: {
   defaultDate: string;
+  defaultCourt?: string;
   onSynced?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [courtName, setCourtName] = useState("Delhi High Court");
+  const [courtName, setCourtName] = useState(defaultCourt);
   const [benchName, setBenchName] = useState("");
   const [listingDate, setListingDate] = useState(defaultDate);
   const [listType, setListType] = useState<ListType>("daily");
@@ -78,6 +84,37 @@ export function OfficialCauseListDialog({
     queryKey: ["official-cause-lists", { date: listingDate }],
     queryFn: () => fetchOfficialCauseLists({ date_from: listingDate, date_to: listingDate }),
     enabled: open,
+  });
+
+  const providersQuery = useQuery({
+    queryKey: ["official-cause-list-providers"],
+    queryFn: () => fetchOfficialCauseListProviders(),
+    enabled: open,
+  });
+
+  const autoSyncMutation = useMutation({
+    mutationFn: () =>
+      autoSyncOfficialCauseLists({
+        listing_date: listingDate || null,
+        list_type: listType,
+        include_ecourtsindia_batch: true,
+        include_public_feeds: true,
+        notify_portal_clients: false,
+      }),
+    onSuccess: async (res) => {
+      await queryClient.invalidateQueries({ queryKey: ["official-cause-lists"] });
+      const alertSummary =
+        res.notifications.intents_enqueued > 0
+          ? ` ${res.notifications.changes_detected} change(s), ${res.notifications.intents_enqueued} alert(s) queued.`
+          : " No new listing changes detected.";
+      toast.success(
+        `Auto-synced ${res.ecourtsindia_cnrs_checked} CNR(s) & ${res.public_feeds_checked.length} public feed(s).${alertSummary}`,
+      );
+      onSynced?.();
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not run automated cause-list sync."));
+    },
   });
 
   const syncMutation = useMutation({
@@ -162,6 +199,7 @@ export function OfficialCauseListDialog({
   });
 
   const snapshots = snapshotsQuery.data?.snapshots ?? [];
+  const providers = providersQuery.data?.providers ?? [];
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -177,11 +215,30 @@ export function OfficialCauseListDialog({
         <DialogHeader>
           <DialogTitle>Official court cause-list sync</DialogTitle>
           <DialogDescription>
-            Check official court cause-list portals by court, date, and list type, or ingest official
-            entries with strict CNR / case-number matching and version history. CaseOps never
-            bypasses court CAPTCHAs.
+            Check official court cause-list portals by court, date, and list type, run automated
+            CAPTCHA-free sync with instant alerts, or ingest official entries with strict CNR /
+            case-number matching and version history. CaseOps never bypasses court CAPTCHAs.
           </DialogDescription>
         </DialogHeader>
+
+        {providers.length > 0 ? (
+          <div
+            className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--color-line-2)] bg-[var(--color-bg-2)]/40 px-3 py-2 text-xs"
+            data-testid="ocl-providers-strip"
+          >
+            <span className="font-medium text-[var(--color-ink-2)]">Lawful feeds:</span>
+            {providers.map((p) => (
+              <span key={p.provider_key} title={p.reason ?? p.cost_note}>
+                <Badge
+                  tone={p.enabled ? "success" : p.requires_captcha ? "warning" : "neutral"}
+                >
+                  {p.display_name.split("—")[0].split("(")[0].trim()}
+                  {p.enabled ? " · Live" : p.requires_captcha ? " · CAPTCHA (manual)" : " · Standby"}
+                </Badge>
+              </span>
+            ))}
+          </div>
+        ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
@@ -233,6 +290,20 @@ export function OfficialCauseListDialog({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            disabled={!listingDate || autoSyncMutation.isPending}
+            onClick={() => autoSyncMutation.mutate()}
+            data-testid="ocl-auto-sync-btn"
+          >
+            {autoSyncMutation.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            ) : (
+              <BellRing className="h-4 w-4" aria-hidden />
+            )}
+            Auto-sync &amp; notify
+          </Button>
           <Button
             type="button"
             variant="outline"

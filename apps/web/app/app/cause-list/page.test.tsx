@@ -373,6 +373,8 @@ describe("CauseListPage", () => {
         source_ref: "hearing-1",
         hearing_notes: "File rejoinder affidavit before 10:30 AM",
         clear_hearing_notes: false,
+        court_number: "05",
+        item_number: "17",
       }),
     );
     const expected = [
@@ -569,6 +571,45 @@ describe("CauseListPage", () => {
       ),
     );
     expect(tomorrowBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("BUG-10 & BUG-03: clamps long hearing notes with Read more dialog and hydrates ?date= deep-link", async () => {
+    const user = userEvent.setup();
+    const longNote =
+      "Carry certified copy of the Division Bench order dated 12-12-2026 along with the notarised rejoinder affidavit, vakalatnama, and complete convenience compilation for final arguments before Hon. Justice Sharma.";
+    previewCauseListMock.mockResolvedValue({
+      rows: [
+        {
+          serial_number: 1,
+          matter_id: "m-long",
+          file_number: "GBA-2026-099",
+          court_name: "Bombay High Court",
+          case_number: "WP 99/2026",
+          case_title: "Long Note Matter v State",
+          judge_name: "Hon. Justice Sharma",
+          court_number: "08",
+          item_number: "14",
+          court_item: "08/14",
+          lawyers_appearing: "Arjun Mehta",
+          hearing_date: "2026-12-24",
+          hearing_notes: longNote,
+          source: "hearings",
+          source_ref: "hearing-long",
+          overridden_fields: [],
+          missing_field_warnings: [],
+        },
+      ],
+      row_count: 1,
+      generated_at: "2026-12-23T10:00:00Z",
+    });
+
+    await renderArrived();
+    const row = await screen.findByTestId("cause-list-row-1");
+    const readMoreBtn = within(row).getByTestId("cause-list-note-read-more");
+    await user.click(readMoreBtn);
+
+    const dialog = await screen.findByTestId("cause-list-note-detail-dialog");
+    expect(within(dialog).getByText(longNote)).toBeInTheDocument();
   });
 });
 

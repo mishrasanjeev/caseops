@@ -134,21 +134,71 @@ class RecommendationDecisionRequest(BaseModel):
 
 
 class MatterStrategyEntryCreateRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=255)
-    body: str = Field(min_length=1, max_length=10000)
+    title: str = Field(min_length=2, max_length=255)
+    body: str = Field(min_length=2, max_length=10000)
     entry_type: StrategyEntryTypeLiteral = "plan"
     status: StrategyEntryStatusLiteral = "active"
     owner_membership_id: str | None = None
     source_recommendation_id: str | None = None
 
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        from caseops_api.services.field_validation import validate_meaningful_text
+
+        result = validate_meaningful_text(
+            value, field_label="Strategy entry title", required=True, min_length=2, max_length=255
+        )
+        assert result is not None
+        return result
+
+    @field_validator("body")
+    @classmethod
+    def _validate_body(cls, value: str) -> str:
+        from caseops_api.services.field_validation import validate_meaningful_text
+
+        result = validate_meaningful_text(
+            value,
+            field_label="Strategy entry details",
+            required=True,
+            min_length=2,
+            max_length=10000,
+            allow_multiline=True,
+        )
+        assert result is not None
+        return result
+
 
 class MatterStrategyEntryUpdateRequest(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=255)
-    body: str | None = Field(default=None, min_length=1, max_length=10000)
+    title: str | None = Field(default=None, min_length=2, max_length=255)
+    body: str | None = Field(default=None, min_length=2, max_length=10000)
     entry_type: StrategyEntryTypeLiteral | None = None
     status: StrategyEntryStatusLiteral | None = None
     owner_membership_id: str | None = None
     source_recommendation_id: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str | None:
+        from caseops_api.services.field_validation import validate_meaningful_text
+
+        return validate_meaningful_text(
+            value, field_label="Strategy entry title", required=False, min_length=2, max_length=255
+        )
+
+    @field_validator("body")
+    @classmethod
+    def _validate_body(cls, value: str | None) -> str | None:
+        from caseops_api.services.field_validation import validate_meaningful_text
+
+        return validate_meaningful_text(
+            value,
+            field_label="Strategy entry details",
+            required=False,
+            min_length=2,
+            max_length=10000,
+            allow_multiline=True,
+        )
 
 
 class MatterStrategyEntryRecord(BaseModel):

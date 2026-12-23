@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowLeft,
   CheckCircle2,
   Download,
   FileArchive,
@@ -18,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   Table2,
+  Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +27,7 @@ import { toast } from "sonner";
 
 import { MatterName, MatterPicker } from "@/components/app/MatterPicker";
 import {
+  PaginatedSerifReader,
   SourceVerificationDrawer,
   type SourceVerificationTarget,
 } from "@/components/research/SourceVerificationDrawer";
@@ -37,6 +40,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -52,8 +56,10 @@ import {
   askVaultQuestion,
   createVault,
   createVaultReviewTable,
+  deleteVault,
   downloadVaultMatrixXlsx,
   getVaultDetail,
+  getVaultDocumentDetail,
   getVaultReviewTableMatrix,
   listVaults,
   listVaultTemplates,
@@ -64,6 +70,7 @@ import {
   uploadVaultFiles,
   type VaultAskResponse,
   type VaultExtractionCellRecord,
+  type VaultRecord,
   type VaultUploadResponse,
 } from "@/lib/api/vaults-knowledge";
 import type { WorkspaceAttachment } from "@/lib/api/workspace-types";
@@ -71,6 +78,7 @@ import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { enumLabel } from "@/lib/display-labels";
 import { saveBlob } from "@/lib/download";
+import { meaningfulTextError } from "@/lib/field-validation";
 import { useUrlQueryParams } from "@/lib/use-url-query-state";
 
 function isAbortError(err: unknown): boolean {
@@ -98,6 +106,9 @@ export default function VaultsDiligencePage() {
     vault: "",
     table: "",
     cell: "",
+    doc: "",
+    page: "",
+    view: "",
   });
 
   const [selectedVaultId, setSelectedVaultId] = useState<string | null>(null);
@@ -108,6 +119,17 @@ export default function VaultsDiligencePage() {
   const hydratedUrlCellRef = useRef("");
   const [verificationTarget, setVerificationTarget] =
     useState<SourceVerificationTarget | null>(null);
+  const [fullPageNumber, setFullPageNumber] = useState<number>(() => {
+    const parsed = Number.parseInt(urlParams.page || "1", 10);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
+  });
+
+  useEffect(() => {
+    const parsed = Number.parseInt(urlParams.page || "1", 10);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      setFullPageNumber(parsed);
+    }
+  }, [urlParams.page, urlParams.doc]);
 
   const extractionAbortRef = useRef<AbortController | null>(null);
   const askAbortRef = useRef<AbortController | null>(null);
@@ -125,6 +147,9 @@ export default function VaultsDiligencePage() {
   const [newVaultPractice, setNewVaultPractice] = useState("ma_diligence");
   const [newVaultMatterId, setNewVaultMatterId] = useState("");
   const [newVaultDesc, setNewVaultDesc] = useState("");
+  const [vaultNameError, setVaultNameError] = useState<string | null>(null);
+  const [vaultDescError, setVaultDescError] = useState<string | null>(null);
+  const [deletingVault, setDeletingVault] = useState<VaultRecord | null>(null);
 
   // Upload & Import from Matter state
   const [folderPath, setFolderPath] = useState("/01_DataRoom");
@@ -287,6 +312,17 @@ export default function VaultsDiligencePage() {
     void queryClient.invalidateQueries({ queryKey: ["vaults", "list"] });
   };
 
+  const isFullPageDocView = Boolean(
+    urlParams.view === "full" && urlParams.doc && (selectedVaultId || urlParams.vault),
+  );
+  const fullPageVaultId = selectedVaultId || urlParams.vault || null;
+
+  const fullPageDocQuery = useQuery({
+    queryKey: ["vaults", "full-page-doc", fullPageVaultId, urlParams.doc],
+    queryFn: () => getVaultDocumentDetail(fullPageVaultId!, urlParams.doc),
+    enabled: isFullPageDocView && Boolean(fullPageVaultId && urlParams.doc),
+  });
+
   const createVaultMut = useMutation({
     mutationFn: () =>
       createVault({
@@ -299,6 +335,8 @@ export default function VaultsDiligencePage() {
       setNewVaultName("");
       setNewVaultDesc("");
       setNewVaultMatterId("");
+      setVaultNameError(null);
+      setVaultDescError(null);
       setShowNewVaultForm(false);
       hydratedUrlVaultRef.current = created.id;
       hydratedUrlTableRef.current = "";
@@ -306,13 +344,65 @@ export default function VaultsDiligencePage() {
       setSelectedVaultId(created.id);
       setSelectedTableId(null);
       setSelectedCellKey(null);
-      setUrlParams({ vault: created.id, table: "", cell: "" });
+      setUrlParams({ vault: created.id, table: "", cell: "", doc: "", page: "", view: "" });
       void queryClient.invalidateQueries({ queryKey: ["vaults"] });
     },
     onError: (err) => {
-      toast.error(apiErrorMessage(err, "Could not create diligence Vault."));
+      const msg = apiErrorMessage(err, "Could not create diligence Vault.");
+      setVaultNameError(msg);
+      toast.error(msg);
     },
   });
+
+  const deleteVaultMut = useMutation({
+    mutationFn: (vaultId: string) => deleteVault(vaultId),
+    onSuccess: async (res) => {
+      const remaining = vaults.filter((v) => v.id !== res.vault_id);
+      const nextVault = remaining[0] ?? null;
+      setDeletingVault(null);
+      hydratedUrlVaultRef.current = nextVault?.id ?? "";
+      hydratedUrlTableRef.current = "";
+      hydratedUrlCellRef.current = "";
+      setSelectedVaultId(nextVault?.id ?? null);
+      setSelectedTableId(null);
+      setSelectedCellKey(null);
+      setAskAnswer(null);
+      setUrlParams({
+        vault: nextVault?.id ?? "",
+        table: "",
+        cell: "",
+        doc: "",
+        page: "",
+        view: "",
+      });
+      await queryClient.invalidateQueries({ queryKey: ["vaults"] });
+      toast.success(`Vault "${res.vault_name}" deleted. Linked Matter and audit trail preserved.`);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not delete diligence Vault."));
+    },
+  });
+
+  const handleSubmitNewVault = () => {
+    const nameErr = meaningfulTextError(newVaultName, "Vault name", {
+      required: true,
+      minLength: 3,
+      maxLength: 255,
+      allowMultiline: false,
+    });
+    const descErr = newVaultDesc.trim()
+      ? meaningfulTextError(newVaultDesc, "Vault description", {
+          required: false,
+          minLength: 3,
+          maxLength: 2000,
+          allowMultiline: true,
+        })
+      : null;
+    setVaultNameError(nameErr);
+    setVaultDescError(descErr);
+    if (nameErr || descErr) return;
+    createVaultMut.mutate();
+  };
 
   const uploadMut = useMutation({
     mutationFn: (files: File[]) => uploadVaultFiles(selectedVaultId!, files, folderPath),
@@ -489,6 +579,85 @@ export default function VaultsDiligencePage() {
   const reviewTables = vaultDetailQuery.data?.review_tables ?? [];
   const matrix = matrixQuery.data;
 
+  if (isFullPageDocView) {
+    const fullDoc = fullPageDocQuery.data;
+    const fullPages = (fullDoc?.pages ?? []).map((p) => ({
+      pageNumber: p.page_number,
+      text: p.text,
+    }));
+    return (
+      <div
+        className="flex h-[calc(100vh-8rem)] min-h-[540px] flex-col gap-4"
+        data-testid="vault-full-page-reader"
+      >
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--color-line)] pb-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+              Vault source document · Full page view
+            </p>
+            <h1 className="truncate text-lg font-semibold text-[var(--color-ink)]">
+              {fullDoc?.filename ?? "Source document"}
+            </h1>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="vault-full-page-back"
+            onClick={() =>
+              setUrlParams({
+                vault: fullPageVaultId ?? "",
+                table: urlParams.table,
+                cell: urlParams.cell,
+                doc: "",
+                page: "",
+                view: "",
+              })
+            }
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            Back to Vault
+          </Button>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--color-line)] bg-[var(--color-bg)]">
+          {fullPageDocQuery.isPending ? (
+            <div className="flex items-center gap-2 p-6 text-sm text-[var(--color-mute)]">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              Loading full document…
+            </div>
+          ) : fullPageDocQuery.isError ? (
+            <div className="p-6">
+              <QueryErrorState
+                title="Could not load vault document"
+                error={fullPageDocQuery.error}
+                onRetry={() => void fullPageDocQuery.refetch()}
+              />
+            </div>
+          ) : fullPages.length === 0 ? (
+            <p className="p-6 text-sm text-[var(--color-mute)]">
+              No extracted text pages are available for this document yet.
+            </p>
+          ) : (
+            <PaginatedSerifReader
+              pages={fullPages}
+              activePage={fullPageNumber}
+              onPageChange={(nextPage) => {
+                setFullPageNumber(nextPage);
+                setUrlParams({
+                  vault: fullPageVaultId ?? "",
+                  doc: urlParams.doc,
+                  page: String(nextPage),
+                  view: "full",
+                });
+              }}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -532,12 +701,28 @@ export default function VaultsDiligencePage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-2">
-            <Input
-              aria-label="Vault name"
-              placeholder="Project Falcon — Series C VDR"
-              value={newVaultName}
-              onChange={(e) => setNewVaultName(e.target.value)}
-            />
+            <div className="flex flex-col gap-1">
+              <Input
+                aria-label="Vault name"
+                aria-invalid={Boolean(vaultNameError)}
+                placeholder="Project Falcon — Series C VDR"
+                value={newVaultName}
+                onChange={(e) => {
+                  setNewVaultName(e.target.value);
+                  if (vaultNameError) setVaultNameError(null);
+                }}
+                data-testid="new-vault-name-input"
+              />
+              {vaultNameError ? (
+                <p
+                  role="alert"
+                  className="text-xs text-[var(--color-danger-text)]"
+                  data-testid="new-vault-name-error"
+                >
+                  {vaultNameError}
+                </p>
+              ) : null}
+            </div>
             <select
               aria-label="Practice type"
               className="h-10 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm"
@@ -557,29 +742,51 @@ export default function VaultsDiligencePage() {
                 label="Linked Matter (optional)"
                 emptyOptionLabel="No linked Matter"
                 value={newVaultMatterId}
-                onChange={(id) => setNewVaultMatterId(id)}
+                onChange={(id) => {
+                  setNewVaultMatterId(id);
+                  if (vaultNameError) setVaultNameError(null);
+                }}
               />
             </div>
-            <div className="md:col-span-2">
+            <div className="flex flex-col gap-1 md:col-span-2">
               <Input
                 aria-label="Vault description"
+                aria-invalid={Boolean(vaultDescError)}
                 placeholder="Scope notes, target entity, and diligence cut-off instructions..."
                 value={newVaultDesc}
-                onChange={(e) => setNewVaultDesc(e.target.value)}
+                onChange={(e) => {
+                  setNewVaultDesc(e.target.value);
+                  if (vaultDescError) setVaultDescError(null);
+                }}
+                data-testid="new-vault-desc-input"
               />
+              {vaultDescError ? (
+                <p
+                  role="alert"
+                  className="text-xs text-[var(--color-danger-text)]"
+                  data-testid="new-vault-desc-error"
+                >
+                  {vaultDescError}
+                </p>
+              ) : null}
             </div>
             <div className="flex items-center gap-2 md:col-span-2">
               <Button
                 type="button"
-                disabled={!newVaultName.trim() || createVaultMut.isPending}
-                onClick={() => createVaultMut.mutate()}
+                disabled={createVaultMut.isPending}
+                onClick={handleSubmitNewVault}
+                data-testid="create-vault-submit-btn"
               >
                 Create vault
               </Button>
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => setShowNewVaultForm(false)}
+                onClick={() => {
+                  setShowNewVaultForm(false);
+                  setVaultNameError(null);
+                  setVaultDescError(null);
+                }}
               >
                 Cancel
               </Button>
@@ -629,7 +836,7 @@ export default function VaultsDiligencePage() {
                         setSelectedVaultId(v.id);
                         setSelectedTableId(null);
                         setSelectedCellKey(null);
-                        setUrlParams({ vault: v.id, table: "", cell: "" });
+                        setUrlParams({ vault: v.id, table: "", cell: "", doc: "", page: "", view: "" });
                       }}
                       className={`flex flex-col gap-1 rounded-md border p-2.5 text-left transition ${
                         isSelected
@@ -830,18 +1037,33 @@ export default function VaultsDiligencePage() {
                 <span className="text-sm font-semibold text-[var(--color-ink)]">
                   {activeVault.name} ({activeVault.vault_code})
                 </span>
-                {activeVault.linked_matter_id ? (
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--color-ink-2)]">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-brand-700)]" />
-                    <span className="text-[var(--color-mute)]">Linked Matter:</span>
-                    <span className="font-medium text-[var(--color-ink)]">
-                      <MatterName
-                        matterId={activeVault.linked_matter_id}
-                        fallback={activeVault.linked_matter_code ?? "Linked Matter"}
-                      />
-                    </span>
-                  </div>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-3">
+                  {activeVault.linked_matter_id ? (
+                    <div className="flex items-center gap-1.5 text-xs text-[var(--color-ink-2)]">
+                      <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-brand-700)]" />
+                      <span className="text-[var(--color-mute)]">Linked Matter:</span>
+                      <span className="font-medium text-[var(--color-ink)]">
+                        <MatterName
+                          matterId={activeVault.linked_matter_id}
+                          fallback={activeVault.linked_matter_code ?? "Linked Matter"}
+                        />
+                      </span>
+                    </div>
+                  ) : null}
+                  {activeVault.can_delete ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={deleteVaultMut.isPending}
+                      onClick={() => setDeletingVault(activeVault)}
+                      data-testid="vault-delete-btn"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-[var(--color-danger-text)]" aria-hidden />
+                      Delete vault
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             ) : null}
 
@@ -1385,6 +1607,24 @@ export default function VaultsDiligencePage() {
         <SourceVerificationDrawer
           target={verificationTarget}
           onClose={() => setVerificationTarget(null)}
+        />
+      ) : null}
+
+      {deletingVault ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDeletingVault(null);
+          }}
+          title={`Delete vault "${deletingVault.name}"?`}
+          description="This archives and removes the vault from your workspace list. Any linked Matter, Matter documents, and audit trail records are preserved."
+          confirmLabel="Delete vault"
+          pendingLabel="Deleting…"
+          onConfirm={async () => {
+            await deleteVaultMut.mutateAsync(deletingVault.id);
+          }}
+          errorFallback="Could not delete diligence Vault."
+          testId="vault-delete-confirm-dialog"
         />
       ) : null}
     </div>

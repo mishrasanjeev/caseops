@@ -259,3 +259,57 @@ class OfficialCauseListSnapshotRecord(BaseModel):
 
 class OfficialCauseListSnapshotListResponse(BaseModel):
     snapshots: list[OfficialCauseListSnapshotRecord]
+
+
+class OfficialCauseListProviderRecord(BaseModel):
+    provider_key: str
+    display_name: str
+    forum_scope: str
+    automation_mode: str
+    requires_captcha: bool
+    configured: bool
+    enabled: bool
+    cost_note: str
+    reason: str | None = None
+
+
+class OfficialCauseListProvidersResponse(BaseModel):
+    live_sync_enabled: bool
+    instant_notify_enabled: bool
+    default_listing_date: date_type
+    peak_schedule_ist: str
+    providers: list[OfficialCauseListProviderRecord]
+
+
+class OfficialCauseListAutoSyncRequest(BaseModel):
+    listing_date: date_type | None = None
+    court_name: str | None = Field(default=None, max_length=255)
+    list_type: OfficialCauseListTypeLiteral = "daily"
+    include_ecourtsindia_batch: bool = True
+    include_public_feeds: bool = True
+    notify_portal_clients: bool = False
+
+
+class OfficialCauseListNotificationSummaryRecord(BaseModel):
+    changes_detected: int = 0
+    change_kinds: dict[str, int] = Field(default_factory=dict)
+    intents_enqueued: int = 0
+    intents_dispatched: int = 0
+    channel_counts: dict[str, int] = Field(default_factory=dict)
+    portal_intents_enqueued: int = 0
+
+
+class OfficialCauseListAutoSyncResponse(BaseModel):
+    listing_date: date_type
+    snapshots: list[OfficialCauseListSnapshotRecord] = Field(default_factory=list)
+    ecourtsindia_cnrs_checked: int = 0
+    ecourtsindia_cache_hits: int = 0
+    ecourtsindia_provider_calls: int = 0
+    ecourtsindia_skipped_reason: str | None = None
+    public_feeds_checked: list[str] = Field(default_factory=list)
+    public_feeds_refused: dict[str, str] = Field(default_factory=dict)
+    notifications: OfficialCauseListNotificationSummaryRecord = Field(
+        default_factory=OfficialCauseListNotificationSummaryRecord
+    )
+    checked_at: datetime
+
