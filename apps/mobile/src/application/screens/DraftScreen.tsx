@@ -127,11 +127,12 @@ export function DraftScreen({
               />
               <View style={styles.row}>
                 <StatusMarker status={value.status} />
-                {parity && canEditDraft && !isLocked && value.current ? (
+                {parity && canEditDraft && !isLocked ? (
                   <ActionChip
-                    label="Edit text"
+                    testID="draft-edit-btn"
+                    label={value.current ? "Edit text" : "Write manually"}
                     icon="create-outline"
-                    variant="outline"
+                    variant={value.current ? "outline" : "primary"}
                     disabled={Boolean(busy)}
                     onPress={() => {
                       setEditBody(value.current?.body ?? "");
@@ -268,12 +269,20 @@ export function DraftScreen({
                     of legal accuracy.
                   </Text>
                 </>
-              ) : null}
+              ) : (
+                <SurfaceCard testID="draft-empty-shell-card" accentColor={colors.brand}>
+                  <Text style={styles.heading}>No draft body yet</Text>
+                  <Text style={styles.muted}>
+                    Write this document manually from scratch or generate an AI-assisted first revision.
+                  </Text>
+                </SurfaceCard>
+              )}
 
               <SheetModal
+                testID="draft-edit-sheet"
                 visible={editOpen}
-                title="Edit draft revision"
-                subtitle="Saves a manual revision to this draft."
+                title={value.current ? "Edit draft revision" : "Write draft manually"}
+                subtitle="Saves a manual revision to this draft. Markdown headings, bold, italics, and lists are supported."
                 onClose={() => {
                   if (busy !== "save") {
                     setEditOpen(false);
@@ -281,10 +290,35 @@ export function DraftScreen({
                   }
                 }}
               >
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  {[
+                    { key: "h2", label: "Heading", snippet: "\n## " },
+                    { key: "bold", label: "Bold", snippet: "**bold text**" },
+                    { key: "italic", label: "Italic", snippet: "*italic text*" },
+                    { key: "bullet", label: "Bullet", snippet: "\n- " },
+                    { key: "num", label: "Numbered", snippet: "\n1. " },
+                  ].map((chip) => (
+                    <ActionChip
+                      key={chip.key}
+                      testID={`draft-md-${chip.key}`}
+                      label={chip.label}
+                      variant="outline"
+                      onPress={() =>
+                        setEditBody(
+                          editBody
+                            ? `${editBody}${chip.snippet}`
+                            : chip.snippet.trimStart(),
+                        )
+                      }
+                    />
+                  ))}
+                </View>
                 <TextInput
+                  testID="draft-edit-body-input"
                   value={editBody}
                   onChangeText={setEditBody}
                   multiline
+                  placeholder="Enter legal pleading, notice, or memorandum text..."
                   style={[
                     styles.field,
                     { minHeight: 240, textAlignVertical: "top" },
@@ -292,6 +326,7 @@ export function DraftScreen({
                 />
                 {editErr ? <InlineBanner tone="danger" message={editErr} /> : null}
                 <ActionChip
+                  testID="draft-save-manual-btn"
                   label={busy === "save" ? "Saving..." : "Save manual revision"}
                   icon="checkmark-outline"
                   variant="primary"

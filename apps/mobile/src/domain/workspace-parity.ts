@@ -55,6 +55,10 @@ export type MatterCreateInput = {
   client_id?: string | null;
   opposing_party?: string | null;
   court_name?: string | null;
+  court_forum_number?: string | null;
+  item_number?: string | null;
+  judge_name?: string | null;
+  filing_date?: string | null;
   case_number?: string | null;
   cnr_number?: string | null;
   next_hearing_on?: string | null;
@@ -70,7 +74,10 @@ export type MatterUpdateInput = {
   client_name?: string | null;
   opposing_party?: string | null;
   court_name?: string | null;
+  court_forum_number?: string | null;
+  item_number?: string | null;
   judge_name?: string | null;
+  filing_date?: string | null;
   case_number?: string | null;
   cnr_number?: string | null;
   next_hearing_on?: string | null;
@@ -85,6 +92,9 @@ export type MatterExtendedMeta = {
   opposing_party: string | null;
   opposing_counsel: string | null;
   judge_name: string | null;
+  court_forum_number?: string | null;
+  item_number?: string | null;
+  filing_date?: string | null;
   has_stay: boolean;
   has_interim_order: boolean;
   conflict_status: string | null;
@@ -296,6 +306,9 @@ export type CalendarRangeEvent = {
   timezone: string | null;
   source_type: string | null;
   source_id: string | null;
+  hearing_mode?: string | null;
+  meeting_url?: string | null;
+  location_text?: string | null;
   is_overdue: boolean;
   is_completed: boolean;
 };
@@ -308,6 +321,21 @@ export type CauseListRow = {
   case_title: string;
   judge_name: string;
   court_item: string;
+  court_number?: string | null;
+  item_number?: string | null;
+  hearing_notes?: string | null;
+  meeting_url?: string | null;
+  official_entry_id?: string | null;
+  official_match_status?: string | null;
+  official_match_reason?: string | null;
+  official_list_type?: string | null;
+  official_version?: number | null;
+  official_source_name?: string | null;
+  official_source_url?: string | null;
+  official_published_at?: string | null;
+  official_retrieved_at?: string | null;
+  official_manual_override_fields?: string[];
+  official_original_values?: Record<string, string | null>;
   lawyers_appearing: string;
   hearing_date: string;
   source: string;
@@ -698,6 +726,9 @@ export function createWorkspaceParityRepository(
         opposing_party: optStr(raw.opposing_party),
         opposing_counsel: optStr(raw.opposing_counsel),
         judge_name: optStr(raw.judge_name),
+        court_forum_number: optStr(raw.court_forum_number),
+        item_number: optStr(raw.item_number),
+        filing_date: optStr(raw.filing_date),
         has_stay: asBool(raw.has_stay, false),
         has_interim_order: asBool(raw.has_interim_order, false),
         conflict_status: optStr(raw.conflict_status),
@@ -991,7 +1022,11 @@ export function createWorkspaceParityRepository(
 
     async createDraft(
       matterId: string,
-      payload: { title: string; draft_type: "brief" | "notice" | "reply" | "memo" | "other" },
+      payload: {
+        title: string;
+        draft_type: "brief" | "notice" | "reply" | "memo" | "other";
+        body?: string | null;
+      },
     ) {
       const raw = asObj(
         await request<unknown>(
@@ -1067,6 +1102,9 @@ export function createWorkspaceParityRepository(
           timezone: optStr(o.timezone),
           source_type: optStr(o.source_type),
           source_id: optStr(o.source_id),
+          hearing_mode: optStr(o.hearing_mode),
+          meeting_url: optStr(o.meeting_url),
+          location_text: optStr(o.location_text),
           is_overdue: asBool(o.is_overdue, false),
           is_completed: asBool(o.is_completed, false),
         };
@@ -1098,6 +1136,16 @@ export function createWorkspaceParityRepository(
       );
       return asArr(raw.rows, (item) => {
         const o = asObj(item, "cause list row");
+        const origRaw =
+          o.official_original_values &&
+          typeof o.official_original_values === "object" &&
+          !Array.isArray(o.official_original_values)
+            ? (o.official_original_values as Record<string, unknown>)
+            : {};
+        const origMap: Record<string, string | null> = {};
+        for (const [k, val] of Object.entries(origRaw)) {
+          origMap[k] = typeof val === "string" ? val : null;
+        }
         return {
           serial_number: optNum(o.serial_number) ?? 0,
           file_number: optStr(o.file_number) ?? "",
@@ -1106,6 +1154,23 @@ export function createWorkspaceParityRepository(
           case_title: optStr(o.case_title) ?? "",
           judge_name: optStr(o.judge_name) ?? "",
           court_item: optStr(o.court_item) ?? "",
+          court_number: optStr(o.court_number),
+          item_number: optStr(o.item_number),
+          hearing_notes: optStr(o.hearing_notes),
+          meeting_url: optStr(o.meeting_url),
+          official_entry_id: optStr(o.official_entry_id),
+          official_match_status: optStr(o.official_match_status),
+          official_match_reason: optStr(o.official_match_reason),
+          official_list_type: optStr(o.official_list_type),
+          official_version: optNum(o.official_version),
+          official_source_name: optStr(o.official_source_name),
+          official_source_url: optStr(o.official_source_url),
+          official_published_at: optStr(o.official_published_at),
+          official_retrieved_at: optStr(o.official_retrieved_at),
+          official_manual_override_fields: asArr(o.official_manual_override_fields, (x) =>
+            String(x),
+          ),
+          official_original_values: origMap,
           lawyers_appearing: optStr(o.lawyers_appearing) ?? "",
           hearing_date: optStr(o.hearing_date) ?? date,
           source: optStr(o.source) ?? "hearings",

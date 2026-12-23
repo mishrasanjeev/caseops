@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { MutableRefObject } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { Linking, RefreshControl, ScrollView, Text, View } from "react-native";
 import {
   ActionChip,
+  FocusedInput,
   InlineBanner,
   RegisterHeader,
   SearchBar,
   SectionRule,
+  SheetModal,
   SkeletonRows,
   StatusMarker,
   SurfaceCard,
@@ -19,7 +21,9 @@ import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
 import { adjacentCalendarDay } from "../../domain/calendar-date";
 import { displayDay, localDay } from "../../domain/contracts";
+import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage, readFailure } from "../../domain/repository";
+import { safeHttpsUrl } from "../../domain/safe-url";
 import type {
   CauseListRow,
   TrackedCaseBookmark,
@@ -28,6 +32,10 @@ import type {
 } from "../../domain/workspace-parity";
 import { createCourtroomResourceCache } from "../../storage/courtroom-cache";
 import { useResource } from "../useResource";
+import {
+  BulkOrderImportPanel,
+  OfficialCauseListSheet,
+} from "./CourtIntelScreens";
 
 function validateCauseListRows(raw: unknown): CauseListRow[] {
   if (!Array.isArray(raw)) {
@@ -38,11 +46,15 @@ function validateCauseListRows(raw: unknown): CauseListRow[] {
 
 export function CauseListScreen({
   parity,
+  dec22,
+  canWrite = true,
   initialDate,
   cacheScope,
   onOpenMatter,
 }: {
   parity: WorkspaceParityRepository;
+  dec22?: Dec22ParityRepository;
+  canWrite?: boolean;
   initialDate?: string;
   cacheScope?: string;
   onOpenMatter?: (matter: { id: string; matter_code: string; title: string }) => void;
@@ -52,6 +64,13 @@ export function CauseListScreen({
   const [courtQuery, setCourtQuery] = useState("");
   const [appliedCourt, setAppliedCourt] = useState("");
   const [resolvingRow, setResolvingRow] = useState<string | null>(null);
+  const [officialOpen, setOfficialOpen] = useState(false);
+  const [noteRow, setNoteRow] = useState<CauseListRow | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [noteCourtNo, setNoteCourtNo] = useState("");
+  const [noteItemNo, setNoteItemNo] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteErr, setNoteErr] = useState<string | null>(null);
 
   const previewCache = useMemo(
     () =>
@@ -108,6 +127,35 @@ export function CauseListScreen({
     }
   };
 
+  const saveRowNote = async (clear = false) => {
+    if (
+      !dec22 ||
+      !noteRow?.source_ref ||
+      (noteRow.source !== "hearings" && noteRow.source !== "cause_list_entries")
+    ) {
+      return;
+    }
+    setSavingNote(true);
+    setNoteErr(null);
+    try {
+      await dec22.saveCauseListRowNote({
+        source: noteRow.source,
+        source_ref: noteRow.source_ref,
+        hearing_notes: clear ? null : noteText.trim() || null,
+        clear_hearing_notes: clear,
+        court_number: noteCourtNo.trim() || null,
+        item_number: noteItemNo.trim() || null,
+      });
+      setNoteRow(null);
+      toast.show(clear ? "Row note cleared." : "Cause list row updated.", "success");
+      preview.reload();
+    } catch (err) {
+      setNoteErr(mutationFailureMessage(err));
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -130,11 +178,22 @@ export function CauseListScreen({
         title="Cause List"
         subtitle={displayDay(date)}
         action={
-          <ActionChip
-            label="Today"
-            variant="outline"
-            onPress={() => setDate(localDay())}
-          />
+          <View style={{ flexDirection: "row", gap: 6 }}>
+            {dec22 ? (
+              <ActionChip
+                testID="cause-list-official-btn"
+                label="Official List"
+                icon="cloud-download-outline"
+                variant="secondary"
+                onPress={() => setOfficialOpen(true)}
+              />
+            ) : null}
+            <ActionChip
+              label="Today"
+              variant="outline"
+              onPress={() => setDate(localDay())}
+            />
+          </View>
         }
       />
 
@@ -208,15 +267,25 @@ export function CauseListScreen({
               />
               {preview.resource.data.map((row, idx) => {
                 const tappable = Boolean(onOpenMatter && (row.matter_id || row.file_number.trim()));
+                const safeVc = safeHttpsUrl(row.meeting_url);
+                const editableRow = Boolean(
+                  dec22 &&
+                    canWrite &&
+                    row.source_ref &&
+                    (row.source === "hearings" || row.source === "cause_list_entries"),
+                );
                 return (
                   <SurfaceCard
                     key={`${row.serial_number}-${idx}`}
+                    testID={`cause-list-row-${idx}`}
                     accentColor={colors.accent}
                     onPress={tappable ? () => void handleOpenRow(row) : undefined}
                   >
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                       <Text style={[styles.mono, { color: colors.accent, fontFamily: fonts.monoBold }]}>
-                        #{row.serial_number} {row.court_item ? `· ${row.court_item}` : ""}
+                        #{row.serial_number}
+                        {row.court_number ? ` · Court ${row.court_number}` : ""}
+                        {row.item_number ? ` · Item ${row.item_number}` : !row.court_number && row.court_item ? ` · ${row.court_item}` : ""}
                       </Text>
                       {row.file_number ? (
                         <Text style={[styles.mono, { color: colors.brand }]}>
@@ -224,6 +293,20 @@ export function CauseListScreen({
                         </Text>
                       ) : null}
                     </View>
+                    {row.official_source_name || row.official_version ? (
+                      <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+                        <StatusMarker
+                          status="verified"
+                          label={`Official${row.official_version ? ` v${row.official_version}` : ""}`}
+                        />
+                        {row.official_list_type ? (
+                          <StatusMarker
+                            status="info"
+                            label={formatEnumLabel(row.official_list_type)}
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
                     <Text style={{ color: colors.ink, fontFamily: fonts.sansBold, fontSize: 15.5 }}>
                       {row.case_title || row.case_number || "Listed matter"}
                     </Text>
@@ -233,6 +316,41 @@ export function CauseListScreen({
                     {row.lawyers_appearing ? (
                       <Text style={styles.label}>Counsel: {row.lawyers_appearing}</Text>
                     ) : null}
+                    {row.hearing_notes ? (
+                      <View style={styles.surfaceInset}>
+                        <Text style={styles.label}>Note: {row.hearing_notes}</Text>
+                      </View>
+                    ) : null}
+                    {safeVc || editableRow ? (
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 4 }}>
+                        {safeVc ? (
+                          <ActionChip
+                            testID={`cause-list-vc-${idx}`}
+                            label="Join virtual hearing"
+                            icon="videocam-outline"
+                            variant="primary"
+                            onPress={() => {
+                              void Linking.openURL(safeVc).catch(() => {});
+                            }}
+                          />
+                        ) : null}
+                        {editableRow ? (
+                          <ActionChip
+                            testID={`cause-list-note-btn-${idx}`}
+                            label={row.hearing_notes ? "Edit note / item" : "Add note / item"}
+                            icon="create-outline"
+                            variant="outline"
+                            onPress={() => {
+                              setNoteRow(row);
+                              setNoteText(row.hearing_notes ?? "");
+                              setNoteCourtNo(row.court_number ?? "");
+                              setNoteItemNo(row.item_number ?? "");
+                              setNoteErr(null);
+                            }}
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
                   </SurfaceCard>
                 );
               })}
@@ -240,16 +358,91 @@ export function CauseListScreen({
           )}
         </>
       )}
+
+      <SheetModal
+        testID="cause-list-note-sheet"
+        visible={Boolean(noteRow)}
+        title="Cause List Row Note & Item"
+        subtitle={noteRow?.case_title || noteRow?.case_number || "Hearing details"}
+        onClose={() => {
+          if (!savingNote) setNoteRow(null);
+        }}
+      >
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <FocusedInput
+              testID="cause-list-court-no-input"
+              label="Court / Room No."
+              value={noteCourtNo}
+              onChangeText={setNoteCourtNo}
+              placeholder="e.g. Court 4"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <FocusedInput
+              testID="cause-list-item-no-input"
+              label="Item No."
+              value={noteItemNo}
+              onChangeText={setNoteItemNo}
+              placeholder="e.g. 12"
+            />
+          </View>
+        </View>
+        <FocusedInput
+          testID="cause-list-note-input"
+          label="Hearing / Cause List Note"
+          value={noteText}
+          onChangeText={setNoteText}
+          placeholder="Instructions, mentioning slot, or pass-over note..."
+          multiline
+          minHeight={96}
+        />
+        {noteErr ? <InlineBanner tone="danger" message={noteErr} /> : null}
+        <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+          <ActionChip
+            testID="cause-list-note-save-btn"
+            label={savingNote ? "Saving..." : "Save Row"}
+            icon="checkmark-outline"
+            variant="primary"
+            disabled={savingNote}
+            onPress={() => void saveRowNote(false)}
+          />
+          {noteRow?.hearing_notes ? (
+            <ActionChip
+              testID="cause-list-note-clear-btn"
+              label="Clear Note"
+              icon="trash-outline"
+              variant="danger"
+              disabled={savingNote}
+              onPress={() => void saveRowNote(true)}
+            />
+          ) : null}
+        </View>
+      </SheetModal>
+
+      {dec22 ? (
+        <OfficialCauseListSheet
+          visible={officialOpen}
+          dec22={dec22}
+          listingDate={date}
+          defaultCourt={appliedCourt || "Delhi High Court"}
+          canWrite={canWrite}
+          onClose={() => setOfficialOpen(false)}
+          onUpdated={preview.reload}
+        />
+      ) : null}
     </ScrollView>
   );
 }
 
 export function CaseTrackingScreen({
   parity,
+  dec22,
   onOpenMatter,
   backHandler,
 }: {
   parity: WorkspaceParityRepository;
+  dec22?: Dec22ParityRepository;
   onOpenMatter: (matter: { id: string; matter_code: string; title: string }) => void;
   backHandler?: MutableRefObject<(() => boolean) | null>;
 }) {
@@ -417,6 +610,9 @@ export function CaseTrackingScreen({
             Next hearing: {formatShortDate(selectedBookmark.next_hearing_on)}
           </Text>
         </SurfaceCard>
+        {dec22 ? (
+          <BulkOrderImportPanel dec22={dec22} bookmarkId={selectedBookmark.id} />
+        ) : null}
         <SectionRule title="Case updates" count={updates.length} icon="pulse-outline" />
         {loadingUpdates ? (
           <SkeletonRows count={3} />

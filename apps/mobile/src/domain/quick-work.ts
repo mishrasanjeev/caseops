@@ -25,6 +25,12 @@ export const hearingStatuses = [
   "adjourned",
   "cancelled",
 ] as const;
+export const hearingModes = [
+  "unknown",
+  "physical",
+  "virtual",
+  "hybrid",
+] as const;
 export type QuickRecord = {
   kind: QuickKind;
   id: string;
@@ -53,6 +59,8 @@ const uuid = (value: unknown) => {
 };
 const nullableText = (value: unknown) =>
   value === null ? "" : string(value, "work text", 4000);
+const optionalNullableText = (value: unknown) =>
+  value === undefined || value === null ? "" : string(value, "work text", 4000);
 function choice(value: unknown, choices: readonly string[]) {
   const result = string(value, "work state", 80);
   if (!choices.includes(result)) throw new ContractError("work state");
@@ -162,7 +170,11 @@ export function decodeQuickRecord(
     "session",
     "time_not_published",
   ]);
-  const fields = {
+  const hearingMode =
+    row.hearing_mode === undefined || row.hearing_mode === null
+      ? "unknown"
+      : choice(row.hearing_mode, hearingModes);
+  const fields: QuickFields = {
     hearing_on: dateOnly(row.hearing_on),
     forum_name: string(row.forum_name, "forum", 255),
     judge_name: nullableText(row.judge_name),
@@ -177,6 +189,12 @@ export function decodeQuickRecord(
     session_label: nullableText(row.session_label),
     timezone: string(row.timezone, "hearing timezone", 64),
     create_follow_up: "yes",
+    hearing_mode: hearingMode,
+    location_text: optionalNullableText(row.location_text),
+    meeting_url: optionalNullableText(row.meeting_url),
+    court_number: optionalNullableText(row.court_number),
+    item_number: optionalNullableText(row.item_number),
+    cause_list_notes: optionalNullableText(row.cause_list_notes),
   };
   if (
     (timeStatus === "exact") !== !!fields.hearing_time ||
@@ -300,6 +318,12 @@ export function quickDefaults(kind: QuickKind): QuickFields {
         session_label: "",
         timezone: "Asia/Kolkata",
         create_follow_up: "yes",
+        hearing_mode: "unknown",
+        location_text: "",
+        meeting_url: "",
+        court_number: "",
+        item_number: "",
+        cause_list_notes: "",
       };
 }
 const singleLineKeys = new Set([
@@ -308,7 +332,32 @@ const singleLineKeys = new Set([
   "judge_name",
   "purpose",
   "session_label",
+  "location_text",
+  "meeting_url",
+  "court_number",
+  "item_number",
 ]);
+function validateHttpsVcUrl(raw: string): string {
+  if (!raw) return "";
+  if (raw.length > 2048) throw new ContractError("hearing meeting_url");
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new ContractError("hearing meeting_url");
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    !parsed.hostname ||
+    !parsed.hostname.includes(".") ||
+    parsed.hostname.toLowerCase() === "localhost"
+  ) {
+    throw new ContractError("hearing meeting_url");
+  }
+  return raw;
+}
 function normalized(
   kind: QuickKind,
   value: QuickFields,
@@ -372,9 +421,40 @@ function normalized(
       fields.status === "completed"
     )
       choice(fields.create_follow_up, ["yes", "no"]);
+
+    // Dec 21-22 VC mode, meeting URL, courtroom/item, and cause-list notes.
+    const mode = fields.hearing_mode || "unknown";
+    if (validate("hearing_mode") || changed.has("meeting_url")) {
+      choice(mode, hearingModes);
+    }
+    const rawUrl = fields.meeting_url ?? "";
+    if (rawUrl) {
+      if (mode === "physical") throw new ContractError("hearing meeting_url");
+      fields.meeting_url = validateHttpsVcUrl(rawUrl);
+      fields.hearing_mode = mode === "unknown" ? "virtual" : mode;
+    } else if (fields.hearing_mode !== undefined) {
+      fields.hearing_mode = mode;
+    }
+    if ((fields.location_text?.length ?? 0) > 500)
+      throw new ContractError("hearing location");
+    if ((fields.court_number?.length ?? 0) > 120)
+      throw new ContractError("hearing court_number");
+    if ((fields.item_number?.length ?? 0) > 80)
+      throw new ContractError("hearing item_number");
+    if ((fields.cause_list_notes?.length ?? 0) > 4000)
+      throw new ContractError("hearing cause_list_notes");
   }
   return fields;
 }
+
+const additiveHearingKeys = [
+  "hearing_mode",
+  "location_text",
+  "meeting_url",
+  "court_number",
+  "item_number",
+  "cause_list_notes",
+] as const;
 
 export function quickPayload(
   kind: QuickKind,
@@ -420,6 +500,29 @@ export function quickPayload(
     )
       payload[key] = normalizedFields[key] || null;
   if (kind === "hearing") {
+    for (const key of additiveHearingKeys) {
+      const val = normalizedFields[key];
+      if (!original) {
+        if (key === "hearing_mode") {
+          if (val && val !== "unknown") payload[key] = val;
+        } else if (val) {
+          payload[key] = val;
+        }
+      } else if (
+        changed.has(key) &&
+        (val ?? "") !== (original.fields[key] ?? "")
+      ) {
+        payload[key] = key === "hearing_mode" ? val || "unknown" : val || null;
+      }
+    }
+    if (
+      normalizedFields.meeting_url &&
+      normalizedFields.hearing_mode &&
+      (!original ||
+        normalizedFields.hearing_mode !== (original.fields.hearing_mode ?? "unknown"))
+    ) {
+      payload.hearing_mode = normalizedFields.hearing_mode;
+    }
     if ("time_status" in payload) {
       payload.hearing_time = normalizedFields.hearing_time || null;
       payload.session_label = normalizedFields.session_label || null;

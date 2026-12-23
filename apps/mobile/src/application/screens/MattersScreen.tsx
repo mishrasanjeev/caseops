@@ -20,8 +20,10 @@ import {
 } from "../../domain/cursor-history";
 import { readFailure } from "../../domain/repository";
 import type { ReadFailure, Repository } from "../../domain/repository";
+import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
+import { PortfolioReportSheet } from "./CourtIntelScreens";
 import { CreateMatterModal } from "./MatterExtendedTabs";
 
 type MatterVisit = {
@@ -36,25 +38,37 @@ type MatterVisit = {
 export function MattersScreen({
   repository,
   parity,
+  dec22,
   canWrite,
   active,
   openMatter,
+  openRelatedMatters,
+  openCourtCards,
   createTrigger,
   selectedMatterId,
+  initialQuery,
+  initialQueryRevision,
 }: {
   repository: Repository;
   parity?: WorkspaceParityRepository;
+  dec22?: Dec22ParityRepository;
   canWrite?: boolean;
   active: boolean;
   openMatter: (matter: MatterRef) => void;
+  openRelatedMatters?: () => void;
+  openCourtCards?: () => void;
   createTrigger?: number;
   selectedMatterId?: string | null;
+  initialQuery?: string;
+  initialQueryRevision?: number;
 }) {
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialQuery ?? "");
   const debouncedInput = useDebouncedValue(input, 250);
   const lastDebounced = useRef(debouncedInput);
   const [createOpen, setCreateOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const lastCreateTrigger = useRef(createTrigger ?? 0);
+  const lastQueryRev = useRef(initialQueryRevision ?? 0);
   useEffect(() => {
     if (
       createTrigger &&
@@ -68,7 +82,7 @@ export function MattersScreen({
   }, [createTrigger, parity, canWrite]);
 
   const [visit, setVisit] = useState<MatterVisit>({
-    query: "",
+    query: initialQuery?.trim() ?? "",
     status: "all",
     history: [null],
     firstPage: 1,
@@ -123,6 +137,24 @@ export function MattersScreen({
     );
     if (dismissKeyboard) Keyboard.dismiss();
   };
+  useEffect(() => {
+    if (
+      initialQueryRevision !== undefined &&
+      initialQueryRevision !== lastQueryRev.current
+    ) {
+      lastQueryRev.current = initialQueryRevision;
+      const nextQ = (initialQuery ?? "").trim();
+      setInput(nextQ);
+      lastDebounced.current = nextQ;
+      setVisit((current) => ({
+        ...current,
+        query: nextQ,
+        history: [null],
+        firstPage: 1,
+        version: current.version + 1,
+      }));
+    }
+  }, [initialQuery, initialQueryRevision]);
   useEffect(() => {
     if (debouncedInput === lastDebounced.current) return;
     lastDebounced.current = debouncedInput;
@@ -229,6 +261,38 @@ export function MattersScreen({
               spellCheck={false}
               placeholder="Matter, case, filing or CNR"
             />
+
+            {dec22 || openRelatedMatters || openCourtCards ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {openRelatedMatters ? (
+                  <ActionChip
+                    testID="matters-open-related"
+                    label="Related Search"
+                    icon="search-outline"
+                    variant="outline"
+                    onPress={openRelatedMatters}
+                  />
+                ) : null}
+                {openCourtCards ? (
+                  <ActionChip
+                    testID="matters-open-court-cards"
+                    label="Court Cards"
+                    icon="stats-chart-outline"
+                    variant="outline"
+                    onPress={openCourtCards}
+                  />
+                ) : null}
+                {dec22 ? (
+                  <ActionChip
+                    testID="matters-open-report"
+                    label="Portfolio Report"
+                    icon="document-text-outline"
+                    variant="secondary"
+                    onPress={() => setReportOpen(true)}
+                  />
+                ) : null}
+              </View>
+            ) : null}
 
             {readyData && query ? (
               <Text style={styles.muted}>Results for: {query}</Text>
@@ -352,11 +416,20 @@ export function MattersScreen({
         <CreateMatterModal
           visible={createOpen}
           parity={parity}
+          dec22={dec22}
           onClose={() => setCreateOpen(false)}
           onCreated={(created) => {
             move({ history: [null], firstPage: 1 });
             openMatter(created);
           }}
+        />
+      ) : null}
+      {dec22 ? (
+        <PortfolioReportSheet
+          visible={reportOpen}
+          dec22={dec22}
+          initialQuery={query}
+          onClose={() => setReportOpen(false)}
         />
       ) : null}
       {parity && canWrite ? (

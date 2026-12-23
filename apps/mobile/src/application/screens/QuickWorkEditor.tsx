@@ -23,15 +23,21 @@ import type { Matter } from "../../domain/contracts";
 import {
   COMMON_HEARING_TIMEZONES,
   createQuickWorkController,
+  hearingModes,
   hearingStatuses,
   taskStatuses,
 } from "../../domain/quick-work";
 import type { QuickTarget } from "../../domain/quick-work";
+import {
+  validateVcMeetingUrl,
+  type Dec22ParityRepository,
+} from "../../domain/dec22-parity";
 import type { Repository } from "../../domain/repository";
 import type { LeaveGuard } from "../types";
 
 export function QuickWorkEditor({
   repository,
+  dec22,
   matter,
   target,
   capabilities,
@@ -39,6 +45,7 @@ export function QuickWorkEditor({
   onClose,
 }: {
   repository: Repository;
+  dec22?: Dec22ParityRepository;
   matter: Matter;
   target: QuickTarget;
   capabilities: readonly string[];
@@ -48,6 +55,8 @@ export function QuickWorkEditor({
   const isAutomatedTest = Boolean(Constants.expoConfig?.extra?.automatedTest);
   const [showTypedDate, setShowTypedDate] = useState(isAutomatedTest);
   const [customTimezoneMode, setCustomTimezoneMode] = useState(false);
+  const [vcSuggestBusy, setVcSuggestBusy] = useState(false);
+  const [vcSuggestNote, setVcSuggestNote] = useState<string | null>(null);
 
   const controller = useMemo(
     () =>
@@ -120,6 +129,7 @@ export function QuickWorkEditor({
     "hearing_on",
     "hearing_time",
     "timezone",
+    "meeting_url",
   ]);
   const field = (
     key: string,
@@ -391,6 +401,92 @@ export function QuickWorkEditor({
                   />
                 </View>
               ) : null}
+            </View>
+            <View style={{ gap: 6 }}>
+              <Text style={styles.fieldLabel}>Hearing mode &amp; virtual courtroom</Text>
+              <FilterChipRow
+                testID="quick-hearing-mode"
+                accessibilityLabel="Hearing mode"
+                disabled={!editing}
+                value={state.fields.hearing_mode || "unknown"}
+                options={hearingModes.map((m) => ({
+                  value: m,
+                  label: formatEnumLabel(m),
+                }))}
+                onChange={(nextMode) => {
+                  controller.change("hearing_mode", nextMode);
+                  if (nextMode === "physical" && state.fields.meeting_url) {
+                    controller.change("meeting_url", "");
+                  }
+                }}
+              />
+              {field("location_text", "Location / Courtroom (optional)", 255)}
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  {field("court_number", "Court No. (optional)", 64)}
+                </View>
+                <View style={{ flex: 1 }}>
+                  {field("item_number", "Item No. (optional)", 64)}
+                </View>
+              </View>
+              {(state.fields.hearing_mode || "unknown") !== "physical" ? (
+                <View style={{ gap: 6 }}>
+                  {field(
+                    "meeting_url",
+                    "Virtual meeting URL (https://, optional)",
+                    1000,
+                  )}
+                  {validateVcMeetingUrl(state.fields.meeting_url || "") ? (
+                    <Text style={[styles.label, { color: colors.danger }]}>
+                      {validateVcMeetingUrl(state.fields.meeting_url || "")}
+                    </Text>
+                  ) : null}
+                  {dec22 && editing ? (
+                    <ActionChip
+                      testID="quick-suggest-vc-btn"
+                      label={vcSuggestBusy ? "Looking up..." : "Suggest official court VC link"}
+                      icon="videocam-outline"
+                      variant="outline"
+                      disabled={vcSuggestBusy}
+                      onPress={async () => {
+                        const lookupCourt =
+                          (state.fields.forum_name || matter.court_name || "").trim();
+                        setVcSuggestBusy(true);
+                        setVcSuggestNote(null);
+                        try {
+                          const dir = await dec22.getVcDirectory(lookupCourt || undefined);
+                          const best = dir.entries[0];
+                          const bestUrl = dir.suggested_url || best?.url || null;
+                          if (bestUrl) {
+                            controller.change("meeting_url", bestUrl);
+                            if (
+                              !state.fields.hearing_mode ||
+                              state.fields.hearing_mode === "unknown"
+                            ) {
+                              controller.change("hearing_mode", "virtual");
+                            }
+                            setVcSuggestNote(
+                              `Filled ${best?.platform || "court"} VC link (${formatEnumLabel(best?.verification_status || "manual_unverified")}). Verify before joining.`,
+                            );
+                          } else {
+                            setVcSuggestNote(
+                              "No saved VC link found for this forum yet.",
+                            );
+                          }
+                        } catch {
+                          setVcSuggestNote("Could not check court VC directory.");
+                        } finally {
+                          setVcSuggestBusy(false);
+                        }
+                      }}
+                    />
+                  ) : null}
+                  {vcSuggestNote ? (
+                    <Text style={styles.muted}>{vcSuggestNote}</Text>
+                  ) : null}
+                </View>
+              ) : null}
+              {field("cause_list_notes", "Cause list notes (optional)", 2000, true)}
             </View>
             {target.id && state.fields.status === "completed"
               ? select(

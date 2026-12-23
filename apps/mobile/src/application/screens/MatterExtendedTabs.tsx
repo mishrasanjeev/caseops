@@ -24,6 +24,7 @@ import { Empty } from "../../components/Content";
 import { NativeDatePicker } from "../../components/NativeDatePicker";
 import { colors, fonts, styles } from "../../components/theme";
 import { localDay } from "../../domain/contracts";
+import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import type {
   CommunicationRecord,
@@ -36,16 +37,18 @@ import { useResource } from "../useResource";
 import { NoticesScreen } from "./PracticeOpsScreen";
 
 // ============================================================================
-// CREATE MATTER MODAL (live matter-code check + <=5 core fields + pickers)
+// CREATE MATTER MODAL (live matter-code check + eCourts auto-fill + court/item)
 // ============================================================================
 export function CreateMatterModal({
   visible,
   parity,
+  dec22,
   onClose,
   onCreated,
 }: {
   visible: boolean;
   parity: WorkspaceParityRepository;
+  dec22?: Dec22ParityRepository;
   onClose: () => void;
   onCreated: (matter: { id: string; matter_code: string; title: string }) => void;
 }) {
@@ -67,6 +70,17 @@ export function CreateMatterModal({
   const [opposingParty, setOpposingParty] = useState("");
   const [caseNumber, setCaseNumber] = useState("");
   const [cnrNumber, setCnrNumber] = useState("");
+  const [filingDate, setFilingDate] = useState("");
+  const [courtForumNumber, setCourtForumNumber] = useState("");
+  const [itemNumber, setItemNumber] = useState("");
+  const [judgeName, setJudgeName] = useState("");
+  const [nextHearingOn, setNextHearingOn] = useState("");
+  const [ecourtsInput, setEcourtsInput] = useState("");
+  const [fetchingEcourts, setFetchingEcourts] = useState(false);
+  const [ecourtsNote, setEcourtsNote] = useState<{
+    tone: "info" | "success" | "warning" | "danger";
+    message: string;
+  } | null>(null);
   const [codeCheck, setCodeCheck] = useState<{
     available: boolean;
     reason: string | null;
@@ -102,6 +116,57 @@ export function CreateMatterModal({
     };
   }, [code, visible, parity]);
 
+  const handleFetchEcourts = async () => {
+    if (!dec22) return;
+    const raw = (ecourtsInput || cnrNumber || caseNumber).trim();
+    if (raw.length < 3) {
+      setEcourtsNote({
+        tone: "warning",
+        message: "Enter a 16-character CNR or case number to lookup.",
+      });
+      return;
+    }
+    const isCnr = /^[A-Za-z]{4}[0-9A-Za-z]{12}$/.test(raw);
+    setFetchingEcourts(true);
+    setEcourtsNote(null);
+    try {
+      const res = await dec22.lookupMatterEcourts(
+        isCnr ? { cnr_number: raw.toUpperCase() } : { case_number: raw },
+      );
+      if (res.found) {
+        if (res.title) setTitle(res.title);
+        if (res.court_name) setCourtName(res.court_name);
+        if (res.case_number) setCaseNumber(res.case_number);
+        if (res.cnr_number) setCnrNumber(res.cnr_number);
+        if (res.client_name && !clientName) setClientName(res.client_name);
+        if (res.opposing_party) setOpposingParty(res.opposing_party);
+        if (res.filing_date) setFilingDate(res.filing_date);
+        if (res.court_forum_number) setCourtForumNumber(res.court_forum_number);
+        if (res.item_number) setItemNumber(res.item_number);
+        if (res.judge_name) setJudgeName(res.judge_name);
+        if (res.next_hearing_on) setNextHearingOn(res.next_hearing_on);
+        setShowMore(true);
+        setEcourtsNote({
+          tone: "success",
+          message:
+            res.message ||
+            "Court details populated. Review every field before creating the matter.",
+        });
+      } else {
+        setEcourtsNote({
+          tone: "info",
+          message:
+            res.message ||
+            "No automatic court record matched; enter details manually below.",
+        });
+      }
+    } catch (e) {
+      setEcourtsNote({ tone: "danger", message: mutationFailureMessage(e) });
+    } finally {
+      setFetchingEcourts(false);
+    }
+  };
+
   const handleSave = async () => {
     if (title.trim().length < 3 || code.trim().length < 2) {
       setErr("Enter a matter title (3+ characters) and matter code (e.g., LIT-2026-001).");
@@ -122,6 +187,15 @@ export function CreateMatterModal({
         court_name: courtName.trim() || null,
         case_number: caseNumber.trim() || null,
         cnr_number: cnrNumber.trim().toUpperCase() || null,
+        filing_date: /^\d{4}-\d{2}-\d{2}$/.test(filingDate.trim())
+          ? filingDate.trim()
+          : null,
+        court_forum_number: courtForumNumber.trim() || null,
+        item_number: itemNumber.trim() || null,
+        judge_name: judgeName.trim() || null,
+        next_hearing_on: /^\d{4}-\d{2}-\d{2}$/.test(nextHearingOn.trim())
+          ? nextHearingOn.trim()
+          : null,
       });
       setTitle("");
       setCode("");
@@ -133,6 +207,13 @@ export function CreateMatterModal({
       setCourtSubtitle(null);
       setCaseNumber("");
       setCnrNumber("");
+      setFilingDate("");
+      setCourtForumNumber("");
+      setItemNumber("");
+      setJudgeName("");
+      setNextHearingOn("");
+      setEcourtsInput("");
+      setEcourtsNote(null);
       setCodeCheck(null);
       toast.show("Matter created.", "success");
       onClose();
@@ -149,11 +230,36 @@ export function CreateMatterModal({
       testID="create-matter-modal"
       visible={visible}
       title="Open new matter"
-      subtitle="Enter the essential register fields; court and party details can be added now or later."
+      subtitle="Enter the essential register fields or auto-fill directly from eCourts."
       onClose={() => {
         if (!saving) onClose();
       }}
     >
+      {dec22 ? (
+        <SurfaceCard padding={12} accentColor={colors.info}>
+          <Text style={styles.sectionLabel}>AUTO-FILL FROM ECOURTS</Text>
+          <FocusedInput
+            testID="create-matter-ecourts-input"
+            label="CNR or Case Number"
+            value={ecourtsInput}
+            onChangeText={setEcourtsInput}
+            placeholder="e.g. DLHC010012342026 or CS(COMM) 412/2026"
+            autoCapitalize="characters"
+          />
+          <ActionChip
+            testID="create-matter-ecourts-fetch"
+            label={fetchingEcourts ? "Fetching..." : "Fetch from eCourts"}
+            icon="cloud-download-outline"
+            variant="secondary"
+            disabled={fetchingEcourts}
+            onPress={() => void handleFetchEcourts()}
+          />
+          {ecourtsNote ? (
+            <InlineBanner tone={ecourtsNote.tone} message={ecourtsNote.message} />
+          ) : null}
+        </SurfaceCard>
+      ) : null}
+
       <FocusedInput
         label="Matter title *"
         value={title}
@@ -218,7 +324,7 @@ export function CreateMatterModal({
 
       <ActionChip
         testID="create-matter-more-toggle"
-        label={showMore ? "Hide additional details" : "More details (court, party, CNR)"}
+        label={showMore ? "Hide additional details" : "More details (court, room/item, judge, filing date)"}
         icon={showMore ? "chevron-up" : "chevron-down"}
         variant="ghost"
         onPress={() => setShowMore((v) => !v)}
@@ -238,6 +344,41 @@ export function CreateMatterModal({
               setCourtName("");
               setCourtSubtitle(null);
             }}
+          />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <FocusedInput
+                testID="create-matter-court-no"
+                label="Court / Room No."
+                value={courtForumNumber}
+                onChangeText={setCourtForumNumber}
+                placeholder="e.g., Court 4"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <FocusedInput
+                testID="create-matter-item-no"
+                label="Item No."
+                value={itemNumber}
+                onChangeText={setItemNumber}
+                placeholder="e.g., 12"
+              />
+            </View>
+          </View>
+          <FocusedInput
+            testID="create-matter-judge"
+            label="Presiding Judge"
+            value={judgeName}
+            onChangeText={setJudgeName}
+            placeholder="Hon'ble Justice..."
+          />
+          <FocusedInput
+            testID="create-matter-filing-date"
+            label="Date of filing (YYYY-MM-DD)"
+            value={filingDate}
+            onChangeText={setFilingDate}
+            placeholder="2026-01-15"
+            autoCapitalize="none"
           />
           <FocusedInput
             label="Opposing party"
@@ -367,10 +508,12 @@ export function CreateMatterModal({
 export function MatterBillingPanel({
   matterId,
   parity,
+  dec22,
   canWrite = true,
 }: {
   matterId: string;
   parity: WorkspaceParityRepository;
+  dec22?: Dec22ParityRepository;
   canWrite?: boolean;
 }) {
   const toast = useToast();
@@ -382,9 +525,21 @@ export function MatterBillingPanel({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [entryLimit, setEntryLimit] = useState(25);
+  const [emailLogInvoice, setEmailLogInvoice] = useState<{
+    id: string;
+    invoice_number: string | null;
+  } | null>(null);
 
   const billing = useResource(`matter-billing:${matterId}`, (signal) =>
     parity.matterBilling(matterId, signal),
+  );
+  const emailLogs = useResource(
+    `invoice-email-log:${matterId}:${emailLogInvoice?.id ?? ""}`,
+    (signal) =>
+      dec22 && emailLogInvoice
+        ? dec22.listInvoiceNotifications(matterId, emailLogInvoice.id, signal)
+        : Promise.resolve([]),
+    Boolean(dec22 && emailLogInvoice),
   );
 
   if (billing.resource.state === "loading") return <SkeletonRows count={3} />;
@@ -494,9 +649,78 @@ export function MatterBillingPanel({
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
+            {dec22 && inv.status !== "draft" ? (
+              <ActionChip
+                testID={`invoice-email-log-${inv.id}`}
+                label="Email log"
+                icon="mail-outline"
+                variant="outline"
+                onPress={() =>
+                  setEmailLogInvoice({
+                    id: inv.id,
+                    invoice_number: inv.invoice_number,
+                  })
+                }
+              />
+            ) : null}
           </SurfaceCard>
         ))
       )}
+
+      <SheetModal
+        testID="invoice-email-log-sheet"
+        visible={Boolean(emailLogInvoice)}
+        title="Invoice Email Delivery Log"
+        subtitle={emailLogInvoice?.invoice_number || "Issued invoice"}
+        onClose={() => setEmailLogInvoice(null)}
+      >
+        {emailLogs.resource.state === "loading" ? (
+          <SkeletonRows count={3} />
+        ) : emailLogs.resource.state === "error" ? (
+          <InlineBanner
+            tone="danger"
+            message={emailLogs.resource.error.message}
+            actionLabel="Retry"
+            onAction={emailLogs.reload}
+          />
+        ) : emailLogs.resource.data.length === 0 ? (
+          <Empty
+            icon="mail-outline"
+            title="No invoice emails logged"
+            message="Client invoice dispatch and payment reminders are logged here automatically."
+          />
+        ) : (
+          <View style={{ gap: 8 }}>
+            {emailLogs.resource.data.map((log) => (
+              <SurfaceCard key={log.id} testID={`invoice-email-row-${log.id}`}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                  <StatusMarker status={log.status} label={formatEnumLabel(log.status)} />
+                  <Text style={styles.mono}>
+                    {formatShortDate(log.dispatched_at || log.created_at)}
+                  </Text>
+                </View>
+                <Text style={styles.body}>{log.subject}</Text>
+                <Text style={styles.muted}>
+                  {[
+                    log.recipient_email,
+                    formatEnumLabel(log.event_type),
+                    log.has_pdf_attachment
+                      ? log.attachment_filename || "PDF attached"
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+                {log.dispatch_error ? (
+                  <Text style={[styles.muted, { color: colors.danger }]}>
+                    {log.dispatch_error}
+                  </Text>
+                ) : null}
+              </SurfaceCard>
+            ))}
+          </View>
+        )}
+      </SheetModal>
 
       <SheetModal
         visible={logOpen}

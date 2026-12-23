@@ -37,6 +37,7 @@ import type {
   AssistantSessionSummary,
   AssistantTurn,
 } from "../../domain/ai-research";
+import { filterAssistantSuggestions } from "../../domain/dec22-parity";
 import { mutationFailureMessage, readFailure } from "../../domain/repository";
 import { useResource } from "../useResource";
 
@@ -578,20 +579,27 @@ export function AssistantScreen({
 
                     {!isUser &&
                     !hiddenByPermission &&
-                    turn.suggested_searches.length > 0 &&
-                    activeSession.status === "active" ? (
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 4 }}>
-                        {turn.suggested_searches.slice(0, 3).map((sug) => (
-                          <ActionChip
-                            key={sug}
-                            label={sug}
-                            variant="outline"
-                            onPress={() => setQuestion(sug)}
-                            disabled={sending}
-                          />
-                        ))}
-                      </View>
-                    ) : null}
+                    activeSession.status === "active"
+                      ? (() => {
+                          const cleanSuggestions = filterAssistantSuggestions(
+                            turn.suggested_searches,
+                          );
+                          if (cleanSuggestions.length === 0) return null;
+                          return (
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 4 }}>
+                              {cleanSuggestions.slice(0, 3).map((sug) => (
+                                <ActionChip
+                                  key={sug}
+                                  label={sug}
+                                  variant="outline"
+                                  onPress={() => setQuestion(sug)}
+                                  disabled={sending}
+                                />
+                              ))}
+                            </View>
+                          );
+                        })()
+                      : null}
                   </View>
                 );
               })}

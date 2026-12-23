@@ -5,6 +5,8 @@ import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import {
   ActionChip,
   ChamberIcon,
+  FocusedInput,
+  InlineBanner,
   RegisterHeader,
   SectionRule,
   SheetModal,
@@ -17,14 +19,16 @@ import {
 import { colors, fonts, radii, styles } from "../../components/theme";
 import { canAddNote, displayDay } from "../../domain/contracts";
 import type { Matter, MatterRef, Workspace } from "../../domain/contracts";
+import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { quickEditable } from "../../domain/quick-work";
 import type { QuickTarget } from "../../domain/quick-work";
-import type { Repository } from "../../domain/repository";
+import { mutationFailureMessage, type Repository } from "../../domain/repository";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { useResource } from "../useResource";
 import type { ResourceCacheAdapter } from "../useResource";
 
 import type { MatterSection } from "../types";
+import { HearingVcLinkPanel } from "./CourtIntelScreens";
 import { FilesScreen } from "./FilesScreen";
 import type { FilesScreenProps } from "./FilesScreen";
 import {
@@ -99,6 +103,7 @@ const EXTENDED_MODULES: {
 export function MatterScreen({
   repository,
   parity,
+  dec22,
   matterId,
   initialSection,
   canWrite,
@@ -121,6 +126,7 @@ export function MatterScreen({
 }: {
   repository: Repository;
   parity?: WorkspaceParityRepository;
+  dec22?: Dec22ParityRepository;
   matterId: string;
   initialSection: MatterSection;
   canWrite: boolean;
@@ -335,6 +341,7 @@ export function MatterScreen({
                 <MatterBillingPanel
                   matterId={matterId}
                   parity={parity}
+                  dec22={dec22}
                   canWrite={canWrite}
                 />
               ) : extended === "comms" ? (
@@ -446,6 +453,33 @@ export function MatterScreen({
                   />
                   <Text style={styles.label}>Source freshness unknown</Text>
                   <Fact label="Court" value={workspace.matter.court_name} />
+                  {workspace.matter.court_forum_number ? (
+                    <Fact
+                      label="Court / Room No."
+                      value={workspace.matter.court_forum_number}
+                      mono
+                    />
+                  ) : null}
+                  {workspace.matter.item_number ? (
+                    <Fact
+                      label="Item No."
+                      value={workspace.matter.item_number}
+                      mono
+                    />
+                  ) : null}
+                  {workspace.matter.judge_name ? (
+                    <Fact
+                      label="Presiding Judge"
+                      value={workspace.matter.judge_name}
+                    />
+                  ) : null}
+                  {workspace.matter.filing_date ? (
+                    <Fact
+                      label="Date of filing"
+                      value={displayDay(workspace.matter.filing_date)}
+                      mono
+                    />
+                  ) : null}
                   <Fact
                     label="Case number"
                     value={workspace.matter.case_number}
@@ -467,6 +501,16 @@ export function MatterScreen({
                     value={workspace.matter.description}
                   />
                 </SurfaceCard>
+
+                {dec22 && workspace.matter.court_name ? (
+                  <HearingVcLinkPanel
+                    dec22={dec22}
+                    courtName={workspace.matter.court_name}
+                    courtroomNumber={workspace.matter.court_forum_number}
+                    hearingDate={workspace.matter.next_hearing_on}
+                    canManage={canWrite}
+                  />
+                ) : null}
 
                 <View style={styles.row}>
                   <View style={{ flex: 1 }}>
@@ -595,6 +639,8 @@ export function MatterScreen({
                 />
                 <MatterDrafts
                   repository={repository}
+                  parity={parity}
+                  canWrite={canWrite && canAddNote(workspace.matter)}
                   matterId={matterId}
                   openDraft={openDraft}
                 />
@@ -863,22 +909,73 @@ function MatterQuickWork({
 
 function MatterDrafts({
   repository,
+  parity,
+  canWrite,
   matterId,
   openDraft,
 }: {
   repository: Repository;
+  parity?: WorkspaceParityRepository;
+  canWrite?: boolean;
   matterId: string;
   openDraft: (id: string) => void;
 }) {
   const drafts = useResource(`matter-drafts:${matterId}`, (signal) =>
     repository.drafts(matterId, signal),
   );
+  const [createOpen, setCreateOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [draftType] = useState<"brief" | "memo" | "notice" | "reply" | "other">("brief");
+  const [body, setBody] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const handleCreateManual = async () => {
+    if (!parity) return;
+    if (title.trim().length < 3) {
+      setErr("Enter a draft title (at least 3 characters).");
+      return;
+    }
+    setSaving(true);
+    setErr(null);
+    try {
+      const created = await parity.createDraft(matterId, {
+        title: title.trim(),
+        draft_type: draftType,
+        body: body.trim() || null,
+      });
+      setCreateOpen(false);
+      setTitle("");
+      setBody("");
+      drafts.reload();
+      openDraft(created.id);
+    } catch (e) {
+      setErr(mutationFailureMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <View style={{ gap: 12 }}>
       <SectionRule
         title="Drafts"
         count={drafts.resource.state === "ready" ? drafts.resource.data.length : undefined}
         icon="document-text-outline"
+        action={
+          parity && canWrite ? (
+            <ActionChip
+              testID="matter-new-manual-draft"
+              label="New draft"
+              icon="add-outline"
+              variant="secondary"
+              onPress={() => {
+                setErr(null);
+                setCreateOpen(true);
+              }}
+            />
+          ) : undefined
+        }
       />
       <ResourceView resource={drafts.resource} reload={drafts.reload}>
         {(value) =>
@@ -898,6 +995,42 @@ function MatterDrafts({
           )
         }
       </ResourceView>
+      <SheetModal
+        testID="matter-create-draft-sheet"
+        visible={createOpen}
+        title="Create Draft from Scratch"
+        subtitle="Start an empty draft or enter manual text immediately without AI generation."
+        onClose={() => {
+          if (!saving) setCreateOpen(false);
+        }}
+      >
+        <FocusedInput
+          testID="matter-draft-title-input"
+          label="Draft Title *"
+          value={title}
+          onChangeText={setTitle}
+          placeholder="e.g. Written Statement / Rejoinder / Legal Notice"
+        />
+        <FocusedInput
+          testID="matter-draft-body-input"
+          label="Initial Draft Body (optional)"
+          value={body}
+          onChangeText={setBody}
+          placeholder="Write manually or leave blank to draft later..."
+          multiline
+          minHeight={140}
+        />
+        {err ? <InlineBanner tone="danger" message={err} /> : null}
+        <ActionChip
+          testID="matter-draft-create-submit"
+          label={saving ? "Creating..." : "Create Draft"}
+          icon="checkmark-outline"
+          variant="primary"
+          disabled={saving}
+          fullWidth
+          onPress={() => void handleCreateManual()}
+        />
+      </SheetModal>
     </View>
   );
 }

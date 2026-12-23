@@ -102,6 +102,7 @@ function render(value: ReturnType<typeof decodeToday>) {
     },
     "../../components/theme": { styles: {}, colors: {} },
     "../../domain/contracts": { displayDay },
+    "./CourtIntelScreens": { TodayActiveAlertsBanner: () => null },
     "./WorkRow": { WorkRow: "WorkRow" },
   };
   const code = ts.transpileModule(

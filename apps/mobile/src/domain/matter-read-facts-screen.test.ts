@@ -109,12 +109,14 @@ function screen(respond: () => unknown) {
     "../../components/theme": theme,
     "../../domain/contracts": contracts,
     "../../domain/quick-work": { quickEditable: () => assert.fail("Summary must not edit quick work") },
+    "../../domain/repository": { mutationFailureMessage: () => "Failed" },
     "../useResource": {
       useResource(...args: unknown[]) {
         resource = realResource.useResource(...args);
         return resource; // Preserve the real hook's object and promises.
       },
     },
+    "./CourtIntelScreens": { HearingVcLinkPanel: () => null },
     "./FilesScreen": { FilesScreen: () => assert.fail("Summary must not enter file work") },
     "./MatterExtendedTabs": {
       MatterBillingPanel: () => assert.fail("Summary must not enter billing"),

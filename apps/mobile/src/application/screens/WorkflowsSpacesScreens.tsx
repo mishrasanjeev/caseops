@@ -40,6 +40,7 @@ import type {
   VaultRecord,
   VaultReviewTable,
 } from "../../domain/legal-intel-vaults";
+import { validateWorkflowTemplateInput } from "../../domain/dec22-parity";
 import {
   mutationFailureMessage,
   readFailure,
@@ -418,14 +419,13 @@ export function AgenticWorkflowsScreen({
   };
 
   const submitCreateTemplate = async () => {
-    if (tplName.trim().length < 3 || tplDesc.trim().length < 5) {
-      setBuilderError(
-        "Enter a template name (3+ chars) and description (5+ chars).",
-      );
-      return;
-    }
-    if (tplSteps.length === 0 || tplSteps.some((s) => s.title.trim().length < 2)) {
-      setBuilderError("Every workflow step must have a title (2+ chars).");
+    const validationErr = validateWorkflowTemplateInput({
+      name: tplName,
+      description: tplDesc,
+      steps: tplSteps,
+    });
+    if (validationErr) {
+      setBuilderError(validationErr);
       return;
     }
     setBuilderBusy(true);
