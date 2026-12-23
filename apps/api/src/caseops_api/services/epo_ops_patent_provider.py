@@ -84,6 +84,9 @@ def _validate_base_url(raw_url: str) -> str:
     return raw_url.rstrip("/")
 
 
+_SAFE_IN_NUMBER_RE = re.compile(r"^IN[0-9]{4,15}$")
+
+
 def _normalize_in_number(raw: str | None) -> str | None:
     cleaned = (raw or "").strip().upper()
     if not cleaned:
@@ -91,9 +94,14 @@ def _normalize_in_number(raw: str | None) -> str | None:
     if cleaned.startswith("IN"):
         cleaned = cleaned[2:]
     digits = _DIGITS_ONLY_RE.sub("", cleaned)
-    if len(digits) < 4 or len(digits) > 15:
+    if len(digits) < 4 or len(digits) > 15 or not digits.isascii() or not digits.isdigit():
         return None
-    return f"IN{digits}"
+    width = len(digits)
+    numeric_id = int(digits)
+    normalized = f"IN{numeric_id:0{width}d}"
+    if not _SAFE_IN_NUMBER_RE.fullmatch(normalized):
+        return None
+    return normalized
 
 
 def _local_tag(tag: str) -> str:
@@ -441,11 +449,12 @@ def search_epo_indian_patents(
             consumer_key=settings.epo_ops_consumer_key,
             consumer_secret=settings.epo_ops_consumer_secret,
         )
-        if in_number:
+        if in_number and _SAFE_IN_NUMBER_RE.fullmatch(in_number):
+            safe_in = quote(in_number, safe="")
             res.provider_calls += 1
             biblio_xml = _ops_get_xml(
                 client,
-                url=f"{base_url}/rest-services/published-data/publication/epodoc/{in_number}/biblio",
+                url=f"{base_url}/rest-services/published-data/publication/epodoc/{safe_in}/biblio",
                 access_token=access_token,
             )
             if biblio_xml:
@@ -454,7 +463,7 @@ def search_epo_indian_patents(
                 res.provider_calls += 1
                 legal_xml = _ops_get_xml(
                     client,
-                    url=f"{base_url}/rest-services/legal/publication/epodoc/{in_number}",
+                    url=f"{base_url}/rest-services/legal/publication/epodoc/{safe_in}",
                     access_token=access_token,
                 )
                 legal_events = parse_epo_legal_xml(legal_xml) if legal_xml else []
@@ -462,7 +471,7 @@ def search_epo_indian_patents(
                 res.provider_calls += 1
                 family_xml = _ops_get_xml(
                     client,
-                    url=f"{base_url}/rest-services/family/publication/epodoc/{in_number}",
+                    url=f"{base_url}/rest-services/family/publication/epodoc/{safe_in}",
                     access_token=access_token,
                 )
                 family_members = parse_epo_family_xml(family_xml) if family_xml else []
