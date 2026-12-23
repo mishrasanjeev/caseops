@@ -6,12 +6,12 @@ Generated from `DATA_GOVERNANCE_MAP.yaml`; do not edit this view directly.
 
 - Status: `repository_inventory_snapshot_policy_unapproved`
 - Policy approval: `pending_named_human_approval`
-- Canonical map SHA-256: `961268a4efd9da656e77475ca894391d12a09f2f0e045acd8f0fa04727392523`
-- SQL tables: `411`
-- SQL columns: `6617`
-- ORM indexes: `1691`
-- Alembic/raw index declarations: `1975`
-- Non-SQL data classes: `19`
+- Canonical map SHA-256: `754b8ae4d178b26ce4aa2c491b41711b6c31ab8ef3aab552976d4ac6c95f7eeb`
+- SQL tables: `416`
+- SQL columns: `6721`
+- ORM indexes: `1715`
+- Alembic/raw index declarations: `1999`
+- Non-SQL data classes: `20`
 
 ## Boundary
 
@@ -52,7 +52,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `authority_citation_aliases` | `public_or_licensed_legal_reference` | 13 | `registry_fail_closed` |
 | `authority_citations` | `public_or_licensed_legal_reference` | 14 | `registry_fail_closed` |
 | `authority_document_chunks` | `public_or_licensed_legal_reference` | 15 | `registry_fail_closed` |
-| `authority_documents` | `public_or_licensed_legal_reference` | 48 | `registry_fail_closed` |
+| `authority_documents` | `public_or_licensed_legal_reference` | 59 | `registry_fail_closed` |
 | `authority_editorial_metadata` | `public_or_licensed_legal_reference` | 21 | `registry_fail_closed` |
 | `authority_ingestion_runs` | `public_or_licensed_legal_reference` | 9 | `registry_fail_closed` |
 | `authority_research_report_sources` | `public_or_licensed_legal_reference` | 6 | `registry_fail_closed` |
@@ -119,8 +119,10 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `contract_playbook_rules` | `tenant_restricted_legal_content` | 10 | `registry_fail_closed` |
 | `contract_term_suggestions` | `tenant_restricted_legal_content` | 15 | `registry_fail_closed` |
 | `contracts` | `tenant_restricted_legal_content` | 21 | `registry_fail_closed` |
+| `corpus_pipeline_spend_months` | `billing_provider_evidence` | 7 | `registry_fail_closed` |
 | `counsel_read_page_dirty` | `tenant_restricted_legal_content` | 5 | `registry_fail_closed` |
 | `counsel_read_pages` | `tenant_restricted_legal_content` | 33 | `registry_fail_closed` |
+| `court_registry_codes` | `public_or_licensed_legal_reference` | 17 | `registry_fail_closed` |
 | `court_vc_endpoints` | `tenant_operational_record` | 24 | `registry_fail_closed` |
 | `courts` | `public_or_licensed_legal_reference` | 10 | `registry_fail_closed` |
 | `custom_roles` | `tenant_operational_record` | 14 | `registry_fail_closed` |
@@ -371,6 +373,9 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 | `production_billing_signoffs` | `billing_provider_evidence` | 7 | `registry_fail_closed` |
 | `provider_cost_profiles` | `platform_operational_reference` | 22 | `registry_fail_closed` |
 | `provider_spend_reservations` | `billing_provider_evidence` | 13 | `registry_fail_closed` |
+| `public_case_dockets` | `public_or_licensed_legal_reference` | 44 | `registry_fail_closed` |
+| `public_case_identifiers` | `public_or_licensed_legal_reference` | 10 | `registry_fail_closed` |
+| `public_case_lineage_edges` | `public_or_licensed_legal_reference` | 15 | `registry_fail_closed` |
 | `recommendation_decisions` | `tenant_restricted_legal_content` | 7 | `registry_fail_closed` |
 | `recommendation_options` | `tenant_restricted_legal_content` | 8 | `registry_fail_closed` |
 | `recommendations` | `tenant_restricted_legal_content` | 36 | `registry_fail_closed` |
@@ -437,6 +442,7 @@ This inventory does not claim approved platform-wide retention bounds, legal-hol
 
 | ID | Kind | Disposition handler |
 | --- | --- | --- |
+| `legal-corpus-archive-objects` | `object_prefix_version` | `registry_fail_closed` |
 | `portfolio-export-dispatch-envelope` | `queue_outbox_dead_letter` | `registry_fail_closed` |
 | `public-enquiry-reference-notification` | `provider_held_object` | `registry_fail_closed` |
 | `platform-console-account-link-delivery` | `provider_held_object` | `registry_fail_closed` |

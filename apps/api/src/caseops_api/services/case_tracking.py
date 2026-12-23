@@ -4144,6 +4144,25 @@ def apply_snapshot(
         snapshot=snapshot,
         linked_matters=operational_linked_matters,
     )
+    try:
+        from caseops_api.services.judicial_case_graph import (
+            record_public_snapshot_from_case_tracking,
+        )
+
+        with session.begin_nested():
+            record_public_snapshot_from_case_tracking(
+                session,
+                tracked_case=tracked_case,
+                snapshot=snapshot,
+            )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "Public case-graph flywheel sync skipped for tracked_case=%s",
+            tracked_case.id,
+            exc_info=True,
+        )
     session.flush()
     return created
 

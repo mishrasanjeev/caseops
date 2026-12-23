@@ -678,6 +678,27 @@ class Settings(BaseSettings):
     ocr_min_page_confidence: float = Field(default=0.4, ge=0.0, le=1.0)
     ocr_min_page_chars: int = Field(default=50, ge=0, le=10000)
 
+    # Judicial corpus pipeline Phase 1 (Option 1 — INR 10,000/month hard cap).
+    # Immutable full-judgment archival (PDF + extracted text), Tier-2 Sarvam
+    # OCR escalation, Stage B structured extraction, and per-stage IST monthly
+    # ceilings enforced atomically in PostgreSQL (corpus_pipeline_spend_months).
+    corpus_archive_enabled: bool = Field(default=False)
+    corpus_archive_backend: Literal["local", "gcs"] = "local"
+    corpus_archive_local_dir: str = Field(default="./storage/legal_corpus")
+    corpus_archive_gcs_bucket: str | None = Field(default=None)
+    corpus_archive_gcs_prefix: str = Field(default="legal-corpus")
+    corpus_sarvam_ocr_escalation_enabled: bool = Field(default=False)
+    corpus_ocr_sarvam_confidence_threshold: float = Field(default=0.65, ge=0.0, le=1.0)
+    corpus_stage_b_model: str = Field(default="gpt-5-mini")
+    # Monthly ceilings in paise (IST month); total across all stages is hard-capped at
+    # 1,000,000 paise (INR 10,000) in services/corpus_pipeline_budget.py.
+    corpus_pipeline_monthly_cap_minor: int = Field(default=1_000_000, ge=0, le=1_000_000)
+    corpus_pipeline_budget_enabled: bool | None = Field(default=None)
+    corpus_stage_cap_voyage_embed_minor: int = Field(default=350_000, ge=0, le=1_000_000)
+    corpus_stage_cap_stage_b_extract_minor: int = Field(default=350_000, ge=0, le=1_000_000)
+    corpus_stage_cap_sarvam_ocr_minor: int = Field(default=200_000, ge=0, le=1_000_000)
+    corpus_stage_cap_ecourtsindia_proactive_minor: int = Field(default=0, ge=0, le=1_000_000)
+
     # Observability. JSON logging is the default; text mode is for
     # local dev. OTel is opt-in because the exporter + instrumentations
     # need a live collector to be useful.
@@ -690,6 +711,13 @@ class Settings(BaseSettings):
     @property
     def effective_ai_money_budget_enabled(self) -> bool:
         return self.ai_money_budget_enabled
+
+    @property
+    def effective_corpus_pipeline_budget_enabled(self) -> bool:
+        """Enforce Option 1 per-stage monthly corpus caps automatically in all non-local envs."""
+        if self.corpus_pipeline_budget_enabled is not None:
+            return bool(self.corpus_pipeline_budget_enabled)
+        return is_non_local_env(self.env)
 
     @property
     def effective_docs_enabled(self) -> bool:

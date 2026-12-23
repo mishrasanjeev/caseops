@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from caseops_api.db.models._common import (
     JSON,
     Any,
@@ -704,6 +706,13 @@ class AuthorityDocument(Base):
             "language",
             postgresql_where=text("language IS NOT NULL"),
         ),
+        Index("ix_authority_documents_docket_id", "docket_id"),
+        Index("ix_authority_documents_cnr_number", "cnr_number"),
+        Index(
+            "ix_authority_documents_takedown_sensitivity",
+            "takedown_status",
+            "sensitivity_status",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -782,6 +791,33 @@ class AuthorityDocument(Base):
     sections_cited_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     outcome_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     structured_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Judicial corpus pipeline Phase 1: canonical docket linkage, CNR,
+    # immutable GCS/local archive pointers, OCR provenance, substantive-order
+    # gating, and DPDP/RTBF sensitivity & takedown tombstones.
+    docket_id: Mapped[str | None] = mapped_column(
+        ForeignKey(
+            "public_case_dockets.id",
+            name="fk_authority_documents_docket_id",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    cnr_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    raw_pdf_gcs_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    full_text_gcs_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    ocr_provider: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    ocr_confidence_min: Mapped[Decimal | None] = mapped_column(Numeric(5, 4), nullable=True)
+    is_substantive_judgment: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    sensitivity_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="public", server_default="public"
+    )
+    takedown_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="active", server_default="active"
+    )
+    takedown_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    takedown_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ingested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,
@@ -1758,6 +1794,360 @@ class RegulatoryCircular(Base):
     )
 
 
+class CourtRegistryCode(Base):
+    """Canonical bridge between eCourts/tribunal registry codes and CaseOps courts.
+
+    Maps CNR prefixes (e.g. ``DLHC01``, ``BRHC01``, ``ESCR01``), S3 High Court
+    partition codes (``7_26``), state/district codes, and national tribunal
+    identifiers onto ``courts``, ``benches``, and ``forum_catalog_entries``.
+    Tenant-independent public judicial reference data.
+    """
+
+    __tablename__ = "court_registry_codes"
+    __table_args__ = (
+        UniqueConstraint(
+            "code_system",
+            "code_value",
+            name="uq_court_registry_code_system_value",
+        ),
+        Index("ix_court_registry_codes_state_forum", "state_code", "forum_level"),
+        Index("ix_court_registry_codes_court_id", "court_id"),
+        Index("ix_court_registry_codes_bench_id", "bench_id"),
+        Index("ix_court_registry_codes_forum_entry_id", "forum_catalog_entry_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    code_system: Mapped[str] = mapped_column(String(40), nullable=False)
+    code_value: Mapped[str] = mapped_column(String(80), nullable=False)
+    court_id: Mapped[str | None] = mapped_column(
+        ForeignKey("courts.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    bench_id: Mapped[str | None] = mapped_column(
+        ForeignKey("benches.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    forum_catalog_entry_id: Mapped[str | None] = mapped_column(
+        ForeignKey("forum_catalog_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    court_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    bench_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    forum_level: Mapped[str] = mapped_column(String(40), nullable=False)
+    state_code: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    state_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    district_code: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    district_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    source_name: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+        default="ecourts_registry",
+        server_default="ecourts_registry",
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=true(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
+class PublicCaseDocket(Base):
+    """Canonical tenant-independent public court docket across all Indian forums.
+
+    Keyed by ``canonical_docket_key`` (preferring ``cnr:<NORMALIZED_CNR>``) and
+    unique nullable ``normalized_cnr``. Never stores ``company_id``, matter IDs,
+    tenant annotations, or private workspace notes. Enforces DPDP Act 2023 /
+    RTBF ``takedown_status`` and ``sensitivity_status`` tombstones.
+    """
+
+    __tablename__ = "public_case_dockets"
+    __table_args__ = (
+        UniqueConstraint("canonical_docket_key", name="uq_public_case_dockets_canonical_key"),
+        UniqueConstraint("normalized_cnr", name="uq_public_case_dockets_normalized_cnr"),
+        CheckConstraint(
+            "sensitivity_status IN ('public', 'held_sensitive', 'redacted')",
+            name="ck_public_case_dockets_sensitivity",
+        ),
+        CheckConstraint(
+            "takedown_status IN ('active', 'removed')",
+            name="ck_public_case_dockets_takedown",
+        ),
+        Index("ix_public_case_dockets_norm_case_no", "normalized_case_number"),
+        Index("ix_public_case_dockets_neutral_citation", "neutral_citation"),
+        Index("ix_public_case_dockets_court_decision", "court_name", "decision_date"),
+        Index("ix_public_case_dockets_forum_year", "forum_level", "case_year"),
+        Index("ix_public_case_dockets_state_status", "state_name", "current_status"),
+        Index(
+            "ix_public_case_dockets_takedown_sensitivity",
+            "takedown_status",
+            "sensitivity_status",
+        ),
+        Index("ix_public_case_dockets_court_id", "court_id"),
+        Index("ix_public_case_dockets_bench_id", "bench_id"),
+        Index("ix_public_case_dockets_forum_entry_id", "forum_catalog_entry_id"),
+        Index("ix_public_case_dockets_registry_code", "court_registry_code"),
+        Index("ix_public_case_dockets_source_key", "source_key"),
+        Index("ix_public_case_dockets_content_hash", "content_hash"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    canonical_docket_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    cnr_number: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    normalized_cnr: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    case_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    normalized_case_number: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    case_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    case_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    filing_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    registration_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    diary_number: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    neutral_citation: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    court_id: Mapped[str | None] = mapped_column(
+        ForeignKey("courts.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    bench_id: Mapped[str | None] = mapped_column(
+        ForeignKey("benches.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    forum_catalog_entry_id: Mapped[str | None] = mapped_column(
+        ForeignKey("forum_catalog_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    court_registry_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    court_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    bench_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    forum_level: Mapped[str] = mapped_column(String(40), nullable=False)
+    state_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    district_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    case_title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    current_status: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    current_stage: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    disposal_nature: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    filing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    registration_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    decision_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    next_hearing_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    parties_json: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(
+        jsonb_type(), nullable=True
+    )
+    advocates_json: Mapped[dict[str, Any] | list[Any] | None] = mapped_column(
+        jsonb_type(), nullable=True
+    )
+    judges_json: Mapped[list[str] | None] = mapped_column(jsonb_type(), nullable=True)
+    acts_sections_json: Mapped[list[dict[str, Any]] | list[str] | None] = mapped_column(
+        jsonb_type(), nullable=True
+    )
+    fir_details_json: Mapped[dict[str, Any] | None] = mapped_column(jsonb_type(), nullable=True)
+    source_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sensitivity_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="public",
+        server_default="public",
+    )
+    takedown_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="active",
+        server_default="active",
+    )
+    takedown_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    takedown_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
+class PublicCaseIdentifier(Base):
+    """Normalized O(1) lookup index mapping CNR, case/filing/diary IDs, and citations to dockets."""
+
+    __tablename__ = "public_case_identifiers"
+    __table_args__ = (
+        UniqueConstraint(
+            "docket_id",
+            "identifier_kind",
+            "normalized_value",
+            name="uq_public_case_identifier_docket_kind_val",
+        ),
+        Index("ix_public_case_identifiers_kind_norm", "identifier_kind", "normalized_value"),
+        Index("ix_public_case_identifiers_norm", "normalized_value"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    docket_id: Mapped[str] = mapped_column(
+        ForeignKey("public_case_dockets.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    identifier_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    raw_value: Mapped[str] = mapped_column(String(255), nullable=False)
+    normalized_value: Mapped[str] = mapped_column(String(255), nullable=False)
+    court_scope: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    source_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
+class PublicCaseLineageEdge(Base):
+    """Directed cross-court appeal, SLP, writ, revision, transfer, or remand graph edge.
+
+    Stores both the resolved ``target_docket_id`` (when present) and the
+    normalized raw target identifier so appellate orders ingested before the
+    lower-court docket auto-link when the lower-court docket later arrives.
+    """
+
+    __tablename__ = "public_case_lineage_edges"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_docket_id",
+            "relation_type",
+            "target_identifier_norm",
+            name="uq_public_case_lineage_source_rel_target",
+        ),
+        Index("ix_public_case_lineage_target_docket", "target_docket_id"),
+        Index("ix_public_case_lineage_target_norm", "target_identifier_norm"),
+        Index("ix_public_case_lineage_evidence_auth", "evidence_authority_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    source_docket_id: Mapped[str] = mapped_column(
+        ForeignKey("public_case_dockets.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    target_docket_id: Mapped[str | None] = mapped_column(
+        ForeignKey("public_case_dockets.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    relation_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    target_identifier_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    target_identifier_raw: Mapped[str] = mapped_column(String(255), nullable=False)
+    target_identifier_norm: Mapped[str] = mapped_column(String(255), nullable=False)
+    target_court_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    target_order_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confidence: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=85,
+        server_default="85",
+    )
+    evidence_authority_id: Mapped[str | None] = mapped_column(
+        ForeignKey("authority_documents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    evidence_excerpt: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    source_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
+class CorpusPipelineSpendMonth(Base):
+    """Atomic Option 1 monthly INR budget ledger per paid corpus stage (IST month).
+
+    Enforces the owner-approved INR 10,000/month (1,000,000 paise) ceiling
+    across paid judicial-corpus pipeline stages: ``voyage_embed``,
+    ``stage_b_extract``, ``sarvam_ocr``, and ``ecourtsindia_proactive``.
+    Tenant-independent and content-free.
+    """
+
+    __tablename__ = "corpus_pipeline_spend_months"
+    __table_args__ = (
+        CheckConstraint(
+            "stage IN ('voyage_embed', 'stage_b_extract', 'sarvam_ocr', 'ecourtsindia_proactive')",
+            name="ck_corpus_pipeline_spend_stage",
+        ),
+        CheckConstraint(
+            "limit_minor >= 0 AND limit_minor <= 1000000",
+            name="ck_corpus_pipeline_spend_limit_ceiling",
+        ),
+        CheckConstraint(
+            "admitted_minor >= 0 AND admitted_minor <= limit_minor",
+            name="ck_corpus_pipeline_spend_within_limit",
+        ),
+        CheckConstraint(
+            "units_admitted >= 0",
+            name="ck_corpus_pipeline_spend_units_nonneg",
+        ),
+    )
+
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    stage: Mapped[str] = mapped_column(String(40), primary_key=True)
+    limit_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    admitted_minor: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    units_admitted: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+
 __all__ = [
     "AuthorityAnnotation",
     "AuthorityCitation",
@@ -1770,6 +2160,8 @@ __all__ = [
     "AuthorityResearchReportSource",
     "AuthoritySearchObservation",
     "AuthorityStatuteReference",
+    "CorpusPipelineSpendMonth",
+    "CourtRegistryCode",
     "ExternalProviderCache",
     "JudgmentAlert",
     "JudgmentAlertRule",
@@ -1777,6 +2169,9 @@ __all__ = [
     "LegalUpdateSourceRecord",
     "LegalUpdateSourceRun",
     "LegalUpdateWatchlist",
+    "PublicCaseDocket",
+    "PublicCaseIdentifier",
+    "PublicCaseLineageEdge",
     "RegulatoryCircular",
     "ResearchAnswer",
     "SourceLinkReport",

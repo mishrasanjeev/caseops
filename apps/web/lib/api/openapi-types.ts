@@ -2261,6 +2261,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/authorities/dockets/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Look up a public court docket, identifiers, judgments, and appeal lineage */
+        get: operations["lookup_public_case_docket_api_authorities_dockets_lookup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/authorities/documents/{authority_document_id}": {
         parameters: {
             query?: never;
@@ -15314,6 +15331,40 @@ export interface paths {
         get: operations["get_company_profitability_api_platform_admin_companies_profitability_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform-admin/corpus/pipeline-budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Option 1 monthly INR corpus pipeline spend ledger and stage ceilings */
+        get: operations["get_platform_corpus_pipeline_budget_api_platform_admin_corpus_pipeline_budget_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform-admin/corpus/rtbf-takedown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute an atomic DPDP/RTBF tombstone and vector/archive purge */
+        post: operations["post_platform_corpus_rtbf_takedown_api_platform_admin_corpus_rtbf_takedown_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -28620,6 +28671,60 @@ export interface components {
             summary: string;
             /** Title */
             title: string;
+        };
+        /** CorpusPipelineBudgetResponse */
+        CorpusPipelineBudgetResponse: {
+            /** Currency */
+            currency: string;
+            /** Month */
+            month: string;
+            /** Monthly Ceiling Minor */
+            monthly_ceiling_minor: number;
+            /** Stages */
+            stages?: components["schemas"]["CorpusPipelineStageBudgetRecord"][];
+            /** Total Admitted Minor */
+            total_admitted_minor: number;
+            /** Total Remaining Minor */
+            total_remaining_minor: number;
+        };
+        /** CorpusPipelineStageBudgetRecord */
+        CorpusPipelineStageBudgetRecord: {
+            /** Admitted Minor */
+            admitted_minor: number;
+            /** Limit Minor */
+            limit_minor: number;
+            /** Remaining Minor */
+            remaining_minor: number;
+            /** Stage */
+            stage: string;
+            /** Units Admitted */
+            units_admitted: number;
+        };
+        /** CorpusRtbfTakedownRequest */
+        CorpusRtbfTakedownRequest: {
+            /** Authority Document Id */
+            authority_document_id?: string | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Docket Id */
+            docket_id?: string | null;
+            /** Reason */
+            reason: string;
+        };
+        /** CorpusRtbfTakedownResponse */
+        CorpusRtbfTakedownResponse: {
+            /** Affected Docket Ids */
+            affected_docket_ids?: string[];
+            /** Affected Document Ids */
+            affected_document_ids?: string[];
+            /** Archive Objects Purged */
+            archive_objects_purged: number;
+            /** Chunks Deleted */
+            chunks_deleted: number;
+            /** Dockets Removed */
+            dockets_removed: number;
+            /** Documents Removed */
+            documents_removed: number;
         };
         /** CounselFirmAnalyticsResponse */
         CounselFirmAnalyticsResponse: {
@@ -58731,6 +58836,160 @@ export interface components {
              */
             state: "blocked_missing_config" | "blocked_pending_admin_approval" | "foundation_available" | "ready";
         };
+        /** PublicCaseDocketLookupResponse */
+        PublicCaseDocketLookupResponse: {
+            /** Authorities */
+            authorities?: components["schemas"]["PublicCaseLinkedAuthorityRecord"][];
+            docket: components["schemas"]["PublicCaseDocketSummary"];
+            /** Identifiers */
+            identifiers?: components["schemas"]["PublicCaseIdentifierRecord"][];
+            /** Lineage */
+            lineage?: components["schemas"]["PublicCaseLineageEdgeRecord"][];
+        };
+        /** PublicCaseDocketSummary */
+        PublicCaseDocketSummary: {
+            /** Acts Sections */
+            acts_sections?: {
+                [key: string]: unknown;
+            }[] | string[] | null;
+            /** Advocates */
+            advocates?: {
+                [key: string]: unknown;
+            } | unknown[] | null;
+            /** Bench Name */
+            bench_name?: string | null;
+            /** Canonical Docket Key */
+            canonical_docket_key: string;
+            /** Case Number */
+            case_number?: string | null;
+            /** Case Title */
+            case_title?: string | null;
+            /** Case Type */
+            case_type?: string | null;
+            /** Case Year */
+            case_year?: number | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Current Stage */
+            current_stage?: string | null;
+            /** Current Status */
+            current_status?: string | null;
+            /** Decision Date */
+            decision_date?: string | null;
+            /** Diary Number */
+            diary_number?: string | null;
+            /** Disposal Nature */
+            disposal_nature?: string | null;
+            /** District Name */
+            district_name?: string | null;
+            /** Filing Date */
+            filing_date?: string | null;
+            /** Filing Number */
+            filing_number?: string | null;
+            /** Fir Details */
+            fir_details?: {
+                [key: string]: unknown;
+            } | null;
+            /** Forum Level */
+            forum_level: string;
+            /** Id */
+            id: string;
+            /** Judges */
+            judges?: string[] | null;
+            /** Neutral Citation */
+            neutral_citation?: string | null;
+            /** Next Hearing Date */
+            next_hearing_date?: string | null;
+            /** Parties */
+            parties?: {
+                [key: string]: unknown;
+            } | unknown[] | null;
+            /** Registration Date */
+            registration_date?: string | null;
+            /** Registration Number */
+            registration_number?: string | null;
+            /** Source Key */
+            source_key: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** State Name */
+            state_name?: string | null;
+        };
+        /** PublicCaseIdentifierRecord */
+        PublicCaseIdentifierRecord: {
+            /** Identifier Kind */
+            identifier_kind: string;
+            /** Is Primary */
+            is_primary: boolean;
+            /** Normalized Value */
+            normalized_value: string;
+            /** Raw Value */
+            raw_value: string;
+            /** Source Key */
+            source_key: string;
+        };
+        /** PublicCaseLineageEdgeRecord */
+        PublicCaseLineageEdgeRecord: {
+            /** Confidence */
+            confidence: number;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "outgoing" | "incoming";
+            /** Id */
+            id: string;
+            /** Relation Type */
+            relation_type: string;
+            /** Resolved Case Number */
+            resolved_case_number?: string | null;
+            /** Resolved Case Title */
+            resolved_case_title?: string | null;
+            /** Resolved Cnr Number */
+            resolved_cnr_number?: string | null;
+            /** Resolved Docket Id */
+            resolved_docket_id?: string | null;
+            /** Target Court Name */
+            target_court_name?: string | null;
+            /** Target Identifier Kind */
+            target_identifier_kind: string;
+            /** Target Identifier Raw */
+            target_identifier_raw: string;
+            /** Target Order Date */
+            target_order_date?: string | null;
+        };
+        /** PublicCaseLinkedAuthorityRecord */
+        PublicCaseLinkedAuthorityRecord: {
+            /** Case Reference */
+            case_reference?: string | null;
+            /** Cnr Number */
+            cnr_number?: string | null;
+            /** Court Name */
+            court_name: string;
+            /** Decision Date */
+            decision_date?: string | null;
+            /** Document Type */
+            document_type: string;
+            /** Forum Level */
+            forum_level: string;
+            /** Id */
+            id: string;
+            /**
+             * Is Substantive Judgment
+             * @default true
+             */
+            is_substantive_judgment: boolean;
+            /** Neutral Citation */
+            neutral_citation?: string | null;
+            /** Ocr Provider */
+            ocr_provider?: string | null;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
+        };
         /** RateIdentityReadinessResponse */
         RateIdentityReadinessResponse: {
             /**
@@ -70320,6 +70579,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthorityCorpusCoverageResponse"];
+                };
+            };
+        };
+    };
+    lookup_public_case_docket_api_authorities_dockets_lookup_get: {
+        parameters: {
+            query: {
+                identifier_kind?: string | null;
+                query: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCaseDocketLookupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -98026,6 +98317,70 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    get_platform_corpus_pipeline_budget_api_platform_admin_corpus_pipeline_budget_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorpusPipelineBudgetResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_platform_corpus_rtbf_takedown_api_platform_admin_corpus_rtbf_takedown_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorpusRtbfTakedownRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorpusRtbfTakedownResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

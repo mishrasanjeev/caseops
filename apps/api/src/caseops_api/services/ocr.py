@@ -561,6 +561,183 @@ def should_fallback_to_ocr(extracted_text: str) -> bool:
     return False
 
 
+def _needs_sarvam_escalation(
+    tier1: OcrResult | None,
+    *,
+    confidence_threshold: float,
+) -> bool:
+    if tier1 is None or not tier1.text.strip():
+        return True
+    accepted_pages = [page for page in tier1.pages if page.accepted]
+    if not accepted_pages:
+        return True
+    mean_conf = sum(page.confidence for page in accepted_pages) / len(accepted_pages)
+    if mean_conf < confidence_threshold:
+        return True
+    if tier1.pages_processed > 0 and (tier1.pages_rejected / tier1.pages_processed) >= 0.4:
+        return True
+    return False
+
+
+def _ocr_pdf_via_sarvam(
+    path: Path,
+    *,
+    page_count: int,
+    language_code: str = "en",
+) -> OcrResult | None:
+    """Invoke Tier-2 Sarvam Document AI Parse API after atomic Option 1 budget reservation."""
+    import time
+
+    from caseops_api.services.corpus_pipeline_budget import (
+        CORPUS_STAGE_SARVAM_OCR,
+        CorpusPipelineBudgetError,
+        estimate_sarvam_ocr_minor,
+        reserve_corpus_stage_spend,
+    )
+    from caseops_api.services.sarvam_document_ai import (
+        LANGUAGE_CODES,
+        MAX_PAGES_PER_JOB,
+        SarvamDocumentClient,
+        SarvamError,
+        parse_output_archive,
+    )
+
+    settings = get_settings()
+    if not (settings.sarvam_document_ai_enabled and settings.sarvam_api_key):
+        return None
+    if page_count <= 0 or page_count > MAX_PAGES_PER_JOB:
+        logger.info(
+            "Skipping Sarvam Tier-2 OCR for %s: page_count=%d outside bound (%d).",
+            path.name,
+            page_count,
+            MAX_PAGES_PER_JOB,
+        )
+        return None
+
+    lang = language_code if language_code in LANGUAGE_CODES else "en"
+    amount_minor = estimate_sarvam_ocr_minor(page_count=page_count)
+    try:
+        reserve_corpus_stage_spend(
+            stage=CORPUS_STAGE_SARVAM_OCR,
+            amount_minor=amount_minor,
+            units=page_count,
+        )
+    except CorpusPipelineBudgetError as exc:
+        logger.info("Sarvam Tier-2 OCR budget/fence blocked for %s: %s", path.name, exc)
+        return None
+
+    client = SarvamDocumentClient(
+        api_key=settings.sarvam_api_key,
+        base_url=settings.sarvam_api_base_url,
+        timeout_seconds=settings.sarvam_request_timeout_seconds,
+    )
+    try:
+        job_id = client.submit_parse(
+            filename=path.name,
+            content=path.read_bytes(),
+            content_type="application/pdf",
+            language=lang,
+        )
+        deadline = time.monotonic() + float(settings.sarvam_job_max_wait_seconds)
+        status_obj = client.get_status(job_id)
+        while not status_obj.terminal and time.monotonic() < deadline:
+            if settings.sarvam_poll_interval_seconds > 0:
+                time.sleep(settings.sarvam_poll_interval_seconds)
+            status_obj = client.get_status(job_id)
+        if status_obj.status not in {"completed", "partially_completed"}:
+            logger.warning(
+                "Sarvam Tier-2 OCR job %s ended in status=%s for %s.",
+                job_id,
+                status_obj.status,
+                path.name,
+            )
+            return None
+        archive_bytes = client.download_output(job_id)
+        parsed_pages = parse_output_archive(archive_bytes, expected_pages=page_count)
+        pages_out: list[OcrPageResult] = []
+        texts: list[str] = []
+        for idx in range(1, page_count + 1):
+            parsed_page = parsed_pages.get(idx)
+            if parsed_page is None or not parsed_page.text.strip():
+                pages_out.append(
+                    OcrPageResult(
+                        text="",
+                        confidence=0.0,
+                        accepted=False,
+                        reject_reason="sarvam_page_missing",
+                    )
+                )
+                continue
+            conf = (
+                float(parsed_page.min_confidence)
+                if parsed_page.min_confidence is not None
+                else 0.9
+            )
+            pages_out.append(OcrPageResult(text=parsed_page.text, confidence=conf, accepted=True))
+            texts.append(parsed_page.text.strip())
+        if not texts:
+            return None
+        return OcrResult(
+            text="\n\n".join(texts),
+            provider="sarvam",
+            pages_processed=len(pages_out),
+            pages_total=page_count,
+            truncated=False,
+            pages=pages_out,
+            pages_rejected=sum(1 for p in pages_out if not p.accepted),
+        )
+    except (SarvamError, OSError) as exc:
+        logger.warning("Sarvam Tier-2 OCR failed for %s: %s", path.name, exc)
+        return None
+    finally:
+        client.close()
+
+
+def ocr_pdf_tiered(
+    path: Path,
+    *,
+    language_hint: str | None = None,
+    escalate_sarvam: bool | None = None,
+) -> OcrResult | None:
+    """Run Tier-1 local OCR, escalating to Tier-2 Sarvam only if enabled and within Option 1 cap."""
+    settings = get_settings()
+    tier1 = ocr_pdf(path)
+    should_escalate = (
+        settings.corpus_sarvam_ocr_escalation_enabled
+        if escalate_sarvam is None
+        else bool(escalate_sarvam)
+    )
+    if not should_escalate:
+        return tier1
+    if not _needs_sarvam_escalation(
+        tier1,
+        confidence_threshold=settings.corpus_ocr_sarvam_confidence_threshold,
+    ):
+        return tier1
+
+    page_count = tier1.pages_total if tier1 is not None and tier1.pages_total > 0 else 0
+    if page_count <= 0:
+        try:
+            import pypdfium2 as pdfium  # type: ignore[import-not-found]
+
+            pdf = pdfium.PdfDocument(str(path))
+            try:
+                page_count = len(pdf)
+            finally:
+                pdf.close()
+        except Exception:
+            page_count = 0
+
+    tier2 = _ocr_pdf_via_sarvam(
+        path,
+        page_count=page_count,
+        language_code=(language_hint or "en").strip().lower(),
+    )
+    if tier2 is not None and tier2.text.strip():
+        return tier2
+    return tier1
+
+
 __all__ = [
     "OcrPageResult",
     "OcrResult",
@@ -568,5 +745,6 @@ __all__ = [
     "_detect_tesseract_lang",
     "_tesseract_lang_fallback_chain",
     "ocr_pdf",
+    "ocr_pdf_tiered",
     "should_fallback_to_ocr",
 ]
