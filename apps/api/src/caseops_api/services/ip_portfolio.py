@@ -109,9 +109,7 @@ def _effective_include_inactive(filters: IpPortfolioFilters) -> bool:
     return bool(requested_statuses & TERMINAL_DOCKET_STATUSES)
 
 
-def _portfolio_query_hits_cte(
-    session: Session, *, company_id: str, query: str, matter_readable
-):
+def _portfolio_query_hits_cte(*, company_id: str, query: str, matter_readable):
     """Build one tenant-scoped CTE of matching application IDs for free-text search.
 
     Splitting every search target into index-eligible UNION branches lets
@@ -127,36 +125,6 @@ def _portfolio_query_hits_cte(
     lowered = cleaned.lower()
     like = f"%{lowered}%"
     normalized_query = normalize_ip_identifier(cleaned)
-
-    # Resolve matching company directory entries (lawyers and teams) in one tiny
-    # read-only lookup. In tenants where matters have low-cardinality team_id or
-    # responsible_lawyer_membership_id (or zero teams), keeping empty Team/User
-    # joins inside the main UNION causes PostgreSQL's join estimator to assume
-    # every Matter in the tenant matches, inflating ip_portfolio_query_hits to
-    # full-table width and triggering sequential scans downstream. Matter access
-    # (matter_readable) still runs atomically inside the main statement.
-    directory_rows = session.execute(
-        union(
-            select(
-                literal("lawyer").label("kind"),
-                CompanyMembership.id.label("target_id"),
-            )
-            .join(User, User.id == CompanyMembership.user_id)
-            .where(
-                CompanyMembership.company_id == company_id,
-                func.lower(User.full_name).like(like),
-            ),
-            select(
-                literal("team").label("kind"),
-                Team.id.label("target_id"),
-            ).where(
-                Team.company_id == company_id,
-                func.lower(Team.name).like(like),
-            ),
-        )
-    ).all()
-    matching_lawyer_ids = [row.target_id for row in directory_rows if row.kind == "lawyer"]
-    matching_team_ids = [row.target_id for row in directory_rows if row.kind == "team"]
 
     matching_assets = (
         select(
@@ -225,7 +193,14 @@ def _portfolio_query_hits_cte(
             )
         )
 
-    matter_branches = [
+    # When a tenant has one (or very few) lawyers or teams, PostgreSQL clamps
+    # the filtered User/Team scan to 1 row and estimates an inner join against
+    # low-cardinality matters as matching the whole table, inflating
+    # ip_portfolio_query_hits. Repeating the pattern on a Matter-coupled
+    # empty-suffix concat keeps the base filter pushed onto User/Team (so zero
+    # hits short-circuit immediately) while applying pattern selectivity at the
+    # join output so the planner keeps downstream joins index-driven.
+    matching_matters = union(
         select(Matter.id.label("matter_id")).where(
             Matter.company_id == company_id,
             func.lower(Matter.client_name).like(like),
@@ -236,22 +211,34 @@ def _portfolio_query_hits_cte(
             Client.company_id == company_id,
             func.lower(Client.name).like(like),
         ),
-    ]
-    if matching_lawyer_ids:
-        matter_branches.append(
-            select(Matter.id.label("matter_id")).where(
-                Matter.company_id == company_id,
-                Matter.responsible_lawyer_membership_id.in_(matching_lawyer_ids),
-            )
+        select(Matter.id.label("matter_id"))
+        .join(
+            CompanyMembership,
+            and_(
+                CompanyMembership.id == Matter.responsible_lawyer_membership_id,
+                CompanyMembership.company_id == company_id,
+            ),
         )
-    if matching_team_ids:
-        matter_branches.append(
-            select(Matter.id.label("matter_id")).where(
-                Matter.company_id == company_id,
-                Matter.team_id.in_(matching_team_ids),
-            )
+        .join(User, User.id == CompanyMembership.user_id)
+        .where(
+            Matter.company_id == company_id,
+            func.lower(User.full_name).like(like),
+            func.lower(User.full_name.concat(func.substr(Matter.id, 1, 0))).like(like),
+        ),
+        select(Matter.id.label("matter_id"))
+        .join(
+            Team,
+            and_(
+                Team.id == Matter.team_id,
+                Team.company_id == company_id,
+            ),
         )
-    matching_matters = union(*matter_branches).subquery("ip_portfolio_query_matters")
+        .where(
+            Matter.company_id == company_id,
+            func.lower(Team.name).like(like),
+            func.lower(Team.name.concat(func.substr(Matter.id, 1, 0))).like(like),
+        ),
+    ).subquery("ip_portfolio_query_matters")
     docket_branches.append(
         select(IpDocketRecord.id.label("docket_id"))
         .select_from(matching_matters)
@@ -766,7 +753,6 @@ def _scoped_query(
         )
     if filters.query and filters.query.strip():
         query_hits = _portfolio_query_hits_cte(
-            session,
             company_id=context.company.id,
             query=filters.query,
             matter_readable=matter_readable,

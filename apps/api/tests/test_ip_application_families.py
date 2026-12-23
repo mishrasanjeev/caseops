@@ -540,7 +540,7 @@ def test_portfolio_families_evaluates_scoped_pipeline_once_per_request(
             assert pg_sql.count("ip_date_scoped as materialized") == 1
             assert pg_sql.count("from trademark_application_scopes") == 1
             assert pg_sql.count("from ip_parties_and_roles") == 1
-            assert "from teams" not in pg_sql or "team_memberships" in pg_sql
+            assert pg_sql.count("substr(matters.id,") == 2
             assert "cast(trademark_application_scopes.class_number" not in pg_sql
             assert "source_applications_terminal" not in pg_sql
             assert len(pg_sql.encode("utf-8")) < 65_536
