@@ -47,6 +47,7 @@ import {
 } from "@/lib/api/endpoints";
 import { formatLegalDateTime } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
+import { safeDownloadName, saveBlob } from "@/lib/download";
 import { meaningfulTextError } from "@/lib/field-validation";
 import { externalHref, internalAppHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
@@ -248,22 +249,17 @@ export function WorkspaceActiveAlertsCard({
         return;
       }
       const disposition = fetched.headers?.get?.("content-disposition") ?? "";
-      const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";\r\n"]+)/i.exec(disposition);
+      const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";\r\n]+)/i.exec(disposition);
       const downloadName = filenameMatch?.[1]
         ? decodeURIComponent(filenameMatch[1].trim())
         : "court-order.pdf";
       const objectUrl = URL.createObjectURL(fetched.blob);
-      objectUrlsRef.current.push(objectUrl);
       const win = window.open(objectUrl, "_blank", "noopener,noreferrer");
-      if (!win) {
-        const a = document.createElement("a");
-        a.href = objectUrl;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        a.download = downloadName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+      if (win) {
+        objectUrlsRef.current.push(objectUrl);
+      } else {
+        URL.revokeObjectURL(objectUrl);
+        saveBlob(fetched.blob, safeDownloadName(downloadName, "court-order.pdf"));
       }
       if (!alert.is_read) {
         actionMutation.mutate({ alert, action: "mark_read" });

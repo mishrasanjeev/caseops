@@ -906,14 +906,12 @@ def test_bug11_12_13_vault_validation_duplicate_409_and_rbac_soft_delete(
     space_id = space_resp.json()["id"]
 
     # BUG-13 RBAC: Member, Viewer, and non-creator Partner CANNOT delete v1 -> 403!
-    assert (
-        client.delete(f"/api/vaults/{v1['id']}", headers=auth_headers(mem_token)).status_code == 403
-    )
+    del_mem = client.delete(f"/api/vaults/{v1['id']}", headers=auth_headers(mem_token))
+    assert del_mem.status_code == 403
     del_view = client.delete(f"/api/vaults/{v1['id']}", headers=auth_headers(view_token))
     assert del_view.status_code == 403
-    assert (
-        client.delete(f"/api/vaults/{v1['id']}", headers=auth_headers(p2_token)).status_code == 403
-    )
+    del_p2 = client.delete(f"/api/vaults/{v1['id']}", headers=auth_headers(p2_token))
+    assert del_p2.status_code == 403
 
     # List response exposes server-authoritative can_delete=False for Member & non-creator Partner.
     mem_list = client.get("/api/vaults/", headers=auth_headers(mem_token)).json()["vaults"]

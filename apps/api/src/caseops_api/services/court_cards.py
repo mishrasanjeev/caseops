@@ -84,11 +84,12 @@ _ALLOWED_FORUM_HIERARCHIES = frozenset(
 _STRICT_CNR_RE = re.compile(r"^[A-Z]{4}[0-9]{12}$")
 _CASE_NUM_YEAR_RE = re.compile(r"^\d{1,7}/\d{4}$")
 _MALICIOUS_INPUT_RE = re.compile(
-    r"(?:<\s*/?\s*(?:script|iframe|img|svg|object|embed|style|link|meta|body)\b"
-    r"|javascript\s*:|vbscript\s*:|on(?:error|load|click|mouseover)\s*="
-    r"|(?:'|\")\s*(?:or|and)\s*(?:'|\")?\s*\d+\s*=\s*\d+"
-    r"|;\s*(?:drop|delete|truncate|alter|insert|update|exec)\b"
-    r"|\bunion\s+(?:all\s+)?select\b|--\s*$|/\*|\*/)",
+    r"(?:< ?/? ?(?:script|iframe|img|svg|object|embed|style|link|meta|body)\b"
+    r"|(?:javascript|vbscript) ?:"
+    r"|on(?:error|load|click|mouseover) ?="
+    r"|['\"] ?(?:or|and) ?['\"]? ?\d+ ?= ?\d+"
+    r"|; ?(?:drop|delete|truncate|alter|insert|update|exec)\b"
+    r"|\bunion (?:all )?select\b|--$|/\*|\*/)",
     re.IGNORECASE,
 )
 _DUPLICATE_COURT_WORD_RE = re.compile(r"\bCourt\s+Court\b", re.IGNORECASE)
@@ -1297,7 +1298,8 @@ def delete_workspace_alert_party_rule(
 
 
 def _reject_malicious_payload(value: str, *, field_label: str) -> None:
-    if _MALICIOUS_INPUT_RE.search(value):
+    normalized = " ".join(value.split())
+    if _MALICIOUS_INPUT_RE.search(normalized):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"{field_label} contains unsupported script, HTML, or SQL syntax.",

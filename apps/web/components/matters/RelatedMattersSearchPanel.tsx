@@ -48,11 +48,12 @@ const STRICT_CNR_RE = /^[A-Z]{4}[0-9]{12}$/;
 const STRICT_YEAR_RE = /^[0-9]{4}$/;
 const ALLOWED_STATUS_FILTERS = new Set(["", "active", "disposed"]);
 const UNSAFE_QUERY_RE =
-  /<\s*\/?\s*[a-z!][^>]*>|javascript\s*:|on(?:error|load|click|mouseover)\s*=|\b(?:union\s+all\s+select|union\s+select|drop\s+table|delete\s+from|insert\s+into|xp_cmdshell)\b|(?:'|")\s*(?:or|and)\s*(?:'|")?\d+\s*=\s*\d+|--\s*$|;\s*--/i;
+  /< ?\/? ?[a-z!][^>]*>|javascript ?:|on(?:error|load|click|mouseover) ?=|\b(?:union (?:all )?select|drop table|delete from|insert into|xp_cmdshell)\b|['"] ?(?:or|and) ?['"]? ?\d+ ?= ?\d+|--$|; ?--/i;
 const REPEATED_GARBAGE_SEARCH_RE = /[@#$%!*?^~<>{}[\]|\\`=+]{2,}/;
 
 function hasUnsafePayload(raw: string): boolean {
-  return UNSAFE_QUERY_RE.test(raw);
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  return UNSAFE_QUERY_RE.test(normalized);
 }
 
 /**

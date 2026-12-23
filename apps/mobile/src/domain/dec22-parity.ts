@@ -182,7 +182,10 @@ export function sanitizeDirectoryEmail(raw: string | null | undefined): string |
 }
 
 const UNSAFE_SEARCH_PAYLOAD_RE =
-  /(<\s*\/?\s*(script|img|svg|iframe|object|embed|style|link|meta|body)\b|javascript\s*:|on[a-z]+\s*=|\bunion\s+(?:all\s+)?select\b|\bdrop\s+table\b|\bdelete\s+from\b|\binsert\s+into\b|--\s*$|;\s*(?:drop|select|delete|update|insert)\b|'\s*or\s+['"]?\d+['"]?\s*=\s*['"]?\d+)/i;
+  /(< ?\/? ?(script|img|svg|iframe|object|embed|style|link|meta|body)\b|javascript ?:|on[a-z]+ ?=|\bunion (?:all )?select\b|\bdrop table\b|\bdelete from\b|\binsert into\b|--$|; ?(?:drop|select|delete|update|insert)\b|' ?or ?['"]?\d+['"]? ?= ?['"]?\d+)/i;
+function hasUnsafeSearchPayload(raw: string): boolean {
+  return UNSAFE_SEARCH_PAYLOAD_RE.test(raw.replace(/\s+/g, " ").trim());
+}
 const STRICT_CNR_RE = /^[A-Z0-9]{16}$/;
 const STRICT_YEAR_RE = /^\d{4}$/;
 const CASE_NUMBER_CHARS_RE = /^[A-Za-z0-9\s/().-]+$/;
@@ -219,7 +222,7 @@ export function validateRelatedMattersSearchInput(input: {
   for (const [label, val, maxLen] of textFields) {
     if (!val) continue;
     if (val.length > maxLen) return `${label} must be ${maxLen} characters or fewer.`;
-    if (UNSAFE_SEARCH_PAYLOAD_RE.test(val)) {
+    if (hasUnsafeSearchPayload(val)) {
       return `${label} contains unsupported HTML, script, or query-injection syntax.`;
     }
   }
@@ -233,7 +236,7 @@ export function validateRelatedMattersSearchInput(input: {
     }
   }
   if (cnrRaw) {
-    if (UNSAFE_SEARCH_PAYLOAD_RE.test(cnrRaw)) {
+    if (hasUnsafeSearchPayload(cnrRaw)) {
       return "CNR number contains unsupported characters.";
     }
     const normalized = cnrRaw.replace(/[\s-]+/g, "").toUpperCase();
