@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import Constants from "expo-constants";
 import {
   Keyboard,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -35,6 +36,7 @@ import { dateOnly, displayDay, localDay } from "../../domain/contracts";
 import { adjacentCalendarDay } from "../../domain/calendar-date";
 import type { MatterRef } from "../../domain/contracts";
 import type { Repository } from "../../domain/repository";
+import { safeHttpsUrl } from "../../domain/safe-url";
 import type { SourceRef } from "../../domain/source-records";
 import type { WorkspaceParityRepository } from "../../domain/workspace-parity";
 import { createCourtroomResourceCache } from "../../storage/courtroom-cache";
@@ -608,51 +610,72 @@ export function CalendarScreen({
                         : event.kind === "hearing" || event.time_status !== null
                           ? "Time TBA"
                           : null;
+                  const safeVc = safeHttpsUrl(event.meeting_url);
                   return (
-                    <RecordRow
-                      key={event.id}
-                      testID={`event-${event.id}`}
-                      title={event.title}
-                      subtitle={`${event.matter.matter_code} · ${event.matter.title}`}
-                      accentColor={eventKindColor(event.kind)}
-                      badge={
-                        <StatusMarker
-                          status={event.kind}
-                          label={formatEnumLabel(event.kind)}
-                        />
-                      }
-                      meta={[
-                        displayDay(event.occurs_on),
-                        timeLabel,
-                        event.detail,
-                        event.ip_docket_id
-                          ? openSource
-                            ? "IP docket"
-                            : "IP docket: open in web workspace"
-                          : standaloneNotice
-                            ? openNotices
-                              ? "Notices register"
-                              : "Notice register: open in web workspace"
+                    <View key={event.id} style={{ gap: 6 }}>
+                      <RecordRow
+                        testID={`event-${event.id}`}
+                        title={event.title}
+                        subtitle={`${event.matter.matter_code} · ${event.matter.title}`}
+                        accentColor={eventKindColor(event.kind)}
+                        badge={
+                          <StatusMarker
+                            status={event.kind}
+                            label={formatEnumLabel(event.kind)}
+                          />
+                        }
+                        meta={[
+                          displayDay(event.occurs_on),
+                          timeLabel,
+                          event.court_label,
+                          event.hearing_mode && event.hearing_mode !== "unknown"
+                            ? formatEnumLabel(event.hearing_mode)
                             : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                      onPress={
-                        event.ip_docket_id && openSource
-                          ? () =>
-                              openSource({
-                                kind: "ip_docket",
-                                id: event.ip_docket_id!,
-                              })
-                          : standaloneNotice && openNotices
-                            ? openNotices
-                            : !event.ip_docket_id &&
-                                !standaloneNotice &&
-                                event.matter.id
-                              ? () => openMatter(event.matter)
-                              : undefined
-                      }
-                    />
+                          event.detail,
+                          event.ip_docket_id
+                            ? openSource
+                              ? "IP docket"
+                              : "IP docket: open in web workspace"
+                            : standaloneNotice
+                              ? openNotices
+                                ? "Notices register"
+                                : "Notice register: open in web workspace"
+                              : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        onPress={
+                          event.ip_docket_id && openSource
+                            ? () =>
+                                openSource({
+                                  kind: "ip_docket",
+                                  id: event.ip_docket_id!,
+                                })
+                            : standaloneNotice && openNotices
+                              ? openNotices
+                              : !event.ip_docket_id &&
+                                  !standaloneNotice &&
+                                  event.matter.id
+                                ? () => openMatter(event.matter)
+                                : undefined
+                        }
+                      />
+                      {safeVc ? (
+                        <ActionChip
+                          testID={`calendar-vc-join-${event.id}`}
+                          label={
+                            event.hearing_mode === "hybrid"
+                              ? "Join hybrid hearing"
+                              : "Join virtual hearing"
+                          }
+                          icon="videocam-outline"
+                          variant="primary"
+                          onPress={() => {
+                            void Linking.openURL(safeVc).catch(() => {});
+                          }}
+                        />
+                      ) : null}
+                    </View>
                   );
                 })
               ) : (

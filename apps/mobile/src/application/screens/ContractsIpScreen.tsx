@@ -46,9 +46,11 @@ import type {
   PhoneChannel,
   PhoneContactStatus,
 } from "../../domain/contracts-ip-ops";
+import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import { mutationFailureMessage } from "../../domain/repository";
 import { safeHttpsUrl } from "../../domain/safe-url";
 import { useResource } from "../useResource";
+import { OutsideCounselDirectorySheet } from "./CourtIntelScreens";
 
 function hasAnyCap(capabilities: string[] | undefined, required: string[]): boolean {
   if (!capabilities || capabilities.length === 0) return false;
@@ -2116,15 +2118,18 @@ export function IpSuiteScreen({
 // ============================================================================
 export function OutsideCounselHubScreen({
   repo,
+  dec22,
   capabilities,
 }: {
   repo: ContractsIpOpsRepository;
+  dec22?: Dec22ParityRepository;
   capabilities?: string[];
 }) {
   const toast = useToast();
   const canWrite = hasAnyCap(capabilities, ["matters:write", "outside_counsel:manage"]);
   const [tab, setTab] = useState<"directory" | "spend">("directory");
   const [addOpen, setAddOpen] = useState(false);
+  const [dirOpen, setDirOpen] = useState(false);
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [email, setEmail] = useState("");
@@ -2153,17 +2158,28 @@ export function OutsideCounselHubScreen({
         title="Outside Counsel"
         subtitle="Empanelled advocates, firms, assignments, and spend ledger."
         action={
-          canWrite ? (
-            <ActionChip
-              label="Add counsel"
-              icon="add"
-              variant="primary"
-              onPress={() => {
-                setErr(null);
-                setAddOpen(true);
-              }}
-            />
-          ) : undefined
+          <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+            {dec22 ? (
+              <ActionChip
+                testID="outside-counsel-search-dir-btn"
+                label="Directory"
+                icon="search-outline"
+                variant="secondary"
+                onPress={() => setDirOpen(true)}
+              />
+            ) : null}
+            {canWrite ? (
+              <ActionChip
+                label="Add counsel"
+                icon="add"
+                variant="primary"
+                onPress={() => {
+                  setErr(null);
+                  setAddOpen(true);
+                }}
+              />
+            ) : null}
+          </View>
         }
       />
 
@@ -2313,6 +2329,15 @@ export function OutsideCounselHubScreen({
           }}
         />
       </SheetModal>
+      {dec22 ? (
+        <OutsideCounselDirectorySheet
+          visible={dirOpen}
+          dec22={dec22}
+          canManage={canWrite}
+          onClose={() => setDirOpen(false)}
+          onImported={() => ws.reload()}
+        />
+      ) : null}
     </ScrollView>
   );
 }

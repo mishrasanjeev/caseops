@@ -267,6 +267,7 @@ function screen(respond: (path: string) => unknown) {
     "../../domain/cursor-history": cursorHistory,
     "../../domain/repository": { readFailure },
     "../useResource": resource,
+    "./CourtIntelScreens": { PortfolioReportSheet: () => null },
     "./MatterExtendedTabs": { CreateMatterModal: () => null },
   }).MattersScreen as (props: {
     repository: ReturnType<typeof createRepository>;

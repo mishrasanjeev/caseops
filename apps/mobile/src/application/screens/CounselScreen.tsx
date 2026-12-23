@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { ActionChip } from "../../components/BoundRegister";
 import { Empty, Fact, RecordRow, ResourceView } from "../../components/Content";
 import { NativeButton, NativeSegments } from "../../components/NativeControls";
 import { styles } from "../../components/theme";
@@ -17,9 +18,11 @@ import type {
   CounselSpend,
   CounselCurrencyPage,
 } from "../../domain/counsel-context";
+import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import type { AuthorizedRequest } from "../../domain/repository";
 import type { LeaveGuard } from "../types";
 import { useResource } from "../useResource";
+import { OutsideCounselDirectorySheet } from "./CourtIntelScreens";
 
 export function CounselScreen({
   request,
@@ -27,12 +30,16 @@ export function CounselScreen({
   matterId,
   guard,
   backHandler,
+  dec22,
+  capabilities,
 }: {
   request: AuthorizedRequest;
   companyId: string;
   matterId: string;
   guard: RefObject<LeaveGuard | null>;
   backHandler?: { current: (() => boolean) | null };
+  dec22?: Dec22ParityRepository;
+  capabilities?: readonly string[];
 }) {
   const repository = useMemo(
     () => createCounselContextRepository(request, companyId),
@@ -45,10 +52,16 @@ export function CounselScreen({
   const [assignments, setAssignments] = useState<(string | null)[]>([null]);
   const [spend, setSpend] = useState<(string | null)[]>([null]);
   const [view, setView] = useState("Assignments");
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const [detail, setDetail] = useState<{
     kind: "assignment" | "spend" | "currency";
     id: string;
   } | null>(null);
+  const canManageCounsel =
+    !capabilities ||
+    capabilities.length === 0 ||
+    capabilities.includes("matters:write") ||
+    capabilities.includes("outside_counsel:manage");
   const after = {
     assignment: assignments[assignments.length - 1],
     spend: spend[spend.length - 1],
@@ -105,6 +118,15 @@ export function CounselScreen({
           currency totals.
         </Text>
       </View>
+      {dec22 ? (
+        <ActionChip
+          testID="counsel-search-directory-btn"
+          label="Search Indian Directory & Assign"
+          icon="search-outline"
+          variant="primary"
+          onPress={() => setDirectoryOpen(true)}
+        />
+      ) : null}
       <View style={styles.surfaceInset}>
         <Text testID="counsel-read-only" style={styles.muted}>
           Read-only Matter context. Totals cover the two selected pages.
@@ -114,6 +136,16 @@ export function CounselScreen({
           recorded minor units.
         </Text>
       </View>
+      {dec22 ? (
+        <OutsideCounselDirectorySheet
+          visible={directoryOpen}
+          dec22={dec22}
+          matterId={matterId}
+          canManage={canManageCounsel}
+          onClose={() => setDirectoryOpen(false)}
+          onImported={() => reload()}
+        />
+      ) : null}
       <ResourceView
         resource={lease.isActive() ? data.resource : { state: "loading" }}
         reload={reload}

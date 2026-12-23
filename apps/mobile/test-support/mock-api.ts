@@ -6,6 +6,7 @@ import { createAiResearchRepository } from "../src/domain/ai-research.ts";
 import { createContractsIpOpsRepository } from "../src/domain/contracts-ip-ops.ts";
 import { createLegalIntelVaultsRepository } from "../src/domain/legal-intel-vaults.ts";
 import { createWorkflowsSpacesAdminRepository } from "../src/domain/workflows-spaces-admin.ts";
+import { createDec22ParityRepository } from "../src/domain/dec22-parity.ts";
 import { createSourceRecordsRepository } from "../src/domain/source-records.ts";
 import { workspaceConductRepository } from "../src/domain/workspace-conduct.ts";
 import {
@@ -539,7 +540,38 @@ export function createMockMobileApi() {
         ],
       } as T;
     }
-    if (basePath === "/api/calendar/cause-list" || basePath.includes("/cause-list")) {
+    if (basePath === "/api/cause-lists/preview") {
+      return {
+        rows: [
+          {
+            serial_number: 1,
+            file_number: "MAT-2026-001",
+            court_name: "Delhi High Court",
+            case_number: "CS(COMM) 412/2026",
+            case_title: matter.title,
+            judge_name: "Hon'ble Justice R. Verma",
+            court_item: "Court 4 · Item 12",
+            court_number: "Court 4",
+            item_number: "12",
+            hearing_notes: "Carry original stay compilation.",
+            meeting_url: "https://delhihighcourt.webex.com/meet/court4",
+            official_entry_id: "oce-1",
+            official_match_status: "matched",
+            official_match_reason: "Exact CNR match",
+            official_list_type: "daily",
+            official_version: 1,
+            official_source_name: "Delhi High Court Official Cause List",
+            official_source_url: "https://delhihighcourt.nic.in/causelist",
+            lawyers_appearing: "Asha Sharma",
+            hearing_date: "2026-12-23",
+            source: "hearings",
+            source_ref: "hr-1",
+            matter_id: TEST_MATTER_ID,
+          },
+        ],
+      } as T;
+    }
+    if (basePath === "/api/calendar/cause-list") {
       return {
         date: "2026-12-19",
         total_hearings: 1,
@@ -563,6 +595,584 @@ export function createMockMobileApi() {
         ],
       } as T;
     }
+    // --- Dec 21-22 Parity Endpoints ---
+    if (basePath.startsWith("/api/matters/court-cards")) {
+      const card = {
+        id: "cc-1",
+        title: "Delhi HC Commercial",
+        court_name: "Delhi High Court",
+        forum_level: "high_court",
+        practice_area: "Commercial",
+        position: 0,
+        pending_count: 8,
+        disposed_count: 3,
+        intake_count: 1,
+        total_count: 12,
+        created_at: "2026-12-21T10:00:00Z",
+        updated_at: "2026-12-22T10:00:00Z",
+      };
+      if (method === "DELETE") return {} as T;
+      if (method === "POST" || method === "PATCH") return card as T;
+      return { cards: [card], available_courts: ["Delhi High Court", "Supreme Court of India"] } as T;
+    }
+    if (basePath.startsWith("/api/matters/active-alerts/party-rules")) {
+      const rule = {
+        id: "pr-1",
+        matter_id: TEST_MATTER_ID,
+        rule_kind: "alias",
+        canonical_party: "Acme Infra Ltd.",
+        alias_name: "Acme Infrastructure",
+        created_at: "2026-12-21T10:00:00Z",
+      };
+      if (method === "DELETE") return {} as T;
+      if (method === "POST") return rule as T;
+      return { rules: [rule] } as T;
+    }
+    if (basePath.startsWith("/api/matters/active-alerts/") && basePath.endsWith("/action")) {
+      return {
+        alert_key: "alert-1",
+        action: "acknowledge",
+        is_read: true,
+        acknowledged_at: "2026-12-22T12:00:00Z",
+        dismissed_at: null,
+        muted_rule_id: null,
+      } as T;
+    }
+    if (basePath === "/api/matters/active-alerts") {
+      return {
+        alerts: [
+          {
+            id: "alert-1",
+            alert_type: "new_order",
+            severity: "high",
+            title: "Interim Stay Order Uploaded",
+            summary: "Delhi High Court uploaded order dated 2026-12-22 in CS(COMM) 412/2026.",
+            matter_id: TEST_MATTER_ID,
+            matter_code: "MAT-2026-001",
+            matter_title: matter.title,
+            court_name: "Delhi High Court",
+            forum_state: "Delhi",
+            case_number: "CS(COMM) 412/2026",
+            cnr_number: "DLHC010012342026",
+            matched_party: "Acme Infra Ltd.",
+            match_confidence: "confirmed",
+            match_reason: "Exact CNR match",
+            source: "ecourts",
+            source_name: "Delhi High Court eCourts",
+            source_url: "https://delhihighcourt.nic.in",
+            order_pdf_url: null,
+            occurred_at: "2026-12-22T09:30:00Z",
+            last_checked_at: "2026-12-22T10:00:00Z",
+            is_read: false,
+            acknowledged_at: null,
+            dismissed_at: null,
+            is_muted: false,
+            href: `/app/matters/${TEST_MATTER_ID}`,
+          },
+        ],
+        tracked_matter_count: 5,
+        ecourts_sync_enabled: true,
+        unread_count: 1,
+        total_count: 1,
+        last_checked_at: "2026-12-22T10:00:00Z",
+        source_status_note: "Checked active workspace & eCourts monitors.",
+      } as T;
+    }
+    if (basePath === "/api/matters/court-registry") {
+      return {
+        hierarchies: [
+          { value: "supreme_court", label: "Supreme Court" },
+          { value: "high_court", label: "High Courts" },
+          { value: "tribunal", label: "Tribunals" },
+        ],
+        states: ["Delhi", "Maharashtra"],
+        courts: [
+          {
+            court_id: "dhc",
+            forum_hierarchy: "high_court",
+            state: "Delhi",
+            court_name: "Delhi High Court",
+            benches: ["Principal Bench, New Delhi"],
+            case_types: ["CS(COMM)", "W.P.(C)", "FAO(OS)"],
+            connector_name: "Delhi HC Official",
+            automation_mode: "manual_portal",
+            requires_captcha: true,
+            official_portal_url: "https://delhihighcourt.nic.in",
+            vc_portal_url: "https://delhihighcourt.webex.com",
+            cause_list_portal_url: "https://delhihighcourt.nic.in/causelist",
+            capabilities: { vc: true, cause_list: true },
+          },
+        ],
+        partner_api_configured: false,
+        refresh_cycle_minutes: 30,
+        checked_at: "2026-12-22T10:00:00Z",
+      } as T;
+    }
+    if (basePath === "/api/matters/related-search/import" && method === "POST") {
+      return {
+        outcome: "imported",
+        matter_id: TEST_MATTER_ID,
+        matter_code: "MAT-2026-099",
+        matter_title: "Imported Commercial Suit",
+        tracked_case_id: "tc-99",
+        bookmark_id: "bm-99",
+        practice_area: "Commercial Litigation",
+        practice_area_is_caseops_classification: true,
+        message: "Case imported into workspace.",
+      } as T;
+    }
+    if (basePath === "/api/matters/related-search") {
+      return {
+        query: "Acme",
+        workspace_matters: [
+          {
+            matter_id: TEST_MATTER_ID,
+            matter_code: "MAT-2026-001",
+            title: matter.title,
+            status: "active",
+            court_name: "Delhi High Court",
+            case_number: "CS(COMM) 412/2026",
+            cnr_number: "DLHC010012342026",
+            client_name: "Sharma Holdings",
+            opposing_party: "Acme Infra Ltd.",
+            next_hearing_on: "2026-12-24",
+            match_reason: "Opposing party match",
+          },
+        ],
+        tracked_cases: [
+          {
+            tracked_case_id: "tc-1",
+            case_title: "Acme Infra v. State of Delhi",
+            case_number: "W.P.(C) 901/2026",
+            cnr_number: "DLHC010099992026",
+            court_name: "Delhi High Court",
+            current_status: "Pending",
+            next_hearing_on: "2026-12-28",
+            linked_matter_id: null,
+            provider: "ecourts",
+          },
+        ],
+        indian_court_records: [
+          {
+            authority_id: "auth-99",
+            title: "Acme Infra Ltd. v. Metro Rail Corp",
+            court_name: "Delhi High Court",
+            forum_level: "high_court",
+            state: "Delhi",
+            bench_name: "Principal Bench, New Delhi",
+            case_type: "CS(COMM)",
+            case_number: "CS(COMM) 777/2025",
+            case_year: 2025,
+            filing_number: null,
+            cnr_number: "DLHC010077772025",
+            petitioner: "Acme Infra Ltd.",
+            respondent: "Metro Rail Corp",
+            status: "Pending",
+            filing_date: "2025-05-10",
+            next_hearing_on: "2027-01-12",
+            last_order_date: "2026-12-10",
+            judge_name: "Hon'ble Justice R. Verma",
+            courtroom: "Court 4",
+            citation: "2026:DHC:4421",
+            decision_date: null,
+            source: "Indian Court Record",
+            source_url: "https://delhihighcourt.nic.in",
+            retrieved_at: "2026-12-22T09:00:00Z",
+            summary: "Commercial dispute regarding infrastructure EPC contract.",
+            href: null,
+            existing_matter_id: null,
+            existing_matter_code: null,
+            is_duplicate_in_workspace: false,
+          },
+        ],
+        ecourts_live_status: "provider_not_configured",
+        ecourts_portal_note: "Official court portals require manual CAPTCHA verification.",
+        connector_name: "Delhi HC Official",
+        requires_manual_portal: true,
+        official_portal_url: "https://delhihighcourt.nic.in",
+        last_checked_at: "2026-12-22T10:00:00Z",
+      } as T;
+    }
+    if (basePath === "/api/matters/portfolio-report/columns") {
+      const cols = [
+        { key: "matter_code", label: "Matter Code", default_enabled: true, enabled: true },
+        { key: "title", label: "Title", default_enabled: true, enabled: true },
+        { key: "client_name", label: "Client", default_enabled: true, enabled: true },
+        { key: "court_name", label: "Court", default_enabled: true, enabled: true },
+        { key: "status", label: "Status", default_enabled: true, enabled: true },
+        { key: "item_number", label: "Item No.", default_enabled: false, enabled: false },
+        { key: "filing_date", label: "Filing Date", default_enabled: false, enabled: false },
+      ];
+      return { columns: cols, selected_columns: cols.filter((c) => c.enabled).map((c) => c.key) } as T;
+    }
+    if (basePath === "/api/matters/portfolio-report/preview") {
+      const cols = [
+        { key: "matter_code", label: "Matter Code", default_enabled: true, enabled: true },
+        { key: "title", label: "Title", default_enabled: true, enabled: true },
+        { key: "court_name", label: "Court", default_enabled: true, enabled: true },
+      ];
+      return {
+        generated_at: "2026-12-22T10:00:00Z",
+        columns: cols,
+        selected_columns: ["matter_code", "title", "court_name"],
+        total_rows: 1,
+        rows: [
+          {
+            matter_code: "MAT-2026-001",
+            title: matter.title,
+            court_name: "Delhi High Court",
+          },
+        ],
+      } as T;
+    }
+    if (basePath === "/api/matters/vc-directory") {
+      return {
+        entries: [
+          {
+            id: "vc-dhc",
+            court_name: "Delhi High Court",
+            platform: "Cisco Webex",
+            url: "https://delhihighcourt.webex.com/meet/court4",
+            notes: "Join 10 minutes before item call.",
+            source_name: "Delhi HC Circular",
+            source_url: "https://delhihighcourt.nic.in/vc",
+            is_portal_only: false,
+            verification_status: "verified",
+          },
+        ],
+        suggested_url: "https://delhihighcourt.webex.com/meet/court4",
+      } as T;
+    }
+    if (basePath === "/api/matters/vc-links/resolve") {
+      return {
+        id: "vcl-1",
+        court_name: "Delhi High Court",
+        bench_name: "Principal Bench",
+        courtroom_number: "Court 4",
+        platform_name: "Cisco Webex",
+        meeting_url: "https://delhihighcourt.webex.com/meet/court4",
+        meeting_id: "2514 889 1200",
+        access_instructions: "Keep microphone muted until item is called.",
+        is_portal_only: false,
+        action_label: "Join virtual hearing",
+        source_name: "Delhi HC VC Notice",
+        source_url: "https://delhihighcourt.nic.in/vc",
+        source_published_on: "2026-12-15",
+        last_verified_at: "2026-12-20T09:00:00Z",
+        verification_status: "verified",
+        needs_verification_warning: false,
+        warning_message: null,
+        effective_from: "2026-12-01",
+        effective_to: null,
+        is_active: true,
+        superseded_by_id: null,
+        resolution_source: "tenant_registry",
+      } as T;
+    }
+    if (basePath === "/api/matters/vc-links") {
+      const ep = {
+        id: "vcl-1",
+        court_name: "Delhi High Court",
+        bench_name: "Principal Bench",
+        courtroom_number: "Court 4",
+        platform_name: "Cisco Webex",
+        meeting_url: "https://delhihighcourt.webex.com/meet/court4",
+        meeting_id: "2514 889 1200",
+        access_instructions: "Keep microphone muted.",
+        is_portal_only: false,
+        action_label: "Join virtual hearing",
+        source_name: "Delhi HC VC Notice",
+        source_url: "https://delhihighcourt.nic.in/vc",
+        source_published_on: "2026-12-15",
+        last_verified_at: "2026-12-20T09:00:00Z",
+        verification_status: "verified",
+        needs_verification_warning: false,
+        warning_message: null,
+        effective_from: "2026-12-01",
+        effective_to: null,
+        is_active: true,
+        superseded_by_id: null,
+        resolution_source: "tenant_registry",
+      };
+      return (method === "POST" ? ep : { endpoints: [ep] }) as T;
+    }
+    if (basePath.includes("/invoices/") && basePath.endsWith("/notifications")) {
+      return {
+        items: [
+          {
+            id: "in-1",
+            invoice_id: "inv-1",
+            event_type: "invoice_issued",
+            recipient_email: "billing@sharmaholdings.in",
+            recipient_name: "Sharma Holdings",
+            subject: "Invoice INV-2026-01 Issued",
+            status: "sent",
+            has_pdf_attachment: true,
+            attachment_filename: "INV-2026-01.pdf",
+            created_at: "2026-11-15T09:00:00Z",
+            dispatched_at: "2026-11-15T09:00:05Z",
+            dispatch_error: null,
+          },
+        ],
+      } as T;
+    }
+    if (basePath === "/api/cause-lists/rows" && method === "PATCH") {
+      return {
+        source: "hearings",
+        source_ref: "hr-1",
+        court_number: "Court 4",
+        item_number: "12",
+        hearing_notes: "Carry original stay compilation.",
+        saved: true,
+      } as T;
+    }
+    if (basePath.startsWith("/api/cause-lists/official/entries/") && method === "PATCH") {
+      return {
+        id: "oce-1",
+        snapshot_id: "ocs-1",
+        matter_id: TEST_MATTER_ID,
+        hearing_id: "hr-1",
+        listing_date: "2026-12-23",
+        cnr_number: "DLHC010012342026",
+        case_type: "CS(COMM)",
+        case_number: "CS(COMM) 412/2026",
+        case_year: 2026,
+        case_title: matter.title,
+        item_number: "14",
+        court_number: "Court 5",
+        judge_name: "Hon'ble Justice R. Verma",
+        match_status: "matched",
+        match_reason: "Manual override",
+        manual_override_fields: ["item_number", "court_number"],
+        original_values: { item_number: "12", court_number: "Court 4" },
+        updated_at: "2026-12-23T06:00:00Z",
+      } as T;
+    }
+    if (basePath.startsWith("/api/cause-lists/official")) {
+      const snap = {
+        id: "ocs-1",
+        court_name: "Delhi High Court",
+        bench_name: "Principal Bench",
+        listing_date: "2026-12-23",
+        list_type: "daily",
+        version_number: 1,
+        is_latest: true,
+        source_name: "Delhi High Court Official Cause List",
+        source_url: "https://delhihighcourt.nic.in/causelist",
+        source_title: "Daily Cause List 23 Dec 2026",
+        published_at: "2026-12-22T18:00:00Z",
+        retrieved_at: "2026-12-23T05:00:00Z",
+        connector_status: "manual_portal_required",
+        status_detail: "Portal requires manual verification; upload or ingest parsed entries.",
+        matched_count: 1,
+        needs_review_count: 0,
+        no_match_count: 0,
+        entries: [
+          {
+            id: "oce-1",
+            snapshot_id: "ocs-1",
+            matter_id: TEST_MATTER_ID,
+            hearing_id: "hr-1",
+            listing_date: "2026-12-23",
+            cnr_number: "DLHC010012342026",
+            case_type: "CS(COMM)",
+            case_number: "CS(COMM) 412/2026",
+            case_year: 2026,
+            case_title: matter.title,
+            item_number: "12",
+            court_number: "Court 4",
+            judge_name: "Hon'ble Justice R. Verma",
+            match_status: "matched",
+            match_reason: "Exact CNR match",
+            manual_override_fields: [],
+            original_values: {},
+            updated_at: "2026-12-23T05:00:00Z",
+          },
+        ],
+      };
+      return (method === "POST" ? snap : { snapshots: [snap] }) as T;
+    }
+    if (basePath === "/api/case-tracking/lookup-matter-details" && method === "POST") {
+      return {
+        found: true,
+        source: "tracked_case_cache",
+        provider_status: "ok",
+        message: "Fetched case details from workspace eCourts cache.",
+        title: "Sharma v. Acme Infra Ltd.",
+        judge_name: "Hon'ble Justice R. Verma",
+        client_name: "Sharma Holdings",
+        opposing_party: "Acme Infra Ltd.",
+        court_name: "Delhi High Court",
+        court_forum_number: "Court 4",
+        item_number: "12",
+        practice_area: "Commercial Litigation",
+        next_hearing_on: "2027-01-15",
+        cnr_number: "DLHC010012342026",
+        case_number: "CS(COMM) 412/2026",
+        filing_date: "2026-03-10",
+      } as T;
+    }
+    if (basePath.includes("/bulk-order-import/preview")) {
+      return {
+        bookmark_id: "bm-1",
+        tracked_case_id: "tc-1",
+        matter_id: TEST_MATTER_ID,
+        matter_code: "MAT-2026-001",
+        matter_title: matter.title,
+        can_upload_documents: true,
+        permission_reason: null,
+        available_count: 2,
+        already_imported_count: 1,
+        items: [
+          {
+            update_id: "upd-1",
+            source_record_key: "ord-2026-12-10",
+            source_title: "Interim Stay Order dated 10.12.2026",
+            source_order_date: "2026-12-10",
+            source_url: "https://delhihighcourt.nic.in/orders/1.pdf",
+            update_type: "order",
+            date_review_required: false,
+            already_imported: false,
+            existing_attachment_id: null,
+            linked_court_order_id: null,
+            linked_hearing_id: null,
+            sequence_index: 1,
+          },
+          {
+            update_id: "upd-2",
+            source_record_key: "ord-undated",
+            source_title: "Notice Issuance Order",
+            source_order_date: null,
+            source_url: "https://delhihighcourt.nic.in/orders/2.pdf",
+            update_type: "order",
+            date_review_required: true,
+            already_imported: true,
+            existing_attachment_id: "att-existing",
+            linked_court_order_id: null,
+            linked_hearing_id: null,
+            sequence_index: 2,
+          },
+        ],
+      } as T;
+    }
+    if (basePath.includes("/bulk-order-import")) {
+      return {
+        id: "boij-1",
+        bookmark_id: "bm-1",
+        tracked_case_id: "tc-1",
+        matter_id: TEST_MATTER_ID,
+        matter_code: "MAT-2026-001",
+        matter_title: matter.title,
+        status: "completed_with_errors",
+        total_files: 2,
+        processed_files: 2,
+        imported_files: 1,
+        duplicate_files: 0,
+        failed_files: 1,
+        review_required_files: 1,
+        error_summary: "1 order PDF temporarily unavailable",
+        started_at: "2026-12-22T10:00:00Z",
+        completed_at: "2026-12-22T10:00:08Z",
+        created_at: "2026-12-22T10:00:00Z",
+        items: [
+          {
+            id: "boii-1",
+            tracked_case_update_id: "upd-1",
+            source_record_key: "ord-2026-12-10",
+            dedup_key: "k1",
+            provider_name: "ecourts",
+            source_order_id: "o1",
+            source_url: "https://delhihighcourt.nic.in/orders/1.pdf",
+            source_title: "Interim Stay Order dated 10.12.2026",
+            source_order_date: "2026-12-10",
+            date_review_required: false,
+            status: "imported",
+            attachment_id: "att-new-1",
+            linked_court_order_id: "co-1",
+            linked_hearing_id: null,
+            sequence_index: 1,
+            file_sha256: "a".repeat(64),
+            provider_status_code: 200,
+            error_message: null,
+            retrieved_at: "2026-12-22T10:00:04Z",
+          },
+          {
+            id: "boii-2",
+            tracked_case_update_id: "upd-2",
+            source_record_key: "ord-undated",
+            dedup_key: "k2",
+            provider_name: "ecourts",
+            source_order_id: "o2",
+            source_url: "https://delhihighcourt.nic.in/orders/2.pdf",
+            source_title: "Notice Issuance Order",
+            source_order_date: null,
+            date_review_required: true,
+            status: "failed",
+            attachment_id: null,
+            linked_court_order_id: null,
+            linked_hearing_id: null,
+            sequence_index: 2,
+            file_sha256: null,
+            provider_status_code: 503,
+            error_message: "Court portal returned 503",
+            retrieved_at: null,
+          },
+        ],
+      } as T;
+    }
+    if (basePath === "/api/outside-counsel/search") {
+      return {
+        query: "Mumbai",
+        workspace_results: [
+          {
+            id: "oc-1",
+            name: "Adv. Meera Deshmukh",
+            firm_name: "Deshmukh Chambers",
+            primary_contact_name: "Meera Deshmukh",
+            city: "Mumbai",
+            state: "Maharashtra",
+            courts: ["Bombay High Court"],
+            practice_areas: ["Commercial Litigation"],
+            email: "meera@deshmukh.in",
+            phone: "+91-9820011223",
+            status: "active",
+            source: "workspace",
+          },
+        ],
+        external_suggestions: [
+          {
+            directory_id: "dir-1",
+            name: "Adv. Vikramaditya Rao",
+            firm_name: "Rao & Associates",
+            city: "Mumbai",
+            state: "Maharashtra",
+            courts: ["Bombay High Court", "NCLT Mumbai"],
+            practice_areas: ["Insolvency", "Arbitration"],
+            contact_email: "office@raoassociates.in",
+            contact_phone: null,
+            website_url: "https://raoassociates.in",
+            source_name: "Indian Legal Directory",
+            source_url: "https://lawrato.com/lawyers",
+            experience_summary: "18 years commercial & IBC practice at Bombay HC.",
+            already_in_workspace: false,
+            existing_counsel_id: null,
+          },
+        ],
+        external_directory_url: "https://lawrato.com/lawyers?q=Mumbai",
+        external_source_note: "Curated Indian legal directory; external link opens official portal.",
+      } as T;
+    }
+    if (basePath === "/api/outside-counsel/import-and-assign" && method === "POST") {
+      return {
+        counsel_id: "oc-new-1",
+        name: "Adv. Vikramaditya Rao",
+        firm_name: "Rao & Associates",
+        created_new: true,
+        assigned_to_matter: true,
+        assignment_id: "asgn-new-1",
+      } as T;
+    }
+
     if (basePath.startsWith("/api/case-tracking")) {
       if (basePath.includes("/sync") || method === "POST") {
         return { id: "ctrk-1", cnr_number: "DLHC010012342026", status: "synced", synced: true } as T;
@@ -1690,6 +2300,7 @@ export function createMockMobileApi() {
     contractsIp: createContractsIpOpsRepository(request),
     legalIntel: createLegalIntelVaultsRepository(request),
     workflowsAdmin: createWorkflowsSpacesAdminRepository(request),
+    dec22Parity: createDec22ParityRepository(request),
     sourceRecords: createSourceRecordsRepository(request, TEST_COMPANY_ID, [...FULL_CAPABILITIES]),
     conduct: workspaceConductRepository(request),
   };

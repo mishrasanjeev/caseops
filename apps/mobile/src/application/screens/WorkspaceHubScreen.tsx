@@ -29,6 +29,9 @@ export type WorkspaceDestination =
   | "intake"
   | "cause-list"
   | "case-tracking"
+  | "active-alerts"
+  | "court-cards"
+  | "related-matters"
   | "contracts"
   | "ip-hub"
   | "outside-counsel"
@@ -93,14 +96,35 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
       {
         key: "cause-list",
         title: "Cause List",
-        subtitle: "Date-wise court schedule & item numbers",
+        subtitle: "Date-wise court schedule, official lists & VC join",
         icon: "list-outline",
         accent: colors.accent,
       },
       {
+        key: "active-alerts",
+        title: "Active Alerts",
+        subtitle: "Live court orders, hearing alerts & party rules",
+        icon: "notifications-outline",
+        accent: colors.warning,
+      },
+      {
+        key: "court-cards",
+        title: "Court Monitoring & Reports",
+        subtitle: "Pinned court cards & customisable portfolio reports",
+        icon: "stats-chart-outline",
+        accent: colors.brand,
+      },
+      {
+        key: "related-matters",
+        title: "Related Matters Search",
+        subtitle: "Cross-India court registry & one-tap case import",
+        icon: "search-outline",
+        accent: colors.info,
+      },
+      {
         key: "case-tracking",
         title: "Case Tracking",
-        subtitle: "eCourts CNR tracking & live updates",
+        subtitle: "eCourts CNR tracking & bulk order import",
         icon: "pulse-outline",
         accent: colors.success,
       },
@@ -129,7 +153,7 @@ const GROUPS: { title: string; icon: IconName; items: HubTile[] }[] = [
       {
         key: "outside-counsel",
         title: "Outside Counsel",
-        subtitle: "Empanelled counsel directory & spend log",
+        subtitle: "Empanelled panel, Indian directory & spend log",
         icon: "person-add-outline",
         accent: colors.brand,
       },

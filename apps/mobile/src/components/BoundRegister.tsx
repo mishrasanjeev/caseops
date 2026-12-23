@@ -144,6 +144,8 @@ export const ICON_MAP: Partial<Record<string, MappedGlyph>> = {
   "scale-outline": { family: "mci", name: "scale-balance" },
   "clipboard-outline": { family: "feather", name: "clipboard" },
   "newspaper-outline": { family: "feather", name: "file-text" },
+  "videocam-outline": { family: "feather", name: "video" },
+  "cloud-download-outline": { family: "feather", name: "download" },
 };
 
 let cachedFeather: React.ComponentType<any> | null | undefined;

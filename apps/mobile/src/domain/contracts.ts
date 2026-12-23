@@ -123,6 +123,10 @@ export type Matter = MatterRef & {
   description: string | null;
   next_hearing_on: string | null;
   next_hearing_source: string | null;
+  filing_date?: string | null;
+  court_forum_number?: string | null;
+  item_number?: string | null;
+  judge_name?: string | null;
   // Null denotes an older response that supplies none of these additive facts.
   // A supplied null amount and an empty tag list have distinct meanings.
   claim: MatterClaim | null;
@@ -189,6 +193,10 @@ export function decodeMatter(value: unknown): Matter {
     description: optional(row.description, "description"),
     next_hearing_on: optionalDate(row.next_hearing_on),
     next_hearing_source: optional(row.next_hearing_source, "hearing source"),
+    filing_date: optionalDate(row.filing_date),
+    court_forum_number: optional(row.court_forum_number, "court room number"),
+    item_number: optional(row.item_number, "item number"),
+    judge_name: optional(row.judge_name, "judge name"),
     claim: decodeMatterClaim(row),
     tags: decodeMatterTags(row),
   };
@@ -470,6 +478,9 @@ export type CalendarEvent = {
   session_label: string | null;
   time_status: string | null;
   source_type: string | null;
+  court_label?: string | null;
+  hearing_mode?: string | null;
+  meeting_url?: string | null;
 };
 export function decodeAgenda(value: unknown, day: string): CalendarEvent[] {
   const row = object(value, "calendar");
@@ -511,6 +522,9 @@ export function decodeAgenda(value: unknown, day: string): CalendarEvent[] {
       session_label: optional(event.session_label, "session"),
       time_status: optional(event.time_status, "time status"),
       source_type: optional(event.source_type, "event source"),
+      court_label: optional(event.court_label, "court label"),
+      hearing_mode: optional(event.hearing_mode, "hearing mode"),
+      meeting_url: optional(event.meeting_url, "meeting url"),
     };
   });
 }

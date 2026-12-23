@@ -18,8 +18,10 @@ import {
 import { colors, fonts, styles } from "../../components/theme";
 import { displayDay } from "../../domain/contracts";
 import type { MatterRef, Today, WorkItem } from "../../domain/contracts";
+import type { Dec22ParityRepository } from "../../domain/dec22-parity";
 import type { Resource } from "../useResource";
 
+import { TodayActiveAlertsBanner } from "./CourtIntelScreens";
 import { WorkRow } from "./WorkRow";
 
 const streamLabels = {
@@ -41,9 +43,12 @@ export function TodayScreen({
   reload,
   openWork,
   search,
+  dec22,
   openAssistant,
   openResearch,
   openCauseList,
+  openActiveAlerts,
+  openRelatedMatters,
   openIpHub,
   openCalendar,
   openWorkTab,
@@ -54,10 +59,13 @@ export function TodayScreen({
   reload: () => void;
   openWork: (item: WorkItem) => void;
   search: () => void;
+  dec22?: Dec22ParityRepository;
   openGlobalSearch?: () => void;
   openAssistant?: () => void;
   openResearch?: () => void;
   openCauseList?: () => void;
+  openActiveAlerts?: () => void;
+  openRelatedMatters?: () => void;
   openIpHub?: () => void;
   openCalendar?: () => void;
   openWorkTab?: () => void;
@@ -82,7 +90,11 @@ export function TodayScreen({
         subtitle="Visible work"
       />
 
-      {openAssistant || openResearch || openCauseList ? (
+      {openAssistant ||
+      openResearch ||
+      openCauseList ||
+      openActiveAlerts ||
+      openRelatedMatters ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -106,6 +118,24 @@ export function TodayScreen({
               onPress={openCauseList}
             />
           ) : null}
+          {openActiveAlerts ? (
+            <ActionChip
+              testID="today-quick-active-alerts"
+              label="Active Alerts"
+              icon="notifications-outline"
+              variant="outline"
+              onPress={openActiveAlerts}
+            />
+          ) : null}
+          {openRelatedMatters ? (
+            <ActionChip
+              testID="today-quick-related-matters"
+              label="Related Search"
+              icon="search-outline"
+              variant="outline"
+              onPress={openRelatedMatters}
+            />
+          ) : null}
           {openResearch ? (
             <ActionChip
               testID="today-quick-research"
@@ -116,6 +146,14 @@ export function TodayScreen({
             />
           ) : null}
         </ScrollView>
+      ) : null}
+
+      {dec22 && openActiveAlerts ? (
+        <TodayActiveAlertsBanner
+          dec22={dec22}
+          onOpenAlerts={openActiveAlerts}
+          onOpenMatter={(m) => openMatter?.(m)}
+        />
       ) : null}
 
       <ResourceView resource={resource} reload={reload}>

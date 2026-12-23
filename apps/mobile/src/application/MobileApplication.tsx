@@ -36,6 +36,7 @@ import { createAiResearchRepository } from "../domain/ai-research";
 import { createContractsIpOpsRepository } from "../domain/contracts-ip-ops";
 import { createLegalIntelVaultsRepository } from "../domain/legal-intel-vaults";
 import { createWorkflowsSpacesAdminRepository } from "../domain/workflows-spaces-admin";
+import { createDec22ParityRepository } from "../domain/dec22-parity";
 import { createSourceRecordsRepository } from "../domain/source-records";
 import { sourceListEntries } from "../domain/source-navigation";
 import {
@@ -90,6 +91,11 @@ import { GlobalSearchScreen } from "./screens/GlobalSearchScreen";
 import { AssistantScreen } from "./screens/AssistantScreen";
 import { ResearchScreen, type ResearchTab } from "./screens/ResearchScreen";
 import { CauseListScreen, CaseTrackingScreen } from "./screens/CourtOpsScreen";
+import {
+  ActiveAlertsScreen,
+  CourtMonitoringCardsScreen,
+  RelatedMattersSearchScreen,
+} from "./screens/CourtIntelScreens";
 import {
   ClientsScreen,
   IntakeScreen,
@@ -159,6 +165,9 @@ type Route =
   | { type: "admin-hub" }
   | { type: "cause-list"; initialDate?: string }
   | { type: "case-tracking" }
+  | { type: "active-alerts" }
+  | { type: "court-cards" }
+  | { type: "related-matters" }
   | { type: "clients"; initialClientId?: string }
   | { type: "notices"; initialNoticeId?: string }
   | { type: "intake" }
@@ -303,6 +312,12 @@ function routeTitle(route: Route): string {
       return "Cause List";
     case "case-tracking":
       return "Case Tracking";
+    case "active-alerts":
+      return "Active Alerts";
+    case "court-cards":
+      return "Court Monitoring";
+    case "related-matters":
+      return "Related Matters";
     case "clients":
       return "Clients";
     case "notices":
@@ -550,6 +565,10 @@ function ApplicationContent({
     () => createWorkflowsSpacesAdminRepository(request),
     [request],
   );
+  const dec22Parity = useMemo(
+    () => createDec22ParityRepository(request),
+    [request],
+  );
   const conduct = useMemo(() => workspaceConductRepository(request), [request]);
   const sources = useMemo(
     () =>
@@ -751,6 +770,10 @@ function ApplicationContent({
   }, [pop]);
   const [revision, setRevision] = useState(0);
   const [createMatterSignal, setCreateMatterSignal] = useState(0);
+  const [mattersFilter, setMattersFilter] = useState<{ query: string; rev: number }>({
+    query: "",
+    rev: 0,
+  });
   const [assistantChatOpen, setAssistantChatOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const inboxRepo = useMemo(() => createInboxRepository(request), [request]);
@@ -911,6 +934,15 @@ function ApplicationContent({
         break;
       case "case-tracking":
         push({ type: "case-tracking" });
+        break;
+      case "active-alerts":
+        push({ type: "active-alerts" });
+        break;
+      case "court-cards":
+        push({ type: "court-cards" });
+        break;
+      case "related-matters":
+        push({ type: "related-matters" });
         break;
       case "contracts":
         push({ type: "contracts-hub" });
@@ -1395,10 +1427,13 @@ function ApplicationContent({
                 reload={today.reload}
                 openWork={openWork}
                 search={() => setTab("matters")}
+                dec22={dec22Parity}
                 openGlobalSearch={() => push({ type: "global-search" })}
                 openAssistant={() => push({ type: "assistant" })}
                 openResearch={() => push({ type: "research", initialTab: "search" })}
                 openCauseList={() => push({ type: "cause-list" })}
+                openActiveAlerts={() => push({ type: "active-alerts" })}
+                openRelatedMatters={() => push({ type: "related-matters" })}
                 openIpHub={() => push({ type: "ip-hub" })}
                 openCalendar={() => setTab("calendar")}
                 openWorkTab={() => setTab("work")}
@@ -1426,6 +1461,7 @@ function ApplicationContent({
               <MattersScreen
                 repository={repository}
                 parity={parity}
+                dec22={dec22Parity}
                 canWrite={canWriteMatters}
                 active={
                   (tab === "matters" && route.type === "home") ||
@@ -1437,7 +1473,11 @@ function ApplicationContent({
                     : null
                 }
                 openMatter={openMatterFromList}
+                openRelatedMatters={() => push({ type: "related-matters" })}
+                openCourtCards={() => push({ type: "court-cards" })}
                 createTrigger={createMatterSignal}
+                initialQuery={mattersFilter.query}
+                initialQueryRevision={mattersFilter.rev}
               />
             </View>
             {isMattersTabletSplit && route.type === "home" ? (
@@ -1528,6 +1568,7 @@ function ApplicationContent({
             {route.type === "quick-work" ? (
               <QuickWorkEditor
                 repository={repository}
+                dec22={dec22Parity}
                 matter={route.matter}
                 target={route.target}
                 capabilities={identity.capabilities}
@@ -1583,6 +1624,7 @@ function ApplicationContent({
                   key={`${route.matterId}:${revision}`}
                   repository={repository}
                   parity={parity}
+                  dec22={dec22Parity}
                   matterId={route.matterId}
                   initialSection={route.section}
                   canWrite={canWriteMatters}
@@ -1711,6 +1753,8 @@ function ApplicationContent({
                 matterId={route.matterId}
                 guard={leaveGuard}
                 backHandler={screenBackRef}
+                dec22={dec22Parity}
+                capabilities={identity.capabilities}
               />
             ) : route.type === "readthrough" ? (
               <ReadthroughScreen
@@ -1941,6 +1985,8 @@ function ApplicationContent({
             ) : route.type === "cause-list" ? (
               <CauseListScreen
                 parity={parity}
+                dec22={dec22Parity}
+                canWrite={canWriteMatters}
                 cacheScope={cacheScope}
                 initialDate={route.initialDate}
                 onOpenMatter={openMatter}
@@ -1948,8 +1994,33 @@ function ApplicationContent({
             ) : route.type === "case-tracking" ? (
               <CaseTrackingScreen
                 parity={parity}
+                dec22={dec22Parity}
                 onOpenMatter={openMatter}
                 backHandler={screenBackRef}
+              />
+            ) : route.type === "active-alerts" ? (
+              <ActiveAlertsScreen
+                dec22={dec22Parity}
+                capabilities={identity.capabilities}
+                onOpenMatter={openMatter}
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "court-cards" ? (
+              <CourtMonitoringCardsScreen
+                dec22={dec22Parity}
+                capabilities={identity.capabilities}
+                onOpenMattersQuery={(q) => {
+                  setMattersFilter((prev) => ({ query: q, rev: prev.rev + 1 }));
+                  setTab("matters");
+                  setStacks((prev) => ({ ...prev, matters: [{ type: "home" }] }));
+                }}
+                backHandler={screenBackRef}
+              />
+            ) : route.type === "related-matters" ? (
+              <RelatedMattersSearchScreen
+                dec22={dec22Parity}
+                capabilities={identity.capabilities}
+                onOpenMatter={openMatter}
               />
             ) : route.type === "clients" ? (
               <ClientsScreen
@@ -1994,6 +2065,7 @@ function ApplicationContent({
             ) : route.type === "outside-counsel-hub" ? (
               <OutsideCounselHubScreen
                 repo={contractsIp}
+                dec22={dec22Parity}
                 capabilities={identity.capabilities}
               />
             ) : route.type === "notification-prefs" ? (

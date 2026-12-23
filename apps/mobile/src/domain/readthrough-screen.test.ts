@@ -504,6 +504,8 @@ function readerHarness(loadReader: () => unknown) {
         return { createLegalIntelVaultsRepository: () => ({}) };
       case "../domain/workflows-spaces-admin":
         return { createWorkflowsSpacesAdminRepository: () => ({}) };
+      case "../domain/dec22-parity":
+        return { createDec22ParityRepository: () => ({}) };
       case "../domain/source-records":
         return { createSourceRecordsRepository: () => ({}) };
       case "../storage/courtroom-cache":
