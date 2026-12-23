@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { toast } from "sonner";
 
+import { AllIndiaIpLiveRegistryCard } from "@/components/ip/AllIndiaIpLiveRegistryCard";
 import { IpListMore } from "@/components/ip/IpListMore";
 import { showIpListError } from "@/components/ip/ip-list-query-state";
 import { Badge } from "@/components/ui/Badge";
@@ -487,6 +488,7 @@ export default function OfficialSearchPage() {
           </>
         )}
       </section>
+      <AllIndiaIpLiveRegistryCard />
     </div>
   );
 }

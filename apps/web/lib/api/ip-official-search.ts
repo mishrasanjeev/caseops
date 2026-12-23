@@ -96,3 +96,80 @@ export async function dismissIpOfficialSearchImport(input: {
     body: { expected_version: input.expectedVersion, reason: input.reason },
   });
 }
+
+export type IpLiveAssetType = "trademark" | "patent" | "design" | "copyright";
+
+export type IpLiveRegistryProviderRecord = {
+  provider_key: string;
+  display_name: string;
+  asset_scope: string[];
+  automation_mode: string;
+  requires_captcha: boolean;
+  configured: boolean;
+  enabled: boolean;
+  cost_note: string;
+  coverage_summary: string;
+  reason: string | null;
+};
+
+export type IpLiveRegistryProvidersResponse = {
+  journal_watch_schedule_ist: string;
+  tm_journal_documents: number;
+  tm_journal_entries: number;
+  patent_design_journal_documents: number;
+  patent_design_journal_notices: number;
+  providers: IpLiveRegistryProviderRecord[];
+};
+
+export type IpLiveRegistryHitRecord = {
+  source_kind: string;
+  source_label: string;
+  asset_type: string;
+  application_number: string | null;
+  title: string;
+  applicant_or_proprietor: string | null;
+  status: string | null;
+  filing_date: string | null;
+  publication_date: string | null;
+  classes_or_ipc: string[];
+  journal_number: string | null;
+  legal_status_events: string[];
+  family_members: string[];
+  source_url: string | null;
+  from_cache: boolean;
+  raw_fields: Record<string, unknown>;
+};
+
+export type IpLiveRegistrySearchResponse = {
+  asset_type: IpLiveAssetType;
+  sources_consulted: string[];
+  sources_skipped: Record<string, string>;
+  indiacos_provider_calls: number;
+  indiacos_from_cache: boolean;
+  epo_ops_provider_calls: number;
+  epo_ops_from_cache: boolean;
+  total_results: number;
+  results: IpLiveRegistryHitRecord[];
+  checked_at: string;
+};
+
+export async function fetchAllIndiaIpRegistryProviders(): Promise<IpLiveRegistryProvidersResponse> {
+  return apiRequest("/api/ip/registry/providers");
+}
+
+export async function liveSearchAllIndiaIpRegistry(payload: {
+  asset_type: IpLiveAssetType;
+  query?: string | null;
+  application_number?: string | null;
+  class_number?: number | null;
+  include_journal_archive?: boolean;
+  include_indiacos?: boolean;
+  include_epo_ops?: boolean;
+  limit?: number;
+}): Promise<IpLiveRegistrySearchResponse> {
+  return apiRequest("/api/ip/registry/live-search", {
+    method: "POST",
+    body: payload,
+  });
+}
+

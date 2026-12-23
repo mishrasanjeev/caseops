@@ -9825,6 +9825,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ip/registry/live-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search lawful CAPTCHA-free All-India IP registries (Journals, IndiaCos, EPO OPS) */
+        post: operations["post_all_india_ip_registry_live_search_api_ip_registry_live_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ip/registry/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List lawful All-India IP Registry provider readiness & journal coverage */
+        get: operations["get_all_india_ip_registry_providers_api_ip_registry_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ip/renewals/foundation-contract": {
         parameters: {
             query?: never;
@@ -40059,6 +40093,165 @@ export interface components {
             status: string;
             /** Successor Docket Id */
             successor_docket_id: string | null;
+        };
+        /** IpLiveRegistryHitRecord */
+        IpLiveRegistryHitRecord: {
+            /** Applicant Or Proprietor */
+            applicant_or_proprietor?: string | null;
+            /** Application Number */
+            application_number?: string | null;
+            /** Asset Type */
+            asset_type: string;
+            /** Classes Or Ipc */
+            classes_or_ipc?: string[];
+            /** Family Members */
+            family_members?: string[];
+            /** Filing Date */
+            filing_date?: string | null;
+            /**
+             * From Cache
+             * @default false
+             */
+            from_cache: boolean;
+            /** Journal Number */
+            journal_number?: string | null;
+            /** Legal Status Events */
+            legal_status_events?: string[];
+            /** Publication Date */
+            publication_date?: string | null;
+            /** Raw Fields */
+            raw_fields?: {
+                [key: string]: unknown;
+            };
+            /** Source Kind */
+            source_kind: string;
+            /** Source Label */
+            source_label: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Title */
+            title: string;
+        };
+        /** IpLiveRegistryProviderRecord */
+        IpLiveRegistryProviderRecord: {
+            /** Asset Scope */
+            asset_scope?: string[];
+            /** Automation Mode */
+            automation_mode: string;
+            /** Configured */
+            configured: boolean;
+            /** Cost Note */
+            cost_note: string;
+            /** Coverage Summary */
+            coverage_summary: string;
+            /** Display Name */
+            display_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Provider Key */
+            provider_key: string;
+            /** Reason */
+            reason?: string | null;
+            /** Requires Captcha */
+            requires_captcha: boolean;
+        };
+        /** IpLiveRegistryProvidersResponse */
+        IpLiveRegistryProvidersResponse: {
+            /** Journal Watch Schedule Ist */
+            journal_watch_schedule_ist: string;
+            /** Patent Design Journal Documents */
+            patent_design_journal_documents: number;
+            /** Patent Design Journal Notices */
+            patent_design_journal_notices: number;
+            /** Providers */
+            providers?: components["schemas"]["IpLiveRegistryProviderRecord"][];
+            /** Tm Journal Documents */
+            tm_journal_documents: number;
+            /** Tm Journal Entries */
+            tm_journal_entries: number;
+        };
+        /** IpLiveRegistrySearchRequest */
+        IpLiveRegistrySearchRequest: {
+            /** Application Number */
+            application_number?: string | null;
+            /**
+             * Asset Type
+             * @default trademark
+             * @enum {string}
+             */
+            asset_type: "trademark" | "patent" | "design" | "copyright";
+            /** Class Number */
+            class_number?: number | null;
+            /**
+             * Include Epo Ops
+             * @default true
+             */
+            include_epo_ops: boolean;
+            /**
+             * Include Indiacos
+             * @default true
+             */
+            include_indiacos: boolean;
+            /**
+             * Include Journal Archive
+             * @default true
+             */
+            include_journal_archive: boolean;
+            /**
+             * Limit
+             * @default 20
+             */
+            limit: number;
+            /** Query */
+            query?: string | null;
+        };
+        /** IpLiveRegistrySearchResponse */
+        IpLiveRegistrySearchResponse: {
+            /**
+             * Asset Type
+             * @enum {string}
+             */
+            asset_type: "trademark" | "patent" | "design" | "copyright";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Epo Ops From Cache
+             * @default false
+             */
+            epo_ops_from_cache: boolean;
+            /**
+             * Epo Ops Provider Calls
+             * @default 0
+             */
+            epo_ops_provider_calls: number;
+            /**
+             * Indiacos From Cache
+             * @default false
+             */
+            indiacos_from_cache: boolean;
+            /**
+             * Indiacos Provider Calls
+             * @default 0
+             */
+            indiacos_provider_calls: number;
+            /** Results */
+            results?: components["schemas"]["IpLiveRegistryHitRecord"][];
+            /** Sources Consulted */
+            sources_consulted?: string[];
+            /** Sources Skipped */
+            sources_skipped?: {
+                [key: string]: string;
+            };
+            /**
+             * Total Results
+             * @default 0
+             */
+            total_results: number;
         };
         /** IpMatterLifecycleRecord */
         IpMatterLifecycleRecord: {
@@ -86745,6 +86938,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_all_india_ip_registry_live_search_api_ip_registry_live_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IpLiveRegistrySearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpLiveRegistrySearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_all_india_ip_registry_providers_api_ip_registry_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpLiveRegistryProvidersResponse"];
                 };
             };
         };

@@ -1,0 +1,459 @@
+"""Unified All-India IP Registry Engine (Trademarks, Patents, Designs, Copyrights).
+
+Combines all three lawful, CAPTCHA-free Indian IP data layers:
+1. CaseOps Free Official IP India Weekly Journals Archive (``ipindia_public_journal``)
+   — searches ``IpPublicJournalEntry`` (Trade Marks Journal) and
+   ``IpPublicJournalNotice`` (Patent & Design Journal) already populated every 2h
+   by ``caseops-ip-journal-watch`` at INR 0 cost.
+2. Licensed IndiaCos API (``indiacos_api``) — Trademarks (34.9L), Patents (10.9L),
+   Designs (2.04L), Copyrights (2.78L), cached 24h in ``external_provider_cache``.
+3. Free Official EPO Open Patent Services (``epo_ops``) — Indian (``IN``) published
+   patent bibliographic data, INPADOC legal status events, and patent families,
+   cached 24h in ``external_provider_cache``.
+
+CAPTCHA-gated IP India portals (e-Register, e-Status, Public Search) are never
+automated or bypassed; they remain honestly reported as manual assisted-import
+sources.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import httpx
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from caseops_api.core.settings import get_settings
+from caseops_api.db.models import (
+    IpPublicJournalDocument,
+    IpPublicJournalEntry,
+    IpPublicJournalNotice,
+)
+from caseops_api.schemas.ip_registry import (
+    IpLiveRegistryHitRecord,
+    IpLiveRegistryProviderRecord,
+    IpLiveRegistryProvidersResponse,
+    IpLiveRegistrySearchRequest,
+    IpLiveRegistrySearchResponse,
+)
+from caseops_api.services.audit import record_from_context
+from caseops_api.services.epo_ops_patent_provider import (
+    EpoOpsProviderError,
+    EpoOpsSearchResult,
+    epo_ops_provider_readiness,
+    search_epo_indian_patents,
+)
+from caseops_api.services.indiacos_ip_provider import (
+    IndiaCosProviderError,
+    IndiaCosSearchResult,
+    IpRegistryProviderReadiness,
+    LiveIpRegistryHit,
+    indiacos_provider_readiness,
+    search_indiacos_ip,
+)
+from caseops_api.services.ip_india_journal_source import PATENT_SOURCE_KEY, SOURCE_KEY
+from caseops_api.services.session_context import SessionContext
+
+
+def _journal_archive_stats(session: Session) -> dict[str, int]:
+    tm_docs = (
+        session.scalar(
+            select(func.count(IpPublicJournalDocument.id)).where(
+                IpPublicJournalDocument.source_key == SOURCE_KEY
+            )
+        )
+        or 0
+    )
+    tm_entries = session.scalar(select(func.count(IpPublicJournalEntry.id))) or 0
+    patent_docs = (
+        session.scalar(
+            select(func.count(IpPublicJournalDocument.id)).where(
+                IpPublicJournalDocument.source_key == PATENT_SOURCE_KEY
+            )
+        )
+        or 0
+    )
+    patent_notices = session.scalar(select(func.count(IpPublicJournalNotice.id))) or 0
+    return {
+        "tm_documents": int(tm_docs),
+        "tm_entries": int(tm_entries),
+        "patent_design_documents": int(patent_docs),
+        "patent_design_notices": int(patent_notices),
+    }
+
+
+def list_all_india_ip_registry_providers(session: Session) -> IpLiveRegistryProvidersResponse:
+    """Return readiness & live coverage for all lawful All-India IP sources."""
+    settings = get_settings()
+    stats = _journal_archive_stats(session)
+
+    tm_journal_provider = IpRegistryProviderReadiness(
+        provider_key="ipindia_tm_journal_archive",
+        display_name="IP India Official Trade Marks Journal (Weekly PDF Feed)",
+        asset_scope=["trademark"],
+        automation_mode="public_pdf_feed",
+        requires_captcha=False,
+        configured=True,
+        enabled=bool(settings.ip_journal_feed_enabled),
+        cost_note="Free official CGPDTM weekly journal (INR 0, robots.txt & fail-closed).",
+        coverage_summary=(
+            f"{stats['tm_documents']} journal PDF(s) · {stats['tm_entries']} advertised mark(s)"
+        ),
+        reason=(
+            None
+            if settings.ip_journal_feed_enabled
+            else "Trade Marks Journal feed kill switch is off."
+        ),
+    )
+    patent_journal_provider = IpRegistryProviderReadiness(
+        provider_key="ipindia_patent_design_journal_archive",
+        display_name="IP India Official Patent & Design Journal (Weekly PDF Archive)",
+        asset_scope=["patent", "design"],
+        automation_mode="public_pdf_feed",
+        requires_captcha=False,
+        configured=True,
+        enabled=bool(settings.ip_patent_journal_archive_enabled),
+        cost_note="Free official CGPDTM weekly journal (INR 0, scheduled every 2h IST).",
+        coverage_summary=(
+            f"{stats['patent_design_documents']} journal PDF(s) · "
+            f"{stats['patent_design_notices']} patent/design notice(s)"
+        ),
+        reason=(
+            None
+            if settings.ip_patent_journal_archive_enabled
+            else "Patent & Design Journal archive kill switch is off."
+        ),
+    )
+    captcha_manual_provider = IpRegistryProviderReadiness(
+        provider_key="ipindia_captcha_manual",
+        display_name="IP India e-Register / e-Status / Public Search",
+        asset_scope=["trademark", "patent", "design", "copyright"],
+        automation_mode="assisted_manual_import",
+        requires_captcha=True,
+        configured=True,
+        enabled=False,
+        cost_note=(
+            "CAPTCHA-gated portals are never bypassed; use Assisted Official Search upload "
+            "for live register proof."
+        ),
+        coverage_summary="Interactive official portal (manual verification & page upload)",
+        reason="Portal requires interactive CAPTCHA verification.",
+    )
+
+    items = [
+        tm_journal_provider,
+        patent_journal_provider,
+        indiacos_provider_readiness(),
+        epo_ops_provider_readiness(),
+        captcha_manual_provider,
+    ]
+    return IpLiveRegistryProvidersResponse(
+        journal_watch_schedule_ist="Every 2 hours at :15 IST (caseops-ip-journal-watch)",
+        tm_journal_documents=stats["tm_documents"],
+        tm_journal_entries=stats["tm_entries"],
+        patent_design_journal_documents=stats["patent_design_documents"],
+        patent_design_journal_notices=stats["patent_design_notices"],
+        providers=[
+            IpLiveRegistryProviderRecord(
+                provider_key=p.provider_key,
+                display_name=p.display_name,
+                asset_scope=p.asset_scope,
+                automation_mode=p.automation_mode,
+                requires_captcha=p.requires_captcha,
+                configured=p.configured,
+                enabled=p.enabled,
+                cost_note=p.cost_note,
+                coverage_summary=p.coverage_summary,
+                reason=p.reason,
+            )
+            for p in items
+        ],
+    )
+
+
+def _search_public_journal_archive(
+    session: Session,
+    *,
+    asset_type: str,
+    query: str | None,
+    application_number: str | None,
+    class_number: int | None,
+    limit: int,
+) -> list[LiveIpRegistryHit]:
+    hits: list[LiveIpRegistryHit] = []
+    app_clean = (application_number or "").strip()
+    q_clean = (query or "").strip().lower()
+    if not app_clean and not q_clean:
+        return hits
+
+    if asset_type == "trademark":
+        stmt = (
+            select(IpPublicJournalEntry, IpPublicJournalDocument)
+            .join(
+                IpPublicJournalDocument,
+                IpPublicJournalDocument.id == IpPublicJournalEntry.document_id,
+            )
+            .where(IpPublicJournalEntry.status == "parsed")
+            .order_by(IpPublicJournalDocument.journal_date.desc())
+            .limit(limit * 3)
+        )
+        if app_clean:
+            stmt = stmt.where(IpPublicJournalEntry.application_number == app_clean)
+        elif q_clean:
+            escaped = q_clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            needle = f"%{escaped}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(func.coalesce(IpPublicJournalEntry.mark_text, "")).like(
+                        needle, escape="\\"
+                    ),
+                    func.lower(func.coalesce(IpPublicJournalEntry.proprietor_name, "")).like(
+                        needle, escape="\\"
+                    ),
+                )
+            )
+
+        for entry, doc in session.execute(stmt).all():
+            raw_classes = (
+                entry.class_numbers_json if isinstance(entry.class_numbers_json, list) else []
+            )
+            if class_number is not None and class_number not in {
+                int(c) for c in raw_classes if str(c).isdigit()
+            }:
+                continue
+            hits.append(
+                LiveIpRegistryHit(
+                    source_kind="ipindia_public_journal",
+                    source_label="IP India Official Trade Marks Journal Archive",
+                    asset_type="trademark",
+                    application_number=entry.application_number,
+                    title=entry.mark_text or f"Application {entry.application_number}",
+                    applicant_or_proprietor=entry.proprietor_name,
+                    status="Advertised in Trade Marks Journal",
+                    filing_date=entry.filing_date.isoformat() if entry.filing_date else None,
+                    publication_date=doc.journal_date.isoformat() if doc.journal_date else None,
+                    classes_or_ipc=[str(c) for c in raw_classes if c is not None],
+                    journal_number=doc.journal_number,
+                    source_url=doc.source_url,
+                    from_cache=True,
+                )
+            )
+            if len(hits) >= limit:
+                break
+    elif asset_type in {"patent", "design"}:
+        allowed_kinds = (
+            ("design_registration",)
+            if asset_type == "design"
+            else ("patent_publication", "patent_examination_report", "patent_grant")
+        )
+        stmt = (
+            select(IpPublicJournalNotice, IpPublicJournalDocument)
+            .join(
+                IpPublicJournalDocument,
+                IpPublicJournalDocument.id == IpPublicJournalNotice.document_id,
+            )
+            .where(
+                IpPublicJournalNotice.status == "parsed",
+                IpPublicJournalNotice.notice_kind.in_(allowed_kinds),
+            )
+            .order_by(IpPublicJournalDocument.journal_date.desc())
+            .limit(limit)
+        )
+        if app_clean:
+            app_upper = app_clean.upper()
+            stmt = stmt.where(
+                or_(
+                    IpPublicJournalNotice.application_number == app_clean,
+                    IpPublicJournalNotice.application_key == app_upper,
+                    IpPublicJournalNotice.patent_number == app_clean,
+                    IpPublicJournalNotice.design_number == app_clean,
+                )
+            )
+        elif q_clean:
+            escaped = q_clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            needle = f"%{escaped}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(func.coalesce(IpPublicJournalNotice.title, "")).like(
+                        needle, escape="\\"
+                    ),
+                    func.lower(func.coalesce(IpPublicJournalNotice.search_text, "")).like(
+                        needle, escape="\\"
+                    ),
+                )
+            )
+
+        for notice, doc in session.execute(stmt).all():
+            parties = notice.party_names_json if isinstance(notice.party_names_json, list) else []
+            resolved_id = (
+                notice.design_number
+                if asset_type == "design"
+                else notice.patent_number or notice.application_number
+            )
+            hits.append(
+                LiveIpRegistryHit(
+                    source_kind="ipindia_public_journal",
+                    source_label="IP India Official Patent & Design Journal Archive",
+                    asset_type=asset_type,
+                    application_number=resolved_id,
+                    title=notice.title or f"{asset_type.title()} {resolved_id or ''}".strip(),
+                    applicant_or_proprietor="; ".join(str(p) for p in parties[:4]) or None,
+                    status=notice.notice_kind or "Published in Official Journal",
+                    publication_date=doc.journal_date.isoformat() if doc.journal_date else None,
+                    journal_number=doc.journal_number,
+                    source_url=doc.source_url,
+                    from_cache=True,
+                )
+            )
+    return hits
+
+
+def _to_record(hit: LiveIpRegistryHit) -> IpLiveRegistryHitRecord:
+    return IpLiveRegistryHitRecord(
+        source_kind=hit.source_kind,
+        source_label=hit.source_label,
+        asset_type=hit.asset_type,
+        application_number=hit.application_number,
+        title=hit.title,
+        applicant_or_proprietor=hit.applicant_or_proprietor,
+        status=hit.status,
+        filing_date=hit.filing_date,
+        publication_date=hit.publication_date,
+        classes_or_ipc=hit.classes_or_ipc,
+        journal_number=hit.journal_number,
+        legal_status_events=hit.legal_status_events,
+        family_members=hit.family_members,
+        source_url=hit.source_url,
+        from_cache=hit.from_cache,
+        raw_fields=hit.raw_fields,
+    )
+
+
+def live_search_all_india_ip_registry(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: IpLiveRegistrySearchRequest,
+    indiacos_transport: httpx.BaseTransport | None = None,
+    epo_transport: httpx.BaseTransport | None = None,
+) -> IpLiveRegistrySearchResponse:
+    """Search across lawful All-India IP sources with shared 24h cache & audit trail."""
+    all_hits: list[LiveIpRegistryHit] = []
+    sources_consulted: list[str] = []
+    sources_skipped: dict[str, str] = {}
+    indiacos_calls = 0
+    indiacos_cached = False
+    epo_calls = 0
+    epo_cached = False
+
+    if payload.include_journal_archive and payload.asset_type in {"trademark", "patent", "design"}:
+        sources_consulted.append("ipindia_public_journal")
+        all_hits.extend(
+            _search_public_journal_archive(
+                session,
+                asset_type=payload.asset_type,
+                query=payload.query,
+                application_number=payload.application_number,
+                class_number=payload.class_number,
+                limit=payload.limit,
+            )
+        )
+
+    if payload.include_indiacos:
+        ic_result = IndiaCosSearchResult()
+        try:
+            ic_result = search_indiacos_ip(
+                session,
+                asset_type=payload.asset_type,
+                query=payload.query,
+                application_number=payload.application_number,
+                class_number=payload.class_number,
+                company_slug=context.company.slug,
+                limit=payload.limit,
+                transport=indiacos_transport,
+            )
+        except IndiaCosProviderError as exc:
+            ic_result.skipped_reason = (
+                f"provider_http_{exc.http_status_code}"
+                if exc.http_status_code
+                else "provider_unavailable"
+            )
+        if ic_result.skipped_reason:
+            sources_skipped["indiacos_api"] = ic_result.skipped_reason
+        else:
+            sources_consulted.append("indiacos_api")
+            indiacos_calls = ic_result.provider_calls
+            indiacos_cached = ic_result.from_cache
+            all_hits.extend(ic_result.hits)
+
+    if payload.include_epo_ops and payload.asset_type == "patent":
+        epo_result = EpoOpsSearchResult()
+        try:
+            epo_result = search_epo_indian_patents(
+                session,
+                query=payload.query,
+                application_number=payload.application_number,
+                limit=min(payload.limit, 25),
+                transport=epo_transport,
+            )
+        except EpoOpsProviderError as exc:
+            epo_result.skipped_reason = (
+                f"provider_http_{exc.http_status_code}"
+                if exc.http_status_code
+                else "provider_unavailable"
+            )
+        if epo_result.skipped_reason:
+            sources_skipped["epo_ops"] = epo_result.skipped_reason
+        else:
+            sources_consulted.append("epo_ops")
+            epo_calls = epo_result.provider_calls
+            epo_cached = epo_result.from_cache
+            all_hits.extend(epo_result.hits)
+
+    # Deduplicate exact (source_kind, asset_type, normalized_app_no, title) tuples.
+    deduped: list[LiveIpRegistryHit] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for hit in all_hits:
+        key = (
+            hit.source_kind,
+            hit.asset_type,
+            (hit.application_number or "").strip().upper(),
+            hit.title.strip().lower(),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(hit)
+
+    record_from_context(
+        session,
+        context,
+        action="ip_registry.live_searched",
+        target_type="company",
+        target_id=context.company.id,
+        metadata={
+            "asset_type": payload.asset_type,
+            "sources_consulted": sources_consulted,
+            "sources_skipped": sources_skipped,
+            "result_count": len(deduped),
+            "indiacos_provider_calls": indiacos_calls,
+            "indiacos_from_cache": indiacos_cached,
+            "epo_ops_provider_calls": epo_calls,
+            "epo_ops_from_cache": epo_cached,
+        },
+    )
+    session.commit()
+
+    return IpLiveRegistrySearchResponse(
+        asset_type=payload.asset_type,
+        sources_consulted=sources_consulted,
+        sources_skipped=sources_skipped,
+        indiacos_provider_calls=indiacos_calls,
+        indiacos_from_cache=indiacos_cached,
+        epo_ops_provider_calls=epo_calls,
+        epo_ops_from_cache=epo_cached,
+        total_results=len(deduped),
+        results=[_to_record(h) for h in deduped[: payload.limit]],
+        checked_at=datetime.now(UTC),
+    )

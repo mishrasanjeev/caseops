@@ -309,3 +309,80 @@ class IpTrackedCaseReferenceResponse(BaseModel):
     last_provider_successful_at: datetime | None
     provider_freshness_status: str
     update_count: int
+
+
+IpLiveAssetTypeLiteral = Literal["trademark", "patent", "design", "copyright"]
+
+
+class IpLiveRegistryProviderRecord(BaseModel):
+    provider_key: str
+    display_name: str
+    asset_scope: list[str] = Field(default_factory=list)
+    automation_mode: str
+    requires_captcha: bool
+    configured: bool
+    enabled: bool
+    cost_note: str
+    coverage_summary: str
+    reason: str | None = None
+
+
+class IpLiveRegistryProvidersResponse(BaseModel):
+    journal_watch_schedule_ist: str
+    tm_journal_documents: int = Field(ge=0)
+    tm_journal_entries: int = Field(ge=0)
+    patent_design_journal_documents: int = Field(ge=0)
+    patent_design_journal_notices: int = Field(ge=0)
+    providers: list[IpLiveRegistryProviderRecord] = Field(default_factory=list)
+
+
+class IpLiveRegistrySearchRequest(BaseModel):
+    asset_type: IpLiveAssetTypeLiteral = "trademark"
+    query: str | None = Field(default=None, max_length=250)
+    application_number: str | None = Field(default=None, max_length=80)
+    class_number: int | None = Field(default=None, ge=1, le=45)
+    include_journal_archive: bool = True
+    include_indiacos: bool = True
+    include_epo_ops: bool = True
+    limit: int = Field(default=20, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def validate_query_or_number(self) -> IpLiveRegistrySearchRequest:
+        if not (self.query and self.query.strip()) and not (
+            self.application_number and self.application_number.strip()
+        ):
+            raise ValueError("Provide a search query or an application/publication number.")
+        return self
+
+
+class IpLiveRegistryHitRecord(BaseModel):
+    source_kind: str
+    source_label: str
+    asset_type: str
+    application_number: str | None = None
+    title: str
+    applicant_or_proprietor: str | None = None
+    status: str | None = None
+    filing_date: str | None = None
+    publication_date: str | None = None
+    classes_or_ipc: list[str] = Field(default_factory=list)
+    journal_number: str | None = None
+    legal_status_events: list[str] = Field(default_factory=list)
+    family_members: list[str] = Field(default_factory=list)
+    source_url: str | None = None
+    from_cache: bool = False
+    raw_fields: dict[str, Any] = Field(default_factory=dict)
+
+
+class IpLiveRegistrySearchResponse(BaseModel):
+    asset_type: IpLiveAssetTypeLiteral
+    sources_consulted: list[str] = Field(default_factory=list)
+    sources_skipped: dict[str, str] = Field(default_factory=dict)
+    indiacos_provider_calls: int = 0
+    indiacos_from_cache: bool = False
+    epo_ops_provider_calls: int = 0
+    epo_ops_from_cache: bool = False
+    total_results: int = 0
+    results: list[IpLiveRegistryHitRecord] = Field(default_factory=list)
+    checked_at: datetime
+
