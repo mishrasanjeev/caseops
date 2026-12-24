@@ -60,7 +60,6 @@ import {
   evidenceReferenceError,
   filingReferenceError,
   httpUrlError,
-  isoJurisdictionCodeError,
   meaningfulTextError,
   personOrOrgNameError,
 } from "@/lib/field-validation";
@@ -370,7 +369,7 @@ function CreateMadridRecord({ onCreated }: { onCreated: (id: string) => Promise<
     if (refErr) errors[CREATE_FIELD_IDS.source_reference] = refErr;
     if (classError) errors[CREATE_FIELD_IDS.classes] = classError;
     if (kind === "international_designation") {
-      const memberErr = isoJurisdictionCodeError(member, "Member code", true);
+      const memberErr = filingReferenceError(member, "Member code", { required: true, minLength: 2, maxLength: 20 });
       if (memberErr) errors[CREATE_FIELD_IDS.designated_member_code] = memberErr;
       const officeErr = meaningfulTextError(office, "Designated office", { required: true, minLength: 2, maxLength: 120 });
       if (officeErr) errors[CREATE_FIELD_IDS.designated_office] = officeErr;

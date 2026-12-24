@@ -15,7 +15,6 @@ from caseops_api.services.field_validation import (
     validate_evidence_reference,
     validate_filing_reference,
     validate_http_url,
-    validate_jurisdiction_code,
     validate_meaningful_text,
     validate_person_or_org_name,
 )
@@ -171,11 +170,14 @@ class TrademarkInternationalRecordCreateRequest(BaseModel):
     def _validate_designated_member_code(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        return validate_jurisdiction_code(
+        cleaned = validate_filing_reference(
             value,
             field_label="Member code",
             required=True,
+            min_length=2,
+            max_length=20,
         )
+        return cleaned.upper() if cleaned is not None else None
 
     @field_validator("designated_office")
     @classmethod
