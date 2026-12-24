@@ -40532,6 +40532,12 @@ export interface components {
             limit: number;
             /** Query */
             query?: string | null;
+            /**
+             * Routing Mode
+             * @default direct_first
+             * @enum {string}
+             */
+            routing_mode: "direct_first" | "all_sources";
         };
         /** IpLiveRegistrySearchResponse */
         IpLiveRegistrySearchResponse: {
@@ -40567,6 +40573,12 @@ export interface components {
             indiacos_provider_calls: number;
             /** Results */
             results?: components["schemas"]["IpLiveRegistryHitRecord"][];
+            /**
+             * Routing Mode
+             * @default direct_first
+             * @enum {string}
+             */
+            routing_mode: "direct_first" | "all_sources";
             /** Sources Consulted */
             sources_consulted?: string[];
             /** Sources Skipped */
@@ -40578,6 +40590,11 @@ export interface components {
              * @default 0
              */
             total_results: number;
+            /**
+             * Vendor Fallback Used
+             * @default false
+             */
+            vendor_fallback_used: boolean;
         };
         /** IpMatterLifecycleRecord */
         IpMatterLifecycleRecord: {
@@ -50665,7 +50682,7 @@ export interface components {
              * @default unavailable
              * @enum {string}
              */
-            source: "ecourts_provider" | "tracked_case_cache" | "authority_catalog" | "unavailable";
+            source: "ecourts_provider" | "tracked_case_cache" | "official_cause_list" | "authority_catalog" | "unavailable";
             /** Title */
             title?: string | null;
         };
@@ -53974,6 +53991,11 @@ export interface components {
              * Format: date-time
              */
             checked_at: string;
+            /**
+             * Direct Official Covered Cnrs
+             * @default 0
+             */
+            direct_official_covered_cnrs: number;
             /**
              * Ecourtsindia Cache Hits
              * @default 0

@@ -369,11 +369,15 @@ class IpOfficialFeedsSyncResponse(BaseModel):
     synced_at: datetime
 
 
+IpRegistryRoutingModeLiteral = Literal["direct_first", "all_sources"]
+
+
 class IpLiveRegistrySearchRequest(BaseModel):
     asset_type: IpLiveAssetTypeLiteral = "trademark"
     query: str | None = Field(default=None, max_length=250)
     application_number: str | None = Field(default=None, max_length=80)
     class_number: int | None = Field(default=None, ge=1, le=45)
+    routing_mode: IpRegistryRoutingModeLiteral = "direct_first"
     include_journal_archive: bool = True
     include_indiacos: bool = True
     include_epo_ops: bool = True
@@ -409,6 +413,8 @@ class IpLiveRegistryHitRecord(BaseModel):
 
 class IpLiveRegistrySearchResponse(BaseModel):
     asset_type: IpLiveAssetTypeLiteral
+    routing_mode: IpRegistryRoutingModeLiteral = "direct_first"
+    vendor_fallback_used: bool = False
     sources_consulted: list[str] = Field(default_factory=list)
     sources_skipped: dict[str, str] = Field(default_factory=dict)
     indiacos_provider_calls: int = 0

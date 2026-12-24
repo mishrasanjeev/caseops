@@ -379,7 +379,11 @@ class MatterEcourtsLookupRequest(BaseModel):
 class MatterEcourtsLookupResponse(BaseModel):
     found: bool = False
     source: Literal[
-        "ecourts_provider", "tracked_case_cache", "authority_catalog", "unavailable"
+        "ecourts_provider",
+        "tracked_case_cache",
+        "official_cause_list",
+        "authority_catalog",
+        "unavailable",
     ] = "unavailable"
     provider_status: str = "no_match"
     message: str | None = None

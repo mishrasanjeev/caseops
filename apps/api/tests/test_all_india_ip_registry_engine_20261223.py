@@ -547,6 +547,7 @@ def test_unified_all_india_registry_routes_and_journal_fusion(
                     payload=IpLiveRegistrySearchRequest(
                         asset_type="patent",
                         query="Solar Inverter",
+                        routing_mode="all_sources",
                         include_journal_archive=True,
                         include_indiacos=True,
                         include_epo_ops=True,
@@ -811,6 +812,7 @@ def test_multi_source_interleaving_prevents_journal_crowding_and_matches_in_pref
                     payload=IpLiveRegistrySearchRequest(
                         asset_type="patent",
                         query="solar thermal",
+                        routing_mode="all_sources",
                         include_journal_archive=True,
                         include_indiacos=True,
                         include_epo_ops=True,
@@ -829,8 +831,8 @@ def test_multi_source_interleaving_prevents_journal_crowding_and_matches_in_pref
                 }
                 assert [r.source_kind for r in fused.results[:3]] == [
                     "ipindia_public_journal",
-                    "indiacos_api",
                     "epo_ops",
+                    "indiacos_api",
                 ]
 
                 # Exact lookup with EPO-style IN...A prefix also matches domestic journal notice.

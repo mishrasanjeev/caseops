@@ -1356,20 +1356,106 @@ def auto_sync_official_cause_lists(
             if iid not in merged_notify.queued_intent_ids:
                 merged_notify.queued_intent_ids.append(iid)
 
-    # 1. Licensed eCourtsIndia Cause-List Batch API (100 CNRs/call, District & Taluka courts).
-    batch_result = CauseListBatchCheckResult()
-    if payload.include_ecourtsindia_batch:
-        candidate_cnrs = [m.cnr_number for m in visible_matters if m.cnr_number]
-        try:
-            batch_result = batch_check_causelist_by_cnrs(
+    # 1. Direct-First: free polite CAPTCHA-free public official cause-list feeds
+    # (12 verified Indian courts & tribunals: SCI, 6 HCs, NCLT, NCLAT, NGT, TDSAT, CESTAT).
+    public_checked: list[str] = []
+    public_refused: dict[str, str] = {}
+    covered_portal_keys: set[str] = set()
+    matched_matter_ids: set[str] = set()
+    if payload.include_public_feeds:
+        target_portals = []
+        seen_portal_keys: set[str] = set()
+        if payload.court_name:
+            direct = resolve_public_portal(payload.court_name)
+            if direct is not None:
+                target_portals.append(direct)
+                seen_portal_keys.add(direct.portal_key)
+        else:
+            for matter in visible_matters:
+                portal = resolve_public_portal(matter.court_name or "")
+                if portal is not None and portal.portal_key not in seen_portal_keys:
+                    target_portals.append(portal)
+                    seen_portal_keys.add(portal.portal_key)
+
+        for portal in target_portals:
+            public_checked.append(portal.portal_key)
+            try:
+                fetched = fetch_public_official_causelist(
+                    session,
+                    portal=portal,
+                    listing_date=listing_date,
+                    list_type=payload.list_type,
+                    transport=public_transport,
+                )
+            except CauseListSourceRefused as exc:
+                public_refused[portal.portal_key] = exc.reason_code
+                continue
+            except CauseListSourceError as exc:
+                public_refused[portal.portal_key] = exc.reason_code
+                continue
+
+            if fetched.status == "disabled":
+                public_refused[portal.portal_key] = "live_sync_disabled"
+                continue
+            covered_portal_keys.add(portal.portal_key)
+            if not fetched.entries:
+                continue
+
+            snap_rec, part_notify = _persist_synced_entries(
                 session,
-                cnrs=candidate_cnrs,
+                context=context,
+                visible_matters=visible_matters,
+                hearing_by_matter_id=hearing_by_matter_id,
+                court_name=fetched.court_name,
+                bench_name=None,
                 listing_date=listing_date,
-                company_slug=context.company.slug,
-                transport=ecourts_transport,
+                list_type=payload.list_type,
+                source_name=fetched.source_name,
+                source_url=fetched.source_url,
+                raw_entries=fetched.entries,
+                notify_portal_clients=payload.notify_portal_clients,
             )
-        except CauseListProviderError as exc:
-            batch_result.skipped_reason = f"provider_error:{exc}"[:160]
+            snapshots_out.append(snap_rec)
+            _merge_notify(part_notify)
+            for entry_rec in snap_rec.entries:
+                if entry_rec.matter_id:
+                    matched_matter_ids.add(entry_rec.matter_id)
+
+    # 2. Optional paid fallback: eCourtsIndia Cause-List Batch API ONLY for CNRs NOT already
+    # covered by CaseOps's own direct official public crawlers (e.g. District/Taluka courts
+    # and CAPTCHA-gated High Courts, or if a direct public portal failed/was refused).
+    batch_result = CauseListBatchCheckResult()
+    direct_covered_cnrs = 0
+    if payload.include_ecourtsindia_batch:
+        all_cnr_matters = [m for m in visible_matters if m.cnr_number]
+        uncovered_cnrs: list[str] = []
+        for matter in all_cnr_matters:
+            if matter.id in matched_matter_ids:
+                direct_covered_cnrs += 1
+                continue
+            portal = resolve_public_portal(matter.court_name or "")
+            if (
+                payload.include_public_feeds
+                and portal is not None
+                and portal.portal_key in covered_portal_keys
+            ):
+                direct_covered_cnrs += 1
+                continue
+            uncovered_cnrs.append(str(matter.cnr_number))
+
+        if all_cnr_matters and not uncovered_cnrs:
+            batch_result.skipped_reason = "covered_by_direct_official_feeds"
+        else:
+            try:
+                batch_result = batch_check_causelist_by_cnrs(
+                    session,
+                    cnrs=uncovered_cnrs,
+                    listing_date=listing_date,
+                    company_slug=context.company.slug,
+                    transport=ecourts_transport,
+                )
+            except CauseListProviderError as exc:
+                batch_result.skipped_reason = f"provider_error:{exc}"[:160]
 
         grouped: dict[tuple[str, str], list[OfficialCauseListIngestEntryInput]] = {}
         source_urls: dict[tuple[str, str], str] = {}
@@ -1411,64 +1497,6 @@ def auto_sync_official_cause_lists(
             snapshots_out.append(snap_rec)
             _merge_notify(part_notify)
 
-    # 2. Free polite CAPTCHA-free public official cause-list feeds (SCI / NCLT / NCLAT).
-    public_checked: list[str] = []
-    public_refused: dict[str, str] = {}
-    if payload.include_public_feeds:
-        target_portals = []
-        seen_portal_keys: set[str] = set()
-        if payload.court_name:
-            direct = resolve_public_portal(payload.court_name)
-            if direct is not None:
-                target_portals.append(direct)
-                seen_portal_keys.add(direct.portal_key)
-        else:
-            for matter in visible_matters:
-                portal = resolve_public_portal(matter.court_name or "")
-                if portal is not None and portal.portal_key not in seen_portal_keys:
-                    target_portals.append(portal)
-                    seen_portal_keys.add(portal.portal_key)
-
-        for portal in target_portals:
-            public_checked.append(portal.portal_key)
-            try:
-                fetched = fetch_public_official_causelist(
-                    session,
-                    portal=portal,
-                    listing_date=listing_date,
-                    list_type=payload.list_type,
-                    transport=public_transport,
-                )
-            except CauseListSourceRefused as exc:
-                public_refused[portal.portal_key] = exc.reason_code
-                continue
-            except CauseListSourceError as exc:
-                public_refused[portal.portal_key] = exc.reason_code
-                continue
-
-            if fetched.status == "disabled":
-                public_refused[portal.portal_key] = "live_sync_disabled"
-                continue
-            if not fetched.entries:
-                continue
-
-            snap_rec, part_notify = _persist_synced_entries(
-                session,
-                context=context,
-                visible_matters=visible_matters,
-                hearing_by_matter_id=hearing_by_matter_id,
-                court_name=fetched.court_name,
-                bench_name=None,
-                listing_date=listing_date,
-                list_type=payload.list_type,
-                source_name=fetched.source_name,
-                source_url=fetched.source_url,
-                raw_entries=fetched.entries,
-                notify_portal_clients=payload.notify_portal_clients,
-            )
-            snapshots_out.append(snap_rec)
-            _merge_notify(part_notify)
-
     record_from_context(
         session,
         context,
@@ -1478,6 +1506,7 @@ def auto_sync_official_cause_lists(
         metadata={
             "listing_date": listing_date.isoformat(),
             "snapshots_created": len(snapshots_out),
+            "direct_official_covered_cnrs": direct_covered_cnrs,
             "ecourtsindia_cnrs_checked": len(batch_result.checked_cnrs),
             "ecourtsindia_cache_hits": batch_result.cache_hits,
             "ecourtsindia_provider_calls": batch_result.provider_calls,
@@ -1498,6 +1527,7 @@ def auto_sync_official_cause_lists(
     return OfficialCauseListAutoSyncResponse(
         listing_date=listing_date,
         snapshots=snapshots_out,
+        direct_official_covered_cnrs=direct_covered_cnrs,
         ecourtsindia_cnrs_checked=len(batch_result.checked_cnrs),
         ecourtsindia_cache_hits=batch_result.cache_hits,
         ecourtsindia_provider_calls=batch_result.provider_calls,

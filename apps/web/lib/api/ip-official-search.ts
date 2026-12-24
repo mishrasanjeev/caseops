@@ -149,8 +149,12 @@ export type IpLiveRegistryHitRecord = {
   raw_fields: Record<string, unknown>;
 };
 
+export type IpRegistryRoutingMode = "direct_first" | "all_sources";
+
 export type IpLiveRegistrySearchResponse = {
   asset_type: IpLiveAssetType;
+  routing_mode?: IpRegistryRoutingMode;
+  vendor_fallback_used?: boolean;
   sources_consulted: string[];
   sources_skipped: Record<string, string>;
   indiacos_provider_calls: number;
@@ -171,6 +175,7 @@ export async function liveSearchAllIndiaIpRegistry(payload: {
   query?: string | null;
   application_number?: string | null;
   class_number?: number | null;
+  routing_mode?: IpRegistryRoutingMode;
   include_journal_archive?: boolean;
   include_indiacos?: boolean;
   include_epo_ops?: boolean;
@@ -183,12 +188,14 @@ export async function liveSearchAllIndiaIpRegistry(payload: {
 }
 
 export type IpOfficialFeedSyncItemRecord = {
-  feed_key: string;
+  source_key: string;
   status: string;
-  entries_parsed: number;
-  documents_processed: number;
-  source_url: string | null;
-  detail: string | null;
+  records_stored: number;
+  unchanged: boolean;
+  document_url: string | null;
+  content_sha256: string | null;
+  reason: string | null;
+  external_requests: number;
 };
 
 export type IpOfficialFeedsSyncResponse = {

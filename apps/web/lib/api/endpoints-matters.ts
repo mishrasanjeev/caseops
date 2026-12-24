@@ -2071,7 +2071,12 @@ export type MatterEcourtsLookupInput = {
 
 export type MatterEcourtsLookupResponse = {
   found: boolean;
-  source: "ecourts_provider" | "tracked_case_cache" | "authority_catalog" | "unavailable";
+  source:
+    | "ecourts_provider"
+    | "tracked_case_cache"
+    | "official_cause_list"
+    | "authority_catalog"
+    | "unavailable";
   provider_status: string;
   message: string | null;
   title: string | null;

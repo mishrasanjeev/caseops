@@ -636,38 +636,7 @@ def live_search_all_india_ip_registry(
                 )
             )
 
-    if payload.include_indiacos and payload.asset_type in {
-        "trademark",
-        "patent",
-        "design",
-        "copyright",
-    }:
-        ic_result = IndiaCosSearchResult()
-        try:
-            ic_result = search_indiacos_ip(
-                session,
-                asset_type=payload.asset_type,
-                query=payload.query,
-                application_number=payload.application_number,
-                class_number=payload.class_number,
-                company_slug=context.company.slug,
-                limit=payload.limit,
-                transport=indiacos_transport,
-            )
-        except IndiaCosProviderError as exc:
-            ic_result.skipped_reason = (
-                f"provider_http_{exc.http_status_code}"
-                if exc.http_status_code
-                else "provider_unavailable"
-            )
-        if ic_result.skipped_reason:
-            sources_skipped["indiacos_api"] = ic_result.skipped_reason
-        else:
-            sources_consulted.append("indiacos_api")
-            indiacos_calls = ic_result.provider_calls
-            indiacos_cached = ic_result.from_cache
-            source_buckets.append(ic_result.hits)
-
+    # Run free official EPO OPS alongside free IP India journals/registers BEFORE paid vendors.
     if payload.include_epo_ops and payload.asset_type == "patent":
         epo_result = EpoOpsSearchResult()
         try:
@@ -692,6 +661,45 @@ def live_search_all_india_ip_registry(
             epo_cached = epo_result.from_cache
             source_buckets.append(epo_result.hits)
 
+    direct_hit_count = sum(len(bucket) for bucket in source_buckets)
+    vendor_fallback_used = False
+
+    if payload.include_indiacos and payload.asset_type in {
+        "trademark",
+        "patent",
+        "design",
+        "copyright",
+    }:
+        if payload.routing_mode == "direct_first" and direct_hit_count > 0:
+            sources_skipped["indiacos_api"] = "satisfied_by_direct_official_sources"
+        else:
+            ic_result = IndiaCosSearchResult()
+            try:
+                ic_result = search_indiacos_ip(
+                    session,
+                    asset_type=payload.asset_type,
+                    query=payload.query,
+                    application_number=payload.application_number,
+                    class_number=payload.class_number,
+                    company_slug=context.company.slug,
+                    limit=payload.limit,
+                    transport=indiacos_transport,
+                )
+            except IndiaCosProviderError as exc:
+                ic_result.skipped_reason = (
+                    f"provider_http_{exc.http_status_code}"
+                    if exc.http_status_code
+                    else "provider_unavailable"
+                )
+            if ic_result.skipped_reason:
+                sources_skipped["indiacos_api"] = ic_result.skipped_reason
+            else:
+                vendor_fallback_used = True
+                sources_consulted.append("indiacos_api")
+                indiacos_calls = ic_result.provider_calls
+                indiacos_cached = ic_result.from_cache
+                source_buckets.append(ic_result.hits)
+
     deduped = _interleave_deduped_buckets(source_buckets)
 
     record_from_context(
@@ -702,6 +710,8 @@ def live_search_all_india_ip_registry(
         target_id=context.company.id,
         metadata={
             "asset_type": payload.asset_type,
+            "routing_mode": payload.routing_mode,
+            "vendor_fallback_used": vendor_fallback_used,
             "sources_consulted": sources_consulted,
             "sources_skipped": sources_skipped,
             "result_count": len(deduped),
@@ -715,6 +725,8 @@ def live_search_all_india_ip_registry(
 
     return IpLiveRegistrySearchResponse(
         asset_type=payload.asset_type,
+        routing_mode=payload.routing_mode,
+        vendor_fallback_used=vendor_fallback_used,
         sources_consulted=sources_consulted,
         sources_skipped=sources_skipped,
         indiacos_provider_calls=indiacos_calls,

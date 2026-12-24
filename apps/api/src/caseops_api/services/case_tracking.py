@@ -7237,7 +7237,133 @@ def lookup_matter_details_from_ecourts(
             filing_date=_parse_iso_date_optional(meta.get("filing_date")),
         )
 
-    # 2. Query live configured eCourts India provider when permitted and configured.
+    # 2. Direct-First: check workspace synced official cause-list entries (zero external spend).
+    from caseops_api.db.models import OfficialCauseListEntry, OfficialCauseListSnapshot
+
+    cl_entry_pair: tuple[OfficialCauseListEntry, OfficialCauseListSnapshot] | None = None
+    if norm_cnr or norm_case:
+        cl_predicates = []
+        if norm_cnr:
+            cl_predicates.append(OfficialCauseListEntry.cnr_number.ilike(f"%{norm_cnr[-8:]}%"))
+        if norm_case and raw_case:
+            digit_tokens = re.findall(r"\d+", raw_case)
+            non_year_tokens = [
+                tok
+                for tok in digit_tokens
+                if not (len(tok) == 4 and tok[:2] in {"19", "20"})
+            ]
+            sql_tok = (
+                non_year_tokens[0]
+                if non_year_tokens
+                else (digit_tokens[0] if digit_tokens else raw_case.strip()[:32])
+            )
+            escaped_tok = sql_tok.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            if escaped_tok:
+                cl_predicates.append(
+                    OfficialCauseListEntry.case_number.ilike(f"%{escaped_tok}%", escape="\\")
+                )
+
+        cl_stmt = (
+            select(OfficialCauseListEntry, OfficialCauseListSnapshot)
+            .join(
+                OfficialCauseListSnapshot,
+                (OfficialCauseListSnapshot.id == OfficialCauseListEntry.snapshot_id)
+                & (OfficialCauseListSnapshot.company_id == OfficialCauseListEntry.company_id),
+            )
+            .where(OfficialCauseListEntry.company_id == context.company.id)
+        )
+        if cl_predicates:
+            cl_stmt = cl_stmt.where(or_(*cl_predicates))
+        cl_stmt = cl_stmt.order_by(
+            OfficialCauseListEntry.listing_date.desc(),
+            OfficialCauseListEntry.updated_at.desc(),
+        ).limit(200)
+
+        for cand_entry, cand_snap in session.execute(cl_stmt).all():
+            if norm_cnr and normalize_cnr(cand_entry.cnr_number) == norm_cnr:
+                cl_entry_pair = (cand_entry, cand_snap)
+                break
+            if norm_case:
+                cand_direct = normalize_case_number(cand_entry.case_number)
+                composed_parts = " ".join(
+                    p for p in [cand_entry.case_type, cand_entry.case_number] if p
+                )
+                if cand_entry.case_year and str(cand_entry.case_year) not in composed_parts:
+                    composed_parts = f"{composed_parts}/{cand_entry.case_year}"
+                cand_composed = normalize_case_number(composed_parts)
+                if norm_case in {cand_direct, cand_composed}:
+                    cl_entry_pair = (cand_entry, cand_snap)
+                    break
+
+    if cl_entry_pair is not None:
+        cl_entry, cl_snap = cl_entry_pair
+        client_name, opposing_party = _split_parties(None, cl_entry.case_title)
+        formatted_case_no = (cl_entry.case_number or "").strip()
+        if cl_entry.case_type and cl_entry.case_type.lower() not in formatted_case_no.lower():
+            formatted_case_no = f"{cl_entry.case_type.strip()} {formatted_case_no}".strip()
+        if cl_entry.case_year and str(cl_entry.case_year) not in formatted_case_no:
+            formatted_case_no = f"{formatted_case_no}/{cl_entry.case_year}"
+        return MatterEcourtsLookupResponse(
+            found=True,
+            source="official_cause_list",
+            provider_status="skipped_direct_first",
+            message=(
+                "Populated directly from CaseOps's synced official cause-list archive "
+                "(zero external vendor spend)."
+            ),
+            title=(cl_entry.case_title or "").strip()[:255] or None,
+            judge_name=(cl_entry.judge_name or "").strip()[:255] or None,
+            client_name=client_name,
+            opposing_party=opposing_party,
+            court_name=cl_snap.court_name or court_name,
+            court_forum_number=(cl_entry.court_number or "").strip()[:120] or None,
+            item_number=(cl_entry.item_number or "").strip()[:80] or None,
+            practice_area=_infer_practice_area_from_case_number(
+                formatted_case_no or cl_entry.case_number, cl_entry.case_title
+            ),
+            next_hearing_on=cl_entry.listing_date,
+            cnr_number=normalize_cnr(cl_entry.cnr_number) or norm_cnr,
+            case_number=formatted_case_no or raw_case,
+            filing_date=None,
+        )
+
+    # 3. Direct-First: check CaseOps's free indexed public judicial corpus (AWS Open Data S3
+    # 25-HC + SCI judgments) BEFORE calling any optional paid vendor.
+    auth_doc: AuthorityDocument | None = None
+    if allow_authority_catalog and (raw_case or norm_cnr):
+        needle = raw_case or norm_cnr or ""
+        auth_doc = _lookup_indexed_authority_for_case(session, needle=needle)
+    if auth_doc is not None:
+        parties_list: list[str] = []
+        if isinstance(auth_doc.parties_json, list):
+            parties_list = [str(item) for item in auth_doc.parties_json if item]
+        client_name, opposing_party = _split_parties(parties_list, auth_doc.title)
+        matched_case_num = auth_doc.case_number or auth_doc.case_reference
+        inferred_area = _infer_practice_area_from_case_number(matched_case_num, auth_doc.title)
+        return MatterEcourtsLookupResponse(
+            found=True,
+            source="authority_catalog",
+            provider_status="skipped_direct_first",
+            message=(
+                "Matched directly from CaseOps's free Indian court judgment corpus "
+                "(zero external vendor spend)."
+            ),
+            title=auth_doc.title[:255] if auth_doc.title else None,
+            judge_name=(auth_doc.bench_name or "").strip()[:255] or None,
+            client_name=client_name,
+            opposing_party=opposing_party,
+            court_name=auth_doc.court_name or court_name,
+            court_forum_number=None,
+            item_number=None,
+            practice_area=inferred_area,
+            next_hearing_on=None,
+            cnr_number=norm_cnr,
+            case_number=matched_case_num or raw_case,
+            filing_date=None,
+        )
+
+    # 4. Optional paid fallback: query live configured eCourtsIndia provider ONLY when
+    # direct TrackedCase, official cause-list, and public judicial corpus lookups missed.
     provider_status_reason = "provider_unconfigured"
     active_provider = provider if allow_live_provider else None
     if allow_live_provider and active_provider is None:
@@ -7279,7 +7405,7 @@ def lookup_matter_details_from_ecourts(
                     found=True,
                     source="ecourts_provider",
                     provider_status="ok",
-                    message="Fetched live case details from eCourts India.",
+                    message="Fetched live case details from optional eCourtsIndia fallback.",
                     title=hit.case_title or None,
                     judge_name=hit_judge or None,
                     client_name=client_name,
@@ -7302,48 +7428,17 @@ def lookup_matter_details_from_ecourts(
         except Exception:  # noqa: BLE001
             provider_status_reason = "provider_error"
 
-    # 3. Fallback: check verified public AuthorityDocument catalog via indexed columns.
-    auth_doc: AuthorityDocument | None = None
-    if allow_authority_catalog and (raw_case or norm_cnr):
-        needle = raw_case or norm_cnr or ""
-        auth_doc = _lookup_indexed_authority_for_case(session, needle=needle)
-    if auth_doc is not None:
-        parties_list: list[str] = []
-        if isinstance(auth_doc.parties_json, list):
-            parties_list = [str(item) for item in auth_doc.parties_json if item]
-        client_name, opposing_party = _split_parties(parties_list, auth_doc.title)
-        matched_case_num = auth_doc.case_number or auth_doc.case_reference
-        inferred_area = _infer_practice_area_from_case_number(matched_case_num, auth_doc.title)
-        return MatterEcourtsLookupResponse(
-            found=True,
-            source="authority_catalog",
-            provider_status=provider_status_reason,
-            message="Matched an indexed Indian court record from the public judgment catalog.",
-            title=auth_doc.title[:255] if auth_doc.title else None,
-            judge_name=(auth_doc.bench_name or "").strip()[:255] or None,
-            client_name=client_name,
-            opposing_party=opposing_party,
-            court_name=auth_doc.court_name or court_name,
-            court_forum_number=None,
-            item_number=None,
-            practice_area=inferred_area,
-            next_hearing_on=None,
-            cnr_number=norm_cnr,
-            case_number=matched_case_num or raw_case,
-            filing_date=None,
-        )
-
     return MatterEcourtsLookupResponse(
         found=False,
         source="unavailable",
         provider_status=provider_status_reason,
         message=(
             "No matching eCourts record found for that CNR or case number. "
-            "You can enter the remaining matter details manually."
+            "You can enter the remaining matter details manually or use Assisted Official Capture."
             if provider_status_reason == "no_match"
             else (
-                "Live eCourts lookup is unavailable or disabled for this workspace; "
-                "enter matter details manually."
+                "No direct local/official match found and optional live fallback is disabled; "
+                "enter details manually or use Assisted Official Capture."
             )
         ),
         cnr_number=norm_cnr,
