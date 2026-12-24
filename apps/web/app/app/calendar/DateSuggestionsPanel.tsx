@@ -86,10 +86,10 @@ export function DateSuggestionsPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--color-ink)]">
-            <Sparkles className="h-4 w-4 text-[var(--color-accent)]" aria-hidden />
+            <Sparkles className="h-4 w-4 text-[var(--color-brand-700)]" aria-hidden />
             Legal date suggestions
             <span
-              className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+              className="rounded-full px-2 py-0.5 text-xs font-semibold text-[var(--color-warning-700)]"
               data-testid="calendar-date-suggestions-count"
             >
               {reviewRequiredCount} Review required
@@ -106,7 +106,7 @@ export function DateSuggestionsPanel({
             onClick={() => scanMutation.mutate()}
             disabled={scanMutation.isPending}
             data-testid="calendar-date-suggestions-scan"
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:text-[var(--color-disabled-text)]"
           >
             <FileSearch className="h-3.5 w-3.5" aria-hidden />
             {scanMutation.isPending ? "Scanning..." : "Scan legal sources"}
@@ -179,10 +179,10 @@ export function DateSuggestionsPanel({
                           <span className="font-semibold text-[var(--color-ink)]">
                             {item.suggested_title}
                           </span>
-                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                          <span className="rounded px-1.5 py-0.5 text-xs font-semibold text-[var(--color-warning-700)]">
                             Review required
                           </span>
-                          <span className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 text-[10px] text-[var(--color-ink-2)]">
+                          <span className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 text-xs text-[var(--color-ink-2)]">
                             {codeLabel(item.source_kind)}
                           </span>
                         </div>
@@ -192,13 +192,13 @@ export function DateSuggestionsPanel({
                             {formatLegalDate(item.suggested_date)}
                           </span>
                           {" · "}
-                          <span className="font-mono">{item.matter_code}</span> · {item.matter_title}
+                          <span className="tabular-nums">{item.matter_code}</span> · {item.matter_title}
                           {" · "}
                           {item.source_label}
                           {item.source_page ? ` · Page ${item.source_page}` : ""}
                         </div>
                         {item.source_passage ? (
-                          <p className="rounded bg-[var(--color-bg-2)] px-2.5 py-1.5 text-[11px] text-[var(--color-ink-2)]">
+                          <p className="rounded bg-[var(--color-bg-2)] px-2.5 py-1.5 text-xs text-[var(--color-ink-2)]">
                             “{item.source_passage}”
                           </p>
                         ) : null}
@@ -206,7 +206,7 @@ export function DateSuggestionsPanel({
                           <div className="flex flex-wrap items-center gap-3 pt-0.5">
                             <Link
                               href={internalAppHref(item.source_url) ?? "/app/calendar"}
-                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-brand-700)] hover:underline"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] hover:underline"
                             >
                               Open source{item.source_page ? ` (Page ${item.source_page})` : ""}
                               <ExternalLink className="h-3 w-3" aria-hidden />
@@ -229,7 +229,7 @@ export function DateSuggestionsPanel({
                                   })
                                 }
                                 data-testid={`calendar-suggestion-confirm-${item.id}`}
-                                className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--color-ink)] px-2.5 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
+                                className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--color-ink)] px-2.5 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                               >
                                 <Check className="h-3 w-3" aria-hidden />
                                 Confirm
@@ -255,7 +255,7 @@ export function DateSuggestionsPanel({
                                   })
                                 }
                                 data-testid={`calendar-suggestion-reject-${item.id}`}
-                                className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--color-line-2)] px-2 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] disabled:opacity-60"
+                                className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--color-line-2)] px-2 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-ink)] disabled:text-[var(--color-disabled-text)]"
                               >
                                 <X className="h-3 w-3" aria-hidden />
                                 Dismiss

@@ -1335,7 +1335,7 @@ export function WorkspaceAssistant() {
           onClick={() => void openSession(row)}
           disabled={busy !== null}
           aria-current={active?.id === row.id ? "true" : undefined}
-          className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[var(--color-bg-2)] disabled:opacity-50 aria-[current=true]:bg-[var(--color-bg-2)]"
+          className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[var(--color-bg-2)] disabled:text-[var(--color-disabled-text)] aria-[current=true]:bg-[var(--color-bg-2)]"
         >
           <span className="min-w-0 flex-1 truncate text-[var(--color-ink-2)]">{row.title}</span>
           <ChevronRight className="h-4 w-4 shrink-0 text-[var(--color-mute)]" aria-hidden />
@@ -1348,7 +1348,7 @@ export function WorkspaceAssistant() {
     <div className="min-w-0">
       <header className="rule-double flex min-w-0 flex-col gap-4 pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-mute)]">
             <MessageSquareText className="h-4 w-4" aria-hidden />
             Answers only from records you can open
           </div>
@@ -1367,7 +1367,7 @@ export function WorkspaceAssistant() {
                 onClick={() => void downloadTranscript("pdf")}
                 disabled={busy !== null}
                 data-testid="assistant-download-pdf"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:text-[var(--color-disabled-text)]"
               >
                 {busy === "export" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               </button>
@@ -1378,7 +1378,7 @@ export function WorkspaceAssistant() {
                 onClick={() => void downloadTranscript("txt")}
                 disabled={busy !== null}
                 data-testid="assistant-download-text"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:text-[var(--color-disabled-text)]"
               >
                 <FileText className="h-4 w-4" />
               </button>
@@ -1389,7 +1389,7 @@ export function WorkspaceAssistant() {
                 onClick={() => setConfirmingDelete(true)}
                 disabled={busy !== null}
                 data-testid="assistant-delete-conversation"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-[var(--color-line)] text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:text-[var(--color-disabled-text)]"
               >
                 {busy === "delete" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
               </button>
@@ -1398,7 +1398,7 @@ export function WorkspaceAssistant() {
               type="button"
               onClick={() => void archiveAndClear()}
               disabled={busy !== null}
-              className="inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:text-[var(--color-disabled-text)]"
             >
               <Archive className="h-4 w-4" aria-hidden /> Clear scope
             </button>
@@ -1411,8 +1411,8 @@ export function WorkspaceAssistant() {
           data-testid="assistant-header-message"
           className={
             headerMessage.kind === "error"
-              ? "mt-3 border-l-2 border-[var(--color-danger-500)] pl-3 text-sm text-[var(--color-danger-700)]"
-              : "mt-3 border-l-2 border-[var(--color-brand-600)] pl-3 text-sm text-[var(--color-ink-2)]"
+              ? "mt-3 border-l border-[var(--color-line)] pl-3 text-sm text-[var(--color-danger-700)]"
+              : "mt-3 border-l border-[var(--color-line)] pl-3 text-sm text-[var(--color-ink-2)]"
           }
         >
           {headerMessage.text}
@@ -1467,7 +1467,7 @@ export function WorkspaceAssistant() {
               <button
                 type="submit"
                 disabled={busy !== null}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--color-ink)] text-white disabled:opacity-50"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--color-ink)] text-white disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
               >
                 {busy === "scope" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
               </button>
@@ -1475,7 +1475,7 @@ export function WorkspaceAssistant() {
           </form>
 
           {policyDisabled ? (
-            <div className="mt-4 flex gap-2 border-l-2 border-[var(--color-warning-500)] pl-3 text-sm text-[var(--color-ink-2)]" role="status">
+            <div className="mt-4 flex gap-2 border-l border-[var(--color-line)] pl-3 text-sm text-[var(--color-ink-2)]" role="status">
               <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
                 Workspace AI policy has not enabled this assistant. A workspace owner can enable
@@ -1529,7 +1529,7 @@ export function WorkspaceAssistant() {
                 type="button"
                 onClick={() => void startSession()}
                 disabled={busy !== null || selected.length === 0}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[var(--color-brand-600)] px-4 text-sm font-semibold text-white hover:bg-[var(--color-brand-700)] disabled:opacity-50"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[var(--color-brand-600)] px-4 text-sm font-semibold text-white hover:bg-[var(--color-brand-700)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
               >
                 <MessageSquareText className="h-4 w-4" aria-hidden /> Start conversation
               </button>
@@ -1538,7 +1538,7 @@ export function WorkspaceAssistant() {
                 type="button"
                 onClick={() => void saveScopes()}
                 disabled={busy !== null || selected.length === 0}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[var(--color-brand-600)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[var(--color-brand-600)] px-4 text-sm font-semibold text-white disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
               >
                 <ShieldCheck className="h-4 w-4" aria-hidden /> Apply scope
               </button>
@@ -1616,7 +1616,7 @@ export function WorkspaceAssistant() {
                       onClick={() => void loadMoreSessions()}
                       disabled={loadingSessions}
                       data-testid="assistant-more-conversations"
-                      className="mt-2 inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] disabled:opacity-50"
+                      className="mt-2 inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] disabled:text-[var(--color-disabled-text)]"
                     >
                       {loadingSessions ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
                       Show more conversations
@@ -1660,7 +1660,7 @@ export function WorkspaceAssistant() {
                           onClick={() => void loadMoreEarlier()}
                           disabled={loadingEarlier}
                           data-testid="assistant-more-earlier"
-                          className="mt-2 inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] disabled:opacity-50"
+                          className="mt-2 inline-flex h-9 items-center gap-2 rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold text-[var(--color-ink-2)] disabled:text-[var(--color-disabled-text)]"
                         >
                           {loadingEarlier ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
                           Show more earlier conversations
@@ -1702,7 +1702,7 @@ export function WorkspaceAssistant() {
                   onClick={() => void startWholeWorkspace()}
                   disabled={busy !== null || policyDisabled}
                   data-testid="assistant-use-whole-workspace"
-                  className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-white px-4 text-sm font-semibold text-[var(--color-ink)] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:opacity-50"
+                  className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--color-line)] bg-white px-4 text-sm font-semibold text-[var(--color-ink)] hover:bg-[var(--color-bg-2)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                 >
                   {startingWhole ? (
                     <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
@@ -1722,7 +1722,7 @@ export function WorkspaceAssistant() {
           ) : (
             <>
               {active.scope_state === "permission_changed" ? (
-                <div className="mb-4 flex gap-2 border-l-2 border-[var(--color-warning-500)] pl-3 text-sm text-[var(--color-ink-2)]" role="status">
+                <div className="mb-4 flex gap-2 border-l border-[var(--color-line)] pl-3 text-sm text-[var(--color-ink-2)]" role="status">
                   <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                   Scope permissions changed. Apply a current scope before relying on earlier answers.
                 </div>
@@ -1737,7 +1737,7 @@ export function WorkspaceAssistant() {
                     type="button"
                     onClick={() => void loadMoreHistory()}
                     disabled={busy !== null || loadingHistory}
-                    className="inline-flex h-9 items-center justify-center gap-2 self-start rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold disabled:opacity-50"
+                    className="inline-flex h-9 items-center justify-center gap-2 self-start rounded-md border border-[var(--color-line)] px-3 text-sm font-semibold disabled:text-[var(--color-disabled-text)]"
                   >
                     {loadingHistory ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
                     Load earlier messages
@@ -1821,7 +1821,7 @@ export function WorkspaceAssistant() {
                     type="button"
                     onClick={() => void startFromEarlier()}
                     disabled={busy !== null}
-                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto"
+                    className="inline-flex h-12 w-full shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)] sm:w-auto"
                   >
                     <MessageSquareText className="h-4 w-4" aria-hidden /> Start a new conversation
                   </button>
@@ -1857,7 +1857,7 @@ export function WorkspaceAssistant() {
                       data-testid="assistant-hybrid-law-toggle"
                       disabled={busy !== null}
                       onClick={() => setIncludePublicLaw((current) => !current)}
-                      className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                      className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:text-[var(--color-disabled-text)] ${
                         includePublicLaw
                           ? "border-[var(--color-brand-600)] bg-[var(--color-brand-50)] text-[var(--color-brand-700)]"
                           : "border-[var(--color-line)] bg-white text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)]"
@@ -1896,7 +1896,7 @@ export function WorkspaceAssistant() {
                       type="button"
                       disabled={busy !== null || extractingFile || ephemeralFiles.length >= 5}
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:opacity-50"
+                      className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2.5 text-xs font-semibold text-[var(--color-ink-2)] hover:bg-[var(--color-bg-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                     >
                       {extractingFile ? (
                         <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -1925,7 +1925,7 @@ export function WorkspaceAssistant() {
                             disabled={busy !== null}
                             onClick={() => removeEphemeralFile(item.filename)}
                             aria-label={`Remove ${item.filename}`}
-                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] disabled:opacity-50"
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--color-mute)] hover:bg-[var(--color-bg-2)] hover:text-[var(--color-ink)] disabled:text-[var(--color-disabled-text)]"
                           >
                             <X className="h-3 w-3" aria-hidden />
                           </button>
@@ -1988,7 +1988,7 @@ export function WorkspaceAssistant() {
                         || question.trim().length < 2
                         || selectionChanged
                       }
-                      className="inline-flex h-12 flex-1 shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:opacity-50 sm:flex-none"
+                      className="inline-flex h-12 flex-1 shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--color-ink)] px-4 text-sm font-semibold text-white disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)] sm:flex-none"
                     >
                       {busy === "ask" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                       {busy === "ask" ? "Working" : "Ask"}
@@ -2001,7 +2001,7 @@ export function WorkspaceAssistant() {
           )}
 
           {error ? (
-            <div className="mt-4 flex items-start gap-2 border-l-2 border-[var(--color-danger-500)] pl-3 text-sm text-[var(--color-danger-700)]" role="alert">
+            <div className="mt-4 flex items-start gap-2 border-l border-[var(--color-line)] pl-3 text-sm text-[var(--color-danger-700)]" role="alert">
               <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>{error}</span>
             </div>
@@ -2096,11 +2096,11 @@ function TurnView({
                 const badge = citationProvenanceBadge(citation.source_type);
                 const badgeTone =
                   badge === "Judgment"
-                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                    ? "text-[var(--color-warning-700)] border-[var(--color-line)]"
                     : badge === "Statute"
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      ? "bg-[var(--color-success-50)] text-[var(--color-success-800)] border-[var(--color-success-200)]"
                       : badge === "Uploaded File"
-                        ? "bg-slate-100 text-slate-700 border-slate-200"
+                        ? "bg-[var(--color-bg-3)] text-[var(--color-ink-2)] border-[var(--color-line)]"
                         : "bg-[var(--color-brand-50)] text-[var(--color-brand-700)] border-[var(--color-brand-600)]/20";
                 const canPreviewInline =
                   parseCitationVerificationTarget(citation.source_url, citation) !== null;
@@ -2113,11 +2113,11 @@ function TurnView({
                           onClick={() => onOpenCitation(citation.id)}
                           disabled={openingCitation !== null}
                           aria-label={`Open source: ${citation.label}`}
-                          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs font-semibold text-[var(--color-brand-700)] hover:border-[var(--color-brand-600)] disabled:opacity-50"
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--color-line)] bg-white px-2 py-1 text-xs font-semibold text-[var(--color-brand-700)] hover:border-[var(--color-brand-600)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                         >
                           <span
                             data-testid={`citation-provenance-${citation.id}`}
-                            className={` shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeTone}`}
+                            className={`shrink-0 rounded border px-1.5 py-0.5 text-xs font-semibold ${badgeTone}`}
                           >
                             {badge}
                           </span>
@@ -2130,7 +2130,7 @@ function TurnView({
                             onClick={() => onPreviewCitation(citation)}
                             disabled={openingCitation !== null}
                             aria-label={`Preview inline: ${citation.label}`}
-                            className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2 py-1 text-xs font-semibold text-[var(--color-ink-2)] hover:border-[var(--color-brand-600)] hover:text-[var(--color-brand-700)] disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] px-2 py-1 text-xs font-semibold text-[var(--color-ink-2)] hover:border-[var(--color-brand-600)] hover:text-[var(--color-brand-700)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                           >
                             <FileCheck2 className="h-3 w-3 shrink-0" aria-hidden />
                             <span>Preview inline</span>
@@ -2143,7 +2143,7 @@ function TurnView({
                       >
                         <span
                           data-testid={`citation-provenance-${citation.id}`}
-                          className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${badgeTone}`}
+                          className={`shrink-0 rounded border px-1.5 py-0.5 text-xs font-semibold ${badgeTone}`}
                         >
                           {badge}
                         </span>

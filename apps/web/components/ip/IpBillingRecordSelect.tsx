@@ -115,7 +115,7 @@ export function IpBillingRecordSelect({
       <RecordSelect
         id={id}
         label={label}
-        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:opacity-60"
+        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
         value={value}
         options={options}
         disabled={!workspace.isSuccess || records.length === 0}

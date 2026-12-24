@@ -105,7 +105,7 @@ export function PhoneChannelAdminCard(): React.JSX.Element {
                           </p>
                         ) : null}
                         {row.missing_configuration.length ? (
-                          <p className="mt-1 max-w-[40ch] break-words font-mono text-[11px] text-[var(--color-mute)]">
+                          <p className="mt-1 max-w-[40ch] break-words tabular-nums text-xs text-[var(--color-mute)]">
                             Missing: {row.missing_configuration.join(", ")}
                           </p>
                         ) : null}
@@ -115,7 +115,7 @@ export function PhoneChannelAdminCard(): React.JSX.Element {
                           {row.tenant_enabled ? "Enabled" : "Disabled"}
                         </Badge>
                       </td>
-                      <td data-label="Opted in" className="py-3 pr-3 text-right align-top font-mono tabular-nums">
+                      <td data-label="Opted in" className="py-3 pr-3 text-right align-top tabular-nums tabular-nums">
                         {row.opted_in_members}
                       </td>
                       <td data-label="Action" className="py-3 text-right align-top">

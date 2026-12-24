@@ -9,11 +9,11 @@ export function PlatformPagination({ page, pending, hasNext, onPrevious, onNext 
     <div className="flex gap-2">
       <Tooltip label="Previous page">
         <button type="button" disabled={pending || page === 0} onClick={onPrevious}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--color-line)] disabled:opacity-40"><ChevronLeft className="h-4 w-4" aria-hidden /></button>
+          className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--color-line)] disabled:text-[var(--color-disabled-text)]"><ChevronLeft className="h-4 w-4" aria-hidden /></button>
       </Tooltip>
       <Tooltip label="Next page">
         <button type="button" disabled={pending || !hasNext} onClick={onNext}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--color-line)] disabled:opacity-40"><ChevronRight className="h-4 w-4" aria-hidden /></button>
+          className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[var(--color-line)] disabled:text-[var(--color-disabled-text)]"><ChevronRight className="h-4 w-4" aria-hidden /></button>
       </Tooltip>
     </div>
   </nav>;

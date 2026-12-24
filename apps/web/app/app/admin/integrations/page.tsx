@@ -106,7 +106,7 @@ function ConnectorTile({ connector }: { connector: TenantConnectorRecord }) {
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-xs font-medium uppercase text-[var(--color-mute)]">
+          <div className="text-xs font-medium text-[var(--color-mute)]">
             {connector.category}
           </div>
           <h2 className="mt-1 text-base font-semibold text-[var(--color-ink)]">
@@ -169,12 +169,12 @@ function ConnectorTile({ connector }: { connector: TenantConnectorRecord }) {
         </div>
       ) : null}
       {connector.missing_scopes.length ? (
-        <div className="mt-2 text-xs text-amber-800">
+        <div className="mt-2 text-xs text-[var(--color-warning-800)]">
           Missing scopes: {connector.missing_scopes.slice(0, 3).join(", ")}
         </div>
       ) : null}
       {connector.error_category ? (
-        <div className="mt-2 text-xs text-amber-800">
+        <div className="mt-2 text-xs text-[var(--color-warning-800)]">
           {connector.error_category}
         </div>
       ) : null}

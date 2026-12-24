@@ -137,7 +137,8 @@ describe("the public pages have their own look", () => {
     ];
     for (const [name, family, sheets] of faces) {
       expect(publicLook.get(name), `${name} on a public page`).toMatch(new RegExp(`^"${family}",`));
-      expect(theme.get(name), `${name} in the Modern Chambers product`).toContain(`"${family}"`);
+      // Option A (24 Dec 2026): product screens use Geist for every face name.
+      expect(theme.get(name), `${name} in the product`).toContain('"Geist Variable"');
       for (const sheet of sheets) {
         expect(layout, `app/layout.tsx imports ${sheet}`).toContain(`import "${sheet}";`);
         // A family name that the file does not declare falls back to a system

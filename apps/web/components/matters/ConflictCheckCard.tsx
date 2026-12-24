@@ -163,7 +163,7 @@ export function ConflictCheckCard({
           <div className="flex flex-col gap-3">
             {isConflictHold ? (
               <div
-                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+                className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
                 role="alert"
                 data-testid="conflict-hold-banner"
               >
@@ -182,7 +182,7 @@ export function ConflictCheckCard({
             </p>
             {isHistorical ? (
               <div
-                className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-800"
+                className="rounded-md border border-[var(--color-rule)] bg-[var(--color-bg-2)] px-3 py-2 text-xs text-[var(--color-ink-2)]"
                 data-testid="conflict-historical-notice"
                 role="note"
               >
@@ -218,7 +218,7 @@ export function ConflictCheckCard({
               // The server refuses a decision from someone who cannot see every
               // match, so the decision buttons are not offered to them.
               <p
-                className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
                 data-testid="conflict-review-hidden-match"
               >
                 Only someone who can open every matched record, such as the
@@ -228,7 +228,7 @@ export function ConflictCheckCard({
             ) : null}
             {latest.status === "pending" && !canResolve && !isHistorical && !hasHiddenMatch(latest) ? (
               <p
-                className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
                 data-testid="conflict-review-restricted"
               >
                 Only a Partner, Admin, or Owner can clear, mark conflicted, or waive
@@ -305,7 +305,7 @@ function HistoricalStatusBadge({
 }): React.JSX.Element {
   return (
     <span
-      className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-300 bg-slate-100 px-3 py-1 text-xs font-medium text-slate-800"
+      className="inline-flex w-fit items-center gap-2 rounded-full border border-[var(--color-rule)] bg-[var(--color-bg-3)] px-3 py-1 text-xs font-medium text-[var(--color-ink-2)]"
       data-original-status={status}
       data-testid="conflict-status-historical"
     >
@@ -324,27 +324,27 @@ function StatusBadge({
     pending: {
       icon: ShieldQuestion,
       label: "Pending review",
-      tone: "bg-amber-50 text-amber-900 border-amber-200",
+      tone: "text-[var(--color-warning-700)] border-[var(--color-line)]",
     },
     cleared: {
       icon: CheckCircle2,
       label: "Cleared",
-      tone: "bg-emerald-50 text-emerald-900 border-emerald-200",
+      tone: "bg-[var(--color-success-50)] text-[var(--color-success-900)] border-[var(--color-success-200)]",
     },
     conflicted: {
       icon: ShieldAlert,
       label: "Conflicted — do not proceed",
-      tone: "bg-rose-50 text-rose-900 border-rose-200",
+      tone: "text-[var(--color-danger-700)] border-[var(--color-line)]",
     },
     waived: {
       icon: ShieldAlert,
       label: "Waived (partner-approved)",
-      tone: "bg-sky-50 text-sky-900 border-sky-200",
+      tone: "bg-[var(--color-brand-50)] text-[var(--color-brand-900)] border-[var(--color-brand-200)]",
     },
     untested: {
       icon: ShieldQuestion,
       label: "Untested",
-      tone: "bg-slate-50 text-slate-700 border-slate-200",
+      tone: "bg-[var(--color-bg-2)] text-[var(--color-ink-2)] border-[var(--color-line)]",
     },
   } as const;
   const { icon: Icon, label, tone } = map[status];
@@ -467,7 +467,7 @@ function CandidatesList({
       </div>
       {hasOverflow ? (
         <p
-          className="text-[11px] text-[var(--color-mute)]"
+          className="text-xs text-[var(--color-mute)]"
           data-testid="conflict-candidates-overflow-hint"
         >
           Showing first {INITIAL_VISIBLE_CONFLICT_CANDIDATES} of{" "}
@@ -634,11 +634,11 @@ function ResolveBar({
 
   if (showWaiver) {
     return (
-      <div className="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs">
+      <div className="flex flex-col gap-2 rounded-md border border-[var(--color-line)] p-3 text-xs">
         <Label htmlFor="waiver-note">Waiver basis (required)</Label>
         <textarea
           id="waiver-note"
-          className="block w-full rounded-md border border-amber-300 bg-white px-2 py-1.5 text-xs"
+          className="block w-full rounded-md border border-[var(--color-warning-300)] bg-white px-2 py-1.5 text-xs"
           rows={3}
           maxLength={4000}
           value={waiverNote}

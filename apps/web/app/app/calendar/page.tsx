@@ -1178,7 +1178,7 @@ export default function CalendarPage() {
                     type="button"
                     onClick={() => extractCandidatesMutation.mutate()}
                     disabled={extractCandidatesMutation.isPending}
-                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:text-[var(--color-disabled-text)]"
                     data-testid="calendar-email-candidates-extract"
                   >
                     {extractCandidatesMutation.isPending
@@ -1240,7 +1240,7 @@ export default function CalendarPage() {
                                 })
                               }
                               disabled={reviewCandidateMutation.isPending}
-                              className="inline-flex h-7 items-center rounded-md bg-[var(--color-ink)] px-2.5 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
+                              className="inline-flex h-7 items-center rounded-md bg-[var(--color-ink)] px-2.5 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                               data-testid={`calendar-email-candidate-approve-${candidate.id}`}
                             >
                               Approve
@@ -1254,7 +1254,7 @@ export default function CalendarPage() {
                                 })
                               }
                               disabled={reviewCandidateMutation.isPending}
-                              className="inline-flex h-7 items-center rounded-md border border-[var(--color-line-2)] px-2.5 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
+                              className="inline-flex h-7 items-center rounded-md border border-[var(--color-line-2)] px-2.5 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:text-[var(--color-disabled-text)]"
                               data-testid={`calendar-email-candidate-reject-${candidate.id}`}
                             >
                               Reject
@@ -1283,7 +1283,7 @@ export default function CalendarPage() {
                     onClick={() => void requestRangeSyncConfirmation("outlook")}
                     disabled={isYear || syncRangeMutation.isPending || !connectionsQuery.isSuccess || connectionsQuery.data?.provider_available !== true || !syncStatusQuery.isSuccess}
                     aria-describedby={isYear ? "calendar-outlook-sync-year-reason" : undefined}
-                    className="inline-flex h-8 items-center rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
+                    className="inline-flex h-8 items-center rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                     data-testid="calendar-outlook-sync-range"
                     aria-label={`Sync visible range ${label} to Outlook`}
                   >
@@ -1302,7 +1302,7 @@ export default function CalendarPage() {
                       setRevoking({ kind: "outlook", connectionId: connectedOutlookConnection.id });
                     }}
                     disabled={revokeOutlookMutation.isPending}
-                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:text-[var(--color-disabled-text)]"
                     data-testid="calendar-outlook-revoke"
                   >
                     Revoke
@@ -1317,7 +1317,7 @@ export default function CalendarPage() {
                     !connectionsQuery.isSuccess ||
                     connectionsQuery.data?.provider_available !== true
                   }
-                  className="inline-flex h-8 items-center rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
+                  className="inline-flex h-8 items-center rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                   data-testid="calendar-outlook-connect"
                 >
                   Connect Outlook
@@ -1405,7 +1405,7 @@ export default function CalendarPage() {
                     onClick={() => void requestRangeSyncConfirmation("google_calendar")}
                     disabled={isYear || syncGoogleRangeMutation.isPending || !googleConfigured}
                     aria-describedby={isYear ? "calendar-google-sync-year-reason" : undefined}
-                    className="inline-flex h-8 items-center rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
+                    className="inline-flex h-8 items-center rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                     data-testid="calendar-google-sync-range"
                     aria-label={`Sync visible range ${label} to Google Calendar`}
                   >
@@ -1424,7 +1424,7 @@ export default function CalendarPage() {
                       setRevoking({ kind: "google", connectionId: connectedGoogleConnection.id });
                     }}
                     disabled={revokeGoogleMutation.isPending}
-                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:text-[var(--color-disabled-text)]"
                     data-testid="calendar-google-revoke"
                   >
                     Revoke
@@ -1435,7 +1435,7 @@ export default function CalendarPage() {
                   type="button"
                   onClick={() => startGoogleMutation.mutate()}
                   disabled={startGoogleMutation.isPending || !googleConfigured}
-                  className="inline-flex h-8 items-center rounded-md bg-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-mute)] enabled:bg-[var(--color-ink)] enabled:text-white enabled:hover:bg-[var(--color-ink-2)] disabled:opacity-70"
+                  className="inline-flex h-8 items-center rounded-md bg-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-mute)] enabled:bg-[var(--color-ink)] enabled:text-white enabled:hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                   data-testid="calendar-google-connect"
                 >
                   Connect Google
@@ -1511,7 +1511,7 @@ export default function CalendarPage() {
                     type="button"
                     onClick={() => importGmailMutation.mutate()}
                     disabled={importGmailMutation.isPending || !gmailConfigured}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:opacity-60"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--color-ink)] px-3 text-xs font-medium text-white hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                     data-testid="calendar-gmail-import"
                   >
                     <Inbox className="h-3.5 w-3.5" aria-hidden />
@@ -1523,7 +1523,7 @@ export default function CalendarPage() {
                     disabled={
                       startGmailWatchMutation.isPending || !gmailWebhookConfigured
                     }
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:text-[var(--color-disabled-text)]"
                     data-testid="calendar-gmail-watch"
                   >
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden />
@@ -1533,7 +1533,7 @@ export default function CalendarPage() {
                     type="button"
                     onClick={() => setRevoking({ kind: "gmail", connectionId: connectedGmailConnection.id })}
                     disabled={revokeGmailMutation.isPending}
-                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:opacity-60"
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line-1)] disabled:text-[var(--color-disabled-text)]"
                     data-testid="calendar-gmail-revoke"
                   >
                     Revoke
@@ -1544,7 +1544,7 @@ export default function CalendarPage() {
                   type="button"
                   onClick={() => startGmailMutation.mutate()}
                   disabled={startGmailMutation.isPending || !gmailConfigured}
-                  className="inline-flex h-8 items-center rounded-md bg-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-mute)] enabled:bg-[var(--color-ink)] enabled:text-white enabled:hover:bg-[var(--color-ink-2)] disabled:opacity-70"
+                  className="inline-flex h-8 items-center rounded-md bg-[var(--color-line-2)] px-3 text-xs font-medium text-[var(--color-mute)] enabled:bg-[var(--color-ink)] enabled:text-white enabled:hover:bg-[var(--color-ink-2)] disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]"
                   data-testid="calendar-gmail-connect"
                 >
                   Connect Gmail
@@ -1676,7 +1676,7 @@ function MonthView({
   };
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--color-line-2)]">
-      <div className="grid grid-cols-7 border-b border-[var(--color-line-2)] bg-[var(--color-line-1)] text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+      <div className="grid grid-cols-7 border-b border-[var(--color-line-2)] bg-[var(--color-line-1)] text-xs font-semibold text-[var(--color-mute)]">
         {WEEKDAY_LABELS.map((w) => (
           <div key={w} className="px-3 py-2">{w}</div>
         ))}
@@ -1701,7 +1701,7 @@ function MonthView({
               className={cn(
                 "min-h-[7rem] min-w-0 border-b border-r border-[var(--color-line-2)] p-1 sm:p-2",
                 !inMonth && "bg-[var(--color-line-1)]/40",
-                isToday && "bg-[var(--color-accent-bg)]",
+                isToday && "bg-[var(--color-brand-50)]",
                 idx % 7 === 6 && "border-r-0",
                 idx >= 35 && "border-b-0",
               )}
@@ -1721,9 +1721,9 @@ function MonthView({
                       // Phones: the button spans the cell and carries per-type
                       // dots with a count, because chip text clipped to a few
                       // pixels names nothing. Wider screens keep the chips.
-                      "mb-1 flex min-h-11 w-full flex-col items-center gap-0.5 pt-1 text-xs font-medium enabled:hover:bg-[var(--color-line-1)] focus-visible:outline focus-visible:outline-2 sm:inline-flex sm:h-7 sm:min-h-0 sm:w-7 sm:justify-center sm:pt-0 sm:text-[11px]",
+                      "mb-1 flex min-h-11 w-full flex-col items-center gap-0.5 pt-1 text-xs font-medium enabled:hover:bg-[var(--color-line-1)] focus-visible:outline focus-visible:outline-2 sm:inline-flex sm:h-7 sm:min-h-0 sm:w-7 sm:justify-center sm:pt-0 sm:text-xs",
                       inMonth
-                        ? isToday ? "text-[var(--color-accent)]" : "text-[var(--color-ink)]"
+                        ? isToday ? "text-[var(--color-brand-700)]" : "text-[var(--color-ink)]"
                         : "text-[var(--color-mute)]",
                     )}
                   >
@@ -1744,7 +1744,7 @@ function MonthView({
                             data-display-type={type}
                           />
                         ))}
-                        <span aria-hidden className="text-[11px] leading-none text-[var(--color-ink-2)]">
+                        <span aria-hidden className="text-xs leading-none text-[var(--color-ink-2)]">
                           {events.length}
                         </span>
                       </span>
@@ -1790,7 +1790,7 @@ function MonthView({
                       <button
                         type="button"
                         aria-label={`Show ${overflow} more events on ${key}`}
-                        className="min-h-8 w-full break-words text-left text-[10px] text-[var(--color-ink-2)] underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2"
+                        className="min-h-8 w-full break-words text-left text-xs text-[var(--color-ink-2)] underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2"
                       >
                         +{overflow} more
                       </button>

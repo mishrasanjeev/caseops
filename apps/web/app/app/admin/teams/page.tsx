@@ -671,7 +671,7 @@ function TeamRow({
               <Badge tone="neutral">Practice: {team.practice_area}</Badge>
             ) : null}
             <StatusBadge status={team.is_active ? "active" : "archived"} />
-            <span className="min-w-0 break-all font-mono">{team.slug}</span>
+            <span className="min-w-0 break-all tabular-nums">{team.slug}</span>
           </div>
           <h3 className="mt-1.5 break-words text-sm font-semibold text-[var(--color-ink)]">
             {team.name}
@@ -1532,7 +1532,7 @@ function AssignMattersDialog({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[var(--color-ink)]">
+                        <span className="tabular-nums text-xs font-semibold text-[var(--color-ink)]">
                           {matter.matter_code}
                         </span>
                         <span className="text-sm font-medium text-[var(--color-ink)]">
@@ -1828,7 +1828,7 @@ function TeamDetailsDialog({
               {tab === "leader" ? (
                 <div className="flex flex-col gap-4" data-testid="team-panel-leader">
                   <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-bg-2)] p-4">
-                    <p className="text-xs font-medium uppercase text-[var(--color-mute)]">
+                    <p className="text-xs font-medium text-[var(--color-mute)]">
                       Current Primary Team Leader
                     </p>
                     <p className="mt-1 text-sm font-semibold text-[var(--color-ink)]">
@@ -1976,7 +1976,7 @@ function TeamDetailsDialog({
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs font-semibold text-[var(--color-ink)]">
+                              <span className="tabular-nums text-xs font-semibold text-[var(--color-ink)]">
                                 {matter.matter_code}
                               </span>
                               <span className="text-sm font-medium text-[var(--color-ink)]">
@@ -2077,7 +2077,7 @@ function TeamDetailsDialog({
                     </div>
                   </div>
                   <div className="rounded-lg border border-[var(--color-line)] bg-white p-4">
-                    <p className="text-xs font-semibold uppercase text-[var(--color-mute)]">
+                    <p className="text-xs font-semibold text-[var(--color-mute)]">
                       Access & delegation rules
                     </p>
                     <ul className="mt-2 list-disc space-y-1.5 pl-5 text-xs text-[var(--color-ink-2)]">
@@ -2125,7 +2125,7 @@ function TeamDetailsDialog({
                                   </p>
                                 ) : null}
                               </div>
-                              <span className="shrink-0 font-mono text-xs text-[var(--color-mute)]">
+                              <span className="shrink-0 tabular-nums text-xs text-[var(--color-mute)]">
                                 {formatLegalDateTime(event.created_at)}
                               </span>
                             </li>

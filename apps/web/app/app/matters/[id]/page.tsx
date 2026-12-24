@@ -918,7 +918,7 @@ export default function MatterOverviewPage() {
                 data-testid="matter-overview-completed-hearings"
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                  <h3 className="text-xs font-semibold text-[var(--color-mute)]">
                     Completed hearings
                   </h3>
                   <Link
@@ -1061,7 +1061,7 @@ export default function MatterOverviewPage() {
           </CardHeader>
           <CardContent>
             <div className="flex flex-col gap-1.5">
-              <div className="text-xs font-medium uppercase tracking-wider text-[var(--color-mute-2)]">
+              <div className="text-xs font-medium text-[var(--color-mute-2)]">
                 {formatDate(latestOrder.order_date)}
               </div>
               <h3 className="text-sm font-semibold text-[var(--color-ink)]">
@@ -1252,7 +1252,7 @@ export default function MatterOverviewPage() {
               ) : null}
               {matterEditConcurrencyError ? (
                 <div
-                  className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900 md:col-span-2"
+                  className="rounded-md border border-[var(--color-line)] p-3 text-sm text-[var(--color-danger-700)] md:col-span-2"
                   role="alert"
                   data-testid="matter-edit-stale-write"
                 >

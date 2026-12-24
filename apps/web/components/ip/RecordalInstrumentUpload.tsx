@@ -23,7 +23,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 
 const SELECT_CLASS =
-  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
+  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 
 type Confidentiality = "internal" | "confidential" | "restricted";
 

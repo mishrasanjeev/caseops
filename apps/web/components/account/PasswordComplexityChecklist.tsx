@@ -94,7 +94,7 @@ export function PasswordComplexityChecklist({
     >
       <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-medium text-[var(--color-ink-2)]">
         <span>Password requirements</span>
-        <span className="font-mono tabular-nums text-[var(--color-mute)]">
+        <span className="tabular-nums text-[var(--color-mute)]">
           {metCount}/{rules.length}
         </span>
       </div>

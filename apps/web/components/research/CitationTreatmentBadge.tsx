@@ -155,7 +155,7 @@ export function CitationTreatmentBadge({
   const safeHref = internalAppHref(href ?? null);
 
   const badgeClass = `inline-flex items-center gap-1.5 rounded-full border font-medium ${spec.badgeClassName} ${
-    compact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-0.5 text-xs"
+    compact ? "px-2 py-0.5 text-xs" : "px-2.5 py-0.5 text-xs"
   }`;
 
   const badgeInner = (
@@ -178,14 +178,14 @@ export function CitationTreatmentBadge({
         })}
       </span>
       {showCodePrefix ? (
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-wide">
+        <span className="tabular-nums text-xs font-semibold">
           {spec.shortCode}
         </span>
       ) : null}
       <span>{resolvedLabel}</span>
       {typeof count === "number" && count > 0 ? (
         <span
-          className="rounded-full bg-white/80 px-1.5 py-0 text-[10px] font-semibold tabular-nums"
+          className="rounded-full bg-white/80 px-1.5 py-0 text-xs font-semibold tabular-nums"
           aria-label={`${count} citing ${count === 1 ? "decision" : "decisions"}`}
         >
           {count}
@@ -208,23 +208,23 @@ export function CitationTreatmentBadge({
             {spec.shortCode} · {resolvedLabel}
           </span>
           {typeof count === "number" && count > 0 ? (
-            <span className="font-mono text-[11px] text-[var(--color-mute)]">
+            <span className="tabular-nums text-xs text-[var(--color-mute)]">
               {count} citing
             </span>
           ) : null}
         </span>
         <span>{spec.meaning}</span>
-        <span className="text-[11px] text-[var(--color-mute)]">
+        <span className="text-xs text-[var(--color-mute)]">
           {spec.guidance}
         </span>
         {countsByTreatment && Object.keys(countsByTreatment).length > 0 ? (
-          <span className="flex flex-wrap gap-1.5 border-t border-[var(--color-line)] pt-1.5 text-[11px]">
+          <span className="flex flex-wrap gap-1.5 border-t border-[var(--color-line)] pt-1.5 text-xs">
             {Object.entries(countsByTreatment)
               .filter(([, c]) => c > 0)
               .map(([code, c]) => (
                 <span
                   key={code}
-                  className="rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 font-mono text-[10px]"
+                  className="rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] px-1.5 py-0.5 tabular-nums text-xs"
                 >
                   {treatmentLabelForCode(code)}: {c}
                 </span>
@@ -271,7 +271,7 @@ export function CitationTreatmentBadge({
           aria-label={`Treatment signal details: ${resolvedLabel}`}
           data-testid="citation-treatment-details-toggle"
           onClick={() => setOpen((prev) => !prev)}
-          className="rounded px-1 py-0.5 text-[10px] font-medium text-[var(--color-mute)] underline underline-offset-2 hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+          className="rounded px-1 py-0.5 text-xs font-medium text-[var(--color-mute)] underline underline-offset-2 hover:text-[var(--color-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
         >
           Signal info
         </button>

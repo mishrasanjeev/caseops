@@ -172,7 +172,7 @@ export default function ClientProfilePage() {
       <section className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardContent className="py-4">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+            <div className="text-xs font-semibold text-[var(--color-mute-2)]">
               KYC
             </div>
             <div className="mt-1 flex items-center gap-2">
@@ -188,7 +188,7 @@ export default function ClientProfilePage() {
         </Card>
         <Card>
           <CardContent className="py-4">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+            <div className="text-xs font-semibold text-[var(--color-mute-2)]">
               Active matters
             </div>
             <div className="mt-1 tabular text-xl font-semibold text-[var(--color-ink)]">
@@ -198,7 +198,7 @@ export default function ClientProfilePage() {
         </Card>
         <Card>
           <CardContent className="py-4">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+            <div className="text-xs font-semibold text-[var(--color-mute-2)]">
               Total matters
             </div>
             <div className="mt-1 tabular text-xl font-semibold text-[var(--color-ink)]">
@@ -528,7 +528,7 @@ function ClientMattersCard({
                       href={`/app/matters/${m.matter_id}`}
                       className="min-w-0 break-words hover:underline"
                     >
-                      <div className="font-mono text-xs text-[var(--color-mute)]">
+                      <div className="tabular-nums text-xs text-[var(--color-mute)]">
                         {m.matter_code}
                       </div>
                       <div className="text-sm font-medium text-[var(--color-ink)]">

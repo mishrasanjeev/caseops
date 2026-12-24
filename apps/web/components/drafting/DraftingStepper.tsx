@@ -1113,7 +1113,7 @@ function StepperInner({
             return (
               <Card key={group}>
                 <CardContent className="flex flex-col gap-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-mute-2)]">
+                  <h3 className="text-xs font-semibold text-[var(--color-mute-2)]">
                     {group.replace(/_/g, " ")}
                   </h3>
                   {groupFields.length === 0 ? (

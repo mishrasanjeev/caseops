@@ -1,5 +1,8 @@
 // Calendar display vocabulary shared by the Month, Week, Day and Year views,
 // so every view and the legend paint one type with one defined token colour.
+// Option A (24 Dec 2026): the type is told by its icon; colour is kept for
+// what needs attention. Legal filing deadlines are red, internal targets
+// amber, hearings the action indigo, and every other date quiet grey.
 import {
   CalendarCheck,
   Gavel,
@@ -24,14 +27,14 @@ export type CalendarDisplayMeta = {
 };
 
 export const DISPLAY_META: Record<CalendarEventDisplayType, CalendarDisplayMeta> = {
-  hearing: { label: "Hearing or listing", shortLabel: "Hearing", noun: ["hearing", "hearings"], icon: Gavel, dot: "bg-[var(--color-accent)]" },
-  task_date: { label: "Task date", shortLabel: "Task", noun: ["task date", "task dates"], icon: ListTodo, dot: "bg-[var(--color-info-500)]" },
-  filing_deadline: { label: "Legal filing deadline", shortLabel: "Filing", noun: ["legal filing deadline", "legal filing deadlines"], icon: Timer, dot: "bg-red-600" },
-  internal_target: { label: "Internal target", shortLabel: "Target", noun: ["internal target", "internal targets"], icon: Target, dot: "bg-amber-500" },
-  renewal: { label: "Renewal date", shortLabel: "Renewal", noun: ["renewal date", "renewal dates"], icon: RefreshCw, dot: "bg-emerald-600" },
-  client_instruction: { label: "Client-instruction date", shortLabel: "Client", noun: ["client-instruction date", "client-instruction dates"], icon: Inbox, dot: "bg-cyan-700" },
-  reminder: { label: "Reminder time", shortLabel: "Reminder", noun: ["reminder", "reminders"], icon: Mail, dot: "bg-violet-600" },
-  // Neutral slate so an unclassified deadline never reads as an internal target (amber).
+  hearing: { label: "Hearing or listing", shortLabel: "Hearing", noun: ["hearing", "hearings"], icon: Gavel, dot: "bg-[var(--color-brand-700)]" },
+  task_date: { label: "Task date", shortLabel: "Task", noun: ["task date", "task dates"], icon: ListTodo, dot: "bg-[var(--color-ink-3)]" },
+  filing_deadline: { label: "Legal filing deadline", shortLabel: "Filing", noun: ["legal filing deadline", "legal filing deadlines"], icon: Timer, dot: "bg-[var(--color-danger-700)]" },
+  internal_target: { label: "Internal target", shortLabel: "Target", noun: ["internal target", "internal targets"], icon: Target, dot: "bg-[var(--color-warning-700)]" },
+  renewal: { label: "Renewal date", shortLabel: "Renewal", noun: ["renewal date", "renewal dates"], icon: RefreshCw, dot: "bg-[var(--color-ink-3)]" },
+  client_instruction: { label: "Client-instruction date", shortLabel: "Client", noun: ["client-instruction date", "client-instruction dates"], icon: Inbox, dot: "bg-[var(--color-ink-3)]" },
+  reminder: { label: "Reminder time", shortLabel: "Reminder", noun: ["reminder", "reminders"], icon: Mail, dot: "bg-[var(--color-ink-3)]" },
+  // Grey, so an unclassified deadline never reads as an internal target (amber).
   deadline: { label: "Other deadline", shortLabel: "Deadline", noun: ["other deadline", "other deadlines"], icon: CalendarCheck, dot: "bg-[var(--color-ink-3)]" },
 };
 

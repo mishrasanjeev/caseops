@@ -42,7 +42,7 @@ export function RoadmapStub({
                 scope we're tracking.
               </p>
               {prdSection ? (
-                <div className="flex flex-wrap gap-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-mute-2)]">
+                <div className="flex flex-wrap gap-2 text-xs font-semibold text-[var(--color-mute-2)]">
                   <span className="rounded-full border border-[var(--color-line)] bg-white px-2 py-0.5">
                     PRD {prdSection}
                   </span>

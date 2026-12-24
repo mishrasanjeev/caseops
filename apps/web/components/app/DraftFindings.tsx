@@ -113,9 +113,9 @@ export function DraftFindings({
           >
             <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <div className="flex flex-col gap-0.5 min-w-0">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide">
+              <div className="flex items-center gap-2 text-xs font-semibold">
                 <span>{meta.label}</span>
-                <code className="font-mono text-[10px] opacity-80">
+                <code className="tabular-nums text-xs opacity-80">
                   {f.code}
                 </code>
               </div>

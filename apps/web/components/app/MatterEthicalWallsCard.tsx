@@ -564,7 +564,7 @@ function ActiveWalls({
                 href={`/app/matters/${encodeURIComponent(head.matter_id)}`}
                 className="min-w-0 break-words text-sm font-semibold text-[var(--color-ink)] hover:underline"
               >
-                <span className="font-mono tabular-nums">{head.matter_code}</span> · {head.matter_title}
+                <span className="tabular-nums tabular-nums">{head.matter_code}</span> · {head.matter_title}
               </Link>
               <span className="text-xs text-[var(--color-mute)]">
                 {group.length} {group.length === 1 ? "person walled" : "people walled"}

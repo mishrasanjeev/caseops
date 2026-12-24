@@ -40,8 +40,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
     guidance:
       "Strong warning. Read the later decision before relying on this authority or proposition.",
     badgeClassName:
-      "border-red-300 bg-red-50 text-red-900",
-    dotClassName: "bg-red-600",
+      "border-[var(--color-line)] text-[var(--color-danger-700)]",
+    dotClassName: "bg-[var(--color-danger-600)]",
   },
   orange: {
     color: "orange",
@@ -53,8 +53,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
     guidance:
       "Caution required. The authority is not necessarily overruled, but its continued use needs careful review.",
     badgeClassName:
-      "border-orange-300 bg-orange-50 text-orange-900",
-    dotClassName: "bg-orange-500",
+      "border-[var(--color-line)] text-[var(--color-warning-700)]",
+    dotClassName: "bg-[var(--color-warning-500)]",
   },
   yellow: {
     color: "yellow",
@@ -66,8 +66,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
     guidance:
       "Read the affected legal issue and distinction. Distinguished alone does not mean overruled.",
     badgeClassName:
-      "border-amber-300 bg-amber-50 text-amber-900",
-    dotClassName: "bg-amber-500",
+      "border-[var(--color-line)] text-[var(--color-warning-700)]",
+    dotClassName: "bg-[var(--color-warning-500)]",
   },
   green: {
     color: "green",
@@ -79,8 +79,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
     guidance:
       "Later court accepted or applied this proposition. Check court hierarchy and jurisdiction separately.",
     badgeClassName:
-      "border-emerald-300 bg-emerald-50 text-emerald-900",
-    dotClassName: "bg-emerald-600",
+      "border-[var(--color-success-300)] bg-[var(--color-success-50)] text-[var(--color-success-900)]",
+    dotClassName: "bg-[var(--color-success-600)]",
   },
   blue_a: {
     color: "blue_a",
@@ -92,8 +92,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
     guidance:
       "Informational. Open the citing discussion; explanation alone is not approval.",
     badgeClassName:
-      "border-blue-300 bg-blue-50 text-blue-900",
-    dotClassName: "bg-blue-600",
+      "border-[var(--color-brand-300)] bg-[var(--color-brand-50)] text-[var(--color-brand-900)]",
+    dotClassName: "bg-[var(--color-brand-600)]",
   },
   blue_i: {
     color: "blue_i",
@@ -105,8 +105,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
     guidance:
       "Citation frequency alone is not positive treatment. Do not read this as Followed or Approved.",
     badgeClassName:
-      "border-indigo-300 bg-indigo-50 text-indigo-900",
-    dotClassName: "bg-indigo-500",
+      "border-[var(--color-brand-300)] bg-[var(--color-brand-50)] text-[var(--color-brand-900)]",
+    dotClassName: "bg-[var(--color-brand-500)]",
   },
   grey: {
     color: "grey",
@@ -118,8 +118,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
     guidance:
       "CaseOps information state only. Do not interpret as good law or as an absence of adverse treatment.",
     badgeClassName:
-      "border-slate-300 bg-slate-100 text-slate-800",
-    dotClassName: "bg-slate-500",
+      "border-[var(--color-rule)] bg-[var(--color-bg-3)] text-[var(--color-ink-2)]",
+    dotClassName: "bg-[var(--color-mute)]",
   },
   light_blue: {
     color: "light_blue",
@@ -130,8 +130,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
       "No editorial treatment phrase is assigned to this citation in the phrase-level view.",
     guidance: "Neutral phrase-level indicator; neither positive nor adverse.",
     badgeClassName:
-      "border-sky-200 bg-sky-50 text-sky-900",
-    dotClassName: "bg-sky-400",
+      "border-[var(--color-brand-200)] bg-[var(--color-brand-50)] text-[var(--color-brand-900)]",
+    dotClassName: "bg-[var(--color-brand-400)]",
   },
   mixed: {
     color: "mixed",
@@ -143,8 +143,8 @@ export const CITATION_SIGNAL_SPECS: Record<CitationSignalColor, CitationSignalSp
     guidance:
       "Inspect each proposition and citing decision separately before relying on a specific holding.",
     badgeClassName:
-      "border-amber-400 bg-amber-50 text-amber-950",
-    dotClassName: "bg-amber-600",
+      "border-[var(--color-line)] text-[var(--color-warning-700)]",
+    dotClassName: "bg-[var(--color-warning-600)]",
   },
 };
 

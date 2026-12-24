@@ -118,7 +118,7 @@ function Fingerprint({ result }: { result: BillingDocumentVerification }) {
         {issued ? "SHA-256 of the exact PDF that was issued." : "SHA-256 of the exact PDF generated for this link."}{" "}
         Choose your copy to compare; the file is checked in this browser and is not uploaded.
       </p>
-      <code className="block rounded-md bg-[var(--color-bg-2)] px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere]" data-testid="verify-sha256">
+      <code className="block rounded-md bg-[var(--color-bg-2)] px-2 py-1.5 tabular-nums text-xs [overflow-wrap:anywhere]" data-testid="verify-sha256">
         {result.pdf_sha256}
       </code>
       <Label htmlFor="verify-file">Check a copy</Label>

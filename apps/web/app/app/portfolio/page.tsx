@@ -196,7 +196,7 @@ function KpiCard({
     >
       <Card className="h-full transition-colors hover:border-[var(--color-brand-500)] hover:bg-[var(--color-bg-2)]/40">
         <CardContent className="flex flex-col gap-1 py-5">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+          <div className="text-xs font-semibold text-[var(--color-mute-2)]">
             {label}
           </div>
           <div className="tabular text-2xl font-semibold tracking-tight text-[var(--color-ink)]">

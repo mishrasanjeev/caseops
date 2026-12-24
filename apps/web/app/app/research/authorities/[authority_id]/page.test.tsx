@@ -237,8 +237,10 @@ describe("Authority judgment viewer", () => {
 
     // Verify 72ch reading typography on page text container
     const pages = screen.getAllByTestId("authority-viewer-page");
-    const proseBlock = pages[0].querySelector(".font-serif");
-    expect(proseBlock).toHaveClass("max-w-[72ch]", "font-serif", "text-[1.03rem]", "leading-[1.82]");
+    // Option A: long judgments read in Geist at 16/27, not a serif.
+    const proseBlock = pages[0].querySelector(".max-w-\\[72ch\\]");
+    expect(proseBlock).toHaveClass("max-w-[72ch]", "text-base", "leading-[1.7]");
+    expect(proseBlock?.className).not.toMatch(/font-serif/);
 
     // Page Jump select scrolls and transfers focus to #authority-page-3
     const pageSelect = screen.getByTestId("authority-page-jump-select");

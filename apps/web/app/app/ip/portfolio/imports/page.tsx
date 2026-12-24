@@ -580,7 +580,7 @@ export default function IpPortfolioImportsPage() {
           ) : null}
 
           {preview.preview_expired ? (
-            <div className="mt-4 flex gap-2 border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3 text-sm">
+            <div className="mt-4 flex gap-2 border border-[var(--color-line)] p-3 text-sm">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> This preview expired. Refresh it before committing; duplicate matches will be recalculated.
             </div>
           ) : null}
@@ -648,7 +648,7 @@ export default function IpPortfolioImportsPage() {
 
 function Metric({ label, value, tone = "neutral" }: { label: string; value: number; tone?: "neutral" | "success" | "warning" }) {
   const color = tone === "success" ? "text-[var(--color-success-600)]" : tone === "warning" ? "text-[var(--color-warning-700)]" : "text-[var(--color-ink)]";
-  return <div className="border-l-2 border-[var(--color-line)] px-3 py-1"><div className="text-xs uppercase text-[var(--color-mute)]">{label}</div><div className={`mt-1 text-xl font-semibold tabular-nums ${color}`}>{value}</div></div>;
+  return <div className="border-l border-[var(--color-line)] px-3 py-1"><div className="text-xs text-[var(--color-mute)]">{label}</div><div className={`mt-1 text-xl font-semibold tabular-nums ${color}`}>{value}</div></div>;
 }
 
 function ImportRow({ row, decision, disabled, canEditDate, onDecision }: { row: IpImportRow; decision?: Decision; disabled: boolean; canEditDate: boolean; onDecision: (decision: Decision) => void }) {
@@ -657,9 +657,9 @@ function ImportRow({ row, decision, disabled, canEditDate, onDecision }: { row: 
   const docketCandidates = row.duplicate_candidates.filter((candidate) => candidate.docket_id);
   return (
     <tr className="align-top">
-      <td data-label="Row" className="px-3 py-3 font-mono text-xs">{row.row_number}</td>
+      <td data-label="Row" className="px-3 py-3 tabular-nums text-xs">{row.row_number}</td>
       <td data-label="Mark" className="px-3 py-3"><span className="block font-medium">{textValue(row, "mark_text")}</span><span className="text-xs text-[var(--color-mute)]">{textValue(row, "title")}</span></td>
-      <td data-label="Application" className="px-3 py-3 font-mono text-xs">{textValue(row, "application_number")}</td>
+      <td data-label="Application" className="px-3 py-3 tabular-nums text-xs">{textValue(row, "application_number")}</td>
       <td data-label="Class" className="px-3 py-3">{textValue(row, "class_numbers") === "Not recorded" ? textValue(row, "class_number") : textValue(row, "class_numbers")}</td>
       <td data-label="Applicant" className="px-3 py-3">{textValue(row, "applicant_name")}</td>
       <td data-label="Renewal Due Date" className="px-3 py-3">

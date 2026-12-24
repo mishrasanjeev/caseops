@@ -823,7 +823,7 @@ export default function MatterNoticesPage() {
             <CardDescription>Past due with no reply sent.</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center gap-2 text-3xl font-semibold text-amber-800">
+            <div className="flex items-center gap-2 text-3xl font-semibold text-[var(--color-warning-800)]">
               {overdueReplies.length + globalOverdueReplyCount}
               {overdueReplies.length + globalOverdueReplyCount > 0 ? <AlertTriangle className="h-5 w-5" aria-hidden /> : null}
             </div>
@@ -1222,7 +1222,7 @@ export default function MatterNoticesPage() {
                   return (
                     <li
                       key={notice.id}
-                      className={`px-4 py-4 ${isOverdue ? "border-l-4 border-l-amber-500 bg-amber-50/50" : ""}`}
+                      className={`px-4 py-4 ${isOverdue ? "border-l border-[var(--color-line)]" : ""}`}
                       data-testid="matter-notice-row"
                     >
                       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -1387,7 +1387,7 @@ export default function MatterNoticesPage() {
                       ) : null}
                       {children.length > 0 ? (
                         <div className="mt-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3">
-                          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-[var(--color-mute)]">
                             <Paperclip className="h-4 w-4" aria-hidden />
                             Documents and reply history
                           </div>

@@ -364,7 +364,7 @@ export default function MatterBillingPage() {
         </CardHeader>
         <CardContent className="grid gap-3 text-sm md:grid-cols-2">
           <div>
-            <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+            <div className="text-xs text-[var(--color-mute)]">
               Applied profile
             </div>
             <div className="mt-1 font-medium text-[var(--color-ink)]">
@@ -372,7 +372,7 @@ export default function MatterBillingPage() {
             </div>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+            <div className="text-xs text-[var(--color-mute)]">
               Applied rates
             </div>
             <div className="mt-1 font-medium text-[var(--color-ink)]">{rateSummary}</div>
@@ -923,7 +923,7 @@ function KpiCard({
           <Icon className="h-5 w-5" aria-hidden />
         </span>
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+          <div className="text-xs font-semibold text-[var(--color-mute-2)]">
             {label}
           </div>
           <div
@@ -1485,7 +1485,7 @@ function InvoiceEmailHistoryDialog({
             Loading notification history…
           </div>
         ) : notificationsQuery.isError ? (
-          <p className="py-4 text-sm text-red-600">
+          <p className="py-4 text-sm text-[var(--color-danger-600)]">
             Could not load client email notification history.
           </p>
         ) : items.length === 0 ? (
@@ -1519,7 +1519,7 @@ function InvoiceEmailHistoryDialog({
                   To: {entry.recipient_name ? `${entry.recipient_name} <${entry.recipient_email}>` : entry.recipient_email}
                 </p>
                 {entry.dispatch_error ? (
-                  <p className="mt-1 text-red-600">Delivery error: {entry.dispatch_error}</p>
+                  <p className="mt-1 text-[var(--color-danger-600)]">Delivery error: {entry.dispatch_error}</p>
                 ) : null}
               </div>
             ))}

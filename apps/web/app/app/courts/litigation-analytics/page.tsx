@@ -268,7 +268,7 @@ export default function LitigationAnalyticsPage() {
                 <p className="text-[var(--color-mute)]">
                   No authority matched <strong>{aliasMutation.data.query}</strong> in the local
                   corpus yet (normalized key:{" "}
-                  <code className="font-mono text-xs">
+                  <code className="tabular-nums text-xs">
                     {aliasMutation.data.normalized_query ?? "—"}
                   </code>
                   ).
@@ -406,22 +406,22 @@ export default function LitigationAnalyticsPage() {
                           <td className="py-3 pr-3 font-medium text-[var(--color-ink)]">
                             {row.motion_label}
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs">
+                          <td className="px-2 py-3 text-right tabular-nums text-xs">
                             {row.total_decided}
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs font-semibold text-[var(--color-success-700)]">
+                          <td className="px-2 py-3 text-right tabular-nums text-xs font-semibold text-[var(--color-success-700)]">
                             {pct(row.grant_rate)}
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs text-[var(--color-warning-700)]">
+                          <td className="px-2 py-3 text-right tabular-nums text-xs text-[var(--color-warning-700)]">
                             {pct(row.partial_grant_rate)}
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs text-[var(--color-danger-700)]">
+                          <td className="px-2 py-3 text-right tabular-nums text-xs text-[var(--color-danger-700)]">
                             {pct(row.dismissal_rate)}
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs text-[var(--color-mute)]">
+                          <td className="px-2 py-3 text-right tabular-nums text-xs text-[var(--color-mute)]">
                             [{pct(row.wilson_ci_lower)} – {pct(row.wilson_ci_upper)}]
                           </td>
-                          <td className="px-2 py-3 text-right font-mono text-xs text-[var(--color-ink)]">
+                          <td className="px-2 py-3 text-right tabular-nums text-xs text-[var(--color-ink)]">
                             {row.p50_median_days !== null
                               ? `${row.p25_days}d / ${row.p50_median_days}d / ${row.p75_days}d / ${row.p90_days}d`
                               : "—"}
@@ -525,12 +525,12 @@ export default function LitigationAnalyticsPage() {
                           {j.doctrinal_quotes.map((q, qIdx) => (
                             <blockquote
                               key={`${q.authority_document_id}-${qIdx}`}
-                              className="rounded-md border-l-2 border-[var(--color-brand-600)] bg-[var(--color-bg-2)] p-2.5 text-xs text-[var(--color-ink)]"
+                              className="rounded-md border-l border-[var(--color-line)] bg-[var(--color-bg-2)] p-2.5 text-xs text-[var(--color-ink)]"
                             >
                               <p>&ldquo;{q.quote_text}&rdquo;</p>
                               <footer className="mt-1 text-[var(--color-mute)]">
                                 {q.case_title} ·{" "}
-                                <span className="font-mono">{q.pinpoint_label}</span> ·{" "}
+                                <span className="tabular-nums">{q.pinpoint_label}</span> ·{""}
                                 {codeLabel(q.doctrine_tag)}
                               </footer>
                             </blockquote>

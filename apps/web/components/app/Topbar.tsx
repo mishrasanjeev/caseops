@@ -100,7 +100,7 @@ export function Topbar() {
       <div className="ml-auto flex min-w-0 items-center gap-3" data-testid="topbar-workspace">
         <NotificationBell />
         <div className="hidden min-w-0 md:flex md:flex-col md:items-end md:leading-tight">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
+          <span className="text-xs font-semibold text-[var(--color-mute)]">
             Workspace
           </span>
           <span className="max-w-[16rem] truncate text-sm font-semibold text-[var(--color-ink)]" title={company?.name ?? undefined} data-testid="topbar-workspace-name">
@@ -122,7 +122,7 @@ export function Topbar() {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel className="truncate">{user?.full_name ?? "Signed in"}</DropdownMenuLabel>
-            <DropdownMenuLabel className="-mt-1 truncate text-[10px] normal-case tracking-normal text-[var(--color-mute-2)]">
+            <DropdownMenuLabel className="-mt-1 truncate text-xs normal-case tracking-normal text-[var(--color-mute-2)]">
               {user?.email}
             </DropdownMenuLabel>
             {/*

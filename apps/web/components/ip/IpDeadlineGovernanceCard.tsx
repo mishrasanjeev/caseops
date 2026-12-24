@@ -59,7 +59,7 @@ import { codeLabel } from "@/lib/display-labels";
 const TODAY = todayLocalDateInput();
 const FORM_GRID = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3";
 const SELECT_CLASS =
-  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
+  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 
 type FieldErrors = Record<string, string>;
 
@@ -287,7 +287,7 @@ function GovernanceBody({ data }: { data: IpDeadlineWorkspace }) {
           picker and notes); a fixed lg split left them 160px wide at 1024px. */}
       <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-3">
         <div className="flex min-w-0 flex-col gap-2" data-testid="ip-governance-calendars">
-          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">Calendar versions</div>
+          <div className="text-xs font-semibold text-[var(--color-mute)]">Calendar versions</div>
           {data.calendars.length > 0 ? (
             <div
               data-testid="ip-governance-calendars-list"
@@ -300,7 +300,7 @@ function GovernanceBody({ data }: { data: IpDeadlineWorkspace }) {
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-2" data-testid="ip-governance-rules">
-          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">Rule versions</div>
+          <div className="text-xs font-semibold text-[var(--color-mute)]">Rule versions</div>
           {data.rules.length > 0 ? (
             <div
               data-testid="ip-governance-rules-list"
@@ -1095,7 +1095,7 @@ function RulePolicySection({
 
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="ip-rule-policies">
-      <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">Company rule selection</div>
+      <div className="text-xs font-semibold text-[var(--color-mute)]">Company rule selection</div>
       <p className="text-sm text-[var(--color-mute)]">
         Deadline pickers offer only the active version your company has selected for each rule.
         Activating a rule selects it; select again here after a policy change.

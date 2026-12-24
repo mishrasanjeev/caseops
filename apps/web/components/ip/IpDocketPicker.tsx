@@ -225,7 +225,7 @@ export function IpDocketPicker({
         aria-invalid={error || lookupFailed ? true : undefined}
         aria-describedby={describedBy}
         onChange={handleChange}
-        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-[var(--color-danger-500)]"
+        className="h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm text-[var(--color-ink)] disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)] aria-[invalid=true]:border-[var(--color-danger-500)]"
       />
 
       <PickerStatus

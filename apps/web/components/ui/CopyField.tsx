@@ -41,7 +41,7 @@ export function CopyField({
           value={value}
           aria-describedby={description ? `${id}-description` : undefined}
           onFocus={(event) => event.currentTarget.select()}
-          className="min-w-0 flex-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 font-mono text-xs text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
+          className="min-w-0 flex-1 rounded-md border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 tabular-nums text-xs text-[var(--color-ink)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-500)]"
           data-testid={`${id}-value`}
         />
         <button

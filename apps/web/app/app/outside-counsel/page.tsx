@@ -606,7 +606,7 @@ function CounselDetailDialog({
             </div>
 
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+              <h3 className="mb-2 text-xs font-semibold text-[var(--color-mute)]">
                 Linked matters ({detail.assignments.length})
               </h3>
               {detail.assignments.length === 0 ? (
@@ -634,7 +634,7 @@ function CounselDetailDialog({
             </div>
 
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+              <h3 className="mb-2 text-xs font-semibold text-[var(--color-mute)]">
                 Assigned tasks ({detail.tasks.length})
               </h3>
               {detail.tasks.length === 0 ? (
@@ -655,7 +655,7 @@ function CounselDetailDialog({
                       </div>
                       <div className="flex items-center gap-1.5">
                         {t.is_overdue ? (
-                          <Badge tone="warning" className="border-rose-200 bg-rose-50 text-rose-700">
+                          <Badge tone="warning" className="border-[var(--color-line)] text-[var(--color-danger-700)]">
                             Overdue
                           </Badge>
                         ) : null}
@@ -668,7 +668,7 @@ function CounselDetailDialog({
             </div>
 
             <div>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+              <h3 className="mb-2 text-xs font-semibold text-[var(--color-mute)]">
                 Invoices ({detail.invoices.length})
               </h3>
               {detail.invoices.length === 0 ? (
@@ -725,7 +725,7 @@ function KpiCard({
           <Icon className="h-5 w-5" aria-hidden />
         </span>
         <div className="min-w-0">
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+          <div className="text-xs font-semibold text-[var(--color-mute-2)]">
             {label}
           </div>
           <div

@@ -259,7 +259,7 @@ function PackView({
       <div className="flex flex-col gap-4">
         {grouped.map((group) => (
           <section key={group.kind} className="flex flex-col gap-2">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+            <h3 className="text-xs font-semibold text-[var(--color-mute-2)]">
               {group.label}
             </h3>
             <ul className="flex flex-col gap-2">
@@ -285,12 +285,12 @@ function PackView({
                           <Link
                             href={sourceHref}
                             data-testid={`hearing-pack-source-link-${item.id}`}
-                            className="font-mono text-[var(--color-brand-700)] underline-offset-4 hover:underline"
+                            className="tabular-nums text-[var(--color-brand-700)] underline-offset-4 hover:underline"
                           >
                             {item.source_ref}
                           </Link>
                         ) : (
-                          <span className="font-mono">{item.source_ref}</span>
+                          <span className="tabular-nums">{item.source_ref}</span>
                         )}
                       </div>
                     ) : null}

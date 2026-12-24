@@ -480,12 +480,14 @@ describe("Wave 3 reading typography, inline verification, URL hydration and canc
     listMock.mockResolvedValue({ items: [] });
   });
 
-  it("applies proportional serif typography to prose and offers Verify inline buttons without breaking the document grid", () => {
+  it("sets prose in larger Geist reading type (Option A) and offers Verify inline buttons without breaking the document grid", () => {
     const { container } = render(<ResearchAnswerView record={answered()} />);
     const shortParagraph = screen
       .getByTestId("research-short-answer")
       .querySelector("p");
-    expect(shortParagraph).toHaveClass("font-serif", "text-[1.02rem]", "leading-[1.8]");
+    expect(shortParagraph).not.toBeNull();
+    expect(shortParagraph).toHaveClass("text-base", "leading-[1.7]");
+    expect(shortParagraph?.className ?? "").not.toMatch(/font-serif/);
 
     const verifyStatute = screen.getByTestId("research-verify-inline-1");
     const verifyJudgment = screen.getByTestId("research-verify-inline-2");

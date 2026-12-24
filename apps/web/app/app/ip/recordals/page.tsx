@@ -76,7 +76,7 @@ import { useSession } from "@/lib/use-session";
 import { externalHref } from "@/lib/safe-href";
 
 const SELECT_CLASS =
-  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-[var(--color-danger-500)]";
+  "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)] aria-[invalid=true]:border-[var(--color-danger-500)]";
 
 const TYPE_OPTIONS: Array<{ value: IpRecordalType; label: string }> = [
   { value: "assignment", label: "Assignment" },
@@ -1013,7 +1013,7 @@ function TransactionPanel({ workspace, docket, documents, registry, deadlines, m
     },
   });
 
-  if (!options.length) return <div className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-green-700" />This recordal is closed.</div>;
+  if (!options.length) return <div className="flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-[var(--color-success-700)]" />This recordal is closed.</div>;
   if ((!canWrite && !canApprove) || (requiresApproval && !canApprove)) return <p className="text-sm text-[var(--color-mute)]">Current status: {readable(workspace.recordal.status)}</p>;
 
   return <form className="grid min-w-0 gap-4 md:grid-cols-2" onSubmit={(event) => { event.preventDefault(); mutation.mutate(); }}>
@@ -1076,7 +1076,7 @@ function TitleAssessment({ docket, allDockets, documents }: { docket: IpDocket; 
     <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><Field label="Position as of"><Input type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} /></Field><Button size="sm" variant="outline" onClick={downloadReport}><Download className="h-4 w-4" />Download dated report</Button></div>
     <section><h3 className="flex items-center gap-2 font-semibold"><Scale className="h-4 w-4" />Registry-recorded position</h3><InterestTable rows={registered} documents={documents} empty="No Registry-recorded ownership interest at this date." /></section>
     <section><h3 className="flex items-center gap-2 font-semibold"><GitBranch className="h-4 w-4" />Beneficial and effective position</h3><InterestTable rows={beneficial} documents={documents} empty="No supported beneficial or effective interest at this date." /></section>
-    <section><h3 className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" />Unresolved chain issues</h3>{issues.length ? <ul className="mt-3 space-y-2">{issues.map((issue) => <li key={issue} className="border-l-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-950">{issue}</li>)}</ul> : <p className="mt-3 flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-green-700" />No issue detected from accessible title records at this date.</p>}</section>
+    <section><h3 className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4" />Unresolved chain issues</h3>{issues.length ? <ul className="mt-3 space-y-2">{issues.map((issue) => <li key={issue} className="border-l border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-950)]">{issue}</li>)}</ul> : <p className="mt-3 flex items-center gap-2 text-sm"><CheckCircle2 className="h-4 w-4 text-[var(--color-success-700)]" />No issue detected from accessible title records at this date.</p>}</section>
   </div>;
 }
 
@@ -1159,7 +1159,7 @@ function CheckGroup({ legend, rows, selected, onChange }: { legend: string; rows
   return <fieldset className="min-w-0"><legend className="mb-2 text-sm font-medium">{legend}</legend><div className="flex max-h-36 flex-col gap-2 overflow-y-auto border border-[var(--color-line)] p-3">{rows.map((row) => <label key={row.id} className="flex min-w-0 items-start gap-2 text-sm"><input type="checkbox" checked={selected.includes(row.id)} onChange={(event) => onChange(event.target.checked ? [...new Set([...selected, row.id])] : selected.filter((id) => id !== row.id))} /><span className="break-words">{row.label}</span></label>)}</div></fieldset>;
 }
 
-function Datum({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) { return <div className={wide ? "min-w-0 sm:col-span-2" : "min-w-0"}><dt className="text-xs font-semibold uppercase text-[var(--color-mute)]">{label}</dt><dd className="mt-1 break-words text-sm">{value}</dd></div>; }
+function Datum({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) { return <div className={wide ? "min-w-0 sm:col-span-2" : "min-w-0"}><dt className="text-xs font-semibold text-[var(--color-mute)]">{label}</dt><dd className="mt-1 break-words text-sm">{value}</dd></div>; }
 function Field({ label, children }: { label: string; children: ReactNode }) { return <label className="flex min-w-0 flex-col gap-1 text-sm font-medium"><span>{label}</span>{children}</label>; }
 
 /** A labelled control with an optional hint and a field-anchored error (`${id}-hint`, `${id}-error`). */

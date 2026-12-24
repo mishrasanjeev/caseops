@@ -78,7 +78,7 @@ export default function ContractsPage() {
         cell: (ctx) => (
           <Link
             href={`/app/contracts/${ctx.row.original.id}`}
-            className="tabular font-mono text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+            className="tabular tabular-nums text-xs font-medium text-[var(--color-brand-700)] hover:underline"
           >
             {ctx.getValue<string>()}
           </Link>

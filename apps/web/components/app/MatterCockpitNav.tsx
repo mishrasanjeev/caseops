@@ -135,7 +135,7 @@ export function MatterCockpitNav({ matterId }: { matterId: string }) {
           <div key={group.label} role="group" aria-label={group.label} className="flex min-w-0 flex-col gap-1">
             <div
               aria-hidden
-              className="px-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-mute)]"
+              className="px-0.5 text-xs font-semibold text-[var(--color-mute)]"
             >
               {group.label}
             </div>

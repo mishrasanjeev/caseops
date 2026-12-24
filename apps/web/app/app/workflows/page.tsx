@@ -710,7 +710,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                           {enumLabel(activeRun.status)}
                         </Badge>
                       </div>
-                      <p className="mt-1 font-mono text-xs text-[var(--color-ink-2)]">
+                      <p className="mt-1 tabular-nums text-xs text-[var(--color-ink-2)]">
                         Run reference: {activeRun.temporal_workflow_id}
                       </p>
                       <p className="mt-0.5 text-xs text-[var(--color-mute)]">
@@ -747,7 +747,7 @@ export default function AgenticWorkflowsAndAudioPage() {
 
                     {activeRun.status === "awaiting_approval" && (
                       <div
-                        className="space-y-3 rounded-md border border-[var(--color-warning-300)] bg-[var(--color-warning-50)] p-3"
+                        className="space-y-3 rounded-md border border-[var(--color-line)] p-3"
                         data-testid="hitl-approval-box"
                       >
                         <p className="text-xs font-semibold text-[var(--color-warning-700)]">
@@ -798,7 +798,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                     {activeRun.final_output_markdown && (
                       <div className="space-y-3 rounded-md border border-[var(--color-line)] bg-[var(--color-bg-2)] p-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                          <p className="text-xs font-semibold text-[var(--color-mute)]">
                             Synthesized work-product
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1036,7 +1036,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                       data-testid={`builder-step-${index}`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold text-[var(--color-brand-700)]">
+                        <span className="tabular-nums text-xs font-semibold text-[var(--color-brand-700)]">
                           Step {index + 1}
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1250,7 +1250,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                       <Badge tone="brand">{tpl.category}</Badge>
                     </div>
                     <p className="mt-1 text-xs text-[var(--color-ink-2)]">{tpl.description}</p>
-                    <p className="mt-1 font-mono text-xs text-[var(--color-mute)]">
+                    <p className="mt-1 tabular-nums text-xs text-[var(--color-mute)]">
                       Order: {tpl.topological_order.join(" -> ")}
                     </p>
                     <div className="mt-2 flex items-center justify-between">
@@ -1354,7 +1354,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                 />
                 {uploadedMediaFilename ? (
                   <p className="mt-1 text-xs text-[var(--color-mute)]">
-                    Loaded file: <span className="font-mono">{uploadedMediaFilename}</span>
+                    Loaded file: <span className="tabular-nums">{uploadedMediaFilename}</span>
                   </p>
                 ) : null}
               </div>
@@ -1368,7 +1368,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                   rows={5}
                   value={transcriptPayload}
                   onChange={(e) => setTranscriptPayload(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 font-mono text-xs text-[var(--color-ink)]"
+                  className="mt-1 w-full rounded-md border border-[var(--color-line)] bg-white px-3 py-2 tabular-nums text-xs text-[var(--color-ink)]"
                 />
               </div>
 
@@ -1435,7 +1435,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                         key={`${hit.transcript_id}-${idx}`}
                         className="rounded border border-[var(--color-line)] bg-[var(--color-bg-2)] p-2 text-xs"
                       >
-                        <span className="font-mono font-semibold text-[var(--color-brand-700)]">
+                        <span className="tabular-nums font-semibold text-[var(--color-brand-700)]">
                           {hit.timestamp_label}
                         </span>{" "}
                         <span className="font-semibold text-[var(--color-ink)]">
@@ -1468,7 +1468,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {tr.contradictions.length > 0 && (
-                    <div className="space-y-2 rounded-md border border-[var(--color-danger-200)] bg-[var(--color-danger-50)] p-3">
+                    <div className="space-y-2 rounded-md border border-[var(--color-line)] p-3">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-danger-700)]">
                         <ShieldAlert className="h-4 w-4" aria-hidden />
                         Pleading contradictions detected ({tr.contradictions.length})
@@ -1485,7 +1485,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                   )}
 
                   <div className="space-y-1.5">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                    <p className="text-xs font-semibold text-[var(--color-mute)]">
                       Speaker-diarized timeline
                     </p>
                     {tr.segments.map((seg) => (
@@ -1493,7 +1493,7 @@ export default function AgenticWorkflowsAndAudioPage() {
                         key={seg.segment_index}
                         className="rounded border border-[var(--color-line)] bg-white px-2.5 py-1.5 text-xs"
                       >
-                        <span className="font-mono font-semibold text-[var(--color-brand-700)]">
+                        <span className="tabular-nums font-semibold text-[var(--color-brand-700)]">
                           {seg.timestamp_label}
                         </span>{" "}
                         <span className="font-semibold text-[var(--color-ink)]">

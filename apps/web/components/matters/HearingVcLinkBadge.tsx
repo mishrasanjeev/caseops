@@ -144,7 +144,7 @@ export function HearingVcLinkBadge({
         ) : null}
 
         {resolved?.meeting_id ? (
-          <span className="font-mono text-[11px] text-[var(--color-ink-2)]">
+          <span className="tabular-nums text-xs text-[var(--color-ink-2)]">
             Meeting ID: {resolved.meeting_id}
           </span>
         ) : null}
@@ -154,7 +154,7 @@ export function HearingVcLinkBadge({
             href={sourceHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-mute)] hover:text-[var(--color-brand-700)] hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-mute)] hover:text-[var(--color-brand-700)] hover:underline"
             data-testid={`hearing-vc-source-${hearingId}`}
           >
             Source: {resolved?.source_name ?? "Official court notice"}
@@ -163,7 +163,7 @@ export function HearingVcLinkBadge({
         ) : null}
 
         {resolved?.source_published_on ? (
-          <span className="text-[11px] text-[var(--color-mute)]">
+          <span className="text-xs text-[var(--color-mute)]">
             Published {formatLegalDate(resolved.source_published_on)}
           </span>
         ) : null}
@@ -171,7 +171,7 @@ export function HearingVcLinkBadge({
         {canEdit ? (
           <button
             type="button"
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-brand-700)] hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] hover:underline"
             onClick={() => {
               setFormCourt(courtName ?? "");
               setFormBench(benchName ?? "");
@@ -191,7 +191,7 @@ export function HearingVcLinkBadge({
 
       {resolved?.needs_verification_warning && resolved.warning_message ? (
         <p
-          className="inline-flex items-center gap-1.5 rounded bg-[var(--color-warn-bg)] px-2 py-0.5 text-[11px] text-[var(--color-ink)]"
+          className="inline-flex items-center gap-1.5 rounded bg-[var(--color-warn-bg)] px-2 py-0.5 text-xs text-[var(--color-ink)]"
           data-testid={`hearing-vc-warning-${hearingId}`}
         >
           <AlertTriangle className="h-3 w-3 shrink-0 text-[var(--color-warning-600)]" aria-hidden />

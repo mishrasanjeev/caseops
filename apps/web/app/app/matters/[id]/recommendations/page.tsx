@@ -56,9 +56,9 @@ const TYPE_LABEL: Record<RecommendationType, string> = {
 };
 
 const CONFIDENCE_TONE: Record<string, string> = {
-  high: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  medium: "bg-amber-50 text-amber-800 border-amber-200",
-  low: "bg-slate-100 text-slate-700 border-slate-200",
+  high: "bg-[var(--color-success-50)] text-[var(--color-success-800)] border-[var(--color-success-200)]",
+  medium: "text-[var(--color-warning-700)] border-[var(--color-line)]",
+  low: "bg-[var(--color-bg-3)] text-[var(--color-ink-2)] border-[var(--color-line)]",
 };
 
 type ObjectiveSelection = RecommendationObjectiveContext | "default";
@@ -247,17 +247,17 @@ export default function MatterRecommendationsPage() {
     <div className="flex flex-col gap-5">
       {lastError ? (
         <Card
-          className="border-amber-300 bg-amber-50"
+          className="border-[var(--color-line)]"
           data-testid="recommendation-last-error"
         >
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base text-amber-900">
+            <CardTitle className="flex items-center gap-2 text-base text-[var(--color-warning-900)]">
               <XCircle className="h-4 w-4" aria-hidden />
               {lastError.problemType === "llm_quota_exhausted"
                 ? `${TYPE_LABEL[lastError.type]} generation is temporarily unavailable`
                 : `${TYPE_LABEL[lastError.type]} generation needs more grounding`}
             </CardTitle>
-            <CardDescription className="text-amber-800">
+            <CardDescription className="text-[var(--color-warning-800)]">
               {lastError.message}
             </CardDescription>
           </CardHeader>
@@ -471,7 +471,7 @@ function RecommendationCard({
             <StatusBadge status={rec.status} />
             <ConfidenceBadge confidence={rec.confidence} />
             {rec.review_required ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-line)] px-2.5 py-0.5 text-xs font-medium text-[var(--color-warning-700)]">
                 <FileQuestion className="h-3.5 w-3.5" aria-hidden /> Partner review
                 required
               </span>
@@ -507,7 +507,7 @@ function RecommendationCard({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-2)] text-[11px] font-semibold text-[var(--color-ink-2)]">
+                    <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-2)] text-xs font-semibold text-[var(--color-ink-2)]">
                       {idx + 1}
                     </span>
                     <h3 className="text-sm font-semibold text-[var(--color-ink)] break-words">
@@ -540,7 +540,7 @@ function RecommendationCard({
                 </p>
               )}
               {option.risk_notes ? (
-                <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <p className="mt-3 rounded-md px-3 py-2 text-xs text-[var(--color-warning-700)]">
                   {option.risk_notes}
                 </p>
               ) : null}
@@ -633,7 +633,7 @@ function AnalysisBlock({
       data-testid="recommendation-analysis"
     >
       <div className="min-w-0 md:col-span-2">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+        <div className="text-xs font-semibold text-[var(--color-mute-2)]">
           Recommendation
         </div>
         <p className="mt-1 whitespace-pre-line break-words text-sm leading-relaxed text-[var(--color-ink-2)]">
@@ -644,7 +644,7 @@ function AnalysisBlock({
       <Detail title="Legal impact" items={analysis.legal_impact} />
       <Detail title="Suggested actions" items={analysis.suggested_actions} />
       <div className="min-w-0">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+        <div className="text-xs font-semibold text-[var(--color-mute-2)]">
           Confidence score
         </div>
         <p className="mt-2 text-sm text-[var(--color-ink-2)]">
@@ -661,7 +661,7 @@ function AnalysisBlock({
 function ConfidenceBadge({ confidence }: { confidence: string }) {
   const className =
     CONFIDENCE_TONE[confidence] ??
-    "bg-slate-100 text-slate-700 border-slate-200";
+    "bg-[var(--color-bg-3)] text-[var(--color-ink-2)] border-[var(--color-line)]";
   return (
     <span
       className={cn(
@@ -717,7 +717,7 @@ function GenerateButton({
 function Detail({ title, items }: { title: string; items: string[] }) {
   return (
     <div>
-      <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+      <div className="text-xs font-semibold text-[var(--color-mute-2)]">
         {title}
       </div>
       <ul className="mt-2 flex flex-col gap-1 text-sm text-[var(--color-ink-2)]">

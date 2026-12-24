@@ -987,7 +987,7 @@ function CoverageDecisionsCard({ onChanged }: { onChanged: () => Promise<void> }
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="min-w-0 break-words font-semibold">{row.docket_title}</span>
                 {row.docket_identifier ? (
-                  <span className="font-mono text-xs text-[var(--color-mute)] tabular-nums">
+                  <span className="tabular-nums text-xs text-[var(--color-mute)]">
                     {row.docket_identifier}
                   </span>
                 ) : null}
@@ -1119,7 +1119,7 @@ function IpReadinessGate({
                   {feature.available ? "Ready" : readinessReasonText(feature)}
                 </div>
               </div>
-              <span className={feature.available ? "text-sm font-semibold text-emerald-700" : "text-sm font-semibold text-amber-700"}>
+              <span className={feature.available ? "text-sm font-semibold text-[var(--color-success-700)]" : "text-sm font-semibold text-[var(--color-warning-700)]"}>
                 {feature.available ? "Ready" : "Disabled"}
               </span>
               {!feature.available && feature.manual_fallback_feature_id ? (
@@ -1357,7 +1357,7 @@ function IpWorkspaceSetupCard({
               </div>
             ))}
             {selectedAdapter.activation_blockers.length ? (
-              <div className="mt-2 break-words text-xs text-amber-800">
+              <div className="mt-2 break-words text-xs text-[var(--color-warning-800)]">
                 Activation blocked: {selectedAdapter.activation_blockers.join(", ")}
               </div>
             ) : null}
@@ -1485,7 +1485,7 @@ function IpWorkspaceSetupCard({
         </fieldset>
 
         {status?.enablement_blockers.length ? (
-          <div className="break-words text-xs text-amber-800" data-testid="ip-setup-blockers">
+          <div className="break-words text-xs text-[var(--color-warning-800)]" data-testid="ip-setup-blockers">
             Current blockers: {status.enablement_blockers.join(", ")}
           </div>
         ) : null}
@@ -1690,7 +1690,7 @@ function IdentifierControl({ docket, identifier, enabled, onChanged }: {
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="font-semibold">{IDENTIFIER_LABEL[identifier.identifier_kind]}</div>
-          <div className="break-all font-mono tabular-nums">{identifier.raw_value}</div>
+          <div className="break-all tabular-nums tabular-nums">{identifier.raw_value}</div>
           <div className="mt-1 text-xs text-[var(--color-mute)]">{identifier.office} · {identifier.jurisdiction} · source {identifier.source}</div>
         </div>
         <Badge tone={identifier.reconciliation_status === "confirmed" ? "success" : "warning"}>{codeLabel(identifier.reconciliation_status)}</Badge>
@@ -1705,11 +1705,11 @@ function IdentifierControl({ docket, identifier, enabled, onChanged }: {
           {preview.data ? (
             <>
               <p className="text-xs text-[var(--color-mute)]">This preview changes nothing. Superseding retires this number only; it does not merge or delete either docket.</p>
-              {preview.data.blocking_reasons.length ? <p className="text-xs text-red-700">Automatic supersession blocked: {preview.data.blocking_reasons.map((item) => codeLabel(item)).join(", ")}</p> : null}
+              {preview.data.blocking_reasons.length ? <p className="text-xs text-[var(--color-danger-700)]">Automatic supersession blocked: {preview.data.blocking_reasons.map((item) => codeLabel(item)).join(", ")}</p> : null}
               {preview.data.candidates.map((candidate) => (
                 <label key={candidate.identifier_id} className="flex min-w-0 items-start gap-2 rounded-md bg-[var(--color-bg-2)] p-2">
                   <input type="radio" name={`candidate-${identifier.id}`} checked={candidateId === candidate.identifier_id} onChange={() => setCandidateId(candidate.identifier_id)} />
-                  <span className="min-w-0"><strong className="break-words">{candidate.docket_title}</strong><span className="block break-all font-mono text-xs">{candidate.raw_value}</span></span>
+                  <span className="min-w-0"><strong className="break-words">{candidate.docket_title}</strong><span className="block break-all tabular-nums text-xs">{candidate.raw_value}</span></span>
                 </label>
               ))}
               <Field label="Decision reason"><Textarea value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
@@ -1819,7 +1819,7 @@ function DocketWorkspace({
             <div
               role="status"
               data-testid="ip-docket-terminal-banner"
-              className="flex min-w-0 flex-col gap-1.5 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 sm:col-span-2 xl:col-span-4"
+              className="flex min-w-0 flex-col gap-1.5 rounded-md border border-[var(--color-line)] p-3 text-xs text-[var(--color-warning-700)] sm:col-span-2 xl:col-span-4"
             >
               <p className="font-semibold">
                 Read-only archived docket · {lifecycleStatusBadgeLabel(docket.status)}
@@ -1847,7 +1847,7 @@ function DocketWorkspace({
           <Metric label="Deadline incidents" value={String(docket.deadline_incidents.length)} icon={AlertTriangle} />
           <Metric label="Cost items" value={String(docket.cost_items.length)} icon={BadgeIndianRupee} />
           <div className="sm:col-span-2 xl:col-span-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-[var(--color-mute)]">Class scope</div>
+            <div className="text-xs font-semibold text-[var(--color-mute)]">Class scope</div>
             <IpDocketClassScope classes={classes} />
           </div>
         </CardContent>
@@ -2207,7 +2207,7 @@ function HearingWorkflowCard({
               </div>
             </fieldset>
             {previewing ? (
-              <div className="col-span-full min-w-0 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm" data-testid="ip-hearing-preview">
+              <div className="col-span-full min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm" data-testid="ip-hearing-preview">
                 <strong>Confirm reminder policy</strong>
                 <div className="mt-1 break-words">{timeStatus === "exact" ? `Exact time ${hearingTime}` : timeStatus === "session" ? `Session: ${sessionLabel}` : "Date-based reminder only; no hearing time will be invented."}</div>
                 <div className="mt-1 break-words">Recipients: {recipientIds.length ? recipientIds.map((id, index) => <span key={id}>{index ? ", " : ""}<PersonName membershipId={id} /></span>) : "none"} · Offsets: {offsetValues.join(", ") || "none"} hours · Channels: {reminderChannels.map((channel) => enumLabel(channel, NOTIFICATION_CHANNEL_LABELS)).join(", ") || "none"}</div>
@@ -2223,7 +2223,7 @@ function HearingWorkflowCard({
         ) : null}
 
         {hearings.isPending ? <p className="text-sm">Loading hearings…</p> : null}
-        {hearings.isError ? <p className="break-words text-sm text-red-700">{apiErrorMessage(hearings.error, "Hearings could not be loaded.")}</p> : null}
+        {hearings.isError ? <p className="break-words text-sm text-[var(--color-danger-700)]">{apiErrorMessage(hearings.error, "Hearings could not be loaded.")}</p> : null}
         {colleagues.isError ? <div data-testid="ip-hearing-recipient-error">
           <QueryErrorState error={colleagues.error} title="Could not load saved reminder recipients"
             onRetry={() => colleagues.refetch()} />
@@ -2259,7 +2259,7 @@ function HearingWorkflowCard({
                       {hearing.time_status !== "exact" ? <p>Date-based delivery: {hearing.reminder_policy.date_reminder_local_time ?? "18:00:00"} · {hearing.timezone}</p> : null}
                     </div> : null}
                     {hearing.time_confirmation_required ? (
-                      <p className="mt-1 text-xs font-semibold text-amber-800">Time confirmation pending. Date-based reminders remain active.</p>
+                      <p className="mt-1 text-xs font-semibold text-[var(--color-warning-800)]">Time confirmation pending. Date-based reminders remain active.</p>
                     ) : null}
                   </div>
                   <span className="text-sm font-semibold">{codeLabel(hearing.status)}</span>
@@ -2279,7 +2279,7 @@ function HearingWorkflowCard({
                           {replacementGeneration ? (
                             <span className="text-[var(--color-mute)]">Superseded by generation {replacementGeneration}</span>
                           ) : generation === hearing.current_schedule_generation ? (
-                            <span className="text-emerald-700">Current schedule</span>
+                            <span className="text-[var(--color-success-700)]">Current schedule</span>
                           ) : null}
                         </div>
                         <div className={IP_FORM_GRID}>
@@ -2378,7 +2378,7 @@ function DeadlineProvenance({
         <span className="break-words">Governing rule: {deadline.rule_citation}</span>
         {ruleSource ? (
           <a
-            className="inline-flex min-w-0 items-center gap-1 break-all font-medium text-[var(--color-accent)] underline-offset-2 hover:underline"
+            className="inline-flex min-w-0 items-center gap-1 break-all font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
             href={ruleSource}
             target="_blank"
             rel="noreferrer"
@@ -2391,7 +2391,7 @@ function DeadlineProvenance({
         )}
         {calendarSource ? (
           <a
-            className="inline-flex min-w-0 items-center gap-1 break-all font-medium text-[var(--color-accent)] underline-offset-2 hover:underline"
+            className="inline-flex min-w-0 items-center gap-1 break-all font-medium text-[var(--color-brand-700)] underline-offset-2 hover:underline"
             href={calendarSource}
             target="_blank"
             rel="noreferrer"
@@ -2414,13 +2414,13 @@ function DeadlineProvenance({
       </Button>
       {open ? (
         <div
-          className="mt-2 min-w-0 border-l-2 border-[var(--color-line)] pl-3"
+          className="mt-2 min-w-0 border-l border-[var(--color-line)] pl-3"
           data-testid={`ip-deadline-provenance-${deadline.id}`}
         >
           {dependencies.isPending ? <p>Loading stored calculation evidence…</p> : null}
           {dependencies.isError ? (
             <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-              <p className="min-w-0 flex-1 break-words text-red-700">
+              <p className="min-w-0 flex-1 break-words text-[var(--color-danger-700)]">
                 {apiErrorMessage(dependencies.error, "Calculation provenance could not be loaded.")}
               </p>
               <Button size="sm" type="button" onClick={() => dependencies.refetch()}>
@@ -2438,7 +2438,7 @@ function DeadlineProvenance({
                   <li key={`${node.kind}-${node.reference_id ?? index}`} className="min-w-0">
                     <span className="font-semibold">{node.label}</span>
                     {node.detail ? <span className="break-words"> · {node.detail}</span> : null}
-                    {!node.available ? <span className="font-semibold text-red-700"> · unavailable</span> : null}
+                    {!node.available ? <span className="font-semibold text-[var(--color-danger-700)]"> · unavailable</span> : null}
                   </li>
                 ))}
               </ul>
@@ -2448,7 +2448,7 @@ function DeadlineProvenance({
                 </p>
               ) : null}
               {dependencies.data.unavailable_inputs.length ? (
-                <p className="mt-2 break-words font-semibold text-red-700">
+                <p className="mt-2 break-words font-semibold text-[var(--color-danger-700)]">
                   Incomplete provenance: {dependencies.data.unavailable_inputs.join(", ")}
                 </p>
               ) : null}
@@ -2652,14 +2652,14 @@ function DeadlineWorkspaceCard({
         <CardTitle as="h3">Legal deadline control</CardTitle>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-5">
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+        <div className="rounded-lg border border-[var(--color-line)] p-3 text-sm text-[var(--color-warning-700)]">
           Calculations are proposals. A legal deadline changes operational work only after an
           authorized user explicitly confirms it.
         </div>
         {workspace.isPending ? <p className="text-sm">Loading deadline evidence…</p> : null}
         {workspace.isError ? (
           <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-            <p className="min-w-0 flex-1 break-words text-sm text-red-700">
+            <p className="min-w-0 flex-1 break-words text-sm text-[var(--color-danger-700)]">
               {apiErrorMessage(workspace.error, "Deadline evidence could not be loaded.")}
             </p>
             <Button className="w-full sm:w-auto" onClick={() => workspace.refetch()}>
@@ -2669,7 +2669,7 @@ function DeadlineWorkspaceCard({
         ) : null}
         {workspace.data?.exceptions.length ? (
           <div className="flex min-w-0 flex-col gap-2" data-testid="ip-deadline-exceptions">
-            <div className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+            <div className="text-xs font-semibold text-[var(--color-warning-800)]">
               Exception queue
             </div>
             {workspace.data.exceptions.map((item) => {
@@ -2677,7 +2677,7 @@ function DeadlineWorkspaceCard({
               return (
                 <div
                   key={item.deadline_id}
-                  className="min-w-0 rounded-lg border border-amber-300 p-3 text-sm"
+                  className="min-w-0 rounded-lg border border-[var(--color-warning-300)] p-3 text-sm"
                   data-exception-kinds={item.exception_kinds.join(" ")}
                 >
                   <strong className="break-words">{item.exception_kinds.map(deadlineExceptionLabel).join(" · ")}</strong>
@@ -2892,10 +2892,10 @@ function DeadlineWorkspaceCard({
                   />
                   {deadline.certainty === "conflicting" ? (
                     <div
-                      className="mt-2 min-w-0 border-l-2 border-amber-400 pl-3 text-xs"
+                      className="mt-2 min-w-0 border-l border-[var(--color-line)] pl-3 text-xs"
                       data-testid={`ip-deadline-rule-conflict-${deadline.id}`}
                     >
-                      <p className="font-semibold text-amber-900">
+                      <p className="font-semibold text-[var(--color-warning-900)]">
                         Conflicting source evidence blocks confirmation until a sourced correction is recorded.
                       </p>
                       <ul className="mt-1 flex min-w-0 flex-col gap-1">
@@ -2909,7 +2909,7 @@ function DeadlineWorkspaceCard({
                   ) : null}
                 </div>
                 {deadline.is_critical ? (
-                  <span className="rounded-full bg-red-100 px-2 py-1 text-xs font-semibold text-red-800">
+                  <span className="rounded-full px-2 py-1 text-xs font-semibold text-[var(--color-danger-700)]">
                     Critical
                   </span>
                 ) : null}
@@ -3305,7 +3305,7 @@ function ProsecutionCard({
       <CardHeader><CardTitle as="h3">Prosecution events</CardTitle></CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-4">
         {prosecution.isPending ? <p className="text-sm">Loading prosecution timeline…</p> : null}
-        {prosecution.isError ? <p className="text-sm text-red-700">Prosecution data is unavailable; event entry remains fail-closed.</p> : null}
+        {prosecution.isError ? <p className="text-sm text-[var(--color-danger-700)]">Prosecution data is unavailable; event entry remains fail-closed.</p> : null}
         {prosecution.data ? (
           <>
             <div className="grid min-w-0 gap-2 sm:grid-cols-2">
@@ -3319,7 +3319,7 @@ function ProsecutionCard({
               <div>Final disposition: <strong>{prosecution.data.final_disposition_count}</strong></div>
             </div>
             {prosecution.data.data_quality_gaps.length || prosecution.data.unconfirmed_deadline_refs.length ? (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+              <div className="rounded-md border border-[var(--color-line)] p-3 text-xs text-[var(--color-warning-700)]">
                 Review required: {[...prosecution.data.data_quality_gaps, ...prosecution.data.unconfirmed_deadline_refs].join(", ")}
               </div>
             ) : null}
@@ -3346,12 +3346,12 @@ function ProsecutionCard({
                 }))} />
             ) : null}
             {supersedesEventId ? (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+              <div className="rounded-md border border-[var(--color-line)] p-3 text-xs text-[var(--color-warning-700)]">
                 Correction will supersede event {supersedesEventId}; the original remains in history.
               </div>
             ) : null}
             {reconcilesEventId ? (
-              <div className="rounded-md border border-blue-300 bg-blue-50 p-3 text-xs text-blue-950">
+              <div className="rounded-md border border-[var(--color-brand-300)] bg-[var(--color-brand-50)] p-3 text-xs text-[var(--color-brand-900)]">
                 Reconciliation will append a decision for event {reconcilesEventId}.
               </div>
             ) : null}
@@ -3629,7 +3629,7 @@ function ProsecutionCard({
             <div className="font-semibold">Preview only · {codeLabel(previewCurrent.current_phase)} → {codeLabel(previewCurrent.proposed_phase) || "unchanged"}</div>
             <div className="mt-1">Backdated recalculation: {previewCurrent.recalculation_required ? "required" : "not required"}</div>
             {previewCurrent.backdated ? (
-              <label className="mt-2 flex min-h-9 items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-950">
+              <label className="mt-2 flex min-h-9 items-start gap-2 rounded-md border border-[var(--color-line)] p-2 text-[var(--color-warning-700)]">
                 <input
                   type="checkbox"
                   checked={backdatedAcknowledged}
@@ -3639,11 +3639,11 @@ function ProsecutionCard({
               </label>
             ) : null}
             {previewCurrent.duplicate_candidate_ids.length && !reconcilesEventId ? (
-              <div className="mt-2 grid gap-2 rounded-md border border-blue-300 bg-blue-50 p-2 text-blue-950">
+              <div className="mt-2 grid gap-2 rounded-md border border-[var(--color-brand-300)] bg-[var(--color-brand-50)] p-2 text-[var(--color-brand-900)]">
                 <strong>Possible duplicate event</strong>
                 <select
                   aria-label="Duplicate event"
-                  className="h-9 min-w-0 w-full rounded-md border border-blue-300 bg-white px-2"
+                  className="h-9 min-w-0 w-full rounded-md border border-[var(--color-brand-300)] bg-white px-2"
                   value={reconcilesEventId}
                   onChange={(event) => {
                     setReconcilesEventId(event.target.value);
@@ -3659,7 +3659,7 @@ function ProsecutionCard({
               {previewCurrent.checklist.map((item) => <li key={item.key}>{item.satisfied ? "✓" : "○"} {item.label}</li>)}
             </ul>
             {previewCurrent.unresolved_exception_codes.length ? (
-              <div className="mt-2 break-words text-amber-800">
+              <div className="mt-2 break-words text-[var(--color-warning-800)]">
                 Exceptions: {previewCurrent.unresolved_exception_codes.join(", ")}
               </div>
             ) : null}
@@ -3682,8 +3682,8 @@ function ProsecutionCard({
                   </div>
                   <div className="mt-1 break-words">{codeLabel(event.source)} · {formatLegalDateTime(event.effective_at)} · {codeLabel(event.before_phase) || "—"} → {codeLabel(event.after_phase) || "—"}</div>
                   {event.reason ? <div className="mt-1 break-words">{event.reason}</div> : null}
-                  {event.supersedes_event_id ? <div className="mt-1 break-words text-amber-800">Supersedes {event.supersedes_event_id}</div> : null}
-                  {event.reconciles_event_id ? <div className="mt-1 break-words text-blue-800">{codeLabel(event.reconciliation_decision)} · reconciles {event.reconciles_event_id}</div> : null}
+                  {event.supersedes_event_id ? <div className="mt-1 break-words text-[var(--color-warning-800)]">Supersedes {event.supersedes_event_id}</div> : null}
+                  {event.reconciles_event_id ? <div className="mt-1 break-words text-[var(--color-brand-800)]">{codeLabel(event.reconciliation_decision)} · reconciles {event.reconciles_event_id}</div> : null}
                   {eventCorrespondence?.direction ? (
                     <div className="mt-1 break-words text-[var(--color-mute)]">
                       {codeLabel(eventCorrespondence.direction)} correspondence
@@ -4125,7 +4125,7 @@ function LifecycleCard({
                         {evidenceList ? (
                           <div className="break-words">
                             <dt className="inline font-medium">Evidence reference: </dt>
-                            <dd className="inline font-mono">{evidenceList}</dd>
+                            <dd className="inline tabular-nums">{evidenceList}</dd>
                           </div>
                         ) : null}
                         {secondApproverId ? (
@@ -4191,7 +4191,7 @@ function LifecycleCard({
                   {docket.lifecycle_evidence_ref ? (
                     <div className="break-words">
                       <dt className="inline font-medium">Evidence reference: </dt>
-                      <dd className="inline font-mono">{docket.lifecycle_evidence_ref}</dd>
+                      <dd className="inline tabular-nums">{docket.lifecycle_evidence_ref}</dd>
                     </div>
                   ) : null}
                   {docket.successor_docket_id ? (
@@ -4253,7 +4253,7 @@ function EvidenceCard({ docket, enabled, onChanged }: { docket: IpDocket; enable
                   </div>
                   <div className="mt-1 text-xs text-[var(--color-mute)]">{codeLabel(row.source_type)} · {codeLabel(row.status)}</div>
                   {sourceUnlinked ? (
-                    <p className="mt-2 text-xs text-amber-800">
+                    <p className="mt-2 text-xs text-[var(--color-warning-800)]">
                       This source is no longer linked to the Matter; you can reject it to dismiss it from intake.
                     </p>
                   ) : null}
@@ -5016,7 +5016,7 @@ function TitleCard({ docket, enabled, onChanged }: { docket: IpDocket; enabled: 
         {docket.title_interests.map((row) => (
           <div key={row.id} className="min-w-0 rounded-md border border-[var(--color-line)] p-3 text-sm">
             <strong className="break-words">{row.party_name}</strong> · {codeLabel(row.interest_type)} from {row.effective_from}
-            {row.conflict_flags_json.length ? <div className="mt-1 text-xs text-red-700">Overlap requires review</div> : null}
+            {row.conflict_flags_json.length ? <div className="mt-1 text-xs text-[var(--color-danger-700)]">Overlap requires review</div> : null}
           </div>
         ))}
         {enabled ? (

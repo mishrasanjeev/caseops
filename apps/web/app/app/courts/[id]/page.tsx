@@ -303,10 +303,10 @@ export default function CourtProfilePage() {
                         <span>{formatLegalDate(authority.decision_date)}</span>
                       ) : null}
                       {authority.case_reference ? (
-                        <span className="font-mono">· {authority.case_reference}</span>
+                        <span className="tabular-nums">· {authority.case_reference}</span>
                       ) : null}
                       {authority.neutral_citation ? (
-                        <span className="font-mono">
+                        <span className="tabular-nums">
                           · {authority.neutral_citation}
                         </span>
                       ) : null}
@@ -345,7 +345,7 @@ function KpiCard({
           <Icon className="h-5 w-5" aria-hidden />
         </span>
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+          <div className="text-xs font-semibold text-[var(--color-mute-2)]">
             {label}
           </div>
           <div className="tabular text-xl font-semibold tracking-tight text-[var(--color-ink)]">
@@ -360,7 +360,7 @@ function KpiCard({
 function ContextStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-[var(--color-line)] bg-white px-3 py-3">
-      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute-2)]">
+      <div className="text-xs font-semibold text-[var(--color-mute-2)]">
         {label}
       </div>
       <div className="mt-1 tabular text-lg font-semibold text-[var(--color-ink)]">
@@ -461,10 +461,10 @@ function AuthorityCaseList({
                 ) : null}
                 <span>{authority.practice_area}</span>
                 {authority.case_reference ? (
-                  <span className="font-mono">{authority.case_reference}</span>
+                  <span className="tabular-nums">{authority.case_reference}</span>
                 ) : null}
                 {authority.neutral_citation ? (
-                  <span className="font-mono">{authority.neutral_citation}</span>
+                  <span className="tabular-nums">{authority.neutral_citation}</span>
                 ) : null}
               </div>
               {authority.summary_preview ? (

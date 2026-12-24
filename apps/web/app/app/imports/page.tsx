@@ -252,14 +252,14 @@ export default function ImportActivityPage() {
                 <dt className="text-[var(--color-mute)]">Source status</dt>
                 <dd>{manifest.data.job.source_status.replace(/_/g, " ")}</dd>
                 <dt className="text-[var(--color-mute)]">Checksum</dt>
-                <dd className="break-all font-mono text-xs">{manifest.data.job.source_sha256 ?? "Not recorded"}</dd>
+                <dd className="break-all tabular-nums text-xs">{manifest.data.job.source_sha256 ?? "Not recorded"}</dd>
                 <dt className="text-[var(--color-mute)]">Format</dt>
                 <dd>{manifest.data.manifest_format ?? manifest.data.job.content_type ?? "Not recorded"}</dd>
                 <dt className="text-[var(--color-mute)]">File size</dt>
                 <dd>{manifest.data.file_size_bytes === null ? "Not recorded" : `${manifest.data.file_size_bytes.toLocaleString("en-IN")} bytes`}</dd>
               </dl>
               {manifest.data.limitations.length ? (
-                <div className="border-l-2 border-amber-400 pl-3 text-[var(--color-ink-2)]">
+                <div className="border-l border-[var(--color-line)] pl-3 text-[var(--color-ink-2)]">
                   {manifest.data.limitations.map((limitation) => <p key={limitation}>{limitation}</p>)}
                 </div>
               ) : null}

@@ -247,7 +247,7 @@ function StatusTile({
           : "border-[var(--color-line)] bg-white hover:bg-[var(--color-bg-2)]"
       }`}
     >
-      <span className="text-xs font-medium uppercase tracking-[0.06em] text-[var(--color-mute)]">
+      <span className="text-xs font-medium text-[var(--color-mute)]">
         {label}
       </span>
       <span className="tabular text-lg font-semibold text-[var(--color-ink)]">
@@ -313,10 +313,10 @@ function IntakeRow({
   });
 
   const priorityColor: Record<IntakePriority, string> = {
-    low: "bg-slate-100 text-slate-700 border-slate-200",
-    medium: "bg-sky-50 text-sky-700 border-sky-200",
-    high: "bg-amber-50 text-amber-800 border-amber-200",
-    urgent: "bg-rose-50 text-rose-700 border-rose-200",
+    low: "bg-[var(--color-bg-3)] text-[var(--color-ink-2)] border-[var(--color-line)]",
+    medium: "bg-[var(--color-brand-50)] text-[var(--color-brand-700)] border-[var(--color-brand-200)]",
+    high: "text-[var(--color-warning-700)] border-[var(--color-line)]",
+    urgent: "text-[var(--color-danger-700)] border-[var(--color-line)]",
   };
 
   return (
@@ -339,7 +339,7 @@ function IntakeRow({
               {enumLabel(request.category)}
             </span>
             {request.linked_matter_code ? (
-              <span className="font-mono text-[var(--color-brand-700)]">
+              <span className="tabular-nums text-[var(--color-brand-700)]">
                 → {request.linked_matter_code}
               </span>
             ) : null}
@@ -560,7 +560,7 @@ function PromoteButton({
           />
           {codeFormatError ? (
             <div
-              className="rounded-md border border-[var(--color-danger-500,#c53030)]/30 bg-red-50 p-2 text-xs text-[var(--color-danger-500,#c53030)]"
+              className="rounded-md border border-[var(--color-danger-500,#c53030)]/30 p-2 text-xs text-[var(--color-danger-500,#c53030)]"
               role="alert"
             >
               {codeFormatError}
@@ -572,12 +572,12 @@ function PromoteButton({
               role="alert"
             >
               <span>
-                Matter code <span className="font-mono">{code.trim()}</span> is already in use.
+                Matter code <span className="tabular-nums">{code.trim()}</span> is already in use.
               </span>
               {suggestion ? (
                 <button
                   type="button"
-                  className="self-start rounded-md border border-[var(--color-warn-600)]/40 bg-white px-2 py-0.5 font-mono text-[var(--color-warn-700)] hover:bg-[var(--color-warn-50)]"
+                  className="self-start rounded-md border border-[var(--color-warn-600)]/40 bg-white px-2 py-0.5 tabular-nums text-[var(--color-warn-700)] hover:bg-[var(--color-warn-50)]"
                   onClick={() => setCode(suggestion)}
                   data-testid="intake-promote-suggest"
                 >

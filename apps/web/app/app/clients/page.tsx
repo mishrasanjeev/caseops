@@ -791,7 +791,7 @@ function NewClientDialog(): React.JSX.Element {
                 <Label htmlFor="client-pan">PAN (optional)</Label>
                 <Input
                   id="client-pan"
-                  className="font-mono uppercase"
+                  className="tabular-nums"
                   value={pan}
                   onChange={(e) => setPan(e.target.value)}
                   maxLength={PAN_MAX_LENGTH}
@@ -809,7 +809,7 @@ function NewClientDialog(): React.JSX.Element {
                 <Label htmlFor="client-gstin">GSTIN (optional)</Label>
                 <Input
                   id="client-gstin"
-                  className="font-mono uppercase"
+                  className="tabular-nums"
                   value={gstin}
                   onChange={(e) => setGstin(e.target.value)}
                   maxLength={GSTIN_MAX_LENGTH}

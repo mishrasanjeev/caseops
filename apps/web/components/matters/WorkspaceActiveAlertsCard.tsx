@@ -315,7 +315,7 @@ export function WorkspaceActiveAlertsCard({
           </CardDescription>
           {firstPage?.last_checked_at ? (
             <p
-              className="mt-1 text-[11px] text-[var(--color-mute)]"
+              className="mt-1 text-xs text-[var(--color-mute)]"
               data-testid="active-alerts-last-checked"
             >
               Last checked {formatLegalDateTime(firstPage.last_checked_at)}
@@ -392,7 +392,7 @@ export function WorkspaceActiveAlertsCard({
               value={courtFilter}
               onChange={(e) => setCourtFilter(e.target.value)}
             />
-            <label className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--color-mute)]">
+            <label className="flex shrink-0 items-center gap-1 text-xs text-[var(--color-mute)]">
               <input
                 type="checkbox"
                 checked={includeDismissed}
@@ -628,7 +628,7 @@ export function WorkspaceActiveAlertsCard({
                             ) : null}
                             {isAck ? <Badge tone="success">Acknowledged</Badge> : null}
                             {alert.matter_code ? (
-                              <span className="font-mono text-xs text-[var(--color-mute)]">
+                              <span className="tabular-nums text-xs text-[var(--color-mute)]">
                                 {alert.matter_code}
                               </span>
                             ) : null}
@@ -644,7 +644,7 @@ export function WorkspaceActiveAlertsCard({
                           <p className="mt-0.5 line-clamp-2 text-xs text-[var(--color-ink-2)]">
                             {alert.summary}
                           </p>
-                          <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-[var(--color-mute)]">
+                          <div className="mt-1 flex flex-wrap gap-x-2 text-xs text-[var(--color-mute)]">
                             {alert.matter_title ? <span>{alert.matter_title}</span> : null}
                             {alert.match_reason ? <span>· {alert.match_reason}</span> : null}
                             <span>· {formatLegalDateTime(alert.occurred_at)}</span>
@@ -744,7 +744,7 @@ export function WorkspaceActiveAlertsCard({
                             disabled={isOpeningSource}
                             onClick={() => void handleOpenProxiedSource(alert, proxiedApiPath)}
                             data-testid={`alert-source-btn-${alert.id}`}
-                            className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] hover:underline disabled:opacity-60"
+                            className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-[var(--color-brand-700)] hover:underline disabled:text-[var(--color-disabled-text)]"
                           >
                             {isOpeningSource ? (
                               <>

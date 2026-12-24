@@ -195,7 +195,7 @@ function LiveNotificationBell() {
             <span
               data-testid="notification-bell-badge"
               aria-hidden
-              className="pointer-events-none absolute -right-1 -top-1 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-danger-700)] px-1 text-[10px] font-semibold leading-none text-white"
+              className="pointer-events-none absolute -right-1 -top-1 inline-flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-danger-700)] px-1 text-xs font-semibold leading-none text-white"
             >
               {badgeText}
             </span>
@@ -212,7 +212,7 @@ function LiveNotificationBell() {
           className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] shadow-[var(--shadow-raised)]"
         >
           <div className="flex items-center justify-between border-b border-[var(--color-line)] px-3 py-2.5">
-            <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-ink-2)]">
+            <span className="text-xs font-semibold text-[var(--color-ink-2)]">
               Notifications
             </span>
             {unreadCount > 0 ? (
@@ -286,7 +286,7 @@ function LiveNotificationBell() {
                           />
                         ) : null}
                       </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[var(--color-mute)]">
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-[var(--color-mute)]">
                         <time dateTime={item.created_at}>
                           {formatLegalDateTime(item.created_at)}
                         </time>
@@ -295,7 +295,7 @@ function LiveNotificationBell() {
                             type="button"
                             disabled={markReadMutation.isPending}
                             onClick={() => markReadMutation.mutate(item)}
-                            className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)] hover:underline disabled:opacity-50"
+                            className="inline-flex items-center gap-1 font-medium text-[var(--color-brand-700)] hover:underline disabled:text-[var(--color-disabled-text)]"
                           >
                             <Check className="h-3 w-3" aria-hidden />
                             Mark read

@@ -266,11 +266,11 @@ export default function AttachmentRenditionsPage() {
           Back to documents
         </Link>
         <div className="flex flex-col gap-1">
-          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+          <p className="text-xs font-semibold text-[var(--color-mute)]">
             Original vs processed
           </p>
           <h2
-            className="font-serif text-xl text-[var(--color-ink)] [overflow-wrap:anywhere]"
+            className="font-semibold text-xl text-[var(--color-ink)] [overflow-wrap:anywhere]"
             data-testid="renditions-filename"
           >
             {filename ||
@@ -518,7 +518,7 @@ function VersionPicker({
     <section aria-labelledby="renditions-versions-title" className="flex flex-col gap-2">
       <h3
         id="renditions-versions-title"
-        className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]"
+        className="text-xs font-semibold text-[var(--color-mute)]"
       >
         Versions
       </h3>
@@ -924,7 +924,7 @@ function TranslationParagraphs({ detail, page }: { detail: RenditionDetail; page
             ) : null}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                <p className="text-xs font-semibold text-[var(--color-mute)]">
                   Source ({sourceName})
                 </p>
                 {paragraph.source_unavailable ? (
@@ -949,7 +949,7 @@ function TranslationParagraphs({ detail, page }: { detail: RenditionDetail; page
                 )}
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                <p className="text-xs font-semibold text-[var(--color-mute)]">
                   Translation ({targetName})
                 </p>
                 {translatedRows ? (
@@ -981,7 +981,7 @@ function TranslationParagraphs({ detail, page }: { detail: RenditionDetail; page
                   .map(([label, values]) => (
                     <div key={label} className="contents">
                       <dt className="text-[var(--color-mute)]">{label}</dt>
-                      <dd className="font-mono tabular-nums text-[var(--color-ink-2)] [overflow-wrap:anywhere]">
+                      <dd className="tabular-nums tabular-nums text-[var(--color-ink-2)] [overflow-wrap:anywhere]">
                         {values.join(", ")}
                       </dd>
                     </div>

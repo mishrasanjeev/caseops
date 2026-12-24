@@ -399,7 +399,7 @@ export function PDFViewer({
           onLoadSuccess={onDocumentLoadSuccess}
           loading={<p className="text-sm text-[var(--color-mute)]">Loading PDF…</p>}
           error={
-            <p className="text-sm text-red-600">
+            <p className="text-sm text-[var(--color-danger-600)]">
               {allowDownload
                 ? "Could not load the PDF. Try the direct download above."
                 : "Could not load the PDF preview."}

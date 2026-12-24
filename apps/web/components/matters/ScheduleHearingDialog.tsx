@@ -329,7 +329,7 @@ export function ScheduleHearingDialog({
               <span>Quick VC link:</span>
               <button
                 type="button"
-                className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)]"
+                className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-xs font-medium text-[var(--color-ink-2)] hover:border-[var(--color-brand-500)]"
                 onClick={() => {
                   setMeetingUrl("https://www.webex.com/");
                   if (hearingMode === "unknown") setHearingMode("virtual");
@@ -341,7 +341,7 @@ export function ScheduleHearingDialog({
               {vcDirectory.data?.suggested_url ? (
                 <button
                   type="button"
-                  className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--color-brand-700)] hover:border-[var(--color-brand-500)]"
+                  className="rounded border border-[var(--color-line)] bg-white px-2 py-0.5 text-xs font-medium text-[var(--color-brand-700)] hover:border-[var(--color-brand-500)]"
                   onClick={() => {
                     if (vcDirectory.data?.suggested_url) {
                       setMeetingUrl(vcDirectory.data.suggested_url);

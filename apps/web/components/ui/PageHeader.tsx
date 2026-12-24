@@ -2,10 +2,11 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 
-/** The page title face and size, for the few pages that lay out their own
- * header (a calendar toolbar, a matter's facts) around the same title. */
+/** The page title size and weight, for the few pages that lay out their own
+ * header (a calendar toolbar, a matter's facts) around the same title.
+ * Option A: Geist semibold, 20px on a phone and 28px from md up. */
 export const pageTitleClass =
-  "font-display text-[1.625rem] font-medium leading-tight tracking-[-0.02em] text-[var(--color-ink)] md:text-[1.875rem]";
+  "text-xl font-semibold leading-tight tracking-[-0.015em] text-[var(--color-ink)] md:text-[1.75rem]";
 
 type PageHeaderProps = {
   eyebrow?: string;
@@ -31,7 +32,7 @@ export function PageHeader({
     >
       <div className="flex min-w-0 flex-col gap-1">
         {eyebrow ? (
-          <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-mute)]">
+          <span className="text-xs font-semibold text-[var(--color-mute)]">
             {eyebrow}
           </span>
         ) : null}

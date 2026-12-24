@@ -35,7 +35,7 @@ import { formatLegalDateTime } from "@/lib/dates";
 import { enumLabel } from "@/lib/display-labels";
 import { personOrOrgNameError } from "@/lib/field-validation";
 
-const SELECT = "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
+const SELECT = "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)]";
 const DEFAULT_CATEGORIES = ["evidence", "correspondence", "registry_extract"];
 const LINK = "font-semibold text-[var(--color-brand-700)]";
 const INVALID_CLIENT_NAME_MESSAGE =

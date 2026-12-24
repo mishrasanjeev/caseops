@@ -227,7 +227,7 @@ function TemplateRow({
             <span className="font-semibold text-[var(--color-ink)]">
               {template.name}
             </span>
-            <span className="text-[10px] uppercase tracking-wider text-[var(--color-mute)]">
+            <span className="text-xs text-[var(--color-mute)]">
               {template.kind}
             </span>
           </div>
@@ -247,7 +247,7 @@ function TemplateRow({
               {template.variables.map((v) => (
                 <span
                   key={v.name}
-                  className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-mute)]"
+                  className="rounded bg-[var(--color-line-1)] px-1.5 py-0.5 tabular-nums text-xs text-[var(--color-mute)]"
                 >
                   {`{{${v.name}}}`}
                   {v.required ? "" : "?"}
@@ -370,7 +370,7 @@ function TemplateForm({
               required
               rows={8}
               placeholder='Hi {{client_name}}, the next hearing is on {{hearing_date}}…'
-              className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm font-mono"
+              className="rounded-md border border-[var(--color-line)] px-3 py-2 text-sm tabular-nums"
               data-testid="email-template-body"
             />
           </label>
@@ -388,7 +388,7 @@ function TemplateForm({
                 {detectedVars.map((v) => (
                   <span
                     key={v.name}
-                    className="rounded bg-white px-2 py-0.5 font-mono"
+                    className="rounded bg-white px-2 py-0.5 tabular-nums"
                   >{`{{${v.name}}}`}</span>
                 ))}
               </div>

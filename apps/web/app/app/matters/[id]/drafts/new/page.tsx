@@ -488,7 +488,7 @@ function TemplateGrid({ matterId }: { matterId: string }) {
         />
       ) : (
         <div className="flex flex-col gap-3">
-          <h3 className="text-sm font-semibold uppercase tracking-[0.12em] text-[var(--color-mute-2)]">
+          <h3 className="text-sm font-semibold text-[var(--color-mute-2)]">
             All templates
           </h3>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -539,7 +539,7 @@ function SuggestedForMatter({
     >
       <div className="mb-3 flex items-center gap-2">
         <Sparkles className="h-4 w-4 text-[var(--color-brand-600)]" aria-hidden />
-        <h3 className="text-sm font-semibold uppercase tracking-[0.12em] text-[var(--color-mute-2)]">
+        <h3 className="text-sm font-semibold text-[var(--color-mute-2)]">
           Suggested for {forumLevel.replace(/_/g, " ")}
           {practiceArea ? ` · ${practiceArea}` : null}
         </h3>

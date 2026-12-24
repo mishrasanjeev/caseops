@@ -110,7 +110,7 @@ export function CalendarEventChip({
         }
       }}
       className={cn(
-        "group flex min-w-0 items-start gap-1 rounded-sm px-1 py-1 text-[11px] hover:bg-[var(--color-line-1)]",
+        "group flex min-w-0 items-start gap-1 rounded-sm px-1 py-1 text-xs hover:bg-[var(--color-line-1)]",
         event.is_completed && "opacity-70",
       )}
       title={[
@@ -223,19 +223,19 @@ export function WeekTimeGridView({
                 key={key}
                 className={cn(
                   "flex min-w-0 flex-col border-[var(--color-line-2)] p-2 sm:min-h-[24rem]",
-                  isToday && "bg-[var(--color-accent-bg)]",
+                  isToday && "bg-[var(--color-brand-50)]",
                   idx < 6 && "border-b sm:border-b-0 sm:border-r",
                 )}
                 data-testid={`calendar-week-day-${key}`}
               >
                 <div className="mb-2 flex items-baseline justify-between border-b border-[var(--color-line-2)] pb-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-mute)]">
+                  <div className="text-xs font-semibold text-[var(--color-mute)]">
                     {WEEKDAY_LABELS[idx]}
                   </div>
                   <div
                     className={cn(
                       "text-sm font-semibold tabular",
-                      isToday ? "text-[var(--color-accent)]" : "text-[var(--color-ink)]",
+                      isToday ? "text-[var(--color-brand-700)]" : "text-[var(--color-ink)]",
                     )}
                   >
                     {d.getDate()}
@@ -247,14 +247,14 @@ export function WeekTimeGridView({
                 ) : (
                   <div className="flex flex-col gap-2">
                     {events.length === 0 ? (
-                      <div className="text-[10px] italic text-[var(--color-mute)]">No events</div>
+                      <div className="text-xs italic text-[var(--color-mute)]">No events</div>
                     ) : null}
                     {allDayOrOutside.length > 0 ? (
                       <div
                         className="rounded border border-[var(--color-line-2)]/70 bg-[var(--color-bg-2)]/50 p-1"
                         data-testid={`calendar-week-allday-${key}`}
                       >
-                        <div className="px-1 text-[9px] font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                        <div className="px-1 text-xs font-semibold text-[var(--color-mute)]">
                           All day / session
                         </div>
                         <div className="mt-0.5 flex flex-col gap-1">
@@ -277,7 +277,7 @@ export function WeekTimeGridView({
                           data-testid={`calendar-week-slot-${key}-${String(hr).padStart(2, "0")}`}
                           className="border-t border-dashed border-[var(--color-line-2)] pt-1"
                         >
-                          <div className="font-mono text-[9px] text-[var(--color-mute)]">
+                          <div className="tabular-nums text-xs text-[var(--color-mute)]">
                             {formatHourLabel(hr)}
                           </div>
                           {slotEvents.length > 0 ? (
@@ -345,7 +345,7 @@ function DayEventCard({
         <div className="text-xs text-[var(--color-mute)]">
           <span className="font-semibold text-[var(--color-ink-2)]">{meta.label}</span>
           {" · "}
-          <span className="font-mono">{event.matter_code}</span>
+          <span className="tabular-nums">{event.matter_code}</span>
           {" · "}
           {event.matter_title}
           {event.detail ? ` · ${event.detail}` : ""}
@@ -404,7 +404,7 @@ export function DayTimeGridView({
       <div
         className={cn(
           "rounded-lg border border-[var(--color-line-2)] bg-white p-4",
-          isToday && "bg-[var(--color-accent-bg)]",
+          isToday && "bg-[var(--color-brand-50)]",
         )}
         data-testid={`calendar-day-pane-${key}`}
       >
@@ -422,7 +422,7 @@ export function DayTimeGridView({
             ) : null}
             {allDayOrOutside.length > 0 ? (
               <div data-testid="calendar-day-allday">
-                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-mute)]">
+                <div className="mb-1.5 text-xs font-semibold text-[var(--color-mute)]">
                   All day / session / untimed
                 </div>
                 <ul className="flex flex-col gap-2">
@@ -445,7 +445,7 @@ export function DayTimeGridView({
                     data-testid={`calendar-day-slot-${hourStr}`}
                     className="grid grid-cols-[4rem_minmax(0,1fr)] gap-3 px-3 py-2"
                   >
-                    <div className="pt-1 font-mono text-xs text-[var(--color-mute)]">
+                    <div className="pt-1 tabular-nums text-xs text-[var(--color-mute)]">
                       {formatHourLabel(hr)}
                     </div>
                     <div className="min-w-0">

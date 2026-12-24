@@ -102,13 +102,13 @@ export function MatterHeader({ matter }: { matter: WorkspaceMatter }) {
             key={fact.label}
             className="flex min-w-0 flex-col justify-center gap-0.5 bg-[var(--color-bg)] px-3 py-2 odd:pl-0 last:odd:col-span-2 lg:odd:pl-3 lg:first:pl-0 lg:last:odd:col-span-1"
           >
-            <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-mute)]">
+            <dt className="text-xs font-semibold text-[var(--color-mute)]">
               {fact.label}
             </dt>
             <dd
               className={cn(
                 "break-words font-semibold text-[var(--color-ink)] lg:truncate",
-                fact.tabular ? "font-mono text-[0.8125rem] font-medium" : "text-sm",
+                fact.tabular ? "tabular-nums text-[0.8125rem] font-medium" : "text-sm",
               )}
             >
               {fact.value}

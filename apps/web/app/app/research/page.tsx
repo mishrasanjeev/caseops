@@ -1171,7 +1171,7 @@ function ResearchSearchProgress({
       <div className="flex flex-wrap items-center justify-center gap-2">
         <p className="text-sm font-semibold text-[var(--color-ink)]">{title}</p>
         <span
-          className="font-mono text-xs tabular-nums text-[var(--color-mute)]"
+          className="tabular-nums text-xs text-[var(--color-mute)]"
           data-testid="research-search-elapsed"
           aria-hidden="true"
         >
@@ -1270,7 +1270,7 @@ function IndianKanoonResults({
                     </span>
                   ) : null}
                   {result.canonical_citation ? (
-                    <span className="font-mono">
+                    <span className="tabular-nums">
                       {result.canonical_citation}
                     </span>
                   ) : null}
@@ -1930,10 +1930,10 @@ function AuthorityCard({
             <span className="font-medium text-[var(--color-ink-2)]">{result.court_name}</span>
             {result.bench_name ? <span>· {result.bench_name}</span> : null}
             {result.case_reference ? (
-              <span className="font-mono">· {result.case_reference}</span>
+              <span className="tabular-nums">· {result.case_reference}</span>
             ) : null}
             {result.neutral_citation ? (
-              <span className="font-mono">· {result.neutral_citation}</span>
+              <span className="tabular-nums">· {result.neutral_citation}</span>
             ) : null}
           </div>
           {/* CaseOps Shepard's-style citation treatment badge (colour + text label). */}
@@ -1976,7 +1976,7 @@ function AuthorityCard({
           ) : null}
           {result.has_ocr_encoding_artifacts && result.text_quality_warning ? (
             <p
-              className="mt-2 rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+              className="mt-2 rounded-[var(--radius-md)] border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
               data-testid="research-result-ocr-warning"
             >
               {result.text_quality_warning}
@@ -1984,7 +1984,7 @@ function AuthorityCard({
           ) : null}
           {isGarbledSnippet(result.snippet) ? (
             <p
-              className="mt-2 rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+              className="mt-2 rounded-[var(--radius-md)] border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
               data-testid="research-result-garbled"
             >
               The source PDF text isn&apos;t legible enough to preview here
@@ -2009,7 +2009,7 @@ function AuthorityCard({
                 {result.matched_terms.map((term) => (
                   <span
                     key={term}
-                    className="inline-flex items-center rounded-full bg-[var(--color-brand-50)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-brand-700)]"
+                    className="inline-flex items-center rounded-full bg-[var(--color-brand-50)] px-2 py-0.5 text-xs font-medium text-[var(--color-brand-700)]"
                   >
                     {term}
                   </span>

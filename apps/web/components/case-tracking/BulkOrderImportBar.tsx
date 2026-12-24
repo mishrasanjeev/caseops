@@ -256,7 +256,7 @@ export function BulkOrderImportBar({ bookmarkId }: { bookmarkId: string }) {
                         : "Date missing — review required"}
                     </span>
                     {item.error_message ? (
-                      <p className="text-[11px] text-[var(--color-danger-text)]">
+                      <p className="text-xs text-[var(--color-danger-text)]">
                         {item.error_message}
                       </p>
                     ) : null}

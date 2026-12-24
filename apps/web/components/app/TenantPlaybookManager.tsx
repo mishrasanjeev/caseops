@@ -228,7 +228,7 @@ function ManagerBody() {
                   ? "border-[var(--color-ink)] bg-[var(--color-bg-2)]" : "border-[var(--color-line)] bg-white"}`}
               >
                 <span className="block break-words font-medium">{pb.name}</span>
-                <span className="mt-0.5 inline-block rounded border border-[var(--color-line)] bg-[var(--color-bg)] px-1.5 py-0.5 text-[11px] text-[var(--color-ink-2)]" data-testid={`tenant-playbook-scope-${pb.id}`}>
+                <span className="mt-0.5 inline-block rounded border border-[var(--color-line)] bg-[var(--color-bg)] px-1.5 py-0.5 text-xs text-[var(--color-ink-2)]" data-testid={`tenant-playbook-scope-${pb.id}`}>
                   {contractTypeScopeLabel(pb.contract_type_key)}
                 </span>
                 <span className="mt-0.5 block text-xs text-[var(--color-mute)]">
@@ -435,7 +435,7 @@ function PlaybookDetail({ playbookId, onChanged }: { playbookId: string; onChang
                       <div className="min-w-0 break-words">
                         <div className="font-medium">{rule.rule_name}</div>
                         <div className="text-xs text-[var(--color-mute)]">
-                          <span className="font-mono">{rule.clause_type}</span> · {codeLabel(rule.severity)} severity
+                          <span className="tabular-nums">{rule.clause_type}</span> · {codeLabel(rule.severity)} severity
                           {rule.keyword_pattern ? <> · expects &ldquo;{rule.keyword_pattern}&rdquo;</> : null}
                           {rule.is_archived ? " · archived" : ""}
                         </div>

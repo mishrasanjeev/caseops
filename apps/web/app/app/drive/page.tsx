@@ -152,7 +152,7 @@ function CandidateRow({
           </div>
         )}
         {row.last_error_redacted ? (
-          <div className="mt-1 text-amber-800">{row.last_error_redacted}</div>
+          <div className="mt-1 text-[var(--color-warning-800)]">{row.last_error_redacted}</div>
         ) : null}
       </div>
       <div className="flex flex-col items-start gap-1.5 lg:items-end">
@@ -395,7 +395,7 @@ function DrivePreviewDialog({
             ) : contentError ? (
               <div
                 role="alert"
-                className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+                className="rounded-lg border border-[var(--color-line)] p-4 text-sm text-[var(--color-warning-700)]"
               >
                 {contentError}
               </div>
@@ -455,7 +455,7 @@ function DrivePreviewDialog({
                 </div>
               ) : meta.preview_kind === "text" ? (
                 <pre
-                  className="max-h-[60vh] overflow-auto rounded-lg border border-[var(--color-line)] bg-white p-4 font-mono text-xs leading-relaxed text-[var(--color-ink)] whitespace-pre-wrap break-words"
+                  className="max-h-[60vh] overflow-auto rounded-lg border border-[var(--color-line)] bg-white p-4 tabular-nums text-xs leading-relaxed text-[var(--color-ink)] whitespace-pre-wrap break-words"
                   data-testid="drive-preview-text"
                 >
                   {activeContent.textContent ?? ""}
@@ -566,7 +566,7 @@ export default function DrivePage() {
       />
 
       {needsReconnect ? (
-        <p role="status" className="text-sm text-amber-800">
+        <p role="status" className="text-sm text-[var(--color-warning-800)]">
           Google Drive authorization needs to be reconnected. Existing review items are retained.
         </p>
       ) : null}

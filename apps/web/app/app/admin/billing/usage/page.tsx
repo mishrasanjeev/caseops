@@ -302,20 +302,20 @@ export default function TenantBillingUsagePage() {
                 Usage warnings appear at 70%, 85%, and 95%; exhausted credits require top-up.
               </CardDescription>
             </div>
-            <AlertTriangle className="h-5 w-5 text-amber-700" aria-hidden />
+            <AlertTriangle className="h-5 w-5 text-[var(--color-warning-700)]" aria-hidden />
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             {quotaWarnings.map((warning) => (
               <div
                 key={warning.label}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-line)] p-3 text-[var(--color-warning-700)]"
               >
                 <span className="font-medium">{warning.label}</span>
                 <span>{quotaLabel(warning.percent)}</span>
               </div>
             ))}
             {snapshot.ai_credits_used >= (snapshot.ai_credits_included ?? 0) ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+              <div className="rounded-lg border border-[var(--color-line)] p-3 text-[var(--color-warning-700)]">
                 Included credits are exhausted. Buy credits before additional AI actions run.
               </div>
             ) : null}

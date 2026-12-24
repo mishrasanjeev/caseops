@@ -562,7 +562,7 @@ export default function ContractDetailPage() {
         <CardHeader>
           <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
             <div className="min-w-0 flex-1 break-words">
-              <div className="text-xs uppercase tracking-[0.08em] text-[var(--color-mute)]">
+              <div className="text-xs text-[var(--color-mute)]">
                 {contract.contract_code} · {codeLabel(contract.contract_type, CONTRACT_TYPE_LABELS)}
               </div>
               <CardTitle as="h1" className="text-lg">
@@ -926,7 +926,7 @@ export default function ContractDetailPage() {
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                            <div className="text-xs text-[var(--color-mute)]">
                               {c.clause_type.replace(/_/g, " ")}
                             </div>
                             <h3 className="mt-1 text-sm font-semibold text-[var(--color-ink)]">
@@ -981,7 +981,7 @@ export default function ContractDetailPage() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1">
                   <label
-                    className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]"
+                    className="text-xs text-[var(--color-mute)]"
                     htmlFor="party-first-name"
                   >
                     First party
@@ -1013,7 +1013,7 @@ export default function ContractDetailPage() {
                 </div>
                 <div className="flex flex-col gap-1">
                   <label
-                    className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]"
+                    className="text-xs text-[var(--color-mute)]"
                     htmlFor="party-second-name"
                   >
                     Second party
@@ -1045,7 +1045,7 @@ export default function ContractDetailPage() {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                <span className="text-xs text-[var(--color-mute)]">
                   Represented party
                 </span>
                 <label className="flex items-center gap-1 text-sm">
@@ -1719,7 +1719,7 @@ export default function ContractDetailPage() {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <div className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+                          <div className="text-xs text-[var(--color-mute)]">
                             {r.clause_type.replace(/_/g, " ")} · severity {codeLabel(r.severity)}
                           </div>
                           <div className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
@@ -1863,7 +1863,7 @@ function TermStat({ label, value }: { label: string; value: string | null }) {
   const formatted = value && isCalendarDate(value) ? formatLegalDate(value) : value;
   return (
     <div>
-      <dt className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--color-mute)]">
+      <dt className="text-xs font-medium text-[var(--color-mute)]">
         {label}
       </dt>
       <dd className="mt-0.5 text-sm font-semibold text-[var(--color-ink)]">
@@ -2043,13 +2043,13 @@ function formatAttachmentRole(role: string): string {
 
 function RiskBadge({ level }: { level: string }) {
   const palette: Record<string, string> = {
-    low: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    medium: "bg-amber-50 text-amber-800 border-amber-200",
-    high: "bg-rose-50 text-rose-700 border-rose-200",
+    low: "bg-[var(--color-success-50)] text-[var(--color-success-700)] border-[var(--color-success-200)]",
+    medium: "text-[var(--color-warning-700)] border-[var(--color-line)]",
+    high: "text-[var(--color-danger-700)] border-[var(--color-line)]",
   };
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${palette[level] ?? palette.medium}`}
+      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${palette[level] ?? palette.medium}`}
     >
       {enumLabel(level)} risk
     </span>
@@ -2058,21 +2058,21 @@ function RiskBadge({ level }: { level: string }) {
 
 function FindingIcon({ status }: { status: string }) {
   if (status === "matched") {
-    return <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600" aria-hidden />;
+    return <CheckCircle2 className="mt-0.5 h-4 w-4 text-[var(--color-success-600)]" aria-hidden />;
   }
   if (status === "deviation") {
-    return <AlertTriangle className="mt-0.5 h-4 w-4 text-amber-600" aria-hidden />;
+    return <AlertTriangle className="mt-0.5 h-4 w-4 text-[var(--color-warning-600)]" aria-hidden />;
   }
-  return <XCircle className="mt-0.5 h-4 w-4 text-rose-600" aria-hidden />;
+  return <XCircle className="mt-0.5 h-4 w-4 text-[var(--color-danger-600)]" aria-hidden />;
 }
 
 function RedlineRow({ change }: { change: ContractRedlineChange }) {
   const color =
     change.kind === "insertion" || change.kind === "move_to"
-      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+      ? "bg-[var(--color-success-50)] text-[var(--color-success-800)] border-[var(--color-success-200)]"
       : change.kind === "deletion" || change.kind === "move_from"
-        ? "bg-rose-50 text-rose-800 border-rose-200"
-        : "bg-slate-100 text-slate-800 border-slate-200";
+        ? "text-[var(--color-danger-700)] border-[var(--color-line)]"
+        : "bg-[var(--color-bg-3)] text-[var(--color-ink-2)] border-[var(--color-line)]";
   const label =
     change.kind === "insertion"
       ? "Inserted"
@@ -2087,7 +2087,7 @@ function RedlineRow({ change }: { change: ContractRedlineChange }) {
     <li className="rounded-lg border border-[var(--color-line)] bg-white p-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
         <span
-          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${color}`}
+          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${color}`}
         >
           {label} · paragraph {change.paragraph_index + 1}
         </span>
@@ -2101,10 +2101,10 @@ function RedlineRow({ change }: { change: ContractRedlineChange }) {
         <strong
           className={
             change.kind === "deletion" || change.kind === "move_from"
-              ? "text-rose-700 line-through"
+              ? "text-[var(--color-danger-700)] line-through"
               : change.kind === "insertion" || change.kind === "move_to"
-                ? "text-emerald-700"
-                : "text-slate-700"
+                ? "text-[var(--color-success-700)]"
+                : "text-[var(--color-ink-2)]"
           }
         >
           {change.text}
@@ -2134,30 +2134,30 @@ function PartyExtractionResultPanel({
       data-testid="party-extract-results"
     >
       <div className="rounded-lg border border-[var(--color-line)] bg-white p-3">
-        <h4 className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+        <h4 className="text-xs text-[var(--color-mute)]">
           Represented party — {representedLabel}
         </h4>
         <PartyItemList items={result.represented_items} emptyMsg="No items for the represented party." />
       </div>
       <div className="rounded-lg border border-[var(--color-line)] bg-white p-3">
-        <h4 className="text-xs uppercase tracking-[0.06em] text-[var(--color-mute)]">
+        <h4 className="text-xs text-[var(--color-mute)]">
           Counterparty — {counterpartyLabel}
         </h4>
         <PartyItemList items={result.counterparty_items} emptyMsg="No items for the counterparty." />
       </div>
       {result.ambiguous_items.length > 0 ? (
         <div
-          className="rounded-lg border border-amber-300 bg-amber-50 p-3"
+          className="rounded-lg border border-[var(--color-line)] p-3"
           data-testid="party-extract-ambiguous"
         >
-          <h4 className="text-xs uppercase tracking-[0.06em] text-amber-900">
+          <h4 className="text-xs text-[var(--color-warning-900)]">
             Ambiguous — needs review ({result.ambiguous_items.length})
           </h4>
           <ul className="mt-2 flex flex-col gap-2">
             {result.ambiguous_items.map((item, idx) => (
               <li
                 key={`amb-${idx}`}
-                className="text-sm text-amber-900"
+                className="text-sm text-[var(--color-warning-900)]"
               >
                 <div className="font-medium">
                   {item.category.replace(/_/g, " ")} — {item.summary}
@@ -2219,7 +2219,7 @@ function PartySourceBadge({
 }) {
   return (
     <div className="mt-1 flex items-start gap-1 text-xs text-[var(--color-mute-2)]">
-      <span className="rounded bg-slate-100 px-1 py-0.5 font-medium">
+      <span className="rounded bg-[var(--color-bg-3)] px-1 py-0.5 font-medium">
         Source
       </span>
       <span className="italic">
@@ -2237,13 +2237,13 @@ function TenantPlaybookCompareResultPanel({
   const statusBadgeClass = (status: string) => {
     switch (status) {
       case "matched":
-        return "bg-emerald-100 text-emerald-900";
+        return "bg-[var(--color-success-100)] text-[var(--color-success-900)]";
       case "deviation":
-        return "bg-amber-100 text-amber-900";
+        return "text-[var(--color-warning-700)]";
       case "missing":
-        return "bg-rose-100 text-rose-900";
+        return "text-[var(--color-danger-700)]";
       default:
-        return "bg-slate-100 text-slate-900";
+        return "bg-[var(--color-bg-3)] text-[var(--color-ink)]";
     }
   };
   return (
@@ -2253,25 +2253,25 @@ function TenantPlaybookCompareResultPanel({
     >
       <div className="flex flex-wrap gap-2 text-xs text-[var(--color-mute)]">
         <span
-          className="rounded bg-emerald-100 px-2 py-0.5 text-emerald-900"
+          className="rounded bg-[var(--color-success-100)] px-2 py-0.5 text-[var(--color-success-900)]"
           data-testid="tpc-summary-matched"
         >
           matched: {result.summary.matched}
         </span>
         <span
-          className="rounded bg-amber-100 px-2 py-0.5 text-amber-900"
+          className="rounded px-2 py-0.5 text-[var(--color-warning-700)]"
           data-testid="tpc-summary-deviation"
         >
           deviation: {result.summary.deviation}
         </span>
         <span
-          className="rounded bg-rose-100 px-2 py-0.5 text-rose-900"
+          className="rounded px-2 py-0.5 text-[var(--color-danger-700)]"
           data-testid="tpc-summary-missing"
         >
           missing: {result.summary.missing}
         </span>
         <span
-          className="rounded bg-slate-100 px-2 py-0.5 text-slate-900"
+          className="rounded bg-[var(--color-bg-3)] px-2 py-0.5 text-[var(--color-ink)]"
           data-testid="tpc-summary-needs-review"
         >
           needs review: {result.summary.needs_review}
@@ -2306,7 +2306,7 @@ function TenantPlaybookCompareResultPanel({
             ) : null}
             {f.source ? (
               <p className="mt-1 text-xs text-[var(--color-mute-2)]">
-                <span className="rounded bg-slate-100 px-1 py-0.5 font-medium">
+                <span className="rounded bg-[var(--color-bg-3)] px-1 py-0.5 font-medium">
                   Source clause
                 </span>{" "}
                 <span className="italic">“{f.source.snippet}”</span>

@@ -112,7 +112,7 @@ export function SourceAction({
     <>
       <span className="flex w-full min-w-0 flex-wrap items-start gap-1 sm:w-auto">
         <span
-          className="inline-flex min-w-0 max-w-64 flex-1 items-start gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900 sm:flex-none"
+          className="inline-flex min-w-0 max-w-64 flex-1 items-start gap-1 rounded-md border border-[var(--color-line)] px-2 py-1 text-xs text-[var(--color-warning-700)] sm:flex-none"
           role="status"
           data-testid={`source-action-${state}`}
           title={reason}

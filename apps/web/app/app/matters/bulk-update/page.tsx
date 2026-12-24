@@ -183,7 +183,7 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
         {((preview ?? result)?.rows ?? []).some((row) => "conflict_hold" in row.changes) ? (
           <div
             role="alert"
-            className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+            className="rounded-md border border-[var(--color-line)] px-3 py-2 text-xs text-[var(--color-warning-700)]"
             data-testid="bulk-update-conflict-hold-summary"
           >
             <strong className="font-semibold">
@@ -204,8 +204,8 @@ export default function MatterBulkUpdatePage(): React.JSX.Element {
               <tbody>
                 {(preview ?? result)?.rows.map((row) => (
                   <tr key={row.row_number} className="border-t border-[var(--color-line)] align-top">
-                    <td className="px-3 py-2 font-mono">{row.row_number}</td>
-                    <td className="px-3 py-2 font-mono">{row.matter_code ?? "—"}</td>
+                    <td className="px-3 py-2 tabular-nums">{row.row_number}</td>
+                    <td className="px-3 py-2 tabular-nums">{row.matter_code ?? "—"}</td>
                     <td className="px-3 py-2">{codeLabel(row.status)}</td>
                     <td className="px-3 py-2">
                       {row.errors.length ? <ul className="list-disc pl-4">{row.errors.map((error) => <li key={error}>{error}</li>)}</ul> : Object.keys(row.changes).length ? (

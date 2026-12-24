@@ -272,7 +272,7 @@ export default function Microsoft365AdminPage() {
                   <ul className="mt-2 grid gap-1" data-testid="m365-permissions">
                     {config.required_permissions.map((permission) => (
                       <li key={permission.scope} className="flex flex-wrap gap-x-2">
-                        <code className="font-mono text-xs text-[var(--color-ink)]">
+                        <code className="tabular-nums text-xs text-[var(--color-ink)]">
                           {permission.scope}
                         </code>
                         <span className="text-xs text-[var(--color-mute)]">

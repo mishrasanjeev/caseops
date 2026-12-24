@@ -226,7 +226,7 @@ function RefRow({
         <div className="flex flex-wrap items-baseline gap-2">
           <Link
             href={`/app/statutes/${ref.statute_id}/sections/${encodeURIComponent(ref.section_number)}`}
-            className="font-mono text-sm font-semibold text-[var(--color-ink)] hover:text-[var(--color-brand-600)] hover:underline"
+            className="tabular-nums text-sm font-semibold text-[var(--color-ink)] hover:text-[var(--color-brand-600)] hover:underline"
           >
             {ref.statute_short_name} {ref.section_number}
           </Link>

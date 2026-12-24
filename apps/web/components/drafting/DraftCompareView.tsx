@@ -128,7 +128,7 @@ export function DraftCompareView({ matterId, draftId, revisions }: Props) {
             </select>
           </label>
           {prev === next ? (
-            <span className="text-xs text-amber-700">
+            <span className="text-xs text-[var(--color-warning-700)]">
               Pick two different revisions to see the diff.
             </span>
           ) : null}
@@ -137,7 +137,7 @@ export function DraftCompareView({ matterId, draftId, revisions }: Props) {
         {query.isLoading ? (
           <Skeleton className="h-32 w-full" />
         ) : query.error ? (
-          <p className="text-sm text-red-700">
+          <p className="text-sm text-[var(--color-danger-700)]">
             Failed to load diff: {String(query.error)}
           </p>
         ) : query.data ? (
@@ -160,12 +160,12 @@ function DiffPayload({ data }: { data: DraftCompareResponse }) {
         <div className="grid gap-3 sm:grid-cols-2">
           {data.citations_added.length > 0 && (
             <div>
-              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-emerald-700">
+              <h3 className="mb-1 text-xs font-semibold text-[var(--color-success-700)]">
                 Citations added ({data.citations_added.length})
               </h3>
               <ul className="space-y-1 text-sm">
                 {data.citations_added.map((c) => (
-                  <li key={c} className="text-emerald-700">
+                  <li key={c} className="text-[var(--color-success-700)]">
                     + {c}
                   </li>
                 ))}
@@ -174,12 +174,12 @@ function DiffPayload({ data }: { data: DraftCompareResponse }) {
           )}
           {data.citations_removed.length > 0 && (
             <div>
-              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-red-700">
+              <h3 className="mb-1 text-xs font-semibold text-[var(--color-danger-700)]">
                 Citations removed ({data.citations_removed.length})
               </h3>
               <ul className="space-y-1 text-sm">
                 {data.citations_removed.map((c) => (
-                  <li key={c} className="text-red-700">
+                  <li key={c} className="text-[var(--color-danger-700)]">
                     − {c}
                   </li>
                 ))}
@@ -201,7 +201,7 @@ function DiffPayload({ data }: { data: DraftCompareResponse }) {
           aria-label="Revision comparison diff"
         >
           <div className="min-w-max">
-            <div className="sticky top-0 z-10 flex items-center border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-1.5 font-mono text-[11px] font-semibold text-[var(--color-mute)]">
+            <div className="sticky top-0 z-10 flex items-center border-b border-[var(--color-line)] bg-[var(--color-bg-2)] px-3 py-1.5 tabular-nums text-xs font-semibold text-[var(--color-mute)]">
               <span className="w-10 shrink-0 text-right">R{data.prev_revision}</span>
               <span className="w-10 shrink-0 text-right">R{data.next_revision}</span>
               <span className="w-4 shrink-0 px-1" aria-hidden />
@@ -211,11 +211,11 @@ function DiffPayload({ data }: { data: DraftCompareResponse }) {
             </div>
             {data.hunks.map((hunk, idx) => (
               <div key={idx} className="border-b border-[var(--color-line)] last:border-b-0">
-                <div className="bg-[var(--color-bg)] px-3 py-1 font-mono text-xs text-[var(--color-mute)]">
+                <div className="bg-[var(--color-bg)] px-3 py-1 tabular-nums text-xs text-[var(--color-mute)]">
                   @@ -{hunk.prev_start},{hunk.prev_length} +{hunk.next_start},
                   {hunk.next_length} @@
                 </div>
-                <pre className="px-3 py-1 font-mono text-xs leading-relaxed">
+                <pre className="px-3 py-1 tabular-nums text-xs leading-relaxed">
                   {hunk.lines.map((ln, j) => (
                     <DiffLineRow key={j} line={ln} />
                   ))}
@@ -232,13 +232,13 @@ function DiffPayload({ data }: { data: DraftCompareResponse }) {
 function DiffLineRow({ line }: { line: DraftDiffLine }) {
   const bg =
     line.kind === "insert"
-      ? "bg-emerald-50 text-emerald-900"
+      ? "bg-[var(--color-success-50)] text-[var(--color-success-900)]"
       : line.kind === "delete"
-        ? "bg-red-50 text-red-900"
+        ? "text-[var(--color-danger-700)]"
         : line.kind === "replace"
           ? line.next_line_number !== null
-            ? "bg-emerald-50 text-emerald-900"
-            : "bg-red-50 text-red-900"
+            ? "bg-[var(--color-success-50)] text-[var(--color-success-900)]"
+            : "text-[var(--color-danger-700)]"
           : "";
   const marker =
     line.kind === "insert" || (line.kind === "replace" && line.next_line_number !== null)

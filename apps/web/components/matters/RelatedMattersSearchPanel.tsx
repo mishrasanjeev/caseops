@@ -572,7 +572,7 @@ export function RelatedMattersSearchPanel({
                 ))}
               </select>
               {fieldErrors.caseType ? (
-                <p className="text-[11px] text-[var(--color-danger-text)]">{fieldErrors.caseType}</p>
+                <p className="text-xs text-[var(--color-danger-text)]">{fieldErrors.caseType}</p>
               ) : null}
             </div>
 
@@ -594,7 +594,7 @@ export function RelatedMattersSearchPanel({
                 />
                 {fieldErrors.caseNumber ? (
                   <p
-                    className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                    className="mt-0.5 text-xs text-[var(--color-danger-text)]"
                     data-testid="rm-error-case-number"
                   >
                     {fieldErrors.caseNumber}
@@ -618,7 +618,7 @@ export function RelatedMattersSearchPanel({
                 />
                 {fieldErrors.caseYear ? (
                   <p
-                    className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                    className="mt-0.5 text-xs text-[var(--color-danger-text)]"
                     data-testid="rm-error-case-year"
                   >
                     {fieldErrors.caseYear}
@@ -631,7 +631,7 @@ export function RelatedMattersSearchPanel({
               <Label htmlFor="rm-cnr">CNR number</Label>
               <Input
                 id="rm-cnr"
-                className="h-9 font-mono text-xs"
+                className="h-9 tabular-nums text-xs"
                 value={cnrNumber}
                 maxLength={24}
                 aria-invalid={Boolean(fieldErrors.cnrNumber)}
@@ -644,7 +644,7 @@ export function RelatedMattersSearchPanel({
               />
               {fieldErrors.cnrNumber ? (
                 <p
-                  className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                  className="mt-0.5 text-xs text-[var(--color-danger-text)]"
                   data-testid="rm-error-cnr"
                 >
                   {fieldErrors.cnrNumber}
@@ -669,7 +669,7 @@ export function RelatedMattersSearchPanel({
               />
               {fieldErrors.partyName ? (
                 <p
-                  className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                  className="mt-0.5 text-xs text-[var(--color-danger-text)]"
                   data-testid="rm-error-party"
                 >
                   {fieldErrors.partyName}
@@ -695,7 +695,7 @@ export function RelatedMattersSearchPanel({
                 />
                 {fieldErrors.advocateName ? (
                   <p
-                    className="mt-0.5 text-[11px] text-[var(--color-danger-text)]"
+                    className="mt-0.5 text-xs text-[var(--color-danger-text)]"
                     data-testid="rm-error-advocate"
                   >
                     {fieldErrors.advocateName}
@@ -744,7 +744,7 @@ export function RelatedMattersSearchPanel({
                 ) : null}
                 <span>{result.ecourts_portal_note}</span>
                 {result.last_checked_at ? (
-                  <span className="ml-2 text-[11px]">
+                  <span className="ml-2 text-xs">
                     (Checked {formatLegalDateTime(result.last_checked_at)})
                   </span>
                 ) : null}
@@ -781,7 +781,7 @@ export function RelatedMattersSearchPanel({
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-xs font-medium text-[var(--color-ink)]">
+                            <span className="tabular-nums text-xs font-medium text-[var(--color-ink)]">
                               {item.matter_code}
                             </span>
                             <Badge tone="neutral">{item.match_reason}</Badge>
@@ -918,7 +918,7 @@ export function RelatedMattersSearchPanel({
                                 {rec.summary}
                               </p>
                             ) : null}
-                            <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[var(--color-mute)]">
+                            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--color-mute)]">
                               <span>Source: {codeLabel(rec.source)}</span>
                               {recSourceUrl ? (
                                 <a
