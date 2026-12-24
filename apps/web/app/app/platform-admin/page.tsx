@@ -323,7 +323,7 @@ export default function PlatformAdminPage() {
         <CardContent>
           <div className="relative min-w-0 overflow-x-auto">
             <table aria-label="Recent enrollments" className="min-w-full text-left text-sm">
-              <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+              <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                 <tr>
                   <th className="py-2 pr-4">Company</th>
                   <th className="py-2 pr-4">Contact</th>
@@ -483,12 +483,12 @@ export default function PlatformAdminPage() {
               aria-label="Trial workspaces"
               className="min-w-full text-left text-sm @max-[48rem]:stacked-table"
             >
-              <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+              <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                 <tr>
                   <th className="py-2 pr-4">Workspace</th>
                   <th className="py-2 pr-4">Status</th>
-                  <th className="py-2 pr-4">Trial ends (IST)</th>
-                  <th className="py-2 pr-4">Extensions used</th>
+                  <th className="py-2 pr-4">Trial Ends (IST)</th>
+                  <th className="py-2 pr-4">Extensions Used</th>
                   <th className="py-2 pr-4">Action</th>
                 </tr>
               </thead>
@@ -504,12 +504,12 @@ export default function PlatformAdminPage() {
                         {row.trial_expired ? "Expired trial" : "Active trial"}
                       </Badge>
                     </td>
-                    <td data-label="Trial ends (IST)" className="py-3 pr-4 tabular-nums">
+                    <td data-label="Trial Ends (IST)" className="py-3 pr-4 tabular-nums">
                       {row.trial_end
                         ? `${formatLegalDateTimeInZone(row.trial_end, "Asia/Kolkata")} IST`
                         : "Not recorded"}
                     </td>
-                    <td data-label="Extensions used" className="py-3 pr-4 tabular-nums">
+                    <td data-label="Extensions Used" className="py-3 pr-4 tabular-nums">
                       <div>
                         {row.extension_days_used} / {row.max_extension_days} days
                       </div>

@@ -237,7 +237,7 @@ export function CreateMatterModal({
     >
       {dec22 ? (
         <SurfaceCard padding={12} accentColor={colors.info}>
-          <Text style={styles.sectionLabel}>AUTO-FILL FROM ECOURTS</Text>
+          <Text style={styles.sectionLabel}>Auto-Fill from eCourts</Text>
           <FocusedInput
             testID="create-matter-ecourts-input"
             label="CNR or Case Number"

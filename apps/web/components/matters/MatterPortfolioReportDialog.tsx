@@ -346,7 +346,7 @@ export function MatterPortfolioReportDialog({
           <div className="max-h-72 overflow-auto rounded-lg border border-[var(--color-line)] bg-white">
             <table className="w-full text-xs" data-testid="portfolio-report-preview-table">
               <thead className="sticky top-0 bg-[var(--color-bg-2)]">
-                <tr className="border-b border-[var(--color-line)] text-left uppercase tracking-wide text-[var(--color-mute)]">
+                <tr className="border-b border-[var(--color-line)] text-left text-xs font-semibold text-[var(--color-mute)]">
                   {previewColumns.map((col) => (
                     <th key={col.key} className="whitespace-nowrap px-3 py-2">
                       {col.label}

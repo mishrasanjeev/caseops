@@ -90,7 +90,7 @@ function ObligationList({
   );
   return (
     <View testID="source-obligations" style={[styles.card, { gap: 12 }]}>
-      <Text style={styles.sectionLabel}>CONTRACT OBLIGATIONS</Text>
+      <Text style={styles.sectionLabel}>Contract Obligations</Text>
       <Text accessibilityRole="header" style={styles.heading}>
         Recorded obligations
       </Text>

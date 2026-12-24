@@ -60,7 +60,7 @@ function BreakdownTable({
           data-testid={`usage-section-scroll-${sectionKey}`}
         >
           <table className="min-w-full text-left text-sm">
-            <thead className="sticky top-0 z-10 border-b border-[var(--color-line)] bg-[var(--color-surface,white)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="sticky top-0 z-10 border-b border-[var(--color-line)] bg-[var(--color-surface,white)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Label</th>
                 <th className="py-2 pr-4">Quantity</th>
@@ -137,14 +137,14 @@ function ProviderSpendTable({ rows }: { rows: BillingProviderSpendRow[] }) {
           data-testid="usage-section-scroll-paid-legal-data-providers"
         >
           <table className="min-w-full text-left text-sm">
-            <thead className="sticky top-0 z-10 border-b border-[var(--color-line)] bg-[var(--color-surface,white)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="sticky top-0 z-10 border-b border-[var(--color-line)] bg-[var(--color-surface,white)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Provider</th>
-                <th className="py-2 pr-4">Estimated provider spend</th>
-                <th className="py-2 pr-4">Budget scope</th>
-                <th className="py-2 pr-4">Budget used</th>
-                <th className="py-2 pr-4">Budget reserved</th>
-                <th className="py-2 pr-4">Monthly limit</th>
+                <th className="py-2 pr-4">Estimated Provider Spend</th>
+                <th className="py-2 pr-4">Budget Scope</th>
+                <th className="py-2 pr-4">Budget Used</th>
+                <th className="py-2 pr-4">Budget Reserved</th>
+                <th className="py-2 pr-4">Monthly Limit</th>
                 <th className="py-2">Remaining</th>
               </tr>
             </thead>

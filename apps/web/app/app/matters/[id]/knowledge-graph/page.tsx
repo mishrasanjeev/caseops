@@ -290,7 +290,7 @@ function KnowledgeGraphView({
                     <tr>
                       <th className="px-3 py-2 font-semibold">Node</th>
                       <th className="px-3 py-2 font-semibold">Source</th>
-                      <th className="px-3 py-2 font-semibold">Snippet / limitation</th>
+                      <th className="px-3 py-2 font-semibold">Snippet / Limitation</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--color-line)] bg-white">
@@ -405,7 +405,7 @@ function NodeRow({
           </Link>
         ) : null}
       </td>
-      <td data-label="Snippet / limitation" className="px-3 py-2 align-top">
+      <td data-label="Snippet / Limitation" className="px-3 py-2 align-top">
         <p className="max-w-xl leading-relaxed text-[var(--color-ink-2)]">
           {node.source_quote || node.limitation_note}
         </p>

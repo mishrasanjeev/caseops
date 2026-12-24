@@ -5,12 +5,20 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from caseops_api.schemas.ip_deadlines import IpDeadlineRecord
 from caseops_api.schemas.ip_documents import IpDocumentRecord
 from caseops_api.schemas.ip_lifecycle import IpDocketEventResponse
 from caseops_api.schemas.ip_operations import IpCostItemRecord, IpDocketRecordResponse
+from caseops_api.services.field_validation import (
+    validate_evidence_reference,
+    validate_filing_reference,
+    validate_http_url,
+    validate_jurisdiction_code,
+    validate_meaningful_text,
+    validate_person_or_org_name,
+)
 
 MadridActionKind = Literal[
     "form_prepared",
@@ -82,22 +90,144 @@ class TrademarkInternationalRecordCreateRequest(BaseModel):
     dependency_end_date: date | None = None
     renewal_due_date: date | None = None
 
+    @field_validator("docket_title")
+    @classmethod
+    def _validate_docket_title(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Docket title",
+            required=False,
+            min_length=2,
+            max_length=255,
+        )
+
+    @field_validator("mark_name")
+    @classmethod
+    def _validate_mark_name(cls, value: str) -> str:
+        cleaned = validate_meaningful_text(
+            value,
+            field_label="Mark",
+            required=True,
+            min_length=1,
+            max_length=500,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("holder_name")
+    @classmethod
+    def _validate_holder_name(cls, value: str) -> str:
+        cleaned = validate_person_or_org_name(
+            value,
+            field_label="Holder",
+            required=True,
+            min_length=2,
+            max_length=500,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("wipo_reference")
+    @classmethod
+    def _validate_wipo_reference(cls, value: str) -> str:
+        cleaned = validate_filing_reference(
+            value,
+            field_label="WIPO reference",
+            required=True,
+            min_length=2,
+            max_length=255,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("source_url")
+    @classmethod
+    def _validate_source_url(cls, value: str) -> str:
+        cleaned = validate_http_url(
+            value,
+            field_label="Madrid source URL",
+            required=True,
+            max_length=800,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("source_reference")
+    @classmethod
+    def _validate_source_reference(cls, value: str) -> str:
+        cleaned = validate_evidence_reference(
+            value,
+            field_label="Source reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("designated_member_code")
+    @classmethod
+    def _validate_designated_member_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_jurisdiction_code(
+            value,
+            field_label="Member code",
+            required=True,
+        )
+
+    @field_validator("designated_office")
+    @classmethod
+    def _validate_designated_office(cls, value: str | None) -> str | None:
+        return validate_meaningful_text(
+            value,
+            field_label="Designated office",
+            required=False,
+            min_length=2,
+            max_length=120,
+        )
+
+    @field_validator("local_agent_name")
+    @classmethod
+    def _validate_local_agent_name(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value,
+            field_label="Local agent",
+            required=False,
+            min_length=2,
+            max_length=500,
+        )
+
     @model_validator(mode="after")
     def validate_record_boundary(self) -> TrademarkInternationalRecordCreateRequest:
-        if not self.source_url.startswith(("https://", "http://")):
-            raise ValueError("Madrid source URL must use HTTP or HTTPS.")
         if self.source_retrieved_at.utcoffset() is None:
             raise ValueError("Madrid source retrieval time must include a timezone.")
         if self.docket_id is not None and self.docket_title is not None:
             raise ValueError("Docket title is only valid when creating a new Madrid docket.")
-        if len(set(self.classes)) != len(self.classes) or any(
-            value < 1 or value > 45 for value in self.classes
+        if (
+            not self.classes
+            or len(set(self.classes)) != len(self.classes)
+            or any(value < 1 or value > 45 for value in self.classes)
         ):
             raise ValueError("Madrid classes must be unique Nice class numbers from 1 to 45.")
         if set(self.goods_services) != {str(value) for value in self.classes}:
             raise ValueError("Goods/services must provide exactly one entry for every class.")
-        if any(not value.strip() for value in self.goods_services.values()):
-            raise ValueError("Goods/services entries cannot be blank.")
+        validated_goods: dict[str, str] = {}
+        for cls_key, raw_desc in self.goods_services.items():
+            if not raw_desc.strip():
+                raise ValueError("Goods/services entries cannot be blank.")
+            cleaned_desc = validate_meaningful_text(
+                raw_desc,
+                field_label=f"Class {cls_key} goods/services",
+                required=True,
+                min_length=2,
+                max_length=4000,
+                allow_multiline=True,
+            )
+            assert cleaned_desc is not None
+            validated_goods[cls_key] = cleaned_desc
+        self.goods_services = validated_goods
         if (
             self.application_date is not None
             and self.renewal_due_date is not None
@@ -214,6 +344,55 @@ class TrademarkInternationalActionRequest(BaseModel):
     acknowledged_exception_codes: list[str] = Field(default_factory=list, max_length=100)
     details: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        cleaned = validate_meaningful_text(
+            value,
+            field_label="Reason",
+            required=True,
+            min_length=5,
+            max_length=2000,
+            allow_multiline=True,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("source_url")
+    @classmethod
+    def _validate_action_source_url(cls, value: str | None) -> str | None:
+        return validate_http_url(
+            value,
+            field_label="Madrid source URL",
+            required=False,
+            max_length=800,
+        )
+
+    @field_validator("source_reference")
+    @classmethod
+    def _validate_action_source_reference(cls, value: str) -> str:
+        cleaned = validate_evidence_reference(
+            value,
+            field_label="Source reference",
+            required=True,
+            min_length=2,
+            max_length=500,
+            require_letter=True,
+        )
+        assert cleaned is not None
+        return cleaned
+
+    @field_validator("local_agent_name")
+    @classmethod
+    def _validate_action_local_agent(cls, value: str | None) -> str | None:
+        return validate_person_or_org_name(
+            value,
+            field_label="Local agent",
+            required=False,
+            min_length=2,
+            max_length=500,
+        )
+
     @model_validator(mode="after")
     def validate_action_boundary(self) -> TrademarkInternationalActionRequest:
         for value, label in (
@@ -222,8 +401,6 @@ class TrademarkInternationalActionRequest(BaseModel):
         ):
             if value.utcoffset() is None:
                 raise ValueError(f"{label} must include a timezone.")
-        if self.source_url and not self.source_url.startswith(("https://", "http://")):
-            raise ValueError("Madrid source URL must use HTTP or HTTPS.")
         if self.authority in {"wipo", "office_of_origin", "national_office"}:
             if self.source_url is None:
                 raise ValueError("External-office actions require a source URL.")

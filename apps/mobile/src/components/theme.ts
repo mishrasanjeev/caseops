@@ -159,8 +159,7 @@ export const styles = StyleSheet.create({
     fontFamily: fonts.sansSemiBold,
     fontSize: 12,
     lineHeight: 16,
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
+    letterSpacing: 0.2,
   },
   label: {
     color: colors.muted,

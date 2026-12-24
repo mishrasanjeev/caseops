@@ -182,9 +182,13 @@ test("[local-only] the landing page leads with the work waiting and the user men
   await expect(page).toHaveURL(/\/app\/today$/);
   await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
+  await page.getByRole("button", { name: "Open user menu" }).click();
+  await expect(page.getByRole("menuitem", { name: "User guide" })).toHaveCount(0);
+  await expect(page.getByTestId("user-menu-guide")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
   for (const [item, path, heading] of [
     ["Notifications", "/app/notification-preferences", "Preferences"],
-    ["User guide", "/app/guide", /./],
     ["Admin", "/app/admin", /./],
   ] as const) {
     await page.getByRole("button", { name: "Open user menu" }).click();

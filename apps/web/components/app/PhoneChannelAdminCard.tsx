@@ -70,12 +70,12 @@ export function PhoneChannelAdminCard(): React.JSX.Element {
         ) : (
           <div className="@container overflow-x-auto">
             <table className="w-full text-left text-sm @min-[36rem]:min-w-[36rem] @max-[36rem]:stacked-table">
-              <thead className="text-[11px] font-medium uppercase tracking-wide text-[var(--color-mute)]">
+              <thead className="text-xs font-semibold text-[var(--color-mute)]">
                 <tr>
                   <th className="py-2 pr-3">Channel</th>
                   <th className="py-2 pr-3">Provider</th>
                   <th className="py-2 pr-3">Workspace</th>
-                  <th className="py-2 pr-3 text-right">Opted in</th>
+                  <th className="py-2 pr-3 text-right">Opted In</th>
                   <th className="py-2" aria-label="Action" />
                 </tr>
               </thead>

@@ -33,10 +33,24 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDateTime } from "@/lib/dates";
 import { enumLabel } from "@/lib/display-labels";
+import { personOrOrgNameError } from "@/lib/field-validation";
 
 const SELECT = "h-10 w-full min-w-0 rounded-md border border-[var(--color-line)] bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
 const DEFAULT_CATEGORIES = ["evidence", "correspondence", "registry_extract"];
 const LINK = "font-semibold text-[var(--color-brand-700)]";
+const INVALID_CLIENT_NAME_MESSAGE =
+  "Enter a valid client name. The name must contain alphabetic characters and cannot consist only of numbers or special characters.";
+
+function validateIpClientName(raw: string): string | null {
+  const err = personOrOrgNameError(raw, "Client name", {
+    required: true,
+    minLength: 2,
+    maxLength: 255,
+  });
+  if (!err) return null;
+  if (!raw.trim()) return "Client name is required.";
+  return INVALID_CLIENT_NAME_MESSAGE;
+}
 
 type GrantRow = Awaited<ReturnType<typeof fetchAdminPortalIpGrants>>["grants"][number];
 
@@ -60,6 +74,8 @@ export default function IpClientPortalPage() {
   const canApprove = useCapability("ip:approve");
   const canWrite = useCapability("ip:write");
   const [name, setName] = useState("");
+  const [inviteAttempted, setInviteAttempted] = useState(false);
+  const [nameServerError, setNameServerError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [docketId, setDocketId] = useState("");
   const [docketError, setDocketError] = useState<string | null>(null);
@@ -91,6 +107,10 @@ export default function IpClientPortalPage() {
   const chosenCategories = categories ?? categoryEntries.map((entry) => entry.key).filter((key) => DEFAULT_CATEGORIES.includes(key));
   useEffect(() => { setDocumentChoice(""); }, [documentGrantId]);
 
+  const liveClientNameError = validateIpClientName(name);
+  const displayedClientNameError =
+    nameServerError ?? ((inviteAttempted || name.trim().length > 0) ? liveClientNameError : null);
+
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["ip", "portal"] }),
@@ -106,11 +126,17 @@ export default function IpClientPortalPage() {
       canSubmitInstructions: true,
       expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
     }),
-    onSuccess: async () => { setName(""); setEmail(""); setDocketId(""); setDocketError(null); setExpiresAt(""); setShareNoDocuments(false); toast.success("IP portal access granted."); await refresh(); },
+    onSuccess: async () => { setName(""); setInviteAttempted(false); setNameServerError(null); setEmail(""); setDocketId(""); setDocketError(null); setExpiresAt(""); setShareNoDocuments(false); toast.success("IP portal access granted."); await refresh(); },
     onError: (error) => {
       // A docket you can no longer see (a wall or restriction added after you chose it,
       // or a closed docket) is refused like a missing one; say so at the docket field.
       if (isApiErrorShape(error) && error.status === 404) setDocketError("This docket is no longer available to you. Choose another docket, or ask a workspace owner to grant this access.");
+      if (isApiErrorShape(error) && error.status === 422) {
+        const msg = apiErrorMessage(error, INVALID_CLIENT_NAME_MESSAGE);
+        if (/client name|full_name|letters|special characters/i.test(msg)) {
+          setNameServerError(INVALID_CLIENT_NAME_MESSAGE);
+        }
+      }
       toast.error(apiErrorMessage(error, "Could not grant portal access."));
     },
   });
@@ -182,8 +208,27 @@ export default function IpClientPortalPage() {
   return <div className="flex min-w-0 flex-col gap-6">
     <PageHeader eyebrow="IP operations" title="Client portal" description="Control explicit client grants, approved publications, delivery, and acknowledged instructions." actions={<Button variant="outline" size="sm" onClick={refresh}><RefreshCw className="h-4 w-4" />Refresh</Button>} />
 
-    {canInvite ? <Card><CardHeader><CardTitle as="h2">Grant IP access</CardTitle><CardDescription>Only the selected docket, event/date categories, and approved document categories become visible.</CardDescription></CardHeader><CardContent><form className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => { event.preventDefault(); invite.mutate(); }}>
-      <Field label="Client name" htmlFor="ip-client-name"><Input id="ip-client-name" value={name} onChange={(event) => setName(event.target.value)} /></Field>
+    {canInvite ? <Card><CardHeader><CardTitle as="h2">Grant IP access</CardTitle><CardDescription>Only the selected docket, event/date categories, and approved document categories become visible.</CardDescription></CardHeader><CardContent><form className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={(event) => {
+      event.preventDefault();
+      setInviteAttempted(true);
+      setNameServerError(null);
+      if (validateIpClientName(name)) return;
+      invite.mutate();
+    }}>
+      <Field label="Client name" htmlFor="ip-client-name">
+        <Input
+          id="ip-client-name"
+          value={name}
+          aria-invalid={displayedClientNameError ? true : undefined}
+          aria-describedby={displayedClientNameError ? "ip-client-name-error" : undefined}
+          onChange={(event) => { setName(event.target.value); setNameServerError(null); }}
+        />
+        {displayedClientNameError ? (
+          <p id="ip-client-name-error" data-testid="ip-client-name-error" role="alert" className="min-w-0 break-words text-xs text-[var(--color-danger-500)]">
+            {displayedClientNameError}
+          </p>
+        ) : null}
+      </Field>
       <Field label="Work email" htmlFor="ip-client-email"><Input id="ip-client-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></Field>
       <IpDocketPicker id="ip-client-docket" className="md:col-span-2" label="IP docket" searchLabel="Find the client's docket" value={docketId} error={docketError} onChange={(id) => { setDocketId(id); setDocketError(null); }} required />
       <Field label="Access expires" htmlFor="ip-client-expiry"><Input id="ip-client-expiry" type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} /></Field>

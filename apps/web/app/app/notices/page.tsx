@@ -1223,7 +1223,7 @@ const NOTICE_COLUMNS: ColumnDef<NoticeRecord, unknown>[] = [
   },
   {
     id: "matters",
-    header: "Linked matters",
+    header: "Linked Matters",
     enableSorting: false,
     cell: (ctx) => {
       const notice = ctx.row.original;
@@ -1259,7 +1259,7 @@ const NOTICE_COLUMNS: ColumnDef<NoticeRecord, unknown>[] = [
   },
   {
     id: "status_owner",
-    header: "Status & owner",
+    header: "Status & Owner",
     accessorKey: "status",
     cell: (ctx) => <NoticeStatusOwnerCell notice={ctx.row.original} />,
   },

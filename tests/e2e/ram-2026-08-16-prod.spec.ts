@@ -187,16 +187,16 @@ type NavItem = {
   capability?: string;
 };
 
-// The daily links have no header: they are one list, named "Daily work" for
+// The daily links have no header: they are one list, named "Daily Work" for
 // assistive technology. Every other group is a disclosure that starts closed
-// (navigation rework, 4 December 2026).
-const DAILY_GROUP = "Daily work";
+// (navigation rework, 4 December 2026; Title Case standardized 24 December 2026).
+const DAILY_GROUP = "Daily Work";
 const NAV_GROUPS: ReadonlyArray<{
   label: string;
   items: readonly NavItem[];
 }> = [
   {
-    label: "Daily work",
+    label: "Daily Work",
     items: [
       { label: "Home", href: "/app" },
       { label: "Today", href: "/app/today" },
@@ -209,7 +209,7 @@ const NAV_GROUPS: ReadonlyArray<{
     ],
   },
   {
-    label: "Intellectual property",
+    label: "Intellectual Property",
     items: [
       { label: "IP docket", href: "/app/ip", capability: "ip:read" },
       {

@@ -304,6 +304,7 @@ async function outsideCounselCauseListPersistenceLongNotesAndOfficialDefault({ p
         client_name: `Vanguard Maritime ${stamp}`,
         opposing_party: `Harbour Port Trust ${stamp}`,
         practice_area: "Commercial Litigation",
+        lead_counsel_membership_id: auth.membershipId,
         status: "active",
       },
     });
@@ -319,6 +320,9 @@ async function outsideCounselCauseListPersistenceLongNotesAndOfficialDefault({ p
         purpose: "Final Arguments",
         status: "scheduled",
         hearing_mode: "physical",
+        court_number: "05",
+        item_number: "11",
+        judge_name: "Hon'ble Justice R. Deshmukh",
         cause_list_notes: longNote,
       },
     });

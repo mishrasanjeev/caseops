@@ -54,7 +54,7 @@ describe("PlatformProfitPage", () => {
 
     expect(await screen.findByText("Company profitability")).toBeInTheDocument();
     expect((await screen.findAllByText("Acme Law")).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("LLM cost").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("LLM Cost").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: /profit export/i }));
     await waitFor(() =>

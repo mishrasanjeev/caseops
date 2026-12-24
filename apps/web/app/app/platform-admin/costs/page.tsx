@@ -112,7 +112,7 @@ function ProfilesTable({ profiles }: { profiles: ProviderCostProfileRecord[] }) 
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full text-left text-sm">
-        <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+        <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
           <tr>
             <th className="py-2 pr-4">Category</th>
             <th className="py-2 pr-4">Provider</th>

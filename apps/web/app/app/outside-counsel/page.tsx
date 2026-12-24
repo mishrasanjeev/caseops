@@ -173,12 +173,12 @@ export default function OutsideCounselPage() {
       },
       {
         accessorKey: "active_matters_count",
-        header: "Active matters",
+        header: "Active Matters",
         cell: (ctx) => <span className="tabular">{ctx.getValue<number>()}</span>,
       },
       {
         accessorKey: "approved_spend_minor",
-        header: "Approved spend",
+        header: "Approved Spend",
         enableSorting: !hasMultipleCurrencies,
         cell: (ctx) => (
           <div className="tabular">

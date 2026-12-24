@@ -108,6 +108,27 @@ class SharedClientSpaceCreateRequest(BaseModel):
             allow_multiline=True,
         )
 
+    @field_validator("participants")
+    @classmethod
+    def _validate_participants(
+        cls,
+        values: list[SharedSpaceParticipantRecord],
+    ) -> list[SharedSpaceParticipantRecord]:
+        from caseops_api.services.field_validation import validate_person_or_org_name
+
+        validated: list[SharedSpaceParticipantRecord] = []
+        for row in values:
+            cleaned_name = validate_person_or_org_name(
+                row.full_name,
+                field_label="Participant name",
+                required=True,
+                min_length=2,
+                max_length=255,
+            )
+            assert cleaned_name is not None
+            validated.append(row.model_copy(update={"full_name": cleaned_name}))
+        return validated
+
 
 class SharedClientSpaceRecord(BaseModel):
     model_config = ConfigDict(from_attributes=True)

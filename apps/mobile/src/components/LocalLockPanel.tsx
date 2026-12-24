@@ -73,7 +73,7 @@ export function LocalLockPanel(props: {
               <Text style={styles.monogramText}>C</Text>
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={styles.sectionLabel}>PROTECTED WORKSPACE</Text>
+              <Text style={styles.sectionLabel}>Protected Workspace</Text>
               <Text style={styles.title}>CaseOps locked</Text>
             </View>
           </View>

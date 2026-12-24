@@ -5178,7 +5178,25 @@ requirements when using the fallback.
   deep-link restoration. Bound long table cells (Cause List Notes with
   `line-clamp-2` + detail dialog; Notices Dates single-line + truncated action
   filenames) and omit duplicate `Columns (N): ...` subtitles in tabular PDFs.
-
-
-
-
+- Fixed small line-clamps (`line-clamp-2`) inside multi-column tables must not
+  waste vertical height created by taller sibling columns (such as stacked
+  Cause List `Warnings`). Keep the compact 2-line clamp on 0–1 warning rows,
+  measure the sibling Warnings height via `ResizeObserver` to dynamically
+  increase Notes visible lines on multi-warning rows, and still show `Read
+  more` whenever text overflows the expanded space.
+- Enforce a single typography system across the product: never apply CSS
+  `uppercase` / `textTransform: "uppercase"` to `DataTable`, bespoke `<thead>`
+  table headers, Sidebar group/cluster headers, or Mobile `sectionLabel`
+  headers. Standardize every table column header and navigation group header to
+  Title Case (preserving acronyms like `ID`, `IP`, `CNR`, `KYC`, `WIPO`, `GST`,
+  `SAC/HSN`, `IST`, `LLM`), backed by a static cross-repo regression test, and
+  never duplicate the same primary navigation destination (`User guide`) in
+  both the main Sidebar and the Topbar profile dropdown.
+- Never allow external-portal or international-IP intake schemas to bypass
+  field hygiene. Validate person/organization names on every portal invite and
+  shared-space participant (`PortalInvitePayload`, `SharedClientSpaceCreateRequest`,
+  IP Client Portal, and Admin Portal Invite) and validate every text, Nice
+  class (`1–45`), goods/services, and HTTP/HTTPS URL field on Madrid Intake and
+  Actions (rejecting numeric-only, symbol-only, and bare-number/non-hostname
+  URLs while preserving legitimately numeric `ir_number` values) on both client
+  and server without placing write-only validators on response schemas.

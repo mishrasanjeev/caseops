@@ -56,7 +56,7 @@ import {
 import { useCapability } from "@/lib/capabilities";
 import { formatLegalDate } from "@/lib/dates";
 import { codeLabel } from "@/lib/display-labels";
-import { meaningfulTextError } from "@/lib/field-validation";
+import { meaningfulTextError, personOrOrgNameError } from "@/lib/field-validation";
 
 type AdminLink = {
   href: string;
@@ -247,9 +247,19 @@ export default function AdminPage() {
     },
   });
 
+  const portalFullNameError =
+    portalFullName.trim().length > 0
+      ? personOrOrgNameError(portalFullName, "Full name", {
+          required: true,
+          minLength: 2,
+          maxLength: 255,
+        })
+      : null;
+
   const portalInviteReady =
     portalEmail.includes("@") &&
     portalFullName.trim().length > 0 &&
+    !portalFullNameError &&
     portalMatterId.trim().length > 0 &&
     !hasUploadGuardViolation &&
     !invalidTaskTitleError &&
@@ -419,6 +429,10 @@ export default function AdminPage() {
               className="grid gap-4 md:grid-cols-2"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (portalFullNameError) {
+                  toast.error(portalFullNameError);
+                  return;
+                }
                 if (!portalInviteReady) {
                   toast.error("Name, email, and matter are required.");
                   return;
@@ -433,8 +447,20 @@ export default function AdminPage() {
                   value={portalFullName}
                   onChange={(e) => setPortalFullName(e.target.value)}
                   placeholder="Asha Rao"
+                  aria-invalid={portalFullNameError ? true : undefined}
+                  aria-describedby={portalFullNameError ? "portal-invite-name-error" : undefined}
                   data-testid="portal-invite-name"
                 />
+                {portalFullNameError ? (
+                  <p
+                    id="portal-invite-name-error"
+                    data-testid="portal-invite-name-error"
+                    role="alert"
+                    className="text-xs text-[var(--color-danger-500)]"
+                  >
+                    {portalFullNameError}
+                  </p>
+                ) : null}
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="portal-invite-email">Email</Label>

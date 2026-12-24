@@ -611,5 +611,83 @@ describe("CauseListPage", () => {
     const dialog = await screen.findByTestId("cause-list-note-detail-dialog");
     expect(within(dialog).getByText(longNote)).toBeInTheDocument();
   });
+
+  it("BUG-01 & BUG-02 (24 Dec 2026): expands Notes clamp proportionally on multi-warning rows while keeping 0-warning rows compact and Title-Case headers without uppercase", async () => {
+    const longNote =
+      "Carry certified copy of the Division Bench order dated 12-12-2026 along with notarised rejoinder affidavit, vakalatnama, written synopsis, complete convenience compilation, and additional authorities bundle for final arguments before the Court.";
+    previewCauseListMock.mockResolvedValue({
+      rows: [
+        {
+          serial_number: 1,
+          matter_id: "m-ready",
+          file_number: "GBA-2026-101",
+          court_name: "Bombay High Court",
+          case_number: "WP 101/2026",
+          case_title: "Ready Matter v State",
+          judge_name: "Hon. Justice Sharma",
+          court_number: "08",
+          item_number: "14",
+          court_item: "08/14",
+          lawyers_appearing: "Arjun Mehta",
+          hearing_date: "2026-12-24",
+          hearing_notes: longNote,
+          source: "hearings",
+          source_ref: "hearing-ready",
+          overridden_fields: [],
+          missing_field_warnings: [],
+        },
+        {
+          serial_number: 2,
+          matter_id: "m-warn",
+          file_number: "GBA-2026-102",
+          court_name: "Bombay High Court",
+          case_number: "WP 102/2026",
+          case_title: "Multi Warning Matter v Union",
+          judge_name: null,
+          court_number: null,
+          item_number: null,
+          court_item: null,
+          lawyers_appearing: null,
+          hearing_date: "2026-12-24",
+          hearing_notes: longNote,
+          source: "hearings",
+          source_ref: "hearing-warn",
+          overridden_fields: [],
+          missing_field_warnings: [
+            "Judge name not available",
+            "Court number missing",
+            "Item number missing",
+            "Lawyer appearing not assigned",
+          ],
+        },
+      ],
+      row_count: 2,
+      generated_at: "2026-12-24T10:00:00Z",
+    });
+
+    render(withClient(<CauseListPage />));
+    await screen.findByText("2 rows");
+
+    // BUG-02: Cause list table header uses Title Case with zero CSS uppercase transform.
+    const thead = document.querySelector("table thead");
+    expect(thead).not.toBeNull();
+    expect(thead!.className).not.toMatch(/\buppercase\b/);
+    expect(screen.getByRole("columnheader", { name: "Court Number" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Item Number" })).toBeInTheDocument();
+
+    // BUG-01: 0-warning row keeps compact 2-line clamp; 4-warning row expands visible lines dynamically.
+    const readyRow = await screen.findByTestId("cause-list-row-1");
+    const warnRow = await screen.findByTestId("cause-list-row-2");
+    const readyClamp = Number(
+      within(readyRow).getByTestId("cause-list-hearing-notes").getAttribute("data-note-line-clamp"),
+    );
+    const warnClamp = Number(
+      within(warnRow).getByTestId("cause-list-hearing-notes").getAttribute("data-note-line-clamp"),
+    );
+    expect(readyClamp).toBe(2);
+    expect(warnClamp).toBeGreaterThan(readyClamp);
+    expect(within(warnRow).getByTestId("cause-list-warnings-cell")).toBeInTheDocument();
+  });
 });
+
 

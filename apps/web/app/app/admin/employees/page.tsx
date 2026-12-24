@@ -395,14 +395,14 @@ export default function EmployeesAdminPage() {
               <CardContent className="p-0">
                 <div className="@container overflow-x-auto" data-testid="employees-table">
                   <table className="min-w-full divide-y divide-[var(--color-line)] text-sm @max-[56rem]:stacked-table @max-[56rem]:px-4">
-                    <thead className="bg-[var(--color-bg-2)] text-left text-xs font-semibold uppercase text-[var(--color-mute)]">
+                    <thead className="bg-[var(--color-bg-2)] text-left text-xs font-semibold text-[var(--color-mute)]">
                       <tr>
                         <th className="px-4 py-3">Employee</th>
                         <th className="px-4 py-3">Role</th>
                         <th className="px-4 py-3">Department</th>
                         <th className="px-4 py-3">Teams</th>
                         <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3">Last login</th>
+                        <th className="px-4 py-3">Last Login</th>
                         <th className="px-4 py-3 text-right">Actions</th>
                       </tr>
                     </thead>
@@ -535,7 +535,7 @@ function EmployeeRow({
       <td data-label="Status" className="px-4 py-3 align-top">
         <StatusBadge status={employee.employment_status} />
       </td>
-      <td data-label="Last login" className="px-4 py-3 align-top text-xs text-[var(--color-mute)]">
+      <td data-label="Last Login" className="px-4 py-3 align-top text-xs text-[var(--color-mute)]">
         {formatDate(employee.last_login_at)}
       </td>
       <td data-label="Actions" className="px-4 py-3 align-top">
@@ -1085,7 +1085,7 @@ function BulkEmployeeImportDialog() {
                 ) : null}
                 <div className="max-h-[44vh] overflow-auto">
                   <table className="min-w-full divide-y divide-[var(--color-line)] text-sm">
-                    <thead className="sticky top-0 bg-[var(--color-bg-2)] text-left text-xs font-semibold uppercase text-[var(--color-mute)]">
+                    <thead className="sticky top-0 bg-[var(--color-bg-2)] text-left text-xs font-semibold text-[var(--color-mute)]">
                       <tr>
                         <th className="px-3 py-2">Row</th>
                         <th className="px-3 py-2">Name</th>

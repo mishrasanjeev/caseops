@@ -428,13 +428,13 @@ export default function BulkMatterImportPage() {
               ) : null}
               <div className="max-h-[520px] overflow-auto">
                 <table className="min-w-full divide-y divide-[var(--color-line)] text-sm">
-                  <thead className="sticky top-0 bg-[var(--color-bg-2)] text-left text-xs font-semibold uppercase text-[var(--color-mute)]">
+                  <thead className="sticky top-0 bg-[var(--color-bg-2)] text-left text-xs font-semibold text-[var(--color-mute)]">
                     <tr>
                       <th className="px-3 py-2">Row</th>
-                      <th className="px-3 py-2">Matter code</th>
-                      <th className="px-3 py-2">Matter title</th>
+                      <th className="px-3 py-2">Matter Code</th>
+                      <th className="px-3 py-2">Matter Title</th>
                       <th className="px-3 py-2">Client</th>
-                      <th className="px-3 py-2">Court forum no.</th>
+                      <th className="px-3 py-2">Court Forum No.</th>
                       <th className="px-3 py-2">Claim</th>
                       <th className="px-3 py-2">Status</th>
                       <th className="px-3 py-2">Outcome</th>
@@ -575,8 +575,8 @@ export default function BulkMatterImportPage() {
         ) : history.data?.imports.length ? (
           <div className="overflow-auto">
             <table className="min-w-full divide-y divide-[var(--color-line)] text-sm">
-              <thead className="bg-[var(--color-bg-2)] text-left text-xs font-semibold uppercase text-[var(--color-mute)]">
-                <tr><th className="px-4 py-2">Upload date</th><th className="px-4 py-2">File name</th><th className="px-4 py-2">Uploaded by</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Records</th><th className="px-4 py-2">Imported</th><th className="px-4 py-2">Failed</th></tr>
+              <thead className="bg-[var(--color-bg-2)] text-left text-xs font-semibold text-[var(--color-mute)]">
+                <tr><th className="px-4 py-2">Upload Date</th><th className="px-4 py-2">File Name</th><th className="px-4 py-2">Uploaded By</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Records</th><th className="px-4 py-2">Imported</th><th className="px-4 py-2">Failed</th></tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-line)]">
                 {history.data.imports.map((item) => (

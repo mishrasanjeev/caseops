@@ -132,7 +132,7 @@ export function NoteEditor({
         contentContainerStyle={styles.content}
       >
         <View style={{ gap: 4 }}>
-          <Text style={styles.sectionLabel}>MATTER ACTIVITY</Text>
+          <Text style={styles.sectionLabel}>Matter Activity</Text>
           <Text accessibilityRole="header" style={styles.title}>
             Add note
           </Text>

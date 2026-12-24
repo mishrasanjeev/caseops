@@ -402,7 +402,7 @@ export function WorkspaceHubScreen({
 
       {!filterNeedle && visiblePinned.length > 0 ? (
         <View testID="workspace-pinned-row" style={{ gap: 8 }}>
-          <Text style={styles.sectionLabel}>QUICK ACCESS</Text>
+          <Text style={styles.sectionLabel}>Quick Access</Text>
           <View
             style={{
               flexDirection: "row",

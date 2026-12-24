@@ -120,11 +120,11 @@ export default function PlatformProviderEventsPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-left text-sm">
-                <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+                <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                   <tr>
                     <th className="py-2 pr-4">Received</th>
                     <th className="py-2 pr-4">Event</th>
-                    <th className="py-2 pr-4">Provider id</th>
+                    <th className="py-2 pr-4">Provider ID</th>
                     <th className="py-2 pr-4">Order</th>
                     <th className="py-2 pr-4">Status</th>
                     <th className="py-2 pr-4">Action</th>

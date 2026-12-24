@@ -201,9 +201,9 @@ export default function IpRenewalsPage() {
               ) : (
                 <table className="w-full min-w-[780px] border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+                    <tr className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
                       <th className="px-4 py-3 font-semibold">Trademark</th>
-                      <th className="px-4 py-3 font-semibold">Renewal due</th>
+                      <th className="px-4 py-3 font-semibold">Renewal Due</th>
                       <th className="px-4 py-3 font-semibold">State</th>
                       <th className="px-4 py-3 font-semibold">Action</th>
                       <th className="px-4 py-3 font-semibold">Notifications</th>

@@ -482,7 +482,7 @@ export default function MattersPage() {
       },
       {
         accessorKey: "next_hearing_on",
-        header: "Next hearing",
+        header: "Next Hearing",
         cell: (ctx) => <NextHearingCell matter={ctx.row.original} date={formatDate(ctx.getValue<string | null>())} />,
       },
       {
@@ -524,7 +524,7 @@ export default function MattersPage() {
       },
       {
         accessorKey: "has_stay",
-        header: "Interim/stay",
+        header: "Interim / Stay",
         cell: (ctx) => {
           const matter = ctx.row.original;
           return matter.has_stay || matter.has_interim_order ? (

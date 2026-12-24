@@ -394,13 +394,27 @@ describe("SidebarBody primary links and collapsible groups", () => {
 
     const clusterButtons = [...list!.querySelectorAll('[data-testid^="sidebar-more-cluster-"]')];
     expect(clusterButtons.map((node) => node.textContent?.trim())).toEqual([
-      "AI & workflows",
-      "Contracts & diligence",
-      "Court & reference",
-      "Workspace & files",
+      "AI & Workflows",
+      "Contracts & Diligence",
+      "Court & Reference",
+      "Workspace & Files",
     ]);
 
-    // Single-open accordion: opening AI & workflows reveals Ask Workspace; opening Court & reference collapses AI & workflows.
+    // BUG-05 (24 Dec 2026): Main group headers and More subheaders use consistent Title Case without CSS uppercase.
+    for (const [testId, expectedText] of [
+      ["sidebar-group-ip", "Intellectual Property"],
+      ["sidebar-group-more", "More"],
+      ["sidebar-group-admin", "Admin"],
+    ] as const) {
+      const btn = screen.getByTestId(testId);
+      expect(btn.textContent?.trim()).toBe(expectedText);
+      expect(btn.className).not.toMatch(/\buppercase\b/);
+    }
+    for (const btn of clusterButtons) {
+      expect(btn.className).not.toMatch(/\buppercase\b/);
+    }
+
+    // Single-open accordion: opening AI & Workflows reveals Ask Workspace; opening Court & Reference collapses AI & Workflows.
     fireEvent.click(screen.getByTestId("sidebar-more-cluster-ai-workflows"));
     expect(screen.getByTestId("sidebar-more-cluster-ai-workflows")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "Ask Workspace" })).toBeVisible();
@@ -413,7 +427,7 @@ describe("SidebarBody primary links and collapsible groups", () => {
     const moreLinks = [...list!.querySelectorAll("a[aria-label]")];
     const expectedMore = APP_NAV.filter((item) => item.section === "more");
     expect(moreLinks).toHaveLength(expectedMore.length);
-    // Ask Workspace sits at the top of AI & workflows inside More.
+    // Ask Workspace sits at the top of AI & Workflows inside More.
     expect(moreLinks[0]).toHaveAttribute("aria-label", "Ask Workspace");
     expect(moreLinks[0]).toHaveAttribute("href", "/app/assistant");
     // Every link resolves its closest("ul").id to the More list id (E2E sidebar helper invariant).

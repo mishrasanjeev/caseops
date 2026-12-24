@@ -882,4 +882,71 @@ describe("Madrid portfolio", () => {
       expect(page.getByRole("button", { name: "Record transaction" })).toBeEnabled(),
     );
   });
+
+  it("BUG-04 (24 Dec 2026): blocks Madrid Intake submission on numeric-only or symbol-only fields and invalid Source URL with per-field errors", async () => {
+    const user = userEvent.setup();
+    const page = renderMadridPage();
+
+    await user.click(await page.findByRole("button", { name: "New record" }));
+    const intakeHeading = page.getByRole("heading", { name: "Madrid intake" });
+    const intakeCard = intakeHeading.closest("div")?.parentElement as HTMLElement;
+    expect(intakeCard).not.toBeNull();
+
+    // Select Inbound foundation so every text/URL/class field validates directly without needing a basic Indian application.
+    await user.selectOptions(within(intakeCard).getByLabelText("Direction"), "inbound");
+
+    // Fill every field with numeric-only or symbol-only junk reported by QA.
+    await enterText(user, within(intakeCard).getByLabelText("Docket title"), "123456789");
+    await enterText(user, within(intakeCard).getByLabelText("Mark"), "@#$%^&*");
+    await enterText(user, within(intakeCard).getByLabelText("Holder"), "123456789");
+    await enterText(user, within(intakeCard).getByLabelText("WIPO reference"), "123456789");
+    await enterText(user, within(intakeCard).getByLabelText("Source URL"), "12345678");
+    await enterText(user, within(intakeCard).getByLabelText("Source reference"), "@#$%^&*");
+    await enterText(user, within(intakeCard).getByLabelText("Class 9 goods/services"), "123456789");
+
+    await user.click(within(intakeCard).getByRole("button", { name: "Create record" }));
+
+    // Every malformed field shows an inline alert and zero API mutations are fired.
+    expect(await within(intakeCard).findByTestId("madrid-docket-title-error")).toBeVisible();
+    expect(within(intakeCard).getByTestId("madrid-mark-error")).toBeVisible();
+    expect(within(intakeCard).getByTestId("madrid-holder-error")).toBeVisible();
+    expect(within(intakeCard).getByTestId("madrid-wipo-reference-error")).toBeVisible();
+    expect(within(intakeCard).getByTestId("madrid-source-url-error")).toBeVisible();
+    expect(within(intakeCard).getByTestId("madrid-source-reference-error")).toBeVisible();
+    expect(within(intakeCard).getByTestId("madrid-goods-9-error")).toBeVisible();
+    expect(createMock).not.toHaveBeenCalled();
+
+    // Correct all fields to realistic Madrid filing values -> clears errors and submits cleanly.
+    const replacements: Array<[string, string]> = [
+      ["Docket title", "ASTER Madrid Inbound Filing"],
+      ["Mark", "ASTER"],
+      ["Holder", "Aster Labs Private Limited"],
+      ["WIPO reference", "WIPO-IR-1888099"],
+      ["Source URL", "https://www.wipo.int/madrid/monitor/1888099"],
+      ["Source reference", "wipo:ir:1888099"],
+      ["Class 9 goods/services", "Downloadable legal practice software"],
+    ];
+    for (const [label, validValue] of replacements) {
+      const input = within(intakeCard).getByLabelText(label);
+      await user.clear(input);
+      await enterText(user, input, validValue);
+    }
+
+    createMock.mockResolvedValueOnce({ ...IR, id: "ir-new", ir_number: "1888099" });
+    await user.click(within(intakeCard).getByRole("button", { name: "Create record" }));
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(createMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        docketTitle: "ASTER Madrid Inbound Filing",
+        markName: "ASTER",
+        holderName: "Aster Labs Private Limited",
+        wipoReference: "WIPO-IR-1888099",
+        sourceUrl: "https://www.wipo.int/madrid/monitor/1888099",
+        sourceReference: "wipo:ir:1888099",
+        goodsServices: { "9": "Downloadable legal practice software" },
+      }),
+    );
+  });
 });
+

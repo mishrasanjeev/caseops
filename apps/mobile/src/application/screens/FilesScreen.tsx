@@ -338,7 +338,7 @@ function ScopedFilesScreen(props: FilesScreenProps) {
           ) : (
             requireConduct(
               <View style={[styles.card, { gap: 12 }]}>
-                <Text style={styles.sectionLabel}>UPLOAD TO MATTER</Text>
+                <Text style={styles.sectionLabel}>Upload to Matter</Text>
                 <Text style={styles.mono}>
                   Current upload limit:{" "}
                   {formatBytes(uploadByteLimit(workspace.storage))}

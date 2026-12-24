@@ -119,7 +119,7 @@ const CLIENT_COLUMNS: ColumnDef<ClientRecord, unknown>[] = [
   },
   {
     id: "primary_contact",
-    header: "Primary contact",
+    header: "Primary Contact",
     accessorFn: (client) =>
       [client.primary_contact_name, client.primary_contact_email]
         .filter(Boolean)
@@ -161,7 +161,7 @@ const CLIENT_COLUMNS: ColumnDef<ClientRecord, unknown>[] = [
   },
   {
     accessorKey: "kyc_status",
-    header: "KYC status",
+    header: "KYC Status",
     cell: (ctx) => {
       const client = ctx.row.original;
       const kyc =

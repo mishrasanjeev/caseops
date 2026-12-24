@@ -105,7 +105,7 @@ function UnifiedProductionGates({
         ) : null}
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Gate</th>
                 <th className="py-2 pr-4">Area</th>
@@ -169,14 +169,14 @@ function SecretRotationReadiness({
         ) : null}
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Provider</th>
                 <th className="py-2 pr-4">App</th>
                 <th className="py-2 pr-4">Credential</th>
                 <th className="py-2 pr-4">Status</th>
-                <th className="py-2 pr-4">Last evidence</th>
-                <th className="py-2 pr-4">Residual risk</th>
+                <th className="py-2 pr-4">Last Evidence</th>
+                <th className="py-2 pr-4">Residual Risk</th>
               </tr>
             </thead>
             <tbody>
@@ -306,7 +306,7 @@ function PineEvidenceTable({
         ) : null}
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Scenario</th>
                 <th className="py-2 pr-4">Status</th>
@@ -365,7 +365,7 @@ function BillingSignoffTable({
       <CardContent>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Check</th>
                 <th className="py-2 pr-4">Status</th>
@@ -474,11 +474,11 @@ function MarginReadiness({ readiness }: { readiness: MarginReadinessResponse | u
       <CardContent>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Scenario</th>
                 <th className="py-2 pr-4">Margin</th>
-                <th className="py-2 pr-4">Estimated costs</th>
+                <th className="py-2 pr-4">Estimated Costs</th>
                 <th className="py-2 pr-4">Gate</th>
               </tr>
             </thead>
@@ -540,7 +540,7 @@ function FinanceExceptions({ rows }: { rows: Record<string, unknown>[] }) {
           {(visibleRows) => (
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Type</th>
                 <th className="py-2 pr-4">Severity</th>
@@ -594,7 +594,7 @@ function SupportMatrix({ matrix }: { matrix: CaseTrackingSupportMatrixAdminRespo
       <CardContent>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-[var(--color-line)] text-xs uppercase text-[var(--color-mute)]">
+            <thead className="border-b border-[var(--color-line)] text-xs text-[var(--color-mute)]">
               <tr>
                 <th className="py-2 pr-4">Court</th>
                 <th className="py-2 pr-4">Provider</th>
