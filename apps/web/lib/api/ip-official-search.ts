@@ -182,3 +182,30 @@ export async function liveSearchAllIndiaIpRegistry(payload: {
   });
 }
 
+export type IpOfficialFeedSyncItemRecord = {
+  feed_key: string;
+  status: string;
+  entries_parsed: number;
+  documents_processed: number;
+  source_url: string | null;
+  detail: string | null;
+};
+
+export type IpOfficialFeedsSyncResponse = {
+  results: IpOfficialFeedSyncItemRecord[];
+  synced_at: string;
+};
+
+export async function syncOfficialIpIndiaFeeds(payload: {
+  include_well_known_tm?: boolean;
+  include_gi_register?: boolean;
+  include_gi_journal?: boolean;
+  force?: boolean;
+}): Promise<IpOfficialFeedsSyncResponse> {
+  return apiRequest("/api/ip/registry/sync-official-feeds", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+

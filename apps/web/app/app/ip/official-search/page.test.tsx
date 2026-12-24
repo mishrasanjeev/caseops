@@ -12,6 +12,7 @@ const {
   liveProvidersMock,
   liveSearchMock,
   stageMock,
+  syncFeedsMock,
   uploadMock,
 } = vi.hoisted(() => ({
   capabilityMock: vi.fn(),
@@ -21,6 +22,7 @@ const {
   liveProvidersMock: vi.fn(),
   liveSearchMock: vi.fn(),
   stageMock: vi.fn(),
+  syncFeedsMock: vi.fn(),
   uploadMock: vi.fn(),
 }));
 
@@ -35,6 +37,7 @@ vi.mock("@/lib/api/ip-official-search", () => ({
   listIpOfficialSearchImports: listMock,
   liveSearchAllIndiaIpRegistry: liveSearchMock,
   stageIpOfficialSearchImport: stageMock,
+  syncOfficialIpIndiaFeeds: syncFeedsMock,
   uploadIpOfficialSearchPage: uploadMock,
 }));
 
@@ -387,5 +390,35 @@ describe("IPLF-052D official trade mark search page", () => {
     expect(await screen.findByText("Darjeeling Tea (word & logo)")).toBeInTheDocument();
     expect(screen.getByText("GI-1 & 2")).toBeInTheDocument();
   });
+
+  it("lets IP registry admins trigger on-demand Sync official feeds", async () => {
+    const user = userEvent.setup();
+    syncFeedsMock.mockResolvedValue({
+      results: [
+        {
+          feed_key: "ipindia-well-known-tm",
+          status: "synced",
+          entries_parsed: 345,
+          documents_processed: 1,
+          source_url: "https://ipindia.gov.in/storage/uploads/docs-operator/wk.pdf",
+          detail: null,
+        },
+      ],
+      synced_at: "2026-12-24T12:00:00Z",
+    });
+
+    renderPage();
+    const syncBtn = await screen.findByTestId("ip-live-sync-official-feeds");
+    await user.click(syncBtn);
+
+    await waitFor(() => expect(syncFeedsMock).toHaveBeenCalledTimes(1));
+    expect(syncFeedsMock).toHaveBeenCalledWith({
+      include_well_known_tm: true,
+      include_gi_register: true,
+      include_gi_journal: false,
+      force: false,
+    });
+  });
 });
+
 
