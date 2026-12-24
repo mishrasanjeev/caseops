@@ -123,25 +123,49 @@ address working through a redirect to its new tab or view.
 - No feature is removed on a phone; only its arrangement changes.
 - Touch targets are at least 44px; nothing important hides behind hover.
 
-### 8. Keep what already works
+### 8. One quiet visual system (owner decision, Option A, 2026-12-24)
 
-These are kept exactly as they are and remain guarded by tests:
+The same tokens drive the web product and the mobile app. Until the shared
+token source exists, `apps/web/app/globals.css` and
+`apps/mobile/src/components/theme.ts` must carry the same values, guarded by
+`apps/web/lib/design-tokens.test.ts`, `apps/web/lib/visual-system.test.ts`
+and the mobile theme tests.
 
-- **Look.** Modern Chambers tokens in `apps/web/app/globals.css`, guarded by
-  `apps/web/lib/design-tokens.test.ts` and `apps/web/lib/visual-system.test.ts`:
-  warm paper background, courtroom-ink text, one midnight-indigo sidebar,
-  judicial-indigo primary button, rare antique-brass accents, OKLCH colours
-  only, no gradients, glow, glass or blur.
-- **Type.** Geist Variable for UI text, Newsreader Variable for page and
-  dialog titles, JetBrains Mono with tabular numerals for codes, dates, money
-  and citations. Fonts stay vendored; no runtime font fetch.
-- **Shapes.** Rules instead of boxes (`Card` draws no box); a box only for a
-  standalone panel or a clickable tile. `StatusBadge` is a square marker plus
-  a word, never colour alone. Tabs are a text row with an underline.
-- **Public pages** keep their 2026-12-10 editorial look (Newsreader headlines,
-  Geist body, one ink button) under `body:not(:has([data-product-surface]))`.
+- **One typeface.** Geist for everything in the signed-in product and the
+  mobile app: titles, text, labels, codes, dates and money. Numbers that sit
+  in columns use tabular figures (`font-variant-numeric: tabular-nums` on web,
+  `fontVariant: ["tabular-nums"]` on mobile). No serif and no monospace in
+  product UI. Fonts stay vendored; no runtime font fetch.
+- **Five sizes.** 13, 14, 16, 20 and 28 px (mobile body may use 15/16 for
+  touch reading). Nothing below 12 px anywhere. Weight and size carry
+  hierarchy; never letter-spacing.
+- **No tracked capitals.** No `uppercase` labels, eyebrows above titles,
+  small-capital table heads or upper-case group names. Sentence case only.
+- **Colour.** Warm paper page, white surfaces for forms and menus, ink text,
+  one navy sidebar (web) / header (mobile), and **one** action colour
+  (indigo) for the primary button, links and the selected state. Status uses
+  exactly **three** colours: red (overdue, error), amber (due soon, warning),
+  green (done, active), plus grey for finished or neutral. Colour shows
+  urgency; an icon shows the type (hearing, filing, task, renewal). No brass,
+  purple, teal or per-type colour legends. Every colour comes from a theme
+  token; no hard-coded palette utilities or hex values in components.
+- **Quiet alerts.** An overdue or warning item is a normal row with a
+  coloured square marker and coloured text, not a filled pink or amber box
+  and never a thick side stripe.
+- **Honest disabled state.** A disabled button is grey with grey text at
+  4.5:1 or better, and the reason is shown beside it.
+- **Shapes.** Rows separated by hairlines; a box only for a form, a menu, a
+  dialog or a clickable tile. `StatusBadge` is a square marker plus a word,
+  never colour alone. Tabs are a text row with an underline. No gradients,
+  glow, glass or blur.
+- **Public pages** keep their 2026-12-10 editorial look (Newsreader
+  headlines, Geist body, one ink button) under
+  `body:not(:has([data-product-surface]))`. Option A applies to the product.
 - **Tone.** Calm and direct. No emoji, playful copy, illustrations in empty
   states, or bouncing animation.
+- A typeface or font-file change also updates the third-party notices,
+  licence review, upload inventories and every governance or PDF consumer of
+  the font pack in the same pull request.
 
 ## Accessibility floor (unchanged, non-negotiable)
 

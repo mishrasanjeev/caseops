@@ -116,8 +116,12 @@ These rules are the default coding behavior for all implementation work in this 
      beside AI-generated legal output stay where they are.
   6. No mutating controls on list rows; destructive actions confirm once.
   7. Phone layouts adapt (two-line rows, one actions menu), never amputate.
-  8. Keep the Modern Chambers tokens, fonts, accessibility floor and public
-     editorial look exactly as guarded by the existing tests.
+  8. One quiet visual system shared by web and mobile (Option A,
+     2026-12-24): Geist only with tabular numbers, five text sizes and
+     nothing below 12px, no tracked capitals, one action colour (indigo) and
+     three status colours (red, amber, green), every colour from a token.
+     The public site keeps its editorial look; the accessibility floor is
+     unchanged.
 - A change to a documented journey updates `docs/PRD_CODEX_2026-04-23.md` in
   the same pull request.
 - Keep important actions obvious:
