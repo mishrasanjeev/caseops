@@ -327,8 +327,8 @@ export function AssistedOfficialCaptureCard({
                 <p className="font-medium text-[var(--color-ink)]">
                   Extracted Orders ({parsed.orders.length})
                 </p>
-                <ul className="space-y-1">
-                  {parsed.orders.slice(0, 5).map((ord, idx) => (
+                <ul className="max-h-56 space-y-1 overflow-y-auto">
+                  {parsed.orders.map((ord, idx) => (
                     <li
                       key={`${ord.order_date ?? "na"}-${idx}`}
                       className="rounded border border-[var(--color-line-2)] bg-white px-2 py-1"
@@ -368,7 +368,7 @@ export function AssistedOfficialCaptureCard({
                         type="text"
                         value={selectedMatterId}
                         onChange={(e) => setSelectedMatterId(e.target.value)}
-                        placeholder="Matter UUID to update"
+                        placeholder="Enter Matter reference ID to update"
                         className="h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
                         data-testid="assisted-capture-matter-input"
                       />
@@ -398,7 +398,7 @@ export function AssistedOfficialCaptureCard({
                         type="text"
                         value={selectedDocketId}
                         onChange={(e) => setSelectedDocketId(e.target.value)}
-                        placeholder="IP Docket UUID to update"
+                        placeholder="Enter IP Docket reference ID to update"
                         className="h-9 w-full rounded-md border border-[var(--color-line)] bg-white px-2 text-xs text-[var(--color-ink)]"
                         data-testid="assisted-capture-docket-input"
                       />
