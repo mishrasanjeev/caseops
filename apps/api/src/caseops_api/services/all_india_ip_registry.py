@@ -266,8 +266,9 @@ def _search_public_journal_archive(
             candidates: list[str] = [app_clean]
             if app_upper not in candidates:
                 candidates.append(app_upper)
-            if asset_type == "patent":
-                m_in = re.fullmatch(r"IN\s*([0-9]{4,15})\s*(?:[A-Z][0-9]?)?", app_upper)
+            if asset_type == "patent" and len(app_upper) <= 64:
+                compact_in = "".join(app_upper.split())
+                m_in = re.fullmatch(r"IN([0-9]{4,15})(?:[A-Z][0-9]?)?", compact_in)
                 if m_in and m_in.group(1) not in candidates:
                     candidates.append(m_in.group(1))
             stmt = stmt.where(

@@ -49,7 +49,6 @@ RESOURCE_IN_PATENT = "in_patent"
 REQUEST_TIMEOUT_SECONDS = 30.0
 MAX_RESPONSE_BYTES = 6 * 1024 * 1024
 _DECODED_BODY_HEADERS = ("content-encoding", "content-length", "transfer-encoding")
-_DIGITS_ONLY_RE = re.compile(r"[^0-9]")
 
 _TOKEN_LOCK = threading.Lock()
 _TOKEN_CACHE: dict[str, tuple[str, float]] = {}
@@ -89,12 +88,12 @@ _SAFE_IN_DOCDB_RE = re.compile(
     r"^IN\.(?:[0-9]{4,15}|[0-9]{1,8}(?:CH|DE|KO|MU)[0-9]{4})(?:\.(?:A|A1|B|B1|C))?$"
 )
 _PRE2016_IN_RE = re.compile(
-    r"^(?:IN)?\s*([0-9]{1,8})\s*[/\-\s]?\s*"
-    r"(CHENP|DELNP|KOLNP|MUMNP|CHE|DEL|KOL|MUM|CH|DE|KO|MU)"
-    r"\s*[/\-\s]?\s*([0-9]{4})\s*([A-Z][0-9]?)?$"
+    r"^(?:IN)?([0-9]{1,8})(CHENP|DELNP|KOLNP|MUMNP|CHE|DEL|KOL|MUM|CH|DE|KO|MU)"
+    r"([0-9]{4})([A-Z][0-9]?)?$"
 )
-_MODERN_IN_RE = re.compile(r"^(?:IN)?\s*([0-9][0-9\s\-/]{3,18})\s*([A-Z][0-9]?)?$")
+_MODERN_IN_RE = re.compile(r"^(?:IN)?([0-9]{4,15})([A-Z][0-9]?)?$")
 _ISO_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_IN_SEPARATOR_CHARS = frozenset(" \t\r\n/-")
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,10 +132,13 @@ def _canonical_kind_code(raw: str | None) -> str | None:
 
 def _normalize_in_patent_id(raw: str | None) -> _NormalizedInPatentId | None:
     cleaned = (raw or "").strip().upper()
-    if not cleaned:
+    if not cleaned or len(cleaned) > 64:
+        return None
+    compact = "".join(ch for ch in cleaned if ch not in _IN_SEPARATOR_CHARS)
+    if not compact or len(compact) > 32:
         return None
 
-    pre_match = _PRE2016_IN_RE.fullmatch(cleaned)
+    pre_match = _PRE2016_IN_RE.fullmatch(compact)
     if pre_match:
         serial_digits = pre_match.group(1)
         office_literal = _canonical_in_office_code(pre_match.group(2))
@@ -157,10 +159,10 @@ def _normalize_in_patent_id(raw: str | None) -> _NormalizedInPatentId | None:
             return None
         return _NormalizedInPatentId(epodoc=epodoc, docdb_with_kind=docdb_with_kind)
 
-    mod_match = _MODERN_IN_RE.fullmatch(cleaned)
+    mod_match = _MODERN_IN_RE.fullmatch(compact)
     if not mod_match:
         return None
-    digits = _DIGITS_ONLY_RE.sub("", mod_match.group(1))
+    digits = mod_match.group(1)
     if len(digits) < 4 or len(digits) > 15 or not digits.isascii() or not digits.isdigit():
         return None
     width = len(digits)

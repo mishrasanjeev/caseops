@@ -593,11 +593,12 @@ def test_epo_in_number_normalization_pre2016_kind_codes_and_ssrf_rejection() -> 
     assert mod_id.epodoc == "IN202341059948"
     assert mod_id.docdb_with_kind == "IN.202341059948.B1"
 
-    # Path traversal, unknown office codes, and out-of-range years are rejected
+    # Path traversal, unknown office codes, out-of-range years, and whitespace floods are rejected
     assert _normalize_in_number("IN2024/../admin") is None
     assert _normalize_in_number("IN580XX2014A") is None
     assert _normalize_in_number("580/CHE/1800") is None
     assert _normalize_in_number("12") is None
+    assert _normalize_in_number("IN2024" + "\t" * 50000 + "A") is None
 
 
 def test_epo_xml_parses_docdb_applicants_cpc_classifications_and_iso_legal_dates() -> None:
