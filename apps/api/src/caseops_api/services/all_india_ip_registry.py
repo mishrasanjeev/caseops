@@ -18,6 +18,7 @@ sources.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 import httpx
@@ -262,12 +263,20 @@ def _search_public_journal_archive(
         )
         if app_clean:
             app_upper = app_clean.upper()
+            candidates: list[str] = [app_clean]
+            if app_upper not in candidates:
+                candidates.append(app_upper)
+            if asset_type == "patent" and len(app_upper) <= 64:
+                compact_in = "".join(app_upper.split())
+                m_in = re.fullmatch(r"IN([0-9]{4,15})(?:[A-Z][0-9]?)?", compact_in)
+                if m_in and m_in.group(1) not in candidates:
+                    candidates.append(m_in.group(1))
             stmt = stmt.where(
                 or_(
-                    IpPublicJournalNotice.application_number == app_clean,
-                    IpPublicJournalNotice.application_key == app_upper,
-                    IpPublicJournalNotice.patent_number == app_clean,
-                    IpPublicJournalNotice.design_number == app_clean,
+                    IpPublicJournalNotice.application_number.in_(candidates),
+                    IpPublicJournalNotice.application_key.in_(candidates),
+                    IpPublicJournalNotice.patent_number.in_(candidates),
+                    IpPublicJournalNotice.design_number.in_(candidates),
                 )
             )
         elif q_clean:
@@ -330,6 +339,37 @@ def _to_record(hit: LiveIpRegistryHit) -> IpLiveRegistryHitRecord:
     )
 
 
+def _interleave_deduped_buckets(
+    buckets: list[list[LiveIpRegistryHit]],
+) -> list[LiveIpRegistryHit]:
+    """Deduplicate hits per source and round-robin interleave non-empty buckets."""
+    seen: set[tuple[str, str, str, str]] = set()
+    clean_buckets: list[list[LiveIpRegistryHit]] = []
+    for bucket in buckets:
+        deduped_bucket: list[LiveIpRegistryHit] = []
+        for hit in bucket:
+            key = (
+                hit.source_kind,
+                hit.asset_type,
+                (hit.application_number or "").strip().upper(),
+                hit.title.strip().lower(),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped_bucket.append(hit)
+        if deduped_bucket:
+            clean_buckets.append(deduped_bucket)
+
+    interleaved: list[LiveIpRegistryHit] = []
+    max_len = max((len(b) for b in clean_buckets), default=0)
+    for idx in range(max_len):
+        for bucket in clean_buckets:
+            if idx < len(bucket):
+                interleaved.append(bucket[idx])
+    return interleaved
+
+
 def live_search_all_india_ip_registry(
     session: Session,
     *,
@@ -339,7 +379,7 @@ def live_search_all_india_ip_registry(
     epo_transport: httpx.BaseTransport | None = None,
 ) -> IpLiveRegistrySearchResponse:
     """Search across lawful All-India IP sources with shared 24h cache & audit trail."""
-    all_hits: list[LiveIpRegistryHit] = []
+    source_buckets: list[list[LiveIpRegistryHit]] = []
     sources_consulted: list[str] = []
     sources_skipped: dict[str, str] = {}
     indiacos_calls = 0
@@ -349,7 +389,7 @@ def live_search_all_india_ip_registry(
 
     if payload.include_journal_archive and payload.asset_type in {"trademark", "patent", "design"}:
         sources_consulted.append("ipindia_public_journal")
-        all_hits.extend(
+        source_buckets.append(
             _search_public_journal_archive(
                 session,
                 asset_type=payload.asset_type,
@@ -385,7 +425,7 @@ def live_search_all_india_ip_registry(
             sources_consulted.append("indiacos_api")
             indiacos_calls = ic_result.provider_calls
             indiacos_cached = ic_result.from_cache
-            all_hits.extend(ic_result.hits)
+            source_buckets.append(ic_result.hits)
 
     if payload.include_epo_ops and payload.asset_type == "patent":
         epo_result = EpoOpsSearchResult()
@@ -409,22 +449,9 @@ def live_search_all_india_ip_registry(
             sources_consulted.append("epo_ops")
             epo_calls = epo_result.provider_calls
             epo_cached = epo_result.from_cache
-            all_hits.extend(epo_result.hits)
+            source_buckets.append(epo_result.hits)
 
-    # Deduplicate exact (source_kind, asset_type, normalized_app_no, title) tuples.
-    deduped: list[LiveIpRegistryHit] = []
-    seen: set[tuple[str, str, str, str]] = set()
-    for hit in all_hits:
-        key = (
-            hit.source_kind,
-            hit.asset_type,
-            (hit.application_number or "").strip().upper(),
-            hit.title.strip().lower(),
-        )
-        if key in seen:
-            continue
-        seen.add(key)
-        deduped.append(hit)
+    deduped = _interleave_deduped_buckets(source_buckets)
 
     record_from_context(
         session,
