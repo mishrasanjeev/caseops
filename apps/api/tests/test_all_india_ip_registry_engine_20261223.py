@@ -852,3 +852,341 @@ def test_multi_source_interleaving_prevents_journal_crowding_and_matches_in_pref
     finally:
         clear_epo_ops_token_cache()
         get_settings.cache_clear()
+
+
+def _make_simple_pdf(lines: list[str]) -> bytes:
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=11)
+    for line in lines:
+        pdf.cell(0, 7, line, new_x="LMARGIN", new_y="NEXT")
+    return bytes(pdf.output())
+
+
+def test_track2_direct_ipindia_well_known_gi_register_and_gi_journal(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from caseops_api.schemas.ip_registry import IpOfficialFeedsSyncRequest
+    from caseops_api.services.all_india_ip_registry import sync_official_ip_india_feeds
+    from caseops_api.services.ip_india_journal_source import (
+        GI_LISTING_PATH,
+        GI_SOURCE_KEY,
+        VIEW_PATH,
+        IpIndiaJournalClient,
+    )
+    from caseops_api.services.ip_india_official_registers import (
+        GI_REGISTER_SOURCE_KEY,
+        WELL_KNOWN_TM_SOURCE_KEY,
+        parse_gi_journal_pages,
+        parse_registered_gi_pages,
+        parse_well_known_trademarks_pages,
+        sync_well_known_trademarks_register,
+    )
+
+    # 1. Direct parser unit assertions across real CGPDTM formats (dotted & standalone sno).
+    wk_parsed = parse_well_known_trademarks_pages(
+        [
+            "S No. Trademark Proprietor Determining Authority Reference\n"
+            "1 7 O'CLOCK for shaving razors Gillette U.K. Ltd. Bombay High Court 1998 PTC 288 DB\n"
+            "2. Infosys Infosys Technologies Ltd. High Court of Delhi 2007 (34) PTC 178\n"
+            "3\n"
+            "(with reference to washing soap) RSPL Limited Registrar of Trade Marks N/A\n"
+        ]
+    )
+    assert [r.serial_no for r in wk_parsed] == ["1", "2", "3"]
+    assert "7 O'CLOCK" in wk_parsed[0].trademark
+    assert wk_parsed[1].authority == "High Court of Delhi"
+    assert "RSPL" in wk_parsed[2].raw_text
+
+    gi_reg_parsed = parse_registered_gi_pages(
+        [
+            "REGISTRATION DETAILS OF GEOGRAPHICAL INDICATIONS\n"
+            "1 & 2 1 & 2 Darjeeling Tea (word & logo) Agricultural West Bengal\n"
+            "3 4 Pochampalli Ikat Handicraft Telangana\n"
+            "4 1228 Ambaji Mohanthal Food Stuff Gujarat\n"
+        ]
+    )
+    assert [r.application_number for r in gi_reg_parsed] == ["1 & 2", "4", "1228"]
+    assert gi_reg_parsed[0].gi_name == "Darjeeling Tea (word & logo)"
+    assert gi_reg_parsed[0].goods_category == "Agricultural"
+    assert gi_reg_parsed[0].state == "West Bengal"
+    assert gi_reg_parsed[2].goods_category == "Food Stuff" and gi_reg_parsed[2].state == "Gujarat"
+
+    gi_j_parsed = parse_gi_journal_pages(
+        [
+            "INDEX\n"
+            "Salem Fabric - GI Application No. 5\n"
+            "Chanderi Sarees \u2013 GI Application No. 7\n"
+            "Alphonso \u2013 GI Application No. 139\n"
+        ]
+    )
+    assert [(e.application_number, e.gi_name) for e in gi_j_parsed] == [
+        ("5", "Salem Fabric"),
+        ("7", "Chanderi Sarees"),
+        ("139", "Alphonso"),
+    ]
+
+    # 2. Full end-to-end mocked HTTP sync for Well-Known TM + Registered GI + GI Journal.
+    wk_pdf = _make_simple_pdf(
+        [
+            "S No. Trademark Proprietor Determining Authority Reference",
+            "1 BISLERI Acqua Minerals Ltd. High Court of Delhi 2001 PTC 619",
+            "2. INFOSYS Infosys Technologies Ltd. High Court of Delhi 2007 (34) PTC 178",
+        ]
+    )
+    gi_reg_pdf = _make_simple_pdf(
+        [
+            "REGISTRATION DETAILS OF GEOGRAPHICAL INDICATIONS",
+            "1 & 2 1 & 2 Darjeeling Tea (word & logo) Agricultural West Bengal",
+            "3 139 Alphonso Agricultural Maharashtra",
+        ]
+    )
+    gi_journal_pdf = _make_simple_pdf(
+        [
+            "GOVERNMENT OF INDIA GEOGRAPHICAL INDICATIONS JOURNAL NO. 209",
+            "INDEX",
+            "Salem Fabric - GI Application No. 5",
+            "Kancheepuram Silk - GI Application No. 15",
+        ]
+    )
+
+    def ipindia_register_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if "list-of-well-known-trade-marks" in request.url.path:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    '<html><body>'
+                    '<a href="/storage/uploads/pages/pdfs/g.pdf">Guidelines (Designs)</a>'
+                    '<a href="/storage/uploads/docs-operator/wk-2026.pdf">'
+                    "View / Download PDF (2.2 MB) Published on 04-05-2026</a>"
+                    "</body></html>"
+                ),
+            )
+        if "part-a-register-list-of-registered-gi-of-india" in request.url.path:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    '<html><body><table><tr><td>1</td>'
+                    "<td>Total Registered GI details of GI Application in India</td>"
+                    '<td><a href="/storage/uploads/docs-operator/gi-part-a.pdf">'
+                    "Format: PDF Publish Date: 02/05/2026</a></td></tr></table></body></html>"
+                ),
+            )
+        if request.url.path.endswith("wk-2026.pdf"):
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=wk_pdf
+            )
+        if request.url.path.endswith("gi-part-a.pdf"):
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=gi_reg_pdf
+            )
+        return httpx.Response(404)
+
+    def gi_journal_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == GI_LISTING_PATH:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    '<html><body><table id="Journal"><tbody>'
+                    "<tr><td>1</td><td>Journal No. 209-2</td><td>25/11/2025</td>"
+                    "<td>25/11/2025</td><td>"
+                    r'<input name="FileName" value="ipo-docs\IPIndia_Docs\GIR\2025\GI_209.pdf"/>'
+                    "</td></tr></tbody></table></body></html>"
+                ),
+            )
+        if request.url.path == VIEW_PATH:
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=gi_journal_pdf
+            )
+        return httpx.Response(404)
+
+    def _gi_client_factory() -> IpIndiaJournalClient:
+        return IpIndiaJournalClient(
+            client=httpx.Client(transport=httpx.MockTransport(gi_journal_handler)),
+            sleep=lambda _s: None,
+            spacing_seconds=0.0,
+        )
+
+    boot = _bootstrap_workspace(client, f"track2-{uuid4().hex[:6]}")
+    token = boot["access_token"]
+    slug = boot["company"]["slug"]
+
+    monkeypatch.setenv("CASEOPS_IP_OFFICIAL_REGISTERS_ENABLED", "true")
+    monkeypatch.setenv("CASEOPS_IP_GI_JOURNAL_ARCHIVE_ENABLED", "true")
+    get_settings.cache_clear()
+
+    try:
+        with get_session_factory()() as session:
+            ctx = _owner_context(session, slug)
+            sync_out = sync_official_ip_india_feeds(
+                session,
+                context=ctx,
+                payload=IpOfficialFeedsSyncRequest(
+                    include_well_known_tm=True,
+                    include_gi_register=True,
+                    include_gi_journal=True,
+                    force=True,
+                ),
+                register_transport=httpx.MockTransport(ipindia_register_handler),
+                gi_journal_client_factory=_gi_client_factory,
+            )
+            by_key = {item.source_key: item for item in sync_out.results}
+            assert by_key[WELL_KNOWN_TM_SOURCE_KEY].status == "synced"
+            assert by_key[WELL_KNOWN_TM_SOURCE_KEY].records_stored == 2
+            assert by_key[GI_REGISTER_SOURCE_KEY].status == "synced"
+            assert by_key[GI_REGISTER_SOURCE_KEY].records_stored == 2
+            assert by_key[GI_SOURCE_KEY].status == "completed"
+            assert by_key[GI_SOURCE_KEY].records_stored == 2
+
+            # Repeat force sync with identical PDF bytes short-circuits cleanly as "unchanged".
+            repeat = sync_well_known_trademarks_register(
+                session,
+                force=True,
+                transport=httpx.MockTransport(ipindia_register_handler),
+            )
+            assert repeat.status == "unchanged" and repeat.unchanged is True
+
+            # Fail-closed when robots.txt disallows.
+            def robots_block(request: httpx.Request) -> httpx.Response:
+                if request.url.path == "/robots.txt":
+                    return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+                raise AssertionError("Must not fetch register page when robots.txt disallows")
+
+            blocked = sync_well_known_trademarks_register(
+                session,
+                force=True,
+                transport=httpx.MockTransport(robots_block),
+            )
+            assert blocked.status == "refused" and blocked.reason == "robots_disallowed"
+
+            # Audit trail recorded.
+            audit = session.scalar(
+                select(AuditEvent).where(
+                    AuditEvent.company_id == ctx.company.id,
+                    AuditEvent.action == "ip_registry.official_feeds_synced",
+                )
+            )
+            assert audit is not None
+
+        # 3. Verify GET /api/ip/registry/providers exposes all 3 new direct CGPDTM feeds + counts.
+        prov_resp = client.get("/api/ip/registry/providers", headers=auth_headers(token))
+        assert prov_resp.status_code == 200, prov_resp.text
+        prov = prov_resp.json()
+        assert prov["well_known_tm_count"] >= 2
+        assert prov["registered_gi_count"] >= 2
+        assert prov["gi_journal_documents"] >= 1
+        assert prov["gi_journal_notices"] >= 2
+        provider_keys = {p["provider_key"] for p in prov["providers"]}
+        assert {
+            "ipindia_tm_journal_archive",
+            "ipindia_well_known_tm",
+            "ipindia_patent_design_journal_archive",
+            "ipindia_gi_register",
+            "ipindia_gi_journal_archive",
+            "epo_ops",
+            "indiacos_api",
+            "ipindia_captcha_manual",
+        }.issubset(provider_keys)
+
+        # 4. Live search for trademark finds Official Well-Known Trade Mark (INFOSYS).
+        tm_search = client.post(
+            "/api/ip/registry/live-search",
+            headers=auth_headers(token),
+            json={
+                "asset_type": "trademark",
+                "query": "Infosys",
+                "include_journal_archive": True,
+                "include_indiacos": False,
+                "include_epo_ops": False,
+                "limit": 10,
+            },
+        )
+        assert tm_search.status_code == 200, tm_search.text
+        tm_body = tm_search.json()
+        assert "ipindia_well_known_tm" in tm_body["sources_consulted"]
+        assert any(
+            h["source_kind"] == "ipindia_well_known_tm" and "INFOSYS" in h["title"].upper()
+            for h in tm_body["results"]
+        )
+
+        # 5. Live search for geographical_indication finds BOTH Part A Register & GI Journal hits.
+        gi_search = client.post(
+            "/api/ip/registry/live-search",
+            headers=auth_headers(token),
+            json={
+                "asset_type": "geographical_indication",
+                "query": "Darjeeling",
+                "include_journal_archive": True,
+                "include_indiacos": True,
+                "include_epo_ops": False,
+                "limit": 10,
+            },
+        )
+        assert gi_search.status_code == 200, gi_search.text
+        gi_body = gi_search.json()
+        assert "ipindia_gi_register" in gi_body["sources_consulted"]
+        assert "ipindia_gi_journal_archive" in gi_body["sources_consulted"]
+        assert "indiacos_api" not in gi_body["sources_consulted"]
+        assert any(
+            h["source_kind"] == "ipindia_gi_register" and "Darjeeling Tea" in h["title"]
+            for h in gi_body["results"]
+        )
+
+        gi_j_search = client.post(
+            "/api/ip/registry/live-search",
+            headers=auth_headers(token),
+            json={
+                "asset_type": "geographical_indication",
+                "application_number": "5",
+                "include_journal_archive": True,
+                "include_indiacos": False,
+                "include_epo_ops": False,
+                "limit": 10,
+            },
+        )
+        assert gi_j_search.status_code == 200, gi_j_search.text
+        assert any(
+            h["source_kind"] == "ipindia_gi_journal_archive" and "Salem Fabric" in h["title"]
+            for h in gi_j_search.json()["results"]
+        )
+
+        # 6. HTTP route coverage for POST /api/ip/registry/sync-official-feeds (401 + 200).
+        unauth_sync = client.post(
+            "/api/ip/registry/sync-official-feeds",
+            headers={"Authorization": "Bearer invalid-token"},
+            json={
+                "include_well_known_tm": False,
+                "include_gi_register": False,
+                "include_gi_journal": False,
+            },
+        )
+        assert unauth_sync.status_code == 401
+
+        auth_sync = client.post(
+            "/api/ip/registry/sync-official-feeds",
+            headers=auth_headers(token),
+            json={
+                "include_well_known_tm": False,
+                "include_gi_register": False,
+                "include_gi_journal": False,
+                "force": False,
+            },
+        )
+        assert auth_sync.status_code == 200, auth_sync.text
+        auth_sync_body = auth_sync.json()
+        assert auth_sync_body["results"] == []
+        assert "synced_at" in auth_sync_body
+    finally:
+        get_settings.cache_clear()
+
+

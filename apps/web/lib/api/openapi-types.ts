@@ -9834,7 +9834,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Search lawful CAPTCHA-free All-India IP registries (Journals, IndiaCos, EPO OPS) */
+        /** Search lawful CAPTCHA-free All-India IP registries (Journals, Registers, EPO OPS) */
         post: operations["post_all_india_ip_registry_live_search_api_ip_registry_live_search_post"];
         delete?: never;
         options?: never;
@@ -9853,6 +9853,23 @@ export interface paths {
         get: operations["get_all_india_ip_registry_providers_api_ip_registry_providers_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ip/registry/sync-official-feeds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync CGPDTM official Well-Known Trade Marks, Registered GI Part A & GI Journal feeds */
+        post: operations["post_sync_official_ip_india_feeds_api_ip_registry_sync_official_feeds_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -40159,6 +40176,16 @@ export interface components {
         };
         /** IpLiveRegistryProvidersResponse */
         IpLiveRegistryProvidersResponse: {
+            /**
+             * Gi Journal Documents
+             * @default 0
+             */
+            gi_journal_documents: number;
+            /**
+             * Gi Journal Notices
+             * @default 0
+             */
+            gi_journal_notices: number;
             /** Journal Watch Schedule Ist */
             journal_watch_schedule_ist: string;
             /** Patent Design Journal Documents */
@@ -40167,10 +40194,20 @@ export interface components {
             patent_design_journal_notices: number;
             /** Providers */
             providers?: components["schemas"]["IpLiveRegistryProviderRecord"][];
+            /**
+             * Registered Gi Count
+             * @default 0
+             */
+            registered_gi_count: number;
             /** Tm Journal Documents */
             tm_journal_documents: number;
             /** Tm Journal Entries */
             tm_journal_entries: number;
+            /**
+             * Well Known Tm Count
+             * @default 0
+             */
+            well_known_tm_count: number;
         };
         /** IpLiveRegistrySearchRequest */
         IpLiveRegistrySearchRequest: {
@@ -40181,7 +40218,7 @@ export interface components {
              * @default trademark
              * @enum {string}
              */
-            asset_type: "trademark" | "patent" | "design" | "copyright";
+            asset_type: "trademark" | "patent" | "design" | "copyright" | "geographical_indication";
             /** Class Number */
             class_number?: number | null;
             /**
@@ -40213,7 +40250,7 @@ export interface components {
              * Asset Type
              * @enum {string}
              */
-            asset_type: "trademark" | "patent" | "design" | "copyright";
+            asset_type: "trademark" | "patent" | "design" | "copyright" | "geographical_indication";
             /**
              * Checked At
              * Format: date-time
@@ -40514,6 +40551,67 @@ export interface components {
              * @default 0
              */
             suppressed_count: number;
+        };
+        /** IpOfficialFeedsSyncRequest */
+        IpOfficialFeedsSyncRequest: {
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
+            /**
+             * Include Gi Journal
+             * @default false
+             */
+            include_gi_journal: boolean;
+            /**
+             * Include Gi Register
+             * @default true
+             */
+            include_gi_register: boolean;
+            /**
+             * Include Well Known Tm
+             * @default true
+             */
+            include_well_known_tm: boolean;
+        };
+        /** IpOfficialFeedsSyncResponse */
+        IpOfficialFeedsSyncResponse: {
+            /** Results */
+            results?: components["schemas"]["IpOfficialFeedSyncItemRecord"][];
+            /**
+             * Synced At
+             * Format: date-time
+             */
+            synced_at: string;
+        };
+        /** IpOfficialFeedSyncItemRecord */
+        IpOfficialFeedSyncItemRecord: {
+            /** Content Sha256 */
+            content_sha256?: string | null;
+            /** Document Url */
+            document_url?: string | null;
+            /**
+             * External Requests
+             * @default 0
+             */
+            external_requests: number;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Records Stored
+             * @default 0
+             */
+            records_stored: number;
+            /** Source Key */
+            source_key: string;
+            /** Status */
+            status: string;
+            /**
+             * Unchanged
+             * @default false
+             */
+            unchanged: boolean;
         };
         /** IpOfficialSearchDismissRequest */
         IpOfficialSearchDismissRequest: {
@@ -86991,6 +87089,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IpLiveRegistryProvidersResponse"];
+                };
+            };
+        };
+    };
+    post_sync_official_ip_india_feeds_api_ip_registry_sync_official_feeds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IpOfficialFeedsSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IpOfficialFeedsSyncResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

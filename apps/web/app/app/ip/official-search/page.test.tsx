@@ -12,6 +12,7 @@ const {
   liveProvidersMock,
   liveSearchMock,
   stageMock,
+  syncFeedsMock,
   uploadMock,
 } = vi.hoisted(() => ({
   capabilityMock: vi.fn(),
@@ -21,6 +22,7 @@ const {
   liveProvidersMock: vi.fn(),
   liveSearchMock: vi.fn(),
   stageMock: vi.fn(),
+  syncFeedsMock: vi.fn(),
   uploadMock: vi.fn(),
 }));
 
@@ -35,6 +37,7 @@ vi.mock("@/lib/api/ip-official-search", () => ({
   listIpOfficialSearchImports: listMock,
   liveSearchAllIndiaIpRegistry: liveSearchMock,
   stageIpOfficialSearchImport: stageMock,
+  syncOfficialIpIndiaFeeds: syncFeedsMock,
   uploadIpOfficialSearchPage: uploadMock,
 }));
 
@@ -332,4 +335,90 @@ describe("IPLF-052D official trade mark search page", () => {
     expect(screen.getByText("5901234")).toBeInTheDocument();
     expect(screen.getByText(/Journal: 2199/)).toBeInTheDocument();
   });
+
+  it("supports Geographical Indications (GI) live search against official IP India feeds", async () => {
+    const user = userEvent.setup();
+    liveSearchMock.mockResolvedValue({
+      asset_type: "geographical_indication",
+      sources_consulted: ["ipindia_gi_register", "ipindia_gi_journal"],
+      sources_skipped: { indiacos_api: "indiacos_does_not_support_geographical_indication" },
+      indiacos_provider_calls: 0,
+      indiacos_from_cache: false,
+      epo_ops_provider_calls: 0,
+      epo_ops_from_cache: false,
+      total_results: 1,
+      results: [
+        {
+          source_kind: "ipindia_gi_register",
+          source_label: "IP India Official Register of Geographical Indications (Part A)",
+          asset_type: "geographical_indication",
+          application_number: "GI-1 & 2",
+          title: "Darjeeling Tea (word & logo)",
+          applicant_or_proprietor: "West Bengal",
+          status: "Registered Geographical Indication (Part A)",
+          filing_date: null,
+          publication_date: "2026-12-24",
+          classes_or_ipc: ["Agricultural"],
+          journal_number: "GI-REGISTER-2026-12",
+          legal_status_events: [],
+          family_members: [],
+          source_url: "https://ipindia.gov.in/writereaddata/Portal/IPOJournalMetadata/1_1/gi.pdf",
+          from_cache: true,
+          raw_fields: {},
+        },
+      ],
+      checked_at: "2026-12-24T12:00:00Z",
+    });
+
+    renderPage();
+    await user.selectOptions(
+      screen.getByTestId("ip-live-asset-type"),
+      "geographical_indication",
+    );
+    await user.type(screen.getByTestId("ip-live-query-input"), "Darjeeling");
+    await user.click(screen.getByTestId("ip-live-search-submit"));
+
+    await waitFor(() => expect(liveSearchMock).toHaveBeenCalledTimes(1));
+    expect(liveSearchMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        asset_type: "geographical_indication",
+        query: "Darjeeling",
+        include_journal_archive: true,
+        include_epo_ops: false,
+      }),
+    );
+    expect(await screen.findByText("Darjeeling Tea (word & logo)")).toBeInTheDocument();
+    expect(screen.getByText("GI-1 & 2")).toBeInTheDocument();
+  });
+
+  it("lets IP registry admins trigger on-demand Sync official feeds", async () => {
+    const user = userEvent.setup();
+    syncFeedsMock.mockResolvedValue({
+      results: [
+        {
+          feed_key: "ipindia-well-known-tm",
+          status: "synced",
+          entries_parsed: 345,
+          documents_processed: 1,
+          source_url: "https://ipindia.gov.in/storage/uploads/docs-operator/wk.pdf",
+          detail: null,
+        },
+      ],
+      synced_at: "2026-12-24T12:00:00Z",
+    });
+
+    renderPage();
+    const syncBtn = await screen.findByTestId("ip-live-sync-official-feeds");
+    await user.click(syncBtn);
+
+    await waitFor(() => expect(syncFeedsMock).toHaveBeenCalledTimes(1));
+    expect(syncFeedsMock).toHaveBeenCalledWith({
+      include_well_known_tm: true,
+      include_gi_register: true,
+      include_gi_journal: false,
+      force: false,
+    });
+  });
 });
+
+

@@ -97,7 +97,12 @@ export async function dismissIpOfficialSearchImport(input: {
   });
 }
 
-export type IpLiveAssetType = "trademark" | "patent" | "design" | "copyright";
+export type IpLiveAssetType =
+  | "trademark"
+  | "patent"
+  | "design"
+  | "copyright"
+  | "geographical_indication";
 
 export type IpLiveRegistryProviderRecord = {
   provider_key: string;
@@ -118,6 +123,10 @@ export type IpLiveRegistryProvidersResponse = {
   tm_journal_entries: number;
   patent_design_journal_documents: number;
   patent_design_journal_notices: number;
+  well_known_tm_count?: number;
+  registered_gi_count?: number;
+  gi_journal_documents?: number;
+  gi_journal_notices?: number;
   providers: IpLiveRegistryProviderRecord[];
 };
 
@@ -172,4 +181,31 @@ export async function liveSearchAllIndiaIpRegistry(payload: {
     body: payload,
   });
 }
+
+export type IpOfficialFeedSyncItemRecord = {
+  feed_key: string;
+  status: string;
+  entries_parsed: number;
+  documents_processed: number;
+  source_url: string | null;
+  detail: string | null;
+};
+
+export type IpOfficialFeedsSyncResponse = {
+  results: IpOfficialFeedSyncItemRecord[];
+  synced_at: string;
+};
+
+export async function syncOfficialIpIndiaFeeds(payload: {
+  include_well_known_tm?: boolean;
+  include_gi_register?: boolean;
+  include_gi_journal?: boolean;
+  force?: boolean;
+}): Promise<IpOfficialFeedsSyncResponse> {
+  return apiRequest("/api/ip/registry/sync-official-feeds", {
+    method: "POST",
+    body: payload,
+  });
+}
+
 

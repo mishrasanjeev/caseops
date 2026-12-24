@@ -35,8 +35,14 @@ LISTING_URL = ORIGIN + LISTING_PATH
 PATENT_SOURCE_KEY = "ipindia-patent-design-journal"
 PATENT_LISTING_PATH = "/IPOJournal/Journal/Patent"
 PATENT_LISTING_URL = ORIGIN + PATENT_LISTING_PATH
+# The Geographical Indications (GI) Journal uses the same public table and
+# ViewJournal PDF form; its issues are numbered like ``Journal No. 209-2``.
+GI_SOURCE_KEY = "ipindia-gi-journal"
+GI_LISTING_PATH = "/IPOJournal/Journal/GIR"
+GI_LISTING_URL = ORIGIN + GI_LISTING_PATH
 TRADEMARK_JOURNAL_NUMBER = r"\d{1,6}( Suppl\. \(\d+\))?"
 PATENT_JOURNAL_NUMBER = r"\d{1,3}/\d{4}"
+GI_JOURNAL_NUMBER = r"(?:Journal ?No\.? ?)?\d{1,4}(?:-\d{1,2})?"
 VIEW_PATH = "/IPOJournal/Journal/ViewJournal"
 ROBOTS_URL = ORIGIN + "/robots.txt"
 USER_AGENT = "CaseOps-TradeMarksJournalFeed/1.0"
@@ -296,7 +302,7 @@ class IpIndiaJournalClient:
         if status == 200:
             robots = RobotFileParser()
             robots.parse(body.decode("utf-8", errors="replace").splitlines())
-            for path in (LISTING_PATH, PATENT_LISTING_PATH, VIEW_PATH):
+            for path in (LISTING_PATH, PATENT_LISTING_PATH, GI_LISTING_PATH, VIEW_PATH):
                 if not robots.can_fetch(USER_AGENT, ORIGIN + path):
                     raise JournalSourceRefused("robots_disallowed", status)
         # 4xx other than refusal: no robots.txt, so no restriction (RFC 9309).
@@ -307,6 +313,9 @@ class IpIndiaJournalClient:
 
     def fetch_patent_listing(self) -> tuple[bytes, JournalListing]:
         return self._fetch_listing(PATENT_LISTING_URL, PATENT_JOURNAL_NUMBER)
+
+    def fetch_gi_listing(self) -> tuple[bytes, JournalListing]:
+        return self._fetch_listing(GI_LISTING_URL, GI_JOURNAL_NUMBER)
 
     def _fetch_listing(self, url: str, number_pattern: str) -> tuple[bytes, JournalListing]:
         self._ensure_robots()

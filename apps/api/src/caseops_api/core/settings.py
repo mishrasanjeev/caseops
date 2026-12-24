@@ -265,6 +265,12 @@ class Settings(BaseSettings):
     # backfill horizon. Setting the flag false stops every request to the source.
     ip_patent_journal_archive_enabled: bool = Field(default=True)
     ip_patent_journal_backfill_days: int = Field(default=365, ge=7, le=3660)
+    # Public Geographical Indications (GI) Journal & Official CGPDTM Public Registers
+    # (Well-Known Trade Marks & Registered GI Part A — zero CAPTCHA, robots.txt checked).
+    ip_gi_journal_archive_enabled: bool = Field(default=True)
+    ip_gi_journal_backfill_days: int = Field(default=730, ge=30, le=3660)
+    ip_official_registers_enabled: bool = Field(default=True)
+    ip_official_registers_cache_ttl_seconds: int = Field(default=86400, ge=300, le=2592000)
     ip_costs_enabled: bool = Field(default=True)
     ip_costs_rollout_expires_at: datetime | None = Field(default=None)
     # Production takes this one from deploy/ip-rule-governance-state.json,

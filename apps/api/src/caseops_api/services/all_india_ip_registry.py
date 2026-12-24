@@ -37,6 +37,9 @@ from caseops_api.schemas.ip_registry import (
     IpLiveRegistryProvidersResponse,
     IpLiveRegistrySearchRequest,
     IpLiveRegistrySearchResponse,
+    IpOfficialFeedsSyncRequest,
+    IpOfficialFeedsSyncResponse,
+    IpOfficialFeedSyncItemRecord,
 )
 from caseops_api.services.audit import record_from_context
 from caseops_api.services.epo_ops_patent_provider import (
@@ -53,34 +56,65 @@ from caseops_api.services.indiacos_ip_provider import (
     indiacos_provider_readiness,
     search_indiacos_ip,
 )
-from caseops_api.services.ip_india_journal_source import PATENT_SOURCE_KEY, SOURCE_KEY
+from caseops_api.services.ip_india_journal_source import (
+    GI_SOURCE_KEY,
+    PATENT_SOURCE_KEY,
+    SOURCE_KEY,
+    IpIndiaJournalClient,
+)
+from caseops_api.services.ip_india_official_registers import (
+    GI_REGISTER_SOURCE_KEY,
+    WELL_KNOWN_TM_SOURCE_KEY,
+    run_gi_journal_archive,
+    sync_registered_gi_register,
+    sync_well_known_trademarks_register,
+)
 from caseops_api.services.session_context import SessionContext
 
 
+def _count_notices_for_source(session: Session, source_key: str) -> int:
+    return int(
+        session.scalar(
+            select(func.count(IpPublicJournalNotice.id))
+            .join(
+                IpPublicJournalDocument,
+                IpPublicJournalDocument.id == IpPublicJournalNotice.document_id,
+            )
+            .where(IpPublicJournalDocument.source_key == source_key)
+        )
+        or 0
+    )
+
+
+def _count_docs_for_source(session: Session, source_key: str) -> int:
+    return int(
+        session.scalar(
+            select(func.count(IpPublicJournalDocument.id)).where(
+                IpPublicJournalDocument.source_key == source_key
+            )
+        )
+        or 0
+    )
+
+
 def _journal_archive_stats(session: Session) -> dict[str, int]:
-    tm_docs = (
-        session.scalar(
-            select(func.count(IpPublicJournalDocument.id)).where(
-                IpPublicJournalDocument.source_key == SOURCE_KEY
-            )
-        )
-        or 0
-    )
-    tm_entries = session.scalar(select(func.count(IpPublicJournalEntry.id))) or 0
-    patent_docs = (
-        session.scalar(
-            select(func.count(IpPublicJournalDocument.id)).where(
-                IpPublicJournalDocument.source_key == PATENT_SOURCE_KEY
-            )
-        )
-        or 0
-    )
-    patent_notices = session.scalar(select(func.count(IpPublicJournalNotice.id))) or 0
+    tm_docs = _count_docs_for_source(session, SOURCE_KEY)
+    tm_entries = int(session.scalar(select(func.count(IpPublicJournalEntry.id))) or 0)
+    patent_docs = _count_docs_for_source(session, PATENT_SOURCE_KEY)
+    patent_notices = _count_notices_for_source(session, PATENT_SOURCE_KEY)
+    well_known_tm = _count_notices_for_source(session, WELL_KNOWN_TM_SOURCE_KEY)
+    registered_gi = _count_notices_for_source(session, GI_REGISTER_SOURCE_KEY)
+    gi_journal_docs = _count_docs_for_source(session, GI_SOURCE_KEY)
+    gi_journal_notices = _count_notices_for_source(session, GI_SOURCE_KEY)
     return {
-        "tm_documents": int(tm_docs),
-        "tm_entries": int(tm_entries),
-        "patent_design_documents": int(patent_docs),
-        "patent_design_notices": int(patent_notices),
+        "tm_documents": tm_docs,
+        "tm_entries": tm_entries,
+        "patent_design_documents": patent_docs,
+        "patent_design_notices": patent_notices,
+        "well_known_tm_count": well_known_tm,
+        "registered_gi_count": registered_gi,
+        "gi_journal_documents": gi_journal_docs,
+        "gi_journal_notices": gi_journal_notices,
     }
 
 
@@ -107,6 +141,24 @@ def list_all_india_ip_registry_providers(session: Session) -> IpLiveRegistryProv
             else "Trade Marks Journal feed kill switch is off."
         ),
     )
+    well_known_provider = IpRegistryProviderReadiness(
+        provider_key="ipindia_well_known_tm",
+        display_name="IP India Official Well-Known Trade Marks Register (CGPDTM)",
+        asset_scope=["trademark"],
+        automation_mode="public_pdf_feed",
+        requires_captcha=False,
+        configured=True,
+        enabled=bool(settings.ip_official_registers_enabled),
+        cost_note="Free official CGPDTM statutory list (INR 0, robots.txt & fail-closed).",
+        coverage_summary=(
+            f"{stats['well_known_tm_count']} statutory well-known trademark(s) indexed"
+        ),
+        reason=(
+            None
+            if settings.ip_official_registers_enabled
+            else "Official IP India registers kill switch is off."
+        ),
+    )
     patent_journal_provider = IpRegistryProviderReadiness(
         provider_key="ipindia_patent_design_journal_archive",
         display_name="IP India Official Patent & Design Journal (Weekly PDF Archive)",
@@ -126,10 +178,47 @@ def list_all_india_ip_registry_providers(session: Session) -> IpLiveRegistryProv
             else "Patent & Design Journal archive kill switch is off."
         ),
     )
+    gi_register_provider = IpRegistryProviderReadiness(
+        provider_key="ipindia_gi_register",
+        display_name="IP India Official Registered Geographical Indications (Part A)",
+        asset_scope=["geographical_indication"],
+        automation_mode="public_pdf_feed",
+        requires_captcha=False,
+        configured=True,
+        enabled=bool(settings.ip_official_registers_enabled),
+        cost_note="Free official CGPDTM GI Part A register (INR 0, robots.txt & fail-closed).",
+        coverage_summary=(
+            f"{stats['registered_gi_count']} registered Geographical Indication(s) indexed"
+        ),
+        reason=(
+            None
+            if settings.ip_official_registers_enabled
+            else "Official IP India registers kill switch is off."
+        ),
+    )
+    gi_journal_provider = IpRegistryProviderReadiness(
+        provider_key="ipindia_gi_journal_archive",
+        display_name="IP India Official Geographical Indications Journal (GIR)",
+        asset_scope=["geographical_indication"],
+        automation_mode="public_pdf_feed",
+        requires_captcha=False,
+        configured=True,
+        enabled=bool(settings.ip_gi_journal_archive_enabled),
+        cost_note="Free official CGPDTM GI Journal archive (INR 0, scheduled every 2h IST).",
+        coverage_summary=(
+            f"{stats['gi_journal_documents']} GI journal PDF(s) · "
+            f"{stats['gi_journal_notices']} GI notice(s)"
+        ),
+        reason=(
+            None
+            if settings.ip_gi_journal_archive_enabled
+            else "GI Journal archive kill switch is off."
+        ),
+    )
     captcha_manual_provider = IpRegistryProviderReadiness(
         provider_key="ipindia_captcha_manual",
         display_name="IP India e-Register / e-Status / Public Search",
-        asset_scope=["trademark", "patent", "design", "copyright"],
+        asset_scope=["trademark", "patent", "design", "copyright", "geographical_indication"],
         automation_mode="assisted_manual_import",
         requires_captcha=True,
         configured=True,
@@ -144,9 +233,12 @@ def list_all_india_ip_registry_providers(session: Session) -> IpLiveRegistryProv
 
     items = [
         tm_journal_provider,
+        well_known_provider,
         patent_journal_provider,
-        indiacos_provider_readiness(),
+        gi_register_provider,
+        gi_journal_provider,
         epo_ops_provider_readiness(),
+        indiacos_provider_readiness(),
         captcha_manual_provider,
     ]
     return IpLiveRegistryProvidersResponse(
@@ -155,6 +247,10 @@ def list_all_india_ip_registry_providers(session: Session) -> IpLiveRegistryProv
         tm_journal_entries=stats["tm_entries"],
         patent_design_journal_documents=stats["patent_design_documents"],
         patent_design_journal_notices=stats["patent_design_notices"],
+        well_known_tm_count=stats["well_known_tm_count"],
+        registered_gi_count=stats["registered_gi_count"],
+        gi_journal_documents=stats["gi_journal_documents"],
+        gi_journal_notices=stats["gi_journal_notices"],
         providers=[
             IpLiveRegistryProviderRecord(
                 provider_key=p.provider_key,
@@ -255,6 +351,7 @@ def _search_public_journal_archive(
                 IpPublicJournalDocument.id == IpPublicJournalNotice.document_id,
             )
             .where(
+                IpPublicJournalDocument.source_key == PATENT_SOURCE_KEY,
                 IpPublicJournalNotice.status == "parsed",
                 IpPublicJournalNotice.notice_kind.in_(allowed_kinds),
             )
@@ -315,6 +412,100 @@ def _search_public_journal_archive(
                     from_cache=True,
                 )
             )
+    return hits
+
+
+def _search_official_register_notices(
+    session: Session,
+    *,
+    source_key: str,
+    source_kind: str,
+    source_label: str,
+    asset_type: str,
+    default_status: str,
+    query: str | None,
+    application_number: str | None,
+    limit: int,
+) -> list[LiveIpRegistryHit]:
+    app_clean = (application_number or "").strip()
+    q_clean = (query or "").strip().lower()
+    if not app_clean and not q_clean:
+        return []
+
+    stmt = (
+        select(IpPublicJournalNotice, IpPublicJournalDocument)
+        .join(
+            IpPublicJournalDocument,
+            IpPublicJournalDocument.id == IpPublicJournalNotice.document_id,
+        )
+        .where(
+            IpPublicJournalDocument.source_key == source_key,
+            IpPublicJournalNotice.status == "parsed",
+        )
+        .order_by(
+            IpPublicJournalDocument.journal_date.desc(),
+            IpPublicJournalNotice.notice_index.asc(),
+        )
+        .limit(limit)
+    )
+    if app_clean:
+        upper = app_clean.upper()
+        candidates = [app_clean, upper]
+        if asset_type == "geographical_indication" and not upper.startswith("GI-"):
+            candidates.append(f"GI-{app_clean}")
+            candidates.append(f"GI{upper}")
+        if asset_type == "trademark" and not upper.startswith("WKTM-"):
+            candidates.append(f"WKTM-{app_clean}")
+        stmt = stmt.where(
+            or_(
+                IpPublicJournalNotice.application_number.in_(candidates),
+                IpPublicJournalNotice.application_key.in_(candidates),
+            )
+        )
+    elif q_clean:
+        escaped = q_clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        needle = f"%{escaped}%"
+        stmt = stmt.where(
+            or_(
+                func.lower(func.coalesce(IpPublicJournalNotice.title, "")).like(
+                    needle, escape="\\"
+                ),
+                func.lower(func.coalesce(IpPublicJournalNotice.search_text, "")).like(
+                    needle, escape="\\"
+                ),
+            )
+        )
+
+    hits: list[LiveIpRegistryHit] = []
+    for notice, doc in session.execute(stmt).all():
+        parties = notice.party_names_json if isinstance(notice.party_names_json, list) else []
+        fields = notice.fields_json if isinstance(notice.fields_json, dict) else {}
+        classes: list[str] = []
+        if fields.get("goods_category"):
+            classes.append(str(fields["goods_category"]))
+        legal_events: list[str] = []
+        if fields.get("determining_authority"):
+            ref = f" ({fields['case_reference']})" if fields.get("case_reference") else ""
+            legal_events.append(f"Determined by {fields['determining_authority']}{ref}")
+        fallback_title = f"{asset_type.title()} {notice.application_number or ''}".strip()
+        hits.append(
+            LiveIpRegistryHit(
+                source_kind=source_kind,
+                source_label=source_label,
+                asset_type=asset_type,
+                application_number=notice.application_number,
+                title=notice.title or fallback_title,
+                applicant_or_proprietor="; ".join(str(p) for p in parties[:4]) or None,
+                status=default_status,
+                publication_date=doc.journal_date.isoformat() if doc.journal_date else None,
+                classes_or_ipc=classes,
+                journal_number=doc.journal_number,
+                legal_status_events=legal_events,
+                source_url=doc.source_url,
+                from_cache=True,
+                raw_fields=fields,
+            )
+        )
     return hits
 
 
@@ -387,20 +578,70 @@ def live_search_all_india_ip_registry(
     epo_calls = 0
     epo_cached = False
 
-    if payload.include_journal_archive and payload.asset_type in {"trademark", "patent", "design"}:
-        sources_consulted.append("ipindia_public_journal")
-        source_buckets.append(
-            _search_public_journal_archive(
-                session,
-                asset_type=payload.asset_type,
-                query=payload.query,
-                application_number=payload.application_number,
-                class_number=payload.class_number,
-                limit=payload.limit,
+    if payload.include_journal_archive:
+        if payload.asset_type in {"trademark", "patent", "design"}:
+            sources_consulted.append("ipindia_public_journal")
+            source_buckets.append(
+                _search_public_journal_archive(
+                    session,
+                    asset_type=payload.asset_type,
+                    query=payload.query,
+                    application_number=payload.application_number,
+                    class_number=payload.class_number,
+                    limit=payload.limit,
+                )
             )
-        )
+        if payload.asset_type == "trademark":
+            sources_consulted.append("ipindia_well_known_tm")
+            source_buckets.append(
+                _search_official_register_notices(
+                    session,
+                    source_key=WELL_KNOWN_TM_SOURCE_KEY,
+                    source_kind="ipindia_well_known_tm",
+                    source_label="IP India Official Well-Known Trade Marks Register",
+                    asset_type="trademark",
+                    default_status="Official Well-Known Trade Mark (CGPDTM)",
+                    query=payload.query,
+                    application_number=payload.application_number,
+                    limit=payload.limit,
+                )
+            )
+        elif payload.asset_type == "geographical_indication":
+            sources_consulted.append("ipindia_gi_register")
+            source_buckets.append(
+                _search_official_register_notices(
+                    session,
+                    source_key=GI_REGISTER_SOURCE_KEY,
+                    source_kind="ipindia_gi_register",
+                    source_label="IP India Official Registered Geographical Indications (Part A)",
+                    asset_type="geographical_indication",
+                    default_status="Registered Geographical Indication (Part A)",
+                    query=payload.query,
+                    application_number=payload.application_number,
+                    limit=payload.limit,
+                )
+            )
+            sources_consulted.append("ipindia_gi_journal_archive")
+            source_buckets.append(
+                _search_official_register_notices(
+                    session,
+                    source_key=GI_SOURCE_KEY,
+                    source_kind="ipindia_gi_journal_archive",
+                    source_label="IP India Official Geographical Indications Journal",
+                    asset_type="geographical_indication",
+                    default_status="Published in GI Journal",
+                    query=payload.query,
+                    application_number=payload.application_number,
+                    limit=payload.limit,
+                )
+            )
 
-    if payload.include_indiacos:
+    if payload.include_indiacos and payload.asset_type in {
+        "trademark",
+        "patent",
+        "design",
+        "copyright",
+    }:
         ic_result = IndiaCosSearchResult()
         try:
             ic_result = search_indiacos_ip(
@@ -484,3 +725,83 @@ def live_search_all_india_ip_registry(
         results=[_to_record(h) for h in deduped[: payload.limit]],
         checked_at=datetime.now(UTC),
     )
+
+
+def sync_official_ip_india_feeds(
+    session: Session,
+    *,
+    context: SessionContext,
+    payload: IpOfficialFeedsSyncRequest,
+    register_transport: httpx.BaseTransport | None = None,
+    gi_journal_client_factory: type[IpIndiaJournalClient] | None = None,
+) -> IpOfficialFeedsSyncResponse:
+    """On-demand polite sync of CGPDTM public registers & GI Journal (zero CAPTCHA)."""
+    items: list[IpOfficialFeedSyncItemRecord] = []
+    if payload.include_well_known_tm:
+        res = sync_well_known_trademarks_register(
+            session,
+            force=payload.force,
+            transport=register_transport,
+        )
+        items.append(
+            IpOfficialFeedSyncItemRecord(
+                source_key=res.source_key,
+                status=res.status,
+                records_stored=res.records_stored,
+                unchanged=res.unchanged,
+                document_url=res.document_url,
+                content_sha256=res.content_sha256,
+                reason=res.reason,
+                external_requests=res.external_requests,
+            )
+        )
+    if payload.include_gi_register:
+        res = sync_registered_gi_register(
+            session,
+            force=payload.force,
+            transport=register_transport,
+        )
+        items.append(
+            IpOfficialFeedSyncItemRecord(
+                source_key=res.source_key,
+                status=res.status,
+                records_stored=res.records_stored,
+                unchanged=res.unchanged,
+                document_url=res.document_url,
+                content_sha256=res.content_sha256,
+                reason=res.reason,
+                external_requests=res.external_requests,
+            )
+        )
+    if payload.include_gi_journal:
+        factory = gi_journal_client_factory or IpIndiaJournalClient
+        gi_res = run_gi_journal_archive(
+            session,
+            client_factory=factory,
+            force=payload.force,
+        )
+        items.append(
+            IpOfficialFeedSyncItemRecord(
+                source_key=GI_SOURCE_KEY,
+                status=gi_res.status,
+                records_stored=gi_res.notices_stored,
+                unchanged=gi_res.documents_fetched == 0 and gi_res.documents_discovered == 0,
+                reason=gi_res.check_reason,
+                external_requests=gi_res.external_requests,
+            )
+        )
+
+    record_from_context(
+        session,
+        context,
+        action="ip_registry.official_feeds_synced",
+        target_type="company",
+        target_id=context.company.id,
+        metadata={
+            "sources": [i.source_key for i in items],
+            "statuses": {i.source_key: i.status for i in items},
+            "records_stored": {i.source_key: i.records_stored for i in items},
+        },
+    )
+    session.commit()
+    return IpOfficialFeedsSyncResponse(results=items, synced_at=datetime.now(UTC))

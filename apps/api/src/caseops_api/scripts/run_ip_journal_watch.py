@@ -4,6 +4,11 @@ import logging
 
 from caseops_api.core.observability import configure_logging
 from caseops_api.db.session import get_session_factory
+from caseops_api.services.ip_india_official_registers import (
+    run_gi_journal_archive,
+    sync_registered_gi_register,
+    sync_well_known_trademarks_register,
+)
 from caseops_api.services.ip_journal_feed import run_ip_india_journal_feed
 from caseops_api.services.ip_patent_journal_archive import run_patent_journal_archive
 from caseops_api.services.ip_watch import run_journal_watch_scheduler
@@ -94,6 +99,44 @@ def main() -> int:
     except Exception:
         logger.exception("ip_journal_watch_stage_failed stage=patent_journal_archive")
         failed_stages.append("patent_journal_archive")
+
+    # The public Geographical Indications (GI) Journal archive & CGPDTM public registers
+    # (Official Well-Known Trade Marks & Registered GI Part A). Off when flags are off.
+    try:
+        with session_factory() as session:
+            gi_archive = run_gi_journal_archive(session)
+        logger.info(
+            "gi journal archive status=%s listing_checked=%s check=%s/%s discovered=%s "
+            "fetched=%s failed=%s notices=%s pending=%s requests=%s",
+            gi_archive.status,
+            gi_archive.listing_checked,
+            gi_archive.check_status,
+            gi_archive.check_reason,
+            gi_archive.documents_discovered,
+            gi_archive.documents_fetched,
+            gi_archive.documents_failed,
+            gi_archive.notices_stored,
+            gi_archive.documents_pending,
+            gi_archive.external_requests,
+        )
+    except Exception:
+        logger.exception("ip_journal_watch_stage_failed stage=gi_journal_archive")
+        failed_stages.append("gi_journal_archive")
+
+    try:
+        with session_factory() as session:
+            wk = sync_well_known_trademarks_register(session)
+            gi_reg = sync_registered_gi_register(session)
+        logger.info(
+            "official ip registers well_known=%s(%s) gi_register=%s(%s)",
+            wk.status,
+            wk.records_stored,
+            gi_reg.status,
+            gi_reg.records_stored,
+        )
+    except Exception:
+        logger.exception("ip_journal_watch_stage_failed stage=official_ip_registers")
+        failed_stages.append("official_ip_registers")
 
     return 1 if failed_stages else 0
 

@@ -1,7 +1,7 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { ExternalLink, Loader2, Search } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink, Loader2, RefreshCw, Search } from "lucide-react";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
 import { toast } from "sonner";
@@ -15,16 +15,19 @@ import { apiErrorMessage } from "@/lib/api/config";
 import {
   fetchAllIndiaIpRegistryProviders,
   liveSearchAllIndiaIpRegistry,
+  syncOfficialIpIndiaFeeds,
   type IpLiveAssetType,
   type IpLiveRegistrySearchResponse,
 } from "@/lib/api/ip-official-search";
+import { useCapability } from "@/lib/capabilities";
 import { codeLabel } from "@/lib/display-labels";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 const ASSET_OPTIONS: Array<{ value: IpLiveAssetType; label: string }> = [
-  { value: "trademark", label: "Trademarks" },
+  { value: "trademark", label: "Trademarks & Well-Known Marks" },
   { value: "patent", label: "Patents" },
   { value: "design", label: "Designs" },
+  { value: "geographical_indication", label: "Geographical Indications (GI)" },
   { value: "copyright", label: "Copyrights" },
 ];
 
@@ -32,10 +35,13 @@ const ASSET_OPTIONS: Array<{ value: IpLiveAssetType; label: string }> = [
  * Secondary All-India Live IP Registry Search panel (placed below the primary
  * assisted official search workflow so established desktop controls stay above
  * the fold). Searches lawful, CAPTCHA-free sources: CaseOps's free IP India
- * Weekly Journal archive, licensed IndiaCos API, and free official EPO OPS.
+ * Weekly Journal archive, official Well-Known TM / GI registers, licensed
+ * IndiaCos API, and free official EPO OPS.
  */
 export function AllIndiaIpLiveRegistryCard() {
   const id = useId();
+  const queryClient = useQueryClient();
+  const canSyncFeeds = useCapability("ip:registry_sync");
   const [assetType, setAssetType] = useState<IpLiveAssetType>("trademark");
   const [queryText, setQueryText] = useState("");
   const [applicationNumber, setApplicationNumber] = useState("");
@@ -45,6 +51,26 @@ export function AllIndiaIpLiveRegistryCard() {
   const providersQuery = useQuery({
     queryKey: ["all-india-ip-registry-providers"],
     queryFn: () => fetchAllIndiaIpRegistryProviders(),
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: () =>
+      syncOfficialIpIndiaFeeds({
+        include_well_known_tm: true,
+        include_gi_register: true,
+        include_gi_journal: false,
+        force: false,
+      }),
+    onSuccess: (res) => {
+      const totalParsed = res.results.reduce((sum, item) => sum + item.entries_parsed, 0);
+      toast.success(
+        `Synced ${res.results.length} official IP India feed(s) (${totalParsed} record(s) indexed).`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["all-india-ip-registry-providers"] });
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Could not sync official IP India feeds."));
+    },
   });
 
   const searchMutation = useMutation({
@@ -84,8 +110,27 @@ export function AllIndiaIpLiveRegistryCard() {
 
   return (
     <Card data-testid="all-india-ip-live-registry-card">
-      <CardHeader>
-        <CardTitle as="h2">All-India IP Registry (Trademarks, Patents, Designs &amp; Copyrights)</CardTitle>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle as="h2">
+          All-India IP Registry (Trademarks, Patents, Designs, GI &amp; Copyrights)
+        </CardTitle>
+        {canSyncFeeds ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={syncMutation.isPending}
+            onClick={() => syncMutation.mutate()}
+            data-testid="ip-live-sync-official-feeds"
+          >
+            {syncMutation.isPending ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+            )}
+            Sync official feeds
+          </Button>
+        ) : null}
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-4">
         <p className="max-w-[75ch] text-sm text-[var(--color-ink-2)]">
