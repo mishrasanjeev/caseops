@@ -211,14 +211,15 @@ flowchart LR
 
 ---
 
-## 5. Decisions still needed
+## 5. Decisions (owner, 24 Dec 2026)
 
-1. **Approve the 7-link structure,** including the Documents hub and Clients absorbing Outside counsel. This blocks R5.
-2. **Merge Home into Today.** This reverses the December decision. Blocks R10.
-3. **Remove the status dropdown and Dispose button from Matters rows.** Testers asked for them earlier; they would move to bulk actions and the matter menu. Blocks R6.
-4. **Make the mobile colours match the web** (warm paper, web indigo and navy). Recommended: yes.
-5. **Long judgment reading in Geist,** both web and mobile, as Option A implies. Recommended: yes, at a larger size.
-6. **Release pace:** deploy each slice to production as it lands (recommended), or batch them. For mobile: internal track only, or also production rollout.
+The owner accepted every recommendation on 24 Dec 2026 ("Go ahead with your recommendations"):
 
-> [!TIP]
-> R1–R4 need none of these decisions. If you approve, I'll start R1 now and keep going through R4 while you decide on items 1–6.
+1. **7-link structure approved**, including the Documents hub and Outside counsel inside Clients.
+2. **Home merges into Today** (reverses Correction 3 of the December rework).
+3. **No status dropdown or Dispose button on Matters rows**; they move to the bulk bar and the matter menu.
+4. **Mobile colours match the web** (warm paper, web indigo and navy).
+5. **Long judgment reading uses Geist** at a larger size, on web and mobile.
+6. **Each slice deploys to production as it lands**; mobile builds go to the Play internal testing track.
+
+Matter codes stay typed by hand and sentence case stays (earlier owner decisions, unchanged).
