@@ -329,6 +329,8 @@ const pullRequestMobileSourceTriggers = [
   'apps/api/src/caseops_api/services/matters.py',
   'apps/web/Dockerfile', 'apps/web/package.json',
   'apps/web/next.config.*', 'apps/web/proxy.ts', 'apps/web/app/layout.tsx',
+  // Read by apps/mobile/src/components/theme-parity.test.ts (web/app colour parity).
+  'apps/web/app/globals.css',
   'apps/web/app/native/**', 'apps/web/app/.well-known/**', 'apps/web/app/sign-in/**',
   'apps/web/native-links/**', 'apps/web/lib/native-*', 'apps/web/lib/api/**',
   'apps/web/scripts/node-trust*.cjs',
@@ -422,6 +424,7 @@ function assertMobileBuildTriggerCoverage(workflow, inputs) {
   }
   for (const mobileRelevant of [
     'apps/mobile/src/App.tsx', 'apps/web/app/native/sign-in/NativeSignIn.tsx',
+    'apps/web/app/globals.css',
     'apps/web/lib/native-authorization.ts', 'apps/web/lib/api/client.ts',
     'apps/api/Dockerfile',
     'apps/api/src/caseops_api/api/routes/matters.py',
