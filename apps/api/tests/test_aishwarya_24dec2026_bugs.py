@@ -267,7 +267,11 @@ def test_bug04_madrid_http_rejects_garbage_and_accepts_valid_registration(
     assert bad_res.status_code == 422, bad_res.text
 
     good_payload = _registration_payload(basic_application_id=app_row["id"], ir_number="1888001")
-    good_res = client.post("/api/ip/international-registrations", headers=headers, json=good_payload)
+    good_res = client.post(
+        "/api/ip/international-registrations",
+        headers=headers,
+        json=good_payload,
+    )
     assert good_res.status_code == 201, good_res.text
     assert good_res.json()["ir_number"] == "1888001"
 
