@@ -4,7 +4,8 @@ Vendored and CaseOps-authored Codex skills that apply to CaseOps.
 
 | Skill | Purpose | Scope |
 | --- | --- | --- |
-| [`impeccable/`](./impeccable/SKILL.md) | Frontend design quality — typography, OKLCH colour, spatial rhythm, motion, interaction, UX writing, and hardening guardrails against generic "AI aesthetic" output. | All frontend work. |
+| [`caseops-design/`](./caseops-design/SKILL.md) | Binding CaseOps design skill (adopted 2026-12-24): simple by default — one job per screen, results before options, hard limits on links/tabs/fields/buttons, one name per thing, plain words, phone layouts that adapt. Keeps the Modern Chambers tokens and accessibility floor. | All frontend work. Mandatory. |
+| [`impeccable/`](./impeccable/SKILL.md) | Vendored craft reference (typography, OKLCH colour, motion). Optional since 2026-12-24; its "bold, unforgettable" direction does not apply to CaseOps and `caseops-design` wins on any conflict. | Optional reference only. |
 | [`bug-fixing/`](./bug-fixing/SKILL.md) | Fail-closed bug triage and regression-hardening protocol that forces explicit verdicts, adjacent-path audits, and strongest-practical verification. | Any bug fix, bug verification, reopen analysis, or review of another agent's bug-fix claim. |
 | [`enterprise-hardening/`](./enterprise-hardening/SKILL.md) | Fail-closed enterprise-readiness and scale-hardening protocol that forces evidence-backed gap statuses, `WORK_TO_BE_DONE.md` drift checks, and durable gap-ledger updates. | Any enterprise audit, architecture or security hardening review, or backlog-gap scan. |
 | [`caseops-prd-execution/`](./caseops-prd-execution/SKILL.md) | Forces CaseOps feature work to map to the unified execution PRD, current repo truth, source-data rules, user stories, and test IDs before implementation. | Any CaseOps feature planning, implementation, UX redesign, or product-gap review. |
@@ -16,7 +17,7 @@ Vendored and CaseOps-authored Codex skills that apply to CaseOps.
 Each skill here is either vendored (full source, not a pointer) or authored in
 this repo when CaseOps needs a permanent workflow policy. The harness loads
 them automatically for every contributor — the rule lives in `CODEX.md` and
-the project design context lives in `.impeccable.md`.
+the binding design rules live in `caseops-design/SKILL.md`.
 
 ## Adding a new skill
 
@@ -31,5 +32,5 @@ the project design context lives in `.impeccable.md`.
 ## Updating
 
 Re-download vendored trees, compare, commit. Do not edit vendored skill files
-in place — changes specific to CaseOps live in project-root files like
-`.impeccable.md`, while repo-authored policy skills should be maintained here.
+in place — CaseOps design rules live in the CaseOps-authored
+`caseops-design/SKILL.md`, and repo-authored policy skills are maintained here.
