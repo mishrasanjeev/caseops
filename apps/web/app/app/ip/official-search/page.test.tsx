@@ -285,8 +285,10 @@ describe("IPLF-052D official trade mark search page", () => {
     });
     liveSearchMock.mockResolvedValue({
       asset_type: "trademark",
+      routing_mode: "direct_first",
+      vendor_fallback_used: false,
       sources_consulted: ["ipindia_public_journal"],
-      sources_skipped: { indiacos_api: "indiacos_disabled" },
+      sources_skipped: { indiacos_api: "satisfied_by_direct_official_sources" },
       indiacos_provider_calls: 0,
       indiacos_from_cache: false,
       epo_ops_provider_calls: 0,
@@ -328,11 +330,13 @@ describe("IPLF-052D official trade mark search page", () => {
       expect.objectContaining({
         asset_type: "trademark",
         query: "Vayu Quantum",
+        routing_mode: "direct_first",
         include_journal_archive: true,
       }),
     );
     expect(await screen.findByText("VAYU QUANTUM")).toBeInTheDocument();
     expect(screen.getByText("5901234")).toBeInTheDocument();
+    expect(screen.getByText("Direct official (0 vendor calls)")).toBeInTheDocument();
     expect(screen.getByText(/Journal: 2199/)).toBeInTheDocument();
   });
 
@@ -340,6 +344,8 @@ describe("IPLF-052D official trade mark search page", () => {
     const user = userEvent.setup();
     liveSearchMock.mockResolvedValue({
       asset_type: "geographical_indication",
+      routing_mode: "direct_first",
+      vendor_fallback_used: false,
       sources_consulted: ["ipindia_gi_register", "ipindia_gi_journal"],
       sources_skipped: { indiacos_api: "indiacos_does_not_support_geographical_indication" },
       indiacos_provider_calls: 0,
@@ -383,6 +389,7 @@ describe("IPLF-052D official trade mark search page", () => {
       expect.objectContaining({
         asset_type: "geographical_indication",
         query: "Darjeeling",
+        routing_mode: "direct_first",
         include_journal_archive: true,
         include_epo_ops: false,
       }),
@@ -396,12 +403,14 @@ describe("IPLF-052D official trade mark search page", () => {
     syncFeedsMock.mockResolvedValue({
       results: [
         {
-          feed_key: "ipindia-well-known-tm",
+          source_key: "ipindia-well-known-tm",
           status: "synced",
-          entries_parsed: 345,
-          documents_processed: 1,
-          source_url: "https://ipindia.gov.in/storage/uploads/docs-operator/wk.pdf",
-          detail: null,
+          records_stored: 345,
+          unchanged: false,
+          document_url: "https://ipindia.gov.in/storage/uploads/docs-operator/wk.pdf",
+          content_sha256: "a".repeat(64),
+          reason: null,
+          external_requests: 2,
         },
       ],
       synced_at: "2026-12-24T12:00:00Z",

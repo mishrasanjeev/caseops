@@ -62,9 +62,9 @@ export function AllIndiaIpLiveRegistryCard() {
         force: false,
       }),
     onSuccess: (res) => {
-      const totalParsed = res.results.reduce((sum, item) => sum + item.entries_parsed, 0);
+      const totalStored = res.results.reduce((sum, item) => sum + (item.records_stored ?? 0), 0);
       toast.success(
-        `Synced ${res.results.length} official IP India feed(s) (${totalParsed} record(s) indexed).`,
+        `Synced ${res.results.length} official IP India feed(s) (${totalStored} record(s) indexed).`,
       );
       void queryClient.invalidateQueries({ queryKey: ["all-india-ip-registry-providers"] });
     },
@@ -81,6 +81,7 @@ export function AllIndiaIpLiveRegistryCard() {
         application_number: applicationNumber.trim() || null,
         class_number:
           assetType === "trademark" && classNumber.trim() ? Number(classNumber.trim()) : null,
+        routing_mode: "direct_first",
         include_journal_archive: true,
         include_indiacos: true,
         include_epo_ops: assetType === "patent",
@@ -134,9 +135,9 @@ export function AllIndiaIpLiveRegistryCard() {
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-4">
         <p className="max-w-[75ch] text-sm text-[var(--color-ink-2)]">
-          Searches lawful, CAPTCHA-free sources with 24-hour shared caching: CaseOps&apos;s official
-          IP India Weekly Journals archive (updated every 2 hours), the licensed IndiaCos All-India
-          IP API, and official EPO Open Patent Services (IN patents &amp; INPADOC).
+          Direct-first search across free official IP India journals, Well-Known Trade Marks,
+          Geographical Indications, and EPO Open Patent Services (IN patents &amp; INPADOC).
+          Optional paid vendor APIs are consulted only as a fallback when direct official feeds miss.
         </p>
 
         {providers.length > 0 ? (
@@ -229,6 +230,12 @@ export function AllIndiaIpLiveRegistryCard() {
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-mute)]">
               <span>{lastResult.total_results} result(s)</span>
               <span>Consulted: {lastResult.sources_consulted.join(", ") || "none"}</span>
+              {lastResult.total_results > 0 && lastResult.vendor_fallback_used === false ? (
+                <Badge tone="success">Direct official (0 vendor calls)</Badge>
+              ) : null}
+              {lastResult.vendor_fallback_used ? (
+                <Badge tone="neutral">Vendor fallback used</Badge>
+              ) : null}
               {lastResult.indiacos_from_cache ? <Badge tone="neutral">IndiaCos cached</Badge> : null}
               {lastResult.epo_ops_from_cache ? <Badge tone="neutral">EPO OPS cached</Badge> : null}
             </div>

@@ -107,8 +107,13 @@ export function OfficialCauseListDialog({
         res.notifications.intents_enqueued > 0
           ? ` ${res.notifications.changes_detected} change(s), ${res.notifications.intents_enqueued} alert(s) queued.`
           : " No new listing changes detected.";
+      const directCovered = res.direct_official_covered_cnrs ?? 0;
+      const fallbackSuffix =
+        res.ecourtsindia_cnrs_checked > 0
+          ? ` + ${res.ecourtsindia_cnrs_checked} fallback CNR(s)`
+          : "";
       toast.success(
-        `Auto-synced ${res.ecourtsindia_cnrs_checked} CNR(s) & ${res.public_feeds_checked.length} public feed(s).${alertSummary}`,
+        `Auto-synced ${res.public_feeds_checked.length} direct official feed(s) (${directCovered} CNR(s) covered directly${fallbackSuffix}).${alertSummary}`,
       );
       onSynced?.();
     },

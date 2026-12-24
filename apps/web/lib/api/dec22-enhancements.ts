@@ -469,6 +469,7 @@ export interface OfficialCauseListNotificationSummaryRecord {
 export interface OfficialCauseListAutoSyncResponse {
   listing_date: string;
   snapshots: OfficialCauseListSnapshotRecord[];
+  direct_official_covered_cnrs?: number;
   ecourtsindia_cnrs_checked: number;
   ecourtsindia_cache_hits: number;
   ecourtsindia_provider_calls: number;

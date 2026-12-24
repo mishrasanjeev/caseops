@@ -302,6 +302,7 @@ class OfficialCauseListNotificationSummaryRecord(BaseModel):
 class OfficialCauseListAutoSyncResponse(BaseModel):
     listing_date: date_type
     snapshots: list[OfficialCauseListSnapshotRecord] = Field(default_factory=list)
+    direct_official_covered_cnrs: int = 0
     ecourtsindia_cnrs_checked: int = 0
     ecourtsindia_cache_hits: int = 0
     ecourtsindia_provider_calls: int = 0
