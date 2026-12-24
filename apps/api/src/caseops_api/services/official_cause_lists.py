@@ -60,30 +60,74 @@ _OFFICIAL_PORTAL_CATALOG: tuple[dict[str, str | bool], ...] = (
         "automated_status": "manual_step_required",
         "detail": (
             "Supreme Court of India publishes daily, supplementary, and revised cause lists at "
-            "sci.gov.in/cause-list/. Open the official link or upload/ingest parsed entries to "
-            "version and match against workspace matters."
+            "sci.gov.in/cause-list/ (live public feed auto-sync supported)."
         ),
     },
     {
         "needle": "delhi high court",
         "source_name": "High Court of Delhi — Official Cause List",
-        "source_url": "https://delhihighcourt.nic.in/web/cause-lists",
-        "requires_captcha": True,
+        "source_url": "https://delhihighcourt.nic.in/web/cause-lists/cause-list",
+        "requires_captcha": False,
         "automated_status": "manual_step_required",
         "detail": (
-            "Delhi High Court cause-list portal requires interactive verification/download. "
-            "CaseOps never bypasses CAPTCHAs — open the official link or ingest official entries."
+            "High Court of Delhi publishes daily and supplementary PDF cause lists at "
+            "delhihighcourt.nic.in/web/cause-lists/cause-list "
+            "(live public feed auto-sync supported)."
         ),
     },
     {
         "needle": "bombay high court",
         "source_name": "High Court of Bombay — Official Cause List",
-        "source_url": "https://bombayhighcourt.nic.in/causelist.php",
-        "requires_captcha": True,
+        "source_url": "https://www.bombayhighcourt.nic.in/causelist.php",
+        "requires_captcha": False,
         "automated_status": "manual_step_required",
         "detail": (
-            "Bombay High Court cause-list portal requires interactive access. Open the official "
-            "link or ingest official entries into CaseOps."
+            "High Court of Bombay publishes bench cause lists at "
+            "bombayhighcourt.nic.in/causelist.php (live public feed auto-sync supported)."
+        ),
+    },
+    {
+        "needle": "telangana high court",
+        "source_name": "High Court for the State of Telangana — Official Cause List",
+        "source_url": "https://causelist.tshc.gov.in/live-status",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "Telangana High Court publishes daily live cause lists at "
+            "causelist.tshc.gov.in/live-status (live public feed auto-sync supported)."
+        ),
+    },
+    {
+        "needle": "karnataka high court",
+        "source_name": "High Court of Karnataka — Official Cause List",
+        "source_url": "https://judiciary.karnataka.gov.in/entire_causelist.php",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "Karnataka High Court publishes daily PDF cause lists at judiciary.karnataka.gov.in "
+            "(live public feed auto-sync supported)."
+        ),
+    },
+    {
+        "needle": "orissa high court",
+        "source_name": "High Court of Orissa — Official Cause List",
+        "source_url": "https://www.orissahighcourt.nic.in/cause-list/",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "Orissa High Court publishes public PDF cause lists at "
+            "orissahighcourt.nic.in/cause-list/ (live public feed auto-sync supported)."
+        ),
+    },
+    {
+        "needle": "allahabad high court",
+        "source_name": "High Court of Judicature at Allahabad — Official Cause List",
+        "source_url": "https://www.allahabadhighcourt.in/causelist/indexA.html",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "Allahabad High Court Principal Seat publishes public PDF cause lists at "
+            "allahabadhighcourt.in/causelist/indexA.html (live public feed auto-sync supported)."
         ),
     },
     {
@@ -98,25 +142,58 @@ _OFFICIAL_PORTAL_CATALOG: tuple[dict[str, str | bool], ...] = (
         ),
     },
     {
-        "needle": "nclt",
-        "source_name": "National Company Law Tribunal — Official Cause List",
-        "source_url": "https://nclt.gov.in/all-couse-list",
+        "needle": "nclat",
+        "source_name": "National Company Law Appellate Tribunal — Official Cause List",
+        "source_url": "https://nclat.nic.in/daily-cause-list",
         "requires_captcha": False,
         "automated_status": "manual_step_required",
         "detail": (
-            "NCLT publishes bench-wise daily cause lists on nclt.gov.in. Open the official portal "
-            "or ingest the published cause-list entries into CaseOps."
+            "NCLAT publishes daily and supplementary cause lists at nclat.nic.in/daily-cause-list "
+            "(live public feed auto-sync supported)."
         ),
     },
     {
-        "needle": "nclat",
-        "source_name": "National Company Law Appellate Tribunal — Official Cause List",
-        "source_url": "https://nclat.nic.in/",
+        "needle": "nclt",
+        "source_name": "National Company Law Tribunal — Official Cause List",
+        "source_url": "https://nclt.gov.in/all-cause-list",
         "requires_captcha": False,
         "automated_status": "manual_step_required",
         "detail": (
-            "NCLAT publishes daily cause lists on nclat.nic.in. Open the official portal or ingest "
-            "the published cause-list entries into CaseOps."
+            "NCLT publishes bench-wise daily cause lists at nclt.gov.in/all-cause-list "
+            "(live public feed auto-sync supported)."
+        ),
+    },
+    {
+        "needle": "green tribunal",
+        "source_name": "National Green Tribunal — Official Cause List",
+        "source_url": "https://www.greentribunal.gov.in/principal-court-II-cause-list",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "NGT publishes Principal and Zonal Bench cause-list PDFs on greentribunal.gov.in "
+            "(live public feed auto-sync supported)."
+        ),
+    },
+    {
+        "needle": "tdsat",
+        "source_name": "Telecom Disputes Settlement and Appellate Tribunal — Official Cause List",
+        "source_url": "https://tdsat.gov.in/Delhi/services/causelistent.php?chek=1234",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "TDSAT publishes daily PDF cause lists on tdsat.gov.in "
+            "(live public feed auto-sync supported)."
+        ),
+    },
+    {
+        "needle": "cestat",
+        "source_name": "Customs, Excise and Service Tax Appellate Tribunal — Official Cause List",
+        "source_url": "https://cestat.gov.in/viewcauselist",
+        "requires_captcha": False,
+        "automated_status": "manual_step_required",
+        "detail": (
+            "CESTAT publishes bench cause lists at cestat.gov.in/viewcauselist "
+            "(live public feed auto-sync supported)."
         ),
     },
     {

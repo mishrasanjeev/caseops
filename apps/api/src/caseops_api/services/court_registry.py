@@ -473,7 +473,7 @@ CURATED_COURT_REGISTRY: tuple[CourtRegistryEntry, ...] = (
         requires_captcha=False,
         official_portal_url="https://nclt.gov.in/case-status",
         vc_portal_url="https://nclt.gov.in/vc-links",
-        cause_list_portal_url="https://nclt.gov.in/all-couse-list",
+        cause_list_portal_url="https://nclt.gov.in/all-cause-list",
         capabilities={
             "case_search": True,
             "case_details": True,
@@ -495,7 +495,7 @@ CURATED_COURT_REGISTRY: tuple[CourtRegistryEntry, ...] = (
         requires_captcha=False,
         official_portal_url="https://nclat.nic.in/",
         vc_portal_url="https://nclat.nic.in/",
-        cause_list_portal_url="https://nclat.nic.in/",
+        cause_list_portal_url="https://nclat.nic.in/daily-cause-list",
         capabilities={
             "case_search": True,
             "case_details": True,

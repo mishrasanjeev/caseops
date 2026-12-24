@@ -284,16 +284,41 @@ def test_public_official_fetchers_pdf_html_cache_and_fail_closed_refusal(
     monkeypatch.setenv("CASEOPS_CAUSE_LIST_PUBLIC_FEED_ENABLED", "true")
     get_settings.cache_clear()
 
+    # All 12 verified CAPTCHA-free public portals resolve cleanly.
+    expected_resolutions = {
+        "Supreme Court of India": "sci_public_pdf",
+        "Delhi High Court": "delhi_hc_public_pdf",
+        "High Court of Bombay": "bombay_hc_public_pdf",
+        "Telangana High Court": "telangana_hc_public_pdf",
+        "Karnataka High Court": "karnataka_hc_public_pdf",
+        "High Court of Orissa": "orissa_hc_public_pdf",
+        "Allahabad High Court": "allahabad_hc_public_pdf",
+        "National Company Law Tribunal (NCLT) Delhi": "nclt_public_pdf",
+        "NCLAT Principal Bench": "nclat_public_pdf",
+        "National Green Tribunal (NGT)": "ngt_public_pdf",
+        "TDSAT Principal Bench": "tdsat_public_pdf",
+        "CESTAT Mumbai": "cestat_public_pdf",
+    }
+    for court_label, expected_key in expected_resolutions.items():
+        resolved = resolve_public_portal(court_label)
+        assert resolved is not None and resolved.portal_key == expected_key
+
     sci_portal = resolve_public_portal("Supreme Court of India")
     nclt_portal = resolve_public_portal("National Company Law Tribunal (NCLT) Delhi")
     nclat_portal = resolve_public_portal("NCLAT Principal Bench")
-    assert sci_portal is not None and sci_portal.portal_key == "sci_public_pdf"
-    assert nclt_portal is not None and nclt_portal.portal_key == "nclt_public_pdf"
-    assert nclat_portal is not None and nclat_portal.portal_key == "nclat_public_pdf"
-    # CAPTCHA-gated HC portals are never part of the public auto-fetcher list.
-    assert resolve_public_portal("Delhi High Court") is None
+    ngt_portal = resolve_public_portal("National Green Tribunal")
+    assert sci_portal is not None and "api.sci.gov.in" in sci_portal.allowed_hosts
+    assert nclt_portal is not None and nclt_portal.listing_url == "https://nclt.gov.in/all-cause-list"
+    assert nclat_portal is not None and nclat_portal.listing_url == "https://nclat.nic.in/daily-cause-list"
+    assert ngt_portal is not None and len(ngt_portal.extra_listing_urls) >= 4
 
-    # Verify deterministic text & HTML parsers directly.
+    # CAPTCHA-gated HC and District Court portals are never part of the public auto-fetcher list.
+    assert resolve_public_portal("Gujarat High Court") is None
+    assert resolve_public_portal("Patna High Court") is None
+    assert resolve_public_portal("Tis Hazari District Court") is None
+
+    # Verify deterministic text & HTML parsers directly across real-world Indian PDF layouts:
+    # 1. SCI standard layout
     parsed_text = parse_official_causelist_text(
         "COURT NO. 3\n"
         "HON'BLE MR. JUSTICE VIKRAM NATH\n"
@@ -306,18 +331,99 @@ def test_public_official_fetchers_pdf_html_cache_and_fail_closed_refusal(
     assert parsed_text[0].case_number == "SLP(C) 1422/2026"
     assert "Acme Corp" in (parsed_text[0].case_title or "")
 
+    # 2. Delhi HC curly apostrophe + COURT NO.24 + standalone item + 2-line V/s title
+    delhi_entries = parse_official_causelist_text(
+        "COURT NO.24\n"
+        "HON\u2019BLE MR. JUSTICE AJAY DIGPAUL\n"
+        "9\n"
+        "CM(M)-586/2026(Disposed off case)\n"
+        "M/S HEVLON COSMETICS\n"
+        "V/s SANJAY MITTAL\n"
+    )
+    assert len(delhi_entries) == 1
+    assert delhi_entries[0].court_number == "24"
+    assert delhi_entries[0].item_number == "9"
+    assert delhi_entries[0].case_number == "CM(M) 586/2026"
+    assert delhi_entries[0].judge_name == "HON'BLE MR. JUSTICE AJAY DIGPAUL"
+    assert delhi_entries[0].case_title == "M/S HEVLON COSMETICS V/s SANJAY MITTAL"
+
+    # 3. NCLAT Roman COURT IV + 3-line wrapped case with /ND/ bench + 6-line petitioner + Vs
+    nclat_entries = parse_official_causelist_text(
+        "COURT IV\n"
+        "Hon'ble Justice Mohammad Faiz Alam Khan, Member(Judicial)\n"
+        "1\n"
+        "COMPANY APPEAL(AT)\n"
+        "(INS) No.\n"
+        "1688/ND/2026\n"
+        "M/S. KDRA Insolvency\n"
+        "Professionals Private\n"
+        "Limited (Earlier known\n"
+        "as Kanchansobha Debt\n"
+        "Resolution Advisors Pvt\n"
+        "Ltd)\n"
+        "Vs\n"
+        "Mr. Arman Sunil Kothari\n"
+        "& Ors.\n"
+    )
+    assert len(nclat_entries) == 1
+    assert nclat_entries[0].court_number == "IV"
+    assert nclat_entries[0].item_number == "1"
+    assert nclat_entries[0].case_number == "COMPANY APPEAL(AT) (INS) 1688/ND/2026"
+    assert "KDRA Insolvency" in (nclat_entries[0].case_title or "")
+    assert "Arman Sunil Kothari" in (nclat_entries[0].case_title or "")
+
+    # 4. NGT 2-line wrapped Original Application + TDSAT space-separated AA/DN tokens
+    ngt_tdsat_entries = parse_official_causelist_text(
+        "CAUSE LIST OF COURT NO. 2\n"
+        "HON\u2019BLE DR. AFROZ AHMAD\n"
+        "1. ORIGINAL APPLICATION\n"
+        "No. 21/2024\n"
+        "Shailesh Sahoo Convenor\n"
+        "Vs\n"
+        "State of Odisha\n"
+        "COURT NO : 1\n"
+        "2 AA 7/2026\n"
+        "8 DN/954 2026\n"
+    )
+    assert [e.case_number for e in ngt_tdsat_entries] == [
+        "ORIGINAL APPLICATION 21/2024",
+        "AA 7/2026",
+        "DN 954/2026",
+    ]
+    assert ngt_tdsat_entries[0].court_number == "2"
+    assert ngt_tdsat_entries[0].case_title == "Shailesh Sahoo Convenor Vs State of Odisha"
+    assert ngt_tdsat_entries[1].court_number == "1" and ngt_tdsat_entries[1].item_number == "2"
+    assert ngt_tdsat_entries[2].item_number == "8"
+
+    # 5. NCLT hyphen-wrapped Companies Act section-coded case + pronouncement P1 item
+    nclt_entries = parse_official_causelist_text(
+        "101\n"
+        "CP-234/241-\n"
+        "242/ND/2026\n"
+        "Naghma Vs. M/s Maurya Heights Buildcon Private Limited\n"
+        "P1\n"
+        "CP (IB) No.\n"
+        "33/ALD/2022\n"
+        "Bhagawati Cold Storage V/s Kumar Audyogik Vikas Pvt. Ltd.\n"
+    )
+    assert [e.case_number for e in nclt_entries] == ["CP 234/ND/2026", "CP (IB) 33/ALD/2022"]
+    assert [e.item_number for e in nclt_entries] == ["101", "P1"]
+
     html_entries, pdf_links = parse_official_causelist_html(
         '<table><tr><td>5</td><td>C.P.(IB) 311/2026</td><td>Court No. 2</td>'
-        '<td>Alpha Fin v. Gamma Infra</td></tr></table>'
-        '<a href="/files/causelist_24-12-2026.pdf">Daily Cause List 24-12-2026</a>',
-        base_url="https://nclt.gov.in/all-couse-list",
+        '<td>Alpha Fin v. Gamma Infra</td></tr>'
+        '<tr><td>Kolkata Bench</td><td>24 Dec. 2026</td>'
+        '<td><a href="/files/Cause List 24 Dec. 2026.pdf">View</a></td></tr></table>',
+        base_url="https://nclt.gov.in/all-cause-list",
     )
     assert len(html_entries) == 1
     assert html_entries[0].item_number == "5"
     assert html_entries[0].court_number == "2"
     assert len(pdf_links) == 1
+    assert "%20" in pdf_links[0][0]
+    assert "24 Dec. 2026" in pdf_links[0][1]
 
-    # End-to-end public PDF fetch with robots.txt allow + real PDF extraction + cache hit.
+    # End-to-end public PDF fetch with robots.txt allow + api.sci.gov.in PDF + cache hit.
     sample_pdf = _make_sample_pdf(
         [
             "SUPREME COURT OF INDIA - DAILY CAUSE LIST 24-12-2026",
@@ -337,16 +443,77 @@ def test_public_official_fetchers_pdf_html_cache_and_fail_closed_refusal(
                 200,
                 headers={"content-type": "text/html", "etag": '"sci-v1"'},
                 text=(
-                    '<html><body><a href="https://www.sci.gov.in/lists/daily_24-12-2026.pdf">'
+                    '<html><body><a href="https://api.sci.gov.in/jonew/cl/2026-12-24/M_J_1.pdf">'
                     "Daily Cause List 24-12-2026</a></body></html>"
                 ),
             )
-        if request.url.path.endswith("daily_24-12-2026.pdf"):
+        if request.url.host == "api.sci.gov.in" and request.url.path.endswith("M_J_1.pdf"):
             fetch_counter["pdf"] += 1
             return httpx.Response(
                 200,
                 headers={"content-type": "application/pdf"},
                 content=sample_pdf,
+            )
+        return httpx.Response(404)
+
+    # RFC 9309: HTTP 403 on /robots.txt alone (like nclt.gov.in) permits fetching open 200 PDFs,
+    # while HTTP 403 on the listing page itself still fails closed!
+    nclt_pdf = _make_sample_pdf(
+        [
+            "NCLT KOLKATA BENCH COURT NO. II",
+            "1. C.P.(IB) 712/2026 Apex Fin v. Metro Build",
+        ]
+    )
+
+    def nclt_robots403_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(403, text="Forbidden")
+        if request.url.path == "/all-cause-list":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    '<html><body><table><tr><td>Kolkata</td><td>'
+                    '<a href="/sites/default/files/Cause List 24 Dec. 2026.pdf">View</a>'
+                    "</td></tr></table></body></html>"
+                ),
+            )
+        if request.url.path.endswith("2026.pdf"):
+            return httpx.Response(
+                200,
+                headers={"content-type": "application/pdf"},
+                content=nclt_pdf,
+            )
+        return httpx.Response(404)
+
+    # NGT extra_listing_urls: primary page has no PDF, secondary bench 404 skips cleanly,
+    # and third bench serves an ordinal-date PDF with spaces encoded as %20.
+    ngt_pdf = _make_sample_pdf(
+        [
+            "CAUSE LIST OF COURT NO. 2",
+            "1. ORIGINAL APPLICATION No. 21/2024 Citizen Green Vs State of Odisha",
+        ]
+    )
+
+    def ngt_multi_bench_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/principal-court-II-cause-list":
+            return httpx.Response(200, headers={"content-type": "text/html"}, text="<html></html>")
+        if request.url.path == "/principal-court-III-cause-list":
+            return httpx.Response(404)
+        if request.url.path == "/eastern-zone-cause-list":
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/html"},
+                text=(
+                    '<html><body><a href="/sites/Cause list of 24th December, 2026 Court No.2.pdf">'
+                    "Cause list of 24th December, 2026</a></body></html>"
+                ),
+            )
+        if request.url.path.endswith(".pdf"):
+            return httpx.Response(
+                200, headers={"content-type": "application/pdf"}, content=ngt_pdf
             )
         return httpx.Response(404)
 
@@ -360,6 +527,7 @@ def test_public_official_fetchers_pdf_html_cache_and_fail_closed_refusal(
                 transport=httpx.MockTransport(sci_handler),
             )
             assert f1.status == "fetched" and f1.from_cache is False
+            assert f1.source_url == "https://api.sci.gov.in/jonew/cl/2026-12-24/M_J_1.pdf"
             assert len(f1.entries) == 1
             assert f1.entries[0].case_number == "W.P.(C) 441/2026"
             assert f1.entries[0].item_number == "7"
@@ -377,6 +545,29 @@ def test_public_official_fetchers_pdf_html_cache_and_fail_closed_refusal(
             assert f2.status == "cached" and f2.from_cache is True
             assert fetch_counter == {"listing": 1, "pdf": 1}
 
+            # NCLT robots.txt 403 + %20-decoded "24 Dec. 2026" PDF fetch succeeds cleanly.
+            nclt_res = fetch_public_official_causelist(
+                session,
+                portal=nclt_portal,
+                listing_date=date(2026, 12, 24),
+                list_type="daily",
+                transport=httpx.MockTransport(nclt_robots403_handler),
+            )
+            assert nclt_res.status == "fetched" and len(nclt_res.entries) == 1
+            assert nclt_res.entries[0].case_number == "C.P.(IB) 712/2026"
+            assert nclt_res.entries[0].court_number == "II"
+
+            # NGT extra_listing_urls skips secondary 404 and extracts ordinal-date PDF.
+            ngt_res = fetch_public_official_causelist(
+                session,
+                portal=ngt_portal,
+                listing_date=date(2026, 12, 24),
+                list_type="daily",
+                transport=httpx.MockTransport(ngt_multi_bench_handler),
+            )
+            assert ngt_res.status == "fetched" and len(ngt_res.entries) == 1
+            assert ngt_res.entries[0].case_number == "ORIGINAL APPLICATION 21/2024"
+
             # Fail-closed on robots.txt Disallow.
             def robots_disallow(request: httpx.Request) -> httpx.Response:
                 if request.url.path == "/robots.txt":
@@ -392,6 +583,22 @@ def test_public_official_fetchers_pdf_html_cache_and_fail_closed_refusal(
                     transport=httpx.MockTransport(robots_disallow),
                 )
             assert exc_robots.value.reason_code == "robots_disallowed"
+
+            # Fail-closed on HTTP 403 on the actual listing page itself.
+            def listing_403(request: httpx.Request) -> httpx.Response:
+                if request.url.path == "/robots.txt":
+                    return httpx.Response(404)
+                return httpx.Response(403, text="Forbidden")
+
+            with pytest.raises(CauseListSourceRefused) as exc_403:
+                fetch_public_official_causelist(
+                    session,
+                    portal=nclat_portal,
+                    listing_date=date(2026, 12, 26),
+                    list_type="daily",
+                    transport=httpx.MockTransport(listing_403),
+                )
+            assert exc_403.value.reason_code == "http_refused"
 
             # Fail-closed on CAPTCHA / bot challenge page (zero bypass).
             def captcha_page(request: httpx.Request) -> httpx.Response:
@@ -663,14 +870,28 @@ def test_http_routes_and_cli_sweep_runner(
     assert {
         "ecourtsindia_batch_cnr",
         "sci_public_pdf",
+        "delhi_hc_public_pdf",
+        "bombay_hc_public_pdf",
+        "telangana_hc_public_pdf",
+        "karnataka_hc_public_pdf",
+        "orissa_hc_public_pdf",
+        "allahabad_hc_public_pdf",
         "nclt_public_pdf",
         "nclat_public_pdf",
+        "ngt_public_pdf",
+        "tdsat_public_pdf",
+        "cestat_public_pdf",
         "high_courts_captcha_manual",
+        "district_courts_captcha_manual",
     }.issubset(keys)
     hc_row = next(
         p for p in prov_body["providers"] if p["provider_key"] == "high_courts_captcha_manual"
     )
+    dc_row = next(
+        p for p in prov_body["providers"] if p["provider_key"] == "district_courts_captcha_manual"
+    )
     assert hc_row["requires_captcha"] is True and hc_row["enabled"] is False
+    assert dc_row["requires_captcha"] is True and dc_row["enabled"] is False
 
     # 2. POST /api/cause-lists/official/auto-sync (standby mode returns cleanly with zero errors)
     auto_resp = client.post(
