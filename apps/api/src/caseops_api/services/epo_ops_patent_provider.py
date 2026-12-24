@@ -84,24 +84,99 @@ def _validate_base_url(raw_url: str) -> str:
     return raw_url.rstrip("/")
 
 
-_SAFE_IN_NUMBER_RE = re.compile(r"^IN[0-9]{4,15}$")
+_SAFE_IN_NUMBER_RE = re.compile(r"^IN(?:[0-9]{4,15}|[0-9]{1,8}(?:CH|DE|KO|MU)[0-9]{4})$")
+_SAFE_IN_DOCDB_RE = re.compile(
+    r"^IN\.(?:[0-9]{4,15}|[0-9]{1,8}(?:CH|DE|KO|MU)[0-9]{4})(?:\.(?:A|A1|B|B1|C))?$"
+)
+_PRE2016_IN_RE = re.compile(
+    r"^(?:IN)?\s*([0-9]{1,8})\s*[/\-\s]?\s*"
+    r"(CHENP|DELNP|KOLNP|MUMNP|CHE|DEL|KOL|MUM|CH|DE|KO|MU)"
+    r"\s*[/\-\s]?\s*([0-9]{4})\s*([A-Z][0-9]?)?$"
+)
+_MODERN_IN_RE = re.compile(r"^(?:IN)?\s*([0-9][0-9\s\-/]{3,18})\s*([A-Z][0-9]?)?$")
+_ISO_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
-def _normalize_in_number(raw: str | None) -> str | None:
+@dataclass(frozen=True, slots=True)
+class _NormalizedInPatentId:
+    epodoc: str
+    docdb_with_kind: str
+
+
+def _canonical_in_office_code(raw: str) -> str | None:
+    if raw in {"CH", "CHE", "CHENP"}:
+        return "CH"
+    if raw in {"DE", "DEL", "DELNP"}:
+        return "DE"
+    if raw in {"KO", "KOL", "KOLNP"}:
+        return "KO"
+    if raw in {"MU", "MUM", "MUMNP"}:
+        return "MU"
+    return None
+
+
+def _canonical_kind_code(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    if raw == "A":
+        return "A"
+    if raw == "A1":
+        return "A1"
+    if raw == "B":
+        return "B"
+    if raw == "B1":
+        return "B1"
+    if raw == "C":
+        return "C"
+    return None
+
+
+def _normalize_in_patent_id(raw: str | None) -> _NormalizedInPatentId | None:
     cleaned = (raw or "").strip().upper()
     if not cleaned:
         return None
-    if cleaned.startswith("IN"):
-        cleaned = cleaned[2:]
-    digits = _DIGITS_ONLY_RE.sub("", cleaned)
+
+    pre_match = _PRE2016_IN_RE.fullmatch(cleaned)
+    if pre_match:
+        serial_digits = pre_match.group(1)
+        office_literal = _canonical_in_office_code(pre_match.group(2))
+        year_digits = pre_match.group(3)
+        if not office_literal or not serial_digits.isdigit() or not year_digits.isdigit():
+            return None
+        serial_int = int(serial_digits)
+        year_int = int(year_digits)
+        if serial_int <= 0 or year_int < 1900 or year_int > 2100:
+            return None
+        kind_literal = _canonical_kind_code(pre_match.group(4)) or "A"
+        doc_num = f"{serial_int}{office_literal}{year_int:04d}"
+        epodoc = f"IN{doc_num}"
+        docdb_with_kind = f"IN.{doc_num}.{kind_literal}"
+        if not _SAFE_IN_NUMBER_RE.fullmatch(epodoc) or not _SAFE_IN_DOCDB_RE.fullmatch(
+            docdb_with_kind
+        ):
+            return None
+        return _NormalizedInPatentId(epodoc=epodoc, docdb_with_kind=docdb_with_kind)
+
+    mod_match = _MODERN_IN_RE.fullmatch(cleaned)
+    if not mod_match:
+        return None
+    digits = _DIGITS_ONLY_RE.sub("", mod_match.group(1))
     if len(digits) < 4 or len(digits) > 15 or not digits.isascii() or not digits.isdigit():
         return None
     width = len(digits)
     numeric_id = int(digits)
-    normalized = f"IN{numeric_id:0{width}d}"
-    if not _SAFE_IN_NUMBER_RE.fullmatch(normalized):
+    doc_num = f"{numeric_id:0{width}d}"
+    kind_literal = _canonical_kind_code(mod_match.group(2)) or "A"
+    epodoc = f"IN{doc_num}"
+    docdb_with_kind = f"IN.{doc_num}.{kind_literal}"
+    if not _SAFE_IN_NUMBER_RE.fullmatch(epodoc) or not _SAFE_IN_DOCDB_RE.fullmatch(docdb_with_kind):
         return None
-    return normalized
+    return _NormalizedInPatentId(epodoc=epodoc, docdb_with_kind=docdb_with_kind)
+
+
+def _normalize_in_number(raw: str | None) -> str | None:
+    parsed = _normalize_in_patent_id(raw)
+    return parsed.epodoc if parsed is not None else None
 
 
 def _local_tag(tag: str) -> str:
@@ -203,6 +278,24 @@ def _ops_get_xml(
         raise EpoOpsProviderError("EPO OPS transport failed.") from exc
 
 
+def _parse_epo_date(raw: str) -> str | None:
+    cleaned = raw.strip()
+    if len(cleaned) == 8 and cleaned.isdigit():
+        return f"{cleaned[:4]}-{cleaned[4:6]}-{cleaned[6:8]}"
+    if _ISO_DATE_RE.fullmatch(cleaned):
+        return cleaned
+    return None
+
+
+def _extract_applicant_name(applicant_node) -> str:
+    for sub in applicant_node.iter():
+        if _local_tag(sub.tag) == "name":
+            name = _text_of(sub)
+            if name:
+                return name
+    return _text_of(applicant_node)
+
+
 def parse_epo_biblio_xml(xml_bytes: bytes, *, from_cache: bool = False) -> list[dict[str, object]]:
     """Safely parse EPO OPS exchange-documents XML with defusedxml."""
     try:
@@ -220,7 +313,8 @@ def parse_epo_biblio_xml(xml_bytes: bytes, *, from_cache: bool = False) -> list[
         pub_id = f"{country}{doc_number}{kind}" if doc_number else None
 
         title = ""
-        applicants: list[str] = []
+        preferred_applicants: list[str] = []
+        fallback_applicants: list[str] = []
         ipc_codes: list[str] = []
         filing_date: str | None = None
         pub_date: str | None = None
@@ -233,31 +327,73 @@ def parse_epo_biblio_xml(xml_bytes: bytes, *, from_cache: bool = False) -> list[
                 if candidate and (not title or lang == "en"):
                     title = candidate
             elif tag == "applicant":
-                if node.attrib.get("data-format", "epodoc") in {"epodoc", "original", ""}:
-                    name = _text_of(node)
-                    if name and name not in applicants:
-                        applicants.append(name[:160])
-            elif tag == "classification-ipcr" or tag == "classification-ipc":
+                name = _extract_applicant_name(node)[:160]
+                if not name:
+                    continue
+                fmt = (node.attrib.get("data-format") or "epodoc").strip().lower()
+                if fmt in {"epodoc", "original", ""}:
+                    if name not in preferred_applicants:
+                        preferred_applicants.append(name)
+                elif name not in fallback_applicants:
+                    fallback_applicants.append(name)
+            elif tag in {"classification-ipcr", "classification-ipc"}:
+                text_val = ""
+                for child in node:
+                    if _local_tag(child.tag) == "text":
+                        text_val = _text_of(child)
+                        break
+                code = (text_val or _text_of(node))[:40]
+                if code and code not in ipc_codes:
+                    ipc_codes.append(code)
+            elif tag == "patent-classification":
+                sec = cls = sub = mg = sg = sym = ""
+                for child in node:
+                    ctag = _local_tag(child.tag)
+                    if ctag == "section":
+                        sec = _text_of(child)
+                    elif ctag == "class":
+                        cls = _text_of(child)
+                    elif ctag == "subclass":
+                        sub = _text_of(child)
+                    elif ctag == "main-group":
+                        mg = _text_of(child)
+                    elif ctag == "subgroup":
+                        sg = _text_of(child)
+                    elif ctag == "classification-symbol":
+                        sym = _text_of(child)
+                if sec and cls and sub:
+                    if mg and sg:
+                        code = f"{sec}{cls}{sub} {mg}/{sg}"[:40]
+                    elif mg:
+                        code = f"{sec}{cls}{sub} {mg}"[:40]
+                    else:
+                        code = f"{sec}{cls}{sub}"[:40]
+                else:
+                    code = sym[:40]
+                if code and code not in ipc_codes:
+                    ipc_codes.append(code)
+            elif tag == "classification-symbol":
                 code = _text_of(node)[:40]
                 if code and code not in ipc_codes:
                     ipc_codes.append(code)
             elif tag == "publication-reference" and not pub_date:
                 for sub in node.iter():
                     if _local_tag(sub.tag) == "date":
-                        d = _text_of(sub)
-                        if len(d) == 8 and d.isdigit():
-                            pub_date = f"{d[:4]}-{d[4:6]}-{d[6:8]}"
+                        parsed_date = _parse_epo_date(_text_of(sub))
+                        if parsed_date:
+                            pub_date = parsed_date
                             break
             elif tag == "application-reference" and not filing_date:
                 for sub in node.iter():
                     if _local_tag(sub.tag) == "date":
-                        d = _text_of(sub)
-                        if len(d) == 8 and d.isdigit():
-                            filing_date = f"{d[:4]}-{d[4:6]}-{d[6:8]}"
+                        parsed_date = _parse_epo_date(_text_of(sub))
+                        if parsed_date:
+                            filing_date = parsed_date
                             break
 
         if not pub_id and not title:
             continue
+        applicants = preferred_applicants or fallback_applicants
         records.append(
             {
                 "application_number": pub_id,
@@ -290,13 +426,19 @@ def parse_epo_legal_xml(xml_bytes: bytes) -> list[str]:
         code = (node.attrib.get("code") or "").strip()
         desc = (node.attrib.get("desc") or "").strip()
         date_val = ""
+        ref_country = ""
         for sub in node.iter():
-            if _local_tag(sub.tag) == "L007EP" or _local_tag(sub.tag) == "date":
-                d = _text_of(sub)
-                if len(d) == 8 and d.isdigit():
-                    date_val = f"{d[:4]}-{d[4:6]}-{d[6:8]}"
-                    break
-        label_parts = [p for p in (date_val, code, desc) if p]
+            stag = _local_tag(sub.tag)
+            if not date_val and stag in {"L007EP", "L019EP", "date"}:
+                parsed_date = _parse_epo_date(_text_of(sub))
+                if parsed_date:
+                    date_val = parsed_date
+            elif not ref_country and stag == "L501EP":
+                cc = _text_of(sub).upper()
+                if len(cc) == 2 and cc.isalpha():
+                    ref_country = cc
+        desc_label = f"{desc} [{ref_country}]" if (desc and ref_country) else (desc or ref_country)
+        label_parts = [p for p in (date_val, code, desc_label) if p]
         if label_parts:
             summary = " · ".join(label_parts)[:200]
             if summary not in events:
@@ -343,9 +485,7 @@ def _hit_from_cached_record(rec: dict[str, object], *, from_cache: bool) -> Live
         application_number=str(rec.get("application_number") or "") or None,
         title=str(rec.get("title") or "Indian Patent Publication"),
         applicant_or_proprietor=(
-            str(rec.get("applicant_or_proprietor"))
-            if rec.get("applicant_or_proprietor")
-            else None
+            str(rec.get("applicant_or_proprietor")) if rec.get("applicant_or_proprietor") else None
         ),
         status=str(rec.get("status")) if rec.get("status") else "Published (EPO/INPADOC)",
         filing_date=str(rec.get("filing_date")) if rec.get("filing_date") else None,
@@ -400,7 +540,8 @@ def search_epo_indian_patents(
 ) -> EpoOpsSearchResult:
     """Query free official EPO OPS for Indian (`IN`) patent biblio, INPADOC & families."""
     res = EpoOpsSearchResult()
-    in_number = _normalize_in_number(application_number)
+    in_id = _normalize_in_patent_id(application_number)
+    in_number = in_id.epodoc if in_id is not None else None
     q_norm = normalize_search_text(query)
     if not in_number and not q_norm:
         res.skipped_reason = "empty_query"
@@ -419,7 +560,7 @@ def search_epo_indian_patents(
         return res
 
     bounded_limit = max(1, min(int(limit), 25))
-    cache_key = make_cache_key("in_patent", in_number or "", q_norm, str(bounded_limit))
+    cache_key = make_cache_key("in_patent_v2", in_number or "", q_norm, str(bounded_limit))
     cached = get_cached_json(
         session,
         provider=PROVIDER_KEY,
@@ -449,49 +590,81 @@ def search_epo_indian_patents(
             consumer_key=settings.epo_ops_consumer_key,
             consumer_secret=settings.epo_ops_consumer_secret,
         )
-        if in_number and _SAFE_IN_NUMBER_RE.fullmatch(in_number):
-            safe_in = quote(in_number, safe="")
+        if in_id is not None and _SAFE_IN_NUMBER_RE.fullmatch(in_id.epodoc):
+            safe_in = quote(in_id.epodoc, safe="")
+            use_docdb = False
             res.provider_calls += 1
             biblio_xml = _ops_get_xml(
                 client,
                 url=f"{base_url}/rest-services/published-data/publication/epodoc/{safe_in}/biblio",
                 access_token=access_token,
             )
+            if not biblio_xml and _SAFE_IN_DOCDB_RE.fullmatch(in_id.docdb_with_kind):
+                safe_docdb = quote(in_id.docdb_with_kind, safe="")
+                res.provider_calls += 1
+                biblio_xml = _ops_get_xml(
+                    client,
+                    url=f"{base_url}/rest-services/published-data/publication/docdb/{safe_docdb}/biblio",
+                    access_token=access_token,
+                )
+                if biblio_xml:
+                    use_docdb = True
             if biblio_xml:
                 records = parse_epo_biblio_xml(biblio_xml)
             if records:
+                primary = records[0]
+                for sibling in records[1:]:
+                    if not primary.get("applicant_or_proprietor") and sibling.get(
+                        "applicant_or_proprietor"
+                    ):
+                        primary["applicant_or_proprietor"] = sibling["applicant_or_proprietor"]
+                    if not primary.get("filing_date") and sibling.get("filing_date"):
+                        primary["filing_date"] = sibling["filing_date"]
+                    merged_ipc = [str(c) for c in (primary.get("classes_or_ipc") or []) if c]
+                    for code in sibling.get("classes_or_ipc") or []:
+                        code_str = str(code)
+                        if code_str and code_str not in merged_ipc and len(merged_ipc) < 12:
+                            merged_ipc.append(code_str)
+                    primary["classes_or_ipc"] = merged_ipc
+
+                if use_docdb and _SAFE_IN_DOCDB_RE.fullmatch(in_id.docdb_with_kind):
+                    safe_docdb = quote(in_id.docdb_with_kind, safe="")
+                    legal_url = f"{base_url}/rest-services/legal/publication/docdb/{safe_docdb}"
+                    family_url = f"{base_url}/rest-services/family/publication/docdb/{safe_docdb}"
+                else:
+                    legal_url = f"{base_url}/rest-services/legal/publication/epodoc/{safe_in}"
+                    family_url = f"{base_url}/rest-services/family/publication/epodoc/{safe_in}"
+
                 res.provider_calls += 1
-                legal_xml = _ops_get_xml(
-                    client,
-                    url=f"{base_url}/rest-services/legal/publication/epodoc/{safe_in}",
-                    access_token=access_token,
-                )
+                legal_xml = _ops_get_xml(client, url=legal_url, access_token=access_token)
                 legal_events = parse_epo_legal_xml(legal_xml) if legal_xml else []
 
                 res.provider_calls += 1
-                family_xml = _ops_get_xml(
-                    client,
-                    url=f"{base_url}/rest-services/family/publication/epodoc/{safe_in}",
-                    access_token=access_token,
-                )
+                family_xml = _ops_get_xml(client, url=family_url, access_token=access_token)
                 family_members = parse_epo_family_xml(family_xml) if family_xml else []
 
-                records[0]["legal_status_events"] = legal_events
-                records[0]["family_members"] = family_members
-                if legal_events:
-                    records[0]["status"] = legal_events[-1]
+                for rec in records:
+                    rec["legal_status_events"] = legal_events
+                    rec["family_members"] = family_members
+                    if legal_events:
+                        rec["status"] = legal_events[-1]
         else:
-            safe_q = re.sub(r'["<>()]+', " ", (query or "").strip())
-            cql = f'pn=IN and txt="{safe_q}"'
-            res.provider_calls += 1
-            search_xml = _ops_get_xml(
-                client,
-                url=f"{base_url}/rest-services/published-data/search/biblio",
-                access_token=access_token,
-                params={"q": cql, "Range": f"1-{bounded_limit}"},
-            )
-            if search_xml:
-                records = parse_epo_biblio_xml(search_xml)[:bounded_limit]
+            safe_q = " ".join(re.sub(r'["<>()]+', " ", (query or "").strip()).split())
+            if safe_q:
+                cql = (
+                    f'pn=IN and txt all "{safe_q}"'
+                    if " " in safe_q
+                    else f'pn=IN and txt="{safe_q}"'
+                )
+                res.provider_calls += 1
+                search_xml = _ops_get_xml(
+                    client,
+                    url=f"{base_url}/rest-services/published-data/search/biblio",
+                    access_token=access_token,
+                    params={"q": cql, "Range": f"1-{bounded_limit}"},
+                )
+                if search_xml:
+                    records = parse_epo_biblio_xml(search_xml)[:bounded_limit]
 
     upsert_cached_json(
         session,
