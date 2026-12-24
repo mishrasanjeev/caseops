@@ -4,7 +4,7 @@ import re
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 CaseTrackingUpdateTypeLiteral = Literal[
     "new_order",
@@ -470,3 +470,125 @@ class BulkOrderImportJobRecord(BaseModel):
     completed_at: datetime | None = None
     created_at: datetime
     items: list[BulkOrderImportItemRecord] = Field(default_factory=list)
+
+
+AssistedCapturePortalKind = Literal[
+    "ecourts_district_portal",
+    "ecourts_high_court_portal",
+    "ipindia_patent_status",
+    "ipindia_design_status",
+]
+
+
+class AssistedCapturePortalRecord(BaseModel):
+    portal_kind: AssistedCapturePortalKind
+    display_name: str
+    domain_scope: Literal["ecourts", "ipindia"]
+    official_url: str
+    requires_captcha: bool = True
+    instructions: list[str] = Field(default_factory=list)
+    supported_inputs: list[str] = Field(default_factory=list)
+
+
+class AssistedCapturePortalsResponse(BaseModel):
+    portals: list[AssistedCapturePortalRecord] = Field(default_factory=list)
+
+
+class AssistedCaptureReviewItem(BaseModel):
+    field: str
+    reason: str
+
+
+class AssistedCaptureOrderRecord(BaseModel):
+    order_number: str | None = None
+    order_date: date | None = None
+    summary: str
+
+
+class AssistedCaptureMatterCandidate(BaseModel):
+    matter_id: str
+    matter_code: str | None = None
+    title: str
+    cnr_number: str | None = None
+    case_number: str | None = None
+    court_name: str | None = None
+    match_reason: str
+
+
+class AssistedCaptureIpDocketCandidate(BaseModel):
+    docket_id: str
+    title: str
+    asset_family: str
+    identifier_value: str
+    match_reason: str
+
+
+class AssistedCaptureParseResponse(BaseModel):
+    portal_kind: AssistedCapturePortalKind
+    domain_scope: Literal["ecourts", "ipindia"]
+    official_url: str
+    attribution: str
+    input_kind: Literal["html", "pdf", "text"]
+    original_filename: str | None = None
+    byte_size: int
+    capture_sha256: str
+    parser_version: str
+    parse_status: Literal["parsed", "needs_review", "unreadable"]
+    extracted_fields: dict[str, object] = Field(default_factory=dict)
+    orders: list[AssistedCaptureOrderRecord] = Field(default_factory=list)
+    review_items: list[AssistedCaptureReviewItem] = Field(default_factory=list)
+    candidate_matters: list[AssistedCaptureMatterCandidate] = Field(default_factory=list)
+    candidate_ip_dockets: list[AssistedCaptureIpDocketCandidate] = Field(default_factory=list)
+    parsed_at: datetime
+
+
+class AssistedCaptureApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    portal_kind: AssistedCapturePortalKind
+    capture_sha256: str = Field(..., min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
+    matter_id: str | None = Field(default=None, max_length=36)
+    ip_docket_id: str | None = Field(default=None, max_length=36)
+    cnr_number: str | None = Field(default=None, max_length=32)
+    case_number: str | None = Field(default=None, max_length=120)
+    case_title: str | None = Field(default=None, max_length=500)
+    court_name: str | None = Field(default=None, max_length=255)
+    court_number: str | None = Field(default=None, max_length=120)
+    judge_name: str | None = Field(default=None, max_length=255)
+    case_status: str | None = Field(default=None, max_length=160)
+    case_stage: str | None = Field(default=None, max_length=160)
+    next_hearing_on: date | None = None
+    filing_date: date | None = None
+    application_number: str | None = Field(default=None, max_length=64)
+    ip_status: str | None = Field(default=None, max_length=160)
+    ip_title: str | None = Field(default=None, max_length=300)
+    orders: list[AssistedCaptureOrderRecord] = Field(default_factory=list, max_length=50)
+    apply_next_hearing: bool = True
+    create_tracked_case_bookmark: bool = True
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _require_single_target(self) -> AssistedCaptureApplyRequest:
+        has_matter = bool((self.matter_id or "").strip())
+        has_docket = bool((self.ip_docket_id or "").strip())
+        if has_matter == has_docket:
+            raise ValueError("Specify exactly one target: either matter_id or ip_docket_id.")
+        return self
+
+
+class AssistedCaptureApplyResponse(BaseModel):
+    applied: bool = True
+    portal_kind: AssistedCapturePortalKind
+    official_url: str
+    capture_sha256: str
+    target_kind: Literal["matter", "ip_docket"]
+    matter_id: str | None = None
+    tracked_case_id: str | None = None
+    bookmark_id: str | None = None
+    tracked_update_id: str | None = None
+    next_hearing_outcome: str | None = None
+    ip_docket_id: str | None = None
+    ip_docket_event_id: str | None = None
+    updated_fields: list[str] = Field(default_factory=list)
+    applied_at: datetime
+

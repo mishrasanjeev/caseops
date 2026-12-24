@@ -767,7 +767,38 @@ def parse_official_causelist_html(html_text: str, *, base_url: str) -> tuple[
 
 
 def _extract_pdf_text_bytes(pdf_bytes: bytes) -> str:
-    return extract_pdf_text(pdf_bytes) or ""
+    """Extract readable text from an official cause-list PDF without 500ing on legacy fonts."""
+    try:
+        text = extract_pdf_text(pdf_bytes)
+        if text and text.strip():
+            return text
+    except Exception:  # noqa: BLE001 - fallback to sanitized pypdfium2 on legacy-font/control PDFs
+        pass
+
+    try:
+        import pypdfium2
+
+        doc = pypdfium2.PdfDocument(pdf_bytes)
+        try:
+            pages: list[str] = []
+            max_pages = min(len(doc), 160)
+            for idx in range(max_pages):
+                tp = doc[idx].get_textpage()
+                try:
+                    raw = tp.get_text_range() or ""
+                finally:
+                    tp.close()
+                cleaned = "".join(
+                    ch if (ch in "\n\r\t" or (ord(ch) >= 32 and ch != "\ufffd")) else " "
+                    for ch in raw
+                )
+                if cleaned.strip():
+                    pages.append(cleaned)
+            return "\n".join(pages)
+        finally:
+            doc.close()
+    except Exception:  # noqa: BLE001 - unreadable/image-only PDF yields empty entries safely
+        return ""
 
 
 def _stream_bounded_get(

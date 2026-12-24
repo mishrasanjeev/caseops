@@ -16,6 +16,8 @@ const {
   updateCaseTrackingBookmarkMock,
   refreshCaseTrackingBookmarkMock,
   listCaseTrackingUpdatesMock,
+  parseAssistedOfficialCaptureMock,
+  applyAssistedOfficialCaptureMock,
 } = vi.hoisted(() => ({
   fetchCaseTrackingStatusMock: vi.fn(),
   searchTrackedCasesMock: vi.fn(),
@@ -28,6 +30,8 @@ const {
   updateCaseTrackingBookmarkMock: vi.fn(),
   refreshCaseTrackingBookmarkMock: vi.fn(),
   listCaseTrackingUpdatesMock: vi.fn(),
+  parseAssistedOfficialCaptureMock: vi.fn(),
+  applyAssistedOfficialCaptureMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/endpoints", () => ({
@@ -45,6 +49,11 @@ vi.mock("@/lib/api/case-tracking-matter-resolution", () => ({
   resolveMatterCase: resolveMatterCaseMock,
   searchMatterCases: searchMatterCasesMock,
   linkMatterCase: linkMatterCaseMock,
+}));
+
+vi.mock("@/lib/api/assisted-official-capture", () => ({
+  parseAssistedOfficialCapture: parseAssistedOfficialCaptureMock,
+  applyAssistedOfficialCapture: applyAssistedOfficialCaptureMock,
 }));
 
 const navigationState = vi.hoisted(() => ({ search: "matterId=matter-1" }));
@@ -850,5 +859,95 @@ describe("CaseTrackingPage", () => {
       expect(screen.queryByText(/Court support matrix/i)).not.toBeInTheDocument();
       expect(fetchCaseTrackingSupportMatrixMock).not.toHaveBeenCalled();
     });
+
+    it("parses and applies a human-solved eCourts capture via AssistedOfficialCaptureCard", async () => {
+      const user = userEvent.setup();
+      parseAssistedOfficialCaptureMock.mockResolvedValue({
+        portal_kind: "ecourts_district_portal",
+        domain_scope: "ecourts",
+        official_url: "https://services.ecourts.gov.in/ecourtindia_v6/",
+        attribution: "eCourts Services, e-Committee Supreme Court of India / NIC (ecourts.gov.in)",
+        input_kind: "text",
+        original_filename: null,
+        byte_size: 180,
+        capture_sha256: "a".repeat(64),
+        parser_version: "assisted-official-capture-v1",
+        parse_status: "parsed",
+        extracted_fields: {
+          cnr_number: "DLND010045672026",
+          case_number: "CS(COMM) 456/2026",
+          court_name: "District Court Saket, New Delhi",
+          judge_name: "Additional District Judge-04",
+          case_status: "Pending",
+          case_stage: "Arguments",
+          next_hearing_on: "2027-01-18",
+        },
+        orders: [
+          { order_number: "1", order_date: "2026-12-20", summary: "Interim order extended" },
+        ],
+        review_items: [],
+        candidate_matters: [
+          {
+            matter_id: "matter-1",
+            matter_code: "MTR-2026-1",
+            title: "Example Commercial Suit",
+            cnr_number: "DLND010045672026",
+            case_number: "CS(COMM) 456/2026",
+            court_name: "District Court Saket, New Delhi",
+            match_reason: "exact_cnr_match",
+          },
+        ],
+        candidate_ip_dockets: [],
+        parsed_at: "2026-12-24T12:00:00Z",
+      });
+      applyAssistedOfficialCaptureMock.mockResolvedValue({
+        applied: true,
+        portal_kind: "ecourts_district_portal",
+        official_url: "https://services.ecourts.gov.in/ecourtindia_v6/",
+        capture_sha256: "a".repeat(64),
+        target_kind: "matter",
+        matter_id: "matter-1",
+        tracked_case_id: "tc-assisted-1",
+        bookmark_id: "bm-assisted-1",
+        tracked_update_id: "upd-assisted-1",
+        next_hearing_outcome: "applied",
+        ip_docket_id: null,
+        ip_docket_event_id: null,
+        updated_fields: ["cnr_number", "next_hearing_on"],
+        applied_at: "2026-12-24T12:01:00Z",
+      });
+
+      render(withClient(<CaseTrackingPage />));
+      expect(await screen.findByTestId("assisted-official-capture-card")).toBeInTheDocument();
+      const openPortal = screen.getByTestId("assisted-capture-open-portal");
+      expect(openPortal).toHaveAttribute("href", "https://services.ecourts.gov.in/ecourtindia_v6/");
+
+      await user.type(
+        screen.getByTestId("assisted-capture-text-input"),
+        "CNR Number: DLND010045672026\nNext Hearing Date: 18-01-2027",
+      );
+      await user.click(screen.getByTestId("assisted-capture-parse-submit"));
+
+      await waitFor(() => expect(parseAssistedOfficialCaptureMock).toHaveBeenCalledTimes(1));
+      expect(await screen.findByTestId("assisted-capture-preview")).toBeInTheDocument();
+      expect(screen.getByText("DLND010045672026")).toBeInTheDocument();
+      expect(screen.getByText(/Interim order extended/)).toBeInTheDocument();
+
+      await user.click(screen.getByTestId("assisted-capture-apply-submit"));
+      await waitFor(() => expect(applyAssistedOfficialCaptureMock).toHaveBeenCalledTimes(1));
+      expect(applyAssistedOfficialCaptureMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          portal_kind: "ecourts_district_portal",
+          capture_sha256: "a".repeat(64),
+          matter_id: "matter-1",
+          cnr_number: "DLND010045672026",
+          next_hearing_on: "2027-01-18",
+        }),
+      );
+      expect(await screen.findByTestId("assisted-capture-applied-status")).toHaveTextContent(
+        /Applied to Matter/,
+      );
+    });
   });
 });
+
