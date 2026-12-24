@@ -119,7 +119,7 @@ export default function IntakePage() {
     },
     { new: 0, triaging: 0, in_progress: 0, completed: 0, rejected: 0 },
   );
-  const requests =
+  const visibleRequests =
     filter === "all"
       ? allRequests
       : allRequests.filter((r) => r.status === filter);
@@ -196,7 +196,7 @@ export default function IntakePage() {
               error={listQuery.error}
               onRetry={listQuery.refetch}
             />
-          ) : requests.length === 0 ? (
+          ) : visibleRequests.length === 0 ? (
             <EmptyState
               icon={Inbox}
               title={filter === "all" ? "No intake requests" : `Nothing in ${STATUS_LABEL[filter as IntakeStatus]}`}
@@ -209,7 +209,7 @@ export default function IntakePage() {
             />
           ) : (
             <ul className="flex flex-col gap-2" data-testid="intake-request-list">
-              {requests.map((request) => (
+              {visibleRequests.map((request) => (
                 <IntakeRow
                   key={request.id}
                   request={request}
