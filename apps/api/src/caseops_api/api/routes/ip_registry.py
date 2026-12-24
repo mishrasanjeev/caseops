@@ -11,6 +11,8 @@ from caseops_api.schemas.ip_registry import (
     IpLiveRegistryProvidersResponse,
     IpLiveRegistrySearchRequest,
     IpLiveRegistrySearchResponse,
+    IpOfficialFeedsSyncRequest,
+    IpOfficialFeedsSyncResponse,
     IpRegistryDiffPageResponse,
     IpRegistryDiffResolveRequest,
     IpRegistryDiffResponse,
@@ -28,6 +30,7 @@ from caseops_api.schemas.ip_registry import (
 from caseops_api.services.all_india_ip_registry import (
     list_all_india_ip_registry_providers,
     live_search_all_india_ip_registry,
+    sync_official_ip_india_feeds,
 )
 from caseops_api.services.ip_registry import (
     create_registry_link,
@@ -271,7 +274,7 @@ def get_all_india_ip_registry_providers(
 @router.post(
     "/registry/live-search",
     response_model=IpLiveRegistrySearchResponse,
-    summary="Search lawful CAPTCHA-free All-India IP registries (Journals, IndiaCos, EPO OPS)",
+    summary="Search lawful CAPTCHA-free All-India IP registries (Journals, Registers, EPO OPS)",
 )
 def post_all_india_ip_registry_live_search(
     payload: IpLiveRegistrySearchRequest,
@@ -279,6 +282,23 @@ def post_all_india_ip_registry_live_search(
     context: Annotated[SessionContext, Depends(require_capability("ip:read"))],
 ) -> IpLiveRegistrySearchResponse:
     return live_search_all_india_ip_registry(
+        session,
+        context=context,
+        payload=payload,
+    )
+
+
+@router.post(
+    "/registry/sync-official-feeds",
+    response_model=IpOfficialFeedsSyncResponse,
+    summary="Sync CGPDTM official Well-Known Trade Marks, Registered GI Part A & GI Journal feeds",
+)
+def post_sync_official_ip_india_feeds(
+    payload: IpOfficialFeedsSyncRequest,
+    session: DbSession,
+    context: Annotated[SessionContext, Depends(require_capability("ip:registry_sync"))],
+) -> IpOfficialFeedsSyncResponse:
+    return sync_official_ip_india_feeds(
         session,
         context=context,
         payload=payload,

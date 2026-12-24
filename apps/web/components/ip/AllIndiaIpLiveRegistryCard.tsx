@@ -22,9 +22,10 @@ import { codeLabel } from "@/lib/display-labels";
 import { externalHref, safeExternalHttpsUrl } from "@/lib/safe-href";
 
 const ASSET_OPTIONS: Array<{ value: IpLiveAssetType; label: string }> = [
-  { value: "trademark", label: "Trademarks" },
+  { value: "trademark", label: "Trademarks & Well-Known Marks" },
   { value: "patent", label: "Patents" },
   { value: "design", label: "Designs" },
+  { value: "geographical_indication", label: "Geographical Indications (GI)" },
   { value: "copyright", label: "Copyrights" },
 ];
 

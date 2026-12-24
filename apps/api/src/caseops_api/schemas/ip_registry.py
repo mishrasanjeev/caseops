@@ -311,7 +311,13 @@ class IpTrackedCaseReferenceResponse(BaseModel):
     update_count: int
 
 
-IpLiveAssetTypeLiteral = Literal["trademark", "patent", "design", "copyright"]
+IpLiveAssetTypeLiteral = Literal[
+    "trademark",
+    "patent",
+    "design",
+    "copyright",
+    "geographical_indication",
+]
 
 
 class IpLiveRegistryProviderRecord(BaseModel):
@@ -333,7 +339,34 @@ class IpLiveRegistryProvidersResponse(BaseModel):
     tm_journal_entries: int = Field(ge=0)
     patent_design_journal_documents: int = Field(ge=0)
     patent_design_journal_notices: int = Field(ge=0)
+    well_known_tm_count: int = Field(default=0, ge=0)
+    registered_gi_count: int = Field(default=0, ge=0)
+    gi_journal_documents: int = Field(default=0, ge=0)
+    gi_journal_notices: int = Field(default=0, ge=0)
     providers: list[IpLiveRegistryProviderRecord] = Field(default_factory=list)
+
+
+class IpOfficialFeedsSyncRequest(BaseModel):
+    include_well_known_tm: bool = True
+    include_gi_register: bool = True
+    include_gi_journal: bool = False
+    force: bool = False
+
+
+class IpOfficialFeedSyncItemRecord(BaseModel):
+    source_key: str
+    status: str
+    records_stored: int = 0
+    unchanged: bool = False
+    document_url: str | None = None
+    content_sha256: str | None = None
+    reason: str | None = None
+    external_requests: int = 0
+
+
+class IpOfficialFeedsSyncResponse(BaseModel):
+    results: list[IpOfficialFeedSyncItemRecord] = Field(default_factory=list)
+    synced_at: datetime
 
 
 class IpLiveRegistrySearchRequest(BaseModel):
